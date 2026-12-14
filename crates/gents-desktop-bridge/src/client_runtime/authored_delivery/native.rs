@@ -448,3 +448,361 @@ async fn a_saved_send_refuses_bytes_that_differ_from_what_was_signed() -> Result
     runtime.shutdown().await;
     Ok(())
 }
+
+const REFUSED: &str = "Studio runs an older version of Gents that cannot take files from this app. Update Gents there, then retry.";
+const NOTE: &str = "bm90ZQ==";
+
+/// A client and the runtime it names Studio, whose status gives the version
+/// the test sets and which the client cannot reach until `online`.
+struct Studio {
+    core: Arc<ClientRuntime>,
+    runtime: gents::client_test_support::ServedRuntimeHome,
+    agent_did: String,
+    front: crate::tests::support::ServingStatusProxy,
+    _directory: tempfile::TempDir,
+}
+
+impl Studio {
+    async fn start() -> Result<Self> {
+        let (core, directory) = crate::tests::support::boot_core().await;
+        let runtime = gents::client_test_support::ServedRuntimeHome::start_unpublished_for(
+            Arc::new(core.node_identity().clone()),
+        )
+        .await;
+        runtime.publish_node(serde_json::json!({})).await;
+        let agent_did = runtime.publish_chat_agent().await.agent_did;
+        let front =
+            crate::tests::support::ServingStatusProxy::start(runtime.graphql(), runtime.node_did())
+                .await;
+        let studio = Self {
+            core,
+            runtime,
+            agent_did,
+            front,
+            _directory: directory,
+        };
+        studio.offline().await?;
+        Ok(studio)
+    }
+
+    fn node(&self) -> &str {
+        self.runtime.node_did()
+    }
+
+    async fn connect(&self, graphql: &str) -> Result<Option<RuntimeConnectionStatus>> {
+        self.core
+            .connect_runtime(RuntimeConnection {
+                node_did: self.node().into(),
+                label: "Studio".into(),
+                graphql: graphql.into(),
+                local_node_home: None,
+                access_request: None,
+                access_state: None,
+            })
+            .await?;
+        Ok(self.core.reconnect_runtime_now(self.node()).await)
+    }
+
+    async fn offline(&self) -> Result<()> {
+        let status = self.connect("http://127.0.0.1:9/api/v0/graphql").await?;
+        assert_eq!(status, Some(RuntimeConnectionStatus::Disconnected));
+        Ok(())
+    }
+
+    async fn online(&self, version: Option<u64>) -> Result<()> {
+        self.front.set_input_version(version);
+        let status = self.connect(self.front.url()).await?;
+        assert_eq!(status, Some(RuntimeConnectionStatus::Connected));
+        Ok(())
+    }
+
+    fn message(&self, id: &str, input: RequestInput<RequestAttachment>) -> MessageSendInput {
+        MessageSendInput {
+            node_did: self.node().into(),
+            session_id: Some(format!("{id}-session")),
+            request_id: Some(id.into()),
+            agent_did: Some(self.agent_did.clone()),
+            content: format!("Read {id}"),
+            input,
+            ..Default::default()
+        }
+    }
+
+    fn goal(&self, id: &str) -> AuthoredGoal {
+        AuthoredGoal {
+            node_did: self.node().into(),
+            command_id: id.into(),
+            session_id: format!("{id}-session"),
+            session_doc_id: None,
+            expected: None,
+            operation: GoalOperation::Create {
+                objective: format!("Read {id}"),
+                token_budget: None,
+            },
+            agent_did: Some(self.agent_did.clone()),
+            input: with_file(NOTE),
+        }
+    }
+
+    async fn pending(&self) -> Result<Vec<outbox::Record>> {
+        Ok(outbox::pending(
+            &self.core.node_arc(),
+            self.core.node_identity().did(),
+            self.node(),
+        )
+        .await?)
+    }
+
+    /// The messages the runtime has.
+    async fn arrived(&self) -> Result<std::collections::BTreeSet<String>> {
+        let rows = self
+            .runtime
+            .user_access()
+            .execute("{ AgentRequest { request_id } }")
+            .await?;
+        let rows = rows["data"]["AgentRequest"]
+            .as_array()
+            .context("requests")?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| row["request_id"].as_str().map(str::to_owned))
+            .collect())
+    }
+
+    async fn shutdown(self) -> Result<()> {
+        self.core.shutdown().await?;
+        self.runtime.shutdown().await;
+        Ok(())
+    }
+}
+
+fn refused<T>(result: Result<T>)
+where
+    T: std::fmt::Debug,
+{
+    let error = result.expect_err("the runtime cannot take files");
+    assert!(error.downcast_ref::<FilesRefused>().is_some(), "{error:#}");
+    assert_eq!(error.to_string(), REFUSED);
+}
+
+fn saved<T>(result: Result<T>)
+where
+    T: std::fmt::Debug,
+{
+    let error = result.expect_err("the runtime cannot be reached");
+    assert!(
+        error.downcast_ref::<SavedForDelivery>().is_some(),
+        "{error:#}"
+    );
+}
+
+#[nuclei::test(threads = 4)]
+async fn an_old_runtime_refuses_a_file_before_it_is_saved() -> Result<()> {
+    use gents_protocol::request_input::AuthoredRequestInput;
+    use gents_protocol::session_input_edit::{PendingMessageEdit, PendingQueueEdit};
+
+    let studio = Studio::start().await?;
+    for version in [Some(3), None] {
+        studio.online(version).await?;
+        let message = studio.message("file", with_file(NOTE));
+        refused(studio.core.send_message(message).await);
+        let goal = studio.goal("goal");
+        refused(
+            studio
+                .core
+                .control_session_goal_correlated(goal, None)
+                .await,
+        );
+        let edit = PendingQueueEdit {
+            expected_request_doc_ids: vec!["queued".into()],
+            selected_request_doc_ids: vec!["queued".into()],
+            messages: vec![PendingMessageEdit {
+                request_doc_id: "queued".into(),
+                content: "Read this".into(),
+                authored_input: Some(AuthoredRequestInput {
+                    attachments: vec![text_file(NOTE)],
+                    ..Default::default()
+                }),
+            }],
+        };
+        refused(
+            studio
+                .core
+                .edit_pending_queue(studio.node(), "queued-session", edit)
+                .await,
+        );
+        assert!(studio.pending().await?.is_empty());
+        assert!(studio.arrived().await?.is_empty());
+    }
+    studio.shutdown().await
+}
+
+#[nuclei::test(threads = 4)]
+async fn an_old_runtime_takes_a_message_without_files() -> Result<()> {
+    let studio = Studio::start().await?;
+    studio.online(Some(3)).await?;
+    let asked = studio.front.asked();
+    let message = studio.message("plain", Default::default());
+    studio.core.send_message(message).await?;
+    assert_eq!(studio.front.asked(), asked);
+    assert_eq!(studio.arrived().await?, ["plain".to_owned()].into());
+    assert!(studio.pending().await?.is_empty());
+    studio.shutdown().await
+}
+
+#[nuclei::test(threads = 4)]
+async fn an_unreachable_runtime_keeps_a_file() -> Result<()> {
+    let studio = Studio::start().await?;
+    let message = studio.message("file", with_file(NOTE));
+    saved(studio.core.send_message(message).await);
+    assert_eq!(studio.pending().await?.len(), 1);
+    studio.shutdown().await
+}
+
+#[nuclei::test(threads = 4)]
+async fn a_runtime_that_returns_old_still_gets_later_messages() -> Result<()> {
+    for taken_back in [false, true] {
+        let studio = Studio::start().await?;
+        let core = &studio.core;
+        let file = studio.message("file", with_file(NOTE));
+        saved(core.send_message(file.clone()).await);
+        let plain = studio.message("plain", Default::default());
+        saved(core.send_message(plain).await);
+
+        studio.online(Some(3)).await?;
+        let asked = studio.front.asked();
+        core.deliver_authored_for(studio.node()).await?;
+        assert_eq!(studio.front.asked() - asked, 1);
+        assert_eq!(studio.arrived().await?, ["plain".to_owned()].into());
+
+        let live = studio.message("live", Default::default());
+        core.send_message(live).await?;
+        refused(core.send_message(file).await);
+        let mut delivered: std::collections::BTreeSet<String> =
+            ["live".to_owned(), "plain".to_owned()].into();
+        assert_eq!(studio.arrived().await?, delivered);
+        let pending = studio.pending().await?;
+        assert_eq!(pending.len(), 1);
+        assert_eq!(
+            pending[0].authored()?.input().attachments,
+            [text_file(NOTE)]
+        );
+
+        if taken_back {
+            assert_eq!(
+                core.withdraw_submission(studio.node(), "file-session", "file")
+                    .await?,
+                SubmissionWithdrawal::Withdrawn
+            );
+        } else {
+            delivered.insert("file".into());
+        }
+        studio.online(Some(4)).await?;
+        core.deliver_authored_for(studio.node()).await?;
+        assert_eq!(studio.arrived().await?, delivered);
+        assert!(studio.pending().await?.is_empty());
+        studio.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[nuclei::test(threads = 4)]
+async fn a_saved_goal_says_why_it_waits_and_can_be_taken_back() -> Result<()> {
+    use crate::types::{GoalSubmissionQuery, GoalSubmissionRecovery};
+
+    let studio = Studio::start().await?;
+    let core = &studio.core;
+    let why = async || {
+        let query = GoalSubmissionQuery {
+            client_did: core.node_identity().did().into(),
+            node_did: studio.node().into(),
+            command_id: "goal".into(),
+        };
+        match crate::commands::recover_goal_submission(core, query).await? {
+            GoalSubmissionRecovery::Retained { refusal, .. } => Ok(refusal),
+            other => anyhow::bail!("the Goal is not saved: {other:?}"),
+        }
+    };
+    saved(
+        core.control_session_goal_correlated(studio.goal("goal"), None)
+            .await,
+    );
+    assert_eq!(why().await?, None);
+    studio.online(Some(3)).await?;
+    core.deliver_authored_for(studio.node()).await?;
+    assert_eq!(why().await?.as_deref(), Some(REFUSED));
+    studio.front.set_input_version(Some(4));
+    assert_eq!(why().await?, None);
+    assert_eq!(
+        core.withdraw_submission(studio.node(), "goal-session", "goal")
+            .await?,
+        SubmissionWithdrawal::Withdrawn
+    );
+    assert!(studio.pending().await?.is_empty());
+    studio.shutdown().await
+}
+
+/// The runtime has both submissions and the client never saw a receipt.
+#[nuclei::test(threads = 4)]
+async fn taking_back_says_whether_the_runtime_was_asked() -> Result<()> {
+    let studio = Studio::start().await?;
+    let core = &studio.core;
+    let (node, client) = (studio.node(), core.node_identity().did());
+    let message = studio.message("message", with_file(NOTE));
+    saved(core.send_message(message.clone()).await);
+    studio.online(Some(4)).await?;
+    gents_session::operations::request::send(
+        &core.session_queue_access(node)?,
+        core.node_identity(),
+        message,
+    )
+    .await?;
+    let goal = AuthoredSubmission::Goal(Box::new(studio.goal("goal")));
+    let goal = outbox::reserve(&core.node_arc(), client, &goal).await?;
+    let mut commands = gents_store::subscription_source::subscribe_collections(
+        studio.runtime.node(),
+        ["AgentSessionGoalControl"],
+    )?;
+    let written = async {
+        while let Some(batch) = commands.recv().await {
+            if batch.changes.iter().any(|change| !change.doc_id.is_empty()) {
+                return Ok(());
+            }
+        }
+        anyhow::bail!("the runtime's command stream closed")
+    };
+    nuclei::select! {
+        answered = core.deliver_authored_record(&goal) => {
+            anyhow::bail!("no Agent runs here to answer the Goal: {answered:?}")
+        }
+        written = written => written?,
+    }
+
+    let submissions = [("message-session", "message"), ("goal-session", "goal")];
+    for (session, id) in submissions {
+        assert_eq!(
+            core.withdraw_submission(node, session, id).await?,
+            SubmissionWithdrawal::Delivered
+        );
+    }
+    assert_eq!(studio.pending().await?.len(), 2);
+    studio.offline().await?;
+    for (session, id) in submissions {
+        assert_eq!(
+            core.withdraw_submission(node, session, id).await?,
+            SubmissionWithdrawal::WithdrawnUnasked
+        );
+    }
+    assert!(studio.pending().await?.is_empty());
+    let command =
+        gents_store::client_journal::records::goal::lookup(&core.node, client, node, "goal");
+    assert!(command.await?.is_none(), "its signed command goes with it");
+
+    studio.online(Some(4)).await?;
+    assert_eq!(
+        core.withdraw_submission(node, "other-session", "never-written")
+            .await?,
+        SubmissionWithdrawal::Withdrawn
+    );
+    studio.shutdown().await
+}

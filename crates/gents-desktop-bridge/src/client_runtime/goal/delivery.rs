@@ -178,6 +178,8 @@ impl ClientRuntime {
             );
         }
         super::ensure_runtime_connection(node_did, self.connection_for_write(node_did)?.as_ref())?;
+        self.refuse_files(node_did, Some(command_id), &goal.input.attachments)
+            .await?;
         let queued = gents_store::client_journal::outbox::reserve(
             &self.node,
             self.node_identity.did(),
@@ -192,20 +194,7 @@ impl ClientRuntime {
                 .context("the acknowledged Goal has no verified receipt");
         }
         self.require_reachable(&queued)?;
-        let _delivery = self.delivery_lock.lock().await;
-        while let Some(next) = gents_store::client_journal::outbox::next(
-            &self.node,
-            self.node_identity.did(),
-            node_did,
-            None,
-        )
-        .await?
-        {
-            self.deliver_authored_record(&next).await?;
-            if next.submission_id == command_id {
-                break;
-            }
-        }
+        self.deliver_through(&queued, false).await?;
         self.recover_goal_submission(node_did, command_id)
             .await?
             .and_then(|retained| retained.receipt)

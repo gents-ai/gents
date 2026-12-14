@@ -250,6 +250,8 @@ fn export_all(dir: &Path) -> Result<(), String> {
         GoalSubmissionReceipt,
         GoalSubmissionOutcome,
         GoalSubmissionRecovery,
+        SubmissionWithdrawRequest,
+        SubmissionWithdrawal,
         PendingQueueEntryView,
         MailboxItemRequest,
         MailboxItemObservationRequest,

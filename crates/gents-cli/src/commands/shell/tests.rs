@@ -881,6 +881,11 @@ async fn serve(State(shared): State<Arc<Shared>>, request: axum::extract::Reques
         });
     }
     let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+    if parts.uri == "/status" {
+        if let Some(answer) = (shared.script)("/status") {
+            return Json(answer).into_response();
+        }
+    }
     let mut held_answer = None;
     if parts.uri.path() == "/api/v0/graphql" {
         let posted: Value = serde_json::from_slice(&body).unwrap_or_default();
@@ -3134,6 +3139,45 @@ async fn a_pasted_image_path_is_sent_as_the_requests_attachment() {
     assert_eq!(input.attachments, [sent.reference().clone()], "{rows}");
     shell.close().await;
     node._node.shutdown().await.expect("node shutdown");
+}
+
+#[nuclei::test]
+async fn an_old_runtime_refuses_an_image_before_it_is_sent() {
+    let node = ChatNode::new().await;
+    let fake = FakeGraphql::start(node, |query| {
+        (query == "/status")
+            .then(|| json!({ "node_did": OWNER, "request_input_contract_version": 3 }))
+    })
+    .await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+    shell.intend(Intent::Send {
+        tab: 1,
+        session: Some("with-image".into()),
+        agent: did("a"),
+        text: "what is [Image #1]".into(),
+        request: uuid::Uuid::new_v4().to_string(),
+        images: vec![gents_shell::source::Image {
+            name: "shot.png".into(),
+            media_type: "image/png".into(),
+            data: "iVBORw0KGgo=".into(),
+        }],
+        steer: false,
+    });
+    let told = shell
+        .until(|update| matches!(update, Update::StartFailed { .. }))
+        .await;
+    let Some(Update::StartFailed { message, .. }) = told.last() else {
+        panic!("{told:?}");
+    };
+    assert_eq!(
+        message,
+        "fixture runs an older version of Gents that cannot take files from this app. Update Gents there, then retry."
+    );
+    let sent = fake.node.run("{ AgentRequest { _docID } }").await;
+    assert_eq!(sent["AgentRequest"], json!([]));
+    shell.close().await;
+    fake.node._node.shutdown().await.expect("node shutdown");
 }
 
 #[nuclei::test]

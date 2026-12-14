@@ -3,8 +3,11 @@ use std::sync::Arc;
 use gents_protocol::{
     authored_submission::AuthoredSubmission,
     document_query::{
-        fields::{client_authored_submission as fields, client_outbox_sequence as sequence},
-        Create, Direction, Filter, Input, Query, Rendered, Selection, Update,
+        fields::{
+            client_authored_submission as fields, client_outbox_sequence as sequence,
+            pending_chat_submission as pending_goal,
+        },
+        Create, Delete, Direction, Filter, Input, Query, Rendered, Selection, Update,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -82,13 +85,42 @@ pub fn requires_retained_chat_binding(ordinary: bool, local_binding: bool) -> bo
     ordinary && local_binding
 }
 
-pub fn select<'a>(pending: &'a [String], steer: Option<&str>) -> Option<&'a str> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Withdrawal {
+    Withdrawn,
+    Delivered,
+    Refused,
+}
+
+pub fn withdraw_decision(binding: bool, exists: bool, pending: bool) -> Withdrawal {
+    if !binding {
+        Withdrawal::Refused
+    } else if exists && !pending {
+        Withdrawal::Delivered
+    } else {
+        Withdrawal::Withdrawn
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SavedSend {
+    pub id: String,
+    pub has_files: bool,
+}
+
+pub fn select<'a>(
+    pending: &'a [SavedSend],
+    takes_files: bool,
+    steer: Option<&str>,
+) -> Option<&'a str> {
+    let mut ready = pending
+        .iter()
+        .filter(|send| takes_files || !send.has_files)
+        .map(|send| send.id.as_str());
     match steer {
-        None => pending.first().map(String::as_str),
-        Some(id) => pending
-            .iter()
-            .find(|pending| pending.as_str() == id)
-            .map(String::as_str),
+        None => ready.next(),
+        Some(id) => ready.find(|ready| *ready == id),
     }
 }
 
@@ -119,6 +151,12 @@ impl Record {
             return Err(OutboxError::Binding);
         }
         Ok(authored)
+    }
+
+    /// An unreadable record has none: its own delivery reports it.
+    pub fn has_files(&self) -> bool {
+        self.authored()
+            .is_ok_and(|authored| !authored.input().attachments.is_empty())
     }
 }
 
@@ -408,20 +446,57 @@ pub async fn acknowledge(
     .await
 }
 
-pub async fn next(
+/// The record delivery attempts next out of `pending`, in the order they were
+/// written.
+pub fn next<'a>(
+    pending: &'a [Record],
+    takes_files: bool,
+    steer: Option<&str>,
+) -> Option<&'a Record> {
+    let sends = pending
+        .iter()
+        .map(|record| SavedSend {
+            id: record.submission_id.clone(),
+            has_files: record.has_files(),
+        })
+        .collect::<Vec<_>>();
+    let id = select(&sends, takes_files, steer)?;
+    pending.iter().find(|record| record.submission_id == id)
+}
+
+/// Takes a saved submission back. The caller holds the delivery lock. A saved
+/// Goal's signed command goes with it.
+pub async fn withdraw(
     node: &Arc<defra_node::Node>,
     client: &str,
     runtime: &str,
-    steer: Option<&str>,
-) -> Result<Option<Record>, OutboxError> {
-    let pending = pending(node, client, runtime).await?;
-    let ids = pending
-        .iter()
-        .map(|record| record.submission_id.clone())
-        .collect::<Vec<_>>();
-    Ok(select(&ids, steer)
-        .and_then(|id| pending.iter().find(|record| record.submission_id == id))
-        .cloned())
+    submission: &str,
+) -> Result<Withdrawal, OutboxError> {
+    ConfigAccess::transact_local_idempotent(
+        node,
+        Some(client.parse()?),
+        IdempotentTransactionRetry::Standard,
+        "client.outbox.withdraw",
+        |txn| {
+            Box::pin(async move {
+                let existing = retained(txn, client, runtime, submission).await?;
+                let decision = withdraw_decision(
+                    node.node_identity_did() == Some(client),
+                    existing.is_some(),
+                    existing.as_ref().is_some_and(|record| record.pending),
+                );
+                if let (Withdrawal::Withdrawn, Some(record)) = (decision, existing) {
+                    let delete = Delete::<fields::Doc>::doc(record.doc_id).render();
+                    written(&txn.run(&delete).await?, "delete_ClientAuthoredSubmission")?;
+                    let command =
+                        Delete::matching(Filter::eq(pending_goal::REQUEST_ID, submission)).render();
+                    txn.run(&command).await?;
+                }
+                Ok(decision)
+            })
+        },
+    )
+    .await
 }
 
 pub async fn lookup(

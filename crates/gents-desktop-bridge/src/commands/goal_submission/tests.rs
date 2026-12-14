@@ -18,6 +18,13 @@ fn goal_delivery_wire_commands_preserve_native_receipt_lifetime() -> Result<()> 
             args
         }),
         ("desktop_goal_submission_acknowledge", submission()),
+        (
+            "desktop_submission_withdraw",
+            json!({"request": {
+                "clientDid":"client", "nodeDid":"node", "sessionId":"session",
+                "submissionId":"command",
+            }}),
+        ),
     ] {
         let command: ClientCommand = serde_json::from_value(json!({"name":name,"args":args}))?;
         assert!(!command.is_cancellable());

@@ -70,8 +70,7 @@ async fn offline_authored_intents_retain_order_binding_and_preparation_after_reo
         vec!["offline-chat", "offline-goal"]
     );
     assert_eq!(
-        next(&node, client.did(), chat.node_did(), Some("offline-goal"))
-            .await?
+        next(&before, true, Some("offline-goal"))
             .unwrap()
             .submission_id,
         second.submission_id
@@ -109,10 +108,13 @@ async fn offline_authored_intents_retain_order_binding_and_preparation_after_reo
     assert!(!acknowledge(&node, &unrelated, true).await?);
     assert!(acknowledge(&node, &restored[0], true).await?);
     assert_eq!(
-        next(&node, client.did(), chat.node_did(), None)
-            .await?
-            .unwrap()
-            .submission_id,
+        next(
+            &pending(&node, client.did(), chat.node_did()).await?,
+            true,
+            None
+        )
+        .unwrap()
+        .submission_id,
         second.submission_id
     );
     let confirmed = reserve(&node, client.did(), &chat).await?;
@@ -123,6 +125,27 @@ async fn offline_authored_intents_retain_order_binding_and_preparation_after_reo
         reserve(&node, client.did(), &changed).await,
         Err(OutboxError::Binding)
     ));
+
+    let take_back =
+        async |client: &str, id: &str| withdraw(&node, client, chat.node_did(), id).await;
+    let other = crate::identity::KeyIdentity::load_or_create(home.path().join("other.key"), None)?;
+    assert!(take_back(other.did(), "offline-goal").await.is_err());
+    assert_eq!(
+        take_back(client.did(), "offline-chat").await?,
+        Withdrawal::Delivered
+    );
+    let kept = async |id: &str| lookup(&node, client.did(), chat.node_did(), id).await;
+    assert!(kept("offline-chat").await?.is_some());
+    assert!(kept("offline-goal").await?.is_some());
+    for _ in 0..2 {
+        assert_eq!(
+            take_back(client.did(), "offline-goal").await?,
+            Withdrawal::Withdrawn
+        );
+        assert!(kept("offline-goal").await?.is_none());
+    }
+    let again = reserve(&node, client.did(), &goal).await?;
+    assert!(again.pending && again.prepared.is_none());
     node.shutdown().await?;
     Ok(())
 }

@@ -166,6 +166,14 @@ impl ClientRuntime {
     ) -> Result<gents_protocol::session_input_edit::SessionInputEditReceipt> {
         let peer = self.connection_for_write(node_did)?;
         ensure_runtime_connection(node_did, peer.as_ref())?;
+        let has_files = edit
+            .messages
+            .iter()
+            .filter_map(|message| message.authored_input.as_ref())
+            .any(|input| !input.attachments.is_empty());
+        if has_files && !self.takes_files(node_did).await? {
+            return Err(self.files_refused(node_did).into());
+        }
         let (signer, admission, _) = self.request_authority(node_did, peer.as_ref()).await?;
         let selected_doc_ids = edit.selected_request_doc_ids.clone();
         let access = self.session_queue_access(node_did)?;

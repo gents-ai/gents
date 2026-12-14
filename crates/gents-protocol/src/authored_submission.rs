@@ -52,6 +52,13 @@ impl AuthoredSubmission {
             Self::Goal(input) => Some(&input.session_id),
         }
     }
+
+    pub fn input(&self) -> &RequestInput<RequestAttachment> {
+        match self {
+            Self::Chat(submission) => &submission.input,
+            Self::Goal(submission) => &submission.input,
+        }
+    }
 }
 
 pub fn authored_session_id(submission: &str, session: Option<&str>) -> String {

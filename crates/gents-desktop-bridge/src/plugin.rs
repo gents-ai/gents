@@ -150,6 +150,7 @@ where
             tauri_commands::chat::desktop_goal_submission_recover,
             tauri_commands::chat::desktop_goal_submission_resume,
             tauri_commands::chat::desktop_goal_submission_acknowledge,
+            tauri_commands::chat::desktop_submission_withdraw,
             tauri_commands::chat::desktop_session_fork_before_message,
             tauri_commands::chat::desktop_session_rename,
             tauri_commands::chat::desktop_session_archive,

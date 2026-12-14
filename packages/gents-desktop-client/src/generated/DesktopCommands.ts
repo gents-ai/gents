@@ -141,6 +141,8 @@ import type { SessionRowsView } from "./SessionRowsView.js";
 import type { SessionRowsWindow } from "./SessionRowsWindow.js";
 import type { SkillDeleteRequest } from "./SkillDeleteRequest.js";
 import type { SkillSaveRequest } from "./SkillSaveRequest.js";
+import type { SubmissionWithdrawRequest } from "./SubmissionWithdrawRequest.js";
+import type { SubmissionWithdrawal } from "./SubmissionWithdrawal.js";
 import type { TaskDeleteRequest } from "./TaskDeleteRequest.js";
 import type { TaskRunRequest } from "./TaskRunRequest.js";
 import type { TaskRunResult } from "./TaskRunResult.js";
@@ -291,6 +293,7 @@ export type DesktopCommands = {
   desktop_set_selected_node: { args: { nodeDid?: string | null }; result: void };
   desktop_skill_delete: { args: { request: SkillDeleteRequest }; result: DesktopClientSnapshot };
   desktop_skill_save: { args: { request: SkillSaveRequest }; result: DesktopClientSnapshot };
+  desktop_submission_withdraw: { args: { request: SubmissionWithdrawRequest }; result: SubmissionWithdrawal };
   desktop_task_delete: { args: { request: TaskDeleteRequest }; result: DesktopClientSnapshot };
   desktop_task_run: { args: { request: TaskRunRequest }; result: TaskRunResult };
   desktop_task_save: { args: { request: TaskSaveRequest }; result: DesktopClientSnapshot };

@@ -40,6 +40,7 @@ use gents_shell::source::{
     Queued, Readiness, SavedAccount, Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
+use gents_store::runtime_status::{takes_files, FilesRefused};
 use nuclei::sync::mpsc;
 use nuclei::sync::CancellationToken;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
@@ -2874,7 +2875,7 @@ impl Source {
             delivery,
             ..Default::default()
         };
-        let submitted = submit(&work, input).await;
+        let submitted = submit(&work, &self.node.name, input).await;
         if self.open.insert(session.clone()) {
             self.reread_work();
         }
@@ -3252,7 +3253,15 @@ fn attached(images: Vec<Image>) -> RequestInput<RequestAttachment> {
 
 /// The user's message, queued behind a turn still running in the session unless it steers into
 /// it.
-async fn submit(work: &Work, input: MessageSendInput) -> anyhow::Result<RequestReceipt> {
+async fn submit(
+    work: &Work,
+    runtime: &str,
+    input: MessageSendInput,
+) -> anyhow::Result<RequestReceipt> {
+    if !input.input.attachments.is_empty() && !takes_files(&work.endpoint, &input.node_did).await? {
+        let runtime = runtime.to_owned();
+        return Err(FilesRefused { runtime }.into());
+    }
     let access = work.access();
     let signer = crate::request_helpers::client_signer(&access)?;
     let sent = gents::operations::request::send(&access, &signer, input).await;

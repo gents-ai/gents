@@ -132,6 +132,22 @@ async fn retained_control(
     Ok(Some(row.clone()))
 }
 
+/// Whether the home holds the Goal command of this identity, answered or not.
+pub async fn holds_session_goal_control(access: &ConfigAccess, command_id: &str) -> Result<bool> {
+    use gents_protocol::document_query::{
+        fields::agent_session_goal_control as fields, Filter, Query, Selection,
+    };
+    let query = Query::select(Selection::<fields::Doc>::doc_id())
+        .filter(Filter::eq(fields::COMMAND_ID, command_id))
+        .limit(1)
+        .render();
+    let response = access.read(&query).await?;
+    let rows = response["data"]["AgentSessionGoalControl"]
+        .as_array()
+        .context("goal command observation omitted its records")?;
+    Ok(!rows.is_empty())
+}
+
 async fn verified_receipt(
     row: &serde_json::Value,
     signer: &dyn NodeIdentity,

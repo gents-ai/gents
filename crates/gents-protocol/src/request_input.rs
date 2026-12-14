@@ -178,13 +178,6 @@ impl<A> RequestInput<A> {
             &self.attachments,
         )
     }
-}
-
-impl RequestInput {
-    /// The destination validates an inherited directory using its existing policy.
-    pub fn agent_new_cwd(&self, same_node: bool) -> Option<String> {
-        same_node.then(|| self.cwd.clone()).flatten()
-    }
 
     /// The serving runtime must advertise support before a client publishes
     /// typed captures. This observation grants no request or workspace authority.
@@ -196,6 +189,13 @@ impl RequestInput {
                 .iter()
                 .all(|context| context.source != CapturedContextSource::Composer)
                 || matches!(runtime_version, Some(3 | 4)))
+    }
+}
+
+impl RequestInput {
+    /// The destination validates an inherited directory using its existing policy.
+    pub fn agent_new_cwd(&self, same_node: bool) -> Option<String> {
+        same_node.then(|| self.cwd.clone()).flatten()
     }
 
     pub fn goal_assignment_compatible(&self, runtime_version: Option<u64>) -> bool {
