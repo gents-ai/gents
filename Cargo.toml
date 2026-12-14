@@ -96,8 +96,8 @@ hyper-util = { version = "0.1.20", default-features = false, features = ["server
 nuclei = "0.5.10"
 tower-service = "0.3"
 url = "2"
-crdt = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-cursor = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
+crdt = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+cursor = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 clap = { version = "4", features = ["derive", "env"] }
@@ -110,15 +110,15 @@ clap = { version = "4", features = ["derive", "env"] }
 # Branch-head reclamation must commit and head queries must avoid reclaimed
 # tombstone history (defradb.rs#1858, #1861, #1876–#1878; gents#2103).
 # The Regolith range bound also prevents scans from walking beyond their prefix.
-acp = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-crypto = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
+acp = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+crypto = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
 pinc-crypto = "=0.1.0"
-blockstore = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-defra-core = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-db = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf", default-features = false, features = ["native"] }
-document = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
+blockstore = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+defra-core = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+db = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35", default-features = false, features = ["native"] }
+document = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
 gents-protocol = { path = "crates/gents-protocol" }
 gents-store = { path = "crates/gents-store" }
 gents-documents = { path = "crates/gents-documents" }
@@ -148,14 +148,14 @@ gents-lean-vocab = { path = "crates/gents-lean-vocab" }
 gents-workspace-hack = { path = "crates/gents-workspace-hack" }
 # Keep DefraDB defaults off: Gents selects PINC P2P and Lens execution, and
 # enables Vera document ACP only through its `vera` feature (embedded Vera).
-defra-node = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf", default-features = false }
-defra-http = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-defra-p2p-adapter = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf", default-features = false }
+defra-node = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35", default-features = false }
+defra-http = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+defra-p2p-adapter = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35", default-features = false }
 dirs = "7"
-events = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
+events = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
 hostname = "0.4"
-identity = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-lens = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf", default-features = false }
+identity = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+lens = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35", default-features = false }
 mimalloc = "0.1.52"
 # `unstable_machinery` carries no semver guarantee. The vocabulary walk in
 # `check_template_vocabulary` (crates/gents/src/documents/template/mod.rs) matches every
@@ -166,20 +166,20 @@ opentelemetry = { version = "0.32", default-features = false, features = ["trace
 opentelemetry-http = { version = "0.32", default-features = false }
 opentelemetry-otlp = { version = "0.32", default-features = false, features = ["trace", "http-proto"] }
 opentelemetry_sdk = { version = "0.32", default-features = false, features = ["trace"] }
-p2p = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-query = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
+p2p = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+query = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
 rapidhash = { version = "4.5.1", features = ["unsafe"] }
-schema = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-storage = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-vera = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-vera-delegation = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-vera-embedded = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
-workers = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
+schema = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+storage = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+vera = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+vera-delegation = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+vera-embedded = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
+workers = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" }
 # The revision DefraDB's vera-embedded builds the node from, for its start errors.
-vera-node = { git = "https://github.com/sourcenetwork/vera.rs", rev = "a62c8aa878aa5e484a920da6ed6bf850cb0fde49" }
-vera-crypto = { git = "https://github.com/sourcenetwork/vera.rs", rev = "a62c8aa878aa5e484a920da6ed6bf850cb0fde49" }
+vera-node = { git = "https://github.com/sourcenetwork/vera.rs", rev = "0f56ec8a2ce2e94c9a743d7e6ffbaf25861cea22" }
+vera-crypto = { git = "https://github.com/sourcenetwork/vera.rs", rev = "0f56ec8a2ce2e94c9a743d7e6ffbaf25861cea22" }
 # The DID vera.rs seeds genesis policies under (`acp::GENESIS_POLICY_CREATOR`).
-vera-modules = { git = "https://github.com/sourcenetwork/vera.rs", rev = "a62c8aa878aa5e484a920da6ed6bf850cb0fde49" }
+vera-modules = { git = "https://github.com/sourcenetwork/vera.rs", rev = "0f56ec8a2ce2e94c9a743d7e6ffbaf25861cea22" }
 rand = "0.10"
 serde = { version = "1", features = ["derive"] }
 # Capture storage peels bounded envelopes through RawValue and requires exact
@@ -256,10 +256,10 @@ opt-level = 1
 regolith = { git = "https://github.com/sourcenetwork/regolith", tag = "v0.2.6" }
 # Temporary: the Vera crates DefraDB's embedded node is built from, at the
 # revision its vera-node is pinned to, until Vera publishes them.
-vera-client = { git = "https://github.com/sourcenetwork/vera.rs", rev = "a62c8aa878aa5e484a920da6ed6bf850cb0fde49" }
-vera-crypto = { git = "https://github.com/sourcenetwork/vera.rs", rev = "a62c8aa878aa5e484a920da6ed6bf850cb0fde49" }
-vera-domain = { git = "https://github.com/sourcenetwork/vera.rs", rev = "a62c8aa878aa5e484a920da6ed6bf850cb0fde49" }
-vera-identity = { git = "https://github.com/sourcenetwork/vera.rs", rev = "a62c8aa878aa5e484a920da6ed6bf850cb0fde49" }
-vera-light-client = { git = "https://github.com/sourcenetwork/vera.rs", rev = "a62c8aa878aa5e484a920da6ed6bf850cb0fde49" }
-vera-modules = { git = "https://github.com/sourcenetwork/vera.rs", rev = "a62c8aa878aa5e484a920da6ed6bf850cb0fde49" }
-vera-permission = { git = "https://github.com/sourcenetwork/vera.rs", rev = "a62c8aa878aa5e484a920da6ed6bf850cb0fde49" }
+vera-client = { git = "https://github.com/sourcenetwork/vera.rs", rev = "0f56ec8a2ce2e94c9a743d7e6ffbaf25861cea22" }
+vera-crypto = { git = "https://github.com/sourcenetwork/vera.rs", rev = "0f56ec8a2ce2e94c9a743d7e6ffbaf25861cea22" }
+vera-domain = { git = "https://github.com/sourcenetwork/vera.rs", rev = "0f56ec8a2ce2e94c9a743d7e6ffbaf25861cea22" }
+vera-identity = { git = "https://github.com/sourcenetwork/vera.rs", rev = "0f56ec8a2ce2e94c9a743d7e6ffbaf25861cea22" }
+vera-light-client = { git = "https://github.com/sourcenetwork/vera.rs", rev = "0f56ec8a2ce2e94c9a743d7e6ffbaf25861cea22" }
+vera-modules = { git = "https://github.com/sourcenetwork/vera.rs", rev = "0f56ec8a2ce2e94c9a743d7e6ffbaf25861cea22" }
+vera-permission = { git = "https://github.com/sourcenetwork/vera.rs", rev = "0f56ec8a2ce2e94c9a743d7e6ffbaf25861cea22" }

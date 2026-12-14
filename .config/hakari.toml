@@ -17,8 +17,8 @@ third-party = [
     { name = "tokio" },
     { name = "tokio-util" },
     { name = "hyper-util" },
-    { name = "edge", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" },
-    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" },
+    { name = "edge", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" },
+    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" },
     { name = "afterburner", git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" },
     { name = "afterburner-wasi", git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" },
 ]
@@ -29,8 +29,8 @@ third-party = [
 # The revision is the DefraDB pin in Cargo.toml.
 [traversal-excludes]
 third-party = [
-    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" },
-    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" },
-    { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "a62c8aa878aa5e484a920da6ed6bf850cb0fde49" },
-    { name = "vera-modules", git = "https://github.com/sourcenetwork/vera.rs", rev = "a62c8aa878aa5e484a920da6ed6bf850cb0fde49" },
+    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" },
+    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "633d27db2cd623bf52890945b694064651a1dd35" },
+    { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "0f56ec8a2ce2e94c9a743d7e6ffbaf25861cea22" },
+    { name = "vera-modules", git = "https://github.com/sourcenetwork/vera.rs", rev = "0f56ec8a2ce2e94c9a743d7e6ffbaf25861cea22" },
 ]

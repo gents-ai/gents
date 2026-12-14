@@ -175,11 +175,20 @@ async fn a_home_on_one_device_starts_its_node_without_switching() -> anyhow::Res
         "{refused}"
     );
     let hosted = solo.embedded_vera().expect("the home runs its node");
-    hosted
-        .transport(Duration::from_secs(10))
-        .call("vera_nodeStatus", serde_json::json!([]), 1 << 20)
-        .await
-        .expect("the node serves on");
+    let transport = hosted.transport(Duration::from_secs(10));
+    let height = async || {
+        let status = transport
+            .call("vera_nodeStatus", serde_json::json!([]), 1 << 20)
+            .await
+            .expect("the node serves on");
+        status["finalizedHeight"]
+            .as_u64()
+            .expect("finalized height")
+    };
+    let idle = height().await;
+    assert!(idle > 0);
+    nuclei::time::sleep(Duration::from_secs(12)).await;
+    assert_eq!(height().await, idle, "idle home finalized an empty block");
     solo.shutdown().await?;
     Ok(())
 }
