@@ -4,6 +4,8 @@ use gents_observe::client_projection::observe::RuntimeConnectionStatus;
 use gents_protocol::{
     authored_submission::AuthoredSubmission,
     operations::request::{MessageSendInput, RequestOperationError},
+    request_admission::AgentRequestCreate,
+    request_input::{AttachmentFile, RequestAttachment, RequestInput},
 };
 use gents_store::client_journal::outbox;
 use std::sync::{atomic::Ordering, Arc};
@@ -21,6 +23,20 @@ impl SavedForDelivery {
     pub fn in_error<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a Self> {
         gents_protocol::error_chain::find_source::<Self>(error)
     }
+}
+
+/// The files a saved submission goes out with: the ones the person attached,
+/// when they are the ones the request was signed over.
+pub(super) fn signed_files(
+    input: RequestInput<RequestAttachment>,
+    signed: &RequestInput,
+) -> Result<Vec<AttachmentFile>> {
+    let (original, files) = input.freeze()?;
+    anyhow::ensure!(
+        original.attachments == signed.attachments,
+        "The saved files are not the ones that were signed, so nothing was sent. Discard this and attach the files again."
+    );
+    Ok(files)
 }
 
 impl ClientRuntime {
@@ -184,8 +200,8 @@ impl ClientRuntime {
             AuthoredSubmission::Chat(input) => {
                 let access = self.session_queue_access(&record.node_did)?;
                 let receipt = if let Some(prepared) = &record.prepared {
-                    let create = serde_json::from_str(prepared)?;
-                    let (_, files) = input.input.freeze()?;
+                    let create: AgentRequestCreate = serde_json::from_str(prepared)?;
+                    let files = signed_files(input.input, &create.input)?;
                     gents_session::operations::request::send_prepared(
                         &access,
                         &self.node_identity,

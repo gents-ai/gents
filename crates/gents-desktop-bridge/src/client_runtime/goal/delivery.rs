@@ -4,6 +4,7 @@ use gents_protocol::goal_control::SessionGoalControlReceipt;
 use gents_protocol::request_input::AttachmentFile;
 use gents_store::identity::NodeIdentity;
 
+use crate::client_runtime::authored_delivery::signed_files;
 use crate::client_runtime::ClientRuntime;
 use gents_protocol::goal_control::GoalSubmissionReference;
 use gents_store::client_journal::{goal_delivery, records};
@@ -250,7 +251,14 @@ impl ClientRuntime {
             let proposal = goal_delivery::Record::proposal(intent, command)?;
             records::goal::reserve(&self.node_arc(), &proposal).await?
         };
-        let (_, files) = input.input.freeze()?;
+        let signed = record
+            .prepared
+            .as_ref()
+            .and_then(|command| command.initial_request.as_ref());
+        let files = match signed {
+            Some(request) => signed_files(input.input, &request.input)?,
+            None => Vec::new(),
+        };
         let receipt = self
             .resume_goal_submission(node_did, &record.reference, &files)
             .await?;

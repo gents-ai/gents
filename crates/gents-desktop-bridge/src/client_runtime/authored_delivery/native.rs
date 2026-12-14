@@ -1,8 +1,11 @@
 use super::*;
 use anyhow::Context;
 use gents_protocol::{
-    authored_submission::AuthoredGoal, goal_control::GoalOperation,
-    operations::request::MessageSendInput, runtime_connection::RuntimeConnection,
+    authored_submission::AuthoredGoal,
+    goal_control::GoalOperation,
+    operations::request::MessageSendInput,
+    request_input::{RequestAttachment, RequestInput},
+    runtime_connection::RuntimeConnection,
 };
 use gents_store::client_journal::outbox;
 use gents_store::client_journal::paths::DesktopPaths;
@@ -309,6 +312,138 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
     assert_eq!(blank_pending.len(), 1);
     assert_eq!(blank_pending[0].submission_id, blank_saved.submission_id);
 
+    core.shutdown().await?;
+    runtime.shutdown().await;
+    Ok(())
+}
+
+fn text_file(data: &str) -> RequestAttachment {
+    RequestAttachment {
+        name: "note.txt".into(),
+        media_type: "text/plain".into(),
+        data: data.into(),
+    }
+}
+
+fn with_file(data: &str) -> RequestInput<RequestAttachment> {
+    RequestInput {
+        attachments: vec![text_file(data)],
+        ..Default::default()
+    }
+}
+
+#[nuclei::test(threads = 4)]
+async fn a_saved_send_refuses_bytes_that_differ_from_what_was_signed() -> Result<()> {
+    use gents_store::client_journal::{goal_delivery, records};
+
+    const WRITTEN: &str = "bm90ZQ==";
+    const SIGNED: &str = "b3RoZXI=";
+    let directory = tempfile::tempdir()?;
+    let core = Arc::new(
+        ClientRuntime::start_with_paths_and_options(
+            DesktopPaths::from_root(directory.path()),
+            crate::client_test_support::file_journal_options(),
+        )
+        .await?,
+    );
+    let runtime = gents::client_test_support::ServedRuntimeHome::start_unpublished_for(Arc::new(
+        core.node_identity().clone(),
+    ))
+    .await;
+    runtime.publish_node(serde_json::json!({})).await;
+    let agent = runtime.publish_chat_agent().await;
+    crate::client_test_support::connect_runtime(&runtime, &core).await;
+    let client = core.node_identity().did();
+
+    let message = |data: &str| MessageSendInput {
+        node_did: runtime.node_did().into(),
+        session_id: Some("signed-chat-session".into()),
+        request_id: Some("signed-chat-request".into()),
+        agent_did: Some(agent.agent_did.clone()),
+        content: "Read this".into(),
+        input: with_file(data),
+        ..Default::default()
+    };
+    let saved = AuthoredSubmission::Chat(Box::new(message(WRITTEN)));
+    let saved = outbox::reserve(&core.node, client, &saved).await?;
+    let (route, body) = message(SIGNED).into_parts();
+    let (sign, signed) = nuclei::sync::oneshot::channel();
+    gents_session::operations::request::send_retaining(
+        &core.session_queue_access(runtime.node_did())?,
+        &core.node_identity,
+        route,
+        |_, _| std::future::ready(Ok(body)),
+        |create| {
+            sign.send(create).expect("the signed request is read");
+            std::future::ready(Err(RequestOperationError::ContentRequired))
+        },
+    )
+    .await
+    .expect_err("the request is signed and not sent");
+    outbox::prepare(&core.node, &saved, &serde_json::to_string(&signed.await?)?).await?;
+
+    let goal = |data: &str| AuthoredGoal {
+        node_did: runtime.node_did().into(),
+        command_id: "signed-goal-command".into(),
+        session_id: "signed-goal-session".into(),
+        session_doc_id: None,
+        expected: None,
+        operation: GoalOperation::Create {
+            objective: "Read this".into(),
+            token_budget: None,
+        },
+        agent_did: Some(agent.agent_did.clone()),
+        input: with_file(data),
+    };
+    let written = goal(WRITTEN);
+    let intent = goal_delivery::Intent::new(
+        client.into(),
+        written.node_did.clone(),
+        written.command_id.clone(),
+        written.session_id.clone(),
+        &serde_json::to_vec(&(
+            &written.session_doc_id,
+            &written.expected,
+            &written.operation,
+            written.agent_did.as_deref(),
+            &written.input,
+        ))?,
+    );
+    let saved_goal = AuthoredSubmission::Goal(Box::new(written));
+    let saved_goal = outbox::reserve(&core.node, client, &saved_goal).await?;
+    let (_, command) = core.prepare_session_goal_command(goal(SIGNED)).await?;
+    records::goal::reserve(
+        &core.node,
+        &goal_delivery::Record::proposal(intent, command)?,
+    )
+    .await?;
+
+    for error in [
+        core.deliver_authored_for(runtime.node_did())
+            .await
+            .unwrap_err(),
+        core.deliver_authored_record(&saved_goal).await.unwrap_err(),
+    ] {
+        assert_eq!(
+            error.to_string(),
+            "The saved files are not the ones that were signed, so nothing was sent. Discard this and attach the files again."
+        );
+    }
+    let sent = runtime
+        .user_access()
+        .execute(
+            "{ AgentRequest { _docID } AgentSessionGoalControl { _docID } Attachment { _docID } }",
+        )
+        .await?;
+    for collection in ["AgentRequest", "AgentSessionGoalControl", "Attachment"] {
+        assert_eq!(sent["data"][collection], serde_json::json!([]), "{sent}");
+    }
+    assert_eq!(
+        outbox::pending(&core.node, client, runtime.node_did())
+            .await?
+            .len(),
+        2
+    );
     core.shutdown().await?;
     runtime.shutdown().await;
     Ok(())

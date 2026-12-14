@@ -48,7 +48,7 @@ impl ClientRuntime {
         .await
     }
 
-    async fn prepare_session_goal_command(
+    pub(super) async fn prepare_session_goal_command(
         &self,
         goal: AuthoredGoal,
     ) -> Result<(
