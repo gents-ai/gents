@@ -18,7 +18,8 @@ path = "tests/e2e_triggers.rs"
 [features]
 # Gents executes Lens migrations at runtime, so keep Wasmtime explicit; Vera
 # document ACP stays behind the `vera` feature instead of DefraDB's default.
-default = [
+default = ["runtime-core", "memory-embed"]
+runtime-core = [
     "defra-node/http",
     "defra-node/p2p",
     "defra-node/wasmtime-runtime",

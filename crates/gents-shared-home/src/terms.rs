@@ -10,9 +10,9 @@
 
 use gents_store::local::document_acp::{embedded_vera, DocumentAcpError};
 use serde::{Deserialize, Serialize};
-use vera_embedded::{DeviceApproval, TermApproval, TermCertificate, TermChange};
+use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
 
-use super::{Account, ApprovalError, Result};
+use super::{Account, AccountRecoveryProposal, ApprovalError, Result};
 
 /// A device of the account asked to approve a term change with its
 /// transport key: this device's own node, or another device reached over the
@@ -112,23 +112,12 @@ pub(super) fn next_account_change(
 /// deployment's only operator.
 pub(super) async fn by_account(
     change: TermChange,
-    (owner, account): Account<'_>,
+    account: Account<'_>,
 ) -> Result<TermCertificate> {
-    let signature = owner
-        .sign_as_account(account, &change.signing_digest())
-        .await
-        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
-    let signature: [u8; 64] = signature.try_into().map_err(|_| {
-        DocumentAcpError::NotMoved("the account's signature is not 64 bytes".into())
-    })?;
-    Ok(TermCertificate::by_operators(
-        change,
-        vec![TermApproval {
-            signer: 0,
-            signature: signature.into(),
-            webauthn: None,
-        }],
-    ))
+    AccountRecoveryProposal::from_term_change(change)
+        .approve(account)
+        .await?
+        .into_verified_term_certificate(account.1)
 }
 
 /// Undo the handover `hosted` announced and report `error`: no certificate
