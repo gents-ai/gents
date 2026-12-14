@@ -1568,6 +1568,11 @@ async fn initialize_runtime_home(
         enabled: true,
         tags,
         request_workers: None,
+        // A reinitialized home keeps the cap its operator set; dropping it would
+        // let the next start allow workerless waits again.
+        wait_cap: existing_default_agent
+            .as_ref()
+            .and_then(|agent| agent.wait_cap),
         created_at: Some(chrono::Utc::now().to_rfc3339()),
     };
     if let Some(error) = tools

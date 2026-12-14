@@ -2226,7 +2226,7 @@ async fn title_audit_is_dispatched_once_by_watcher_router_and_daemon() {
                 daemon
                     .run(
                         daemon_rx,
-                        crate::runtime::agent::worker_capacity::WorkerCapacity::new(1),
+                        crate::runtime::agent::worker_capacity::WorkerCapacity::new(1, 1),
                         daemon_shutdown,
                     )
                     .await
@@ -2285,7 +2285,7 @@ async fn start_owned_title_daemon(
         daemon
             .run(
                 Arc::new(nuclei::sync::Mutex::new(receiver)),
-                crate::runtime::agent::worker_capacity::WorkerCapacity::new(1),
+                crate::runtime::agent::worker_capacity::WorkerCapacity::new(1, 1),
                 shutdown_rx,
             )
             .await

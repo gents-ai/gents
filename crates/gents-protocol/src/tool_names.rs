@@ -312,6 +312,15 @@ pub fn process_verb_from_str(arguments: &str) -> ProcessVerb {
         .unwrap_or(ProcessVerb::Unknown)
 }
 
+/// Lean `ToolPolicy.CommandVerbs.classifyProcessArgv` reads the words a `process`
+/// call carries; this is how the caller gets them.
+pub fn process_argv_from_str(arguments: &str) -> Vec<String> {
+    serde_json::from_str::<Value>(arguments)
+        .ok()
+        .and_then(|value| extract_argv(&value))
+        .unwrap_or_default()
+}
+
 pub fn is_session_message_call(tool_name: &str, arguments: &Value) -> bool {
     tool_name == AGENT_TOOL_NAME && agent_verb_from_value(arguments).is_session_message()
 }

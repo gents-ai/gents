@@ -34,6 +34,10 @@ pub(super) struct InferencePreparation<'a> {
     pub(super) history: &'a [TaggedMessage],
     pub(super) wake_notifications: &'a [TaggedMessage],
     pub(super) in_flight_selection: &'a Arc<super::super::in_flight_selection::InFlightSelection>,
+    /// The worker permit of the request this preparation serves, once the
+    /// claim has bound it. `None` for a request admitted without a permit.
+    pub(super) worker:
+        Option<&'a std::sync::Arc<crate::runtime::agent::worker_capacity::WorkerLease>>,
 }
 
 pub(super) struct PreparedInference<M> {
@@ -366,6 +370,7 @@ where
             request_deadline,
             inference_observation,
             resume_from_history,
+            worker,
             ..
         } = preparation;
         let output_obligation_gate =
@@ -387,6 +392,9 @@ where
         .await?
         .with_managed_identity(self.agent_config.agent_identity.as_ref())?
         .with_inference_observation(inference_observation.clone())
+        .with_request_worker(worker.map(|lease| {
+            lease.clone() as std::sync::Arc<dyn gents_loop::session_hook::RequestWorker>
+        }))
         .with_background_tool_registry(self.background_tool_registry.clone())
         .with_background_execution_registry(self.background_execution_registry.clone())
         .with_operator_tool_root(self.operator_tool_root.clone())

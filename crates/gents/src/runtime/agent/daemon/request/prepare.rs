@@ -35,6 +35,10 @@ pub(in crate::runtime::agent::daemon) struct RequestInputs<'a> {
         Option<&'a std::sync::Arc<gents_inference::rendered_request::scope::RequestCaptureScope>>,
     pub(in crate::runtime::agent::daemon) in_flight_selection:
         &'a std::sync::Arc<super::super::in_flight_selection::InFlightSelection>,
+    /// The worker lease of this request, so its hook can lend the worker back
+    /// while the request only waits on a tool call.
+    pub(in crate::runtime::agent::daemon) worker:
+        Option<&'a std::sync::Arc<crate::runtime::agent::worker_capacity::WorkerLease>>,
 }
 
 pub(in crate::runtime::agent::daemon) struct PreparedRequestInput {

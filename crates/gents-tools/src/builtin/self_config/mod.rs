@@ -171,6 +171,10 @@ pub struct ConfigureAgentParams {
     /// it, so an Agent never changes its own worker count. `Some(None)` clears.
     #[serde(skip)]
     pub request_workers: Option<Option<i64>>,
+    /// Operator only, like `request_workers`: the Agent cannot set its own cap
+    /// on workerless waits. `Some(None)` clears.
+    #[serde(skip)]
+    pub wait_cap: Option<Option<i64>>,
 }
 
 pub fn build_self_config_tools(

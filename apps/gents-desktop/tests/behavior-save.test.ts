@@ -41,6 +41,7 @@ const draft: Draft = {
   skillIds: [],
   inferenceProfileId: "profile-a",
   requestWorkers: "",
+  waitCap: "",
 };
 
 describe("writeAgentDraft", () => {
@@ -96,6 +97,31 @@ describe("writeAgentDraft", () => {
         expect.objectContaining({
           collection: "Agent",
           changes: expect.objectContaining({ request_workers: 24 }),
+        }),
+      ]),
+    });
+  });
+
+  it("saves the wait cap of an existing agent through the patch path", async () => {
+    const changeConfig = vi.fn().mockResolvedValue({});
+
+    await writeAgentDraft({
+      changeConfig,
+      identity: async () => ({ agent_did: agent.agentDid, creation_nonce: "nonce" }),
+      deployment,
+      agent,
+      next: { ...draft, waitCap: "2" },
+      asCopy: false,
+      draftMode: undefined,
+      newContextId: () => "unused",
+    });
+
+    expect(changeConfig).toHaveBeenCalledWith("patchConfigComponents", {
+      nodeDid: deployment.nodeDid,
+      patches: expect.arrayContaining([
+        expect.objectContaining({
+          collection: "Agent",
+          changes: expect.objectContaining({ wait_cap: 2 }),
         }),
       ]),
     });

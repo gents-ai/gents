@@ -229,6 +229,7 @@ where
             admission,
             capture,
             in_flight_selection,
+            worker,
             ..
         } = inputs;
         let PreparedRequestInput {
@@ -367,6 +368,7 @@ where
                         history: &built.messages,
                         wake_notifications: &wake_notifications,
                         in_flight_selection,
+                        worker,
                     },
                     replay,
                     aggregate_token_budget.clone(),

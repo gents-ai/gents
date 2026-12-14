@@ -198,6 +198,7 @@ fn edit_params(
         enabled: edit.enabled,
         tags: edit.tags.clone(),
         request_workers: edit.request_workers,
+        wait_cap: edit.wait_cap,
         make_default,
         ..Default::default()
     }

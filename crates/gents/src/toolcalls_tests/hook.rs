@@ -20,6 +20,7 @@ mod conflict_denial;
 mod delegated_finality_tests;
 
 mod wait_settlement;
+mod worker_release;
 
 #[nuclei::test]
 async fn goal_completion_shares_output_gate_and_preserves_operator_override() {

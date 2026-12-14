@@ -86,6 +86,7 @@ impl View for AgentList {
                 .field(agent::ENABLED)
                 .field(agent::TAGS)
                 .field(agent::REQUEST_WORKERS)
+                .field(agent::WAIT_CAP)
                 .field(agent::CREATED_AT)
                 .field(agent::UPDATED_AT),
         )

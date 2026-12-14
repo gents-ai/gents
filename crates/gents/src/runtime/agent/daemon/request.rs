@@ -154,6 +154,7 @@ where
         mut interrupt_rx: nuclei::sync::watch::Receiver<
             Option<gents_session::request::interrupt::InterruptIntent>,
         >,
+        worker: Option<&std::sync::Arc<crate::runtime::agent::worker_capacity::WorkerLease>>,
     ) -> Result<HandleRequestOutcome> {
         let request_token = nuclei::sync::CancellationToken::new();
         let request = lifecycle.request().clone();
@@ -241,6 +242,7 @@ where
                 admission: &admission_context,
                 capture: capture_scope.as_ref(),
                 in_flight_selection: &in_flight_selection,
+                worker,
             };
             let preparation = self.prepare_request_input(&*lifecycle, inputs);
             let Some(prepared) = prepare_unless_interrupted(&mut interrupt_rx, preparation).await

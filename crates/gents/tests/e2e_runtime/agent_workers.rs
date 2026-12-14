@@ -15,6 +15,7 @@ use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::test_support::read_when_changed;
 use gents_store::{collection::Collection, identity::NodeIdentity};
+use gents_toolcalls::test_support::held_process::HeldProcess;
 use gents_tools::surface::ToolCeiling;
 use serde_json::json;
 
@@ -31,14 +32,22 @@ const CHILD_PROMPT: &str = "agent-workers-child-prompt";
 const PARENT_HELD: &str = "agent-workers-parent-held";
 const CHILD_HELD: &str = "agent-workers-child-held";
 const SESSION: &str = "agent-workers-session";
+const FIRST_PROMPT: &str = "agent-workers-first-prompt";
+const SECOND_PROMPT: &str = "agent-workers-second-prompt";
+const FIRST_HELD: &str = "agent-workers-first-held";
+const SECOND_HELD: &str = "agent-workers-second-held";
+const FIRST_SESSION: &str = "agent-workers-first-session";
+const SECOND_SESSION: &str = "agent-workers-second-session";
 
 /// One Agent whose only target is itself, on a backend admitting
-/// `backend_limit` calls.
+/// `backend_limit` calls, working on `request_workers` requests at once per
+/// level.
 async fn configure_agent(
     db: &TestStore,
     owner: &dyn NodeIdentity,
     endpoint: &str,
     backend_limit: u64,
+    request_workers: Option<u64>,
 ) -> String {
     let node_did = db.node_identity.did();
     let access = db.client_access(owner);
@@ -112,7 +121,7 @@ async fn configure_agent(
         ),
         (
             Collection::Agent,
-            json!({"node_did": node_did, "agent_did": binding.agent_did, "creation_nonce": binding.creation_nonce, "inference_profile_id": "agent-workers-profile", "context_id": "agent-workers-context", "enabled": true}),
+            json!({"node_did": node_did, "agent_did": binding.agent_did, "creation_nonce": binding.creation_nonce, "inference_profile_id": "agent-workers-profile", "context_id": "agent-workers-context", "enabled": true, "request_workers": request_workers}),
         ),
     ];
     let plan = DesiredStateApplyPlan::new(
@@ -303,8 +312,14 @@ async fn delegates_start_while_their_turn_holds_the_backend() {
         let backend = scripted_backend(case.input.children);
         let db = trial_store("agent-workers-held-turns").await;
         let user = gents_store::test_support::test_identity("agent-workers-user");
-        let agent_did =
-            configure_agent(&db, &user, backend.endpoint(), case.input.backend_limit).await;
+        let agent_did = configure_agent(
+            &db,
+            &user,
+            backend.endpoint(),
+            case.input.backend_limit,
+            None,
+        )
+        .await;
         let access = db.client_access(&user);
         let parent_request_id = format!("agent-workers-parent-{}", case.input.backend_limit);
         let request = build_signed_client_request(
@@ -390,4 +405,170 @@ async fn delegates_start_while_their_turn_holds_the_backend() {
         });
         runtime.shutdown().await;
     }
+}
+
+/// A request gives its worker back while it only waits on a foreground tool
+/// call, so a level with one worker admits a second request while the first
+/// sits in that call (Lean `WorkerCapacity.wait`/`wake`, TLA+
+/// `MCAgentWorkersReleaseOnWait`).
+#[nuclei::test(threads = 4)]
+async fn a_request_waiting_on_a_tool_call_gives_its_worker_back() {
+    use gents_store::test_support::snapshot_reader::SnapshotReader;
+
+    let root = tempfile::tempdir().unwrap();
+    let mut held = HeldProcess::new(root.path()).await;
+    let backend = ScriptedBackend::start_with_plans(
+        MODEL,
+        vec![StreamPlan::current_authored_user(
+            FIRST_PROMPT,
+            vec![
+                StreamResponse::Stream(StreamScript::streams(
+                    FIRST_HELD,
+                    vec![StreamChunk::tool_call(
+                        "agent-workers-held-tool",
+                        "bash",
+                        json!({"command": "head", "args": ["-n", "1", held.input()]}).to_string(),
+                    )],
+                )),
+                StreamResponse::Stream(StreamScript::paused(SECOND_HELD, ["second turn"])),
+            ],
+        )],
+    )
+    .expect("start backend");
+    let db = trial_store("agent-workers-release-on-wait").await;
+    let user = gents_store::test_support::test_identity("agent-workers-user");
+    let agent_did = configure_agent(&db, &user, backend.endpoint(), 2, Some(1)).await;
+    crate::support::fixtures::configure_agent_tools_as(
+        &db.client_access(&user),
+        db.node_identity.did(),
+        &agent_did,
+        None,
+        gents_documents::Tools {
+            tools_id: "agent-workers-tools".into(),
+            node_did: db.node_identity.did().into(),
+            host: Some(gents_documents::HostTools {
+                root: Some(root.path().display().to_string()),
+                bash: Some(gents_documents::BashTools {
+                    mode: gents_documents::BashMode::ReadOnly,
+                    read_only_commands: Some(vec!["head".into()]),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        Vec::new(),
+    )
+    .await;
+    let identity: Arc<dyn NodeIdentity> = db.node_identity.clone();
+    let (running, _agent) = gents::runtime::embedded::boot_runtime(
+        &db,
+        identity,
+        DocumentRuntimeOptions {
+            tool_ceiling: ToolCeiling::readonly_at(root.path()),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("boot runtime");
+    let runtime = BootedAgent::from_running(running);
+    let access = db.client_access(&user);
+    let submit = |request_id: &'static str, session_id: &'static str, prompt: &'static str| {
+        let access = &access;
+        let user = &user;
+        let agent_did = &agent_did;
+        let db = &db;
+        async move {
+            let request = build_signed_client_request(
+                access,
+                RequestSpec::new(
+                    RequestPurpose::Normal,
+                    RequestIdentity {
+                        request_id: request_id.into(),
+                        node_did: db.node_identity.did().into(),
+                        requester_did: Some(user.did().into()),
+                        agent_did: agent_did.clone(),
+                        session_id: session_id.into(),
+                        content: prompt.into(),
+                        execution_origin: ExecutionOrigin::Interactive,
+                        created_at: chrono::Utc::now()
+                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    },
+                    AgentRequestAdmissionRecord::client(user.did()),
+                ),
+                RequestSigner::Identity(user),
+            )
+            .await
+            .expect("build signed client request");
+            submit_client_request(access, &request)
+                .await
+                .expect("publish client request");
+        }
+    };
+    let mut request_ids = Vec::new();
+    submit("agent-workers-first", FIRST_SESSION, FIRST_PROMPT).await;
+    request_ids.push("agent-workers-first".to_owned());
+
+    let agent_access = ConfigAccess::local_as(db.node.clone(), agent_did.parse().unwrap());
+    // `request_doc_id` is the document ID, not the logical request id.
+    let escaped = escape_graphql_string("agent-workers-first");
+    // The first request holds the level's only worker until it reaches its tool
+    // call, and the second is published only now: the wait has to exist for the
+    // release to matter, so the second request cannot be the one to run first.
+    read_when_changed(
+        &agent_access,
+        "AgentToolCall",
+        "the first request waiting inside its foreground tool call",
+        async || {
+            let rows = agent_access
+                .read_data(&format!(
+                    r#"{{ AgentToolCall(filter: {{ request_id: {{ _eq: "{escaped}" }}, tool_name: {{ _eq: "bash" }} }}) {{ lifecycle_state started_at }} }}"#
+                ))
+                .await;
+            let started = rows["AgentToolCall"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| !row["started_at"].is_null()));
+            if started {
+                Ok(())
+            } else {
+                Err(format!("{rows}"))
+            }
+        },
+    )
+    .await;
+    submit("agent-workers-second", SECOND_SESSION, SECOND_PROMPT).await;
+    request_ids.push("agent-workers-second".to_owned());
+
+    // One worker per level: the second request runs to its end while the first
+    // only waits, which the level allows only because the first gave its worker
+    // back for the wait.
+    let second = crate::support::live_inference::wait_for_request_terminal(
+        &agent_access,
+        "agent-workers-second",
+    )
+    .await;
+    assert_eq!(
+        second, "completed",
+        "the level ran the second request while the first waits: {second}"
+    );
+    let tool_calls = agent_access
+        .read_data(&format!(
+            r#"{{ AgentToolCall(filter: {{ request_id: {{ _eq: "{escaped}" }}, tool_name: {{ _eq: "bash" }} }}) {{ started_at completed_at }} }}"#
+        ))
+        .await;
+    let waiting = tool_calls["AgentToolCall"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .any(|row| !row["started_at"].is_null() && row["completed_at"].is_null())
+    });
+    assert!(
+        waiting,
+        "the first request left its foreground tool call before the second ended: {tool_calls}"
+    );
+
+    held.release_line().await;
+    backend.release(SECOND_HELD);
+    for id in &request_ids {
+        crate::support::live_inference::wait_for_request_terminal(&agent_access, id).await;
+    }
+    runtime.shutdown().await;
 }

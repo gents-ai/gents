@@ -1734,6 +1734,7 @@ describe("configuration panels", () => {
       "System prompt",
       "Inference profile",
       "Request workers",
+      "Wait cap",
       "Tags",
     ]);
     const user = await replace("Display name", " ");
@@ -1768,6 +1769,28 @@ describe("configuration panels", () => {
         ...api.saveAgentConfig.mock.calls,
       ];
       expect(JSON.stringify(calls)).toContain('"request_workers":24');
+    });
+  });
+
+  it("rejects an out-of-range wait cap and saves a valid one", async () => {
+    const { api, app } = harness();
+    renderIn(app, <AgentsPanel deployment={deployment} agentDid="ops" />);
+    expect(screen.getByPlaceholderText("Default (the workers)")).toBeInTheDocument();
+    const user = await replace("Wait cap", "257");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Enter a whole number from 0 to 256.",
+    );
+    expect(api.patchConfigComponents).not.toHaveBeenCalled();
+    expect(api.saveAgentConfig).not.toHaveBeenCalled();
+    await replace("Wait cap", "0");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      const calls = [
+        ...api.patchConfigComponents.mock.calls,
+        ...api.saveAgentConfig.mock.calls,
+      ];
+      expect(JSON.stringify(calls)).toContain('"wait_cap":0');
     });
   });
 

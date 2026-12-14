@@ -135,7 +135,7 @@ pub use unattended_admission::observe_unattended_agent_in_txn;
 
 pub use behavior::load_agent_record;
 pub use behavior::{list_agents, load_agent, write_agent_document, Agent};
-pub use behavior::{request_workers_valid, MAX_LEVEL_WORKERS};
+pub use behavior::{request_workers_valid, resolve_wait_cap, wait_cap_valid, MAX_LEVEL_WORKERS};
 
 pub use inference_backend::write_inference_backend_document;
 pub use inference_backend::{backend_metadata_fields, write_inference_backend_in_txn};

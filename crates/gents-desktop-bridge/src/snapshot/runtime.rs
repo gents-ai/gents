@@ -700,6 +700,7 @@ mod agent_environment_tests {
             is_default: true,
             tags: Vec::new(),
             request_workers: None,
+            wait_cap: None,
             created_at: None,
         }
     }

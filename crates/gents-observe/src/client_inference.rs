@@ -28,6 +28,7 @@ pub struct AgentView {
     pub is_default: bool,
     pub tags: Vec<String>,
     pub request_workers: Option<i64>,
+    pub wait_cap: Option<i64>,
     pub created_at: Option<String>,
 }
 
@@ -175,6 +176,7 @@ impl InferenceSetupState {
                 is_default: default_agent_did.as_deref() == Some(row.agent_did.as_str()),
                 tags: row.tags.clone(),
                 request_workers: row.request_workers,
+                wait_cap: row.wait_cap,
                 created_at: row.created_at.clone(),
             })
             .collect::<Vec<_>>();

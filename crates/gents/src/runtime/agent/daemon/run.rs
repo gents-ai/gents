@@ -83,6 +83,11 @@ where
                 continue;
             }
 
+            // The daemon owns this request until the iteration ends, whether it
+            // works or only waits, so the level is one daemon busier; the worker
+            // permit is separate and taken below.
+            let _slot = capacity.begin_request();
+
             let trace_attrs = RequestTraceAttrs::from_request(&request);
             let agent_did = self.agent_config.agent_did.clone();
             let backend_id = self.agent_config.backend_id.clone().unwrap_or_default();

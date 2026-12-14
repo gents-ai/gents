@@ -7,6 +7,49 @@ use crate::tool_call_lifecycle::ToolOutcome;
 use crate::{HookAction, ToolCallHookAction, ToolResultHookAction};
 
 pub type NativeCleanupCheck = std::sync::Arc<dyn Fn(Option<&ToolOutcome>) -> bool + Send + Sync>;
+
+/// One wait's worth of foreground work: a tool call, or whatever else the
+/// request only sits through. Boxed so a hook can carry a worker owner the loop
+/// and the tool layer do not name.
+pub type WorkerlessForeground<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = ForegroundResult> + Send + 'a>>;
+
+/// One wait's worth of hook work: a call the hook answers itself, before the
+/// loop decides whether to run it.
+pub type WorkerlessControl<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = ToolCallHookAction> + Send + 'a>>;
+
+/// The worker permit of the request the hook serves. A request holds a worker
+/// only while it does active work, and gives it back only for a wait the runtime
+/// names one (Lean `WorkerCapacity.releasesWhileWaiting`). The runtime owns the
+/// permit; the loop and the tool layer only hand futures through this.
+pub trait RequestWorker: Send + Sync {
+    /// Records that `internal_call_id`'s call works in the request's own
+    /// process, so the request keeps its worker while it runs (Lean
+    /// `WorkerCapacity.inProcessCallsKeepTheWorker`).
+    fn keeps_the_worker(&self, internal_call_id: &str, tool_name: &str, arguments: &str);
+    /// Ends that call's work, so it no longer holds the worker.
+    fn releases_the_worker(&self, internal_call_id: &str);
+    /// Runs `work` with the worker given back while `tool_name`'s call with
+    /// `arguments` waits on another process and no call of the request works in
+    /// its own process.
+    fn released_while<'a>(
+        self: std::sync::Arc<Self>,
+        tool_name: &'a str,
+        arguments: &'a str,
+        work: WorkerlessForeground<'a>,
+    ) -> WorkerlessForeground<'a>;
+    /// The same, for a call the hook answers before the loop runs it: a
+    /// `process wait` sits through its observation inside the hook and never
+    /// reaches the loop's foreground path.
+    fn released_while_answering<'a>(
+        self: std::sync::Arc<Self>,
+        tool_name: &'a str,
+        arguments: &'a str,
+        work: WorkerlessControl<'a>,
+    ) -> WorkerlessControl<'a>;
+}
+
 /// Runs a foreground tool call under the envelope its hook gives it: the hook's
 /// cancellation encloses the call, which re-enters its admitted request scope.
 pub type ForegroundCall = Box<
@@ -74,11 +117,14 @@ pub trait SessionHook: Send + Sync {
 
     async fn bind_tool_surface(&self, _tools: std::sync::Arc<Vec<Box<dyn crate::tool::ToolDyn>>>) {}
 
-    /// `context` is the envelope of the request the loop runs for.
+    /// `context` is the envelope of the request the loop runs for, and `args`
+    /// the call's arguments, whose verb decides whether it waits on a process
+    /// of its own.
     async fn run_foreground_tool(
         &self,
         _name: &str,
         _internal_id: &str,
+        _args: &str,
         call: ForegroundCall,
         context: &ToolCallEnvelope,
     ) -> ForegroundResult {

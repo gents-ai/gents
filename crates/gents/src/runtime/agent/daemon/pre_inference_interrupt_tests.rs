@@ -332,9 +332,12 @@ async fn interrupt_latched_at_the_claim_terminalizes_before_execution_begins() {
             &mut lifecycle,
             &stream_writer,
             &request,
-            shutdown_rx,
-            interrupt_rx,
-            None,
+            crate::runtime::agent::daemon::owned_work::OwnedWorkScope {
+                shutdown: shutdown_rx,
+                interrupt_rx,
+                hook_record: None,
+                worker: None,
+            },
         )
         .await;
     assert_eq!(

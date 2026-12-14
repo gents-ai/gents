@@ -334,6 +334,7 @@ impl SessionHook for ParallelHook {
         &self,
         _: &str,
         _: &str,
+        _: &str,
         call: ForegroundCall,
         context: &ToolCallEnvelope,
     ) -> ForegroundResult {
