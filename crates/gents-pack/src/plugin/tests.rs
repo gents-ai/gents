@@ -542,6 +542,7 @@ fn narrow_manifold_grants_the_intersection_not_the_union() {
         env: EnvAccess::Full,
         crypto: true,
         child_process: true,
+        worker: true,
         allow_exit: true,
         http_timeout_ms: Some(10_000),
         listen: ListenAccess::None,
@@ -552,6 +553,7 @@ fn narrow_manifold_grants_the_intersection_not_the_union() {
         env: EnvAccess::AllowList(vec!["HOME".to_owned()]),
         crypto: false,
         child_process: true,
+        worker: false,
         allow_exit: false,
         http_timeout_ms: Some(5_000),
         listen: ListenAccess::None,
@@ -572,6 +574,7 @@ fn narrow_manifold_grants_the_intersection_not_the_union() {
     assert_eq!(granted.env, EnvAccess::AllowList(vec!["HOME".to_owned()]));
     assert!(!granted.crypto, "crypto requires both sides to grant it");
     assert!(granted.child_process, "both sides grant child_process");
+    assert!(!granted.worker, "worker requires both sides to grant it");
     assert!(!granted.allow_exit, "allow_exit requires both sides");
     assert_eq!(granted.http_timeout_ms, Some(5_000), "the tighter cap wins");
 }

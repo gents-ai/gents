@@ -50,7 +50,7 @@ kovan-queue = { version = "0.2.2", optional = true }
 # sources, so the gzip bytes match.
 libdeflater = { version = "1.26.1", optional = true }
 libz-ng-sys = { version = "1.1.31", optional = true }
-nuclei = { version = "0.5.9", default-features = false, optional = true }
+nuclei = { version = "0.5.10", default-features = false, optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"], optional = true }
 rustls-platform-verifier = { version = "0.6", optional = true }
 zstd = { version = "0.14", optional = true }
@@ -63,4 +63,4 @@ gents-lean-vocab.workspace = true
 # Loopback reset fixtures use zero-duration `SO_LINGER` for abortive close via
 # `SockRef`; no positive linger duration is used.
 socket2 = "0.6"
-nuclei = { version = "0.5.9", features = ["attributes"] }
+nuclei = { version = "0.5.10", features = ["attributes"] }
