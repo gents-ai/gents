@@ -95,9 +95,18 @@ impl DefraSessionHook {
         context: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolCallHookAction {
         self.keep_the_worker(internal_call_id, tool_name, args);
-        let action = self
-            .persist_tool_call(tool_name, tool_call_id, internal_call_id, args, context)
-            .await;
+        let work: gents_loop::session_hook::WorkerlessControl<'_> = Box::pin(
+            self.persist_tool_call(tool_name, tool_call_id, internal_call_id, args, context),
+        );
+        // A `process wait` sits through its observation here, so it never
+        // reaches the loop's foreground path, where a wait lends the worker.
+        let action = match HookOwnedTool::of_call(tool_name, args) {
+            Some(HookOwnedTool::WaitProcess) => {
+                self.answering_without_the_worker(PROCESS_TOOL_NAME, args, work)
+                    .await
+            }
+            _ => work.await,
+        };
         if !matches!(action, ToolCallHookAction::Continue) {
             self.release_the_worker(internal_call_id);
         }

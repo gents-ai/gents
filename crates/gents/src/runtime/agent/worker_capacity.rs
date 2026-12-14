@@ -564,6 +564,25 @@ impl gents_loop::session_hook::RequestWorker for WorkerLease {
             WorkerLease::released_while(&self, tool_name, &argv, work).await
         })
     }
+
+    fn released_while_answering<'a>(
+        self: Arc<Self>,
+        tool_name: &'a str,
+        arguments: &'a str,
+        work: gents_loop::session_hook::WorkerlessControl<'a>,
+    ) -> gents_loop::session_hook::WorkerlessControl<'a> {
+        Box::pin(async move {
+            let argv = WorkerLease::call_argv(tool_name, arguments);
+            let Some(wait) = WaitGuard::begin(&self, tool_name, &argv) else {
+                return work.await;
+            };
+            let answer = work.await;
+            if self.finish_wait(wait) {
+                self.capacity.await_worker(&self.ticket).await;
+            }
+            answer
+        })
+    }
 }
 
 impl Drop for WorkerLease {
@@ -959,6 +978,78 @@ mod tests {
         assert!(
             capacity.is_holding(&ticket),
             "the request keeps its ticket across the wait"
+        );
+    }
+
+    /// A `process wait` the hook answers itself lends the worker for the wait,
+    /// as the loop's foreground path does: the level admits its next request
+    /// while the hook sits through the observation. Lean
+    /// `WorkerCapacity.releasesWhileWaiting` names `process wait`, and the
+    /// hook's answer never reaches the loop's `released_while`.
+    #[nuclei::test]
+    async fn released_while_answering_gives_the_worker_back_for_the_wait() {
+        use gents_loop::session_hook::RequestWorker;
+
+        let capacity = WorkerCapacity::new(1, 1);
+        let ticket = WorkerTicket::new("doc", "generation");
+        let next = WorkerTicket::new("next", "generation");
+        let lease = holding(&capacity, &ticket).await;
+
+        let answer = lease
+            .clone()
+            .released_while_answering(
+                gents_protocol::tool_names::PROCESS_TOOL_NAME,
+                r#"{"argv":["wait","handle"]}"#,
+                Box::pin(async {
+                    assert!(
+                        capacity.is_waiting(&ticket),
+                        "a waiting request queues for no worker"
+                    );
+                    assert!(
+                        !capacity.holds_a_worker(&ticket),
+                        "the wait the hook answers lends the worker"
+                    );
+                    assert!(
+                        admit(&capacity, &next).await.is_some(),
+                        "the level admits its next request while the hook waits"
+                    );
+                    gents_loop::ToolCallHookAction::skip("waited")
+                }),
+            )
+            .await;
+        assert_eq!(
+            answer,
+            gents_loop::ToolCallHookAction::skip("waited"),
+            "the hook's answer is the one the call returns"
+        );
+        assert!(
+            capacity.holds_a_worker(&ticket),
+            "the wait ended, so the request takes its worker back"
+        );
+        assert!(
+            !capacity.is_waiting(&ticket),
+            "a woken request no longer waits"
+        );
+
+        // A spawn does work of its own, so the call keeps the worker through it.
+        let kept = std::sync::atomic::AtomicBool::new(false);
+        let answer = lease
+            .released_while_answering(
+                gents_protocol::tool_names::PROCESS_TOOL_NAME,
+                r#"{"argv":["spawn","slow"]}"#,
+                Box::pin(async {
+                    kept.store(
+                        capacity.holds_a_worker(&ticket),
+                        std::sync::atomic::Ordering::SeqCst,
+                    );
+                    gents_loop::ToolCallHookAction::skip("spawned")
+                }),
+            )
+            .await;
+        assert_eq!(answer, gents_loop::ToolCallHookAction::skip("spawned"));
+        assert!(
+            kept.load(std::sync::atomic::Ordering::SeqCst),
+            "only a wait lends the worker; a spawn works, so it keeps it"
         );
     }
 

@@ -14,6 +14,11 @@ pub type NativeCleanupCheck = std::sync::Arc<dyn Fn(Option<&ToolOutcome>) -> boo
 pub type WorkerlessForeground<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = ForegroundResult> + Send + 'a>>;
 
+/// One wait's worth of hook work: a call the hook answers itself, before the
+/// loop decides whether to run it.
+pub type WorkerlessControl<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = ToolCallHookAction> + Send + 'a>>;
+
 /// The worker permit of the request the hook serves. A request holds a worker
 /// only while it does active work, and gives it back only for a wait the runtime
 /// names one (Lean `WorkerCapacity.releasesWhileWaiting`). The runtime owns the
@@ -34,6 +39,15 @@ pub trait RequestWorker: Send + Sync {
         arguments: &'a str,
         work: WorkerlessForeground<'a>,
     ) -> WorkerlessForeground<'a>;
+    /// The same, for a call the hook answers before the loop runs it: a
+    /// `process wait` sits through its observation inside the hook and never
+    /// reaches the loop's foreground path.
+    fn released_while_answering<'a>(
+        self: std::sync::Arc<Self>,
+        tool_name: &'a str,
+        arguments: &'a str,
+        work: WorkerlessControl<'a>,
+    ) -> WorkerlessControl<'a>;
 }
 
 /// Runs a foreground tool call under the envelope its hook gives it: the hook's

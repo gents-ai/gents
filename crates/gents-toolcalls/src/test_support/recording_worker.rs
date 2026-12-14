@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use gents_loop::session_hook::{RequestWorker, WorkerlessForeground};
+use gents_loop::session_hook::{RequestWorker, WorkerlessControl, WorkerlessForeground};
 
 /// Records the worker marks a hook takes and releases, as the request's lease
 /// would.
@@ -47,6 +47,15 @@ impl RequestWorker for RecordingWorker {
         _arguments: &'a str,
         work: WorkerlessForeground<'a>,
     ) -> WorkerlessForeground<'a> {
+        work
+    }
+
+    fn released_while_answering<'a>(
+        self: Arc<Self>,
+        _tool_name: &'a str,
+        _arguments: &'a str,
+        work: WorkerlessControl<'a>,
+    ) -> WorkerlessControl<'a> {
         work
     }
 }

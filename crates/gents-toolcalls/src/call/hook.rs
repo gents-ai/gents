@@ -1103,6 +1103,25 @@ impl DefraSessionHook {
         }
     }
 
+    /// Runs `work` with the worker given back when this call is one the
+    /// request only sits through, so a wait the hook answers itself lends the
+    /// worker as the loop's foreground path does.
+    async fn answering_without_the_worker(
+        &self,
+        tool_name: &str,
+        args: &str,
+        work: gents_loop::session_hook::WorkerlessControl<'_>,
+    ) -> ToolCallHookAction {
+        match self
+            .request_worker
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+        {
+            Some(worker) => worker.released_while_answering(tool_name, args, work).await,
+            None => work.await,
+        }
+    }
+
     async fn ensure_steering_before_deadline(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             gents_session::request::lifecycle::RequestLifecycle::input_publication_before_deadline(
