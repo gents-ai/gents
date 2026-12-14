@@ -1,0 +1,282 @@
+//! A person's file in the desktop: its chip, its bytes when opened, and a
+//! send kept while the runtime is away.
+
+use std::sync::Arc;
+
+use gents_inference::test_support::scripted_backend::{StreamPlan, StreamResponse};
+use gents_protocol::operations::request::MessageSendInput;
+use gents_protocol::request_input::{RequestAttachment, RequestInput};
+use gents_protocol::runtime_connection::RuntimeConnection;
+use gents_store::client_error::BridgeErrorCode;
+use gents_store::client_journal::{outbox, paths::DesktopPaths};
+use gents_store::subscription_source::subscribe_collections;
+use gents_store::test_support::STALL_CEILING;
+
+use crate::client_runtime::{ClientRuntime, SavedForDelivery};
+use crate::commands::{request_attachments, send_chat_message, session_snapshot};
+use crate::tests::support::RunningDesktop;
+use crate::types::{ChatSendRequest, RenderedTimelineItem};
+
+const SESSION: &str = "files";
+
+fn image() -> RequestAttachment {
+    RequestAttachment {
+        name: "pixel.png".into(),
+        media_type: "image/png".into(),
+        data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==".into(),
+    }
+}
+
+fn note() -> RequestAttachment {
+    RequestAttachment {
+        name: "note.txt".into(),
+        media_type: "text/plain".into(),
+        data: "bm90ZSBmcm9tIGZpbGU=".into(),
+    }
+}
+
+async fn send(
+    desktop: &RunningDesktop,
+    request_id: &str,
+    content: &str,
+    files: Vec<RequestAttachment>,
+) -> String {
+    send_chat_message(
+        &desktop.core,
+        ChatSendRequest {
+            request_id: Some(request_id.into()),
+            client_did: None,
+            node_did: desktop.node_did().into(),
+            agent_did: Some(desktop.lead.agent_did.clone()),
+            session_id: Some(SESSION.into()),
+            content: content.into(),
+            captured_context: None,
+            attachments: Some(files),
+            delivery: None,
+            caused_by_source_doc_id: None,
+            answer: None,
+            cwd: None,
+        },
+    )
+    .await
+    .unwrap();
+    desktop
+        .wait_for(
+            request_id,
+            &format!(
+                r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{request_id}" }} }}) {{ _docID }} }}"#
+            ),
+            |data| data["AgentRequest"].as_array().is_some_and(|rows| rows.len() == 1),
+        )
+        .await["AgentRequest"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// The session as the app reads it. A read that a newer projection overtakes
+/// answers that a refresh is pending, and the app reads again when it lands.
+async fn snapshot(desktop: &RunningDesktop) -> crate::types::DesktopSessionSnapshot {
+    desktop.core.refresh_node(desktop.node_did()).await.unwrap();
+    let mut updates = desktop.core.store_updates();
+    loop {
+        let read = session_snapshot(
+            &desktop.core,
+            SESSION.into(),
+            Some(desktop.node_did().into()),
+            None,
+            None,
+        )
+        .await;
+        match read {
+            Err(error) if error.code == BridgeErrorCode::ProjectionPending => {
+                nuclei::time::timeout(STALL_CEILING, updates.changed())
+                    .await
+                    .expect("no update follows a pending projection")
+                    .unwrap()
+            }
+            read => break read.unwrap().unwrap(),
+        }
+    }
+}
+
+/// The key, text and chips (name, type, size) of the message `request_id` sent.
+fn sent_message(
+    snapshot: &crate::types::DesktopSessionSnapshot,
+    request_id: &str,
+) -> (String, Option<String>, Vec<(String, String, usize)>) {
+    snapshot
+        .timeline_items
+        .iter()
+        .find_map(|item| match item {
+            RenderedTimelineItem::UserMessage {
+                item_key,
+                request_id: Some(request),
+                content,
+                attachments,
+                ..
+            } if request == request_id => Some((
+                item_key.clone(),
+                content.clone(),
+                attachments
+                    .iter()
+                    .flatten()
+                    .map(|chip| (chip.name.clone(), chip.media_type.clone(), chip.size))
+                    .collect(),
+            )),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{request_id} is not listed: {:?}", snapshot.timeline_items))
+}
+
+fn replies() -> Vec<StreamPlan> {
+    vec![StreamPlan::new("", vec![StreamResponse::text("seen")])]
+}
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn a_message_with_only_a_file_is_listed_with_its_chip() {
+    let desktop = RunningDesktop::start(replies()).await;
+    let sent = send(&desktop, "only-a-file", "", vec![image(), note()]).await;
+    desktop.wait_for_request_state(&sent, "completed").await;
+    let (_, content, chips) = sent_message(&snapshot(&desktop).await, "only-a-file");
+    assert_eq!(content, None);
+    assert_eq!(
+        chips,
+        vec![
+            ("pixel.png".to_owned(), "image/png".to_owned(), 67),
+            ("note.txt".to_owned(), "text/plain".to_owned(), 14),
+        ]
+    );
+    desktop.shutdown().await;
+}
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn a_sent_file_opens_from_the_transcript_and_the_queue() {
+    let desktop = RunningDesktop::start(replies()).await;
+    let node = desktop.node_did().to_owned();
+    let sent = send(&desktop, "sent", "Read both", vec![image(), note()]).await;
+    desktop.wait_for_request_state(&sent, "completed").await;
+    let (key, ..) = sent_message(&snapshot(&desktop).await, "sent");
+    let open = async |request: &str, key: Option<&str>, index| {
+        request_attachments(&desktop.core, &node, SESSION, request, key, index).await
+    };
+    assert_eq!(
+        open("sent", Some(&key), None).await.unwrap(),
+        vec![image(), note()]
+    );
+    assert_eq!(
+        open("sent", Some(&key), Some(1)).await.unwrap(),
+        vec![note()]
+    );
+    assert!(open("sent", Some(&key), Some(2)).await.is_err());
+
+    let held = desktop.provider.hold("running-message");
+    let running = send(&desktop, "running", "running-message", Vec::new()).await;
+    held.entered().await;
+    let queued = send(&desktop, "queued", "Then this", vec![image()]).await;
+    desktop.wait_for_request_state(&queued, "pending").await;
+    let waiting = snapshot(&desktop).await.pending_queue.unwrap();
+    assert_eq!(waiting.len(), 1);
+    let chips = waiting[0].attachments.as_ref().unwrap();
+    assert_eq!(chips.len(), 1);
+    assert_eq!((chips[0].name.as_str(), chips[0].size), ("pixel.png", 67));
+    // Subscription events from the running runtime cannot supersede the read.
+    desktop.core.stop_observer_for_test().await;
+    assert_eq!(open("queued", None, Some(0)).await.unwrap(), vec![image()]);
+    held.release();
+    desktop.wait_for_request_state(&running, "completed").await;
+    desktop.wait_for_request_state(&queued, "completed").await;
+    desktop.shutdown().await;
+}
+
+#[nuclei::test(threads = 4)]
+async fn an_offline_send_with_a_file_arrives_after_a_restart() {
+    let directory = tempfile::tempdir().unwrap();
+    let start = async || {
+        Arc::new(
+            ClientRuntime::start_with_paths_and_options(
+                DesktopPaths::from_root(directory.path()),
+                crate::client_test_support::file_journal_options(),
+            )
+            .await
+            .unwrap(),
+        )
+    };
+    let core = start().await;
+    core.stop_observer_for_test().await;
+    let runtime = gents::client_test_support::ServedRuntimeHome::start_unpublished_for(Arc::new(
+        core.node_identity().clone(),
+    ))
+    .await;
+    runtime.publish_node(serde_json::json!({})).await;
+    let agent = runtime.publish_chat_agent().await;
+    let node = runtime.node_did().to_owned();
+    let connection = |graphql: &str| RuntimeConnection {
+        node_did: node.clone(),
+        label: "Hosted runtime".into(),
+        graphql: graphql.into(),
+        local_node_home: None,
+        access_request: None,
+        access_state: None,
+    };
+    core.connect_runtime(connection("http://127.0.0.1:9/api/v0/graphql"))
+        .await
+        .unwrap();
+    let kept = core
+        .send_message(MessageSendInput {
+            node_did: node.clone(),
+            session_id: Some(SESSION.into()),
+            request_id: Some("offline".into()),
+            agent_did: Some(agent.agent_did.clone()),
+            content: "Read this later".into(),
+            input: RequestInput {
+                attachments: vec![image(), note()],
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        kept.downcast_ref::<SavedForDelivery>().is_some(),
+        "{kept:#}"
+    );
+    core.connect_runtime(connection(runtime.graphql()))
+        .await
+        .unwrap();
+    core.shutdown().await.unwrap();
+    drop(core);
+
+    let core = start().await;
+    let mut updates = subscribe_collections(core.node(), ["ClientAuthoredSubmission"]).unwrap();
+    core.start_authored_delivery();
+    while !outbox::pending(&core.node_arc(), core.node_identity().did(), &node)
+        .await
+        .unwrap()
+        .is_empty()
+    {
+        nuclei::time::timeout(gents_store::test_support::STALL_CEILING, updates.recv())
+            .await
+            .expect("the client journal changes within the stall ceiling")
+            .expect("the client journal stays open");
+    }
+    let requests = runtime
+        .user_access()
+        .execute("{ AgentRequest { request_id content } }")
+        .await
+        .unwrap();
+    assert_eq!(
+        requests["data"]["AgentRequest"],
+        serde_json::json!([{"request_id": "offline", "content": "Read this later"}])
+    );
+    core.stop_observer_for_test().await;
+    core.refresh_node(&node).await.unwrap();
+    assert_eq!(
+        request_attachments(&core, &node, SESSION, "offline", None, None)
+            .await
+            .unwrap(),
+        vec![image(), note()]
+    );
+    core.shutdown().await.unwrap();
+    runtime.shutdown().await;
+}

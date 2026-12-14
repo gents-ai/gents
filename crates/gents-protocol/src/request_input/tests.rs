@@ -287,3 +287,33 @@ fn generated_queue_sources_parse_and_key_through_the_protocol_owner() {
         }
     });
 }
+
+#[test]
+fn attachment_limits_hold_to_the_byte() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let accepted = |sizes: &[usize]| {
+        RequestInput {
+            attachments: sizes
+                .iter()
+                .map(|size| RequestAttachment {
+                    name: "notes.txt".into(),
+                    media_type: "text/plain".into(),
+                    data: STANDARD.encode("a".repeat(*size)),
+                })
+                .collect(),
+            ..Default::default()
+        }
+        .validate_attachments()
+        .is_ok()
+    };
+    let largest = 4_194_306;
+    assert!(accepted(&[largest]));
+    assert!(!accepted(&[largest + 1]));
+    assert!(accepted(&[largest, largest]), "11,184,816 encoded bytes");
+    assert!(
+        !accepted(&[largest, largest, 1]),
+        "11,184,820 encoded bytes"
+    );
+    assert!(accepted(&[1; 4]));
+    assert!(!accepted(&[1; 5]));
+}

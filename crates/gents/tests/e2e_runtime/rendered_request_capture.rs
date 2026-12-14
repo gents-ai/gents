@@ -1785,7 +1785,7 @@ async fn compaction_entries(
 
 /// Rendered requests as `reader` sees them, payloads decoded through that
 /// reader.
-async fn rendered_requests_as(
+pub(super) async fn rendered_requests_as(
     reader: &gents_store::config_client::ConfigAccess,
     request_id: &str,
 ) -> Vec<Value> {
