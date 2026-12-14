@@ -107,6 +107,17 @@ fn plugins(manifest_path: &Path, coordinate: &str, pack: &serde_json::Value) -> 
         })
 }
 
+fn raw_string_literal(value: &str) -> String {
+    if value.contains('\r') {
+        return format!("{value:?}");
+    }
+    let mut hashes = String::from("#");
+    while value.contains(&format!("\"{hashes}")) {
+        hashes.push('#');
+    }
+    format!("r{hashes}\"{value}\"{hashes}")
+}
+
 /// Refuses archives `make core-packs` built from another starter bundle
 /// manifest than `manifest_bytes`. The first `+`-separated field of the
 /// `SOURCE` it writes beside them is the manifest's SHA-256
@@ -115,12 +126,20 @@ fn plugins(manifest_path: &Path, coordinate: &str, pack: &serde_json::Value) -> 
 /// External premise: `.github/scripts/fetch-release-core-packs.sh` downloads
 /// the archives and their checksums without a `SOURCE`, so a directory
 /// without one is not checked.
-fn check_archives_source(dir: &Path, manifest_path: &Path, manifest_bytes: &[u8]) {
+fn check_archives_source(
+    dir: &Path,
+    watch_dir: &Path,
+    manifest_path: &Path,
+    manifest_bytes: &[u8],
+) {
     let source = dir.join("SOURCE");
     if !source.is_file() {
         return;
     }
-    println!("cargo:rerun-if-changed={}", source.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        watch_dir.join("SOURCE").display()
+    );
     let stamp = std::fs::read_to_string(&source)
         .unwrap_or_else(|error| panic!("reading {}: {error}", source.display()));
     let built = stamp.trim().split('+').next().unwrap_or_default();
@@ -139,8 +158,8 @@ fn embed_engineer(manifest_dir: &Path, out_dir: &Path) {
     let pack = manifest_dir.join("engineer");
     let prompt = pack.join("prompts/engineer.md");
     let config_path = pack.join("pack_config.json");
-    println!("cargo:rerun-if-changed={}", prompt.display());
-    println!("cargo:rerun-if-changed={}", config_path.display());
+    println!("cargo:rerun-if-changed=engineer/prompts/engineer.md");
+    println!("cargo:rerun-if-changed=engineer/pack_config.json");
     let config: serde_json::Value = serde_json::from_slice(
         &std::fs::read(&config_path)
             .unwrap_or_else(|error| panic!("reading {}: {error}", config_path.display())),
@@ -159,12 +178,13 @@ fn embed_engineer(manifest_dir: &Path, out_dir: &Path) {
                 config_path.display()
             )
         });
-    std::fs::metadata(&prompt)
+    let prompt_text = std::fs::read_to_string(&prompt)
         .unwrap_or_else(|error| panic!("reading {}: {error}", prompt.display()));
+    let prompt_literal = raw_string_literal(&prompt_text);
     std::fs::write(
         out_dir.join("engineer.rs"),
         format!(
-            "pub static PROMPT: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/engineer/prompts/engineer.md\"));\npub static SELF_CONFIG_JSON: &str = {:?};\n",
+            "pub static PROMPT: &str = {prompt_literal};\npub static SELF_CONFIG_JSON: &str = {:?};\n",
             self_config.to_string()
         ),
     )
@@ -177,12 +197,16 @@ fn main() {
     println!("cargo:rerun-if-env-changed=GENTS_STARTER_BUNDLE_MANIFEST");
     let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let workspace = manifest_dir.join("../..");
-    let manifest_path = workspace.join(
-        std::env::var_os("GENTS_STARTER_BUNDLE_MANIFEST")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("release/starter-bundle.json")),
-    );
-    println!("cargo:rerun-if-changed={}", manifest_path.display());
+    let manifest_spec = std::env::var_os("GENTS_STARTER_BUNDLE_MANIFEST")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("release/starter-bundle.json"));
+    let manifest_watch = if manifest_spec.is_absolute() {
+        manifest_spec.clone()
+    } else {
+        Path::new("../..").join(&manifest_spec)
+    };
+    let manifest_path = workspace.join(&manifest_spec);
+    println!("cargo:rerun-if-changed={}", manifest_watch.display());
     let manifest_bytes = std::fs::read(&manifest_path)
         .unwrap_or_else(|error| panic!("reading {}: {error}", manifest_path.display()));
     let manifest: serde_json::Value = serde_json::from_slice(&manifest_bytes)
@@ -199,18 +223,29 @@ fn main() {
         manifest_path.display()
     );
 
-    let dir = std::env::var_os("GENTS_CORE_PACKS_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| manifest_dir.join("../../target/core-packs"));
+    let (dir, watch_dir) = match std::env::var_os("GENTS_CORE_PACKS_DIR").map(PathBuf::from) {
+        Some(configured) => {
+            let resolved = if configured.is_absolute() {
+                configured.clone()
+            } else {
+                manifest_dir.join(&configured)
+            };
+            (resolved, configured)
+        }
+        None => (
+            manifest_dir.join("../../target/core-packs"),
+            PathBuf::from("../../target/core-packs"),
+        ),
+    };
     // Cargo treats a watched path that does not exist as changed on every
     // build, which recompiled this crate and everything above it each time.
     // An empty directory embeds the same empty set as a missing one, and its
     // mtime changes when `make core-packs` writes the packs into it.
     std::fs::create_dir_all(&dir).expect("create the core packs directory");
-    println!("cargo:rerun-if-changed={}", dir.display());
+    println!("cargo:rerun-if-changed={}", watch_dir.display());
     let required = std::env::var("GENTS_REQUIRE_CORE_PACKS").is_ok_and(|value| value == "1");
     if required {
-        check_archives_source(&dir, &manifest_path, &manifest_bytes);
+        check_archives_source(&dir, &watch_dir, &manifest_path, &manifest_bytes);
     }
 
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("out dir"));
@@ -269,7 +304,10 @@ fn main() {
         let path = dir.join(&file_name);
         let staged = out_dir.join(&file_name);
         if path.is_file() {
-            println!("cargo:rerun-if-changed={}", path.display());
+            println!(
+                "cargo:rerun-if-changed={}",
+                watch_dir.join(&file_name).display()
+            );
             std::fs::copy(&path, &staged).unwrap_or_else(|error| {
                 panic!(
                     "copying {} to {}: {error}",

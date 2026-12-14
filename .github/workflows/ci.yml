@@ -72,6 +72,11 @@ env:
   CARGO_BUILD_JOBS: ${{ vars.CARGO_BUILD_JOBS || '12' }}
   CARGO_INCREMENTAL: "0"
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  # Pin git metadata for cacheable CI builds so new commits that do not change
+  # gents-cli or gents-client-ops Rust inputs reuse cached units across runs.
+  GENTS_BUILD_GIT_SHA: "ci"
+  GENTS_BUILD_GIT_REF: "ci"
+  GENTS_BUILD_GIT_DIRTY: "false"
   # A runner keeps its Cargo target tree between jobs only for main (a push,
   # its merge queue or its scheduled run) and pull requests from this
   # repository's own branches: all build this repository's code. Fork pull requests and
