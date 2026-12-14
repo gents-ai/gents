@@ -117,10 +117,10 @@ GROUPS = [
     Group("cli", "portable", ["gents-cli", "gents-host", "gents-client-ops"],
           nocapture=True, isolate_target=True, timeout=180, macos="cli"),
     Group("desktop", "portable", [
-        "gents-desktop-core", "gents-desktop", "gents-client-host", "gents-media-host", "gents-voice", "fixture-domain-plugin",
+        "gents-desktop-core", "gents-desktop", "gents-client-host", "gents-media-host", "gents-voice",
     ], timeout=150, macos="desktop"),
     Group("native", "desktop", [
-        "gents-service", "gents-desktop-bridge", "gents-fixture-host", "gents-desktop-tauri",
+        "gents-service", "gents-desktop-bridge", "gents-fixture-host", "gents-desktop-tauri", "fixture-domain-plugin",
     ], nocapture=True, isolate_target=True, timeout=150),
 ]
 NATIVE = "native"
@@ -134,7 +134,7 @@ AFTERBURNER = {"gents-cli", "gents-client-ops"}
 
 # The system libraries a Linux build of the portable crates links, by the
 # pkg-config module that finds each (module -> Ubuntu package): Tauri's GTK and
-# WebKitGTK (gents-client-host, fixture-domain-plugin), ALSA (gents-media-host)
+# WebKitGTK (lint checks the full workspace, including Tauri crates), ALSA (gents-media-host)
 # and the rest of the portable hosts' provisioning list (amygdala
 # infra/services/github-runners/provision-ghrunner-root.sh). `system_preflight`
 # names any that is missing before a build, instead of a -sys crate's build

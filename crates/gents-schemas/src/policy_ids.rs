@@ -193,7 +193,9 @@ mod tests {
 
     /// Every SDL file the build script bundles, as written.
     fn bundled_sdl() -> Vec<(std::path::PathBuf, String)> {
-        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let manifest = std::path::PathBuf::from(
+            std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
+        );
         let mut files = Vec::new();
         for dir in [
             "schemas/agent",
