@@ -39,7 +39,19 @@ fn a_live_readable_trigger_and_task_are_not_deleted() {
         )
         .unwrap(),
         TriggerState::Live {
-            task_id: Some("task".into())
+            task_id: Some("task".into()),
+            tenant_id: None,
+        }
+    );
+    assert_eq!(
+        trigger_state(
+            answer(json!({ "Trigger": [{ "_deleted": false, "task_id": "task", "tenant_id": "tenant-a" }] })),
+            "trigger"
+        )
+        .unwrap(),
+        TriggerState::Live {
+            task_id: Some("task".into()),
+            tenant_id: Some("tenant-a".into()),
         }
     );
     assert!(!task_deleted(answer(json!({ "Task": [{ "_deleted": false }] })), "task").unwrap());

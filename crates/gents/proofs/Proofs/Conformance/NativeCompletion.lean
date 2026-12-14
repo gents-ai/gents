@@ -2,6 +2,9 @@ import Proofs.Store.NativeCompletion
 import Proofs.Conformance.Contracts.Json.Helpers
 import Proofs.Conformance.Family
 
+deriving instance Lean.ToJson for NativeCompletion.ExecuteDeadline
+attribute [conformance_function] NativeCompletion.executeDeadline
+
 namespace Conformance.NativeCompletion
 open Lean _root_.NativeCompletion
 

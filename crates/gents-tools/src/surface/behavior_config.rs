@@ -446,6 +446,7 @@ impl AgentToolSurfaceConfig {
                 enable_schema_tool: static_policy.schema_management,
                 host_bash_write: static_policy.bash.permits_write(),
                 tenant_bounded,
+                tenant_catalog_acp: false,
                 process_ceiling: super::SelfConfigProcessCeiling {
                     file_mode: ceiling.file_tools(),
                     bash_mode: ceiling.bash(),

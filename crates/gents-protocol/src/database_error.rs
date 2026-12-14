@@ -124,6 +124,47 @@ impl GraphqlFailure {
         })
     }
 
+    fn sole_error(&self) -> Option<(&str, Option<&str>)> {
+        let [error] = self.errors.as_array()?.as_slice() else {
+            return None;
+        };
+        Some((
+            error.get("message")?.as_str()?,
+            error.pointer("/extensions/code").and_then(Value::as_str),
+        ))
+    }
+
+    /// External premise: DefraDB rejects an expired bearer before dispatch
+    /// either at the HTTP edge or as a permission denial in the query runner.
+    pub fn expired_before_dispatch(&self) -> bool {
+        matches!(
+            self.sole_error(),
+            Some(
+                ("request authorization expired before dispatch", None)
+                    | (
+                        "permission denied: request authorization expired before dispatch",
+                        Some(PERMISSION_DENIED_CODE)
+                    )
+            )
+        )
+    }
+
+    /// External premise: DefraDB emits this deadline message without a
+    /// dedicated error code. A timed-out mutation may still commit.
+    pub fn is_query_timeout(&self) -> bool {
+        let Some((message, None)) = self.sole_error() else {
+            return false;
+        };
+        message
+            .strip_prefix("query execution timed out after ")
+            .and_then(|rest| rest.split_once(' '))
+            .is_some_and(|(seconds, detail)| {
+                seconds.parse::<u64>().is_ok()
+                    && (detail.starts_with("seconds; raise or turn off the node's query timeout")
+                        || detail.starts_with("second; raise or turn off the node's query timeout"))
+            })
+    }
+
     /// The access check a strict read failed on, when it failed on one.
     pub fn access_check(&self) -> Option<AccessCheck> {
         self.errors
@@ -239,6 +280,22 @@ mod tests {
             serde_json::json!([{"message":"not found or unavailable"}]),
         );
         assert!(!hidden.is_permission_denied());
+    }
+
+    #[test]
+    fn a_query_deadline_does_not_hide_an_access_denial() {
+        let timeout =
+            "query execution timed out after 1 second; raise or turn off the node's query timeout";
+        let denied =
+            serde_json::json!({"message":timeout,"extensions":{"code":"PERMISSION_DENIED"}});
+        let late = serde_json::json!({"message":timeout});
+        assert!(GraphqlFailure::new("read", serde_json::json!([late])).is_query_timeout());
+        for errors in [
+            serde_json::json!([denied]),
+            serde_json::json!([late, denied]),
+        ] {
+            assert!(!GraphqlFailure::new("read", errors).is_query_timeout());
+        }
     }
 
     #[test]

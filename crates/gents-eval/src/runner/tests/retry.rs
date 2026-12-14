@@ -478,7 +478,7 @@ async fn an_outage_longer_than_the_wait_stops_the_run_and_resume_continues() {
 
 #[test]
 fn retry_and_outage_decisions_match_the_lean_model() {
-    use crate::runner::outage::{breaker_count, outage_step, OutageStep};
+    use crate::runner::outage::{breaker_step, outage_step, OutageStep};
     use crate::runner::plan::{slot_owes_attempt, stages_retryable, SlotAttempts};
     use crate::ProviderReason;
     use gents_lean_vocab::families;
@@ -506,10 +506,11 @@ fn retry_and_outage_decisions_match_the_lean_model() {
         outage_step(input.provider_answers, input.waited_secs, input.limit_secs)
     });
     families::eval_breaker::replay(|input| {
-        u64::from(breaker_count(
+        u64::from(breaker_step(
             u32::try_from(input.consecutive).unwrap(),
             input.retryable,
             input.provider_answers,
+            false,
         ))
     });
 }

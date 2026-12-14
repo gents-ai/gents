@@ -383,7 +383,7 @@ impl<'a> ConfigApplyTxn<'a> {
             WriteOperation::new("test.execution_renewal")?,
             Arc::new(AtomicBool::new(false)),
             EmbeddedTransactionPurpose::ExecutionRenewal(Arc::new(
-                NativeOperationTracker::default(),
+                NativeOperationTracker::for_renewal(),
             )),
         )
         .await
@@ -403,7 +403,7 @@ impl<'a> ConfigApplyTxn<'a> {
             WriteOperation::new("test.execution_renewal")?,
             Arc::new(AtomicBool::new(false)),
             EmbeddedTransactionPurpose::ExecutionRenewal(Arc::new(
-                NativeOperationTracker::default(),
+                NativeOperationTracker::for_renewal(),
             )),
         )
         .await

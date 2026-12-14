@@ -23,7 +23,7 @@ pub(super) fn engineer_subject() -> SubjectAgent {
     }
 }
 
-pub(super) fn check(
+pub(super) async fn check(
     suite: &Suite,
     loaded: &Loaded,
     registry: &CheckRegistry,
@@ -44,7 +44,7 @@ pub(super) fn check(
         found.extend(case_catalog_conformance(case, registry));
         for stage in &case.stages {
             found.extend(unobserved_problems(stage, registry));
-            found.extend(capture_field_problems(stage, canon));
+            found.extend(capture_field_problems(stage, canon).await);
             found.extend(seeded_outcome_problems(
                 definition.fixtures.as_ref(),
                 case,
@@ -140,6 +140,7 @@ fn unobserved_problems(stage: &EvalStage, registry: &CheckRegistry) -> Vec<Strin
 /// What the definition checks read of the canonical schemas, built once per verification.
 pub(super) struct Canon {
     fields: BTreeMap<String, BTreeSet<String>>,
+    provider: query::StaticCollectionProvider,
     types: regex::Regex,
     handoff: regex::Regex,
 }
@@ -154,31 +155,60 @@ impl Canon {
             .copied()
             .filter(|sdl| seen.insert(*sdl))
             .collect();
-        for collection in
-            query::parse_sdl(&sdl.join("\n")).expect("canonical collection schemas parse")
-        {
+        let parsed = query::parse_sdl(&sdl.join("\n")).expect("canonical collection schemas parse");
+        for collection in &parsed {
             let mut known: BTreeSet<String> = collection
                 .fields
-                .into_iter()
-                .map(|field| field.name)
+                .iter()
+                .map(|field| field.name.clone())
                 .collect();
             known.insert("_docID".to_owned());
-            fields.insert(collection.name, known);
+            fields.insert(collection.name.clone(), known);
         }
         Self {
             fields,
+            provider: query::StaticCollectionProvider::new(parsed),
             types: regex::Regex::new(r"type\s+(\w+)[^{]*\{([^}]+)\}").expect("a literal pattern"),
             handoff: regex::Regex::new(r"\bhandoff_id\s*:\s*String\b").expect("a literal pattern"),
         }
     }
+
+    async fn validate_filter(
+        &self,
+        collection: &str,
+        filter: &serde_json::Value,
+        fields: &[String],
+    ) -> Result<(), String> {
+        match filter {
+            serde_json::Value::Null => return Ok(()),
+            serde_json::Value::Object(map) if map.is_empty() => return Ok(()),
+            serde_json::Value::Object(_) => {}
+            other => return Err(format!("expected an object, got {other}")),
+        }
+        let substituted = crate::runner::embedded::executor::substitute_capture_references(filter)
+            .map_err(|error| format!("{error:#}"))?;
+        let graphql = crate::runner::embedded::executor::documents_capture_query(
+            collection,
+            &substituted,
+            fields,
+            "did:key:trial",
+        )
+        .map_err(|error| format!("{error:#}"))?;
+        let operation =
+            query::query_parse::parse_request(&graphql).map_err(|error| error.to_string())?;
+        query::query_parse::validate_operation(&operation, &self.provider, true, true)
+            .await
+            .map_err(|error| error.to_string())
+    }
 }
 
-fn capture_field_problems(stage: &EvalStage, canon: &Canon) -> Vec<String> {
+async fn capture_field_problems(stage: &EvalStage, canon: &Canon) -> Vec<String> {
     let mut problems = Vec::new();
     for capture in &stage.capture {
         let EvalCapture::Documents {
             name,
             collection,
+            filter,
             fields,
             ..
         } = capture
@@ -188,11 +218,14 @@ fn capture_field_problems(stage: &EvalStage, canon: &Canon) -> Vec<String> {
         let Some(known) = canon.fields.get(collection) else {
             continue;
         };
+        let at = format!("stage {} capture {name}", stage.stage_id);
         for field in fields.iter().filter(|field| !known.contains(*field)) {
             problems.push(format!(
-                "stage {} capture {name}: {collection}.{field} is not in the canonical schema",
-                stage.stage_id
+                "{at}: {collection}.{field} is not in the canonical schema"
             ));
+        }
+        if let Err(error) = canon.validate_filter(collection, filter, fields).await {
+            problems.push(format!("{at}: invalid {collection} filter: {error}"));
         }
     }
     problems

@@ -82,15 +82,17 @@ pub async fn claim_invocation(
         .transact_write("callback.claim_invocation", |txn| {
             let claimed = &claimed;
             Box::pin(async move {
-                let (binding_doc, binding) = gents_documents::read_desired_state_record_in_txn(
-                    txn,
-                    gents_store::collection::Collection::CallbackBinding,
-                    node_did,
-                    invocation.origin.binding_id(),
-                )
-                .await?
-                .context("callback binding unavailable to selected agent")?;
-                let binding: gents_documents::CallbackBinding = serde_json::from_value(binding)?;
+                let (binding_doc, binding) =
+                    gents_documents::read_desired_state_typed_record_in_txn::<
+                        gents_documents::CallbackBinding,
+                    >(
+                        txn,
+                        gents_store::collection::Collection::CallbackBinding,
+                        node_did,
+                        invocation.origin.binding_id(),
+                    )
+                    .await?
+                    .context("callback binding unavailable to selected agent")?;
                 anyhow::ensure!(
                     binding.enabled
                         && binding.agent_did == invocation.agent_did
@@ -103,24 +105,28 @@ pub async fn claim_invocation(
                     &invocation.agent_did,
                 )
                 .await?;
-                let (source_doc, source) = gents_documents::read_desired_state_record_in_txn(
-                    txn,
-                    gents_store::collection::Collection::EventSource,
-                    node_did,
-                    &binding.event_source_id,
-                )
-                .await?
-                .context("callback event source unavailable to selected agent")?;
-                let source: gents_documents::EventSource = serde_json::from_value(source)?;
-                let (callback_doc, current) = gents_documents::read_desired_state_record_in_txn(
-                    txn,
-                    gents_store::collection::Collection::Callback,
-                    node_did,
-                    &invocation.callback_id,
-                )
-                .await?
-                .context("callback unavailable to selected agent")?;
-                let current: gents_documents::Callback = serde_json::from_value(current)?;
+                let (source_doc, source) =
+                    gents_documents::read_desired_state_typed_record_in_txn::<
+                        gents_documents::EventSource,
+                    >(
+                        txn,
+                        gents_store::collection::Collection::EventSource,
+                        node_did,
+                        &binding.event_source_id,
+                    )
+                    .await?
+                    .context("callback event source unavailable to selected agent")?;
+                let (callback_doc, current) =
+                    gents_documents::read_desired_state_typed_record_in_txn::<
+                        gents_documents::Callback,
+                    >(
+                        txn,
+                        gents_store::collection::Collection::Callback,
+                        node_did,
+                        &invocation.callback_id,
+                    )
+                    .await?
+                    .context("callback unavailable to selected agent")?;
                 anyhow::ensure!(
                     current.enabled && &current == callback,
                     "callback changed before claim"
@@ -146,15 +152,17 @@ pub async fn claim_invocation(
                 {
                     let (prepared_doc, prepared) =
                         prepared_module.context("callback module missing before claim")?;
-                    let (module_doc, module) = gents_documents::read_desired_state_record_in_txn(
-                        txn,
-                        gents_store::collection::Collection::CallbackModule,
-                        node_did,
-                        module_id,
-                    )
-                    .await?
-                    .context("callback module unavailable to selected agent")?;
-                    let module: gents_documents::CallbackModule = serde_json::from_value(module)?;
+                    let (module_doc, module) =
+                        gents_documents::read_desired_state_typed_record_in_txn::<
+                            gents_documents::CallbackModule,
+                        >(
+                            txn,
+                            gents_store::collection::Collection::CallbackModule,
+                            node_did,
+                            module_id,
+                        )
+                        .await?
+                        .context("callback module unavailable to selected agent")?;
                     anyhow::ensure!(
                         module.enabled && module_doc == prepared_doc && &module == prepared,
                         "callback module changed before claim"

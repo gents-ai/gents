@@ -47,15 +47,15 @@ impl EvalContext {
                     let did = gents_documents::load_default_agent_did_in_txn(txn, &self.owner)
                         .await?
                         .context("node has no default agent; select --profile explicitly")?;
-                    let (_, agent) = gents_documents::read_desired_state_record_in_txn(
-                        txn,
-                        gents_store::collection::Collection::Agent,
-                        &self.owner,
-                        &did,
-                    )
-                    .await?
-                    .context("default agent is unavailable; select --profile explicitly")?;
-                    let agent: gents_documents::Agent = serde_json::from_value(agent)?;
+                    let agent: gents_documents::Agent =
+                        gents_documents::read_desired_state_typed_in_txn(
+                            txn,
+                            gents_store::collection::Collection::Agent,
+                            &self.owner,
+                            &did,
+                        )
+                        .await?
+                        .context("default agent is unavailable; select --profile explicitly")?;
                     anyhow::ensure!(
                         agent.enabled,
                         "default agent is disabled; select --profile explicitly"
@@ -221,6 +221,8 @@ pub(crate) async fn dispatch(command: EvalCommand, runtime: edge::Edge) -> Resul
         cancel,
         options: RunOptions {
             scope: command.placement_scope().into_scope_selection(),
+            max_wave_size: command.max_wave_size(),
+            trial_timeout_secs: command.trial_timeout_secs(),
             ..RunOptions::default()
         },
         proposer: None,

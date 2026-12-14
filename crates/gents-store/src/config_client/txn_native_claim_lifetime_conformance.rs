@@ -339,8 +339,11 @@ async fn readonly_transaction_cleanup() -> Vec<(bool, bool)> {
         .expect("read-only native query owner reaches its finite pause");
     observed.push(observe(&home, &data, &node));
     nuclei::time::pause();
+    nuclei::time::advance(super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
+    observed.push(observe(&home, &data, &node));
     nuclei::time::advance(
-        super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1),
+        super::EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT
+            - super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
     )
     .await;
     let result = caller.join().await.unwrap();
@@ -385,8 +388,11 @@ async fn mutation_transaction_cleanup() -> Vec<(bool, bool)> {
         .expect("actual DefraDB transaction statement reaches the blocking signer");
     observed.push(observe(&home, &data, &node));
     nuclei::time::pause();
+    nuclei::time::advance(super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
+    observed.push(observe(&home, &data, &node));
     nuclei::time::advance(
-        super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1),
+        super::EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT
+            - super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
     )
     .await;
     let result = caller.join().await.unwrap();
@@ -497,8 +503,11 @@ async fn poisoned_transaction_thread_drop() -> Vec<(bool, bool)> {
     txn.pause_drop_rollback_for_test(Arc::clone(&cleanup_pause));
 
     {
-        let execution = txn.execute(
-            "mutation { create_NativeClaimLifetimeProbe(input: {value: \"thread-drop\"}) {_docID} }",
+        let execution = nuclei::time::timeout(
+            super::EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT,
+            txn.execute(
+                "mutation { create_NativeClaimLifetimeProbe(input: {value: \"thread-drop\"}) {_docID} }",
+            ),
         );
         let mut execution = std::pin::pin!(execution);
         nuclei::select! {
@@ -506,16 +515,8 @@ async fn poisoned_transaction_thread_drop() -> Vec<(bool, bool)> {
             _ = signer.entered.notified() => {}
         }
         nuclei::time::pause();
-        nuclei::time::advance(
-            super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1),
-        )
-        .await;
-        let error = execution
-            .await
-            .expect_err("the blocked statement reaches its owner timeout");
-        assert!(crate::config_client::is_transaction_step_unavailable(
-            &error
-        ));
+        nuclei::time::advance(super::EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT).await;
+        execution.await.expect_err("the caller timed out");
         nuclei::time::resume();
     }
 

@@ -38,7 +38,7 @@ pub fn decide_import(
 }
 
 fn valid(merged: &Map<String, Value>) -> anyhow::Result<()> {
-    serde_json::from_value::<SkillDocument>(Value::Object(merged.clone()))?;
+    crate::decode_desired_state_document::<SkillDocument>(&Value::Object(merged.clone()))?;
     Ok(())
 }
 

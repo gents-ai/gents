@@ -60,6 +60,8 @@ pub(crate) fn fire_budget_exhausted(budget: u32, admitted_in_window: usize) -> b
 
 /// A stopped Trigger keeps its arrival cursor, so re-enabling resumes exactly the
 /// undelivered documents. Requests admitted before the stop are unaffected.
+/// Callers pass the logical `Trigger.trigger_id` (already stripped of any
+/// internal tenant-scoping prefix).
 pub(crate) fn budget_stop_reason(trigger_id: &str, budget: u32) -> String {
     format!(
         "Trigger {trigger_id} admitted its budget of {budget} fires within one hour, so it was disabled. Find out why it fires this often with trigger explain; a Task writing its own event-source collection is the usual cause. Then raise max_fires_per_hour, or wait for the hour to pass, and set enabled to true."
@@ -67,11 +69,14 @@ pub(crate) fn budget_stop_reason(trigger_id: &str, budget: u32) -> String {
 }
 
 impl PreparedFire {
-    /// Counts this Trigger's receipts in the budget window inside the admission
-    /// transaction and returns the stop when the budget is spent. A replayed
-    /// fire spends nothing. The count is fenced by the receipt's unique
-    /// `fire_sequence` ([`stage_fire_receipt`]). The caller admits nothing on a stop and records it
-    /// through [`crate::documents::stop_trigger_for_budget`].
+    /// Counts this admitting actor's receipts for the Trigger in the rolling
+    /// budget window inside the admission transaction and returns the stop when
+    /// that actor's budget is spent (Lean `Triggers.FireBudget.commitActorBudgeted`,
+    /// `Triggers.FireBudget.aggregate_actor_window_bound`). A replayed fire
+    /// spends nothing. The count is fenced by the receipt's unique
+    /// `(owner_did, trigger_id, actor_did, fire_sequence)` ([`stage_fire_receipt`]).
+    /// The caller admits nothing on a stop and records it through
+    /// [`crate::documents::stop_trigger_for_budget`].
     pub(crate) async fn stage_budget(
         &self,
         txn: &ConfigApplyTxn<'_>,
@@ -83,11 +88,13 @@ impl PreparedFire {
         let cutoff =
             (now - chrono::Duration::hours(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let owner = escape_graphql_string(&fire.identity.owner_did);
-        let trigger_id = escape_graphql_string(&fire.identity.trigger_id);
+        let logical_trigger_id = fire.identity.logical_trigger_id();
+        let trigger_id = escape_graphql_string(logical_trigger_id);
+        let actor = escape_graphql_string(fire_sequence_actor(txn, &fire.identity));
         let budget = self.max_fires_per_hour;
         let response = txn
             .execute(&format!(
-                "{{ TriggerFire(filter: {{owner_did: {{_eq: \"{owner}\"}}, trigger_id: {{_eq: \"{trigger_id}\"}}, created_at: {{_gt: \"{cutoff}\"}}}}, limit: {budget}) {{ fire_key }} }}",
+                "{{ TriggerFire(filter: {{owner_did: {{_eq: \"{owner}\"}}, trigger_id: {{_eq: \"{trigger_id}\"}}, actor_did: {{_eq: \"{actor}\"}}, created_at: {{_gt: \"{cutoff}\"}}}}, limit: {budget}) {{ fire_key }} }}",
             ))
             .await?;
         let admitted = response["data"]["TriggerFire"]
@@ -109,7 +116,7 @@ impl PreparedFire {
         {
             return Ok(None);
         }
-        let reason = budget_stop_reason(&fire.identity.trigger_id, budget);
+        let reason = budget_stop_reason(logical_trigger_id, budget);
         Ok(Some(super::MaterializeBudgetExhausted { reason }))
     }
 }
@@ -330,8 +337,12 @@ pub(crate) async fn stage_fire_receipt(
     {
         return Ok(false);
     }
-    let mut input = serde_json::to_value(fire)?;
-    input["fire_sequence"] = next_fire_sequence(txn, &fire.identity).await?.into();
+    let actor = fire_sequence_actor(txn, &fire.identity);
+    let mut persisted = fire.clone();
+    persisted.identity = fire.persisted_identity();
+    let mut input = serde_json::to_value(&persisted)?;
+    input["actor_did"] = actor.into();
+    input["fire_sequence"] = next_fire_sequence(txn, &fire.identity, actor).await?.into();
     txn.execute_client_signed_create(
         "mutation($input: TriggerFireMutationInputArg!) { create_TriggerFire(input: $input) { _docID } }",
         &serde_json::json!({"input": input}),
@@ -341,18 +352,31 @@ pub(crate) async fn stage_fire_receipt(
     Ok(true)
 }
 
-/// One past the highest `fire_sequence` of the Trigger's receipts this
-/// transaction reads. `(owner_did, trigger_id, fire_sequence)` is a unique
-/// index, so a receipt committed after that read aborts this transaction and
-/// its owner admits again on a fresh read: the budget count in the same
-/// transaction is never stale at commit (Lean
-/// `Triggers.FireBudget.concurrent_admission_preserves_bound`).
-async fn next_fire_sequence(txn: &ConfigApplyTxn<'_>, identity: &FireIdentity) -> Result<i64> {
+/// The transaction actor owning this receipt's sequence partition. Managed
+/// trigger admission always runs as an explicit Agent DID; anonymous local
+/// test transactions fall back to the receipt's `owner_did`.
+fn fire_sequence_actor<'a>(txn: &'a ConfigApplyTxn<'_>, identity: &'a FireIdentity) -> &'a str {
+    txn.actor_did().unwrap_or(&identity.owner_did)
+}
+
+/// One past the highest `fire_sequence` of the admitting actor's receipts for
+/// this Trigger. `(owner_did, trigger_id, actor_did, fire_sequence)` is a
+/// unique index, so a receipt committed by the same actor after that read
+/// aborts this transaction and its owner admits again on a fresh read, while
+/// re-targeting the Trigger to another Agent starts a clean sequence under
+/// `children` ACP (Lean `Triggers.FireBudget.actor_scoped_sequence_admits_after_retarget`,
+/// `Triggers.FireBudget.commitActorBudgeted_preserves_bound`).
+async fn next_fire_sequence(
+    txn: &ConfigApplyTxn<'_>,
+    identity: &FireIdentity,
+    actor: &str,
+) -> Result<i64> {
     let response = txn
         .execute(&format!(
-            r#"{{ TriggerFire(filter: {{ owner_did: {{ _eq: "{owner}" }}, trigger_id: {{ _eq: "{trigger}" }} }}, order: {{ fire_sequence: DESC }}, limit: 1) {{ fire_sequence }} }}"#,
+            r#"{{ TriggerFire(filter: {{ owner_did: {{ _eq: "{owner}" }}, trigger_id: {{ _eq: "{trigger}" }}, actor_did: {{ _eq: "{actor}" }} }}, order: {{ fire_sequence: DESC }}, limit: 1) {{ fire_sequence }} }}"#,
             owner = gents_store::graphql::escape_graphql_string(&identity.owner_did),
-            trigger = gents_store::graphql::escape_graphql_string(&identity.trigger_id),
+            trigger = gents_store::graphql::escape_graphql_string(identity.logical_trigger_id()),
+            actor = gents_store::graphql::escape_graphql_string(actor),
         ))
         .await?;
     Ok(response["data"]["TriggerFire"][0]["fire_sequence"]
@@ -422,10 +446,10 @@ pub(crate) async fn stage_outcome(
         reason
     };
     ensure!(
-        fire.fire_key == fire_key(&fire.identity),
+        fire.identity.matches_fire_key(&fire.fire_key),
         "noncanonical outcome fire identity"
     );
-    let handoff_id = fire.identity.outcome_id();
+    let handoff_id = fire.outcome_id();
     if outcome_published(txn, fire).await? {
         return Ok(false);
     }
@@ -437,7 +461,7 @@ pub(crate) async fn stage_outcome(
     let outcome = gents_protocol::trigger_delivery::FireOutcome {
         handoff_id,
         fire_key: fire.fire_key.clone(),
-        identity: fire.identity.clone(),
+        identity: fire.persisted_identity(),
         request_id: fire.request_id.clone(),
         session_id: fire.session_id.clone(),
         goal_id: fire.goal_id.clone(),
@@ -456,7 +480,11 @@ pub(crate) async fn stage_outcome(
     )
     .await?
     .context("Task outcome session is unavailable")?;
-    let readers = declared_outcome_readers(txn, &fire.identity.owner_did, &fire.task_id).await?;
+    let tenant_id = FireIdentity::parse_fire_key(&fire.fire_key)
+        .map(|parsed| parsed.tenant_id().to_owned())
+        .unwrap_or_default();
+    let readers =
+        declared_outcome_readers(txn, &fire.identity.owner_did, &tenant_id, &fire.task_id).await?;
     let response = txn.execute_client_signed_create(
         "mutation($input: FireOutcomeMutationInputArg!) { create_FireOutcome(input: $input) { _docID } }",
         &serde_json::json!({"input":outcome}),
@@ -482,20 +510,22 @@ pub(crate) async fn stage_outcome(
 async fn declared_outcome_readers(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
+    tenant_id: &str,
     task_id: &str,
 ) -> Result<Vec<String>> {
-    let Some((_, task)) = gents_documents::read_desired_state_record_in_txn(
-        txn,
-        gents_store::collection::Collection::Task,
-        owner,
-        task_id,
-    )
-    .await?
+    let Some(task) =
+        gents_documents::read_desired_state_typed_scoped_in_txn::<gents_documents::Task>(
+            txn,
+            gents_store::collection::Collection::Task,
+            owner,
+            tenant_id,
+            task_id,
+        )
+        .await
+        .context("decoding the outcome's Task")?
     else {
         return Ok(Vec::new());
     };
-    let task: gents_documents::Task =
-        serde_json::from_value(task).context("decoding the outcome's Task")?;
     Ok(task
         .outcome_readers
         .into_iter()
@@ -529,7 +559,7 @@ async fn outcome_published(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) -> Resu
         };
         txn.run(
             &Query::select(Selection::new().field(fields::HANDOFF_ID))
-                .filter(Filter::eq(fields::HANDOFF_ID, fire.identity.outcome_id()))
+                .filter(Filter::eq(fields::HANDOFF_ID, fire.outcome_id()))
                 .render(),
         )
         .await?
@@ -708,7 +738,7 @@ pub(crate) async fn admit_trigger_delivery(
                     supersede_trigger_requests_in_txn(
                         txn,
                         &prepared.receipt.identity.owner_did,
-                        &prepared.receipt.identity.trigger_id,
+                        prepared.receipt.identity.logical_trigger_id(),
                         Some(&prepared.receipt.request_id),
                     )
                     .await?;
@@ -745,6 +775,10 @@ pub async fn supersede_trigger_requests_in_txn(
     let now = chrono::Utc::now().to_rfc3339();
     let scope = Filter::eq(fields::NODE_DID, owner)
         .and(Filter::eq(fields::CAUSED_BY_TRIGGER_ID, trigger_id));
+    let scope = match txn.actor_did() {
+        Some(actor) => scope.and(Filter::eq(fields::AGENT_DID, actor)),
+        None => scope,
+    };
     let scope = match excluded_request_id {
         Some(id) => scope.and(Filter::ne(fields::REQUEST_ID, id)),
         None => scope,
@@ -853,7 +887,7 @@ async fn stage_task_delivery_with_receipt(
     if fresh {
         if create.caused_by_trigger_kind.as_deref() == Some("event") || fire.queued_serial {
             anyhow::ensure!(
-                create.caused_by_trigger_id.as_deref() == Some(fire.identity.trigger_id.as_str()),
+                create.caused_by_trigger_id.as_deref() == Some(fire.identity.logical_trigger_id()),
                 "request and receipt trigger identity disagree"
             );
         }

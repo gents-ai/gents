@@ -55,6 +55,8 @@ pub const SUSPENSION_REVOKED_NAC_PERMISSIONS: &[NodePermission] = &[
 pub enum TenantError {
     #[error("tenant identifier must not be empty")]
     EmptyTenantId,
+    #[error("tenant identifier {tenant_id:?} must not contain \"::\"")]
+    InvalidTenantId { tenant_id: String },
     #[error("tenant {tenant_id:?} is suspended or not registered on node {node_did:?}")]
     TenantSuspended { node_did: String, tenant_id: String },
     #[error("tenant {tenant_id:?} was not found on node {node_did:?}")]
@@ -260,6 +262,18 @@ async fn find_registration_doc_id(
         .map(str::to_owned))
 }
 
+pub fn validate_tenant_id(tenant_id: &str) -> Result<(), TenantError> {
+    if tenant_id.trim().is_empty() {
+        return Err(TenantError::EmptyTenantId);
+    }
+    if tenant_id.contains("::") {
+        return Err(TenantError::InvalidTenantId {
+            tenant_id: tenant_id.to_owned(),
+        });
+    }
+    Ok(())
+}
+
 /// Create a `Tenant` + active `TenantRegistration` on `node_did`, linking both
 /// to the hosting `Node`, granting `tenants#tenant_owner` to `owner_did`, and
 /// granting non-admin `TENANT_MEMBER_NAC_PERMISSIONS` to `owner_did` (never
@@ -278,9 +292,7 @@ pub async fn create_tenant(
     owner_did: &str,
     default_tenant: bool,
 ) -> Result<CreatedTenant, TenantError> {
-    if tenant_id.trim().is_empty() {
-        return Err(TenantError::EmptyTenantId);
-    }
+    validate_tenant_id(tenant_id)?;
     let owner = parse_did(owner_did)?;
     let node_doc_id = find_node_doc_id(node_admin_access, node_did)
         .await?
@@ -1291,6 +1303,104 @@ pub async fn observe_tenant_mailbox_candidates(
     Ok((true, designated, owners))
 }
 
+/// Typed outcome of [`enroll_managed_tenant_agent_member`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ManagedAgentEnrollment {
+    Enrolled { tenant_id: String },
+    NotApplicable(&'static str),
+}
+
+/// Enroll a newly created, locally-derived managed tenant specialist `Agent` as
+/// `tenants#member` on its active `Tenant` using the hosting runtime custodian
+/// (`runtime.did()`).
+///
+/// Verifies both that the `Agent` document is bound to an active `tenant_id`
+/// and that `agent_did` cryptographically derives from `runtime` and the
+/// stored `creation_nonce`, so only locally-provisioned managed agents (never
+/// external human DIDs) receive `tenants#member` membership through this path.
+pub async fn enroll_managed_tenant_agent_member(
+    node: &Arc<EmbeddedNode>,
+    runtime: &dyn super::NodeIdentity,
+    agent_did: &str,
+) -> Result<ManagedAgentEnrollment, TenantError> {
+    if node
+        .get_collection("Tenant")
+        .map_err(|error| TenantError::Store(ConfigClientError::Node(Box::new(error))))?
+        .is_none()
+        || node
+            .get_collection("Agent")
+            .map_err(|error| TenantError::Store(ConfigClientError::Node(Box::new(error))))?
+            .is_none()
+    {
+        return Ok(ManagedAgentEnrollment::NotApplicable(
+            "tenant_schema_absent",
+        ));
+    }
+    let Some(proof) = super::RuntimeAgentProof::of(runtime) else {
+        return Ok(ManagedAgentEnrollment::NotApplicable(
+            "non_deriving_runtime",
+        ));
+    };
+    let node_did = runtime.did();
+    let runtime_did = parse_did(node_did)?;
+    let runtime_access = ConfigAccess::local_as(Arc::clone(node), runtime_did);
+    let query = format!(
+        r#"{{ Agent(filter: {{ node_did: {{ _eq: "{}" }}, agent_did: {{ _eq: "{}" }} }}, limit: 1) {{ tenant_id creation_nonce }} }}"#,
+        escape_graphql_string(node_did),
+        escape_graphql_string(agent_did),
+    );
+    let response = runtime_access.execute(&query).await?;
+    let Some(row) = graphql_rows_from_response(&response, "Agent")
+        .into_iter()
+        .next()
+    else {
+        return Ok(ManagedAgentEnrollment::NotApplicable("agent_not_found"));
+    };
+    let Some(tenant_id) = row
+        .get("tenant_id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(ManagedAgentEnrollment::NotApplicable("node_tier_agent"));
+    };
+    let Some(creation_nonce) = row
+        .get("creation_nonce")
+        .and_then(serde_json::Value::as_str)
+    else {
+        return Ok(ManagedAgentEnrollment::NotApplicable(
+            "missing_creation_nonce",
+        ));
+    };
+    let binding = gents_protocol::agent_identity::AgentIdentityBinding {
+        agent_did: agent_did.to_owned(),
+        creation_nonce: creation_nonce.to_owned(),
+    };
+    if !proof.derives(&binding) {
+        return Ok(ManagedAgentEnrollment::NotApplicable(
+            "unmanaged_agent_identity",
+        ));
+    }
+    if !is_tenant_active(node, node_did, tenant_id).await? {
+        return Err(TenantError::TenantSuspended {
+            node_did: node_did.to_owned(),
+            tenant_id: tenant_id.to_owned(),
+        });
+    }
+    let tenant_doc_id = find_tenant_doc_id(&runtime_access, node_did, tenant_id)
+        .await?
+        .ok_or_else(|| TenantError::TenantNotFound {
+            node_did: node_did.to_owned(),
+            tenant_id: tenant_id.to_owned(),
+        })?;
+    let member_did = parse_did(agent_did)?;
+    runtime_access
+        .add_actor_relationship("Tenant", &tenant_doc_id, "member", &member_did)
+        .await?;
+    Ok(ManagedAgentEnrollment::Enrolled {
+        tenant_id: tenant_id.to_owned(),
+    })
+}
+
 async fn grant_nac_permissions(
     nac_access: &ConfigAccess,
     subject: &Did,
@@ -1335,5 +1445,24 @@ mod conformance {
                 nac_permissions: summary.nac_permissions,
             }
         });
+    }
+
+    #[test]
+    fn validate_tenant_id_rejects_empty_and_scoped_delimiter() {
+        use super::{validate_tenant_id, TenantError};
+
+        assert!(matches!(
+            validate_tenant_id(""),
+            Err(TenantError::EmptyTenantId)
+        ));
+        assert!(matches!(
+            validate_tenant_id("   "),
+            Err(TenantError::EmptyTenantId)
+        ));
+        assert!(matches!(
+            validate_tenant_id("tenant::nested"),
+            Err(TenantError::InvalidTenantId { .. })
+        ));
+        assert!(validate_tenant_id("tenant-a").is_ok());
     }
 }

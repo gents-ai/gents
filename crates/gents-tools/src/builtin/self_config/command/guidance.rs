@@ -151,8 +151,8 @@ impl ConfigCommandTool {
                 return (message, json!({"next_call":{"argv":[resource,"list"]}}));
             }
         }
-        let resources = model_resources(&self.categories, self.core.held_grants().pack_install);
-        if super::ops::MissingAgent::in_error(error) && self.categories.contains("node") {
+        let resources = self.enabled_resources();
+        if super::ops::MissingAgent::in_error(error) && self.holds_catalog_grant() {
             return (message, json!({"next_call":{"argv":["agent","list"]}}));
         }
         if let Some(missing) = missing {
@@ -229,7 +229,7 @@ impl ConfigCommandTool {
                         if crud::resource_target(resource).is_some()
                             && !(resource == "agent"
                                 && verb == "create"
-                                && !self.categories.contains("node"))
+                                && !self.holds_catalog_grant())
                             && !(resource == "page" && !self.categories.contains("tools")) =>
                     {
                         json!({"argv":[resource,verb,"--help"]})

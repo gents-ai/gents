@@ -223,6 +223,20 @@ async fn resolve_agent_factories(
 ) -> Result<(RapidHashMap<String, UnavailableAgent>, Vec<AgentFactory>)> {
     let mut unavailable_agents = RapidHashMap::new();
     let mut agent_factories: Vec<AgentFactory> = Vec::new();
+    // Reconcile any durably deferred tenant tool projections (fast-paths in O(1)
+    // when Systemstore holds no deferred markers, and still converges after the
+    // last tenant agent is deleted).
+    if let Err(error) = gents_store::config_client::reconcile_tool_permissions_as_node(
+        node,
+        context.identity.as_ref(),
+    )
+    .await
+    {
+        tracing::warn!(
+            error = %gents_protocol::error_chain::ErrorChain(&error),
+            "reconciling deferred tenant tool-permission projections during snapshot load failed"
+        );
+    }
 
     for behavior_record in view.agents.values() {
         let agent_config = &behavior_record.value;

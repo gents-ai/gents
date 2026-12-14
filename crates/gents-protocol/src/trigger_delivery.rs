@@ -1,5 +1,43 @@
 use serde::{Deserialize, Serialize};
 
+/// Composite key for tenant-scoped automation entries (`tasks`, `schedules`,
+/// `event_triggers`, and their unavailable sets). Node-tier entries
+/// (`tenant_id == ""`) keep their bare logical ID; tenant entries are
+/// namespaced as `"{tenant_id}::{id}"` so identical IDs in distinct tenants
+/// never collide or disable each other.
+pub fn scoped_automation_key(tenant_id: &str, id: &str) -> String {
+    if tenant_id.is_empty() {
+        id.to_owned()
+    } else {
+        format!("{tenant_id}::{id}")
+    }
+}
+
+/// Splits a [`scoped_automation_key`] back into `(tenant_id, logical_id)`.
+///
+/// Premise: tenant creation (`gents_store::identity::tenant::create_tenant`)
+/// rejects `"::"` inside `tenant_id`, so splitting at the first `"::"`
+/// unambiguously recovers `(tenant_id, logical_id)` for every tenant-scoped key.
+pub fn split_scoped_automation_key(key: &str) -> (&str, &str) {
+    key.split_once("::").unwrap_or(("", key))
+}
+
+fn take_framed_component(input: &str) -> Option<(&str, &str)> {
+    let (len_str, rest) = input.split_once(':')?;
+    if len_str.is_empty() || !len_str.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let char_count: usize = len_str.parse().ok()?;
+    let byte_end = if char_count == 0 {
+        0
+    } else {
+        rest.char_indices()
+            .nth(char_count - 1)
+            .map(|(index, ch)| index + ch.len_utf8())?
+    };
+    Some((&rest[..byte_end], &rest[byte_end..]))
+}
+
 /// One source document delivered to one owner's trigger. Human-readable trigger
 /// IDs are unique only within an owner; source IDs are scoped by collection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +59,53 @@ impl FireIdentity {
             source_collection: "Schedule".to_owned(),
             source_doc_id: occurrence_key.to_owned(),
         }
+    }
+
+    /// The logical `Trigger.trigger_id` without any internal tenant-scoping
+    /// prefix from [`scoped_automation_key`].
+    pub fn logical_trigger_id(&self) -> &str {
+        split_scoped_automation_key(&self.trigger_id).1
+    }
+
+    /// The tenant namespace prefix from [`scoped_automation_key`], or `""` for
+    /// node-tier triggers.
+    pub fn tenant_id(&self) -> &str {
+        split_scoped_automation_key(&self.trigger_id).0
+    }
+
+    /// Inverse of [`Self::fire_key`]; returns `Some` only for canonical
+    /// length-prefixed keys matching Lean `Triggers.Durable.Identity.key`.
+    pub fn parse_fire_key(fire_key: &str) -> Option<Self> {
+        let (owner_did, rest) = take_framed_component(fire_key)?;
+        let (trigger_id, rest) = take_framed_component(rest)?;
+        let (source_collection, rest) = take_framed_component(rest)?;
+        let (source_doc_id, rest) = take_framed_component(rest)?;
+        if !rest.is_empty() {
+            return None;
+        }
+        let parsed = Self {
+            owner_did: owner_did.to_owned(),
+            trigger_id: trigger_id.to_owned(),
+            source_collection: source_collection.to_owned(),
+            source_doc_id: source_doc_id.to_owned(),
+        };
+        (parsed.fire_key() == fire_key).then_some(parsed)
+    }
+
+    /// Whether `fire_key` is a canonical key for this identity: its owner,
+    /// source collection and source document match exactly, and its trigger
+    /// component is either `self.trigger_id` (node-tier) or a tenant-scoped
+    /// key `"{tenant_id}::{self.trigger_id}"`.
+    pub fn matches_fire_key(&self, fire_key: &str) -> bool {
+        let Some(parsed) = Self::parse_fire_key(fire_key) else {
+            return false;
+        };
+        parsed.owner_did == self.owner_did
+            && parsed.source_collection == self.source_collection
+            && parsed.source_doc_id == self.source_doc_id
+            && (parsed.trigger_id == self.trigger_id
+                || (!parsed.tenant_id().is_empty()
+                    && parsed.logical_trigger_id() == self.trigger_id))
     }
 
     /// Character-count framing is shared with `Triggers.Durable.Identity`.
@@ -64,16 +149,17 @@ pub fn verified_task_fire<'a>(
         .as_str()
         .filter(|value| !value.is_empty())?;
     let task = fire["task_id"].as_str().filter(|value| !value.is_empty())?;
-    let identity = FireIdentity {
+    let expected = FireIdentity {
         owner_did: node.to_owned(),
         trigger_id: trigger.to_owned(),
         source_collection: fire["source_collection"].as_str()?.to_owned(),
         source_doc_id: fire["source_doc_id"].as_str()?.to_owned(),
     };
+    let canonical = FireIdentity::parse_fire_key(key)?;
     if fire["trigger_id"].as_str() != Some(trigger)
         || fire["session_id"].as_str() != Some(session)
-        || key != identity.fire_key()
-        || request_id != identity.request_id()
+        || !expected.matches_fire_key(key)
+        || request_id != canonical.request_id()
     {
         return None;
     }
@@ -106,6 +192,26 @@ pub struct TriggerFire {
     pub shard_id: Option<String>,
     pub attempt: Option<i64>,
     pub created_at: String,
+}
+
+impl TriggerFire {
+    /// Canonical outcome handoff ID derived directly from the immutable
+    /// `fire_key`, preserving tenant scoping even after `trigger_id` is
+    /// persisted in logical form.
+    pub fn outcome_id(&self) -> String {
+        format!("outcome:{}", self.fire_key)
+    }
+
+    /// Identity with its logical `Trigger.trigger_id` for persisted
+    /// `TriggerFire` and `FireOutcome` documents.
+    pub fn persisted_identity(&self) -> FireIdentity {
+        FireIdentity {
+            owner_did: self.identity.owner_did.clone(),
+            trigger_id: self.identity.logical_trigger_id().to_owned(),
+            source_collection: self.identity.source_collection.clone(),
+            source_doc_id: self.identity.source_doc_id.clone(),
+        }
+    }
 }
 
 /// Immutable terminal observation for an opted-in fire. A goal-backed fire
@@ -201,4 +307,118 @@ pub fn durable_fire_key(namespace: &str, components: &[&str]) -> String {
 /// because collection and document IDs carry none.
 pub fn idempotency_key(binding_id: &str, source_collection: &str, source_doc_id: &str) -> String {
     format!("{binding_id}:{source_collection}:{source_doc_id}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn scoped_fire_identity_derives_distinct_keys_while_persisting_logical_trigger_id() {
+        let a = FireIdentity {
+            owner_did: "did:key:zNode".into(),
+            trigger_id: scoped_automation_key("tenant-a", "weekly-digest"),
+            source_collection: "Report".into(),
+            source_doc_id: "bae-doc-1".into(),
+        };
+        let b = FireIdentity {
+            owner_did: "did:key:zNode".into(),
+            trigger_id: scoped_automation_key("tenant-b", "weekly-digest"),
+            source_collection: "Report".into(),
+            source_doc_id: "bae-doc-1".into(),
+        };
+        assert_eq!(a.tenant_id(), "tenant-a");
+        assert_eq!(a.logical_trigger_id(), "weekly-digest");
+        assert_eq!(b.tenant_id(), "tenant-b");
+        assert_eq!(b.logical_trigger_id(), "weekly-digest");
+        assert_ne!(a.fire_key(), b.fire_key());
+        assert_ne!(a.request_id(), b.request_id());
+        assert_ne!(a.session_id(), b.session_id());
+        assert_ne!(a.outcome_id(), b.outcome_id());
+        assert_eq!(FireIdentity::parse_fire_key(&a.fire_key()), Some(a.clone()));
+        assert_eq!(FireIdentity::parse_fire_key(&b.fire_key()), Some(b.clone()));
+
+        let persisted = FireIdentity {
+            owner_did: a.owner_did.clone(),
+            trigger_id: a.logical_trigger_id().to_owned(),
+            source_collection: a.source_collection.clone(),
+            source_doc_id: a.source_doc_id.clone(),
+        };
+        assert!(persisted.matches_fire_key(&a.fire_key()));
+        assert!(persisted.matches_fire_key(&b.fire_key()));
+
+        let wrong_trigger = FireIdentity {
+            trigger_id: "other-trigger".into(),
+            ..persisted.clone()
+        };
+        assert!(!wrong_trigger.matches_fire_key(&a.fire_key()));
+        assert!(!persisted.matches_fire_key("noncanonical-fire-key"));
+    }
+
+    #[test]
+    fn parse_fire_key_rejects_noncanonical_and_trailing_bytes() {
+        let id = FireIdentity {
+            owner_did: "did:key:zNode".into(),
+            trigger_id: "café::t1".into(),
+            source_collection: "Doc".into(),
+            source_doc_id: "bae-1".into(),
+        };
+        let key = id.fire_key();
+        assert_eq!(FireIdentity::parse_fire_key(&key), Some(id));
+        assert_eq!(FireIdentity::parse_fire_key(&format!("{key}extra")), None);
+        assert_eq!(FireIdentity::parse_fire_key(&format!("0{key}")), None);
+        assert_eq!(FireIdentity::parse_fire_key("not-a-key"), None);
+    }
+
+    #[test]
+    fn verified_task_fire_accepts_tenant_scoped_key_with_logical_trigger_id() {
+        let scoped = FireIdentity {
+            owner_did: "did:key:zNode".into(),
+            trigger_id: scoped_automation_key("tenant-a", "weekly-digest"),
+            source_collection: "Report".into(),
+            source_doc_id: "bae-1".into(),
+        };
+        let fire_key = scoped.fire_key();
+        let request_id = scoped.request_id();
+        let session_id = scoped.session_id();
+        let row = json!({
+            "fire_key": fire_key,
+            "trigger_id": "weekly-digest",
+            "task_id": "digest-task",
+            "session_id": session_id,
+            "source_collection": "Report",
+            "source_doc_id": "bae-1",
+        });
+        assert_eq!(
+            verified_task_fire(
+                &row,
+                "did:key:zNode",
+                &session_id,
+                &request_id,
+                "weekly-digest",
+            ),
+            Some((fire_key.as_str(), "digest-task"))
+        );
+        assert_eq!(
+            verified_task_fire(
+                &row,
+                "did:key:zNode",
+                &session_id,
+                &request_id,
+                "other-trigger",
+            ),
+            None
+        );
+        assert_eq!(
+            verified_task_fire(
+                &row,
+                "did:key:zOtherNode",
+                &session_id,
+                &request_id,
+                "weekly-digest",
+            ),
+            None
+        );
+    }
 }

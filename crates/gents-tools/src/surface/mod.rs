@@ -222,6 +222,9 @@ pub struct SelfConfigToolConfig {
     pub ux_preview_assets: Option<PathBuf>,
     /// True when the agent is bounded by `TenantToolsCeiling` (non-Node-admin).
     pub tenant_bounded: bool,
+    /// Initial native ACP `tenants#manage_agents` observation for tool
+    /// definition rendering (`Tool::call` re-observes on every invocation).
+    pub tenant_catalog_acp: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
@@ -703,6 +706,7 @@ impl ToolSurface {
         {
             let mut db = crate::builtin::db::DbTool::new()
                 .with_tools_category(holds_tools)
+                .with_tenant_bounded(self.self_config.tenant_bounded)
                 .with_skill_pointers(skill_pointers.clone());
             if let Some((access, node_did, agent_did)) = db_caller {
                 db = db.with_caller(access, node_did, agent_did);
@@ -751,6 +755,21 @@ impl ToolSurface {
         } else {
             None
         };
+        let tenant_catalog_acp = if self.self_config.enabled {
+            crate::builtin::self_config::observe_tenant_catalog_acp(
+                &runtime.node,
+                &runtime.node_did,
+                runtime
+                    .agent_identity
+                    .as_deref()
+                    .map(gents_store::identity::NodeIdentity::did),
+                &self.self_config.categories,
+                self.self_config.tenant_bounded,
+            )
+            .await
+        } else {
+            false
+        };
         tools.extend(
             crate::builtin::self_config::build_self_config_tools_with_runtime(
                 crate::builtin::self_config::SelfConfigRuntime {
@@ -768,6 +787,7 @@ impl ToolSurface {
                     registry_url: runtime.registry_url.clone(),
                     plugin_builder: runtime.native_executables.host.clone(),
                     ux_preview_assets: runtime.native_executables.ux_preview_assets.clone(),
+                    tenant_catalog_acp,
                     ..self.self_config.clone()
                 },
                 node_binding,

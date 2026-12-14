@@ -43,7 +43,7 @@ const NODE_SECRET_ISOLATION_COLLECTIONS: &[&str] =
 /// Maximum number of sibling tenants whose documents are probed for write denial
 /// per probing tenant (caps O(N^2) HTTP mutations on huge waves while probing
 /// every pair for waves up to 16 tenants).
-const MAX_WRITE_PROBE_SIBLINGS: usize = 16;
+pub const MAX_WRITE_PROBE_SIBLINGS: usize = 16;
 
 /// After-wave cross-tenant ACP isolation oracle (`Tenant.lean`).
 ///
@@ -98,6 +98,7 @@ impl WaveIsolationOracle for AfterWaveIsolationOracle {
             probe_writes_for_tenant(
                 access,
                 prober,
+                prober_idx,
                 &siblings,
                 &write_targets,
                 server,
@@ -446,16 +447,27 @@ async fn collect_tenant_write_targets(
     Ok(out)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn probe_writes_for_tenant(
     access: &ConfigAccess,
     prober: &LeasedTenant,
+    prober_idx: usize,
     siblings: &[&LeasedTenant],
     write_targets: &BTreeMap<String, Vec<(&'static str, String)>>,
     server: &SharedWaveServer<'_>,
     co_tenants: &[String],
     report: &mut WaveOracleReport,
 ) -> Result<()> {
-    for sibling in siblings.iter().take(MAX_WRITE_PROBE_SIBLINGS) {
+    let sibling_count = siblings.len();
+    if sibling_count == 0 {
+        return Ok(());
+    }
+    let start = prober_idx % sibling_count;
+    let rotated = siblings[start..]
+        .iter()
+        .chain(&siblings[..start])
+        .take(MAX_WRITE_PROBE_SIBLINGS);
+    for sibling in rotated {
         if !sibling.tenant_doc_id.is_empty() {
             report.probes_run += 1;
             let mutation = format!(

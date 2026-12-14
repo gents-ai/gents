@@ -1,25 +1,45 @@
 import Proofs.Automation.EventDelivery.Durable
 import Proofs.Store.TransactionFence
 
-/-! Rolling fire budget. Admission counts its own receipts in the window, so
-budget accounting commits atomically with the receipt it limits. That count is
-a filtered read the store does not validate, so two admissions of one Trigger
-running at once could each count the other's receipt as absent
-(`count_by_scan_over_admits`). Each receipt therefore takes `fire_sequence` one
-past the receipts its admission read, and `(owner_did, trigger_id,
-fire_sequence)` is a unique index: an admission commits only on a read of every
-receipt committed before it (`TransactionFence.uniqueIndex`), and concurrent
-admissions keep the bound (`concurrent_admission_preserves_bound`). Exhaustion stops the Trigger through `enabled`,
-the existing owner of "no further delivery": the cursor keeps its position and
-re-enabling resumes exactly the undelivered arrivals. Requests already admitted
-are not this budget's concern; gents-ai/gents#3548 owns stopping an accepted
-backlog. The budget bounds that backlog at admission.
+/-! Rolling fire budget. Admission counts the admitting actor's own receipts
+in the window, so budget accounting commits atomically with the receipt it
+limits. That count is a filtered read the store does not validate, so two
+admissions by the same actor for one Trigger running at once could each count
+the other's receipt as absent (`count_by_scan_over_admits`). Each receipt
+therefore takes `fire_sequence` one past the admitting actor's highest receipt
+sequence its admission read (`nextMaxSequence`), and `(owner_did, trigger_id,
+actor_did, fire_sequence)` is a unique index: an admission commits only on a
+read of every receipt that actor committed before it
+(`TransactionFence.uniqueIndex`, `commitActorBudgeted_admit_read_all`), and
+concurrent admissions by that actor keep its rolling bound
+(`commitActorBudgeted_preserves_bound`).
 
-Natively the admitting Agent decides exhaustion from its own receipts, and the
-owner of the Trigger's runtime fields records the stop: document ACP gives that
-Agent no write on the Trigger (`configuration.update` is its writers and its
-Node). A stop lost between the two is decided again by the next fire, which
-admits nothing either. -/
+Design decision (ACP budget scope): under `children` ACP, an admitting Agent
+reads every `TriggerFire` it created and cannot read unshared sibling Agents'
+receipts; document ACP also gives that Agent no write on the Trigger
+(`configuration.update` is its writers and its Node). Because admission decides
+exhaustion natively as the admitting Agent, the rolling budget is enforced per
+`(Trigger, admitting actor)` — across `k` distinct target actors within one
+hour, aggregate admissions are bounded by `k * max_fires_per_hour`
+(`aggregate_actor_window_bound`). Scoping the unique sequence by `actor_did`
+matches ACP visibility: after re-targeting a Trigger from Agent A to Agent B,
+an unscoped `(owner_did, trigger_id, fire_sequence)` index collides permanently
+on sequence `0` (`global_sequence_collides_on_retarget`), whereas the
+actor-scoped index lets Agent B admit new arrivals starting at sequence `0`,
+then `1` (`actor_scoped_sequence_admits_after_retarget`). Note: `fire_key`
+remains globally unique per `(owner_did, trigger_id, source_collection,
+source_doc_id)` to prevent duplicate delivery of one arrival; redelivering an
+arrival whose `fire_key` Agent A already committed before a lost checkpoint
+remains governed by `fire_key` uniqueness and `children` ACP. Manual task runs
+do not pass through `stage_budget` and use distinct `manual:{task}:...` trigger
+identities.
+
+Exhaustion stops the Trigger through `enabled`, the existing owner of "no
+further delivery": the cursor keeps its position and re-enabling resumes
+exactly the undelivered arrivals. A stop lost between the admitting Agent and
+the runtime-field owner is decided again by the next fire, which admits nothing
+either. Requests already admitted are not this budget's concern;
+gents-ai/gents#3548 owns stopping an accepted backlog. -/
 namespace Triggers.FireBudget
 
 open Triggers.Durable
@@ -306,5 +326,319 @@ theorem the_unique_sequence_aborts_the_stale_twin :
     let seen := [10]
     let first := commitConcurrent { admittedAt := seen } (some 2) "" 20 seen
     (first.bind fun trigger => commitConcurrent trigger (some 2) "" 20 seen) = none := by decide
+
+/-- A committed `TriggerFire` receipt's sequence key and admission time,
+annotated with its admitting actor. Under `children` ACP, each admitting actor
+reads every receipt it created and cannot read receipts created by another
+unshared agent. -/
+structure ActorReceipt where
+  actor : String
+  sequence : Nat
+  admittedAt : Nat
+  deriving DecidableEq, Repr
+
+def actorReceipts (actor : String) (receipts : List ActorReceipt) : List ActorReceipt :=
+  receipts.filter fun receipt => receipt.actor == actor
+
+/-- One past the highest `fire_sequence` among `actor`'s receipts, matching
+Rust's `ORDER BY fire_sequence DESC LIMIT 1 -> highest + 1` (default `0`). -/
+def nextMaxSequence (actor : String) (receipts : List ActorReceipt) : Nat :=
+  (actorReceipts actor receipts).foldl (fun acc receipt => max acc (receipt.sequence + 1)) 0
+
+private theorem foldl_max_ge (xs : List ActorReceipt) (init : Nat) :
+    init ≤ xs.foldl (fun acc r => max acc (r.sequence + 1)) init := by
+  induction xs generalizing init with
+  | nil => exact Nat.le_refl _
+  | cons h t ih =>
+      exact Nat.le_trans (Nat.le_max_left _ _) (ih _)
+
+private theorem foldl_max_mem (xs : List ActorReceipt) (init : Nat) {r : ActorReceipt}
+    (hmem : r ∈ xs) :
+    r.sequence + 1 ≤ xs.foldl (fun acc x => max acc (x.sequence + 1)) init := by
+  induction xs generalizing init with
+  | nil => cases hmem
+  | cons h t ih =>
+      simp only [List.mem_cons] at hmem
+      rcases hmem with rfl | htail
+      · exact Nat.le_trans (Nat.le_max_right _ _) (foldl_max_ge t _)
+      · exact ih _ htail
+
+private theorem foldl_max_le (xs : List ActorReceipt) (init bound : Nat)
+    (hinit : init ≤ bound) (hall : ∀ r ∈ xs, r.sequence + 1 ≤ bound) :
+    xs.foldl (fun acc r => max acc (r.sequence + 1)) init ≤ bound := by
+  induction xs generalizing init with
+  | nil => exact hinit
+  | cons h t ih =>
+      apply ih
+      · exact Nat.max_le.mpr ⟨hinit, hall h (by simp)⟩
+      · intro r hr
+        exact hall r (List.mem_cons_of_mem _ hr)
+
+/-- Dense per-actor sequence invariant: the receipts of `actor` hold the exact
+sequences `0 .. n - 1` (stored newest-first with sequence `i` at reverse index). -/
+def DenseActorSequences (actor : String) (receipts : List ActorReceipt) : Prop :=
+  let own := actorReceipts actor receipts
+  (∀ s < own.length, ∃ r ∈ own, r.sequence = s) ∧
+  (∀ r ∈ own, r.sequence < own.length)
+
+theorem dense_nextMaxSequence_eq_length (actor : String) (receipts : List ActorReceipt)
+    (dense : DenseActorSequences actor receipts) :
+    nextMaxSequence actor receipts = (actorReceipts actor receipts).length := by
+  unfold nextMaxSequence
+  obtain ⟨hcover, hbound⟩ := dense
+  have hle : (actorReceipts actor receipts).foldl (fun acc r => max acc (r.sequence + 1)) 0 ≤
+      (actorReceipts actor receipts).length :=
+    foldl_max_le _ 0 _ (Nat.zero_le _) (fun r hr => hbound r hr)
+  cases hlen : (actorReceipts actor receipts).length with
+  | zero =>
+      rw [hlen] at hle
+      omega
+  | succ k =>
+      have ⟨r, hr, hseq⟩ := hcover k (by omega)
+      have hge : k + 1 ≤ (actorReceipts actor receipts).foldl (fun acc r => max acc (r.sequence + 1)) 0 := by
+        simpa [hseq] using foldl_max_mem (actorReceipts actor receipts) 0 hr
+      omega
+
+/-- Under a global `(owner_did, trigger_id, fire_sequence)` unique index, an
+admission by `actor` reads only `actor`'s ACP-visible receipts, proposes
+`nextMaxSequence actor receipts`, and collides if ANY actor already committed
+that sequence. -/
+def commitGlobalSequence (receipts : List ActorReceipt) (actor : String) (now : Nat) :
+    Option (List ActorReceipt) :=
+  let seq := nextMaxSequence actor receipts
+  if receipts.any (fun receipt => receipt.sequence == seq) then none
+  else some ({ actor, sequence := seq, admittedAt := now } :: receipts)
+
+/-- Under the actor-scoped `(owner_did, trigger_id, actor_did, fire_sequence)`
+unique index, an admission by `actor` reads `seen` (a suffix of `actor`'s
+committed receipts): if `seen` exhausts the rolling window budget it admits
+nothing (`exhausted = true`), otherwise it proposes `nextMaxSequence actor seen`
+and commits iff no receipt of `actor` already holds that sequence. An aborted
+commit returns `none` so its owner retries on a fresh read. -/
+def commitActorBudgeted (receipts : List ActorReceipt) (actor : String)
+    (configured : Option Nat) (now : Nat) (seen : List ActorReceipt) :
+    Option (List ActorReceipt × Bool) :=
+  match decideFire (effective configured) (windowCount (seen.map (·.admittedAt)) now) with
+  | .exhausted => some (receipts, true)
+  | .admit =>
+      let seq := nextMaxSequence actor seen
+      if receipts.any (fun receipt => receipt.actor == actor && receipt.sequence == seq) then
+        none
+      else
+        some ({ actor, sequence := seq, admittedAt := now } :: receipts, false)
+
+/-- Re-targeting a Trigger from `agent-a` to `agent-b` under a global sequence
+index fails permanently: `agent-b` cannot read `agent-a`'s sequence `0` receipt
+under ACP, so `agent-b` proposes `0` and collides on every retry. -/
+theorem global_sequence_collides_on_retarget :
+    let afterA : List ActorReceipt := [{ actor := "agent-a", sequence := 0, admittedAt := 10 }]
+    commitGlobalSequence afterA "agent-b" 20 = none := by decide
+
+/-- With the actor-scoped `(owner_did, trigger_id, actor_did, fire_sequence)`
+index, re-targeting from `agent-a` to `agent-b` admits new arrivals cleanly at
+`(agent-b, 0)` and `(agent-b, 1)` without touching `agent-a`'s receipt. -/
+theorem actor_scoped_sequence_admits_after_retarget :
+    let afterA : List ActorReceipt := [{ actor := "agent-a", sequence := 0, admittedAt := 10 }]
+    let step1 := commitActorBudgeted afterA "agent-b" (some 10) 20 (actorReceipts "agent-b" afterA)
+    let step2 := step1.bind fun (r, _) =>
+      commitActorBudgeted r "agent-b" (some 10) 30 (actorReceipts "agent-b" r)
+    step1 = some ([{ actor := "agent-b", sequence := 0, admittedAt := 20 },
+                   { actor := "agent-a", sequence := 0, admittedAt := 10 }], false) ∧
+    step2 = some ([{ actor := "agent-b", sequence := 1, admittedAt := 30 },
+                   { actor := "agent-b", sequence := 0, admittedAt := 20 },
+                   { actor := "agent-a", sequence := 0, admittedAt := 10 }], false) := by decide
+
+/-- Every receipt in a suffix of `actorReceipts actor receipts` belongs to
+`actor`, so `actorReceipts actor seen = seen`. -/
+private theorem actorReceipts_of_suffix (actor : String) (receipts seen : List ActorReceipt)
+    (hsuf : seen <:+ actorReceipts actor receipts) :
+    actorReceipts actor seen = seen := by
+  unfold actorReceipts
+  apply List.filter_eq_self.mpr
+  intro r hr
+  have hmem : r ∈ actorReceipts actor receipts := hsuf.subset hr
+  exact (List.mem_filter.mp hmem).2
+
+/-- When `actor`'s receipts hold dense sequences `0 .. n-1`, a concurrent
+admission that read suffix `seen <:+ actorReceipts actor receipts` and
+committed through the `(owner_did, trigger_id, actor_did, fire_sequence)`
+unique index must have read every committed receipt of `actor`. -/
+theorem commitActorBudgeted_admit_read_all (receipts : List ActorReceipt) (actor : String)
+    (configured : Option Nat) (now : Nat) (seen after : List ActorReceipt)
+    (dense : DenseActorSequences actor receipts)
+    (hsuf : seen <:+ actorReceipts actor receipts)
+    (hseen_dense : DenseActorSequences actor seen)
+    (hcommit : commitActorBudgeted receipts actor configured now seen = some (after, false)) :
+    seen = actorReceipts actor receipts := by
+  unfold commitActorBudgeted at hcommit
+  cases hdec : decideFire (effective configured) (windowCount (seen.map (·.admittedAt)) now) with
+  | exhausted => simp [hdec] at hcommit
+  | admit =>
+      simp only [hdec] at hcommit
+      split at hcommit
+      · contradiction
+      · rename_i hno_conflict
+        have hown : actorReceipts actor seen = seen := actorReceipts_of_suffix actor receipts seen hsuf
+        have hseq : nextMaxSequence actor seen = seen.length := by
+          simpa [hown] using dense_nextMaxSequence_eq_length actor seen hseen_dense
+        have hlen_le : seen.length ≤ (actorReceipts actor receipts).length := hsuf.length_le
+        have hnot_lt : ¬ seen.length < (actorReceipts actor receipts).length := by
+          intro hlt
+          obtain ⟨r, hr_own, hr_seq⟩ := dense.1 seen.length hlt
+          have ⟨hr_mem, hr_act⟩ := List.mem_filter.mp hr_own
+          have hany : receipts.any (fun x => x.actor == actor && x.sequence == nextMaxSequence actor seen) = true := by
+            apply List.any_eq_true.mpr
+            refine ⟨r, hr_mem, ?_⟩
+            simp [hr_act, hr_seq, hseq]
+          exact hno_conflict hany
+        have hlen_eq : seen.length = (actorReceipts actor receipts).length := by omega
+        exact hsuf.eq_of_length hlen_eq
+
+/-- A committed admission preserves the dense sequence invariant for every actor. -/
+theorem commitActorBudgeted_preserves_dense (receipts : List ActorReceipt) (actor other : String)
+    (configured : Option Nat) (now : Nat) (seen after : List ActorReceipt) (exhausted : Bool)
+    (dense_actor : DenseActorSequences actor receipts)
+    (dense_other : DenseActorSequences other receipts)
+    (hsuf : seen <:+ actorReceipts actor receipts)
+    (hseen_dense : DenseActorSequences actor seen)
+    (hcommit : commitActorBudgeted receipts actor configured now seen = some (after, exhausted)) :
+    DenseActorSequences other after := by
+  cases exhausted with
+  | true =>
+      unfold commitActorBudgeted at hcommit
+      cases hdec : decideFire (effective configured) (windowCount (seen.map (·.admittedAt)) now) with
+      | exhausted =>
+          simp only [hdec, Option.some.injEq, Prod.mk.injEq] at hcommit
+          simpa [hcommit.1] using dense_other
+      | admit =>
+          simp only [hdec] at hcommit
+          split at hcommit <;> simp at hcommit
+  | false =>
+      have hsame := commitActorBudgeted_admit_read_all receipts actor configured now seen after
+        dense_actor hsuf hseen_dense hcommit
+      unfold commitActorBudgeted at hcommit
+      cases hdec : decideFire (effective configured) (windowCount (seen.map (·.admittedAt)) now) with
+      | exhausted => simp [hdec] at hcommit
+      | admit =>
+          simp only [hdec] at hcommit
+          split at hcommit
+          · contradiction
+          · simp only [Option.some.injEq, Prod.mk.injEq] at hcommit
+            obtain ⟨rfl, _⟩ := hcommit
+            have hseq : nextMaxSequence actor seen = (actorReceipts actor receipts).length := by
+              have hown : actorReceipts actor seen = seen := actorReceipts_of_suffix actor receipts seen hsuf
+              have h := dense_nextMaxSequence_eq_length actor receipts dense_actor
+              unfold nextMaxSequence at h ⊢
+              rw [hown, hsame]
+              exact h
+            by_cases heq : actor = other
+            · subst heq
+              have hfilter : actorReceipts actor ({ actor, sequence := nextMaxSequence actor seen, admittedAt := now } :: receipts) =
+                  { actor, sequence := (actorReceipts actor receipts).length, admittedAt := now } :: actorReceipts actor receipts := by
+                simp [actorReceipts, List.filter_cons, hseq]
+              unfold DenseActorSequences
+              rw [hfilter]
+              refine ⟨?_, ?_⟩
+              · intro s hs
+                simp only [List.length_cons] at hs
+                by_cases htop : s = (actorReceipts actor receipts).length
+                · exact ⟨{ actor, sequence := (actorReceipts actor receipts).length, admittedAt := now }, by simp, htop.symm⟩
+                · obtain ⟨r, hr, hsr⟩ := dense_actor.1 s (by omega)
+                  exact ⟨r, List.mem_cons_of_mem _ hr, hsr⟩
+              · intro r hr
+                simp only [List.mem_cons] at hr
+                rcases hr with rfl | hold
+                · simp
+                · have := dense_actor.2 r hold
+                  simp only [List.length_cons]
+                  omega
+            · have hne : (actor == other) = false := beq_false_of_ne heq
+              have hfilter : actorReceipts other ({ actor, sequence := nextMaxSequence actor seen, admittedAt := now } :: receipts) =
+                  actorReceipts other receipts := by
+                simp [actorReceipts, List.filter_cons, hne]
+              unfold DenseActorSequences
+              rw [hfilter]
+              exact dense_other
+
+/-- Concurrent admissions by `actor` fenced by `(owner_did, trigger_id,
+actor_did, fire_sequence)` preserve `actor`'s rolling window budget bound. -/
+theorem commitActorBudgeted_preserves_bound (receipts : List ActorReceipt) (actor : String)
+    (configured : Option Nat) (earlier now : Nat) (seen after : List ActorReceipt) (exhausted : Bool)
+    (dense : DenseActorSequences actor receipts)
+    (hsuf : seen <:+ actorReceipts actor receipts)
+    (hseen_dense : DenseActorSequences actor seen)
+    (bounded : Bounded { admittedAt := (actorReceipts actor receipts).map (·.admittedAt) }
+      (effective configured) earlier)
+    (forward : earlier ≤ now)
+    (hcommit : commitActorBudgeted receipts actor configured now seen = some (after, exhausted)) :
+    Bounded { admittedAt := (actorReceipts actor after).map (·.admittedAt) }
+      (effective configured) now := by
+  obtain ⟨past, within⟩ := bounded
+  have shifted : windowCount ((actorReceipts actor receipts).map (·.admittedAt)) now ≤
+      effective configured :=
+    Nat.le_trans (windowCount_antitone _ forward) within
+  have monotone : ∀ time ∈ (actorReceipts actor receipts).map (·.admittedAt), time ≤ now :=
+    fun time mem => Nat.le_trans (past time mem) forward
+  cases exhausted with
+  | true =>
+      unfold commitActorBudgeted at hcommit
+      cases hdec : decideFire (effective configured) (windowCount (seen.map (·.admittedAt)) now) with
+      | exhausted =>
+          simp only [hdec, Option.some.injEq, Prod.mk.injEq] at hcommit
+          obtain ⟨rfl, _⟩ := hcommit
+          exact ⟨monotone, shifted⟩
+      | admit =>
+          simp only [hdec] at hcommit
+          split at hcommit <;> simp at hcommit
+  | false =>
+      have hsame := commitActorBudgeted_admit_read_all receipts actor configured now seen after
+        dense hsuf hseen_dense hcommit
+      unfold commitActorBudgeted at hcommit
+      cases hdec : decideFire (effective configured) (windowCount (seen.map (·.admittedAt)) now) with
+      | exhausted => simp [hdec] at hcommit
+      | admit =>
+          simp only [hdec] at hcommit
+          split at hcommit
+          · contradiction
+          · simp only [Option.some.injEq, Prod.mk.injEq] at hcommit
+            obtain ⟨rfl, _⟩ := hcommit
+            have under : windowCount ((actorReceipts actor receipts).map (·.admittedAt)) now <
+                effective configured := by
+              rw [← hsame]
+              by_contra over
+              simp [decideFire, over] at hdec
+            have hmap : (actorReceipts actor ({ actor, sequence := nextMaxSequence actor seen, admittedAt := now } :: receipts)).map (·.admittedAt) =
+                now :: (actorReceipts actor receipts).map (·.admittedAt) := by
+              simp [actorReceipts, List.filter_cons]
+            refine ⟨?_, ?_⟩
+            · intro time mem
+              rw [hmap] at mem
+              simp only [List.mem_cons] at mem
+              rcases mem with rfl | old
+              · exact Nat.le_refl _
+              · exact monotone time old
+            · rw [hmap]
+              have count : windowCount (now :: (actorReceipts actor receipts).map (·.admittedAt)) now =
+                  windowCount ((actorReceipts actor receipts).map (·.admittedAt)) now + 1 := by
+                simp [windowCount, List.filter_cons, windowSeconds]
+              show windowCount (now :: (actorReceipts actor receipts).map (·.admittedAt)) now ≤ effective configured
+              rw [count]
+              omega
+
+/-- Aggregate rolling-window bound across `actors`: if each admitting actor's
+own receipts stay within `budget`, then the sum of their in-window counts is
+bounded by `actors.length * budget`. -/
+theorem aggregate_actor_window_bound (receipts : List ActorReceipt) (actors : List String)
+    (budget now : Nat)
+    (heach : ∀ a ∈ actors, windowCount ((actorReceipts a receipts).map (·.admittedAt)) now ≤ budget) :
+    (actors.map fun a => windowCount ((actorReceipts a receipts).map (·.admittedAt)) now).sum ≤
+      actors.length * budget := by
+  induction actors with
+  | nil => simp
+  | cons a rest ih =>
+      simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.succ_mul]
+      have ha := heach a (by simp)
+      have hrest := ih (fun x hx => heach x (List.mem_cons_of_mem _ hx))
+      omega
 
 end Triggers.FireBudget

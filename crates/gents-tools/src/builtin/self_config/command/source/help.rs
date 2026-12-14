@@ -27,7 +27,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "source file list|read|edit|delete ID [PATH]  read: offset/limit; edit: old/new/replace-all",
     "source file write ID PATH  set.text, or set.base64 for bytes",
     "source build ID  set: save first, then build; options: case, install",
-    "source run ID  options.input (and options.inverse for a lens); runs a verified build once",
+    "source run ID  options.input (and options.inverse for a lens); dry-runs a verified build once (no DB writes or receipt)",
     "source preview install ID  what an install publishes, with its digest",
     "source install ID  options.digest from preview install",
     "source receipts ID  options: phase (build|install|retire), limit",

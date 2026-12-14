@@ -1000,21 +1000,22 @@ structure RecordedCapture where
   source : Source
   deriving DecidableEq, Repr
 
-/-- One armed send through the capturing transport with a sink that accepts. -/
+/-- One armed send through the capturing transport. -/
 structure SendObservation where
   recorded : Option RecordedCapture
   issued : Bool
   refusedAt : Option FailureStage
   deriving DecidableEq, Repr
 
-/-- A body the transport cannot decode is refused before any capture is built:
-nothing is recorded and the provider is never called, the `assembled` stage of
-the capture machine. A decodable body is recorded once, then issued. -/
+/-- A body the transport cannot decode is refused before any capture is built.
+A persistence timeout here means reconciliation found no matching durable
+fact. An identical fact recovered after a timeout is a successful capture. -/
 def transportSend (kind : ScopeKind) (route : Route) (body : Body)
-    (mainFamily compactionFamily : Bool) : SendObservation :=
-  match body with
-  | .unparseable => { recorded := none, issued := false, refusedAt := some .decodeBody }
-  | .json =>
+    (mainFamily compactionFamily : Bool) (persistTimedOut : Bool := false) : SendObservation :=
+  match body, persistTimedOut with
+  | .unparseable, _ => { recorded := none, issued := false, refusedAt := some .decodeBody }
+  | .json, true => { recorded := none, issued := false, refusedAt := some .persist }
+  | .json, false =>
       { recorded := some { family := recordedFamily kind mainFamily compactionFamily
                          , source := route.source }
       , issued := true
@@ -1144,9 +1145,9 @@ theorem base_resolution_distinguishes_store_reads_from_missing_bases
   simp [decodeStored, h]
 
 theorem an_issued_send_was_recorded (kind : ScopeKind) (route : Route) (body : Body)
-    (mainFamily compactionFamily : Bool) :
-    (transportSend kind route body mainFamily compactionFamily).issued = true →
-      (transportSend kind route body mainFamily compactionFamily).recorded.isSome := by
-  cases body <;> simp [transportSend]
+    (mainFamily compactionFamily persistTimedOut : Bool) :
+    (transportSend kind route body mainFamily compactionFamily persistTimedOut).issued = true →
+      (transportSend kind route body mainFamily compactionFamily persistTimedOut).recorded.isSome := by
+  cases body <;> cases persistTimedOut <;> simp [transportSend]
 
 end RenderedCapture

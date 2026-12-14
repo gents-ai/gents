@@ -71,6 +71,145 @@ struct ProvisionedCluster {
     workspace: PathBuf,
 }
 
+/// Bounded I/O budgets used during cancelled/timed-out trial teardown so
+/// graceful cleanup finishes inside `TRIAL_TIMEOUT_TEARDOWN_GRACE`.
+const CANCEL_INTERRUPT_BUDGET: std::time::Duration = std::time::Duration::from_secs(10);
+const CANCEL_TEARDOWN_IO_BUDGET: std::time::Duration = std::time::Duration::from_secs(10);
+const CANCEL_SHUTDOWN_BUDGET: std::time::Duration = std::time::Duration::from_secs(15);
+
+struct LeasedGuard {
+    wave: Arc<PooledServerGeneration>,
+    leased: Option<LeasedTenant>,
+    scope: TrialScopeHandle,
+    cleanup: gents_store::drop_cleanup::DropCleanup,
+    interrupted: bool,
+}
+
+impl LeasedGuard {
+    fn tenant(&self) -> &LeasedTenant {
+        self.leased
+            .as_ref()
+            .expect("LeasedGuard holds leased tenant until finish or drop")
+    }
+
+    fn spawn_fallback_interrupt(
+        &self,
+        access: gents_store::config_client::ConfigAccess,
+        snapshot: TrialScope,
+        trial_id: String,
+    ) {
+        if !self.interrupted && self.wave.cluster().primary().is_running() {
+            self.cleanup.spawn(async move {
+                if nuclei::time::timeout(
+                    CANCEL_INTERRUPT_BUDGET,
+                    interrupt_trial_requests(&access, &snapshot, &trial_id),
+                )
+                .await
+                .is_err()
+                {
+                    tracing::warn!(
+                        trial_id = %trial_id,
+                        "timed out interrupting pooled trial requests on fallback cleanup"
+                    );
+                }
+            });
+        }
+    }
+
+    fn take(mut self, cancelled: bool) -> LeasedTenant {
+        let leased = self
+            .leased
+            .take()
+            .expect("LeasedGuard holds leased tenant until finish or drop");
+        if cancelled {
+            self.spawn_fallback_interrupt(
+                leased.tenant.primary_access().clone(),
+                self.scope.snapshot(),
+                leased.trial_id.clone(),
+            );
+        }
+        leased
+    }
+}
+
+impl Drop for LeasedGuard {
+    fn drop(&mut self) {
+        if let Some(mut leased) = self.leased.take() {
+            let snapshot = self.scope.snapshot();
+            leased
+                .installed_agent_dids
+                .extend(snapshot.agent_dids.iter().cloned());
+            leased
+                .installed_trigger_ids
+                .extend(snapshot.trigger_ids.iter().cloned());
+            leased
+                .installed_session_ids
+                .extend(snapshot.session_ids.iter().cloned());
+            leased
+                .installed_request_ids
+                .extend(snapshot.stage_request_ids.iter().cloned());
+            self.spawn_fallback_interrupt(
+                leased.tenant.primary_access().clone(),
+                snapshot,
+                leased.trial_id.clone(),
+            );
+            self.wave.register_leased_sync(leased);
+        }
+    }
+}
+
+async fn interrupt_trial_requests(
+    access: &gents_store::config_client::ConfigAccess,
+    scope: &TrialScope,
+    trial_id: &str,
+) -> bool {
+    let set = match super::scope::resolve_trial_requests(access, scope).await {
+        Ok(set) => set,
+        Err(error) => {
+            tracing::warn!(
+                trial_id = %trial_id,
+                error = %format!("{error:#}"),
+                "could not resolve pooled trial requests for interruption"
+            );
+            return false;
+        }
+    };
+    let mut all_ok = true;
+    for row in &set.requests {
+        let terminal = row
+            .lifecycle_state
+            .as_deref()
+            .and_then(|state| {
+                gents_protocol::request_lifecycle::RequestLifecycleState::parse(state).ok()
+            })
+            .is_some_and(|state| state.is_terminal());
+        if terminal || row.doc_id.is_empty() {
+            continue;
+        }
+        let Some(node_did) = row.node_did.as_deref().filter(|did| !did.is_empty()) else {
+            continue;
+        };
+        if let Err(error) =
+            gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(
+                access,
+                &row.doc_id,
+                node_did,
+                row.requester_did.as_deref(),
+            )
+            .await
+        {
+            tracing::warn!(
+                trial_id = %trial_id,
+                doc_id = %row.doc_id,
+                error = %format!("{error:#}"),
+                "could not interrupt pooled trial request"
+            );
+            all_ok = false;
+        }
+    }
+    all_ok
+}
+
 struct ProvisionedPooled {
     wave: Arc<PooledServerGeneration>,
     leased: LeasedTenant,
@@ -305,7 +444,7 @@ impl HostDrivenExecutor {
     ) -> TrialEvidence {
         let ProvisionedPooled {
             wave,
-            mut leased,
+            leased,
             locator,
         } = provisioned;
         let cluster = wave.cluster();
@@ -324,6 +463,13 @@ impl HostDrivenExecutor {
             &locator.session_id,
             &installed,
         ));
+        let mut leased_guard = LeasedGuard {
+            wave: wave.clone(),
+            leased: Some(leased),
+            scope: scope.clone(),
+            cleanup: gents_store::drop_cleanup::DropCleanup::on(self.edge.clone()),
+            interrupted: false,
+        };
         let bindings = StageBindingStore::new(
             &spec.trial_dir,
             &spec.trial_id,
@@ -334,23 +480,29 @@ impl HostDrivenExecutor {
         // Bind `$evaluator` consistently to the trial's TenantUser DID across
         // fixtures, stage seeds, `signed_by: "$evaluator"`, and captures.
         let mut effective_spec = spec.clone();
-        if let Some(tenant_user_did) = leased.tenant.primary_access().actor_did() {
+        if let Some(tenant_user_did) = leased_guard.tenant().tenant.primary_access().actor_did() {
             effective_spec.evaluator_did = tenant_user_did;
         }
         let env = StageEnv {
-            agent_did: &leased.agent_did,
+            agent_did: &leased_guard.tenant().agent_did,
             peer_agent_dids: &[],
             cancel: &cancel,
             cluster,
-            tenant: &leased.tenant,
+            tenant: &leased_guard.tenant().tenant,
             locator: &locator,
             scope: &scope,
             fixture: None,
             bindings: Some(&bindings),
         };
+        let provenance = wave.provenance_for(&spec.trial_id);
+        let mut initial_snapshot = TrialEvidence::infrastructure(locator.clone());
+        initial_snapshot.trial_scope = Some(scope.snapshot().to_record());
+        initial_snapshot.pooled = Some(provenance.clone());
+        spec.partial_evidence.store(initial_snapshot);
+
         let stages = observed_live(
             &effective_spec,
-            leased.tenant.primary_access(),
+            leased_guard.tenant().tenant.primary_access(),
             &locator,
             &scope,
             run_stages(&effective_spec, &env),
@@ -368,31 +520,66 @@ impl HostDrivenExecutor {
         }
         let final_scope = scope.snapshot();
         let final_scope_record = final_scope.to_record();
+        let mut partial_snapshot = TrialEvidence::new(
+            locator.clone(),
+            stages.clone(),
+            crate::TrialUsage::default(),
+            anchor(&stages),
+        );
+        partial_snapshot.trial_scope = Some(final_scope_record.clone());
+        partial_snapshot.pooled = Some(provenance.clone());
+        spec.partial_evidence.store(partial_snapshot);
+
+        if cancel.is_cancelled() && cluster.primary().is_running() {
+            leased_guard.interrupted = matches!(
+                nuclei::time::timeout(
+                    CANCEL_INTERRUPT_BUDGET,
+                    interrupt_trial_requests(
+                        leased_guard.tenant().tenant.primary_access(),
+                        &final_scope,
+                        &spec.trial_id,
+                    ),
+                )
+                .await,
+                Ok(true)
+            );
+        }
         let rows = if cluster.primary().is_running() {
-            Some(trial_rows(leased.tenant.primary_access(), &final_scope).await)
+            let fut = trial_rows(leased_guard.tenant().tenant.primary_access(), &final_scope);
+            if cancel.is_cancelled() {
+                nuclei::time::timeout(CANCEL_TEARDOWN_IO_BUDGET, fut)
+                    .await
+                    .ok()
+            } else {
+                Some(fut.await)
+            }
         } else {
             None
         };
-        let provenance = wave.provenance_for(&spec.trial_id);
 
         // Persist per-trial request lineage and provider transcript sidecars
         // before wave teardown wipes the shared server store, so `eval trial --requests`,
         // `eval export`, and recollection remain available after pooled waves finish.
         if cluster.primary().is_running() {
-            persist_pooled_trial_sidecars(
+            let fut = persist_pooled_trial_sidecars(
                 &spec.trial_dir,
-                leased.tenant.primary_access(),
+                leased_guard.tenant().tenant.primary_access(),
                 &locator.trial_node_did,
                 &locator.session_id,
                 &stage_request_ids,
                 &final_scope_record,
-            )
-            .await;
+            );
+            if cancel.is_cancelled() {
+                let _ = nuclei::time::timeout(CANCEL_TEARDOWN_IO_BUDGET, fut).await;
+            } else {
+                fut.await;
+            }
         }
 
         // Merge runtime-discovered sessions, requests, agents, and triggers so
         // the after-wave cross-tenant isolation oracle probes everything created
         // during the trial, not only pre-installed fixtures.
+        let mut leased = leased_guard.take(cancel.is_cancelled());
         leased
             .installed_agent_dids
             .extend(final_scope.agent_dids.iter().cloned());
@@ -845,6 +1032,10 @@ impl HostDrivenExecutor {
             fixture: fixture.as_ref(),
             bindings: Some(&bindings),
         };
+        let mut initial_snapshot = TrialEvidence::infrastructure(locator.clone());
+        initial_snapshot.trial_scope = Some(scope.snapshot().to_record());
+        spec.partial_evidence.store(initial_snapshot);
+
         let stages = observed_live(
             &bound_spec,
             tenant.primary_access(),
@@ -862,12 +1053,41 @@ impl HostDrivenExecutor {
             scope.record_stage_request(request_id);
         }
         let final_scope = scope.snapshot();
+        let final_scope_record = final_scope.to_record();
+        let mut partial_snapshot = TrialEvidence::new(
+            locator.clone(),
+            stages.clone(),
+            crate::TrialUsage::default(),
+            anchor(&stages),
+        );
+        partial_snapshot.trial_scope = Some(final_scope_record.clone());
+        spec.partial_evidence.store(partial_snapshot);
+
         let rows = if cluster.primary().is_running() {
-            Some(trial_rows(tenant.primary_access(), &final_scope).await)
+            let fut = trial_rows(tenant.primary_access(), &final_scope);
+            if cancel.is_cancelled() {
+                nuclei::time::timeout(CANCEL_TEARDOWN_IO_BUDGET, fut)
+                    .await
+                    .ok()
+            } else {
+                Some(fut.await)
+            }
         } else {
             None
         };
-        cluster.shutdown().await;
+        if cancel.is_cancelled() {
+            if nuclei::time::timeout(CANCEL_SHUTDOWN_BUDGET, cluster.shutdown())
+                .await
+                .is_err()
+            {
+                tracing::warn!(
+                    trial_id = %spec.trial_id,
+                    "eval trial cluster shutdown exceeded cancel budget; dropping cluster to force cleanup"
+                );
+            }
+        } else {
+            cluster.shutdown().await;
+        }
 
         let (usage, subject_usage) = match rows {
             Some(Ok(rows)) => (
@@ -887,7 +1107,7 @@ impl HostDrivenExecutor {
         let anchor = anchor(&stages);
         let mut evidence = TrialEvidence::new(locator, stages, usage, anchor);
         evidence.subject_usage = subject_usage;
-        evidence.trial_scope = Some(final_scope.to_record());
+        evidence.trial_scope = Some(final_scope_record);
         evidence
     }
 }

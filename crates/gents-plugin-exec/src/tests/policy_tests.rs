@@ -164,6 +164,7 @@ impl PolicyFixture {
             plugin_builder: None,
             ux_preview_assets: None,
             tenant_bounded: false,
+            tenant_catalog_acp: false,
         };
         build_self_config_tools_with_runtime(
             SelfConfigRuntime {

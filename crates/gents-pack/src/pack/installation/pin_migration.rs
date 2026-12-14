@@ -1,5 +1,8 @@
 use futures::future::BoxFuture;
-use gents_documents::{read_desired_state_record_in_txn, write_tools_document_in_txn, Tools};
+use gents_documents::{
+    read_desired_state_record_in_txn, read_desired_state_record_scoped_in_txn,
+    write_tools_document_for_tenant_in_txn, Tools,
+};
 use gents_store::collection::Collection;
 use gents_store::config_client::{
     ConfigAccess, ConfigApplyTxn, ConfigClientError, TransactionFailure, TransactionFinalityError,
@@ -507,12 +510,10 @@ pub async fn plan_pins(
                         read_desired_state_record_in_txn(txn, Collection::Tools, owner, id)
                             .await?
                             .ok_or_else(|| PinMigrationError::ToolsMissing(id.clone()))?;
-                    let mut after: Tools =
-                        serde_json::from_value(before.clone()).map_err(|source| {
-                            PinMigrationError::Decode {
-                                id: id.clone(),
-                                source,
-                            }
+                    let mut after: Tools = gents_documents::decode_desired_state_document(&before)
+                        .map_err(|source| PinMigrationError::Decode {
+                            id: id.clone(),
+                            source,
                         })?;
                     let expected_pins =
                         update_tools(&mut after, namespace, &installation.plugins, next);
@@ -639,7 +640,7 @@ pub(super) async fn apply(
         }
     }
     for edit in &plan.edits {
-        write_tools_document_in_txn(txn, &edit.after, policy)
+        write_tools_document_for_tenant_in_txn(txn, &edit.after, edit.tenant_id(), policy)
             .await
             .map_err(|source| {
                 if source.config_client_error().is_some_and(|error| {
@@ -693,7 +694,8 @@ pub(super) async fn publish(
             .await?
             .ok_or_else(|| PinMigrationError::ToolsChanged(edit.after.tools_id.clone()))?;
         if current == edit.before {
-            write_tools_document_in_txn(txn, &edit.after, policy).await?;
+            write_tools_document_for_tenant_in_txn(txn, &edit.after, edit.tenant_id(), policy)
+                .await?;
         } else if !edit.contains_expected_pins(current)? {
             return Err(PinMigrationError::ReviewedPinsConflict(
                 edit.after.tools_id.clone(),
@@ -704,24 +706,38 @@ pub(super) async fn publish(
 }
 
 impl PinEdit {
+    fn tenant_id(&self) -> Option<&str> {
+        self.before
+            .get("tenant_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+    }
+
     async fn current(
         &self,
         txn: &ConfigApplyTxn<'_>,
         owner: &str,
     ) -> Result<Option<Value>, PinMigrationError> {
-        Ok(
-            read_desired_state_record_in_txn(txn, Collection::Tools, owner, &self.after.tools_id)
-                .await?
-                .filter(|(doc_id, _)| doc_id == &self.doc_id)
-                .map(|(_, value)| value),
+        Ok(read_desired_state_record_scoped_in_txn(
+            txn,
+            Collection::Tools,
+            owner,
+            self.tenant_id()
+                .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID),
+            &self.after.tools_id,
         )
+        .await?
+        .filter(|(doc_id, _)| doc_id == &self.doc_id)
+        .map(|(_, value)| value))
     }
 
     fn contains_expected_pins(&self, current: Value) -> Result<bool, PinMigrationError> {
         let tools: Tools =
-            serde_json::from_value(current).map_err(|source| PinMigrationError::Decode {
-                id: self.after.tools_id.clone(),
-                source,
+            gents_documents::decode_desired_state_document(&current).map_err(|source| {
+                PinMigrationError::Decode {
+                    id: self.after.tools_id.clone(),
+                    source,
+                }
             })?;
         let references = tools
             .integrations

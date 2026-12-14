@@ -221,13 +221,17 @@ impl ConfigClientError {
                                     ))
                     })
             }
-            ConfigClientError::Database(failure) => {
+            ConfigClientError::Response(GraphqlResponseError::Access(error))
+            | ConfigClientError::StorageFailure(error)
+            | ConfigClientError::HttpQuery { source: error, .. } => {
+                error.is_permanent_write_rejection()
+            }
+            _ => self.database_failure().is_some_and(|failure| {
                 let messages = failure.error_messages();
                 !messages.is_empty()
                     && !failure.is_delegation_outside_window()
                     && messages.iter().all(|message| is_constraint_message(message))
-            }
-            _ => false,
+            }),
         }
     }
 }

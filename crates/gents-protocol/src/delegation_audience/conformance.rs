@@ -170,6 +170,7 @@ enum Answer {
     Unauthorized,
     Forbidden,
     OutsideWindow,
+    ExpiredBeforeDispatch,
     Other,
 }
 
@@ -192,6 +193,37 @@ enum RefusalOut {
     Other,
 }
 
+impl From<Answer> for CredentialAnswer {
+    fn from(answer: Answer) -> Self {
+        match answer {
+            Answer::Unauthorized => Self::of_status(401),
+            Answer::Forbidden => Self::of_status(403),
+            Answer::OutsideWindow => Self::OutsideWindow,
+            Answer::ExpiredBeforeDispatch => Self::ExpiredBeforeDispatch,
+            Answer::Other => Self::of_status(500),
+        }
+    }
+}
+
+impl From<Credential> for PresentedCredential {
+    fn from(credential: Credential) -> Self {
+        match credential {
+            Credential::IdentityToken => Self::IdentityToken,
+            Credential::Delegation => Self::Delegation,
+            Credential::Anonymous | Credential::CallerBearer | Credential::SignerRequired => {
+                Self::None
+            }
+        }
+    }
+}
+
+#[test]
+fn query_bearer_renewal_matches_lean() {
+    gents_lean_vocab::families::identity_held_audience_remint_query::replay::<Answer, Credential>(
+        |input| CredentialAnswer::from(input.answer).remint_query(input.presented.into()),
+    );
+}
+
 #[test]
 fn a_refused_request_is_read_as_the_lean_model_reads_it() {
     gents_lean_vocab::families::identity_held_audience_refusal_of::replay::<
@@ -199,19 +231,8 @@ fn a_refused_request_is_read_as_the_lean_model_reads_it() {
         Credential,
         RefusalOut,
     >(|input| {
-        let answer = match input.answer {
-            Answer::Unauthorized => CredentialAnswer::of_status(401),
-            Answer::Forbidden => CredentialAnswer::of_status(403),
-            Answer::OutsideWindow => CredentialAnswer::OutsideWindow,
-            Answer::Other => CredentialAnswer::of_status(500),
-        };
-        let presented = match input.presented {
-            Credential::IdentityToken => PresentedCredential::IdentityToken,
-            Credential::Delegation => PresentedCredential::Delegation,
-            Credential::Anonymous | Credential::CallerBearer | Credential::SignerRequired => {
-                PresentedCredential::None
-            }
-        };
+        let answer = input.answer.into();
+        let presented = input.presented.into();
         match CredentialRefusal::of(answer, presented) {
             CredentialRefusal::DelegationRequired => RefusalOut::DelegationRequired,
             CredentialRefusal::DelegationRefused => RefusalOut::DelegationRefused,

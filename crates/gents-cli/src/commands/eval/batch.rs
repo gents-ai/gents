@@ -2,10 +2,9 @@ use std::collections::BTreeSet;
 use std::io::Write;
 
 use anyhow::{Context, Result};
-use clap::Parser;
-use futures_util::{stream::FuturesUnordered, StreamExt};
+use clap::{CommandFactory, FromArgMatches, Parser};
 use gents_eval::report::load_report;
-use gents_eval::runner::{self, TrialBudget};
+use gents_eval::runner::{self, RunRequest, TrialBudget, CANCEL_MARKER};
 use serde::{Deserialize, Serialize};
 
 use super::{run, write_json, Deps, EvalContext};
@@ -27,6 +26,26 @@ struct Entry {
 struct RunParser {
     #[command(flatten)]
     args: EvalRunArgs,
+}
+
+const BATCH_OWNED_ARGS: &[&str] = &[
+    "allow_host_bash",
+    "trial_workspace",
+    "container_spec",
+    "executor",
+    "placement_scope",
+    "trial_timeout",
+    "max_wave_size",
+];
+
+fn run_parser_command() -> clap::Command {
+    RunParser::command().mut_args(|arg| {
+        if BATCH_OWNED_ARGS.contains(&arg.get_id().as_str()) {
+            arg.env(None)
+        } else {
+            arg
+        }
+    })
 }
 
 fn parse_plan(bytes: &[u8]) -> Result<Vec<EvalRunArgs>> {
@@ -56,11 +75,30 @@ fn parse_plan(bytes: &[u8]) -> Result<Vec<EvalRunArgs>> {
                 "batch run {} must use the batch's --scope",
                 index + 1
             );
-            let mut args = RunParser::try_parse_from(
-                std::iter::once("eval batch run".to_owned()).chain(entry.args),
-            )
-            .with_context(|| format!("parsing batch run {}", index + 1))?
-            .args;
+            anyhow::ensure!(
+                !entry
+                    .args
+                    .iter()
+                    .any(|arg| arg.split('=').next() == Some("--trial-timeout")),
+                "batch run {} must use the batch's --trial-timeout",
+                index + 1
+            );
+            anyhow::ensure!(
+                !entry
+                    .args
+                    .iter()
+                    .any(|arg| arg.split('=').next() == Some("--max-wave-size")),
+                "batch run {} must use the batch's --max-wave-size",
+                index + 1
+            );
+            let matches = run_parser_command()
+                .try_get_matches_from(
+                    std::iter::once("eval batch run".to_owned()).chain(entry.args),
+                )
+                .with_context(|| format!("parsing batch run {}", index + 1))?;
+            let mut args = RunParser::from_arg_matches(&matches)
+                .with_context(|| format!("parsing batch run {}", index + 1))?
+                .args;
             anyhow::ensure!(
                 args.scope.home.is_none() && args.scope.graphql.is_none(),
                 "batch run {} must use the batch's --home/--graphql scope",
@@ -112,7 +150,6 @@ pub(super) async fn run(
         );
     }
     let budget = TrialBudget::new(ceiling)?;
-    let wave_budget = TrialBudget::new(ceiling)?;
     let parsed = parse_plan(
         &std::fs::read(&args.plan)
             .with_context(|| format!("reading batch plan {}", args.plan.display()))?,
@@ -124,53 +161,59 @@ pub(super) async fn run(
         let (request, packs) = run::run_request(ctx, &args).await?;
         prepared.push((args, request, packs));
     }
-    for (_, request, _) in &prepared {
-        runner::prepare_run(&ctx.access, request, deps.executor.isolation()).await?;
-    }
+    let markers: Vec<(std::path::PathBuf, bool)> = prepared
+        .iter()
+        .map(|(_, request, _)| {
+            let marker = runner::run_dir(&ctx.runs_dir(), &request.run_id)?.join(CANCEL_MARKER);
+            let existed = marker.exists();
+            Ok((marker, existed))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let requests: Vec<RunRequest> = prepared
+        .iter()
+        .map(|(_, request, _)| request.clone())
+        .collect();
     let mut options = deps.options.clone();
     options.trial_budget = Some(budget);
-    options.wave_budget = Some(wave_budget);
-    let shared = Deps {
-        executor: deps.executor,
-        registry: deps.registry,
-        cancel: deps.cancel.clone(),
-        options,
-        proposer: None,
-    };
-    let mut futures = FuturesUnordered::new();
-    for (index, (run_args, request, _)) in prepared.iter().enumerate() {
-        let shared = &shared;
-        futures.push(async move {
-            let mut buffered = Vec::new();
-            let result = run::run_prepared(ctx, run_args, request, shared, &mut buffered).await;
-            let mut error = result.err().map(|e| format!("{e:#}"));
-            let report = match load_report(
-                &ctx.access,
-                &ctx.owner,
-                &ctx.runs_dir(),
-                &request.run_id,
-            )
-            .await
-            {
-                Ok(report) => Some(report),
-                Err(e) => {
-                    let message = format!("loading report: {e:#}");
-                    error = Some(error.map_or(message.clone(), |e| format!("{e}; {message}")));
-                    None
-                }
-            };
-            (index, request.run_id.clone(), report, error, buffered)
-        });
-    }
-    let mut results = Vec::with_capacity(prepared.len());
+    let batch_results = runner::run_batch(
+        &ctx.access,
+        &requests,
+        deps.executor,
+        deps.registry,
+        deps.cancel.clone(),
+        ceiling,
+        &options,
+    )
+    .await?;
+    drop(prepared);
+
+    let mut runs = Vec::with_capacity(batch_results.len());
     let mut output_error = None;
-    while let Some((index, run_id, report, error, buffered)) = futures.next().await {
+    for ((marker, had_marker), batch_run) in markers.into_iter().zip(batch_results) {
+        let run_id = batch_run.run_id;
+        let mut error = match batch_run.outcome {
+            Ok(outcome) if outcome.cancelled || outcome.abandoned > 0 => Some(format!(
+                "run {run_id} stopped before it finished ({} completed, {} abandoned this pass); `gents utils eval resume {run_id}` continues it",
+                outcome.completed, outcome.abandoned
+            )),
+            Ok(_) => None,
+            Err(err) => Some(format!("{err:#}")),
+        };
+        let report = match load_report(&ctx.access, &ctx.owner, &ctx.runs_dir(), &run_id).await {
+            Ok(report) => Some(report),
+            Err(err) => {
+                let message = format!("loading report: {err:#}");
+                error = Some(error.map_or(message.clone(), |prev| format!("{prev}; {message}")));
+                None
+            }
+        };
         if !args.json && output_error.is_none() {
             let written = (|| -> Result<()> {
                 writeln!(out, "run {run_id}")?;
-                if !buffered.is_empty() {
-                    out.write_all(&buffered)?;
-                } else if let Some(report) = &report {
+                if error.is_none() && had_marker {
+                    writeln!(out, "cleared the cancel marker {}", marker.display())?;
+                }
+                if let Some(report) = &report {
                     super::render::report_table(report, out)?;
                 }
                 if let Some(error) = &error {
@@ -182,24 +225,20 @@ pub(super) async fn run(
         }
         let (report, error) = match report.map(serde_json::to_value).transpose() {
             Ok(report) => (report, error),
-            Err(e) => (
+            Err(err) => (
                 None,
-                Some(error.map_or_else(|| e.to_string(), |previous| format!("{previous}; {e}"))),
+                Some(
+                    error.map_or_else(|| err.to_string(), |previous| format!("{previous}; {err}")),
+                ),
             ),
         };
-        results.push((
-            index,
-            RunResult {
-                run_id,
-                report,
-                error,
-            },
-        ));
+        runs.push(RunResult {
+            run_id,
+            report,
+            error,
+        });
     }
-    results.sort_by_key(|(index, _)| *index);
-    let result = BatchResult {
-        runs: results.into_iter().map(|(_, run)| run).collect(),
-    };
+    let result = BatchResult { runs };
     if args.json {
         write_json(out, &result)?;
     }
@@ -240,12 +279,33 @@ mod tests {
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--allow-host-bash=true"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--scope","pooled"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--scope=dedicated"]}]}),
+            json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--trial-timeout","60"]}]}),
+            json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--trial-timeout=60"]}]}),
+            json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--max-wave-size","4"]}]}),
+            json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--max-wave-size=4"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--unknown"]}]}),
         ] {
             assert!(
                 parse_plan(&serde_json::to_vec(&plan).unwrap()).is_err(),
                 "{plan}"
             );
+        }
+
+        let cmd = run_parser_command();
+        let env_for = |id: &str| {
+            cmd.get_arguments()
+                .find(|arg| arg.get_id() == id)
+                .and_then(|arg| arg.get_env())
+                .and_then(|name| name.to_str())
+                .map(str::to_owned)
+        };
+        assert_eq!(env_for("cases").as_deref(), Some("GENTS_EVAL_CASES"));
+        assert_eq!(
+            env_for("seed_base").as_deref(),
+            Some("GENTS_EVAL_SEED_BASE")
+        );
+        for owned in BATCH_OWNED_ARGS {
+            assert_eq!(env_for(owned), None, "{owned} must not inherit env in plan");
         }
     }
     fn fixture_entry(fixture: &super::super::testing::Fixture, id: &str) -> serde_json::Value {
@@ -404,5 +464,52 @@ mod tests {
             .unwrap();
             assert_eq!(report.cells[0].counts.pass, 1);
         }
+    }
+
+    #[nuclei::test]
+    async fn batch_cli_packs_two_runs_into_one_pooled_wave_produces_separate_reports_and_resumes_cleanly(
+    ) {
+        use super::super::testing::{deps, Fixture};
+        let fixture = Fixture::new().await;
+        let args = fixture_args(
+            &fixture,
+            json!([
+                fixture_entry(&fixture, "pooled-first"),
+                fixture_entry(&fixture, "pooled-second")
+            ]),
+        );
+        let executor = gents_eval::test_support::PooledScriptedExecutor::new();
+        let registry = gents_eval::checks::CheckRegistry::builtin();
+        let deps = deps(&executor, &registry, nuclei::sync::CancellationToken::new());
+
+        let mut out = Vec::new();
+        run(&fixture.ctx, &args, &deps, &mut out).await.unwrap();
+        let result: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(result["runs"][0]["report"]["run"]["run_id"], "pooled-first");
+        assert_eq!(
+            result["runs"][1]["report"]["run"]["run_id"],
+            "pooled-second"
+        );
+        assert!(result["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["error"].is_null()));
+
+        let waves = executor.waves_started.lock().unwrap().clone();
+        assert_eq!(
+            waves.len(),
+            1,
+            "two 1-case batch runs must pack into ONE shared pooled wave: {waves:#?}"
+        );
+        assert_eq!(waves[0].co_tenants.len(), 2, "{waves:#?}");
+
+        // Second pass resumes with zero duplicate trials or waves.
+        let mut second_out = Vec::new();
+        run(&fixture.ctx, &args, &deps, &mut second_out)
+            .await
+            .unwrap();
+        assert_eq!(executor.waves_started.lock().unwrap().len(), 1);
+        assert_eq!(executor.executed_trials.lock().unwrap().len(), 2);
     }
 }

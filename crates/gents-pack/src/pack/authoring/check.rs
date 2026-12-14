@@ -141,6 +141,7 @@ pub fn check_files(
     problems: &mut Vec<String>,
     undeclared: &mut Vec<String>,
 ) -> Vec<String> {
+    check_declared_schema_assets(manifest, problems);
     let declared = declared_paths(manifest);
     let mut unbuilt = Vec::new();
     for path in &declared {
@@ -189,6 +190,39 @@ pub fn check_files(
     }
     undeclared.sort();
     unbuilt
+}
+
+/// Every SDL file under `schemas/` declared in `manifest.assets` of a document
+/// pack (`manifest.config.is_some()`) must also be listed in `manifest.schemas`
+/// so manifest validation, `pack check`, and eval harnesses recognize it.
+/// Plugin-only packs (`manifest.config.is_none()`) cannot declare
+/// `manifest.schemas` (enforced by `manifest_validation`) and are skipped.
+pub(super) fn check_declared_schema_assets(manifest: &PackManifest, problems: &mut Vec<String>) {
+    if manifest.config.is_none() {
+        return;
+    }
+    for path in &manifest.metadata.assets {
+        let lower = path.to_ascii_lowercase();
+        if path.starts_with("schemas/")
+            && (lower.ends_with(".graphql") || lower.ends_with(".gql"))
+            && !manifest.schemas.contains(path)
+        {
+            problems.push(format!(
+                "schema asset {path} is listed in manifest.assets but missing from manifest.schemas; add it to manifest.schemas"
+            ));
+        }
+    }
+}
+
+pub(super) fn ensure_declared_schema_assets(manifest: &PackManifest) -> Result<()> {
+    let mut problems = Vec::new();
+    check_declared_schema_assets(manifest, &mut problems);
+    anyhow::ensure!(
+        problems.is_empty(),
+        "manifest.schemas is missing declared schema assets:\n{}",
+        problems.join("\n")
+    );
+    Ok(())
 }
 
 fn present_files(dir: &RootDir, out: &mut Vec<String>) -> Result<()> {
@@ -856,5 +890,63 @@ mod tests {
             "{:#?}",
             report.problems
         );
+    }
+
+    #[nuclei::test]
+    async fn pack_check_and_build_reject_schema_asset_omitted_from_manifest_schemas() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("review_toolkit");
+        scaffold_minimal(&dir, "review_toolkit");
+        std::fs::create_dir_all(dir.join("schemas")).unwrap();
+        std::fs::write(
+            dir.join("schemas/order.graphql"),
+            "type Order { order_id: String }\n",
+        )
+        .unwrap();
+        let manifest_path = dir.join("manifest.json");
+        let mut manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        manifest["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!("schemas/order.graphql"));
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let report = check_dir(&dir).await;
+        assert!(
+            report.problems.iter().any(|problem| {
+                problem.contains("schemas/order.graphql") && problem.contains("manifest.schemas")
+            }),
+            "{:#?}",
+            report.problems
+        );
+        let refused = build(&dir).unwrap_err();
+        assert!(
+            format!("{refused:#}").contains("manifest.schemas"),
+            "{refused:#}"
+        );
+
+        manifest["schemas"] = serde_json::json!(["schemas/order.graphql"]);
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        let clean = check_dir(&dir).await;
+        assert!(clean.problems.is_empty(), "{:#?}", clean.problems);
+        assert!(build(&dir).is_ok());
+
+        // Plugin-only packs (no `config`) cannot declare `manifest.schemas`, so
+        // `schemas/*.graphql` in `assets` must not trigger a contradictory error.
+        let mut plugin_only = read_manifest(&dir).unwrap();
+        plugin_only.config = None;
+        plugin_only.schemas.clear();
+        let mut plugin_only_problems = Vec::new();
+        check_declared_schema_assets(&plugin_only, &mut plugin_only_problems);
+        assert!(plugin_only_problems.is_empty(), "{plugin_only_problems:#?}");
     }
 }

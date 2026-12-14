@@ -56,8 +56,10 @@ impl ConfigCommandTool {
         self.page_stored(id)
             .await?
             .map(|document| {
-                serde_json::from_value(Value::Object(document))
-                    .context("decoding the page document")
+                serde_json::from_value(gents_documents::strip_tenant_metadata(&Value::Object(
+                    document,
+                )))
+                .context("decoding the page document")
             })
             .transpose()
     }

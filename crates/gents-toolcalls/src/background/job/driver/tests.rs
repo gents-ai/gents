@@ -14,7 +14,7 @@ use gents_store::graphql::escape_graphql_string;
 use serde_json::{json, Value};
 
 use super::super::admit::Refusal;
-use super::super::input::{build_step_input, StepKind};
+use super::super::input::{build_step_input, StepKind, StepSnapshot};
 use super::super::records::read_step_state;
 use super::super::records::write_step_state_in_txn;
 use super::settle::terminal;
@@ -963,20 +963,25 @@ impl Stepper {
     }
 
     /// One step run from `input`, built before the row moved on.
-    async fn step_from(&self, row: &str, input: JobStepInput, revision: u64) -> StepOutcome {
+    async fn step_from(
+        &self,
+        row: &str,
+        input: JobStepInput,
+        snapshot: StepSnapshot,
+    ) -> StepOutcome {
         let mut lifecycle = self.lifecycle(row).await;
         step_on(
             &self.job.runtime,
             &mut lifecycle,
             &self.installed,
             input,
-            revision,
+            snapshot,
         )
         .await
         .unwrap()
     }
 
-    async fn input(&self, row: &str) -> (JobStepInput, u64) {
+    async fn input(&self, row: &str) -> (JobStepInput, StepSnapshot) {
         build_step_input(&self.job.access, &self.job.runtime, row, StepKind::Later)
             .await
             .unwrap()
@@ -1083,8 +1088,9 @@ async fn job_step_runs_without_a_tool_dispatcher() {
 }
 
 #[nuclei::test]
-async fn failed_slot_shows_state_failed_while_the_row_keeps_running() {
+async fn failed_slot_is_acknowledged_only_by_a_step_that_saw_it() {
     let step = stepper(json!({"effects": {}})).await;
+    let (prior, snapshot) = step.input(&step.row).await;
     request_as(
         &step.job.access,
         &ChildRequest {
@@ -1100,6 +1106,11 @@ async fn failed_slot_shows_state_failed_while_the_row_keeps_running() {
         },
     )
     .await;
+    assert_eq!(
+        step.step_from(&step.row, prior, snapshot).await,
+        StepOutcome::Stale
+    );
+    assert_eq!(step.progress(&step.row).await.observed_terminal_children, 0);
     let (input, _) = step.input(&step.row).await;
     assert_eq!(input.children["slot-a"].state, JobChildState::Failed);
     assert_eq!(step.run(&step.row).await, StepOutcome::Committed);
@@ -1148,11 +1159,11 @@ async fn narrowed_live_ceiling_is_reread_inside_the_step_transaction() {
         "slot": "slot-a", "attempt": 0, "target": "t-a", "prompt": "audit", "title": "Alpha"
     }]}}))
     .await;
-    let (input, revision) = step.input(&step.row).await;
+    let (input, snapshot) = step.input(&step.row).await;
     assert_eq!(input.ceiling.targets, ["t-a", "t-b"]);
     write_step_tools(&step.job, Some(&step_settings(&["t-b"]))).await;
     assert_eq!(
-        step.step_from(&step.row, input, revision).await,
+        step.step_from(&step.row, input, snapshot).await,
         StepOutcome::Refused(Refusal::PolicyDenied)
     );
     assert_eq!(step.row_json(&step.row).await["lifecycle_state"], "failed");
@@ -1178,10 +1189,10 @@ async fn narrowed_live_ceiling_is_reread_inside_the_step_transaction() {
 #[nuclei::test]
 async fn stale_step_is_discarded_and_restepped_from_fresh_input() {
     let step = stepper(json!({"result": "done"})).await;
-    let (input, revision) = step.input(&step.row).await;
+    let (input, snapshot) = step.input(&step.row).await;
     step.bump(&step.row).await;
     assert_eq!(
-        step.step_from(&step.row, input, revision).await,
+        step.step_from(&step.row, input, snapshot).await,
         StepOutcome::Stale
     );
     assert_eq!(step.row_json(&step.row).await["lifecycle_state"], "running");
@@ -1318,10 +1329,10 @@ async fn committed_step_persists_its_evidence_and_a_stale_step_does_not() {
     assert_eq!(first.resume, Some(block));
     assert!(step.row_json(&step.row).await["plugin_execution_receipt"].is_null());
 
-    let (input, revision) = step.input(&step.row).await;
+    let (input, snapshot) = step.input(&step.row).await;
     step.bump(&step.row).await;
     assert_eq!(
-        step.step_from(&step.row, input, revision).await,
+        step.step_from(&step.row, input, snapshot).await,
         StepOutcome::Stale
     );
     assert_eq!(
@@ -1687,7 +1698,7 @@ async fn publication_attempts_match_the_lean_model() {
                 )
             }
             "after_precheck" => {
-                let (input, revision) = step.input(&step.row).await;
+                let (input, snapshot) = step.input(&step.row).await;
                 let (namespace, name) = gents_documents::plugin_coordinate::parse_coordinate(
                     &input.pin.as_ref().unwrap().plugin_ref,
                 )
@@ -1704,7 +1715,7 @@ async fn publication_attempts_match_the_lean_model() {
                         &mut lifecycle,
                         &installed,
                         input,
-                        revision,
+                        snapshot,
                     )
                     .await,
                     Some(guard),

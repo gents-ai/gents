@@ -15,6 +15,7 @@ inductive Collection where
   | surface
   | page
   | voiceProfile
+  | voiceDictionary
   deriving DecidableEq, Repr, ToJson
 
 def visible (_collection : Collection) (readable sameNode : Bool) : Bool :=

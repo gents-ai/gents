@@ -107,6 +107,7 @@ import Proofs.Automation.GoalAutomation.ReadinessGate
 import Proofs.Automation.Mailbox
 import Proofs.Session.Client
 import Proofs.Clients.ClientShell
+import Proofs.Clients.Voice
 import Proofs.Clients.ClientShell.FreshPromptCompletion
 import Proofs.Clients.ClientShell.RequestPatchPublication
 import Proofs.Session.CommandPolicy
@@ -146,6 +147,7 @@ import Proofs.Tools.SelfConfig.Selection
 import Proofs.Tools.Identity
 import Proofs.Documents.Skills
 import Proofs.Documents.DocumentOperations
+import Proofs.Documents.VoiceDictionary
 import Proofs.Documents.VoiceProfile
 import Proofs.Tools.SelfConfig.ToolsSave
 import Proofs.Tools.EditMatch

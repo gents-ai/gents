@@ -86,9 +86,9 @@ end RequestExecutionLease
 namespace SessionOperations
 
 deriving instance Lean.ToJson for DeliveryChoice, Delivery, Matches, Lookup, ReissueKind,
-  ReissueParent, ReissueDecision
+  ReissueParent, ReissueDecision, WaitRead, WaitDisposition
 
-attribute [conformance_function] resolveDelivery requestLookup reissueDecision interruptSettled
+attribute [conformance_function] resolveDelivery requestLookup waitDisposition reissueDecision interruptSettled
 
 end SessionOperations
 

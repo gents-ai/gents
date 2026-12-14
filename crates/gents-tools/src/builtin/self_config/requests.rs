@@ -156,10 +156,12 @@ pub fn protect_working_agent(
 }
 
 fn stored_host_root(stored: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
-    serde_json::from_value::<gents_documents::Tools>(serde_json::Value::Object(stored.clone()))
-        .ok()?
-        .host?
-        .root
+    serde_json::from_value::<gents_documents::Tools>(gents_documents::strip_tenant_metadata(
+        &serde_json::Value::Object(stored.clone()),
+    ))
+    .ok()?
+    .host?
+    .root
 }
 
 pub fn tools_request(core: &SelfConfigCore, patch: SelfConfigPatch) -> ApplyRequest<'static> {
@@ -218,10 +220,17 @@ pub fn tools_request(core: &SelfConfigCore, patch: SelfConfigPatch) -> ApplyRequ
                 }
                 return Err(error);
             }
-            let canonical = serde_json::to_value(tools)?
+            let preserved_tenant_id = merged
+                .get("tenant_id")
+                .or_else(|| stored.get("tenant_id"))
+                .cloned();
+            let mut canonical = serde_json::to_value(tools)?
                 .as_object()
                 .context("canonical Tools document must be an object")?
                 .clone();
+            if let Some(tenant_id) = preserved_tenant_id {
+                canonical.insert("tenant_id".to_owned(), tenant_id);
+            }
             *merged = canonical;
             Ok(())
         })
@@ -477,8 +486,9 @@ pub(super) fn automation_request(
                             core.agent_did()
                         )
                     })?;
-                    let tools: gents_documents::Tools =
-                        serde_json::from_value(Value::Object(tools_doc))?;
+                    let tools: gents_documents::Tools = serde_json::from_value(
+                        gents_documents::strip_tenant_metadata(&Value::Object(tools_doc)),
+                    )?;
                     let target_allows_bash_write =
                         crate::surface::ResolvedToolSelection::from_document(&tools)
                             .is_ok_and(|selection| selection.permits_host_bash_write());

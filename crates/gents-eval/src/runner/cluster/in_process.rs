@@ -49,8 +49,23 @@ pub struct InProcessNodeControl {
     node_did: String,
     spec: Option<InProcessNodeSpec>,
     running: Arc<AtomicBool>,
+    drop_shutdown: Arc<Mutex<Option<watch::Sender<bool>>>>,
     shared: Mutex<SharedState>,
     live: nuclei::sync::Mutex<Option<LiveRuntime>>,
+}
+
+impl Drop for InProcessNodeControl {
+    fn drop(&mut self) {
+        if let Some(tx) = self
+            .drop_shutdown
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            let _ = tx.send(true);
+        }
+        self.running.store(false, Ordering::Release);
+    }
 }
 
 impl InProcessNodeControl {
@@ -77,10 +92,12 @@ impl InProcessNodeControl {
             running_flag.store(false, Ordering::Release);
             let _ = exited_tx.send(true);
         });
+        let drop_shutdown = Arc::new(Mutex::new(Some(shutdown_tx.clone())));
         Self {
             node_did,
             spec,
             running,
+            drop_shutdown,
             shared: Mutex::new(SharedState {
                 graphql_url,
                 exited_rx,
@@ -105,6 +122,7 @@ impl InProcessNodeControl {
             node_did,
             spec: None,
             running: Arc::new(AtomicBool::new(false)),
+            drop_shutdown: Arc::new(Mutex::new(None)),
             shared: Mutex::new(SharedState {
                 graphql_url,
                 exited_rx,
@@ -172,6 +190,11 @@ impl NodeControl for InProcessNodeControl {
     }
 
     async fn kill(&self) -> Result<(), ClusterError> {
+        let _ = self
+            .drop_shutdown
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         let live = self.live.lock().await.take();
         if let Some(live) = live {
             let _ = live.shutdown_tx.send(true);
@@ -238,6 +261,10 @@ impl NodeControl for InProcessNodeControl {
             shared.exited_rx = exited_rx;
             shared.ready_rx = ready_rx;
         }
+        *self
+            .drop_shutdown
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(shutdown_tx.clone());
         *self.live.lock().await = Some(LiveRuntime {
             home,
             shutdown_tx,
@@ -247,6 +274,11 @@ impl NodeControl for InProcessNodeControl {
     }
 
     async fn shutdown(&self) -> Result<(), ClusterError> {
+        let _ = self
+            .drop_shutdown
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         let live = self.live.lock().await.take();
         if let Some(live) = live {
             let _ = live.shutdown_tx.send(true);

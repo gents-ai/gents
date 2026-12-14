@@ -55,10 +55,16 @@ async fn signalled<T>(receive: &mut mpsc::Receiver<T>) -> T {
         .expect("watch ended")
 }
 
+fn subscribed_prompt() -> PromptSubscriptions {
+    let mut prompts = PromptSubscriptions::default();
+    prompts.subscribe("main", "prompt".into());
+    prompts
+}
+
 fn spawn_watch_with_ticks(
     home: PathBuf,
     heartbeat_interval: Duration,
-    subscriptions: watch::Receiver<bool>,
+    subscriptions: super::PromptActivity,
     observed: impl FnMut(bool) + Send + 'static,
 ) -> (nuclei::Task<()>, watch::Receiver<u64>) {
     let (ticks_tx, ticks_rx) = watch::channel(0u64);
@@ -174,11 +180,11 @@ async fn a_partial_question_is_announced_when_its_write_finishes() {
 async fn native_watch_recovers_after_the_queue_is_replaced() {
     let home = tempfile::tempdir().unwrap();
     let (send, mut receive) = mpsc::channel(8);
-    let (_active, subscriptions) = watch::channel(true);
+    let active = subscribed_prompt();
     let task = nuclei::spawn(watch_queue(
         home.path().to_owned(),
         Duration::from_millis(100),
-        subscriptions,
+        active.changes(),
         move |changed| {
             if changed {
                 let _ = send.try_send(());
@@ -219,11 +225,11 @@ async fn native_watch_recovers_after_the_queue_is_replaced() {
 async fn native_heartbeat_keeps_listening_without_queue_reads_or_webview_commands() {
     let home = tempfile::tempdir().unwrap();
     let (send, mut receive) = mpsc::channel(8);
-    let (_active, subscriptions) = watch::channel(true);
+    let active = subscribed_prompt();
     let task = nuclei::spawn(watch_queue(
         home.path().to_owned(),
         Duration::from_millis(100),
-        subscriptions,
+        active.changes(),
         move |changed| {
             let _ = send.try_send(changed);
         },
@@ -268,11 +274,11 @@ async fn native_heartbeat_keeps_listening_without_queue_reads_or_webview_command
 async fn a_replaced_queue_root_reattaches_the_current_format_watch() {
     let home = tempfile::tempdir().unwrap();
     let (send, mut receive) = mpsc::channel(8);
-    let (_active, subscriptions) = watch::channel(true);
+    let active = subscribed_prompt();
     let task = nuclei::spawn(watch_queue(
         home.path().to_owned(),
         Duration::from_millis(100),
-        subscriptions,
+        active.changes(),
         move |changed| {
             if changed {
                 let _ = send.try_send(());
@@ -304,11 +310,11 @@ async fn a_short_waiter_deadline_expires_without_waiting_for_the_heartbeat() {
     let home = tempfile::tempdir().unwrap();
     let queue = approval::prepare_listener(home.path()).unwrap();
     let (send, mut receive) = mpsc::channel(8);
-    let (_active, subscriptions) = watch::channel(true);
+    let active = subscribed_prompt();
     let task = nuclei::spawn(watch_queue(
         home.path().to_owned(),
         Duration::from_secs(60),
-        subscriptions,
+        active.changes(),
         move |changed| {
             let _ = send.try_send(changed);
         },
@@ -332,29 +338,29 @@ async fn a_short_waiter_deadline_expires_without_waiting_for_the_heartbeat() {
 fn prompt_tokens_keep_other_mounts_and_windows_subscribed() {
     let mut subscriptions = PromptSubscriptions::default();
     let active = subscriptions.changes();
-    assert!(!*active.borrow());
+    assert!(!active.is_active());
     subscriptions.subscribe("main", "old".into());
     subscriptions.subscribe("main", "new".into());
     subscriptions.unsubscribe("main", "old");
     subscriptions.unsubscribe("second", "new");
     assert!(subscriptions.contains_window("main"));
-    assert!(*active.borrow());
+    assert!(active.is_active());
     subscriptions.subscribe("second", "second".into());
     subscriptions.remove_window("main");
-    assert!(*active.borrow());
+    assert!(active.is_active());
     subscriptions.unsubscribe("second", "second");
-    assert!(!*active.borrow());
+    assert!(!active.is_active());
 }
 
 #[nuclei::test]
 async fn native_watch_advertises_only_while_a_prompt_is_subscribed() {
     let home = tempfile::tempdir().unwrap();
     let (send, mut receive) = mpsc::channel(8);
-    let (active, subscriptions) = watch::channel(false);
+    let mut active = PromptSubscriptions::default();
     let (task, mut ticks) = spawn_watch_with_ticks(
         home.path().to_owned(),
         Duration::from_millis(20),
-        subscriptions,
+        active.changes(),
         move |changed| {
             if changed {
                 let _ = send.try_send(changed);
@@ -370,10 +376,10 @@ async fn native_watch_advertises_only_while_a_prompt_is_subscribed() {
     );
     assert!(receive.try_recv().is_err());
 
-    active.send_replace(true);
+    active.subscribe("main", "prompt".into());
     assert!(signalled(&mut receive).await);
     assert!(mark.metadata().is_ok());
-    active.send_replace(false);
+    active.unsubscribe("main", "prompt");
     let stale = SystemTime::now() - Duration::from_secs(60);
     std::fs::OpenOptions::new()
         .write(true)
@@ -403,11 +409,11 @@ async fn an_unavailable_queue_does_not_advertise_a_prompt_listener() {
     let queue = approval::queue_dir(home.path());
     std::fs::create_dir_all(queue.parent().unwrap()).unwrap();
     std::fs::write(&queue, b"not a directory").unwrap();
-    let (_active, subscriptions) = watch::channel(true);
+    let active = subscribed_prompt();
     let (task, mut ticks) = spawn_watch_with_ticks(
         home.path().to_owned(),
         Duration::from_millis(20),
-        subscriptions,
+        active.changes(),
         |_| panic!("an unavailable queue must not be announced"),
     );
     await_heartbeat_ticks(&mut ticks, 3).await;
@@ -423,11 +429,11 @@ async fn an_incompatible_question_does_not_advertise_a_prompt_listener() {
     let mut value = serde_json::to_value(question("q1")).unwrap();
     value.as_object_mut().unwrap().remove("expires_at_ms");
     std::fs::write(queue.join("q1.json"), serde_json::to_vec(&value).unwrap()).unwrap();
-    let (_active, subscriptions) = watch::channel(true);
+    let active = subscribed_prompt();
     let (task, mut ticks) = spawn_watch_with_ticks(
         home.path().to_owned(),
         Duration::from_millis(20),
-        subscriptions,
+        active.changes(),
         |_| panic!("an incompatible queue must not be announced"),
     );
     await_heartbeat_ticks(&mut ticks, 3).await;

@@ -91,6 +91,7 @@ elif args[:2] != ["config", "apply"]:
                         GENTS_EVAL_WATCH="0", GENTS_EVAL_TARGET="workstation-1",
                         GENTS_EVAL_SPLITS="train validation", GENTS_EVAL_PER_TRIAL="3", CALL_LOG=str(self.log),
                         GENTS_EVAL_SUITES_DIR=str(self.fixtures))
+        self.env.pop("GENTS_EVAL_TRIAL_TIMEOUT", None)
 
     def run_ladder(self, *arguments, **environment):
         return subprocess.run(["bash", str(self.scripts / "run-ladder.sh"), *arguments],
@@ -376,6 +377,36 @@ elif args[:2] != ["config", "apply"]:
         self.assertIn("contain no runs", result.stderr)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.assertFalse(any(call[:3] == ["utils", "eval", "batch"] for call in calls))
+
+    def test_trial_timeout_defaults_overrides_disables_and_rejects_invalid(self):
+        result = self.run_ladder("all", "--concurrency", "3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        batch = next(call for call in calls if call[:3] == ["utils", "eval", "batch"])
+        self.assertEqual(batch[batch.index("--trial-timeout") + 1], "2400")
+
+        self.log.unlink()
+        result = self.run_ladder("all", "--concurrency", "3", "--trial-timeout", "900")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        batch = next(call for call in calls if call[:3] == ["utils", "eval", "batch"])
+        self.assertEqual(batch[batch.index("--trial-timeout") + 1], "900")
+
+        for disabled in ("0", "00", ""):
+            with self.subTest(disabled=disabled):
+                self.log.unlink()
+                result = self.run_ladder("all", "--concurrency", "3", GENTS_EVAL_TRIAL_TIMEOUT=disabled)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+                batch = next(call for call in calls if call[:3] == ["utils", "eval", "batch"])
+                self.assertNotIn("--trial-timeout", batch)
+                self.assertIn("env -u GENTS_EVAL_TRIAL_TIMEOUT", result.stderr)
+
+        self.log.unlink()
+        result = self.run_ladder("all", "--concurrency", "3", "--trial-timeout", "abc")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--trial-timeout", result.stderr)
+        self.assertFalse(self.log.exists())
 
 
 if __name__ == "__main__":

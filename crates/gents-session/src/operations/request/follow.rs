@@ -10,6 +10,12 @@ use gents_store::config_client::ConfigAccess;
 use super::read::{read_rows, request_selection, scoped};
 use crate::session::CanonicalRequestOutput;
 
+pub(super) enum Observation {
+    Successor,
+    Absent,
+    Read(Box<(AgentRequestRow, CanonicalRequestOutput)>),
+}
+
 pub(super) struct Follower<'a> {
     request: &'a RequestRef,
     current_request_id: String,
@@ -46,7 +52,44 @@ impl<'a> Follower<'a> {
         }
     }
 
-    pub(super) async fn read(
+    pub(super) async fn observe(
+        &mut self,
+        access: &ConfigAccess,
+        last_state: &mut Option<RequestLifecycleState>,
+    ) -> Result<Observation, RequestOperationError> {
+        let Some(row) = self.read(access).await? else {
+            return Ok(Observation::Absent);
+        };
+        *last_state = row.lifecycle_state;
+        if self.follow_successor(&row)? {
+            return Ok(Observation::Successor);
+        }
+        let output = crate::session::observe_request_output(access, &row)
+            .await
+            .map_err(RequestOperationError::passthrough)?;
+        let refusal = if row
+            .lifecycle_state
+            .is_some_and(RequestLifecycleState::is_terminal)
+        {
+            match output {
+                CanonicalRequestOutput::Loading
+                | CanonicalRequestOutput::TerminalNoMessage
+                | CanonicalRequestOutput::TerminalMessage { .. } => None,
+                _ => Some(terminal_refusal(&output)),
+            }
+        } else {
+            refused_observation(&output)
+        };
+        if let Some(observation) = refusal {
+            return Err(RequestOperationError::OutputUnavailable {
+                request_id: self.request.request_id.clone(),
+                observation,
+            });
+        }
+        Ok(Observation::Read(Box::new((row, output))))
+    }
+
+    async fn read(
         &mut self,
         access: &ConfigAccess,
     ) -> Result<Option<AgentRequestRow>, RequestOperationError> {
@@ -120,10 +163,7 @@ impl<'a> Follower<'a> {
         Ok(Some(row))
     }
 
-    pub(super) fn follow_successor(
-        &mut self,
-        row: &AgentRequestRow,
-    ) -> Result<bool, RequestOperationError> {
+    fn follow_successor(&mut self, row: &AgentRequestRow) -> Result<bool, RequestOperationError> {
         let Some(logical) = crate::request::lifecycle::folded_into(row)
             .or_else(|| crate::request::lifecycle::replaced_by(row))
         else {
@@ -150,7 +190,7 @@ impl<'a> Follower<'a> {
     }
 }
 
-pub(super) fn refused_observation(output: &CanonicalRequestOutput) -> Option<&'static str> {
+fn refused_observation(output: &CanonicalRequestOutput) -> Option<&'static str> {
     match output {
         CanonicalRequestOutput::Denied => Some("denied"),
         CanonicalRequestOutput::Conflicted => Some("conflicted"),
@@ -159,14 +199,11 @@ pub(super) fn refused_observation(output: &CanonicalRequestOutput) -> Option<&'s
     }
 }
 
-pub(super) fn terminal_refusal(output: &CanonicalRequestOutput) -> &'static str {
+fn terminal_refusal(output: &CanonicalRequestOutput) -> &'static str {
     match output {
-        CanonicalRequestOutput::Denied => "denied",
-        CanonicalRequestOutput::Conflicted => "conflicted",
-        CanonicalRequestOutput::Invalid => "invalid",
         CanonicalRequestOutput::Retracted => "retracted",
         CanonicalRequestOutput::RetainedPartial(_) => "only retained partial output",
-        _ => "not final",
+        _ => refused_observation(output).unwrap_or("not final"),
     }
 }
 

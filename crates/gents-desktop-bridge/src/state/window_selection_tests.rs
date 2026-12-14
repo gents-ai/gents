@@ -87,7 +87,7 @@ fn destroying_or_navigating_a_window_retires_only_its_prompt_subscriptions() {
         .approvals_prompt_subscriptions
         .contains_window("main"));
     state.window_event("main", &tauri::WindowEvent::Destroyed);
-    assert!(*active.borrow());
+    assert!(active.is_active());
     assert!(!state
         .bridge
         .lock()
@@ -95,7 +95,7 @@ fn destroying_or_navigating_a_window_retires_only_its_prompt_subscriptions() {
         .approvals_prompt_subscriptions
         .contains_window("main"));
     state.clear_plugin_approval_subscriptions("second");
-    assert!(!*active.borrow());
+    assert!(!active.is_active());
     assert!(state.bridge.lock().unwrap().has_window("second"));
 }
 

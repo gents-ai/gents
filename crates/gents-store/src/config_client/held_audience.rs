@@ -262,7 +262,7 @@ impl GraphqlEndpoint {
     }
 
     /// The credential a request minted from `presented` carried.
-    fn presented_credential(&self, presented: &HeldRecord) -> PresentedCredential {
+    pub(super) fn presented_credential(&self, presented: &HeldRecord) -> PresentedCredential {
         if self.delegated_authorization.is_some()
             || self.principal_did.is_none()
             || self.client_signing_capability.is_none()

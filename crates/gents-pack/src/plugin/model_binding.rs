@@ -107,7 +107,7 @@ where
                                 .await?
                                 .with_context(|| "the selected inference profile is unavailable")?;
                             let profile: InferenceProfile =
-                                serde_json::from_value(profile_value.clone())?;
+                                gents_documents::decode_desired_state_document(&profile_value)?;
                             let (backend_doc, backend_value) =
                                 gents_documents::read_desired_state_record_in_txn(
                                     txn,

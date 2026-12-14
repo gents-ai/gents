@@ -48,6 +48,7 @@ use args::{
 use cleanup::cleanup_target;
 use contracts::help_patch_contracts;
 use grants::model_resources;
+pub(crate) use grants::observe_tenant_catalog_acp;
 use observe::{append_receipt, log_config_call, observed_call};
 
 pub fn help_resources() -> impl Iterator<Item = &'static str> {
@@ -501,6 +502,11 @@ pub struct ConfigCommandTool {
     /// Whether this Agent's Tools enable the schema tool; installing a lens
     /// or a view source needs it.
     pub(super) schema_tool: bool,
+    /// True when the agent is bounded by `TenantToolsCeiling` (non-Node-admin).
+    pub(super) tenant_bounded: bool,
+    /// Whether native DefraDB ACP confirmed `tenants#manage_agents` for this
+    /// call (`SelfConfig.TenantToolsCeiling.effectiveAgentCatalogExposure`).
+    pub(super) tenant_catalog_acp: bool,
     /// The attempt this call carries, when it carries one.
     pub(super) experience: Option<crate::memory::ExperienceArgs>,
     /// This call's position in a `batch`, so each item records its own
@@ -519,6 +525,7 @@ impl Tool for ConfigCommandTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         let has_node = self.categories.contains("node");
         let has_agent = self.categories.contains("agent");
+        let has_catalog = self.holds_catalog_grant();
         let preview_sentence = if self.preview {
             " Preview writes nothing."
         } else {
@@ -529,14 +536,14 @@ impl Tool for ConfigCommandTool {
         } else {
             ""
         };
-        let agent_sentence = if has_node {
+        let agent_sentence = if has_catalog {
             "\nAgent IDs are DIDs: copy the exact agent_did from create or [\"agent\",\"list\"]."
         } else if has_agent {
             "\nAgent IDs are DIDs: inspect yours with [\"agent\",\"get\"]."
         } else {
             ""
         };
-        let options_desc = if has_node {
+        let options_desc = if has_catalog {
             "Named options (no --). agent create/clone take options (incl. options.profile), not set."
         } else {
             "Named options (no --)."
@@ -609,6 +616,7 @@ impl Tool for ConfigCommandTool {
         let mut call = Self {
             execution: Arc::new(super::execution::ExecutionObservation::default()),
             envelope: context.clone(),
+            tenant_catalog_acp: self.observe_tenant_catalog_acp().await,
             ..self.clone()
         };
         let experience = args.experience.clone();
@@ -703,13 +711,41 @@ impl ConfigCommandTool {
         self.skill_pointers.failure(&request, &path)
     }
 
-    /// Whether the caller holds the agent catalog grant (category `node`).
+    async fn observe_tenant_catalog_acp(&self) -> bool {
+        let actor_did = self.core.identity().ok().map(|did| did.to_string());
+        grants::observe_tenant_catalog_acp(
+            &self.node,
+            &self.node_did,
+            actor_did.as_deref(),
+            &self.categories,
+            self.tenant_bounded,
+        )
+        .await
+    }
+
+    pub(super) fn enabled_resources(&self) -> Vec<&'static str> {
+        grants::model_resources_with_catalog(
+            &self.categories,
+            self.core.held_grants().pack_install,
+            self.holds_catalog_grant(),
+        )
+    }
+
+    /// Whether the caller holds effective agent-catalog exposure (category
+    /// `node` for node-tier actors, or `agent` + native ACP
+    /// `tenants#manage_agents` for tenant-bounded actors; Lean
+    /// `SelfConfig.TenantToolsCeiling.effectiveAgentCatalogExposure`).
     ///
     /// A shared Context or Tools edit lands on every agent that selects it, so
-    /// it needs authority over the whole catalog, not just the caller's own
-    /// row. `options.shared = "acknowledge"` waives the sharing refusal only.
-    fn holds_catalog_grant(&self) -> bool {
-        self.categories.contains("node")
+    /// it needs catalog authority, not just the caller's own row.
+    /// `options.shared = "acknowledge"` waives the sharing refusal only.
+    pub(super) fn holds_catalog_grant(&self) -> bool {
+        grants::effective_agent_catalog_exposure(
+            self.categories.contains("node"),
+            self.categories.contains("agent"),
+            self.tenant_bounded,
+            self.tenant_catalog_acp,
+        )
     }
 
     pub(super) async fn caller_is_node_admin(&self) -> Result<bool> {
@@ -946,7 +982,7 @@ impl ConfigCommandTool {
             "validate" => self.validate_saved(&argv[1..]).await,
             other => bail!(
                 "unknown config resource or command {other:?}; put the resource first, e.g. [\"profile\",\"list\"]. Accepted: help, get, {}. See [\"help\"]",
-                model_resources(&self.categories, self.core.held_grants().pack_install).join(", ")
+                self.enabled_resources().join(", ")
             ),
         }
     }
@@ -954,13 +990,13 @@ impl ConfigCommandTool {
 
 impl ConfigCommandTool {
     fn verb_first_get_guidance(&self, target: &str) -> CommandGuidance {
-        let enabled = model_resources(&self.categories, self.core.held_grants().pack_install);
+        let enabled = self.enabled_resources();
         let resource = help::help_resource(target);
         if enabled.contains(&resource) {
             let next_call = match resource {
                 "tools" | "validate" | "policy" => Some(json!({"argv": [resource, "get"]})),
                 "agent" => Some(json!({
-                    "argv": ["agent", if self.categories.contains("node") { "list" } else { "get" }]
+                    "argv": ["agent", if self.holds_catalog_grant() { "list" } else { "get" }]
                 })),
                 "discovery" => Some(json!({"argv": ["discovery", "scan"]})),
                 _ if crud::resource_target(resource).is_some()

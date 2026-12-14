@@ -761,6 +761,22 @@ theorem seed_drift_is_not_evidence (i : SeedDriftInput) (kind : OutcomeKind)
     rfl
   · simp at drifted
 
+/-- Outcome when a seed stage's live collection schema is incompatible with the
+trial's authored fixture contract (missing collection after a prompt, missing
+or incompatible required field, changed policy, or unsupported derived/signing
+shape). Before any prompt stage has run (`seenPromptStage = false`), the
+subject could not have altered the schema, so the defect is `.infrastructure`
+(`.notEvidence`). After a prompt stage (`seenPromptStage = true`), the subject
+broke or omitted the expected schema, so it is `.modelAcceptance` (`.fail`). -/
+def seedSchemaIncompatibleOutcome (seenPromptStage : Bool) : OutcomeKind :=
+  if seenPromptStage then .modelAcceptance else .infrastructure
+
+theorem pre_prompt_schema_incompatibility_is_not_evidence :
+    classify (seedSchemaIncompatibleOutcome false) none = .notEvidence := by decide
+
+theorem post_prompt_schema_incompatibility_is_subject_failure :
+    classify (seedSchemaIncompatibleOutcome true) none = .fail := by decide
+
 /-- How an unrun (or post-drift) stage is graded when no evidence was recorded
 for it. When no stage of the trial ran (`observedNothing`), every stage is
 `.infrastructure`. When an earlier stage without scored acceptance checks
@@ -783,5 +799,186 @@ theorem unrun_after_unscored_not_evidence_is_not_evidence (kind : OutcomeKind)
 theorem unrun_after_subject_failure_is_skipped_prerequisite :
     unrunStageOutcome false none = .skippedPrerequisite := by
   rfl
+
+/-- Availability of the local target `Agent` of a trial `AgentRequest` when
+quiescence is observed through the trial's `ConfigAccess`.
+- `enabled`: the target `Agent` document is visible on the trial node with `enabled != false`.
+- `disabledOrMissing`: the request belongs to the trial node and names a concrete
+  `agent_did` whose `Agent` document is disabled (`enabled == false`), deleted, or not
+  visible to the trial's observer `ConfigAccess` (under the ACP policy, the trial operator
+  User reads every `Agent` created on its node, including Agent-signed ones).
+- `unknown`: a synced remote peer request (`request.node_did != scope.node_did`) or an
+  untargeted request (`agent_did` absent); quiescence cannot conclude the target agent is
+  unrunnable and fails closed. -/
+inductive TargetAgentAvailability where
+  | enabled
+  | disabledOrMissing
+  | unknown
+  deriving DecidableEq, Repr
+
+/-- Wire-level `AgentRequest.lifecycle_state` observed during trial quiescence checks.
+`unparsed` covers absent or unrecognized wire strings and fails closed. -/
+inductive QuiescenceRequestState where
+  | workspaceBindingPending
+  | pending
+  | claimed
+  | processing
+  | waitingForBackend
+  | resumingBackend
+  | completed
+  | failed
+  | superseded
+  | dead
+  | interrupted
+  | unparsed
+  deriving DecidableEq, Repr
+
+def QuiescenceRequestState.ofOption : Option RequestState → QuiescenceRequestState
+  | some .workspaceBindingPending => .workspaceBindingPending
+  | some .pending => .pending
+  | some .claimed => .claimed
+  | some .processing => .processing
+  | some .waitingForBackend => .waitingForBackend
+  | some .resumingBackend => .resumingBackend
+  | some .completed => .completed
+  | some .failed => .failed
+  | some .superseded => .superseded
+  | some .dead => .dead
+  | some .interrupted => .interrupted
+  | none => .unparsed
+
+/-- Whether a causally owned trial `AgentRequest` still represents active or claimable
+work that blocks trial quiescence (`settle_trial` and `expect_fire: false` quiet checks).
+
+External premise: the runtime's router and watcher never claim a pre-claim (`pending` or
+`workspaceBindingPending`) request whose target `Agent` on the node is disabled
+(`enabled == false`) or deleted (`DocumentRuntimeView` drops inactive agents,
+`attach_watcher_identities` skips `AgentDisabled`, and unknown agents stay `pending`
+without falling back to the default agent). Already-claimed requests (`claimed`,
+`processing`, `waitingForBackend`, `resumingBackend`) remain in flight until terminal
+even if the `Agent` document changes concurrently; remote or untargeted requests
+(`unknown`) and unparseable states (`unparsed`) fail closed and continue blocking
+quiescence. -/
+def requestBlocksQuiescence (state : QuiescenceRequestState)
+    (targetAgent : TargetAgentAvailability) : Bool :=
+  match state with
+  | .completed | .failed | .superseded | .dead | .interrupted => false
+  | .workspaceBindingPending | .pending => targetAgent != .disabledOrMissing
+  | .claimed | .processing | .waitingForBackend | .resumingBackend | .unparsed => true
+
+theorem terminal_request_never_blocks_quiescence (s : RequestState)
+    (targetAgent : TargetAgentAvailability) (h : HasTerminal.isTerminal s) :
+    requestBlocksQuiescence (QuiescenceRequestState.ofOption (some s)) targetAgent = false := by
+  rcases h with rfl | rfl | rfl | rfl | rfl <;> rfl
+
+theorem orphaned_preclaim_never_blocks_quiescence (state : QuiescenceRequestState)
+    (h : state = .pending ∨ state = .workspaceBindingPending) :
+    requestBlocksQuiescence state .disabledOrMissing = false := by
+  rcases h with rfl | rfl <;> rfl
+
+theorem claimable_preclaim_blocks_quiescence (state : QuiescenceRequestState)
+    (targetAgent : TargetAgentAvailability)
+    (h_state : state = .pending ∨ state = .workspaceBindingPending)
+    (h_target : targetAgent ≠ .disabledOrMissing) :
+    requestBlocksQuiescence state targetAgent = true := by
+  rcases h_state with rfl | rfl <;> cases targetAgent <;> simp_all [requestBlocksQuiescence]
+
+theorem in_flight_request_always_blocks_quiescence (state : QuiescenceRequestState)
+    (targetAgent : TargetAgentAvailability)
+    (h : state = .claimed ∨ state = .processing ∨ state = .waitingForBackend ∨
+      state = .resumingBackend) :
+    requestBlocksQuiescence state targetAgent = true := by
+  rcases h with rfl | rfl | rfl | rfl <;> rfl
+
+theorem unparsed_state_blocks_quiescence (targetAgent : TargetAgentAvailability) :
+    requestBlocksQuiescence .unparsed targetAgent = true := by
+  rfl
+
+/-- How the trial runner finalizes one trial attempt given whether the enclosing run was
+cancelled (`runCancelled`), whether this trial exceeded its host `--trial-timeout`
+(`trialTimedOut`), and whether the executor's returned evidence already contains a
+decided subject failure (`hasDecidedSubjectFailure`, not caused by the timeout cancel).
+
+- `abandonForResume`: the enclosing run was cancelled; leave the trial row open for
+  `eval resume` without spending a retry. Run cancellation always takes precedence over a
+  per-trial timeout.
+- `recordTimeoutNotEvidence`: the run is still active, this trial exceeded its host
+  wall-clock `--trial-timeout`, and no prior subject failure was already decided; after
+  cancelling and tearing down its runtime, record a host-written
+  `OutcomeKind::Infrastructure` (`EvidenceClass::NotEvidence`) completion so the run and
+  batch continue to remaining trials without stalling the shard or scoring the subject 0.
+- `gradeEvidence`: normal execution, or a timeout that landed only during post-failure
+  teardown after a subject failure was already established (preserving
+  `a_subject_failure_is_never_retried`). -/
+inductive TrialTerminationAction where
+  | abandonForResume
+  | recordTimeoutNotEvidence
+  | gradeEvidence
+  deriving DecidableEq, Repr
+
+def trialTerminationAction (runCancelled trialTimedOut hasDecidedSubjectFailure : Bool) :
+    TrialTerminationAction :=
+  if runCancelled then .abandonForResume
+  else if trialTimedOut && !hasDecidedSubjectFailure then .recordTimeoutNotEvidence
+  else .gradeEvidence
+
+/-- The outcome kind recorded by the host when a trial exceeds `--trial-timeout`. -/
+def trialTimeoutOutcome : OutcomeKind := .infrastructure
+
+theorem run_cancel_takes_precedence_over_trial_timeout
+    (trialTimedOut hasDecidedSubjectFailure : Bool) :
+    trialTerminationAction true trialTimedOut hasDecidedSubjectFailure = .abandonForResume := by
+  simp [trialTerminationAction]
+
+theorem decided_subject_failure_is_never_erased_by_timeout :
+    trialTerminationAction false true true = .gradeEvidence := by
+  rfl
+
+theorem trial_timeout_records_not_evidence :
+    trialTerminationAction false true false = .recordTimeoutNotEvidence ∧
+    classify trialTimeoutOutcome none = .notEvidence := by
+  decide
+
+theorem trial_timeout_is_retryable_and_not_subject_causable :
+    subjectCausable trialTimeoutOutcome none = false ∧
+    attemptRetryable [some ⟨trialTimeoutOutcome, none⟩] = true := by
+  decide
+
+theorem normal_trial_grades_evidence (hasDecidedSubjectFailure : Bool) :
+    trialTerminationAction false false hasDecidedSubjectFailure = .gradeEvidence := by
+  rfl
+
+/-- How one completed attempt updates the no-evidence circuit breaker.
+A host `--trial-timeout` ends one runaway trial without blaming the harness or halting
+unrelated trials in the run, so it holds `consecutive` unchanged rather than tripping
+`ProviderDown`. -/
+inductive BreakerDelta where
+  | reset
+  | hold
+  | increment
+  deriving DecidableEq, Repr
+
+def breakerDelta (retryable providerAnswers trialTimedOut : Bool) : BreakerDelta :=
+  if trialTimedOut then .hold
+  else if !retryable then .reset
+  else if providerAnswers then .increment
+  else .hold
+
+def breakerStep (consecutive : Nat) (retryable providerAnswers trialTimedOut : Bool) : Nat :=
+  match breakerDelta retryable providerAnswers trialTimedOut with
+  | .reset => 0
+  | .hold => consecutive
+  | .increment => consecutive + 1
+
+theorem trial_timeout_never_advances_breaker (consecutive : Nat)
+    (retryable providerAnswers : Bool) :
+    breakerStep consecutive retryable providerAnswers true = consecutive := by
+  simp [breakerStep, breakerDelta]
+
+theorem breaker_step_without_timeout_matches_breaker_count (consecutive : Nat)
+    (retryable providerAnswers : Bool) :
+    breakerStep consecutive retryable providerAnswers false =
+      breakerCount consecutive retryable providerAnswers := by
+  cases retryable <;> cases providerAnswers <;> simp [breakerStep, breakerDelta, breakerCount]
 
 end Eval

@@ -106,6 +106,75 @@ async fn signed_node() -> (Arc<EmbeddedNode>, Arc<BlockingSigner>, ReleaseSigner
 }
 
 #[nuclei::test(builder = "crate::test_support::test_runtime_builder")]
+async fn slow_execute_follows_the_lean_deadline_and_delivers_one_result() {
+    for case in gents_lean_vocab::families::native_completion_execute_deadline::cases::<String>() {
+        let (node, _signer, _release_on_panic) = signed_node().await;
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let txn = if case.input.periodic_renewal {
+            ConfigApplyTxn::begin_execution_renewal_for_test(&node).await
+        } else {
+            ConfigApplyTxn::begin_local(&node, None).await
+        }
+        .unwrap();
+        let deadline = {
+            let execute = ConfigApplyTxn::with_native_operation_pause(
+                entered.clone(),
+                release.clone(),
+                txn.execute(
+                    r#"mutation { create_NativeCompletionProbe(input: {value: "slow"}) {_docID} }"#,
+                ),
+            );
+            let mut execute = std::pin::pin!(execute);
+            nuclei::select! {
+                () = entered.notified() => {}
+                result = &mut execute => panic!("statement returned before dispatch: {result:?}"),
+            }
+            nuclei::time::pause();
+            nuclei::time::advance(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
+            let result = futures::poll!(execute.as_mut());
+            nuclei::time::resume();
+            release.notify_one();
+            match result {
+                std::task::Poll::Pending => {
+                    execute.await.unwrap();
+                    "callback"
+                }
+                std::task::Poll::Ready(result) => {
+                    let error = result.expect_err("held statement cannot have succeeded");
+                    assert!(crate::config_client::is_transaction_step_unavailable(
+                        &error
+                    ));
+                    "storage_step"
+                }
+            }
+        };
+        case.check(deadline.to_owned());
+        if txn.embedded_poisoned() {
+            let TxnBackend::Embedded {
+                native_operations, ..
+            } = &txn.backend
+            else {
+                unreachable!()
+            };
+            native_operations.wait_idle().await;
+            drop(txn);
+        } else {
+            txn.commit().await.unwrap();
+            let rows = ConfigAccess::local(node.clone())
+                .execute("{ NativeCompletionProbe { value } }")
+                .await
+                .unwrap();
+            assert_eq!(
+                rows["data"]["NativeCompletionProbe"],
+                serde_json::json!([{"value":"slow"}])
+            );
+        }
+        node.shutdown().await.unwrap();
+    }
+}
+
+#[nuclei::test(builder = "crate::test_support::test_runtime_builder")]
 async fn lean_auto_commit_completion_owns_the_real_signed_worker() {
     for case in
         gents_lean_vocab::families::native_completion_auto_commit_scenario::cases::<String>()
@@ -265,16 +334,19 @@ async fn abandoned_registry_observations(
     let worker_release = release.clone();
     let caller = nuclei::spawn(async move {
         ConfigApplyTxn::with_native_operation_pause(entered, worker_release, async {
-            futures::future::join_all(
-                (0..operation_count).map(|_| txn.execute("{ NativeCompletionProbe { value } }")),
-            )
+            futures::future::join_all((0..operation_count).map(|_| {
+                nuclei::time::timeout(
+                    super::EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT,
+                    txn.execute("{ NativeCompletionProbe { value } }"),
+                )
+            }))
             .await
         })
         .await
     });
     wait_for_native_count(&tracker, operation_count).await;
     nuclei::time::pause();
-    nuclei::time::advance(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
+    nuclei::time::advance(super::EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT).await;
     let results = caller.join().await.unwrap();
     nuclei::time::resume();
     assert!(results.iter().all(Result::is_err));
@@ -349,7 +421,10 @@ async fn abandoned_registry_observations(
 type TransactionTraceView =
     gents_lean_vocab::families::native_completion_transaction_trace::TraceView;
 
-async fn native_owner_dropped(node: &EmbeddedNode, handle: &query::TransactionHandle) -> bool {
+pub(super) async fn native_owner_dropped(
+    node: &EmbeddedNode,
+    handle: &query::TransactionHandle,
+) -> bool {
     node.execute_request_in_txn(
         defra_node::QueryRequest::new("{ NativeCompletionProbe { value } }"),
         handle,
@@ -405,7 +480,13 @@ async fn abandoned_transaction_trace(events: &[String]) -> Vec<TransactionTraceV
                 let mut caller = Box::pin(ConfigApplyTxn::with_native_operation_pause(
                     entered.clone(),
                     release.clone(),
-                    async move { txn.execute("{ NativeCompletionProbe { value } }").await },
+                    async move {
+                        nuclei::time::timeout(
+                            super::EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT,
+                            txn.execute("{ NativeCompletionProbe { value } }"),
+                        )
+                        .await
+                    },
                 ));
                 let expected = tracker.state.lock().unwrap().in_flight + 1;
                 nuclei::select! {
@@ -416,12 +497,9 @@ async fn abandoned_transaction_trace(events: &[String]) -> Vec<TransactionTraceV
             }
             "caller_timed_out" => {
                 nuclei::time::pause();
-                nuclei::time::advance(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
+                nuclei::time::advance(super::EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT).await;
                 for caller in callers.drain(..) {
-                    let error = caller.await.expect_err("the caller times out");
-                    assert!(crate::config_client::is_transaction_step_unavailable(
-                        &error
-                    ));
+                    caller.await.expect_err("the caller times out");
                 }
                 nuclei::time::resume();
                 caller_timed_out = true;

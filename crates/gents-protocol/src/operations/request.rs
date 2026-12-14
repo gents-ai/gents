@@ -354,6 +354,15 @@ pub enum RequestOperationError {
         reason: &'static str,
     },
     #[error(
+        "request {request_id} was sent in session {session_id} but its receipt could not be read"
+    )]
+    ReceiptUnavailable {
+        request_id: String,
+        session_id: String,
+        #[source]
+        source: Box<dyn Error + Send + Sync>,
+    },
+    #[error(
         "the request committed under id {request_id} is not the one this send signed: {reason}"
     )]
     ReceiptMismatch {
@@ -419,6 +428,7 @@ impl RequestOperationError {
             Self::WaitTimedOut { .. } => "wait_timed_out",
             Self::OutputUnavailable { .. } => "output_unavailable",
             Self::SuccessorInvalid { .. } => "successor_invalid",
+            Self::ReceiptUnavailable { .. } => "receipt_unavailable",
             Self::ReceiptMismatch { .. } => "receipt_mismatch",
             Self::InterruptRefused { .. } => "interrupt_refused",
             Self::Unconfirmed { .. } => "submission_unconfirmed",
@@ -459,6 +469,7 @@ impl RequestOperationError {
             Self::ReissueParentState { .. }
             | Self::ReissueNotInteractive { .. }
             | Self::WaitTimedOut { .. }
+            | Self::ReceiptUnavailable { .. }
             | Self::OutputUnavailable { .. }
             | Self::SuccessorInvalid { .. }
             | Self::InterruptRefused { .. } => NextCall::Inspect {
@@ -477,9 +488,9 @@ impl RequestOperationError {
     pub fn source_passthrough(&self) -> Option<&(dyn Error + Send + Sync + 'static)> {
         match self {
             Self::Passthrough(error) => Some(error.get()),
-            Self::Unconfirmed { source, .. } | Self::IdentityConflict { source, .. } => {
-                Some(source.as_ref())
-            }
+            Self::ReceiptUnavailable { source, .. }
+            | Self::Unconfirmed { source, .. }
+            | Self::IdentityConflict { source, .. } => Some(source.as_ref()),
             _ => None,
         }
     }

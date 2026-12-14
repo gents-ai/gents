@@ -413,7 +413,7 @@ impl InstalledDependencySnapshot {
                 .or_insert_with(|| json!([]))
                 .as_array_mut()
                 .context("dependency configuration collection is not an array")?
-                .push(value.clone());
+                .push(gents_documents::strip_tenant_metadata(value));
         }
         serde_json::from_value(Value::Object(bundle))
             .context("decode installed dependency configuration")

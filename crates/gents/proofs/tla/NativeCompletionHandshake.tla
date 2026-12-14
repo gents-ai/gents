@@ -1,5 +1,5 @@
 ---- MODULE NativeCompletionHandshake ----
-\* lean: none
+\* lean: NativeCompletion.executeDeadline
 \* crates: gents-store
 \* models: NativeCompletion.step, NativeCompletion.callerAbandonmentObserved
 (***************************************************************************)
@@ -9,16 +9,15 @@
 (* cannot say which party may act when, and that interleaving is what a     *)
 (* driver gets wrong.                                                       *)
 (*                                                                          *)
-(* Four parties on one current-thread runtime. The caller                   *)
-(* (`execute_owned_native`) takes a native permit, spawns the native task   *)
-(* and arms its storage-step deadline in one uninterrupted step: there is   *)
-(* no await between the spawn and `tokio::time::timeout`, so the deadline   *)
-(* is computed from the clock value the caller sees when it is first        *)
-(* polled. The native operation then reports that it entered and parks.     *)
-(* The driver pauses the clock and advances it to expire that deadline. The *)
-(* caller's expiry abandons the tracker (`poisoned`), and a telemetry       *)
-(* record of that abandonment may follow. The driver waits for one of the   *)
-(* two signals.                                                             *)
+(* For renewal, the caller takes a permit, spawns the native task and arms  *)
+(* its storage-step deadline on the first poll. The native task signals     *)
+(* entry and parks. The driver advances the paused clock. Expiry poisons    *)
+(* the tracker, and telemetry may record the abandonment. The driver        *)
+(* waits for one of those two signals.                                      *)
+(*                                                                          *)
+(* For an ordinary statement, SlowSpec releases the same native task after  *)
+(* one storage step while the transaction callback still has time left.     *)
+(* The waiting caller must receive the result.                              *)
 (*                                                                          *)
 (* The model has no real-time action at all: every step is the runtime's    *)
 (* own clock and scheduler. A behavior in which the driver never observes   *)
@@ -35,9 +34,10 @@
 (* waiting, the lost wakeup that the tracker's enable-then-check wait       *)
 (* avoids.                                                                  *)
 (***************************************************************************)
-EXTENDS Naturals
+EXTENDS Naturals, LeanDecision_NativeCompletion
 
 CONSTANTS
+  PeriodicRenewal, HonorCallback,
   Timeout,             \* storage-step timeout, in clock units
   MaxAdvance,          \* clock advances the driver's paused window may spend
   RequireArmed,        \* driver advances only after the native entry it waited for
@@ -74,7 +74,7 @@ TypeOK ==
   /\ clock \in 0..(MaxAdvance * Timeout)
   /\ paused \in BOOLEAN
   /\ advances \in 0..MaxAdvance
-  /\ caller \in {"idle", "running", "timedOut"}
+  /\ caller \in {"idle", "running", "timedOut", "returned"}
   /\ deadline \in 0..NoDeadline
   /\ nativeSpawned \in BOOLEAN /\ nativeEntered \in BOOLEAN
   /\ sawEntered \in BOOLEAN /\ poisoned \in BOOLEAN
@@ -90,8 +90,11 @@ Init ==
   /\ driverWaiting = FALSE /\ wokeDriver = FALSE
   /\ observed = FALSE /\ advancedUnarmed = FALSE
 
-(* The caller task. Its first poll takes the permit, spawns the native task
-   and arms the deadline with no await in between. *)
+(* The callback already owns a deadline. The slow path below exercises the
+   interval where one storage step has elapsed and callback time remains. *)
+StepBound == ~HonorCallback \/ executeDeadline(PeriodicRenewal) = "storage_step"
+
+(* First poll takes the permit and spawns the native task. *)
 CallerArm ==
   /\ caller = "idle"
   /\ caller' = "running"
@@ -138,7 +141,7 @@ DriverAdvance ==
 (* The expiry, the abandonment guard's drop and the poisoning are one
    straight-line continuation on the caller's own task. *)
 CallerExpire ==
-  /\ caller = "running" /\ clock >= deadline
+  /\ caller = "running" /\ clock >= deadline /\ StepBound
   /\ caller' = "timedOut" /\ poisoned' = TRUE
   /\ wokeDriver' = (wokeDriver \/ (driverWaiting /\ ~ObserveTelemetry))
   /\ UNCHANGED <<clock, paused, advances, deadline, nativeSpawned, nativeEntered,
@@ -188,6 +191,19 @@ Fairness ==
   /\ WF_vars(DriverWait) /\ WF_vars(DriverObserve)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
+
+(* A slow statement released after the storage step, within the callback
+   budget, must still have a waiting caller. *)
+SlowReturn ==
+  /\ caller = "running" /\ nativeEntered /\ clock >= deadline
+  /\ caller' = "returned"
+  /\ UNCHANGED <<clock, paused, advances, deadline, nativeSpawned, nativeEntered,
+                 sawEntered, poisoned, recorded, suppressed, driverWaiting,
+                 wokeDriver, observed, advancedUnarmed>>
+
+SlowSpec == Init /\ [][Next \/ SlowReturn]_vars /\ Fairness /\ WF_vars(SlowReturn)
+NoPrematureAbandonment == ~poisoned
+SlowResultDelivered == <>(caller = "returned")
 
 (* Properties. *)
 

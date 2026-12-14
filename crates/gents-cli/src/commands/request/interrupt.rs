@@ -37,7 +37,7 @@ pub(super) async fn request_interrupt(args: RequestInterruptArgs) -> Result<()> 
             timeout_secs: timeout.as_secs(),
             poll_secs: 1,
         };
-        gents_session::operations::request::wait(&access, input, || async { Ok(false) })
+        gents_session::operations::request::wait(&access, input, &mut None, || async { Ok(false) })
             .await
             .map_err(OperationFailure::from)?
             .0

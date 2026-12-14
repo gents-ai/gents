@@ -50,6 +50,7 @@ const ENVIRONMENT_READ_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-tools/src/ux_preview/browser.rs", 1, "PATH: platform discovery of a system browser; legitimately external"),
     ("crates/gents/examples/serve_default_agent.rs", 1, "a developer example configured from the shell that runs it, never shipped; legitimately external"),
     ("crates/gents/src/client_runtime/mod.rs", 1, "HOME: platform discovery of the user home before configuration exists; legitimately external"),
+    ("crates/gents-voice/src/log.rs", 2, "GENTS_VOICE_LOG and HOME: a developer's diagnostic log override, and platform discovery of the home the default log path sits under; legitimately external"),
 ];
 
 const ENVIRONMENT_READS: &[&str] = &["var", "var_os", "vars", "vars_os"];

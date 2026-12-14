@@ -1,4 +1,4 @@
-type TriggerFire @policy(id: "$household", resource: "children") @index(fields: ["fire_key"], unique: true) @index(fields: ["owner_did", "trigger_id", "fire_sequence"], unique: true) {
+type TriggerFire @policy(id: "$household", resource: "children") @index(fields: ["fire_key"], unique: true) @index(fields: ["owner_did", "trigger_id", "actor_did", "fire_sequence"], unique: true) {
     fire_key: String @immutable
     owner_did: String @index @immutable
     trigger_id: String @index @immutable
@@ -19,5 +19,6 @@ type TriggerFire @policy(id: "$household", resource: "children") @index(fields: 
     shard_id: String @immutable
     attempt: Int @immutable
     created_at: DateTime @index @immutable
+    actor_did: String @immutable
     fire_sequence: Int @immutable
 }

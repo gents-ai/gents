@@ -469,6 +469,35 @@ struct CaptureReference {
     field: String,
 }
 
+pub(crate) fn substitute_capture_references(value: &Value) -> Result<Value> {
+    if let Some(reference) = value.as_object().and_then(|object| {
+        (object.len() == 1)
+            .then(|| object.get("$capture"))
+            .flatten()
+    }) {
+        let reference: CaptureReference = serde_json::from_value(reference.clone())?;
+        let _ = test(reference.source_match).map_err(anyhow::Error::msg)?;
+        anyhow::ensure!(
+            !reference.capture.is_empty() && !reference.field.is_empty(),
+            "capture reference capture and field must be nonempty"
+        );
+        return Ok(Value::String("capture-reference".to_owned()));
+    }
+    match value {
+        Value::Array(items) => items
+            .iter()
+            .map(substitute_capture_references)
+            .collect::<Result<Vec<_>>>()
+            .map(Value::Array),
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(key, nested)| Ok((key.clone(), substitute_capture_references(nested)?)))
+            .collect::<Result<serde_json::Map<String, Value>>>()
+            .map(Value::Object),
+        other => Ok(other.clone()),
+    }
+}
+
 fn bind_capture_references(
     value: &mut Value,
     captures: &BTreeMap<String, CaptureResult>,
@@ -698,7 +727,7 @@ async fn capture_inference_backends(
         .await
 }
 
-pub(in crate::runner::embedded) fn documents_capture_query(
+pub(crate) fn documents_capture_query(
     collection: &str,
     filter: &Value,
     fields: &[String],

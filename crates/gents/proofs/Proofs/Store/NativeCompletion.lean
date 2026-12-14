@@ -14,6 +14,16 @@ storage internals.
 -/
 namespace NativeCompletion
 
+inductive ExecuteDeadline where
+  | callback | storageStep
+  deriving DecidableEq, Repr
+
+/-- An embedded transaction already bounds its entire callback. A slow statement
+within that budget has no separate deadline. Periodic lease renewal must still
+report a missed storage step to its owner, which drains before renewing again. -/
+def executeDeadline (periodicRenewal : Bool) : ExecuteDeadline :=
+  if periodicRenewal then .storageStep else .callback
+
 inductive Caller where
   | waiting | returned | timedOut | cancelled
   deriving DecidableEq, Repr
@@ -34,6 +44,7 @@ structure State where
 
 inductive Event where
   | nativeStarted | nativeReturned | callerReturned | callerTimedOut | callerCancelled
+  | executeStepElapsed
   | registryAbandoned | rollbackReturned | retryRequested | gateReleaseRequested
   | renewalAttemptReturned | renewalRequested
   deriving DecidableEq, Repr
@@ -64,6 +75,10 @@ def step (s : State) (event : Event) : State :=
   | .nativeReturned =>
       { s with nativeOutstanding := s.nativeOutstanding - 1 }
   | .callerReturned => { s with caller := .returned }
+  | .executeStepElapsed =>
+      if executeDeadline s.periodicRenewal == .storageStep then
+        { s with caller := .timedOut, poisoned := true }
+      else s
   | .callerTimedOut => { s with caller := .timedOut, poisoned := true }
   | .callerCancelled => { s with caller := .cancelled, poisoned := true }
   | .registryAbandoned =>
@@ -99,6 +114,17 @@ def run (s : State) (events : List Event) : State := events.foldl step s
 
 def transaction : State := ⟨.waiting, 0, false, true, false, false, true, false, false, false, false⟩
 def autoCommit : State := ⟨.waiting, 0, false, false, false, false, true, false, false, false, false⟩
+
+theorem slow_execute_keeps_the_same_statement :
+    let waiting := step transaction .nativeStarted
+    let slow := step waiting .executeStepElapsed
+    slow = waiting ∧ slow.nativeOutstanding = 1 ∧
+      run slow [.nativeReturned, .callerReturned] = step transaction .callerReturned := by
+  decide
+
+theorem renewal_step_expires_as_caller_timeout (s : State) (h : s.periodicRenewal = true) :
+    step s .executeStepElapsed = step s .callerTimedOut := by
+  simp [step, executeDeadline, h]
 
 theorem timeout_is_not_native_completion :
     (step (step transaction .nativeStarted) .callerTimedOut).nativeOutstanding = 1 ∧

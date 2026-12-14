@@ -81,7 +81,15 @@ pub(super) fn project_pending_turn(
     let folded_into = gents_session::request::lifecycle::folded_into(request);
 
     let lifecycle_state = request.lifecycle_state;
-    let content = normalize_optional(request.content.as_deref())
+    let origin = super::request_origin_view(request);
+    let display_content = request.content.as_deref().map(|content| {
+        if origin.is_none() {
+            gents_protocol::voice_note::without_note(content)
+        } else {
+            content
+        }
+    });
+    let content = normalize_optional(display_content)
         .or_else(|| request_input.has_authored_input("").then(String::new))?;
     let owner = gents_session::request::lifecycle::input_message_owner(request);
     if folded_into.is_some() && owner.is_none() {
@@ -141,7 +149,7 @@ pub(super) fn project_pending_turn(
         selected_skill_ids: request_input.selected_skill_ids,
         lifecycle_state,
         folded_into_request_id: folded_into.map(str::to_owned),
-        origin: super::request_origin_view(request),
+        origin,
         created_at: normalize_optional(request.created_at.as_deref()),
     })
 }
@@ -211,5 +219,65 @@ mod retry_tests {
         assert!(!shown("edited"));
         assert!(!shown("removed"));
         assert!(shown("stopped"));
+    }
+
+    #[test]
+    fn a_pending_voice_turn_strips_its_opening_note_when_not_automated() {
+        let mut store = ClientStore::default();
+        store.requests.extend([
+            AgentRequestRow {
+                request_id: "voice-opening".into(),
+                node_did: Some("node".into()),
+                session_id: Some("session".into()),
+                content: Some(gents_protocol::voice_note::opening(
+                    "[voice-note] spoken Names: \"Saga X\" = sagax.",
+                    "Open sagax.",
+                )),
+                ..Default::default()
+            },
+            AgentRequestRow {
+                request_id: "voice-note-only".into(),
+                node_did: Some("node".into()),
+                session_id: Some("session".into()),
+                content: Some("[voice-note] cut off before you heard any reply".into()),
+                ..Default::default()
+            },
+            AgentRequestRow {
+                request_id: "plain-inline".into(),
+                node_did: Some("node".into()),
+                session_id: Some("session".into()),
+                content: Some("Explain [voice-note] handling".into()),
+                ..Default::default()
+            },
+            AgentRequestRow {
+                request_id: "automated-origin".into(),
+                node_did: Some("node".into()),
+                session_id: Some("session".into()),
+                execution_origin: Some("trigger".into()),
+                caused_by_trigger_id: Some("trigger-1".into()),
+                content: Some("[voice-note] automated payload\nRun report.".into()),
+                ..Default::default()
+            },
+        ]);
+
+        let opening =
+            build_pending_turn(&store, &store, Some("node"), "session", "voice-opening").unwrap();
+        assert_eq!(opening.content, "Open sagax.");
+        assert!(
+            build_pending_turn(&store, &store, Some("node"), "session", "voice-note-only")
+                .is_none(),
+            "a pending voice turn with only a note and no attachments must not render"
+        );
+        let inline =
+            build_pending_turn(&store, &store, Some("node"), "session", "plain-inline").unwrap();
+        assert_eq!(inline.content, "Explain [voice-note] handling");
+        let automated =
+            build_pending_turn(&store, &store, Some("node"), "session", "automated-origin")
+                .unwrap();
+        assert!(automated.origin.is_some());
+        assert_eq!(
+            automated.content,
+            "[voice-note] automated payload\nRun report."
+        );
     }
 }

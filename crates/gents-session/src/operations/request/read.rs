@@ -31,7 +31,13 @@ pub(super) async fn read_rows(
         .read(query)
         .await
         .map_err(RequestOperationError::passthrough_error)?;
-    rows(&response, Doc::NAME)
+    decode_rows(&response)
+}
+
+fn decode_rows(
+    response: &serde_json::Value,
+) -> Result<Vec<AgentRequestRow>, RequestOperationError> {
+    rows(response, Doc::NAME)
         .iter()
         .map(|row| {
             serde_json::from_value(row.clone()).map_err(RequestOperationError::passthrough_error)
@@ -76,7 +82,16 @@ pub(super) async fn receipt(
         .filter(Filter::eq(fields::REQUEST_ID, request_id))
         .limit(2)
         .render();
-    let mut found = read_rows(access, &query).await?;
+    let response =
+        access
+            .read(&query)
+            .await
+            .map_err(|source| RequestOperationError::ReceiptUnavailable {
+                request_id: request_id.to_owned(),
+                session_id: session_id.to_owned(),
+                source: Box::new(source),
+            })?;
+    let mut found = decode_rows(&response)?;
     if found.len() > 1 {
         return Err(RequestOperationError::Ambiguous {
             node_did: node_did.to_owned(),
