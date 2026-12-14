@@ -3,8 +3,7 @@
 //! sessions are working, and the way into the app. The node's state comes
 //! from the node service's own updates; the counts come from the main view
 //! (`hooks/menuBarMark.ts`), on macOS only.
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
 use gents_desktop_bridge::contract::{
     MANAGED_SERVER_TRAY_START_EVENT, MANAGED_SERVER_TRAY_STOP_EVENT, MANAGED_SERVER_UPDATED_EVENT,
@@ -16,7 +15,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
 
-use super::{open_in_main, show_main_window, TrayRuntimeState};
+use super::{open_in_main, show_main_window};
 
 const TRAY_ID: &str = "gents-managed-server";
 
@@ -263,10 +262,6 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
         &PredefinedMenuItem::separator(app)?,
         &quit,
     ])?;
-    app.manage(TrayRuntimeState {
-        active: Arc::new(AtomicBool::new(true)),
-        main_hidden_by_close: AtomicBool::new(false),
-    });
     app.manage(TrayMenu {
         menu: menu.clone(),
         status,

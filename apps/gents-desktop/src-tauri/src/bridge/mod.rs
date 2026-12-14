@@ -37,8 +37,6 @@ use gents_desktop_bridge::{
 };
 #[cfg(desktop)]
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(desktop)]
-use std::sync::Arc;
 use tauri::Manager;
 
 /// On a phone the default worker pool starts on the phone's settings before
@@ -174,7 +172,15 @@ pub fn run() {
                 focus::setup(app);
                 links::setup(app)?;
                 plugin_window::setup(app);
-                tray::setup(app)?;
+                let tray = tray::setup(app);
+                if let Err(error) = &tray {
+                    tracing::warn!(
+                        %error,
+                        runtime_dir = ?app.path().runtime_dir().ok(),
+                        "tray icon unavailable; closing the main window will not hide it"
+                    );
+                }
+                app.manage(TrayRuntimeState::after_setup(tray.is_ok()));
                 #[cfg(target_os = "macos")]
                 windows::setup(app)?;
                 #[cfg(target_os = "macos")]
@@ -255,7 +261,7 @@ pub fn run() {
             let active = window
                 .app_handle()
                 .try_state::<TrayRuntimeState>()
-                .is_some_and(|state| state.active.load(Ordering::SeqCst));
+                .is_some_and(|state| state.active);
             let app = window.app_handle();
             let main = app.get_webview_window("main");
             let other_views = app
@@ -478,6 +484,22 @@ mod tests {
     }
 
     #[test]
+    fn closing_the_main_view_hides_it_only_when_the_tray_icon_was_created() {
+        for mac in [true, false] {
+            for (icon_created, expected) in [
+                (true, window_close::CloseAction::Hide),
+                (false, window_close::CloseAction::Close),
+            ] {
+                let state = TrayRuntimeState::after_setup(icon_created);
+                assert_eq!(
+                    window_close::close_action(mac, true, false, state.active, false, false),
+                    expected
+                );
+            }
+        }
+    }
+
+    #[test]
     fn native_tabs_reserve_chrome_outside_the_webview() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
@@ -514,10 +536,21 @@ mod tests {
 
 #[cfg(desktop)]
 struct TrayRuntimeState {
-    active: Arc<AtomicBool>,
+    // Whether the icon was created: a window hidden without it has no way back.
+    active: bool,
     // Native non-selected tabs can also report invisible; only a deliberate
     // close makes the original view eligible for last-sibling cleanup.
     main_hidden_by_close: AtomicBool,
+}
+
+#[cfg(desktop)]
+impl TrayRuntimeState {
+    const fn after_setup(icon_created: bool) -> Self {
+        Self {
+            active: icon_created,
+            main_hidden_by_close: AtomicBool::new(false),
+        }
+    }
 }
 
 #[cfg(desktop)]
