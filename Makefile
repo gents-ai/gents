@@ -269,22 +269,49 @@ endef
 
 # Runs `core-packs` build+verify or `core-packs-test` across resolved starter
 # packs with bounded worker concurrency while keeping total Cargo jobs within
-# CARGO_BUILD_JOBS and flushing each pack's output atomically.
+# CARGO_BUILD_JOBS, serializing test suites whose dependency closures overlap,
+# and flushing each pack's output atomically.
 define RUN_CORE_PACKS
-import concurrent.futures, os, subprocess, sys, threading
+import concurrent.futures, json, os, subprocess, sys
 
 mode, jobs_raw, tool, extra = sys.argv[1:5]
 jobs = max(1, int(jobs_raw))
-entries = [line.split("\t", 1) for line in sys.stdin.read().splitlines() if line.strip()]
+all_entries = [tuple(line.split("\t", 1)) for line in sys.stdin.read().splitlines() if line.strip()]
+entries = list(all_entries)
 if mode == "test":
     wanted = set(extra.split())
     if wanted:
         entries = [(pack, source) for pack, source in entries if pack in wanted]
 workers = min(jobs, max(1, len(entries)))
 env = os.environ.copy()
-if workers > 1 and env.get("CARGO_BUILD_JOBS", "").isdigit():
-    env["CARGO_BUILD_JOBS"] = str(max(1, int(env["CARGO_BUILD_JOBS"]) // workers))
-lock = threading.Lock()
+cargo_jobs = env.get("CARGO_BUILD_JOBS", "")
+if cargo_jobs.isdigit() and int(cargo_jobs) > 0:
+    budget = int(cargo_jobs)
+    workers = min(workers, budget)
+    if workers > 1:
+        env["CARGO_BUILD_JOBS"] = str(budget // workers)
+
+direct_deps = {}
+if mode == "test":
+    for pack, source in all_entries:
+        manifest_path = os.path.join(source, "manifest.json")
+        deps = []
+        if os.path.isfile(manifest_path):
+            with open(manifest_path) as fh:
+                deps = [dep.split("/")[-1] for dep in (json.load(fh).get("dependencies") or [])]
+        direct_deps[pack] = deps
+
+def resource_closure(pack):
+    seen = {pack}
+    stack = list(direct_deps.get(pack, ()))
+    while stack:
+        dep = stack.pop()
+        if dep not in seen:
+            seen.add(dep)
+            stack.extend(direct_deps.get(dep, ()))
+    return frozenset(seen)
+
+resources = {pack: resource_closure(pack) if mode == "test" else frozenset((pack,)) for pack, _ in entries}
 
 def run_one(entry):
     pack, source = entry
@@ -321,16 +348,35 @@ if workers <= 1:
             if mode == "build":
                 sys.exit(rc)
 else:
+    pending = list(entries)
+    active_resources = set()
+    running = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(run_one, entry) for entry in entries]
-        for future in concurrent.futures.as_completed(futures):
-            pack, rc, output = future.result()
-            with lock:
+        while pending or running:
+            submitted = False
+            for idx, entry in enumerate(pending):
+                if len(running) >= workers:
+                    break
+                pack_resources = resources[entry[0]]
+                if pack_resources.isdisjoint(active_resources):
+                    pending.pop(idx)
+                    active_resources.update(pack_resources)
+                    running[pool.submit(run_one, entry)] = (entry, pack_resources)
+                    submitted = True
+                    break
+            if submitted:
+                continue
+            done, _ = concurrent.futures.wait(
+                running, return_when=concurrent.futures.FIRST_COMPLETED)
+            for future in done:
+                _, pack_resources = running.pop(future)
+                active_resources.difference_update(pack_resources)
+                pack, rc, output = future.result()
                 if output:
                     sys.stdout.write(output)
                     sys.stdout.flush()
-            if rc != 0:
-                failed.append(pack)
+                if rc != 0:
+                    failed.append(pack)
 if failed:
     ordered = [pack for pack, _ in entries if pack in failed]
     sys.stderr.write(f"failed: {' '.join(ordered)}\n")
