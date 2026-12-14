@@ -3,7 +3,7 @@
 //! cache, the eager refresh, invalidation and the refusal text. Keys are
 //! generated per test, so no private key is stored in the repository.
 
-use ring::signature::{KeyPair, UnparsedPublicKey, RSA_PKCS1_2048_8192_SHA256};
+use aws_lc_rs::signature::{KeyPair, UnparsedPublicKey, RSA_PKCS1_2048_8192_SHA256};
 use rsa::pkcs8::EncodePrivateKey;
 use rsa::rand_core::OsRng;
 use rsa::RsaPrivateKey;

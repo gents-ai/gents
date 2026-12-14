@@ -177,6 +177,19 @@ jobs:
             echo "::error::Expected native ${TARGET_TRIPLE} runner, got ${host_triple}."
             exit 1
           fi
+          cargo_home="${CARGO_HOME:-${HOME}/.cargo}"
+          workspace_root="$(pwd -P)"
+          remap_flags="--remap-path-prefix=${cargo_home}=/cargo --remap-path-prefix=${workspace_root}=/gents"
+          target_env_key="$(printf '%s' "${TARGET_TRIPLE}" | tr '[:lower:]-' '[:upper:]_')"
+          target_rustflags_var="CARGO_TARGET_${target_env_key}_RUSTFLAGS"
+          existing_rustflags="${!target_rustflags_var:-}"
+          if [[ -n "${existing_rustflags}" ]]; then
+            combined_rustflags="${existing_rustflags} ${remap_flags}"
+          else
+            combined_rustflags="${remap_flags}"
+          fi
+          export "${target_rustflags_var}=${combined_rustflags}"
+          echo "${target_rustflags_var}=${combined_rustflags}" >> "${GITHUB_ENV}"
           build_started_at="$(date +%s)"
           make release-cli
           echo "GENTS_RELEASE_BUILD_SECONDS=$(($(date +%s) - build_started_at))" >> "${GITHUB_ENV}"
