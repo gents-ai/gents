@@ -1000,7 +1000,8 @@ fn build_candidate_prune_rows(
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let sequence = u64::from(row.sequence);
-        let tokens = (serialized_message_bytes(&row.message) / 4).max(1) as u64;
+        let message = gents_loop::provider_input::stand_in(&row.message);
+        let tokens = (serialized_message_bytes(&message) / 4).max(1) as u64;
         if row.is_runtime_context {
             out.push(CandidateRow {
                 sequence,
@@ -1125,4 +1126,58 @@ fn measure_prune_reclaim(
         }
     }
     Ok((messages_pruned, bytes_reclaimed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_inference::llm::message::UserContent;
+    use gents_protocol::request_input::RequestAttachment;
+
+    #[test]
+    fn a_file_row_ends_the_protected_tail_as_its_bytes_did() {
+        let file =
+            RequestAttachment::from_bytes("report.pdf", &[&b"%PDF-"[..], &[7; 60_000]].concat())
+                .unwrap();
+        let rows = |part: UserContent| {
+            let conversation = [
+                Message::user("first"),
+                Message::assistant("answer"),
+                Message::User {
+                    content: vec![UserContent::text("read this"), part],
+                },
+                Message::assistant("read"),
+            ];
+            let rows = conversation
+                .into_iter()
+                .zip(1..)
+                .map(|(message, sequence)| session::SequencedMessage {
+                    document_id: format!("header-{sequence}"),
+                    provider_source: None,
+                    canonical_header_doc_id: None,
+                    request_doc_id: None,
+                    is_runtime_context: false,
+                    block_indices: Vec::new(),
+                    sequence,
+                    message,
+                })
+                .collect::<Vec<_>>();
+            build_candidate_prune_rows(&rows)
+        };
+        let inline = rows(file.to_content());
+        let named = rows(file.freeze().unwrap().reference().to_content());
+        assert_eq!(named, inline);
+        let keep_recent_tokens = 10_000;
+        assert!(inline[2].tokens > keep_recent_tokens);
+        assert_eq!(
+            gents_loop::compaction::prune_cursor::candidate_prune_cursor(
+                &named,
+                None,
+                None,
+                None,
+                keep_recent_tokens,
+            ),
+            Some(2)
+        );
+    }
 }

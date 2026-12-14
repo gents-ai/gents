@@ -112,6 +112,64 @@ fn refused_inputs_do_not_cross_the_provider_boundary() {
 }
 
 #[test]
+fn an_estimate_is_the_same_for_a_file_and_its_reference() {
+    use crate::backend_provider::BackendProviderKind;
+    use crate::openai_wire::OpenAiWireApi;
+    use crate::provider_input::{stand_in, ProviderInputCounter};
+    use base64::Engine;
+    use gents_protocol::request_input::RequestAttachment;
+    for (media_type, size) in [
+        ("image/png", 60_000),
+        ("application/pdf", 60_001),
+        ("text/plain", 60_002),
+    ] {
+        let file = RequestAttachment {
+            name: "file".into(),
+            media_type: media_type.into(),
+            data: base64::engine::general_purpose::STANDARD.encode("y".repeat(size)),
+        };
+        let message = |part| Message::User {
+            content: vec![UserContent::text("look"), part],
+        };
+        let inline = message(file.to_content());
+        let named = message(file.freeze().unwrap().reference().to_content());
+        let length = |message: &Message| serde_json::to_vec(message).unwrap().len();
+        assert_eq!(length(&stand_in(&named)), length(&inline));
+        assert!(length(&named) < 1_000);
+        assert!(matches!(
+            stand_in(&inline),
+            std::borrow::Cow::Borrowed(message) if std::ptr::eq(message, &inline)
+        ));
+        for (provider, wire) in [
+            (
+                BackendProviderKind::OpenAiCompatible,
+                OpenAiWireApi::ChatCompletions,
+            ),
+            (
+                BackendProviderKind::OpenAiCompatible,
+                OpenAiWireApi::Responses,
+            ),
+            (
+                BackendProviderKind::AnthropicApiKey,
+                OpenAiWireApi::ChatCompletions,
+            ),
+        ] {
+            let counter = ProviderInputCounter::new(provider, wire, "model");
+            let estimate = |message: &Message| {
+                counter
+                    .estimate_message_request(&[Message::user("before"), message.clone()])
+                    .unwrap()
+            };
+            assert_eq!(
+                estimate(&named),
+                estimate(&inline),
+                "{media_type} {provider:?} {wire:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn chat_reasoning_wire_field_follows_the_lean_model() {
     use crate::openai_wire::OpenAiWireApi;
     use crate::provider_input::{BackendProviderKind, ProviderInputCounter};

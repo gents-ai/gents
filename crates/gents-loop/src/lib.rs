@@ -30,6 +30,7 @@ pub mod provider_stream;
 pub mod provider_usage;
 pub mod receipt_ids;
 pub mod rendered_request;
+pub mod request_files;
 pub mod request_lifecycle;
 mod rt;
 pub mod session_hook;
