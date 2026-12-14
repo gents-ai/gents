@@ -1,0 +1,481 @@
+use super::support::*;
+use crate::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
+use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
+use gents_inference::test_support::scripted_backend::{
+    ScriptedBackend, StreamPlan, StreamResponse,
+};
+use gents_store::collection::Collection;
+use gents_store::test_support::read_when_changed;
+use gents_store::test_support::snapshot_reader::SnapshotReader as _;
+use serde_json::json;
+
+async fn apply_plan(home: &AgentRuntimeHome, documents: Vec<(Collection, serde_json::Value)>) {
+    let plan = DesiredStateApplyPlan::new(
+        documents
+            .into_iter()
+            .map(|(collection, value)| DesiredStateApplyDocument {
+                collection,
+                add: value.clone(),
+                update: value,
+            })
+            .collect(),
+    )
+    .unwrap();
+    home.home
+        .user_access
+        .transact_signed_conflict_rebuild("test.in_flight_profile_switch.apply", |txn| {
+            let plan = &plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+}
+
+async fn wait_for_request_state(
+    home: &AgentRuntimeHome,
+    request_id: &str,
+    expected_state: &str,
+) -> serde_json::Value {
+    let escaped = gents_store::graphql::escape_graphql_string(request_id);
+    read_when_changed(
+        &home.home.user_access,
+        "AgentRequest",
+        &format!("request {request_id} reaches {expected_state}"),
+        async || {
+            let data = home
+                .home
+                .user_access
+                .read_data(&format!(
+                    r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{escaped}" }} }}, limit: 1) {{ lifecycle_state failure_reason }} }}"#
+                ))
+                .await;
+            let row = data["AgentRequest"]
+                .as_array()
+                .and_then(|rows| rows.first())
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
+            if row["lifecycle_state"].as_str() == Some(expected_state) {
+                Ok(row)
+            } else {
+                Err(row.to_string())
+            }
+        },
+    )
+    .await
+}
+
+fn assert_no_failure(row: &serde_json::Value, context: &str) {
+    assert!(
+        row["failure_reason"].as_str().is_none_or(str::is_empty),
+        "{context}: {row}"
+    );
+}
+
+fn agent_document(
+    home: &AgentRuntimeHome,
+    profile_id: &str,
+    enabled: bool,
+) -> (Collection, serde_json::Value) {
+    let node_did = home.home.node_did();
+    let agent_did = home.binding.agent_did.as_str();
+    (
+        Collection::Agent,
+        json!({
+            "node_did": node_did,
+            "agent_did": agent_did,
+            "creation_nonce": home.binding.creation_nonce,
+            "context_id": format!("{agent_did}:context"),
+            "inference_profile_id": profile_id,
+            "enabled": enabled,
+        }),
+    )
+}
+
+/// While a request is held in Turn 0 on `max_turns = 1`, `config apply` creates
+/// a new `InferenceProfile` and `InferenceExecution` (`max_turns = 4`, same
+/// backend and model) and points the Agent at them, revoking `selected_by` on
+/// the old profile. Releasing the held call before waiting for reconcile lets
+/// the executor race the control watcher, adopt the new profile's `max_turns`
+/// at the Turn 1 boundary, and complete cleanly.
+#[nuclei::test]
+async fn switching_profile_during_held_call_adopts_new_profile_at_turn_boundary_and_completes() {
+    const REQUEST: &str = "profile-switch-adopt-request";
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        vec![StreamPlan::new(
+            REQUEST,
+            vec![
+                StreamResponse::tool_call("call-adopt-1", "discover_tools", "{}"),
+                StreamResponse::text("completed after profile switch"),
+            ],
+        )],
+    )
+    .unwrap();
+    let held = backend.hold(REQUEST);
+    let home = AgentRuntimeHome::start(
+        "profile-switch-adopt",
+        None,
+        backend.endpoint(),
+        2,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let node_did = home.home.node_did().to_owned();
+    let agent_did = home.agent.did().to_owned();
+    let backend_id = format!("{agent_did}:backend");
+
+    // Start with an explicit InferenceExecution that limits the agent to 1 turn
+    // so Turn 1 can only run if the replacement profile's `max_turns = 4` is
+    // adopted at the turn boundary.
+    apply_plan(
+        &home,
+        vec![
+            (
+                Collection::InferenceExecution,
+                json!({
+                    "node_did": node_did,
+                    "execution_id": "exec-initial",
+                    "max_turns": 1,
+                }),
+            ),
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": node_did,
+                    "profile_id": format!("{agent_did}:inference"),
+                    "backend_id": backend_id,
+                    "model_name": "default",
+                    "execution_id": "exec-initial",
+                }),
+            ),
+        ],
+    )
+    .await;
+
+    let runtime = BootedRuntime::boot(
+        &home,
+        crate::runtime::agent::DocumentRuntimeOptions {
+            tool_ceiling: ToolCeiling::meta_only(),
+            ..Default::default()
+        },
+    )
+    .await;
+    let initial_generation = runtime
+        .readiness()
+        .await
+        .expect("ready runtime has readiness")
+        .active_generation;
+
+    home.submit_request(&agent_did, REQUEST, "profile-switch-adopt-session", REQUEST)
+        .await;
+    held.entered().await;
+
+    // Apply a brand-new InferenceProfile + InferenceExecution (`max_turns = 4`,
+    // same backend & model), revoking `selected_by` on the old profile while
+    // Turn 0 is still in flight.
+    apply_plan(
+        &home,
+        vec![
+            (
+                Collection::InferenceExecution,
+                json!({
+                    "node_did": node_did,
+                    "execution_id": "exec-switched",
+                    "max_turns": 4,
+                }),
+            ),
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": node_did,
+                    "profile_id": "profile-switched",
+                    "backend_id": backend_id,
+                    "model_name": "default",
+                    "execution_id": "exec-switched",
+                }),
+            ),
+            agent_document(&home, "profile-switched", true),
+        ],
+    )
+    .await;
+
+    // Release immediately so the executor's Turn 1 boundary races with the
+    // control watcher reconciling the new generation.
+    held.release();
+
+    let row = wait_for_request_state(&home, REQUEST, "completed").await;
+    assert_no_failure(&row, "switched request must complete without error");
+    assert_eq!(
+        backend.observed_completion_requests(),
+        2,
+        "Turn 0 (tool call) and Turn 1 (final text after adopting max_turns=4) must both run"
+    );
+    let active_generation = runtime
+        .readiness_when("switched profile generation is active", |snapshot| {
+            snapshot.active_generation > initial_generation
+        })
+        .await
+        .active_generation;
+    assert!(active_generation > initial_generation);
+
+    runtime.shutdown().await.unwrap();
+    home.home.node.shutdown().await.unwrap();
+}
+
+/// Switching the Agent's profile to a different model while a multi-turn
+/// request is held in Turn 0 revokes `selected_by` on the old profile, yet the
+/// in-flight request drains its admitted model to completion rather than
+/// failing, while a subsequent fresh request uses the new model.
+#[nuclei::test]
+async fn switching_to_different_model_profile_during_held_call_drains_admitted_and_completes() {
+    const REQUEST: &str = "profile-switch-drain-request";
+    const FOLLOWUP: &str = "profile-switch-drain-followup";
+    let backend = ScriptedBackend::builder("default")
+        .models(&["default", "next-model"])
+        .plans(vec![
+            StreamPlan::new(
+                REQUEST,
+                vec![
+                    StreamResponse::tool_call("call-drain-1", "discover_tools", "{}"),
+                    StreamResponse::text("drained admitted model"),
+                ],
+            ),
+            StreamPlan::new(FOLLOWUP, vec![StreamResponse::text("ran on next model")]),
+        ])
+        .start()
+        .unwrap();
+    let held = backend.hold(REQUEST);
+    let home = AgentRuntimeHome::start(
+        "profile-switch-drain",
+        None,
+        backend.endpoint(),
+        2,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let node_did = home.home.node_did().to_owned();
+    let agent_did = home.agent.did().to_owned();
+    let backend_id = format!("{agent_did}:backend");
+
+    let runtime = BootedRuntime::boot(
+        &home,
+        crate::runtime::agent::DocumentRuntimeOptions {
+            tool_ceiling: ToolCeiling::meta_only(),
+            ..Default::default()
+        },
+    )
+    .await;
+    let initial_generation = runtime
+        .readiness()
+        .await
+        .expect("ready runtime has readiness")
+        .active_generation;
+
+    home.submit_request(&agent_did, REQUEST, "profile-switch-drain-session", REQUEST)
+        .await;
+    held.entered().await;
+
+    apply_plan(
+        &home,
+        vec![
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": node_did,
+                    "profile_id": "profile-next-model",
+                    "backend_id": backend_id,
+                    "model_name": "next-model",
+                }),
+            ),
+            agent_document(&home, "profile-next-model", true),
+        ],
+    )
+    .await;
+
+    runtime
+        .readiness_when("next-model generation is active and routed", |snapshot| {
+            snapshot.active_generation > initial_generation
+                && snapshot.router_generation == snapshot.active_generation
+        })
+        .await;
+
+    held.release();
+    wait_for_request_state(&home, REQUEST, "completed").await;
+
+    home.submit_request(
+        &agent_did,
+        FOLLOWUP,
+        "profile-switch-drain-followup-session",
+        FOLLOWUP,
+    )
+    .await;
+    wait_for_request_state(&home, FOLLOWUP, "completed").await;
+
+    let models: Vec<String> = backend
+        .observed_completion_bodies()
+        .into_iter()
+        .filter_map(|body| body["model"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(
+        models,
+        vec![
+            "default".to_owned(),
+            "default".to_owned(),
+            "next-model".to_owned()
+        ],
+        "in-flight turns must drain on the admitted model and the fresh request must use the switched model"
+    );
+
+    runtime.shutdown().await.unwrap();
+    home.home.node.shutdown().await.unwrap();
+}
+
+/// When the selected provider configuration genuinely becomes unavailable
+/// while a request is in flight (superseded selection revoked and the Agent
+/// cannot run in the active generation), the request pauses in the resumable
+/// `waitingForBackend` state rather than failing, and resumes to completion
+/// once a valid configuration is restored.
+#[nuclei::test]
+async fn genuinely_unavailable_profile_pauses_in_flight_request_and_resumes_when_restored() {
+    const REQUEST: &str = "profile-unavailable-pause-request";
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        vec![StreamPlan::new(
+            REQUEST,
+            vec![
+                StreamResponse::tool_call("call-pause-1", "discover_tools", "{}"),
+                StreamResponse::text("resumed after config restored"),
+            ],
+        )],
+    )
+    .unwrap();
+    let held = backend.hold(REQUEST);
+    let home = AgentRuntimeHome::start(
+        "profile-unavailable-pause",
+        None,
+        backend.endpoint(),
+        2,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let node_did = home.home.node_did().to_owned();
+    let agent_did = home.agent.did().to_owned();
+    let backend_id = format!("{agent_did}:backend");
+
+    let runtime = BootedRuntime::boot(
+        &home,
+        crate::runtime::agent::DocumentRuntimeOptions {
+            tool_ceiling: ToolCeiling::meta_only(),
+            ..Default::default()
+        },
+    )
+    .await;
+    let initial_generation = runtime
+        .readiness()
+        .await
+        .expect("ready runtime has readiness")
+        .active_generation;
+
+    home.submit_request(
+        &agent_did,
+        REQUEST,
+        "profile-unavailable-pause-session",
+        REQUEST,
+    )
+    .await;
+    held.entered().await;
+
+    // Revoke the admitted profile's `selected_by` by pointing the Agent at a
+    // profile whose backend is disabled so the replacement generation cannot
+    // run the Agent (`Publication::Unavailable`) while the Agent keeps its
+    // own execution identity.
+    apply_plan(
+        &home,
+        vec![
+            (
+                Collection::InferenceBackend,
+                json!({
+                    "node_did": node_did,
+                    "backend_id": "backend-disabled",
+                    "name": "Disabled backend",
+                    "provider_kind": "OpenAiCompatible",
+                    "endpoint": backend.endpoint(),
+                    "enabled": false,
+                    "auth": {"kind": "unauthenticated"},
+                }),
+            ),
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": node_did,
+                    "profile_id": "profile-unavailable",
+                    "backend_id": "backend-disabled",
+                    "model_name": "default",
+                }),
+            ),
+            agent_document(&home, "profile-unavailable", true),
+        ],
+    )
+    .await;
+
+    let unavailable_generation = runtime
+        .readiness_when("unavailable generation is active and routed", |snapshot| {
+            snapshot.active_generation > initial_generation
+                && snapshot.router_generation == snapshot.active_generation
+        })
+        .await
+        .active_generation;
+
+    held.release();
+
+    let parked = wait_for_request_state(&home, REQUEST, "waitingForBackend").await;
+    assert_no_failure(&parked, "paused request must not record a failure");
+    assert_eq!(
+        backend.observed_completion_requests(),
+        1,
+        "Turn 1 must not dispatch while configuration is unavailable"
+    );
+
+    // Restore the Agent to a valid profile on its backend; the parked request
+    // resumes on the new generation and completes.
+    apply_plan(
+        &home,
+        vec![
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": node_did,
+                    "profile_id": "profile-restored",
+                    "backend_id": backend_id,
+                    "model_name": "default",
+                }),
+            ),
+            agent_document(&home, "profile-restored", true),
+        ],
+    )
+    .await;
+    runtime
+        .readiness_when("restored generation is active and routed", |snapshot| {
+            snapshot.active_generation > unavailable_generation
+                && snapshot.router_generation == snapshot.active_generation
+        })
+        .await;
+
+    let completed = wait_for_request_state(&home, REQUEST, "completed").await;
+    assert_no_failure(&completed, "resumed request must complete cleanly");
+    assert_eq!(
+        backend.observed_completion_requests(),
+        2,
+        "Turn 1 must dispatch once the configuration is restored"
+    );
+
+    runtime.shutdown().await.unwrap();
+    home.home.node.shutdown().await.unwrap();
+}

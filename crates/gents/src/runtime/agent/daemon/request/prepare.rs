@@ -33,6 +33,8 @@ pub(in crate::runtime::agent::daemon) struct RequestInputs<'a> {
     /// The request's capture scope, which its provider calls are captured in.
     pub(in crate::runtime::agent::daemon) capture:
         Option<&'a std::sync::Arc<gents_inference::rendered_request::scope::RequestCaptureScope>>,
+    pub(in crate::runtime::agent::daemon) in_flight_selection:
+        &'a std::sync::Arc<super::super::in_flight_selection::InFlightSelection>,
 }
 
 pub(in crate::runtime::agent::daemon) struct PreparedRequestInput {

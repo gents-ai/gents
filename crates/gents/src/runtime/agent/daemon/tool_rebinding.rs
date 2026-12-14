@@ -83,6 +83,7 @@ pub(super) struct RequestToolRebinding {
     request: ToolRequestContext,
     bound: nuclei::sync::Mutex<Bound>,
     staged: std::sync::Mutex<Option<Staged>>,
+    in_flight_selection: Arc<super::in_flight_selection::InFlightSelection>,
 }
 
 impl RequestToolRebinding {
@@ -92,6 +93,7 @@ impl RequestToolRebinding {
         generation: u64,
         tools: &[Box<dyn ToolDyn>],
         request: ToolRequestContext,
+        in_flight_selection: Arc<super::in_flight_selection::InFlightSelection>,
     ) -> Self {
         let held = receipt::Held {
             tools: advertised(tools),
@@ -107,6 +109,7 @@ impl RequestToolRebinding {
                 held,
             }),
             staged: std::sync::Mutex::new(None),
+            in_flight_selection,
         }
     }
 
@@ -189,6 +192,9 @@ impl RequestToolRebinding {
         };
         let adopted = receipt::Held::offered_by(advertised(&tools.loop_tools), surface);
         let rebound = receipt::rebound(&bound.held, &adopted, surface, snapshot);
+        self.in_flight_selection
+            .sync_bound(snapshot.generation, agent.configuration.clone())
+            .await;
         *self
             .staged
             .lock()
@@ -196,10 +202,7 @@ impl RequestToolRebinding {
             rebound: ReboundTools {
                 tools: gents_loop::tool::bind_request_tools(tools.loop_tools, self.request.clone()),
                 preamble: Some(tools.preamble),
-                configuration_guard:
-                    crate::turn::provider_input::configuration::configuration_guard(
-                        &agent.configuration,
-                    ),
+                configuration_guard: None,
             },
             bindings: HookToolBindings {
                 background_tool_registry: tools.background_tool_registry,

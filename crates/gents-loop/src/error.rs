@@ -170,6 +170,9 @@ pub enum CompletionFailure {
 pub enum LoopVerdict {
     /// Retryable provider availability failed after the local retry budget.
     BackendUnavailable,
+    /// Selected provider configuration is genuinely unavailable; the request
+    /// pauses in a resumable state rather than failing as if work went wrong.
+    ConfigurationUnavailable,
     /// Retries ran out on turns that produced no text and no tool call.
     NoVisibleOutput,
     /// Retries ran out on turns whose output broke the structured contract.

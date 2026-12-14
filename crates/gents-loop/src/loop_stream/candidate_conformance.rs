@@ -159,6 +159,7 @@ fn config(
             .then(StructuredOutputConfig::for_type::<TypedReply>),
         tool_choice: None,
         configuration_guard: None,
+        turn_selection_refresh: None,
         tool_rebinding: None,
         on_rendered_request: Some(Arc::new(move |call, turn, attempt, request, trace| {
             let captures = captures.clone();

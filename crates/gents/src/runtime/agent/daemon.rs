@@ -14,6 +14,7 @@ mod construction;
 mod enrollment_claim_boundary_tests;
 #[cfg(test)]
 mod failure_reason_tests;
+mod in_flight_selection;
 mod inference;
 mod owned_work;
 mod process;

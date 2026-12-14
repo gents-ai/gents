@@ -50,12 +50,13 @@ mod tool_dispatch;
 mod turn_threading;
 
 pub use contract::{
-    AuthoredInput, AuthoredInputPublication, EstimateSeedGuard, FinishOrIntake, FoldedPrompt,
-    LoopConfig, LoopReplayInput, LoopStreamItem, ProviderConfigurationGuard,
-    ProviderConfigurationGuardError, ReboundTools, RenderedRequestSink, ReplayEstimateSeed,
-    ReplayEvidenceResolveError, ReplayEvidenceResolver, ReplayEvidenceRow, ReplayEvidenceViolation,
-    SteeringSnapshot, StructuredOutputConfig, TaggedMessage, ToolRebinding, TurnCompactionError,
-    TurnCompactionOutcome, TurnCompactionRequest, TurnReductionCommit,
+    AdoptedTurnSettings, AuthoredInput, AuthoredInputPublication, EstimateSeedGuard,
+    FinishOrIntake, FoldedPrompt, LoopConfig, LoopReplayInput, LoopStreamItem,
+    ProviderConfigurationGuard, ProviderConfigurationGuardError, ReboundTools, RenderedRequestSink,
+    ReplayEstimateSeed, ReplayEvidenceResolveError, ReplayEvidenceResolver, ReplayEvidenceRow,
+    ReplayEvidenceViolation, SteeringSnapshot, StructuredOutputConfig, TaggedMessage,
+    ToolRebinding, TurnCompactionError, TurnCompactionOutcome, TurnCompactionRequest,
+    TurnReductionCommit, TurnSelectionRefresh,
 };
 pub use invalid_tool_progress::DEFAULT_MAX_INVALID_TOOL_CALLS;
 pub use one_shot::{
@@ -342,6 +343,7 @@ where
         let mut reduction_chain_keys = config.reduction_chain_keys.clone();
 
         'turns: loop {
+            refresh_turn_selection(&mut config).await?;
             if current_turn >= config.max_turns {
                 Err(StreamingError::Prompt(Box::new(PromptError::MaxTurnsError {
                     max_turns: config.max_turns,
@@ -1785,6 +1787,28 @@ where
     }
 }
 
+/// Refreshes an in-flight request's configuration selection at a turn boundary
+/// and applies compatible turn settings when the request moves to a newer
+/// generation (Lean `RuntimeReconcile.InFlightSelection.decide`).
+async fn refresh_turn_selection(config: &mut LoopConfig) -> Result<(), StreamingError> {
+    let Some(refresh) = &config.turn_selection_refresh else {
+        return Ok(());
+    };
+    let adopted = refresh().await.map_err(|error| {
+        StreamingError::Completion(CompletionError::RequestError(Box::new(error)))
+    })?;
+    if let Some(settings) = adopted {
+        config.temperature = settings.temperature;
+        config.max_tokens = settings.max_tokens;
+        config.additional_params = settings.additional_params;
+        config.context_window = settings.context_window;
+        config.compaction_threshold = settings.compaction_threshold;
+        config.provider_idle_timeout = settings.provider_idle_timeout;
+        config.max_turns = settings.max_turns;
+    }
+    Ok(())
+}
+
 /// The toolset staged since the last turn boundary, installed in `config`:
 /// its preamble, configuration check and tool choice. The anchored call was
 /// sent another toolset, so it no longer describes a prefix of the next
@@ -1792,7 +1816,9 @@ where
 async fn take_rebound_tools(config: &mut LoopConfig) -> Option<Arc<Vec<Box<dyn ToolDyn>>>> {
     let rebound = (config.tool_rebinding.as_ref()?)().await?;
     config.preamble = rebound.preamble;
-    config.configuration_guard = rebound.configuration_guard;
+    if rebound.configuration_guard.is_some() {
+        config.configuration_guard = rebound.configuration_guard;
+    }
     config.tool_choice = (!rebound.tools.is_empty()).then_some(ToolChoice::Auto);
     config.context_calibration.invalidate_anchor();
     Some(rebound.tools)
