@@ -32,10 +32,11 @@ mod view;
 pub use engine::{ProviderReductionEngine, ReductionEngine};
 pub use prune_cursor::PruningMode;
 pub use reduction::{
-    apply_reduction_decision, empty_prefix_fallback, pre_split_action, reduction_decision,
-    rolling_plan_is_valid, rolling_step_input, AssociationReduction, CompactionStrategy,
-    EmptyPrefixFallback, ExactReduction, FileActivity, PreSplitAction, ReductionAdmission,
-    ReductionDecision, ReductionMode, ReductionOptions, ReductionOutcome, ReductionResult,
+    apply_reduction_decision, empty_prefix_fallback, fixed_input_tokens, pre_split_action,
+    reduction_decision, rolling_plan_is_valid, rolling_step_input, AssociationReduction,
+    CompactionStrategy, EmptyPrefixFallback, ExactReduction, FileActivity, PreSplitAction,
+    ReductionAdmission, ReductionDecision, ReductionMode, ReductionOptions, ReductionOutcome,
+    ReductionResult,
 };
 pub use view::{
     association_view_with_sources, association_view_with_sources_preserving,

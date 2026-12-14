@@ -110,7 +110,7 @@ const SUMMARY_ITEM_MAX_BYTES: usize = 512;
 const SUMMARY_ITEM_TRUNCATION_SUFFIX: &str = "…";
 /// Bounds each model-authored list so a checkpoint stays usable as context.
 const MODEL_LIST_MAX_ITEMS: usize = 8;
-pub(super) const LIST_OVERFLOW_SUFFIX: &str = "(omitted from this summary)";
+const LIST_OVERFLOW_SUFFIX: &str = "(omitted from this summary)";
 
 fn sanitize_item(item: &str) -> String {
     let mut cleaned: String = item

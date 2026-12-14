@@ -144,18 +144,21 @@ pub fn session_cursor_for_reduction(
         .iter()
         .map(|(_, message)| message.clone())
         .collect::<Vec<_>>();
-    let mut full_provider_view = provider_view(profile, durable_messages).0;
-    if prior_provider_prefix > full_provider_view.len() {
+    let mut full_canonical = sanitize_history_for_provider(profile, durable_messages);
+    if prior_provider_prefix > full_canonical.len() {
         return Err(CompactionError::PrefixExceedsHistory);
     }
-    let active =
-        sanitize_history_for_provider(profile, full_provider_view.split_off(prior_provider_prefix));
-    let mut reduced_combined =
-        Vec::with_capacity(reduction.compacted_prefix.len() + reduction.retained_suffix.len());
-    reduced_combined.extend_from_slice(reduction.compacted_prefix);
-    reduced_combined.extend_from_slice(reduction.retained_suffix);
-    let stripped_reduced = history::strip_tool_results(reduced_combined).0;
-    if stripped_reduced != active {
+    let active_canonical =
+        sanitize_history_for_provider(profile, full_canonical.split_off(prior_provider_prefix));
+    let active_stripped = history::strip_tool_results(active_canonical.clone()).0;
+    if !messages_match_canonical_or_stripped(
+        reduction
+            .compacted_prefix
+            .iter()
+            .chain(reduction.retained_suffix.iter()),
+        &active_canonical,
+        &active_stripped,
+    ) {
         return Err(CompactionError::ExactPartition);
     }
 
@@ -163,15 +166,81 @@ pub fn session_cursor_for_reduction(
         .checked_add(reduction.compacted_prefix.len())
         .ok_or(CompactionError::PrefixOverflow)?;
     let candidate = compacted_through_sequence(profile, rows, cumulative_prefix);
-    let expected_suffix = history::strip_tool_results(reduction.retained_suffix.to_vec()).0;
     Ok(candidate.filter(|cursor| {
         let suffix = rows
             .iter()
             .filter(|(sequence, _)| sequence > cursor)
             .map(|(_, message)| message.clone())
             .collect::<Vec<_>>();
-        provider_view(profile, suffix).0 == expected_suffix
+        let suffix_canonical = sanitize_history_for_provider(profile, suffix);
+        let suffix_stripped = history::strip_tool_results(suffix_canonical.clone()).0;
+        messages_match_canonical_or_stripped(
+            reduction.retained_suffix.iter(),
+            &suffix_canonical,
+            &suffix_stripped,
+        )
     }))
+}
+
+fn messages_match_canonical_or_stripped<'a>(
+    actual: impl IntoIterator<Item = &'a Message>,
+    canonical: &[Message],
+    stripped: &[Message],
+) -> bool {
+    let mut actual_iter = actual.into_iter();
+    for (canonical_msg, stripped_msg) in canonical.iter().zip(stripped.iter()) {
+        let Some(actual_msg) = actual_iter.next() else {
+            return false;
+        };
+        if !message_matches_canonical_or_stripped(actual_msg, canonical_msg, stripped_msg) {
+            return false;
+        }
+    }
+    actual_iter.next().is_none() && canonical.len() == stripped.len()
+}
+
+fn message_matches_canonical_or_stripped(
+    actual: &Message,
+    canonical: &Message,
+    stripped: &Message,
+) -> bool {
+    if actual == canonical {
+        return true;
+    }
+    let (
+        Message::User {
+            content: actual_items,
+        },
+        Message::User {
+            content: canonical_items,
+        },
+        Message::User {
+            content: stripped_items,
+        },
+    ) = (actual, canonical, stripped)
+    else {
+        return false;
+    };
+    if actual_items.len() != canonical_items.len() || actual_items.len() != stripped_items.len() {
+        return false;
+    }
+    actual_items
+        .iter()
+        .zip(canonical_items.iter())
+        .zip(stripped_items.iter())
+        .all(|((actual_item, canonical_item), stripped_item)| {
+            if actual_item == canonical_item {
+                true
+            } else if let (
+                gents_protocol::message::UserContent::ToolResult(actual_result),
+                gents_protocol::message::UserContent::ToolResult(stripped_result),
+            ) = (actual_item, stripped_item)
+            {
+                actual_result == stripped_result && history::is_stub_shaped(actual_result)
+            } else {
+                false
+            }
+        })
 }
 
 pub fn pair_safe_boundary(messages: &[Message], limit: usize) -> usize {

@@ -33,6 +33,7 @@ pub(super) struct InferencePreparation<'a> {
     pub(super) consumed_prompts: &'a Vec<FoldedPrompt>,
     pub(super) folded_prompts: &'a Vec<FoldedPrompt>,
     pub(super) history: &'a [TaggedMessage],
+    pub(super) prior_file_activity: &'a gents_inference::compaction::FileActivity,
     pub(super) wake_notifications: &'a [TaggedMessage],
 }
 
@@ -58,6 +59,7 @@ struct TurnCompaction {
     provider_profile: ProviderInputProfile,
     message_time_mode: gents_protocol::message_time::MessageTimeMode,
     turn_context_window: usize,
+    prior_file_activity: Arc<std::sync::Mutex<gents_inference::compaction::FileActivity>>,
 }
 
 type TurnCompactorCallback = Arc<
@@ -106,8 +108,13 @@ fn compact_turn(
         provider_profile,
         message_time_mode,
         turn_context_window,
+        prior_file_activity,
     } = compaction;
     Box::pin(async move {
+        options.prior_file_activity = prior_file_activity
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         let pre_split = gents_inference::compaction::pre_split_action(options.mode);
         let provider_view = match pre_split {
             gents_inference::compaction::PreSplitAction::StripAll => {
@@ -251,6 +258,10 @@ fn compact_turn(
                 &provider_view[split..],
             );
         let reduction_index = compaction_request.prior_reduction_keys.len() + 1;
+        let updated_file_activity = gents_inference::compaction::FileActivity {
+            files_read: result.files_read,
+            files_modified: result.files_modified,
+        };
         gents_session::session::provider_context_reduction::stage_exact(
             gents_session::session::provider_context_reduction::NewExactProviderContextReduction {
                 agent_did: &agent_did,
@@ -275,6 +286,22 @@ fn compact_turn(
             exact,
         )
         .and_then(|staged| staged.into_turn_outcome(node, signer))
+        .map(|outcome| match outcome {
+            TurnCompactionOutcome::Reduced {
+                messages,
+                reduction_key,
+                commit,
+            } => TurnCompactionOutcome::Reduced {
+                messages,
+                reduction_key,
+                commit: commit.on_commit(move || {
+                    *prior_file_activity
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = updated_file_activity;
+                }),
+            },
+            other => other,
+        })
         .map_err(compactor_failure)
     })
 }
@@ -349,6 +376,9 @@ where
             .request_commit_cid()
             .context("claimed request has no exact commit CID for per-turn reduction")?
             .to_string();
+        let prior_file_activity = Arc::new(std::sync::Mutex::new(
+            preparation.prior_file_activity.clone(),
+        ));
         loop_config.turn_compactor = Some(turn_compactor_callback(TurnCompaction {
             compactor: turn_compactor,
             options: turn_compaction_options,
@@ -360,12 +390,18 @@ where
             provider_profile,
             message_time_mode: self.agent_config.message_time_mode,
             turn_context_window,
+            prior_file_activity: prior_file_activity.clone(),
         }));
         loop_config.context_message = request_context_message.clone();
         loop_config.resume_from_history = resume_from_history;
         loop_config.folded_prompts = folded_prompts.clone();
         let (loop_history, loop_prompt) = self
-            .request_frontier(preparation, &mut loop_config, &mut replay)
+            .request_frontier(
+                preparation,
+                &mut loop_config,
+                &mut replay,
+                &prior_file_activity,
+            )
             .await?;
         if lifecycle.resumed_from_backend() {
             loop_config.initial_turn_index = loop_config
@@ -463,6 +499,7 @@ where
         preparation: InferencePreparation<'_>,
         loop_config: &mut LoopConfig,
         replay: &mut LoopReplayInput,
+        prior_file_activity: &Arc<std::sync::Mutex<gents_inference::compaction::FileActivity>>,
     ) -> Result<(Vec<TaggedMessage>, TaggedMessage)> {
         let InferencePreparation {
             request,
@@ -520,6 +557,25 @@ where
             }
         };
         loop_config.authored_input = Some(authored_input(folded_prompts.clone()));
+        let all_request_reductions =
+            gents_session::session::provider_context_reduction::load_for_request(
+                &reduction_access,
+                &request.doc_id,
+            )
+            .await?;
+        for row in &all_request_reductions {
+            if let Ok(prefix) = row.compacted_prefix_messages() {
+                let recovered =
+                    gents_inference::compaction::history::extract_file_activity(&prefix);
+                if !recovered.is_empty() {
+                    let mut guard = prior_file_activity
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard =
+                        gents_inference::compaction::FileActivity::merge(guard.clone(), recovered);
+                }
+            }
+        }
         let restored =
             gents_session::session::provider_context_reduction::load_unconsumed_for_request(
                 &reduction_access,
@@ -574,12 +630,7 @@ where
             );
             (messages, prompt)
         } else {
-            loop_config.reduction_chain_keys =
-                gents_session::session::provider_context_reduction::load_for_request(
-                    &reduction_access,
-                    &request.doc_id,
-                )
-                .await?
+            loop_config.reduction_chain_keys = all_request_reductions
                 .into_iter()
                 .map(|row| row.reduction_key)
                 .collect();

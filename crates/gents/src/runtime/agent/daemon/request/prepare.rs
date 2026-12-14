@@ -41,6 +41,7 @@ pub(in crate::runtime::agent::daemon) struct PreparedRequestInput {
     pub(in crate::runtime::agent::daemon) request_context_message: Option<Message>,
     pub(in crate::runtime::agent::daemon) built: BuiltPrompt,
     pub(in crate::runtime::agent::daemon) replay: LoopReplayInput,
+    pub(in crate::runtime::agent::daemon) prior_file_activity: compaction::FileActivity,
     pub(in crate::runtime::agent::daemon) consumed_prompts: Vec<FoldedPrompt>,
     pub(in crate::runtime::agent::daemon) folded_prompts: Vec<FoldedPrompt>,
     pub(in crate::runtime::agent::daemon) wake_notifications: Vec<TaggedMessage>,
@@ -65,6 +66,7 @@ struct SessionReduction<'a> {
     compaction_generation: &'a str,
     compaction_generation_is_latest: bool,
     assembly_attempt: i32,
+    prior_file_activity: &'a compaction::FileActivity,
 }
 
 pub(super) struct LoadedAdmission {
@@ -273,7 +275,7 @@ where
                 }
             }
         }
-        let (built, replay) = self
+        let (built, replay, prior_file_activity) = self
             .assemble_prompt(
                 lifecycle,
                 inputs,
@@ -303,6 +305,7 @@ where
             request_context_message,
             built,
             replay,
+            prior_file_activity,
             consumed_prompts,
             folded_prompts,
             wake_notifications,
@@ -314,7 +317,7 @@ where
         lifecycle: &gents_session::request::lifecycle::RequestLifecycle,
         inputs: RequestInputs<'_>,
         assembly: PromptAssembly<'_>,
-    ) -> Result<(BuiltPrompt, LoopReplayInput)> {
+    ) -> Result<(BuiltPrompt, LoopReplayInput, compaction::FileActivity)> {
         let RequestInputs {
             request,
             request_commit_cid,
@@ -577,6 +580,10 @@ where
                 )?;
 
             let history = provider_history;
+            let mut prior_file_activity = compaction::FileActivity {
+                files_read: compaction_state.files_read,
+                files_modified: compaction_state.files_modified,
+            };
             let summaries = compaction_state
                 .summaries
                 .into_iter()
@@ -629,7 +636,7 @@ where
             if may_reduce {
                 let admission =
                     reduction_admission.expect("may_reduce is true only for an admitted reduction");
-                let Some(rebuilt) = self
+                let Some((rebuilt, updated_file_activity)) = self
                     .reduce_and_rebuild(
                         lifecycle,
                         inputs,
@@ -642,6 +649,7 @@ where
                             compaction_generation: &compaction_generation,
                             compaction_generation_is_latest,
                             assembly_attempt,
+                            prior_file_activity: &prior_file_activity,
                         },
                         admission,
                         history,
@@ -652,9 +660,10 @@ where
                     continue;
                 };
                 built = rebuilt;
+                prior_file_activity = updated_file_activity;
             }
 
-            return Ok::<_, anyhow::Error>((built, replay));
+            return Ok::<_, anyhow::Error>((built, replay, prior_file_activity));
         }
         unreachable!("bounded prompt assembly retry returns")
     }
@@ -667,7 +676,7 @@ where
         admission: compaction::ReductionAdmission,
         mut history: Vec<TaggedMessage>,
         mut summaries: Vec<String>,
-    ) -> Result<Option<BuiltPrompt>> {
+    ) -> Result<Option<(BuiltPrompt, compaction::FileActivity)>> {
         let RequestInputs {
             request,
             agent_name,
@@ -687,6 +696,7 @@ where
             compaction_generation,
             compaction_generation_is_latest,
             assembly_attempt,
+            prior_file_activity,
         } = reduction;
         let prior_provider_prefix = 0;
         let mut options = self.compaction_options_for_request(
@@ -696,6 +706,7 @@ where
             context_calibration.clone(),
             self.compaction_provider_params(request).await?,
         );
+        options.prior_file_activity = prior_file_activity.clone();
         let pre_split = compaction::pre_split_action(options.mode);
         let projected = match pre_split {
             compaction::PreSplitAction::StripAll => provider_view_tagged(history)?,
@@ -883,7 +894,13 @@ where
                 compacted = true,
             ))
             .await?;
-        Ok(Some(built))
+        Ok(Some((
+            built,
+            compaction::FileActivity {
+                files_read: result.files_read,
+                files_modified: result.files_modified,
+            },
+        )))
     }
 }
 

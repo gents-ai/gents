@@ -4,7 +4,7 @@ use gents_protocol::message::{
     AssistantContent, Message, Text, ToolCall, ToolResult, ToolResultContent, UserContent,
 };
 
-use super::summary::LIST_OVERFLOW_SUFFIX;
+use super::summary::dedupe_paths;
 use super::FileActivity;
 use crate::provider_input::ProviderInputProfile;
 use crate::receipt_ids::{receipt_ids, valid_receipt_id};
@@ -577,9 +577,13 @@ pub fn split_messages_for_summary_with_counter_bounded(
     if max_compacted_prefix_messages.is_none()
         && split_index < raw_split_index
         && retained_tokens > keep_recent_tokens
-        && pair_safe_boundary(&messages, messages.len()) == messages.len()
     {
-        split_index = messages.len();
+        if let Some(next_boundary) = pair_safe_boundaries(&messages)
+            .into_iter()
+            .find(|&boundary| boundary > raw_split_index)
+        {
+            split_index = next_boundary;
+        }
     }
 
     if split_index == 0 {
@@ -665,8 +669,7 @@ pub fn extract_file_activity(messages: &[Message]) -> FileActivity {
 }
 
 fn extract_file_activity_iter<'a>(messages: impl IntoIterator<Item = &'a Message>) -> FileActivity {
-    let mut prior = FileActivity::default();
-    let mut current = FileActivity::default();
+    let mut activity = FileActivity::default();
     let mut pending: RapidHashMap<String, ToolCallInfo> = RapidHashMap::new();
 
     for message in messages {
@@ -686,18 +689,10 @@ fn extract_file_activity_iter<'a>(messages: impl IntoIterator<Item = &'a Message
             }
             Message::User { content } => {
                 for item in content.iter() {
-                    match item {
-                        UserContent::ToolResult(tool_result) => {
-                            if let Some(info) = pending.get(&tool_result_key(tool_result)) {
-                                push_file_activity(&mut current, info);
-                            }
+                    if let UserContent::ToolResult(tool_result) = item {
+                        if let Some(info) = pending.get(&tool_result_key(tool_result)) {
+                            push_file_activity(&mut activity, info);
                         }
-                        UserContent::Text(text)
-                            if crate::prompt::is_compaction_summary(&text.text) =>
-                        {
-                            extract_checkpoint_file_activity(&text.text, &mut prior);
-                        }
-                        _ => {}
                     }
                 }
             }
@@ -705,40 +700,9 @@ fn extract_file_activity_iter<'a>(messages: impl IntoIterator<Item = &'a Message
         }
     }
 
-    FileActivity::merge(prior, current)
-}
-
-fn extract_checkpoint_file_activity(text: &str, activity: &mut FileActivity) {
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Section {
-        None,
-        Read,
-        Modified,
-    }
-
-    let mut section = Section::None;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed == "## Files read" {
-            section = Section::Read;
-        } else if trimmed == "## Files modified" {
-            section = Section::Modified;
-        } else if trimmed.starts_with('#') || trimmed == "---" {
-            section = Section::None;
-        } else if section != Section::None {
-            if let Some(item) = trimmed.strip_prefix("- ") {
-                if !item.is_empty() && !item.ends_with(LIST_OVERFLOW_SUFFIX) {
-                    match section {
-                        Section::Read => activity.files_read.push(item.to_owned()),
-                        Section::Modified => activity.files_modified.push(item.to_owned()),
-                        Section::None => {}
-                    }
-                }
-            } else if !trimmed.is_empty() {
-                section = Section::None;
-            }
-        }
-    }
+    dedupe_paths(&mut activity.files_read);
+    dedupe_paths(&mut activity.files_modified);
+    activity
 }
 
 fn truncate_tool_result_content(content: ToolResultContent, max_chars: usize) -> ToolResultContent {
@@ -834,6 +798,10 @@ fn stub_ids_after_call_id(head: &str, call_id: &str) -> (Option<String>, Option<
             .map(str::to_owned)
     };
     (checked(session_value), checked(request_value))
+}
+
+pub(super) fn is_stub_shaped(tool_result: &ToolResult) -> bool {
+    parse_stub(tool_result).is_some()
 }
 
 fn parse_stub(tool_result: &ToolResult) -> Option<StubFacts> {

@@ -40,6 +40,9 @@ pub struct ReductionOptions {
     pub max_compacted_prefix_messages: Option<usize>,
     pub summary_max_output_tokens: usize,
     pub summary_file_list_max: usize,
+    /// Structured file inventory carried forward from prior committed
+    /// compactions, independent of rendered checkpoint list limits.
+    pub prior_file_activity: FileActivity,
     pub deadline: Option<chrono::DateTime<chrono::Utc>>,
     pub aggregate_token_budget: Option<crate::loop_stream::AggregateTokenBudget>,
     pub sampling_seed: Option<i64>,
@@ -63,6 +66,7 @@ impl Default for ReductionOptions {
             max_compacted_prefix_messages: None,
             summary_max_output_tokens: DEFAULT_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,
             summary_file_list_max: DEFAULT_COMPACTION_SUMMARY_FILE_LIST_MAX,
+            prior_file_activity: FileActivity::default(),
             deadline: None,
             aggregate_token_budget: None,
             sampling_seed: None,
@@ -249,6 +253,14 @@ pub const fn empty_prefix_fallback(
     } else {
         EmptyPrefixFallback::CannotFit
     }
+}
+
+/// Lean `Compaction.ReductionEngine.fixedInputTokens`.
+pub const fn fixed_input_tokens(
+    total_input_tokens: usize,
+    compactable_input_tokens: usize,
+) -> usize {
+    total_input_tokens.saturating_sub(compactable_input_tokens)
 }
 
 impl CompactionStrategy {
@@ -559,6 +571,16 @@ mod conformance {
                 files_read: merged.files_read,
                 files_modified: merged.files_modified,
             }
+        });
+    }
+
+    #[test]
+    fn fixed_input_tokens_matches_lean() {
+        gents_lean_vocab::families::contract_cases_fixed_input_tokens_cases::replay(|i| {
+            fixed_input_tokens(
+                i.total_input_tokens as usize,
+                i.compactable_input_tokens as usize,
+            ) as u64
         });
     }
 }

@@ -147,4 +147,21 @@ def workingStateMergeCases : Conformance.Family WorkingStateMergeInput FileActiv
     ]
   model := fun i => mergeFileActivity i.prior i.current
 
+structure FixedInputTokensInput where
+  totalInputTokens : Nat
+  compactableInputTokens : Nat
+  deriving Lean.ToJson
+
+@[conformance_family]
+def fixedInputTokensCases : Conformance.Family FixedInputTokensInput Nat where
+  inputs :=
+    [ ⟨0, 0⟩
+    , ⟨1000, 0⟩
+    , ⟨99001, 96001⟩
+    , ⟨99001, 10000⟩
+    , ⟨500, 500⟩
+    , ⟨500, 900⟩
+    ]
+  model := fun i => fixedInputTokens i.totalInputTokens i.compactableInputTokens
+
 end Conformance.ContractCases

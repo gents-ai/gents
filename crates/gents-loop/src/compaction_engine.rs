@@ -9,15 +9,15 @@ use super::history::{
 use super::reduction::ReductionResultState;
 use super::rolling::{
     deadline_elapsed, largest_fitting_summary_chunk, summarize_checkpoint, summary_chunk,
-    RollingSummaryWindow,
+    RollingSummaryWindow, SummaryChunkPrep,
 };
 use super::summary::{compaction_prompt, format_summary, ContinuationCheckpoint};
 use super::{
-    apply_reduction_decision, bounded_summary, empty_prefix_fallback, merge_optional_params,
-    pre_split_action, provider_view, rolling_plan_is_valid, rolling_step_input,
-    sanitize_history_for_provider, CompactionError, EmptyPrefixFallback, FileActivity,
-    PreSplitAction, ReductionAdmission, ReductionError, ReductionOptions, ReductionOutcome,
-    ReductionResult, Result, MAX_CLAUDE_GUIDED_SUMMARY_RETRIES,
+    apply_reduction_decision, bounded_summary, empty_prefix_fallback, fixed_input_tokens,
+    merge_optional_params, pre_split_action, provider_view, rolling_plan_is_valid,
+    rolling_step_input, sanitize_history_for_provider, CompactionError, EmptyPrefixFallback,
+    FileActivity, PreSplitAction, ReductionAdmission, ReductionError, ReductionOptions,
+    ReductionOutcome, ReductionResult, Result, MAX_CLAUDE_GUIDED_SUMMARY_RETRIES,
     MAX_COMPACTION_SUMMARY_FILE_LIST_MAX, MAX_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,
 };
 use crate::provider::ProviderModel;
@@ -133,13 +133,11 @@ where
             .unwrap_or(&self.config.provider_input_counter)
             .estimate_message_request(compactable_messages)
             .map_err(CompactionError::ProjectCompactable)?;
-        let fixed_input_tokens = admission
-            .input_tokens()
-            .saturating_sub(compactable_input_tokens);
+        let fixed_input = fixed_input_tokens(admission.input_tokens(), compactable_input_tokens);
         Ok(compaction_retention_target(
             configured_keep_recent,
             admission.effective_input_budget(),
-            fixed_input_tokens,
+            fixed_input,
             self.summary_max_output_tokens(options, self.summary_context_window(context_window)),
         ))
     }
@@ -207,12 +205,16 @@ where
                 let stripped_token_estimate = counter
                     .estimate_message_request(&stripped_messages)
                     .map_err(CompactionError::ProjectNormalized)?;
+                let FileActivity {
+                    files_read,
+                    files_modified,
+                } = FileActivity::merge(options.prior_file_activity.clone(), stripped_activity);
                 return Ok(ReductionResult {
                     state: ReductionResultState::provider_view_repaired(stripped_messages),
                     original_token_estimate,
                     compacted_token_estimate: stripped_token_estimate,
-                    files_read: stripped_activity.files_read,
-                    files_modified: stripped_activity.files_modified,
+                    files_read,
+                    files_modified,
                 });
             }
 
@@ -242,12 +244,16 @@ where
                             ))
                         }
                     };
+                let FileActivity {
+                    files_read,
+                    files_modified,
+                } = FileActivity::merge(options.prior_file_activity.clone(), stripped_activity);
                 return Ok(ReductionResult {
                     state,
                     original_token_estimate,
                     compacted_token_estimate: stripped_token_estimate,
-                    files_read: stripped_activity.files_read,
-                    files_modified: stripped_activity.files_modified,
+                    files_read,
+                    files_modified,
                 });
             }
 
@@ -319,7 +325,10 @@ where
             let FileActivity {
                 files_read,
                 files_modified,
-            } = extract_file_activity(&old_messages);
+            } = FileActivity::merge(
+                options.prior_file_activity.clone(),
+                extract_file_activity(&old_messages),
+            );
             let mut consumed = 0usize;
             let mut rolling_summary = None::<String>;
             let mut chunk_messages = Vec::new();
@@ -333,20 +342,28 @@ where
                 let remaining = &old_messages[consumed..];
                 let configured_output = configured_output_ceiling(summary_config.max_tokens);
                 let mut max_chunk_messages = remaining.len();
+                let mut force_stripped = false;
                 let (chunk_len, chunk_input_tokens, checkpoint) = loop {
-                    let (chunk_len, chunk_input_tokens) = largest_fitting_summary_chunk(
-                        remaining,
-                        max_chunk_messages,
-                        rolling_summary.as_deref(),
-                        consumed,
-                        &RollingSummaryWindow {
-                            summary_config: &summary_config,
-                            options,
-                            context_window,
-                        },
-                    )
-                    .await?;
-                    let chunk = summary_chunk(&remaining[..chunk_len], options);
+                    let (chunk_len, chunk_input_tokens, chunk_prep) =
+                        largest_fitting_summary_chunk(
+                            remaining,
+                            max_chunk_messages,
+                            rolling_summary.as_deref(),
+                            consumed,
+                            &RollingSummaryWindow {
+                                summary_config: &summary_config,
+                                options,
+                                context_window,
+                            },
+                            force_stripped,
+                        )
+                        .await?;
+                    let chunk = summary_chunk(
+                        &remaining[..chunk_len],
+                        options,
+                        summary_config.provider_input_counter.profile(),
+                        chunk_prep,
+                    );
                     let prior_checkpoint = rolling_summary.as_ref().and_then(|summary| {
                         crate::prompt::compaction_summary_message(std::slice::from_ref(summary))
                     });
@@ -389,6 +406,34 @@ where
                                 "summary chunk overflowed the provider's context window; halving it"
                             );
                             max_chunk_messages = chunk_len / 2;
+                        }
+                        Err(CompactionError::SummaryContextOverflow {
+                            overflow,
+                            diagnostic,
+                        }) if matches!(chunk_prep, SummaryChunkPrep::Pretruncated)
+                            && !history::strip_tool_results(remaining[..chunk_len].to_vec())
+                                .2
+                                .is_empty() =>
+                        {
+                            if let Some(observed) = overflow.input_tokens {
+                                summary_config.context_calibration.observe(
+                                    u64::from(observed),
+                                    summary_config
+                                        .context_calibration
+                                        .estimator_units(chunk_input_tokens),
+                                );
+                            }
+                            tracing::warn!(
+                                chunk_start = consumed,
+                                chunk_len,
+                                chunk_input_tokens,
+                                provider_input_tokens = overflow.input_tokens,
+                                provider_limit = overflow.limit,
+                                error = %diagnostic,
+                                "indivisible summary chunk overflowed the provider's context window; retrying with stripped tool results"
+                            );
+                            max_chunk_messages = chunk_len;
+                            force_stripped = true;
                         }
                         Err(error) => return Err(error),
                     }
