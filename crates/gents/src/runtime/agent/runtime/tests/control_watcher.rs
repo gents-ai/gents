@@ -1437,3 +1437,86 @@ async fn demote_unbuildable_agents_marks_the_entry_it_demotes() {
         "an entry made elsewhere does not carry the marker"
     );
 }
+
+#[nuclei::test]
+async fn demote_unbuildable_agents_announces_each_failure_episode_and_its_recovery_once() {
+    let fixture = AgentRuntimeHome::start(
+        "control-watcher-direct-episodes",
+        None,
+        "http://127.0.0.1:8122/v1",
+        1,
+        "healthy",
+    )
+    .await;
+    let plugin_home = tempfile::tempdir().unwrap();
+    let watched =
+        WatchedAgent::start(&fixture, ToolCeiling::meta_only(), Some(plugin_home.path())).await;
+    let node_did = watched.agent.node_did().to_string();
+    let agent_did = watched.agent.default_agent_did().to_string();
+    let capture = SurfaceLogCapture::default();
+    let events = Arc::clone(&capture.events);
+    let _subscriber = tracing::subscriber::set_default(Registry::default().with(capture));
+    let mut failures = SurfaceFailureLog::new();
+
+    write_tools_naming_plugin(
+        &fixture.home.user_access,
+        &node_did,
+        &format!("{agent_did}:tools"),
+    )
+    .await;
+
+    let mut snapshot = resolve_round(&watched).await;
+    demote_round(&watched, &mut snapshot, &mut failures).await;
+    assert!(
+        snapshot.unavailable_agents.contains_key(&agent_did),
+        "a missing plugin demotes the agent's tool surface"
+    );
+    assert_eq!(
+        surface_announcements(&events),
+        1,
+        "the first failed build is announced"
+    );
+
+    let mut snapshot = resolve_round(&watched).await;
+    demote_round(&watched, &mut snapshot, &mut failures).await;
+    assert_eq!(
+        surface_announcements(&events),
+        1,
+        "a repeat of the same failure is not announced"
+    );
+
+    let mut snapshot = resolve_round(&watched).await;
+    snapshot.agents.remove(&agent_did);
+    demote_round(&watched, &mut snapshot, &mut failures).await;
+    let mut snapshot = resolve_round(&watched).await;
+    demote_round(&watched, &mut snapshot, &mut failures).await;
+    assert_eq!(
+        surface_announcements(&events),
+        2,
+        "an agent that left the snapshot starts a new failure episode"
+    );
+
+    gents_pack::plugin::store::write_record(plugin_home.path(), &installed_record()).unwrap();
+    let pack = installed_pack();
+    record_plugin_change(&fixture, plugin_home.path(), &pack.coordinate, Some(&pack)).await;
+    let mut snapshot = resolve_round(&watched).await;
+    demote_round(&watched, &mut snapshot, &mut failures).await;
+    assert!(
+        snapshot.agents.contains_key(&agent_did),
+        "the installed plugin makes the agent's tool surface buildable"
+    );
+    assert_eq!(
+        surface_recoveries(&events),
+        1,
+        "the recovery is announced once"
+    );
+
+    let mut snapshot = resolve_round(&watched).await;
+    demote_round(&watched, &mut snapshot, &mut failures).await;
+    assert_eq!(
+        surface_recoveries(&events),
+        1,
+        "a clean rebuild after recovery announces nothing"
+    );
+    assert_eq!(surface_announcements(&events), 2);
+}
