@@ -24,6 +24,7 @@ default = [
     "defra-node/wasmtime-runtime",
     "gents-store/p2p",
 ]
+memory-embed = ["gents-tools/memory-embed"]
 vera = ["gents-store/vera", "dep:gents-shared-home", "gents-shared-home/vera"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript", "gents-p2p/typescript", "gents-shared-home?/typescript", "gents-pack/typescript", "gents-session/typescript", "gents-tools/typescript", "gents-plugin-exec/typescript", "gents-toolcalls/typescript", "gents-automation/typescript", "gents-observe/typescript"]
 # Gates the optional live-inference collection out of default builds.

@@ -24,7 +24,6 @@ use super::devices::DeviceList;
 use super::{recorded_devices, switch, Moved, Result};
 
 mod account_recovery;
-pub use account_recovery::{AccountRecoveryApproval, AccountRecoveryProposal};
 
 /// File name under the store's data directory where accepted device-channel
 /// nonces are persisted across restarts.

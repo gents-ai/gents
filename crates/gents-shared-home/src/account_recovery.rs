@@ -8,10 +8,204 @@ use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::config_client::account_recovery::{AccountRecoveryError, RecoveryExpectation};
 use gents_store::config_client::runtime_endpoints::discovery_client;
 use gents_store::config_client::{ConfigAccess, ConfigClientError, GraphqlEndpoint};
+use gents_store::local::document_acp::DocumentAcpError;
 use gents_store::local::file_lock::FileLock;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 
-use crate::AccountRecoveryProposal;
+const TERM_SIGNING_NAMESPACE: &[u8] = b"vera/term/v1\0";
+
+/// The account's own client and the account it signs for.
+pub type Account<'a> = (&'a ConfigAccess, &'a identity::Did);
+
+mod hex_fixed {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn serialize<const N: usize, S>(
+        bytes: &[u8; N],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&format!("0x{}", hex::encode(bytes)))
+    }
+
+    pub(super) fn deserialize<'de, const N: usize, D>(deserializer: D) -> Result<[u8; N], D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let text = String::deserialize(deserializer)?;
+        let stripped = text
+            .strip_prefix("0x")
+            .or_else(|| text.strip_prefix("0X"))
+            .unwrap_or(&text);
+        let decoded = hex::decode(stripped).map_err(serde::de::Error::custom)?;
+        decoded.try_into().map_err(|bytes: Vec<u8>| {
+            serde::de::Error::custom(format!("expected {N} bytes, got {}", bytes.len()))
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TermCutWire {
+    height: u64,
+    #[serde(with = "hex_fixed")]
+    block: [u8; 32],
+}
+
+/// Wire-compatible proposal for a Vera term change (`vera_domain::TermChange`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccountRecoveryProposal {
+    #[serde(with = "hex_fixed")]
+    genesis_id: [u8; 32],
+    term: u64,
+    #[serde(with = "hex_fixed")]
+    holder: [u8; 32],
+    cut: TermCutWire,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AccountTermApproval {
+    signer: u16,
+    #[serde(with = "hex_fixed")]
+    signature: [u8; 64],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    webauthn: Option<serde_json::Value>,
+}
+
+/// Wire-compatible operator approval of a Vera term change
+/// (`vera_domain::TermCertificate`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccountRecoveryApproval {
+    change: AccountRecoveryProposal,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    approvals: Vec<AccountTermApproval>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    devices: Vec<serde_json::Value>,
+}
+
+impl AccountRecoveryProposal {
+    /// Hex-encoded deployment genesis block identifier.
+    pub fn genesis_hex(&self) -> String {
+        hex::encode(self.genesis_id)
+    }
+
+    /// Hex-encoded transport key of the backup device proposed to become active.
+    pub fn holder_key(&self) -> String {
+        hex::encode(self.holder)
+    }
+
+    /// The new term number this recovery proposes.
+    pub fn term(&self) -> u64 {
+        self.term
+    }
+
+    /// The block height at which the recovery cuts the chain.
+    pub fn cut_height(&self) -> u64 {
+        self.cut.height
+    }
+
+    /// Hex-encoded digest of the cut block.
+    pub fn cut_block_hex(&self) -> String {
+        hex::encode(self.cut.block)
+    }
+
+    /// SHA-256 signing digest matching `vera_domain::TermChange::signing_digest`.
+    pub fn signing_digest(&self) -> [u8; 32] {
+        let mut hasher = Sha256::new();
+        hasher.update(TERM_SIGNING_NAMESPACE);
+        hasher.update(self.genesis_id);
+        hasher.update(self.term.to_be_bytes());
+        hasher.update(self.holder);
+        hasher.update(self.cut.height.to_be_bytes());
+        hasher.update(self.cut.block);
+        hasher.finalize().into()
+    }
+
+    pub async fn approve(
+        self,
+        (owner, account): Account<'_>,
+    ) -> Result<AccountRecoveryApproval, DocumentAcpError> {
+        let signature = owner
+            .sign_as_account(account, &self.signing_digest())
+            .await
+            .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+        let signature: [u8; 64] = signature.try_into().map_err(|_| {
+            DocumentAcpError::NotMoved("the account's signature is not 64 bytes".into())
+        })?;
+        Ok(AccountRecoveryApproval {
+            change: self,
+            approvals: vec![AccountTermApproval {
+                signer: 0,
+                signature,
+                webauthn: None,
+            }],
+            devices: Vec::new(),
+        })
+    }
+
+    #[cfg(feature = "vera")]
+    pub(crate) fn from_term_change(change: vera_embedded::TermChange) -> Self {
+        Self {
+            genesis_id: change.genesis_id.0,
+            term: change.term,
+            holder: change.holder.0,
+            cut: TermCutWire {
+                height: change.cut.height,
+                block: change.cut.block.0,
+            },
+        }
+    }
+
+    #[cfg(feature = "vera")]
+    pub(crate) fn to_term_change(self) -> Result<vera_embedded::TermChange, DocumentAcpError> {
+        let value =
+            serde_json::to_value(self).map_err(|_| DocumentAcpError::InvalidRecoveryApproval)?;
+        serde_json::from_value(value).map_err(|_| DocumentAcpError::InvalidRecoveryApproval)
+    }
+}
+
+#[cfg(feature = "vera")]
+impl AccountRecoveryApproval {
+    pub(crate) fn into_verified_term_certificate(
+        self,
+        caller: &identity::Did,
+    ) -> Result<vera_embedded::TermCertificate, DocumentAcpError> {
+        let [signature] = self.approvals.as_slice() else {
+            return Err(DocumentAcpError::InvalidRecoveryApproval);
+        };
+        if !self.devices.is_empty()
+            || signature.signer != 0
+            || signature.webauthn.is_some()
+            || vera_crypto::actor::verify_digest(
+                caller.as_str(),
+                &self.change.signing_digest(),
+                &signature.signature,
+            )
+            .is_err()
+        {
+            return Err(DocumentAcpError::InvalidRecoveryApproval);
+        }
+        Ok(vera_embedded::TermCertificate::by_operators(
+            self.change.to_term_change()?,
+            vec![vera_embedded::TermApproval {
+                signer: 0,
+                signature: signature.signature.into(),
+                webauthn: None,
+            }],
+        ))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn corrupt_first_signature_byte(&mut self) {
+        self.approvals[0].signature[0] ^= 1;
+    }
+}
 
 /// What the account key signed: one holder and cut per account, genesis and
 /// term.

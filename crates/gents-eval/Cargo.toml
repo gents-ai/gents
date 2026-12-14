@@ -16,7 +16,7 @@ live-e2e = ["gents/live-e2e"]
 test-fixtures = []
 
 [dependencies]
-gents = { path = "../gents" }
+gents = { path = "../gents", features = ["memory-embed"] }
 gents-store = { workspace = true }
 gents-documents = { workspace = true }
 gents-inference = { workspace = true }
@@ -24,7 +24,7 @@ gents-loop.workspace = true
 gents-pack = { workspace = true }
 gents-core-packs = { workspace = true }
 gents-session = { workspace = true }
-gents-tools = { workspace = true }
+gents-tools = { workspace = true, features = ["memory-embed"] }
 gents-plugin-exec = { workspace = true }
 gents-toolcalls = { workspace = true }
 gents-automation = { workspace = true }

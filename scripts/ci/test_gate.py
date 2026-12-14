@@ -126,9 +126,9 @@ class Selection(unittest.TestCase):
         self.assertNotIn("gents-loop", tauri["built"])
         self.assertEqual([entry["variant"] for entry in tauri["lint_variants"]], ["desktop-capabilities"])
         self.assertEqual([entry["variant"] for entry in select("crates/gents-store/src/graphql.rs")["lint_variants"]],
-                         ["live-e2e", "vera-cli", "vera-bridge", "desktop-capabilities"])
+                         ["live-e2e", "vera-cli", "desktop-capabilities"])
         self.assertEqual([entry["variant"] for entry in select("crates/gents-desktop-bridge/src/lib.rs")["lint_variants"]],
-                         ["vera-bridge", "desktop-capabilities"])
+                         ["desktop-capabilities"])
         self.assertEqual([entry["variant"] for entry in select("crates/gents-loop/src/lib.rs")["lint_variants"]],
                          list(gate.LINT_VARIANTS))
         # A crate none of them reaches is linted without them.
@@ -189,17 +189,12 @@ class Selection(unittest.TestCase):
         ])
         self.assertEqual(live[0][1]["CARGO_TARGET_DIR"], "/cache/runner-a/live-e2e")
         self.assertEqual((live[0][1]["CARGO_INCREMENTAL"], live[0][1]["RUSTC_WRAPPER"]), ("1", ""))
-        [vera, bridge] = [item for item in calls if item[0][:2] == ["cargo", "check"]]
+        [vera] = [item for item in calls if item[0][:2] == ["cargo", "check"]]
         self.assertEqual(vera[0], [
             "cargo", "check", "-p", "gents-cli", "--tests", "--features", "vera", "--profile", "ci-native",
         ])
         self.assertEqual(vera[1]["CARGO_TARGET_DIR"], "/cache/runner-a/vera")
         self.assertEqual((vera[1]["CARGO_INCREMENTAL"], vera[1]["RUSTC_WRAPPER"]), ("1", ""))
-        self.assertEqual(bridge[0], [
-            "cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
-            "--profile", "ci-native",
-        ])
-        self.assertEqual(bridge[1]["CARGO_TARGET_DIR"], "/cache/runner-a/vera-bridge")
         [wasm] = [item for item in calls if item[0][:2] == ["cargo", "build"]]
         self.assertEqual(wasm[0], [
             "cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", "--profile", "ci-native",
@@ -217,17 +212,6 @@ class Selection(unittest.TestCase):
             "cargo", "clippy", "-p", "gents-cli", "--tests", "--features", "gents-cli/live-e2e", "--", "-D", "warnings",
         ])
         self.assertIn("PROFILE: ci-native", workflow_jobs(CI)["lint-variants"])
-        # A desktop-bridge-only change checks only gents-desktop-bridge with vera, not gents-cli.
-        calls.clear()
-        with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/cache/runner-a", "PROFILE": "ci-native"}), \
-                mock.patch.object(gate, "system_preflight", return_value=True), \
-                mock.patch.object(gate, "sh", lambda cmd, env=None, **_: calls.append((cmd, env)) or True):
-            gate.run_lint_variants(select("crates/gents-desktop-bridge/src/lib.rs"))
-        vera_checks = [item[0] for item in calls if item[0][:2] == ["cargo", "check"]]
-        self.assertEqual(vera_checks, [[
-            "cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
-            "--profile", "ci-native",
-        ]])
         # When wasm32-wasip1 is missing locally, run_lint_variants installs it before building.
         calls.clear()
         with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/cache/runner-a", "PROFILE": "ci-native"}), \
@@ -242,7 +226,6 @@ class Selection(unittest.TestCase):
         expected = {
             "live-e2e": ["cargo", "clippy"],
             "vera-cli": ["cargo", "check", "-p", "gents-cli"],
-            "vera-bridge": ["cargo", "check", "-p", "gents-desktop-bridge"],
             "wasi": ["cargo", "build", "-p", "gents-loop"],
             "desktop-capabilities": ["./scripts/check-desktop-capabilities.sh"],
         }
@@ -2193,7 +2176,7 @@ class ReuseKeys(unittest.TestCase):
     SELECTION = select("crates/gents-store/src/lib.rs", "apps/gents-desktop/package.json")
     LINT_VARIANT_UNITS = {
         "lint-variants:live-e2e", "lint-variants:vera-cli",
-        "lint-variants:vera-bridge", "lint-variants:desktop-capabilities",
+        "lint-variants:desktop-capabilities",
     }
     RUST = {"lint", *LINT_VARIANT_UNITS, "test:store", "test:session", "test:cli", "test:native"}
     TS = {"ts-packages", "ts-unit", "ts-mobile-perf", "ts-fuzz",
@@ -2361,7 +2344,7 @@ class ReusePlan(unittest.TestCase):
                          ["ts-mobile-perf",
                           *(f"ts-browser:{index}/{gate.BROWSER_SHARDS}" for index in range(1, gate.BROWSER_SHARDS + 1))])
         self.assertEqual([entry["variant"] for entry in selection["lint_variants"]],
-                         ["live-e2e", "vera-cli", "vera-bridge", "desktop-capabilities"])
+                         ["live-e2e", "vera-cli", "desktop-capabilities"])
         self.assertIn("lint-variants", selection["run"])
         self.assertEqual(set(selection["jobs"]) - set(selection["run"]), {"test:native", "ts-unit", "lint"})
         self.assertEqual(gate.reused_jobs(selection), {"test:native", "ts-unit", "lint"})

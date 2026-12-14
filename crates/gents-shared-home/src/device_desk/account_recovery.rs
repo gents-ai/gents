@@ -1,52 +1,10 @@
 use gents_store::local::document_acp::{
     recorded_deployment, DocumentAcpError, SharedDevice, DEPLOYMENT_RECORD,
 };
-use serde::{Deserialize, Serialize};
-use vera_embedded::{TermCertificate, TermChange};
 
-use super::super::{terms, Account};
+use super::super::terms;
 use super::{switch, HomeDesk, Result};
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct AccountRecoveryProposal(TermChange);
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct AccountRecoveryApproval(TermCertificate);
-
-impl AccountRecoveryProposal {
-    /// Hex-encoded deployment genesis block identifier.
-    pub fn genesis_hex(&self) -> String {
-        hex::encode(self.0.genesis_id.as_slice())
-    }
-
-    /// Hex-encoded transport key of the backup device proposed to become active.
-    pub fn holder_key(&self) -> String {
-        hex::encode(self.0.holder.as_slice())
-    }
-
-    /// The new term number this recovery proposes.
-    pub fn term(&self) -> u64 {
-        self.0.term
-    }
-
-    /// The block height at which the recovery cuts the chain.
-    pub fn cut_height(&self) -> u64 {
-        self.0.cut.height
-    }
-
-    /// Hex-encoded digest of the cut block.
-    pub fn cut_block_hex(&self) -> String {
-        hex::encode(self.0.cut.block.as_slice())
-    }
-
-    pub async fn approve(self, account: Account<'_>) -> Result<AccountRecoveryApproval> {
-        terms::by_account(self.0, account)
-            .await
-            .map(AccountRecoveryApproval)
-    }
-}
+use crate::{AccountRecoveryApproval, AccountRecoveryProposal};
 
 impl HomeDesk {
     pub async fn account_recovery_proposal(
@@ -63,23 +21,8 @@ impl HomeDesk {
         approval: AccountRecoveryApproval,
     ) -> Result<gents_protocol::operations::p2p::AccountRecoveryReceipt> {
         let _switching = self.switching.lock().await;
-        let certificate = approval.0;
-        let [signature] = certificate.approvals.as_slice() else {
-            return Err(DocumentAcpError::InvalidRecoveryApproval);
-        };
-        if !certificate.devices.is_empty()
-            || signature.signer != 0
-            || signature.webauthn.is_some()
-            || vera_crypto::actor::verify_digest(
-                caller.as_str(),
-                &certificate.change.signing_digest(),
-                signature.signature.as_slice(),
-            )
-            .is_err()
-        {
-            return Err(DocumentAcpError::InvalidRecoveryApproval);
-        }
-        if self.recovery_proposal(caller).await?.0 != certificate.change {
+        let certificate = approval.into_verified_term_certificate(caller)?;
+        if self.recovery_proposal(caller).await?.to_term_change()? != certificate.change {
             return Err(DocumentAcpError::RecoveryProposalChanged);
         }
         let expected_change = certificate.change;
@@ -132,12 +75,14 @@ impl HomeDesk {
         let node = self.node()?;
         terms::account_takeover_change(&node)
             .await
-            .map(AccountRecoveryProposal)
+            .map(AccountRecoveryProposal::from_term_change)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use vera_embedded::TermChange;
+
     use super::*;
     use crate::pairing::tests::Paired;
 
@@ -157,9 +102,10 @@ mod tests {
         paired.active.shutdown().await?;
 
         let proposal = backup.account_recovery_proposal(&account).await?;
-        let stale = AccountRecoveryProposal(TermChange {
-            term: proposal.0.term + 1,
-            ..proposal.0
+        let current = proposal.to_term_change()?;
+        let stale = AccountRecoveryProposal::from_term_change(TermChange {
+            term: current.term + 1,
+            ..current
         })
         .approve((&paired.owner, &account))
         .await?;
@@ -169,12 +115,10 @@ mod tests {
         ));
 
         let mut approval = proposal.approve((&paired.owner, &account)).await?;
-        let mut forged = approval.0.clone();
-        forged.approvals[0].signature.0[0] ^= 1;
+        let mut forged = approval.clone();
+        forged.corrupt_first_signature_byte();
         assert!(matches!(
-            backup
-                .recover_with_account_approval(&account, AccountRecoveryApproval(forged))
-                .await,
+            backup.recover_with_account_approval(&account, forged).await,
             Err(DocumentAcpError::InvalidRecoveryApproval)
         ));
         assert!(!backup.standing().await?.active);

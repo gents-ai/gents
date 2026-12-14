@@ -97,3 +97,36 @@ fn a_proposal_is_signed_only_for_the_expected_home_and_device() {
         Err(AccountRecoveryError::HolderMismatch { .. })
     ));
 }
+
+#[cfg(feature = "vera")]
+#[test]
+fn wire_types_and_signing_digest_match_vera_embedded_term_certificate() {
+    let proposal = proposal();
+    let term_change = proposal.to_term_change().expect("convert to TermChange");
+    assert_eq!(proposal.signing_digest(), term_change.signing_digest());
+    assert_eq!(
+        AccountRecoveryProposal::from_term_change(term_change),
+        proposal
+    );
+
+    let proposal_json = serde_json::to_value(proposal).expect("serialize proposal");
+    let term_change_json = serde_json::to_value(term_change).expect("serialize term change");
+    assert_eq!(proposal_json, term_change_json);
+
+    let signature = [0x42u8; 64];
+    let vera_cert = vera_embedded::TermCertificate::by_operators(
+        term_change,
+        vec![vera_embedded::TermApproval {
+            signer: 0,
+            signature: signature.into(),
+            webauthn: None,
+        }],
+    );
+    let wire_json = serde_json::to_value(&vera_cert).expect("serialize vera certificate");
+    let decoded: crate::AccountRecoveryApproval =
+        serde_json::from_value(wire_json.clone()).expect("decode into AccountRecoveryApproval");
+    assert_eq!(
+        serde_json::to_value(&decoded).expect("re-serialize AccountRecoveryApproval"),
+        wire_json
+    );
+}

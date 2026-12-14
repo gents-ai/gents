@@ -1,5 +1,5 @@
+use super::embedder::{DIMENSIONS, MODEL_ID};
 use chrono::Utc;
-use gents_memory_embed::{DIMENSIONS, MODEL_ID};
 use gents_protocol::document_query::{
     fields::{agent_memory, agent_memory_problem},
     Create, Filter, Input, Query, Selection, Update,

@@ -8,12 +8,11 @@
 //! the home over (`Node::take_over_embedded_vera`), and to the outgoing one,
 //! which follows it (`HostedNode::follow`).
 
-use gents_store::config_client::ConfigAccess;
 use gents_store::local::document_acp::{embedded_vera, DocumentAcpError};
 use serde::{Deserialize, Serialize};
 use vera_embedded::{DeviceApproval, TermApproval, TermCertificate, TermChange};
 
-use super::{ApprovalError, Result};
+use super::{Account, ApprovalError, Result};
 
 /// A device of the account asked to approve a term change with its
 /// transport key: this device's own node, or another device reached over the
@@ -89,9 +88,6 @@ pub(super) fn refusal_of(error: &ApprovalError) -> (Refusal, Option<TermChange>)
         | ApprovalError::Unreached(_) => (Refusal::Other, None),
     }
 }
-
-/// The account's own client and the account it signs for.
-pub type Account<'a> = (&'a ConfigAccess, &'a identity::Did);
 
 /// `TermApproval.nextAccountTerm`.
 pub(crate) fn next_account_term(
