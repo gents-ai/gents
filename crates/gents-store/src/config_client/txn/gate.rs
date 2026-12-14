@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex as StdMutex, Weak};
 use std::time::{Duration, Instant};
 
 use defra_node::Node as EmbeddedNode;
+use futures::future::BoxFuture;
 use tracing::{instrument::WithSubscriber, Instrument};
 
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -261,6 +262,32 @@ impl LocalConfigAccess {
         F: FnOnce(Arc<EmbeddedNode>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T, E>> + Send + 'static,
     {
+        let slot = Arc::new(StdMutex::new(None::<Result<T, E>>));
+        let slot_for_task = Arc::clone(&slot);
+        let receive = self.spawn_owned_erased(Box::new(move |node| {
+            Box::pin(async move {
+                let result = operation(node).await;
+                *slot_for_task
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(result);
+            })
+        }));
+        receive
+            .await
+            .map_err(|error| E::from(ConfigClientError::OwnedOperationEnded(error)))?;
+        let result = slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+            .expect("owned local operation stores its result before completion");
+        result
+    }
+
+    #[inline(never)]
+    fn spawn_owned_erased(
+        &self,
+        operation: Box<dyn FnOnce(Arc<EmbeddedNode>) -> BoxFuture<'static, ()> + Send>,
+    ) -> nuclei::sync::oneshot::Receiver<()> {
         let node = Arc::clone(&self.node);
         let gate = Arc::clone(&self.gate);
         let dispatcher = tracing::dispatcher::get_default(Clone::clone);
@@ -275,7 +302,7 @@ impl LocalConfigAccess {
                     pause.reached.notify_one();
                     pause.release.notified().await;
                 }
-                let result = operation(Arc::clone(&node)).await;
+                operation(Arc::clone(&node)).await;
                 drop(node);
                 drop(gate);
                 #[cfg(any(test, feature = "test-fixtures"))]
@@ -285,15 +312,13 @@ impl LocalConfigAccess {
                 {
                     completed.notify_one();
                 }
-                let _ = send.send(result);
+                let _ = send.send(());
             }
             .with_subscriber(dispatcher)
             .instrument(span),
         )
         .detach();
         receive
-            .await
-            .map_err(ConfigClientError::OwnedOperationEnded)?
     }
 }
 

@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
 use defra_node::Node as EmbeddedNode;
+use futures::future::BoxFuture;
 use serde_json::Value;
 use tracing::{instrument::WithSubscriber, Instrument};
 
@@ -24,16 +25,17 @@ use crate::config_client::write_telemetry::{
     WriteAttemptOrdinal, WriteBackend, WriteMode, WriteOperation, WriteOutcome,
 };
 
-async fn receipt_with_retry<F, Fut, E>(
-    receipt: &F,
-) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>
-where
-    F: Fn() -> Fut + Send + Sync,
-    Fut: Future<Output = Result<bool, E>> + Send,
-    E: Into<Box<dyn std::error::Error + Send + Sync>>,
-{
+type ReceiptCheck<'r> = dyn Fn() -> BoxFuture<'r, Result<bool, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + Sync
+    + 'r;
+
+#[inline(never)]
+async fn receipt_with_retry<'r>(
+    receipt: &'r ReceiptCheck<'r>,
+) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     for retry_index in 0..=retry::RECEIPT_WRITE_MAX_RETRIES {
-        match receipt().await.map_err(Into::into) {
+        match receipt().await {
             Ok(present) => return Ok(present),
             Err(error)
                 if retry::is_retryable_ambiguous_write(error.as_ref())
@@ -307,6 +309,21 @@ impl ConfigAccess {
         Fut: Future<Output = Result<bool, E>> + Send,
         E: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
+        let check = || -> BoxFuture<'_, Result<bool, Box<dyn std::error::Error + Send + Sync>>> {
+            let future = receipt();
+            Box::pin(async move { future.await.map_err(Into::into) })
+        };
+        self.write_with_receipt_erased(operation, mutation, &check)
+            .await
+    }
+
+    #[inline(never)]
+    async fn write_with_receipt_erased<'r>(
+        &self,
+        operation: &'static str,
+        mutation: &str,
+        receipt: &'r ReceiptCheck<'r>,
+    ) -> Result<(), ReceiptWriteError> {
         graphql::ensure_mutation_document(mutation)?;
         let Self::Graphql(endpoint) = self else {
             self.write(operation, mutation).await?;
@@ -353,7 +370,7 @@ impl ConfigAccess {
                 }
             };
 
-            let receipt_status = receipt_with_retry(&receipt).await;
+            let receipt_status = receipt_with_retry(receipt).await;
             match receipt_status {
                 Ok(true) => {
                     telemetry.record_with_receipt(
