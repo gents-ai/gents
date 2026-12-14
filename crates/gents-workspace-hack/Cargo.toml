@@ -16,6 +16,8 @@ publish = false
 aead = { version = "0.6", default-features = false, features = ["alloc", "getrandom"] }
 aes = { version = "0.9", default-features = false, features = ["zeroize"] }
 aes-gcm = { version = "0.11", features = ["zeroize"] }
+afterburner-cloud = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" }
+afterburner-node-compat = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" }
 aho-corasick = { version = "1" }
 allocator-api2 = { version = "0.2" }
 arrayvec = { version = "0.7", default-features = false, features = ["zeroize"] }
@@ -41,8 +43,9 @@ crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", d
 ctutils = { version = "0.4", default-features = false, features = ["subtle"] }
 curve25519-dalek = { version = "5", default-features = false, features = ["alloc", "digest", "precomputed-tables", "zeroize"] }
 data-encoding = { version = "2" }
-db = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "dd51d06f5f01da71762cab32acb0693dcb24ea0b", default-features = false, features = ["native", "wasmtime-runtime"] }
-defra-p2p-adapter = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "dd51d06f5f01da71762cab32acb0693dcb24ea0b", default-features = false, features = ["pinc", "wasmtime-runtime"] }
+db = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf", default-features = false, features = ["native", "wasmtime-runtime"] }
+defra-http = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf" }
+defra-p2p-adapter = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf", default-features = false, features = ["pinc", "wasmtime-runtime"] }
 deranged = { version = "0.5", features = ["powerfmt", "serde"] }
 derive_more = { version = "2", features = ["add", "add_assign", "as_ref", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
 digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["mac", "oid", "std"] }
@@ -77,7 +80,7 @@ idna = { version = "1" }
 indexmap = { version = "2", features = ["serde"] }
 itertools = { version = "0.14" }
 lazy_static = { version = "1", default-features = false, features = ["spin_no_std"] }
-lens = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "dd51d06f5f01da71762cab32acb0693dcb24ea0b", default-features = false, features = ["wasmtime-runtime"] }
+lens = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf", default-features = false, features = ["wasmtime-runtime"] }
 libc = { version = "0.2", features = ["extra_traits"] }
 log = { version = "0.4", default-features = false, features = ["std"] }
 memchr = { version = "2" }
@@ -93,7 +96,7 @@ object = { version = "0.40", default-features = false, features = ["read_core", 
 once_cell = { version = "1", features = ["critical-section"] }
 opentelemetry = { version = "0.32", default-features = false, features = ["metrics", "trace"] }
 oxc_data_structures = { version = "0.127", features = ["code_buffer", "fieldless_enum", "inline_string", "rope", "slice_iter", "stack"] }
-p2p = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "dd51d06f5f01da71762cab32acb0693dcb24ea0b", features = ["kms"] }
+p2p = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf", features = ["kms"] }
 pbkdf2 = { version = "0.12" }
 percent-encoding = { version = "2" }
 phf = { version = "0.13", features = ["macros"] }
@@ -103,8 +106,7 @@ portable-atomic = { version = "1", features = ["require-cas"] }
 postcard = { version = "1", features = ["use-std"] }
 ppv-lite86 = { version = "0.2", default-features = false, features = ["simd", "std"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
-pulley-interpreter-11e0228123940203 = { package = "pulley-interpreter", version = "51", default-features = false, features = ["disas", "interp", "std"] }
-pulley-interpreter-250b128af4f17eb8 = { package = "pulley-interpreter", version = "49", default-features = false, features = ["disas", "interp", "std"] }
+pulley-interpreter = { version = "51", default-features = false, features = ["disas", "interp", "std"] }
 quote = { version = "1" }
 rand-274715c4dabd11b0 = { package = "rand", version = "0.9" }
 rand-c38e5c1d305a1b54 = { package = "rand", version = "0.8", default-features = false, features = ["std", "std_rng"] }
@@ -134,18 +136,17 @@ thiserror = { version = "2" }
 time = { version = "0.3", features = ["formatting", "macros", "parsing", "serde"] }
 toml_datetime = { version = "1", default-features = false, features = ["serde", "std"] }
 toml_parser = { version = "1", default-features = false, features = ["std"] }
-tower = { version = "0.5", default-features = false, features = ["limit", "log", "util"] }
 tracing = { version = "0.1", features = ["log"] }
 tracing-core = { version = "0.1" }
 ts-rs = { version = "10", default-features = false, features = ["chrono-impl", "no-serde-warnings", "serde-compat", "serde-json-impl"] }
 typenum = { version = "1", default-features = false, features = ["const-generics"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
-wasm-encoder = { version = "0.258", features = ["wasmparser"] }
-wasmparser = { version = "0.258", default-features = false, features = ["component-model", "features", "serde", "simd", "std", "validate"] }
-wasmtime-environ = { version = "49", default-features = false, features = ["anyhow", "backtrace", "compile", "component-model", "demangle", "gc-copying", "gc-drc", "gc-null", "stack-switching", "threads"] }
-wasmtime-internal-core-11e0228123940203 = { package = "wasmtime-internal-core", version = "51", default-features = false, features = ["serde", "std"] }
-wasmtime-internal-core-250b128af4f17eb8 = { package = "wasmtime-internal-core", version = "49", default-features = false, features = ["anyhow", "backtrace", "serde"] }
+wasm-encoder = { version = "0.263" }
+wasmparser = { version = "0.263" }
+wasmtime = { version = "51", default-features = false, features = ["anyhow", "async", "backtrace", "cache", "component-model", "cranelift", "gc-copying", "gc-drc", "gc-null", "parallel-compilation", "pooling-allocator", "threads", "wat"] }
+wasmtime-environ = { version = "51", default-features = false, features = ["anyhow", "backtrace", "compile", "component-model", "gc-copying", "gc-drc", "gc-null", "stack-switching", "threads"] }
+wasmtime-internal-core = { version = "51", default-features = false, features = ["anyhow", "backtrace", "serde"] }
 zerocopy = { version = "0.8", default-features = false, features = ["derive", "simd"] }
 zeroize = { version = "1", features = ["derive"] }
 zstd = { version = "0.14" }
@@ -158,6 +159,7 @@ base64 = { version = "0.23", default-features = false, features = ["std"] }
 bytes = { version = "1", features = ["serde"] }
 cc = { version = "1", default-features = false, features = ["parallel"] }
 const-hex = { version = "1", default-features = false, features = ["alloc", "core-error"] }
+cranelift-bitset = { version = "0.138", default-features = false, features = ["enable-serde"] }
 crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", default-features = false, features = ["std"] }
 data-encoding = { version = "2", default-features = false, features = ["alloc"] }
 derive_more-impl = { version = "2", features = ["add", "add_assign", "as_ref", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
@@ -214,9 +216,9 @@ toml_parser = { version = "1" }
 typenum = { version = "1", default-features = false, features = ["const-generics"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4"] }
-wasm-encoder = { version = "0.258", default-features = false, features = ["component-model", "std", "wasmparser"] }
-wasmparser = { version = "0.258", default-features = false, features = ["component-model", "features", "hash-collections", "serde", "simd", "std", "validate"] }
-wasmtime-internal-core-250b128af4f17eb8 = { package = "wasmtime-internal-core", version = "49", default-features = false, features = ["serde"] }
+wasm-encoder = { version = "0.263", default-features = false, features = ["component-model", "std", "wasmparser"] }
+wasmparser = { version = "0.263", default-features = false, features = ["component-model", "features", "hash-collections", "serde", "simd", "std", "validate"] }
+wasmtime-internal-core = { version = "51", default-features = false, features = ["serde"] }
 winnow-dff4ba8e3ae991db = { package = "winnow", version = "1" }
 zerocopy = { version = "0.8", default-features = false, features = ["simd"] }
 zeroize = { version = "1" }
@@ -230,12 +232,12 @@ getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-f
 ipnet = { version = "2", features = ["serde"] }
 mimalloc = { version = "0.1" }
 mio = { version = "1", features = ["net", "os-ext"] }
-net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "dd51d06f5f01da71762cab32acb0693dcb24ea0b", default-features = false, features = ["hybrid-tls"] }
+net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf", features = ["hybrid-tls"] }
 objc2 = { version = "0.6", features = ["disable-encoding-assertions", "exception"] }
 objc2-core-foundation = { version = "0.3", features = ["CFBase"] }
 objc2-foundation = { version = "0.3" }
 pinc-crypto = { version = "0.1", features = ["alloc"] }
-rustix = { version = "1", features = ["event", "fs", "mm", "net", "param", "pipe", "process", "stdio", "termios", "thread", "time"] }
+rustix = { version = "1", features = ["event", "fs", "mm", "net", "param", "pipe", "process", "stdio", "termios", "time"] }
 rustls = { version = "0.23", default-features = false, features = ["logging", "prefer-post-quantum", "ring", "std", "tls12"] }
 rustls-webpki = { version = "0.103", default-features = false, features = ["aws-lc-rs", "ring", "std"] }
 security-framework = { version = "3", features = ["OSX_10_15"] }
@@ -264,9 +266,9 @@ ipnet = { version = "2", features = ["serde"] }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "xdp"] }
 mimalloc = { version = "0.1" }
 mio = { version = "1", features = ["net", "os-ext"] }
-net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "dd51d06f5f01da71762cab32acb0693dcb24ea0b", default-features = false, features = ["hybrid-tls"] }
+net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "29231235daae877be7558b2cc3d4a2e056185bbf", features = ["hybrid-tls"] }
 pinc-crypto = { version = "0.1", features = ["alloc"] }
-rustix = { version = "1", features = ["event", "mm", "net", "param", "pipe", "process", "pty", "stdio", "termios", "thread", "time"] }
+rustix = { version = "1", features = ["event", "mm", "net", "param", "pipe", "process", "pty", "stdio", "termios", "time"] }
 rustls = { version = "0.23", default-features = false, features = ["logging", "prefer-post-quantum", "ring", "std", "tls12"] }
 rustls-webpki = { version = "0.103", default-features = false, features = ["aws-lc-rs", "ring", "std"] }
 sha1 = { version = "0.10", features = ["oid"] }

@@ -11,7 +11,7 @@ checksum = "fe438c63458706e03479442743baae6c88256498e6431708f6dfc520a26515d3"
 [[package]]
 name = "acp"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "async-trait",
  "datastore",
@@ -155,8 +155,8 @@ dependencies = [
 
 [[package]]
 name = "afterburner"
-version = "0.3.3"
-source = "git+https://github.com/afterburner-sh/afterburner.git?rev=98a39d2f6207477ae5e33268d79cd8d6a463eaa1#98a39d2f6207477ae5e33268d79cd8d6a463eaa1"
+version = "0.3.4"
+source = "git+https://github.com/afterburner-sh/afterburner.git?rev=3b05159f6945331919cc90e026759225fbb6d44e#3b05159f6945331919cc90e026759225fbb6d44e"
 dependencies = [
  "afterburner-adaptive",
  "afterburner-afb",
@@ -184,8 +184,8 @@ dependencies = [
 
 [[package]]
 name = "afterburner-adaptive"
-version = "0.3.3"
-source = "git+https://github.com/afterburner-sh/afterburner.git?rev=98a39d2f6207477ae5e33268d79cd8d6a463eaa1#98a39d2f6207477ae5e33268d79cd8d6a463eaa1"
+version = "0.3.4"
+source = "git+https://github.com/afterburner-sh/afterburner.git?rev=3b05159f6945331919cc90e026759225fbb6d44e#3b05159f6945331919cc90e026759225fbb6d44e"
 dependencies = [
  "afterburner-core",
  "afterburner-ignite",
@@ -198,8 +198,8 @@ dependencies = [
 
 [[package]]
 name = "afterburner-afb"
-version = "0.3.3"
-source = "git+https://github.com/afterburner-sh/afterburner.git?rev=98a39d2f6207477ae5e33268d79cd8d6a463eaa1#98a39d2f6207477ae5e33268d79cd8d6a463eaa1"
+version = "0.3.4"
+source = "git+https://github.com/afterburner-sh/afterburner.git?rev=3b05159f6945331919cc90e026759225fbb6d44e#3b05159f6945331919cc90e026759225fbb6d44e"
 dependencies = [
  "afterburner-core",
  "semver 1.0.28",
@@ -214,8 +214,8 @@ dependencies = [
 
 [[package]]
 name = "afterburner-cloud"
-version = "0.3.3"
-source = "git+https://github.com/afterburner-sh/afterburner.git?rev=98a39d2f6207477ae5e33268d79cd8d6a463eaa1#98a39d2f6207477ae5e33268d79cd8d6a463eaa1"
+version = "0.3.4"
+source = "git+https://github.com/afterburner-sh/afterburner.git?rev=3b05159f6945331919cc90e026759225fbb6d44e#3b05159f6945331919cc90e026759225fbb6d44e"
 dependencies = [
  "afterburner-afb",
  "afterburner-core",
@@ -239,8 +239,8 @@ dependencies = [
 
 [[package]]
 name = "afterburner-core"
-version = "0.3.3"
-source = "git+https://github.com/afterburner-sh/afterburner.git?rev=98a39d2f6207477ae5e33268d79cd8d6a463eaa1#98a39d2f6207477ae5e33268d79cd8d6a463eaa1"
+version = "0.3.4"
+source = "git+https://github.com/afterburner-sh/afterburner.git?rev=3b05159f6945331919cc90e026759225fbb6d44e#3b05159f6945331919cc90e026759225fbb6d44e"
 dependencies = [
  "blake3",
  "fastrace",
@@ -255,8 +255,8 @@ dependencies = [
 
 [[package]]
 name = "afterburner-h2"
-version = "0.3.3"
-source = "git+https://github.com/afterburner-sh/afterburner.git?rev=98a39d2f6207477ae5e33268d79cd8d6a463eaa1#98a39d2f6207477ae5e33268d79cd8d6a463eaa1"
+version = "0.3.4"
+source = "git+https://github.com/afterburner-sh/afterburner.git?rev=3b05159f6945331919cc90e026759225fbb6d44e#3b05159f6945331919cc90e026759225fbb6d44e"
 dependencies = [
  "atomic-waker",
  "bytes",
@@ -273,8 +273,8 @@ dependencies = [
 
 [[package]]
 name = "afterburner-ignite"
-version = "0.3.3"
-source = "git+https://github.com/afterburner-sh/afterburner.git?rev=98a39d2f6207477ae5e33268d79cd8d6a463eaa1#98a39d2f6207477ae5e33268d79cd8d6a463eaa1"
+version = "0.3.4"
+source = "git+https://github.com/afterburner-sh/afterburner.git?rev=3b05159f6945331919cc90e026759225fbb6d44e#3b05159f6945331919cc90e026759225fbb6d44e"
 dependencies = [
  "afterburner-core",
  "afterburner-node-compat",
@@ -287,8 +287,8 @@ dependencies = [
 
 [[package]]
 name = "afterburner-node-compat"
-version = "0.3.3"
-source = "git+https://github.com/afterburner-sh/afterburner.git?rev=98a39d2f6207477ae5e33268d79cd8d6a463eaa1#98a39d2f6207477ae5e33268d79cd8d6a463eaa1"
+version = "0.3.4"
+source = "git+https://github.com/afterburner-sh/afterburner.git?rev=3b05159f6945331919cc90e026759225fbb6d44e#3b05159f6945331919cc90e026759225fbb6d44e"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -333,8 +333,8 @@ dependencies = [
 
 [[package]]
 name = "afterburner-thrust"
-version = "0.3.3"
-source = "git+https://github.com/afterburner-sh/afterburner.git?rev=98a39d2f6207477ae5e33268d79cd8d6a463eaa1#98a39d2f6207477ae5e33268d79cd8d6a463eaa1"
+version = "0.3.4"
+source = "git+https://github.com/afterburner-sh/afterburner.git?rev=3b05159f6945331919cc90e026759225fbb6d44e#3b05159f6945331919cc90e026759225fbb6d44e"
 dependencies = [
  "afterburner-core",
  "afterburner-wasi",
@@ -347,8 +347,8 @@ dependencies = [
 
 [[package]]
 name = "afterburner-wasi"
-version = "0.3.3"
-source = "git+https://github.com/afterburner-sh/afterburner.git?rev=98a39d2f6207477ae5e33268d79cd8d6a463eaa1#98a39d2f6207477ae5e33268d79cd8d6a463eaa1"
+version = "0.3.4"
+source = "git+https://github.com/afterburner-sh/afterburner.git?rev=3b05159f6945331919cc90e026759225fbb6d44e#3b05159f6945331919cc90e026759225fbb6d44e"
 dependencies = [
  "afterburner-afb",
  "afterburner-core",
@@ -383,15 +383,15 @@ dependencies = [
  "tar",
  "tempfile",
  "ureq",
- "wasmparser 0.260.0",
- "wasmtime 49.0.4",
+ "wasmparser 0.263.0",
+ "wasmtime",
  "webpki-roots",
 ]
 
 [[package]]
 name = "afterburner-wasi-host"
-version = "0.3.3"
-source = "git+https://github.com/afterburner-sh/afterburner.git?rev=98a39d2f6207477ae5e33268d79cd8d6a463eaa1#98a39d2f6207477ae5e33268d79cd8d6a463eaa1"
+version = "0.3.4"
+source = "git+https://github.com/afterburner-sh/afterburner.git?rev=3b05159f6945331919cc90e026759225fbb6d44e#3b05159f6945331919cc90e026759225fbb6d44e"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
@@ -405,7 +405,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "url",
- "wasmtime 49.0.4",
+ "wasmtime",
  "wasmtime-wasi-io",
  "wiggle",
  "windows-sys 0.61.2",
@@ -1820,7 +1820,7 @@ dependencies = [
 [[package]]
 name = "blockstore"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2294,7 +2294,7 @@ dependencies = [
 [[package]]
 name = "chunk-split"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "hex",
  "rapidhash",
@@ -2473,7 +2473,7 @@ dependencies = [
 [[package]]
 name = "commonware-actor"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "cfg-if",
  "commonware-macros",
@@ -2486,7 +2486,7 @@ dependencies = [
 [[package]]
 name = "commonware-broadcast"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "commonware-actor",
  "commonware-codec",
@@ -2502,7 +2502,7 @@ dependencies = [
 [[package]]
 name = "commonware-codec"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "bytes",
  "cfg-if",
@@ -2517,7 +2517,7 @@ dependencies = [
 [[package]]
 name = "commonware-codec-macros"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -2528,7 +2528,7 @@ dependencies = [
 [[package]]
 name = "commonware-coding"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "bytes",
  "commonware-codec",
@@ -2543,7 +2543,7 @@ dependencies = [
 [[package]]
 name = "commonware-consensus"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "bytes",
  "cfg-if",
@@ -2574,7 +2574,7 @@ dependencies = [
 [[package]]
 name = "commonware-cryptography"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "ahash",
  "anyhow",
@@ -2585,17 +2585,17 @@ dependencies = [
  "cfg-if",
  "chacha20poly1305",
  "commonware-codec",
+ "commonware-cryptography-crc",
  "commonware-formatting",
  "commonware-macros",
  "commonware-math",
  "commonware-parallel",
  "commonware-utils",
  "cpufeatures 0.3.1",
- "crc-fast",
  "ctutils",
  "curve25519-dalek 5.0.0",
  "ecdsa 0.17.0",
- "fixedbitset 0.5.9",
+ "fixedbitset",
  "getrandom 0.2.17",
  "getrandom 0.4.3",
  "hashbrown 0.17.1",
@@ -2614,9 +2614,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "commonware-cryptography-crc"
+version = "2026.11.0"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
+dependencies = [
+ "commonware-macros",
+ "commonware-simd",
+]
+
+[[package]]
 name = "commonware-cryptography-fn-dsa"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "bytes",
  "commonware-codec",
@@ -2632,7 +2641,7 @@ dependencies = [
 [[package]]
 name = "commonware-cryptography-ml-dsa"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "aws-lc-rs",
  "aws-lc-sys",
@@ -2642,6 +2651,7 @@ dependencies = [
  "commonware-formatting",
  "commonware-macros",
  "commonware-math",
+ "commonware-simd",
  "commonware-utils",
  "ml-dsa",
  "rand_core 0.10.1",
@@ -2651,7 +2661,7 @@ dependencies = [
 [[package]]
 name = "commonware-formatting"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "commonware-macros",
  "const-hex",
@@ -2660,7 +2670,7 @@ dependencies = [
 [[package]]
 name = "commonware-glue"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "ahash",
  "bytes",
@@ -2687,7 +2697,7 @@ dependencies = [
 [[package]]
 name = "commonware-macros"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "commonware-macros-impl",
  "tokio",
@@ -2696,7 +2706,7 @@ dependencies = [
 [[package]]
 name = "commonware-macros-impl"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -2708,7 +2718,7 @@ dependencies = [
 [[package]]
 name = "commonware-math"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "bytes",
  "commonware-codec",
@@ -2721,7 +2731,7 @@ dependencies = [
 [[package]]
 name = "commonware-p2p"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "commonware-actor",
  "commonware-codec",
@@ -2745,7 +2755,7 @@ dependencies = [
 [[package]]
 name = "commonware-parallel"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "cfg-if",
  "commonware-macros",
@@ -2760,7 +2770,7 @@ dependencies = [
 [[package]]
 name = "commonware-resolver"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "ahash",
  "bytes",
@@ -2780,7 +2790,7 @@ dependencies = [
 [[package]]
 name = "commonware-runtime"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "ahash",
  "axum",
@@ -2818,7 +2828,7 @@ dependencies = [
 [[package]]
 name = "commonware-runtime-macros"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -2827,9 +2837,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "commonware-simd"
+version = "2026.11.0"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
+dependencies = [
+ "commonware-macros",
+]
+
+[[package]]
 name = "commonware-storage"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "ahash",
  "bytes",
@@ -2852,7 +2870,7 @@ dependencies = [
 [[package]]
 name = "commonware-stream"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "commonware-codec",
  "commonware-cryptography",
@@ -2868,7 +2886,7 @@ dependencies = [
 [[package]]
 name = "commonware-utils"
 version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=3119000eb5d7ead83ee0ebc0d35e20812314a859#3119000eb5d7ead83ee0ebc0d35e20812314a859"
+source = "git+https://github.com/iverc/commonware-upstream?rev=f8bbe9195547799ce3435f707c90150271ff3f88#f8bbe9195547799ce3435f707c90150271ff3f88"
 dependencies = [
  "ahash",
  "bytes",
@@ -3240,29 +3258,11 @@ dependencies = [
 
 [[package]]
 name = "cranelift-assembler-x64"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9c587da2696fbaa58e7a2fa2e5bfdd365d0928219f36992304ac1f15e5bc254"
-dependencies = [
- "cranelift-assembler-x64-meta 0.136.4",
-]
-
-[[package]]
-name = "cranelift-assembler-x64"
 version = "0.138.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e3f0670397b48cb1ac491069afd5229a7bac64eb6102c285f1185d56a2d1982"
 dependencies = [
- "cranelift-assembler-x64-meta 0.138.1",
-]
-
-[[package]]
-name = "cranelift-assembler-x64-meta"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f28a60027b7556b680b051651291053ec381edf4ffbc01784997ae51a64269bb"
-dependencies = [
- "cranelift-srcgen 0.136.4",
+ "cranelift-assembler-x64-meta",
 ]
 
 [[package]]
@@ -3271,17 +3271,7 @@ version = "0.138.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fb3c47010315916ed3cb3ad200a2f6762e653c9efb295e756732890ee5c3a772"
 dependencies = [
- "cranelift-srcgen 0.138.1",
-]
-
-[[package]]
-name = "cranelift-bforest"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62bfdb846acebfd591d601994ea283c98d525ac0bc9a84ca3f2c36bcf5b69ff1"
-dependencies = [
- "cranelift-entity 0.136.4",
- "wasmtime-internal-core 49.0.4",
+ "cranelift-srcgen",
 ]
 
 [[package]]
@@ -3290,19 +3280,8 @@ version = "0.138.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "31966de669d154078a789193b7be55db68e767f302119aa6d5f6c9eb307351ea"
 dependencies = [
- "cranelift-entity 0.138.1",
- "wasmtime-internal-core 51.0.1",
-]
-
-[[package]]
-name = "cranelift-bitset"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa9f8cc1080739d5f72b4ee7e00aff7d589f1284beaf0a19472c07878be7f299"
-dependencies = [
- "serde",
- "serde_derive",
- "wasmtime-internal-core 49.0.4",
+ "cranelift-entity",
+ "wasmtime-internal-core",
 ]
 
 [[package]]
@@ -3313,38 +3292,7 @@ checksum = "f7fb2cb0d1e8551fa2cc98dd1b4c34c33f0a9c62170fcf2321a81d4b3ce1122f"
 dependencies = [
  "serde",
  "serde_derive",
- "wasmtime-internal-core 51.0.1",
-]
-
-[[package]]
-name = "cranelift-codegen"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d85417d493ecec833b5134546b4a252c78cc0bd5be11729a35d25dcff9e4e70b"
-dependencies = [
- "bumpalo",
- "cranelift-assembler-x64 0.136.4",
- "cranelift-bforest 0.136.4",
- "cranelift-bitset 0.136.4",
- "cranelift-codegen-meta 0.136.4",
- "cranelift-codegen-shared 0.136.4",
- "cranelift-control 0.136.4",
- "cranelift-entity 0.136.4",
- "cranelift-isle 0.136.4",
- "gimli",
- "hashbrown 0.17.1",
- "libm",
- "log",
- "postcard",
- "pulley-interpreter 49.0.4",
- "regalloc2",
- "rustc-hash",
- "serde",
- "serde_derive",
- "sha2 0.10.9",
- "smallvec",
- "target-lexicon 0.13.5",
- "wasmtime-internal-core 49.0.4",
+ "wasmtime-internal-core",
 ]
 
 [[package]]
@@ -3354,20 +3302,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "380a92c92c3532dccdc76d6aaede0d1e44bfd7e564b57ba7c594769138d4a7cd"
 dependencies = [
  "bumpalo",
- "cranelift-assembler-x64 0.138.1",
- "cranelift-bforest 0.138.1",
- "cranelift-bitset 0.138.1",
- "cranelift-codegen-meta 0.138.1",
- "cranelift-codegen-shared 0.138.1",
- "cranelift-control 0.138.1",
- "cranelift-entity 0.138.1",
- "cranelift-isle 0.138.1",
+ "cranelift-assembler-x64",
+ "cranelift-bforest",
+ "cranelift-bitset",
+ "cranelift-codegen-meta",
+ "cranelift-codegen-shared",
+ "cranelift-control",
+ "cranelift-entity",
+ "cranelift-isle",
  "gimli",
  "hashbrown 0.17.1",
  "libm",
  "log",
  "postcard",
- "pulley-interpreter 51.0.1",
+ "pulley-interpreter",
  "regalloc2",
  "rustc-hash",
  "serde",
@@ -3375,20 +3323,7 @@ dependencies = [
  "sha2 0.10.9",
  "smallvec",
  "target-lexicon 0.13.5",
- "wasmtime-internal-core 51.0.1",
-]
-
-[[package]]
-name = "cranelift-codegen-meta"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d01c8ed0098360bae69ad6b82952d4247516799ce8050d45ad168d6689f4eae6"
-dependencies = [
- "cranelift-assembler-x64-meta 0.136.4",
- "cranelift-codegen-shared 0.136.4",
- "cranelift-srcgen 0.136.4",
- "heck 0.5.0",
- "pulley-interpreter 49.0.4",
+ "wasmtime-internal-core",
 ]
 
 [[package]]
@@ -3397,33 +3332,18 @@ version = "0.138.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2f516745d087302bc038d41ee3e6a440270ec499b99aff997de08c980077c3be"
 dependencies = [
- "cranelift-assembler-x64-meta 0.138.1",
- "cranelift-codegen-shared 0.138.1",
- "cranelift-srcgen 0.138.1",
+ "cranelift-assembler-x64-meta",
+ "cranelift-codegen-shared",
+ "cranelift-srcgen",
  "heck 0.5.0",
- "pulley-interpreter 51.0.1",
+ "pulley-interpreter",
 ]
-
-[[package]]
-name = "cranelift-codegen-shared"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04f9b86d809cec9c4e88b201f1b3ed3b0347674c9ccfbb8c355228669e34be81"
 
 [[package]]
 name = "cranelift-codegen-shared"
 version = "0.138.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3cc33acbe213c870f12a8533f063e00bce075155492506f342ac0105603acbee"
-
-[[package]]
-name = "cranelift-control"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce182038fb10b719841e65fdf5deeee258c684f63439f5be680c2be059274b58"
-dependencies = [
- "arbitrary",
-]
 
 [[package]]
 name = "cranelift-control"
@@ -3436,39 +3356,14 @@ dependencies = [
 
 [[package]]
 name = "cranelift-entity"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bca812b03a7b942796391f25bc02aa70a1a007fee3ce2756490c788429e9c39"
-dependencies = [
- "cranelift-bitset 0.136.4",
- "serde",
- "serde_derive",
- "wasmtime-internal-core 49.0.4",
-]
-
-[[package]]
-name = "cranelift-entity"
 version = "0.138.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3329ddee61c0af3e8c040b68e336a85d1c48eafb05461318359823366a231a9c"
 dependencies = [
- "cranelift-bitset 0.138.1",
+ "cranelift-bitset",
  "serde",
  "serde_derive",
- "wasmtime-internal-core 51.0.1",
-]
-
-[[package]]
-name = "cranelift-frontend"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0c30563d2aef95e8d1a00a920199c99117b350339599f0e9487a7a1cf5d59de"
-dependencies = [
- "cranelift-codegen 0.136.4",
- "hashbrown 0.17.1",
- "log",
- "smallvec",
- "target-lexicon 0.13.5",
+ "wasmtime-internal-core",
 ]
 
 [[package]]
@@ -3477,18 +3372,12 @@ version = "0.138.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b5c35b9f2ca742b49837ff9eaaccbd0889ce98bdfdc94655e09308040bd2378"
 dependencies = [
- "cranelift-codegen 0.138.1",
+ "cranelift-codegen",
  "hashbrown 0.17.1",
  "log",
  "smallvec",
  "target-lexicon 0.13.5",
 ]
-
-[[package]]
-name = "cranelift-isle"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c54184333a275698edb1d3bdff226131a25d47133d792aa716e47e32b8b7f05"
 
 [[package]]
 name = "cranelift-isle"
@@ -3498,22 +3387,11 @@ checksum = "def117e190cbbfcdc21b6f6bf16a9e72e1c4161d3e24bf0325162e005342e6ef"
 
 [[package]]
 name = "cranelift-native"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb67a4c8a3180b5f1d77dffcd6317c05386ced42e5a31c7004523a9d99dc85c1"
-dependencies = [
- "cranelift-codegen 0.136.4",
- "libc",
- "target-lexicon 0.13.5",
-]
-
-[[package]]
-name = "cranelift-native"
 version = "0.138.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f141d6357c868a4baa8764a7965a614f044818d6a36d5aeea2b9df572bce4d9"
 dependencies = [
- "cranelift-codegen 0.138.1",
+ "cranelift-codegen",
  "libc",
  "mach2",
  "target-lexicon 0.13.5",
@@ -3521,25 +3399,9 @@ dependencies = [
 
 [[package]]
 name = "cranelift-srcgen"
-version = "0.136.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b533db1679b4b728568bd490da6533cf50974c48a4d7534e78f1e0e02bc39769"
-
-[[package]]
-name = "cranelift-srcgen"
 version = "0.138.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edc821d1689091a9277e0638a6463d8a013cb1f5cae5d5e68b8582feef7b2e3a"
-
-[[package]]
-name = "crc-fast"
-version = "1.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e75b2483e97a5a7da73ac68a05b629f9c53cff58d8ed1c77866079e18b00dba5"
-dependencies = [
- "digest 0.10.7",
- "spin 0.10.0",
-]
 
 [[package]]
 name = "crc32fast"
@@ -3553,7 +3415,7 @@ dependencies = [
 [[package]]
 name = "crdt"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "ciborium",
  "defra-core",
@@ -3684,7 +3546,7 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 [[package]]
 name = "crypto"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "aes-gcm 0.11.1",
  "blst",
@@ -3841,7 +3703,7 @@ dependencies = [
 [[package]]
 name = "cursor"
 version = "0.1.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -4059,7 +3921,7 @@ dependencies = [
 [[package]]
 name = "datastore"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4073,7 +3935,7 @@ dependencies = [
 [[package]]
 name = "db"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "acp",
  "async-stream",
@@ -4125,18 +3987,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "debugid"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bef552e6f588e446098f6ba40d89ac146c8c7b64aade83c051ee00bb5d2bc18d"
-dependencies = [
- "uuid",
-]
-
-[[package]]
 name = "defra-core"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4164,7 +4017,7 @@ dependencies = [
 [[package]]
 name = "defra-http"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "acp",
  "async-stream",
@@ -4209,7 +4062,7 @@ dependencies = [
 [[package]]
 name = "defra-node"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "acp",
  "async-trait",
@@ -4254,7 +4107,7 @@ dependencies = [
 [[package]]
 name = "defra-p2p-adapter"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "acp",
  "async-trait",
@@ -4300,7 +4153,7 @@ dependencies = [
 [[package]]
 name = "defra-pinc"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4339,7 +4192,7 @@ dependencies = [
 [[package]]
 name = "defra-version"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "serde",
 ]
@@ -4511,13 +4364,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "directories-next"
-version = "2.0.0"
+name = "directories"
+version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "339ee130d97a610ea5a5872d2bbb130fdf68884ff09d3028b81bec8a1ac23bbc"
+checksum = "16f5094c54661b38d03bd7e50df373292118db60b585c08a411c6d840017fe7d"
 dependencies = [
- "cfg-if",
- "dirs-sys-next",
+ "dirs-sys",
 ]
 
 [[package]]
@@ -4546,19 +4398,8 @@ checksum = "e01a3366d27ee9890022452ee61b2b63a67e6f13f58900b651ff5665f0bb1fab"
 dependencies = [
  "libc",
  "option-ext",
- "redox_users 0.5.2",
+ "redox_users",
  "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "dirs-sys-next"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ebda144c4fe02d1f7ea1a7d9641b6fc6b580adcfa024ae48797ecdeb6825b4d"
-dependencies = [
- "libc",
- "redox_users 0.4.6",
- "winapi",
 ]
 
 [[package]]
@@ -4619,7 +4460,7 @@ dependencies = [
 [[package]]
 name = "document"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -4791,7 +4632,7 @@ dependencies = [
 [[package]]
 name = "edge"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "async-compat",
  "defra-core",
@@ -5052,7 +4893,7 @@ dependencies = [
 [[package]]
 name = "events"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "async-channel",
  "async-trait",
@@ -5292,12 +5133,6 @@ dependencies = [
  "rustc-hex",
  "static_assertions",
 ]
-
-[[package]]
-name = "fixedbitset"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ce7134b9999ecaf8bcd65542e436736ef32ddca1b3e06094cb6ec5755203b80"
 
 [[package]]
 name = "fixedbitset"
@@ -5591,20 +5426,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fxprof-processed-profile"
-version = "0.8.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25234f20a3ec0a962a61770cfe39ecf03cb529a6e474ad8cff025ed497eda557"
-dependencies = [
- "bitflags 2.13.2",
- "debugid",
- "rustc-hash",
- "serde",
- "serde_derive",
- "serde_json",
-]
-
-[[package]]
 name = "gdk"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5715,7 +5536,7 @@ dependencies = [
  "log",
  "rustversion",
  "windows-link 0.1.3",
- "windows-result 0.3.4",
+ "windows-result 0.4.1",
 ]
 
 [[package]]
@@ -6770,7 +6591,7 @@ dependencies = [
  "ts-rs",
  "url",
  "uuid",
- "wasmtime 49.0.4",
+ "wasmtime",
  "wat",
 ]
 
@@ -7121,6 +6942,8 @@ dependencies = [
  "aead 0.6.1",
  "aes 0.9.4",
  "aes-gcm 0.11.1",
+ "afterburner-cloud",
+ "afterburner-node-compat",
  "ahash",
  "aho-corasick",
  "allocator-api2",
@@ -7141,7 +6964,7 @@ dependencies = [
  "compact_str 0.9.1",
  "const-hex",
  "core-foundation-sys",
- "cranelift-bitset 0.138.1",
+ "cranelift-bitset",
  "crossbeam-epoch",
  "crossbeam-utils",
  "crypto-common 0.1.7",
@@ -7150,6 +6973,7 @@ dependencies = [
  "curve25519-dalek 5.0.0",
  "data-encoding",
  "db",
+ "defra-http",
  "defra-p2p-adapter",
  "deranged",
  "derive_more 2.1.1",
@@ -7227,8 +7051,7 @@ dependencies = [
  "ppv-lite86",
  "prettyplease",
  "proc-macro2",
- "pulley-interpreter 49.0.4",
- "pulley-interpreter 51.0.1",
+ "pulley-interpreter",
  "quote",
  "rand 0.8.5",
  "rand 0.9.2",
@@ -7268,18 +7091,17 @@ dependencies = [
  "time-macros",
  "toml_datetime 1.1.1+spec-1.1.0",
  "toml_parser",
- "tower",
  "tracing",
  "tracing-core",
  "ts-rs",
  "typenum",
  "url",
  "uuid",
- "wasm-encoder 0.258.3",
- "wasmparser 0.258.3",
- "wasmtime-environ 49.0.4",
- "wasmtime-internal-core 49.0.4",
- "wasmtime-internal-core 51.0.1",
+ "wasm-encoder 0.263.0",
+ "wasmparser 0.263.0",
+ "wasmtime",
+ "wasmtime-environ",
+ "wasmtime-internal-core",
  "winnow 0.7.15",
  "winnow 1.0.1",
  "zerocopy",
@@ -8177,7 +7999,7 @@ checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 [[package]]
 name = "identity"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "base64 0.23.1",
  "crypto",
@@ -8413,7 +8235,7 @@ dependencies = [
 [[package]]
 name = "inputs"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "defra-core",
  "edge",
@@ -8566,26 +8388,6 @@ name = "itoa"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
-
-[[package]]
-name = "ittapi"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b996fe614c41395cdaedf3cf408a9534851090959d90d54a535f675550b64b1"
-dependencies = [
- "anyhow",
- "ittapi-sys",
- "log",
-]
-
-[[package]]
-name = "ittapi-sys"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52f5385394064fa2c886205dba02598013ce83d3e92d33dbdc0c52fe0e7bf4fc"
-dependencies = [
- "cc",
-]
 
 [[package]]
 name = "javascriptcore-rs"
@@ -8812,7 +8614,7 @@ dependencies = [
 [[package]]
 name = "jsonrpsee-server"
 version = "0.26.1"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "futures-util",
  "http",
@@ -8996,7 +8798,7 @@ dependencies = [
 [[package]]
 name = "keyring"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "aes-gcm 0.11.1",
  "aes-kw 0.3.1",
@@ -9014,7 +8816,7 @@ dependencies = [
 [[package]]
 name = "kms"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "acp",
  "async-channel",
@@ -9152,7 +8954,7 @@ checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 [[package]]
 name = "lens"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -9166,7 +8968,7 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "tracing",
- "wasmtime 51.0.1",
+ "wasmtime",
  "workers",
 ]
 
@@ -9876,7 +9678,7 @@ dependencies = [
 [[package]]
 name = "net"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "bytes",
  "edge",
@@ -10035,9 +9837,9 @@ dependencies = [
 
 [[package]]
 name = "nuclei"
-version = "0.5.9"
+version = "0.5.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a2197db20cb0d67d92d45501ae92b7f382f36f4e54a88f4be960622ef553a44"
+checksum = "a50d138ad6ba4172035e7346b94a7a0e63d93f61e4332d7c5bd59e583fd05a61"
 dependencies = [
  "futures-core",
  "futures-io",
@@ -10052,9 +9854,9 @@ dependencies = [
 
 [[package]]
 name = "nuclei-macros"
-version = "0.5.9"
+version = "0.5.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d1ee2ac413a92fd8864f89640633d32c5d4c994e1423dbe48777878f43bd9d1"
+checksum = "ebc40a00526e2f63cb0d75a73514d1c2490a5476edb6a279f0d59c1470211311"
 
 [[package]]
 name = "num"
@@ -11101,7 +10903,7 @@ dependencies = [
 [[package]]
 name = "p2p"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "acp",
  "async-trait",
@@ -11423,16 +11225,6 @@ checksum = "89815c69d36021a140146f26659a81d6c2afa33d216d736dd4be5381a7362220"
 dependencies = [
  "pest",
  "sha2 0.10.9",
-]
-
-[[package]]
-name = "petgraph"
-version = "0.6.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4c5cc86750666a3ed20bdaf5ca2a0344f9c67674cae0515bec2da16fbaa47db"
-dependencies = [
- "fixedbitset 0.4.2",
- "indexmap 2.14.0",
 ]
 
 [[package]]
@@ -12276,7 +12068,7 @@ dependencies = [
 [[package]]
 name = "prolly"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "rapidhash",
  "sha2 0.10.9",
@@ -12375,37 +12167,14 @@ dependencies = [
 
 [[package]]
 name = "pulley-interpreter"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5cd3de43f4f4cff536de8902097edbdf749321b97dda548f36a37918eb85bba3"
-dependencies = [
- "cranelift-bitset 0.136.4",
- "log",
- "pulley-macros 49.0.4",
- "wasmtime-internal-core 49.0.4",
-]
-
-[[package]]
-name = "pulley-interpreter"
 version = "51.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8345a00a393704a3195710f11800eb86a35ddee962cc2051eb20a0bb40da594d"
 dependencies = [
- "cranelift-bitset 0.138.1",
+ "cranelift-bitset",
  "log",
- "pulley-macros 51.0.1",
- "wasmtime-internal-core 51.0.1",
-]
-
-[[package]]
-name = "pulley-macros"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8319a8fa5269b4895957f8795861c42822bd26218e495f70060a963323d94847"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
+ "pulley-macros",
+ "wasmtime-internal-core",
 ]
 
 [[package]]
@@ -12443,7 +12212,7 @@ dependencies = [
 [[package]]
 name = "query"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "acp",
  "async-graphql",
@@ -12910,17 +12679,6 @@ dependencies = [
 
 [[package]]
 name = "redox_users"
-version = "0.4.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba009ff324d1fc1b900bd1fdb31564febe58a8ccc8a6fdbb93b543d33b13ca43"
-dependencies = [
- "getrandom 0.2.17",
- "libredox",
- "thiserror 1.0.69",
-]
-
-[[package]]
-name = "redox_users"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a4e608c6638b9c18977b00b475ac1f28d14e84b27d8d42f70e0bf1e3dec127ac"
@@ -13049,7 +12807,7 @@ dependencies = [
 [[package]]
 name = "replication-filter"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "kovan-map",
  "p2p",
@@ -13724,7 +13482,7 @@ dependencies = [
 [[package]]
 name = "schema"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "cid",
  "defra-core",
@@ -14731,7 +14489,7 @@ dependencies = [
 [[package]]
 name = "storage"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "async-trait",
  "bm25",
@@ -15456,7 +15214,7 @@ dependencies = [
 [[package]]
 name = "telemetry"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "rapidhash",
  "regolith",
@@ -15720,9 +15478,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.54.1"
+version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "bytes",
  "libc",
@@ -16595,7 +16353,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "vera"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "acp",
  "alloy-primitives",
@@ -16641,7 +16399,7 @@ dependencies = [
 [[package]]
 name = "vera-app"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "alloy-primitives",
  "commonware-codec",
@@ -16667,7 +16425,7 @@ dependencies = [
 [[package]]
 name = "vera-backend"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "alloy-primitives",
  "bytes",
@@ -16689,7 +16447,7 @@ dependencies = [
 [[package]]
 name = "vera-cli"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "libc",
 ]
@@ -16697,7 +16455,7 @@ dependencies = [
 [[package]]
 name = "vera-client"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
@@ -16732,7 +16490,7 @@ dependencies = [
 [[package]]
 name = "vera-config"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "commonware-codec",
  "commonware-cryptography",
@@ -16747,7 +16505,7 @@ dependencies = [
 [[package]]
 name = "vera-consensus"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "commonware-codec",
  "parking_lot 0.12.5",
@@ -16758,7 +16516,7 @@ dependencies = [
 [[package]]
 name = "vera-crypto"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "ark-bls12-381",
  "ark-ec",
@@ -16786,7 +16544,7 @@ dependencies = [
 [[package]]
 name = "vera-delegation"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "acp",
  "alloy-primitives",
@@ -16813,7 +16571,7 @@ dependencies = [
 [[package]]
 name = "vera-domain"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "alloy-primitives",
  "alloy-rlp",
@@ -16835,7 +16593,7 @@ dependencies = [
 [[package]]
 name = "vera-embedded"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
@@ -16861,7 +16619,7 @@ dependencies = [
 [[package]]
 name = "vera-executor"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
@@ -16884,7 +16642,7 @@ dependencies = [
 [[package]]
 name = "vera-genesis"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "alloy-primitives",
  "commonware-codec",
@@ -16904,7 +16662,7 @@ dependencies = [
 [[package]]
 name = "vera-identity"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -16913,7 +16671,7 @@ dependencies = [
 [[package]]
 name = "vera-indexer"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "alloy-primitives",
  "parking_lot 0.12.5",
@@ -16925,7 +16683,7 @@ dependencies = [
 [[package]]
 name = "vera-jsonrpc"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "alloy-primitives",
  "async-trait",
@@ -16951,7 +16709,7 @@ dependencies = [
 [[package]]
 name = "vera-light-client"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "alloy-primitives",
  "commonware-codec",
@@ -16979,7 +16737,7 @@ dependencies = [
 [[package]]
 name = "vera-modules"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
@@ -17006,7 +16764,7 @@ dependencies = [
 [[package]]
 name = "vera-node"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "alloy-primitives",
  "alloy-rlp",
@@ -17066,7 +16824,7 @@ dependencies = [
 [[package]]
 name = "vera-permission"
 version = "0.3.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6#a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=a62c8aa878aa5e484a920da6ed6bf850cb0fde49#a62c8aa878aa5e484a920da6ed6bf850cb0fde49"
 dependencies = [
  "alloy-primitives",
  "bytes",
@@ -17258,43 +17016,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasm-compose"
-version = "0.258.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27dc71f96d21a8b9153da9005c603f4f20d5781b7e6d2675ea0ca5def8713b75"
-dependencies = [
- "anyhow",
- "heck 0.5.0",
- "indexmap 2.14.0",
- "log",
- "petgraph",
- "smallvec",
- "wasm-encoder 0.258.3",
- "wasmparser 0.258.3",
- "wat",
-]
-
-[[package]]
-name = "wasm-encoder"
-version = "0.258.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f64765e43c000fae008a48db8b288e175e237fc9ce20a26586836878c1bee89f"
-dependencies = [
- "leb128fmt",
- "wasmparser 0.258.3",
-]
-
-[[package]]
-name = "wasm-encoder"
-version = "0.260.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1e9692da9ef627c5ee12b45378f68ac2689ce306f88078f5cf849b7c3444ed8"
-dependencies = [
- "leb128fmt",
- "wasmparser 0.260.0",
-]
-
-[[package]]
 name = "wasm-encoder"
 version = "0.263.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17305,15 +17026,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasm-metadata"
-version = "0.258.3"
+name = "wasm-encoder"
+version = "0.264.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47e10808eb27efde692f1b1706089fe19296728bf872291f5b4e0d50fba88f2f"
+checksum = "574848c680febb315739f766586b322da8ef271572c495ff5504c780d5de40ad"
 dependencies = [
- "anyhow",
- "indexmap 2.14.0",
- "wasm-encoder 0.258.3",
- "wasmparser 0.258.3",
+ "leb128fmt",
+ "wasmparser 0.264.0",
 ]
 
 [[package]]
@@ -17343,32 +17062,6 @@ dependencies = [
 
 [[package]]
 name = "wasmparser"
-version = "0.258.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe9269dd817e0e7021bf534ccd9761bc2d64778b6708e41228b8439d75eaa0b1"
-dependencies = [
- "bitflags 2.13.2",
- "hashbrown 0.17.1",
- "indexmap 2.14.0",
- "semver 1.0.28",
- "serde",
-]
-
-[[package]]
-name = "wasmparser"
-version = "0.260.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c94519d78304dc4a4bb5925eda6ff153bf06167467cff9233dc9593bae28fdd"
-dependencies = [
- "bitflags 2.13.2",
- "hashbrown 0.17.1",
- "indexmap 2.14.0",
- "semver 1.0.28",
- "serde",
-]
-
-[[package]]
-name = "wasmparser"
 version = "0.263.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4f5fa0a054ae153606df820eb0a84213e28cda41bbe04ba2628e71b6ba100fcb"
@@ -17381,14 +17074,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasmprinter"
-version = "0.258.3"
+name = "wasmparser"
+version = "0.264.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14a457ba8670a3db3d357c1aeac3ed4fe378a76054a221789f0df0ea507e292b"
+checksum = "fef67d509e777f18cd3854c71b8ed194dec928860e306f620077d9b7c9b32224"
 dependencies = [
- "anyhow",
- "termcolor",
- "wasmparser 0.258.3",
+ "bitflags 2.13.2",
+ "indexmap 2.14.0",
+ "semver 1.0.28",
 ]
 
 [[package]]
@@ -17404,59 +17097,6 @@ dependencies = [
 
 [[package]]
 name = "wasmtime"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36abb25de5518707e5ba96b586366b09db168d2d4976cb9dac57265a317497ea"
-dependencies = [
- "addr2line",
- "async-trait",
- "bitflags 2.13.2",
- "bumpalo",
- "bytes",
- "cc",
- "encoding_rs",
- "futures",
- "fxprof-processed-profile",
- "gimli",
- "ittapi",
- "libc",
- "log",
- "mach2",
- "memfd",
- "object",
- "once_cell",
- "postcard",
- "pulley-interpreter 49.0.4",
- "rayon",
- "rustix",
- "semver 1.0.28",
- "serde",
- "serde_derive",
- "serde_json",
- "smallvec",
- "target-lexicon 0.13.5",
- "tempfile",
- "wasm-compose",
- "wasm-encoder 0.258.3",
- "wasmparser 0.258.3",
- "wasmtime-environ 49.0.4",
- "wasmtime-internal-cache",
- "wasmtime-internal-component-macro 49.0.4",
- "wasmtime-internal-component-util 49.0.4",
- "wasmtime-internal-core 49.0.4",
- "wasmtime-internal-cranelift 49.0.4",
- "wasmtime-internal-fiber 49.0.4",
- "wasmtime-internal-jit-debug 49.0.4",
- "wasmtime-internal-jit-icache-coherence 49.0.4",
- "wasmtime-internal-unwinder 49.0.4",
- "wasmtime-internal-versioned-export-macros 49.0.4",
- "wat",
- "windows-sys 0.61.2",
- "wit-parser 0.258.3",
-]
-
-[[package]]
-name = "wasmtime"
 version = "51.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4fe4d7f7bae504c067d5eaf3c990f706f416d9aba0c86fbd17f69aa1625514c9"
@@ -17466,7 +17106,9 @@ dependencies = [
  "bitflags 2.13.2",
  "bumpalo",
  "cc",
+ "encoding_rs",
  "futures",
+ "indexmap 2.14.0",
  "libc",
  "log",
  "mach2",
@@ -17474,54 +17116,28 @@ dependencies = [
  "object",
  "once_cell",
  "postcard",
- "pulley-interpreter 51.0.1",
+ "pulley-interpreter",
+ "rayon",
  "rustix",
+ "semver 1.0.28",
  "serde",
  "serde_derive",
  "smallvec",
  "target-lexicon 0.13.5",
  "wasmparser 0.263.0",
- "wasmtime-environ 51.0.1",
- "wasmtime-internal-component-macro 51.0.1",
- "wasmtime-internal-core 51.0.1",
- "wasmtime-internal-cranelift 51.0.1",
- "wasmtime-internal-fiber 51.0.1",
- "wasmtime-internal-jit-debug 51.0.1",
- "wasmtime-internal-jit-icache-coherence 51.0.1",
- "wasmtime-internal-unwinder 51.0.1",
- "wasmtime-internal-versioned-export-macros 51.0.1",
+ "wasmtime-environ",
+ "wasmtime-internal-cache",
+ "wasmtime-internal-component-macro",
+ "wasmtime-internal-component-util",
+ "wasmtime-internal-core",
+ "wasmtime-internal-cranelift",
+ "wasmtime-internal-fiber",
+ "wasmtime-internal-jit-debug",
+ "wasmtime-internal-jit-icache-coherence",
+ "wasmtime-internal-unwinder",
+ "wasmtime-internal-versioned-export-macros",
+ "wat",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "wasmtime-environ"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92f16a4d09fb1fbf2dcfeddb9818e1517a258e13b505b3bfdadcf47a19bf31ca"
-dependencies = [
- "anyhow",
- "cpp_demangle",
- "cranelift-bforest 0.136.4",
- "cranelift-bitset 0.136.4",
- "cranelift-entity 0.136.4",
- "gimli",
- "hashbrown 0.17.1",
- "indexmap 2.14.0",
- "log",
- "object",
- "postcard",
- "rustc-demangle",
- "semver 1.0.28",
- "serde",
- "serde_derive",
- "sha2 0.10.9",
- "smallvec",
- "target-lexicon 0.13.5",
- "wasm-encoder 0.258.3",
- "wasmparser 0.258.3",
- "wasmprinter 0.258.3",
- "wasmtime-internal-component-util 49.0.4",
- "wasmtime-internal-core 49.0.4",
 ]
 
 [[package]]
@@ -17532,9 +17148,9 @@ checksum = "e121151e0fd47b956f9b6bc7959a0a48e10e4947ef133515073a7c3a952845f8"
 dependencies = [
  "anyhow",
  "cpp_demangle",
- "cranelift-bforest 0.138.1",
- "cranelift-bitset 0.138.1",
- "cranelift-entity 0.138.1",
+ "cranelift-bforest",
+ "cranelift-bitset",
+ "cranelift-entity",
  "gimli",
  "hashbrown 0.17.1",
  "indexmap 2.14.0",
@@ -17549,19 +17165,19 @@ dependencies = [
  "target-lexicon 0.13.5",
  "wasm-encoder 0.263.0",
  "wasmparser 0.263.0",
- "wasmprinter 0.263.0",
- "wasmtime-internal-component-util 51.0.1",
- "wasmtime-internal-core 51.0.1",
+ "wasmprinter",
+ "wasmtime-internal-component-util",
+ "wasmtime-internal-core",
 ]
 
 [[package]]
 name = "wasmtime-internal-cache"
-version = "49.0.4"
+version = "51.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96e4469e885ac50f8dc06337245f9905b22c68d55416267f9afd07f7f76687be"
+checksum = "6c24f0dc7319a8b3b771b6586257deb9cba8e17d92412154ecf0062ceb51bfcb"
 dependencies = [
  "base64 0.22.1",
- "directories-next",
+ "directories",
  "log",
  "postcard",
  "rustix",
@@ -17569,24 +17185,9 @@ dependencies = [
  "serde_derive",
  "sha2 0.10.9",
  "toml 1.1.6+spec-1.1.0",
- "wasmtime-environ 49.0.4",
+ "wasmtime-environ",
  "windows-sys 0.61.2",
- "zstd 0.13.3",
-]
-
-[[package]]
-name = "wasmtime-internal-component-macro"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4fca03bd4425856574c0807d1dee16fad43f947feaf4e9ae1d2129596ee4de4"
-dependencies = [
- "anyhow",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "wasmtime-internal-component-util 49.0.4",
- "wasmtime-internal-wit-bindgen 49.0.4",
- "wit-parser 0.258.3",
+ "zstd 0.14.0",
 ]
 
 [[package]]
@@ -17599,16 +17200,10 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
- "wasmtime-internal-component-util 51.0.1",
- "wasmtime-internal-wit-bindgen 51.0.1",
- "wit-parser 0.263.0",
+ "wasmtime-internal-component-util",
+ "wasmtime-internal-wit-bindgen",
+ "wit-parser",
 ]
-
-[[package]]
-name = "wasmtime-internal-component-util"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4006009fc3598af4e895ab18c6c33d2c6b7c657b1bd0a755ca7ee1abef6f0c16"
 
 [[package]]
 name = "wasmtime-internal-component-util"
@@ -17618,9 +17213,9 @@ checksum = "56db007f81976ef523c554928318e1ec5cb1e65247f9c964a9f223cab063d99e"
 
 [[package]]
 name = "wasmtime-internal-core"
-version = "49.0.4"
+version = "51.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "947a732ad659f42c10ec639706fc8cb1f068dd9a55eebde8a1f24dfd06dfa525"
+checksum = "07cb09d8608a4343c2f039f4ed8ef734c08733887e5e50a19711668c324a1efd"
 dependencies = [
  "anyhow",
  "hashbrown 0.17.1",
@@ -17629,80 +17224,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasmtime-internal-core"
-version = "51.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07cb09d8608a4343c2f039f4ed8ef734c08733887e5e50a19711668c324a1efd"
-dependencies = [
- "hashbrown 0.17.1",
- "libm",
- "serde",
-]
-
-[[package]]
-name = "wasmtime-internal-cranelift"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fbfb8b455d524939e03df42e3e749f8e26e26ba2acd8b08fa00b3bda55686750"
-dependencies = [
- "cranelift-codegen 0.136.4",
- "cranelift-control 0.136.4",
- "cranelift-entity 0.136.4",
- "cranelift-frontend 0.136.4",
- "cranelift-native 0.136.4",
- "gimli",
- "itertools 0.14.0",
- "log",
- "object",
- "pulley-interpreter 49.0.4",
- "smallvec",
- "target-lexicon 0.13.5",
- "thiserror 2.0.21",
- "wasmparser 0.258.3",
- "wasmtime-environ 49.0.4",
- "wasmtime-internal-core 49.0.4",
- "wasmtime-internal-unwinder 49.0.4",
- "wasmtime-internal-versioned-export-macros 49.0.4",
-]
-
-[[package]]
 name = "wasmtime-internal-cranelift"
 version = "51.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "158d190d15edb4baec25ea293c79b905b389c2354fccc6a59ae31974a30f024c"
 dependencies = [
- "cranelift-codegen 0.138.1",
- "cranelift-control 0.138.1",
- "cranelift-entity 0.138.1",
- "cranelift-frontend 0.138.1",
- "cranelift-native 0.138.1",
+ "cranelift-codegen",
+ "cranelift-control",
+ "cranelift-entity",
+ "cranelift-frontend",
+ "cranelift-native",
  "gimli",
  "itertools 0.14.0",
  "log",
  "object",
- "pulley-interpreter 51.0.1",
+ "pulley-interpreter",
  "smallvec",
  "target-lexicon 0.13.5",
  "thiserror 2.0.21",
  "wasmparser 0.263.0",
- "wasmtime-environ 51.0.1",
- "wasmtime-internal-core 51.0.1",
- "wasmtime-internal-unwinder 51.0.1",
- "wasmtime-internal-versioned-export-macros 51.0.1",
-]
-
-[[package]]
-name = "wasmtime-internal-fiber"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd8aa8711f68b2cdd94c2b85ba5c8317edaa1ac4ee0a0534b957123680239307"
-dependencies = [
- "cc",
- "libc",
- "rustix",
- "wasmtime-environ 49.0.4",
- "wasmtime-internal-versioned-export-macros 49.0.4",
- "windows-sys 0.61.2",
+ "wasmtime-environ",
+ "wasmtime-internal-core",
+ "wasmtime-internal-unwinder",
+ "wasmtime-internal-versioned-export-macros",
 ]
 
 [[package]]
@@ -17714,21 +17258,9 @@ dependencies = [
  "cc",
  "libc",
  "rustix",
- "wasmtime-environ 51.0.1",
- "wasmtime-internal-versioned-export-macros 51.0.1",
+ "wasmtime-environ",
+ "wasmtime-internal-versioned-export-macros",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "wasmtime-internal-jit-debug"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e873e4504faf50aa8ce255d6ea7210d87b39d5f379c2486782e2c5f179c70ca8"
-dependencies = [
- "cc",
- "object",
- "rustix",
- "wasmtime-internal-versioned-export-macros 49.0.4",
 ]
 
 [[package]]
@@ -17738,18 +17270,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2153e59eefff0626431d2c8eea389db01b3e10fcaeaf17a1c034772213902d73"
 dependencies = [
  "cc",
- "wasmtime-internal-versioned-export-macros 51.0.1",
-]
-
-[[package]]
-name = "wasmtime-internal-jit-icache-coherence"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "197ab1fda5da958a5c0b8a97eb241beafc48ac568b82ef4f12f38d6866c74173"
-dependencies = [
- "libc",
- "wasmtime-internal-core 49.0.4",
- "windows-sys 0.61.2",
+ "wasmtime-internal-versioned-export-macros",
 ]
 
 [[package]]
@@ -17759,20 +17280,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "25b5537454e038b22b38404f9efacb376fa65957064e5b39dff6b044ed46e007"
 dependencies = [
  "libc",
- "wasmtime-internal-core 51.0.1",
+ "wasmtime-internal-core",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "wasmtime-internal-unwinder"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5577f3a5a979a7c3b1b23c1e9f13e70a8583acc8828471ec56f282117fc4952b"
-dependencies = [
- "cranelift-codegen 0.136.4",
- "log",
- "object",
- "wasmtime-environ 49.0.4",
 ]
 
 [[package]]
@@ -17781,21 +17290,10 @@ version = "51.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2f4f72e4d5be23320ee4dd70c8020e6ce861a0fb2851e91be91cbc842debddf8"
 dependencies = [
- "cranelift-codegen 0.138.1",
+ "cranelift-codegen",
  "log",
  "object",
- "wasmtime-environ 51.0.1",
-]
-
-[[package]]
-name = "wasmtime-internal-versioned-export-macros"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6399c9c4050ed431cf66e21c05fadd6f9731db44476f452f8c7142b4597b883"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
+ "wasmtime-environ",
 ]
 
 [[package]]
@@ -17811,20 +17309,6 @@ dependencies = [
 
 [[package]]
 name = "wasmtime-internal-wit-bindgen"
-version = "49.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4eaf45d4da7681d234bb6efd846b4a528b08a75384a7fc23f125d0145364b06"
-dependencies = [
- "anyhow",
- "bitflags 2.13.2",
- "heck 0.5.0",
- "indexmap 2.14.0",
- "wit-component 0.258.3",
- "wit-parser 0.258.3",
-]
-
-[[package]]
-name = "wasmtime-internal-wit-bindgen"
 version = "51.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9d9a611c2a63d553eee62a0555114ab221c54ae30d08d50b92f2ac2e449baa7"
@@ -17833,21 +17317,21 @@ dependencies = [
  "bitflags 2.13.2",
  "heck 0.5.0",
  "indexmap 2.14.0",
- "wit-component 0.263.0",
- "wit-parser 0.263.0",
+ "wit-component",
+ "wit-parser",
 ]
 
 [[package]]
 name = "wasmtime-wasi-io"
-version = "49.0.4"
+version = "51.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8cdff38d1c730bdaf4fcfbe0eedf3265fb9c7a4deb119deecbfc1c1778950716"
+checksum = "ad8ac873113e37bf22bbd58523ea82d45591eeb4f71e06809534d3950345718c"
 dependencies = [
  "async-trait",
  "bytes",
  "futures",
  "tracing",
- "wasmtime 49.0.4",
+ "wasmtime",
 ]
 
 [[package]]
@@ -17861,24 +17345,24 @@ dependencies = [
 
 [[package]]
 name = "wast"
-version = "260.0.0"
+version = "264.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17573754cde137d26852892330414efb6d1d33480adcd10e8825d092b2132229"
+checksum = "398d8ec24feb170a7225c6111ed41b3a25ed592c1fdd12671669036570352ef5"
 dependencies = [
  "bumpalo",
  "leb128fmt",
  "memchr",
  "unicode-width",
- "wasm-encoder 0.260.0",
+ "wasm-encoder 0.264.0",
 ]
 
 [[package]]
 name = "wat"
-version = "1.260.0"
+version = "1.264.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f56de9341c410d04121da51dd16c11d095cb6a914bd2b2850cd3c60558c0c15"
+checksum = "503b6b35edf5f4dd672a2a3104a377744f340d65d10d4214546fe6892f956f93"
 dependencies = [
- "wast 260.0.0",
+ "wast 264.0.0",
 ]
 
 [[package]]
@@ -18054,41 +17538,41 @@ checksum = "72069c3113ab32ab29e5584db3c6ec55d416895e60715417b5b883a357c3e471"
 
 [[package]]
 name = "wiggle"
-version = "49.0.4"
+version = "51.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af3872869836d404f722e2361f869c09630e43a73fcc7060f7892a929b74b6a3"
+checksum = "36dcc8cb077bd8991eb26d0190cb63cc7fd7d033d1abb9c0b3f4eb5fd03f6ef9"
 dependencies = [
  "bitflags 2.13.2",
  "thiserror 2.0.21",
  "tracing",
- "wasmtime 49.0.4",
- "wasmtime-environ 49.0.4",
+ "wasmtime",
+ "wasmtime-environ",
  "wiggle-macro",
 ]
 
 [[package]]
 name = "wiggle-generate"
-version = "49.0.4"
+version = "51.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf7e31dec6de37e7e848aecbad54777dd246cd440a1a547ab1a1e31c27f55e49"
+checksum = "b13bfe3a3aef0a335151faad73c0e71230b256f12e62906a54ac8ecaba42f7be"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
  "quote",
- "syn 2.0.119",
- "wasmtime-environ 49.0.4",
+ "syn 3.0.10",
+ "wasmtime-environ",
  "witx",
 ]
 
 [[package]]
 name = "wiggle-macro"
-version = "49.0.4"
+version = "51.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a2af323f33b28ea84b24e2bccef19e51c7a75aa1d2929280ad1a4865f2877dcc"
+checksum = "b11f0bb75ccff8412c06cfd015a4ecac5669e18482ed05559e4f4180ed0b2f3d"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
  "wiggle-generate",
 ]
 
@@ -18114,7 +17598,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -18376,15 +17860,6 @@ dependencies = [
 
 [[package]]
 name = "windows-sys"
-version = "0.48.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "677d2418bec65e3338edb076e806bc1ec15693c5d0104683f2efe857f61056a9"
-dependencies = [
- "windows-targets 0.48.5",
-]
-
-[[package]]
-name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
@@ -18432,21 +17907,6 @@ dependencies = [
  "windows_x86_64_gnu 0.42.2",
  "windows_x86_64_gnullvm 0.42.2",
  "windows_x86_64_msvc 0.42.2",
-]
-
-[[package]]
-name = "windows-targets"
-version = "0.48.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a2fa6e2155d7247be68c096456083145c183cbbbc2764150dda45a87197940c"
-dependencies = [
- "windows_aarch64_gnullvm 0.48.5",
- "windows_aarch64_msvc 0.48.5",
- "windows_i686_gnu 0.48.5",
- "windows_i686_msvc 0.48.5",
- "windows_x86_64_gnu 0.48.5",
- "windows_x86_64_gnullvm 0.48.5",
- "windows_x86_64_msvc 0.48.5",
 ]
 
 [[package]]
@@ -18517,12 +17977,6 @@ checksum = "597a5118570b68bc08d8d59125332c54f1ba9d9adeedeef5b99b02ba2b0698f8"
 
 [[package]]
 name = "windows_aarch64_gnullvm"
-version = "0.48.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b38e32f0abccf9987a4e3079dfb67dcd799fb61361e53e2882c3cbaf0d905d8"
-
-[[package]]
-name = "windows_aarch64_gnullvm"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
@@ -18541,12 +17995,6 @@ checksum = "e08e8864a60f06ef0d0ff4ba04124db8b0fb3be5776a5cd47641e942e58c4d43"
 
 [[package]]
 name = "windows_aarch64_msvc"
-version = "0.48.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc35310971f3b2dbbf3f0690a219f40e2d9afcf64f9ab7cc1be722937c26b4bc"
-
-[[package]]
-name = "windows_aarch64_msvc"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
@@ -18562,12 +18010,6 @@ name = "windows_i686_gnu"
 version = "0.42.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c61d927d8da41da96a81f029489353e68739737d3beca43145c8afec9a31a84f"
-
-[[package]]
-name = "windows_i686_gnu"
-version = "0.48.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a75915e7def60c94dcef72200b9a8e58e5091744960da64ec734a6c6e9b3743e"
 
 [[package]]
 name = "windows_i686_gnu"
@@ -18601,12 +18043,6 @@ checksum = "44d840b6ec649f480a41c8d80f9c65108b92d89345dd94027bfe06ac444d1060"
 
 [[package]]
 name = "windows_i686_msvc"
-version = "0.48.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f55c233f70c4b27f66c523580f78f1004e8b5a8b659e05a4eb49d4166cca406"
-
-[[package]]
-name = "windows_i686_msvc"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
@@ -18622,12 +18058,6 @@ name = "windows_x86_64_gnu"
 version = "0.42.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8de912b8b8feb55c064867cf047dda097f92d51efad5b491dfb98f6bbb70cb36"
-
-[[package]]
-name = "windows_x86_64_gnu"
-version = "0.48.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53d40abd2583d23e4718fddf1ebec84dbff8381c07cae67ff7768bbf19c6718e"
 
 [[package]]
 name = "windows_x86_64_gnu"
@@ -18649,12 +18079,6 @@ checksum = "26d41b46a36d453748aedef1486d5c7a85db22e56aff34643984ea85514e94a3"
 
 [[package]]
 name = "windows_x86_64_gnullvm"
-version = "0.48.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b7b52767868a23d5bab768e390dc5f5c55825b6d30b86c844ff2dc7414044cc"
-
-[[package]]
-name = "windows_x86_64_gnullvm"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
@@ -18670,12 +18094,6 @@ name = "windows_x86_64_msvc"
 version = "0.42.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9aec5da331524158c6d1a4ac0ab1541149c0b9505fde06423b02f5ef0106b9f0"
-
-[[package]]
-name = "windows_x86_64_msvc"
-version = "0.48.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed94fce61571a4006852b7389a063ab983c02eb1bb37b47f8272ce92d06d9538"
 
 [[package]]
 name = "windows_x86_64_msvc"
@@ -18753,25 +18171,6 @@ checksum = "d7249219f66ced02969388cf2bb044a09756a083d0fab1e566056b04d9fbcaa5"
 
 [[package]]
 name = "wit-component"
-version = "0.258.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0fca88950af0c1f42bc77e17315e48798b8d68340171b6d204f62bc19a878a6"
-dependencies = [
- "anyhow",
- "bitflags 2.13.2",
- "indexmap 2.14.0",
- "log",
- "serde",
- "serde_derive",
- "serde_json",
- "wasm-encoder 0.258.3",
- "wasm-metadata 0.258.3",
- "wasmparser 0.258.3",
- "wit-parser 0.258.3",
-]
-
-[[package]]
-name = "wit-component"
 version = "0.263.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4189bd180353b942b788715519dff886517b540e648c6f6e5129f57429945bf7"
@@ -18784,28 +18183,9 @@ dependencies = [
  "serde_derive",
  "serde_json",
  "wasm-encoder 0.263.0",
- "wasm-metadata 0.263.0",
+ "wasm-metadata",
  "wasmparser 0.263.0",
- "wit-parser 0.263.0",
-]
-
-[[package]]
-name = "wit-parser"
-version = "0.258.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72a2127663dcf3ee16614fb0e3c33d5c6c66fec9dad317a8b0fdd3869487a533"
-dependencies = [
- "anyhow",
- "hashbrown 0.17.1",
- "id-arena",
- "indexmap 2.14.0",
- "log",
- "semver 1.0.28",
- "serde",
- "serde_derive",
- "serde_json",
- "unicode-ident",
- "wasmparser 0.258.3",
+ "wit-parser",
 ]
 
 [[package]]
@@ -18854,7 +18234,7 @@ dependencies = [
 [[package]]
 name = "workers"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "libc",
  "rapidhash",
@@ -19022,7 +18402,7 @@ dependencies = [
 [[package]]
 name = "zanzibar"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=dd51d06f5f01da71762cab32acb0693dcb24ea0b#dd51d06f5f01da71762cab32acb0693dcb24ea0b"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=29231235daae877be7558b2cc3d4a2e056185bbf#29231235daae877be7558b2cc3d4a2e056185bbf"
 dependencies = [
  "async-trait",
  "identity",

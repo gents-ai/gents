@@ -57,13 +57,13 @@ memmap2 = "0.9"
 tar = "0.4"
 flate2 = "1"
 semver = "1"
-afterburner-afb = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
-afterburner-core = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
-afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1", default-features = false, features = [
+afterburner-afb = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" }
+afterburner-core = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" }
+afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e", default-features = false, features = [
     "afb-run",
 ] }
 nuclei.workspace = true
-wasmtime = { version = "49", default-features = false, features = ["runtime"] }
+wasmtime = { version = "51", default-features = false, features = ["runtime"] }
 
 [dev-dependencies]
 gents-pack = { path = ".", features = ["test-fixtures", "typescript"] }

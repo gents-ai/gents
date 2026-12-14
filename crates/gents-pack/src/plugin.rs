@@ -765,6 +765,8 @@ pub(crate) fn narrow_manifold(declared: &Manifold, ceiling: &Manifold) -> Manifo
         },
         listen: ListenAccess::None,
         crypto: declared.crypto && ceiling.crypto,
+        // Worker threads have no separate grant in the plugin permission model.
+        worker: false,
         child_process: declared.child_process && ceiling.child_process,
         allow_exit: declared.allow_exit && ceiling.allow_exit,
         http_timeout_ms: match (declared.http_timeout_ms, ceiling.http_timeout_ms) {
