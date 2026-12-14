@@ -309,6 +309,7 @@ def attachingMessage (id sequence : Nat) (attached : List Enrollment.AttachmentR
     MessageEnvelope :=
   { sourceMessage id sequence with
     header := { (sourceMessage id sequence).header with role := .user }
+    nativeId := none
     blocks := (sourceMessage id sequence).blocks ++ attached.map fun file =>
       .media { kind := .document, data := .url file.url } }
 
@@ -325,6 +326,7 @@ def attachedFilesHistory : History :=
 def missingFileHistory : History :=
   { attachedFilesHistory with files := [⟨202, scope.session, note.digest⟩] }
 
+example : attachedFilesHistory.messages.all validNativeShape = true := by native_decide
 example : (copyPrefix attachedFilesHistory child remap childKey 2).files =
     [⟨1201, child.session, pixel.digest⟩] := by native_decide
 example : selfContained (copyPrefix attachedFilesHistory child remap childKey 2)
