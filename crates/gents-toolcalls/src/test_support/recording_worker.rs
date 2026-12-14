@@ -8,6 +8,7 @@ use gents_loop::session_hook::{RequestWorker, WorkerlessControl, WorkerlessForeg
 pub struct RecordingWorker {
     kept: std::sync::Mutex<Vec<String>>,
     released: std::sync::Mutex<Vec<String>>,
+    answered: std::sync::Mutex<Vec<String>>,
 }
 
 impl RecordingWorker {
@@ -20,6 +21,14 @@ impl RecordingWorker {
 
     pub fn released(&self) -> Vec<String> {
         self.released
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    /// The calls the hook answered itself and lent the worker for.
+    pub fn answered(&self) -> Vec<String> {
+        self.answered
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .clone()
@@ -52,10 +61,14 @@ impl RequestWorker for RecordingWorker {
 
     fn released_while_answering<'a>(
         self: Arc<Self>,
-        _tool_name: &'a str,
+        tool_name: &'a str,
         _arguments: &'a str,
         work: WorkerlessControl<'a>,
     ) -> WorkerlessControl<'a> {
+        self.answered
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push(tool_name.to_owned());
         work
     }
 }
