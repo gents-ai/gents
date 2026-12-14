@@ -15,6 +15,8 @@ export type GoalDraft = {
   selectedSessionId: string | null;
   queued: boolean;
   locallyRetained?: true;
+  /** Why the connected runtime cannot take the kept change. */
+  refusal?: string;
   commandJson: string;
   receipt?: GoalSubmissionReceipt;
   result?: GoalControlResult;
@@ -53,6 +55,7 @@ function decode(value: unknown): GoalDraft {
     selectedSessionId: value.selectedSessionId,
     queued: value.queued === true,
     ...(value.locallyRetained === true ? { locallyRetained: true as const } : {}),
+    ...(typeof value.refusal === "string" ? { refusal: value.refusal } : {}),
     commandJson: value.commandJson,
   };
   if (value.receipt !== undefined && !object(value.receipt))

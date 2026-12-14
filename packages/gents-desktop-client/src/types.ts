@@ -271,6 +271,7 @@ export type { GoalSubmissionReference } from "./generated/GoalSubmissionReferenc
 export type { GoalSubmissionReceipt } from "./generated/GoalSubmissionReceipt.js";
 export type { GoalSubmissionOutcome } from "./generated/GoalSubmissionOutcome.js";
 export type { GoalSubmissionRecovery } from "./generated/GoalSubmissionRecovery.js";
+export type { SubmissionWithdrawal } from "./generated/SubmissionWithdrawal.js";
 
 export type { RequestAttachment } from "./generated/RequestAttachment.js";
 export type { AttachmentReference } from "./generated/AttachmentReference.js";

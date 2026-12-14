@@ -83,7 +83,10 @@ it("shows every window the same status and lets no window discard another window
   const request = f.send.mock.calls[0][0];
   // Another window shares the saved drafts but none of this window's memory.
   const other = createChatDelivery(
-    { sendChatMessage: f.send } as unknown as DesktopApiAdapter,
+    {
+      sendChatMessage: f.send,
+      withdrawSubmission: async () => "withdrawn",
+    } as unknown as DesktopApiAdapter,
     { ...f.stores, chat: createChatStore() },
     memorySendAttachments(),
   );

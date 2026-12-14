@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@gents/ui/components/button";
 import { errorWords } from "../../../lib/reasonText";
 import { Notice } from "../../components/Notice";
 import { useApp } from "@/app/AppContext";
 import { workspace } from "@/app/workspace";
 import { navigate } from "@/lib/router";
+import { runtimeName } from "../../../hooks/chatDelivery";
 import {
   goalDraftCommand,
   goalDraftsFor,
@@ -142,7 +144,11 @@ function SavedGoal({
     setBusy(true);
     setError("");
     try {
-      await actions.dismissGoalChange(draft.commandId);
+      const { unasked } = await actions.dismissGoalChange(draft.commandId);
+      if (unasked)
+        toast.info(
+          `Taken back. If it had already reached ${runtimeName(stores, draft.nodeDid)}, it will still take effect there.`,
+        );
     } catch (error) {
       if (mounted.current)
         setError(error instanceof Error ? error.message : String(error));
@@ -150,14 +156,15 @@ function SavedGoal({
       if (mounted.current) setBusy(false);
     }
   }
+  const refusal = draft.rejection?.reason ?? draft.refusal;
   return (
     <Notice
-      tone={draft.rejection ? "destructive" : "info"}
+      tone={refusal ? "destructive" : "info"}
       role="status"
       aria-label="Saved Goal change"
       className="mt-2"
       title={
-        draft.rejection
+        refusal
           ? "The goal change wasn't applied"
           : draft.result
             ? "Goal change saved"
@@ -182,14 +189,14 @@ function SavedGoal({
           >
             {busy ? "Checking…" : "Check goal delivery"}
           </Button>
-          {draft.rejection ? (
+          {refusal ? (
             <Button
               variant="ghost"
               size="sm"
               disabled={busy || disabled}
               onClick={() => void dismiss()}
             >
-              Dismiss saved change
+              {draft.rejection ? "Dismiss saved change" : "Discard saved change"}
             </Button>
           ) : (
             !draft.result &&
@@ -207,9 +214,9 @@ function SavedGoal({
         </>
       }
     >
-      {(draft.rejection || error) && (
+      {(refusal || error) && (
         <p role="alert" tabIndex={0} className="text-destructive">
-          {errorWords(draft.rejection?.reason ?? error)}
+          {errorWords(draft.rejection?.reason || error || draft.refusal!)}
         </p>
       )}
     </Notice>
