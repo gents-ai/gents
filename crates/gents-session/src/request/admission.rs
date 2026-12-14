@@ -1643,12 +1643,15 @@ pub async fn verify_resumed_claim_version(
     };
     let doc_gql = escape_graphql_string(doc);
     let wait = access
-        .execute(&format!(r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc_gql}" }} }}, limit: 1) {{ node_did claim_cid }} }}"#))
+        .execute(&format!(r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc_gql}" }} }}, limit: 1) {{ node_did claim_cid wait_kind }} }}"#))
         .await
         .map_err(AgentRequestAdmissionError::unavailable)?;
     let Some(wait) = wait.pointer("/data/AgentRequestBackendWait/0") else {
         return Ok(false);
     };
+    let wait_kind = crate::request::lifecycle::WaitKind::from_persisted(
+        wait.get("wait_kind").and_then(serde_json::Value::as_str),
+    );
     if wait.get("node_did").and_then(serde_json::Value::as_str) != current.node_did.as_deref() {
         return Ok(false);
     }
@@ -1710,7 +1713,10 @@ pub async fn verify_resumed_claim_version(
             .backend_id
             .as_deref()
             .is_some_and(|backend| !backend.trim().is_empty())
-            && current.backend_id == claimed.backend_id,
+            && crate::request::lifecycle::wake_backend_allowed(
+                wait_kind,
+                current.backend_id == claimed.backend_id,
+            ),
     };
     Ok(resume_claim_valid(&facts))
 }

@@ -328,7 +328,11 @@ where
             )
             .await
             .map_err(|fallback_error| {
-                if fallback_error.aggregate_token_budget_exhaustion().is_some() {
+                if crate::loop_stream::ProviderConfigurationGuardError::in_chain(&fallback_error)
+                    .is_some()
+                {
+                    CompactionError::ConfigurationUnavailable(Box::new(fallback_error))
+                } else if fallback_error.aggregate_token_budget_exhaustion().is_some() {
                     CompactionError::FallbackBudgetExhausted(fallback_error)
                 } else {
                     CompactionError::FallbackProviderFailure {
@@ -347,6 +351,9 @@ where
             })
         }
         Err(error) => {
+            if crate::loop_stream::ProviderConfigurationGuardError::in_chain(&error).is_some() {
+                return Err(CompactionError::ConfigurationUnavailable(Box::new(error)));
+            }
             if error.aggregate_token_budget_exhaustion().is_some() {
                 return Err(CompactionError::GuidedBudgetExhausted(error));
             }
@@ -374,6 +381,7 @@ where
             Err(CompactionError::GuidedProviderFailure {
                 deadline_context,
                 diagnostic: bounded_error_diagnostic(&ErrorChain(&error).to_string()),
+                source: Box::new(error),
             })
         }
     }

@@ -580,6 +580,7 @@ pub(crate) struct AgentDocumentInputs<'a> {
     pub(crate) node: Arc<defra_node::Node>,
     pub(crate) configuration_documents:
         Vec<gents_inference::resolved::SelectedConfigurationDocument>,
+    pub(crate) summary_inference_doc_ids: Vec<String>,
     pub(crate) context: Option<&'a gents_documents::AgentContext>,
     pub(crate) compaction: Option<gents_documents::CompactionConfig>,
     pub(crate) compaction_inference: Option<gents_inference::resolved::ResolvedInference>,
@@ -599,6 +600,7 @@ pub(crate) fn agent_config_from_documents(
         agent_config,
         node,
         configuration_documents,
+        summary_inference_doc_ids,
         context,
         compaction,
         compaction_inference,
@@ -681,7 +683,8 @@ pub(crate) fn agent_config_from_documents(
                 node,
                 actor,
                 configuration_documents,
-            ),
+            )
+            .with_summary_inference_doc_ids(summary_inference_doc_ids),
         ),
         profile_id: Some(inference.profile.profile_id.clone()),
         agent_did: agent_config.agent_did.clone(),

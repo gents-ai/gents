@@ -132,13 +132,18 @@ pub(super) fn agent_context_documents(
     Ok((context, compaction, summary, tool_selection, agents))
 }
 
+pub(super) struct AgentConfigurationDocuments {
+    pub(super) documents: Vec<gents_inference::resolved::SelectedConfigurationDocument>,
+    pub(super) summary_inference_doc_ids: Vec<String>,
+}
+
 pub(super) fn agent_configuration_documents(
     view: &DocumentRuntimeView,
     behavior_record: &super::super::DocumentRecord<AgentDocument>,
     inference: &gents_inference::resolved::ResolvedInference,
     summary: Option<&gents_inference::resolved::ResolvedInference>,
     resolved_context: Option<&gents_documents::AgentContext>,
-) -> Result<Vec<gents_inference::resolved::SelectedConfigurationDocument>> {
+) -> Result<AgentConfigurationDocuments> {
     let mut configuration_documents =
         vec![gents_inference::resolved::SelectedConfigurationDocument {
             collection: gents_store::collection::Collection::Agent,
@@ -151,9 +156,14 @@ pub(super) fn agent_configuration_documents(
         }];
     let tenant_id = behavior_record.tenant_id.as_str();
     append_inference_selection(view, tenant_id, inference, &mut configuration_documents)?;
+    let summary_start = configuration_documents.len();
     if let Some(summary) = summary {
         append_inference_selection(view, tenant_id, summary, &mut configuration_documents)?;
     }
+    let summary_inference_doc_ids = configuration_documents[summary_start..]
+        .iter()
+        .map(|doc| doc.doc_id.clone())
+        .collect();
     if let Some(context) = resolved_context {
         let context_record = view
             .contexts
@@ -217,7 +227,10 @@ pub(super) fn agent_configuration_documents(
             );
         }
     }
-    Ok(configuration_documents)
+    Ok(AgentConfigurationDocuments {
+        documents: configuration_documents,
+        summary_inference_doc_ids,
+    })
 }
 
 pub(super) async fn resolve_behavior_surfaces(

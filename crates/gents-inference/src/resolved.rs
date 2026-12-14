@@ -49,6 +49,7 @@ pub struct SelectedConfiguration {
     pub node: Arc<defra_node::Node>,
     pub actor: identity::Did,
     pub documents: Vec<SelectedConfigurationDocument>,
+    pub summary_inference_doc_ids: Vec<String>,
 }
 
 impl std::fmt::Debug for SelectedConfiguration {
@@ -57,8 +58,20 @@ impl std::fmt::Debug for SelectedConfiguration {
             .debug_struct("SelectedConfiguration")
             .field("actor", &self.actor)
             .field("documents", &self.documents)
+            .field("summary_inference_doc_ids", &self.summary_inference_doc_ids)
             .finish_non_exhaustive()
     }
+}
+
+pub fn is_inference_collection(collection: gents_store::collection::Collection) -> bool {
+    matches!(
+        collection,
+        gents_store::collection::Collection::InferenceProfile
+            | gents_store::collection::Collection::InferenceBackend
+            | gents_store::collection::Collection::InferenceSampling
+            | gents_store::collection::Collection::InferenceExecution
+            | gents_store::collection::Collection::InferenceRetryPolicy
+    )
 }
 
 impl SelectedConfiguration {
@@ -71,7 +84,93 @@ impl SelectedConfiguration {
             node,
             actor,
             documents,
+            summary_inference_doc_ids: Vec::new(),
         }
+    }
+
+    pub fn with_summary_inference_doc_ids(mut self, doc_ids: Vec<String>) -> Self {
+        self.summary_inference_doc_ids = doc_ids;
+        self
+    }
+
+    pub fn is_summary_inference_document(&self, document: &SelectedConfigurationDocument) -> bool {
+        self.summary_inference_doc_ids
+            .iter()
+            .any(|id| id == &document.doc_id)
+    }
+
+    pub fn is_compaction_document(&self, document: &SelectedConfigurationDocument) -> bool {
+        document.collection == gents_store::collection::Collection::Compaction
+            || self.is_summary_inference_document(document)
+    }
+
+    pub fn is_main_inference_document(&self, document: &SelectedConfigurationDocument) -> bool {
+        is_inference_collection(document.collection)
+            && !self.is_summary_inference_document(document)
+    }
+
+    /// Replaces only the main inference documents with `replacement`'s main
+    /// inference documents, preserving visibility checks on all retained
+    /// non-inference documents (`Agent`, `AgentContext`, `Tools`, `Compaction`,
+    /// `Skill`) and any separate summary-provider documents.
+    pub fn replace_main_inference_from(&self, replacement: &Self) -> Self {
+        let mut documents: Vec<SelectedConfigurationDocument> = self
+            .documents
+            .iter()
+            .filter(|doc| !self.is_main_inference_document(doc))
+            .cloned()
+            .collect();
+        documents.extend(
+            replacement
+                .documents
+                .iter()
+                .filter(|doc| replacement.is_main_inference_document(doc))
+                .cloned(),
+        );
+        Self {
+            node: Arc::clone(&self.node),
+            actor: self.actor.clone(),
+            documents,
+            summary_inference_doc_ids: self.summary_inference_doc_ids.clone(),
+        }
+    }
+
+    /// Replaces only the retained non-inference documents that tool rebinding
+    /// actually rebuilds (`Agent`, `AgentContext`, `Tools`, `Skill`), keeping
+    /// `self`'s main inference documents AND the pinned compactor's `Compaction`
+    /// and summary-provider documents untouched.
+    pub fn replace_rebound_tools_from(&self, replacement: &Self) -> Self {
+        let mut documents: Vec<SelectedConfigurationDocument> = replacement
+            .documents
+            .iter()
+            .filter(|doc| {
+                !replacement.is_main_inference_document(doc)
+                    && !replacement.is_compaction_document(doc)
+            })
+            .cloned()
+            .collect();
+        documents.extend(
+            self.documents
+                .iter()
+                .filter(|doc| {
+                    self.is_main_inference_document(doc) || self.is_compaction_document(doc)
+                })
+                .cloned(),
+        );
+        Self {
+            node: Arc::clone(&self.node),
+            actor: self.actor.clone(),
+            documents,
+            summary_inference_doc_ids: self.summary_inference_doc_ids.clone(),
+        }
+    }
+
+    pub fn main_inference_doc_ids(&self) -> Vec<(gents_store::collection::Collection, String)> {
+        self.documents
+            .iter()
+            .filter(|doc| self.is_main_inference_document(doc))
+            .map(|doc| (doc.collection, doc.doc_id.clone()))
+            .collect()
     }
 }
 

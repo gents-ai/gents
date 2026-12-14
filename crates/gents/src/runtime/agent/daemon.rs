@@ -14,6 +14,7 @@ mod construction;
 mod enrollment_claim_boundary_tests;
 #[cfg(test)]
 mod failure_reason_tests;
+mod in_flight_selection;
 mod inference;
 mod owned_work;
 mod process;
@@ -175,6 +176,9 @@ enum HandleRequestOutcome {
     /// The provider stayed unavailable through the transport budget; the
     /// request may wait for it instead of failing.
     BackendUnavailable(anyhow::Error),
+    /// The selected provider configuration is unavailable; the request pauses
+    /// and may resume on the Agent's reconciled backend once restored.
+    ConfigurationUnavailable(anyhow::Error),
     Interrupted(RequestInterruptionSource),
 }
 

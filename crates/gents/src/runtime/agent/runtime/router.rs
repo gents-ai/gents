@@ -413,6 +413,10 @@ where
                     diagnostic = %diagnostic,
                     "agent unavailable for request"
                 );
+                let parked_for_deferral = request
+                    .execution_generation
+                    .is_some()
+                    .then(|| request.clone());
                 contain_refusal(
                     fail_routed_request_from_snapshot(
                         &routed_snapshot,
@@ -425,6 +429,9 @@ where
                     )
                     .await,
                 )?;
+                if let Some(parked) = parked_for_deferral {
+                    deferred.defer(routed_snapshot.generation, parked);
+                }
             }
             EffectiveAgentAdmission::Unassigned => {
                 tracing::warn!(

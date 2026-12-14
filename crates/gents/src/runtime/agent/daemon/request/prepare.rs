@@ -34,6 +34,8 @@ pub(in crate::runtime::agent::daemon) struct RequestInputs<'a> {
     /// The request's capture scope, which its provider calls are captured in.
     pub(in crate::runtime::agent::daemon) capture:
         Option<&'a std::sync::Arc<gents_inference::rendered_request::scope::RequestCaptureScope>>,
+    pub(in crate::runtime::agent::daemon) in_flight_selection:
+        &'a std::sync::Arc<super::super::in_flight_selection::InFlightSelection>,
     /// The worker lease of this request, so its hook can lend the worker back
     /// while the request only waits on a tool call.
     pub(in crate::runtime::agent::daemon) worker:
@@ -710,6 +712,7 @@ where
             context_calibration.clone(),
             self.compaction_provider_params(request).await?,
         );
+        options.configuration_guard = inputs.in_flight_selection.configuration_guard();
         options.prior_file_activity = prior_file_activity.clone();
         let pre_split = compaction::pre_split_action(options.mode);
         let projected = match pre_split {
