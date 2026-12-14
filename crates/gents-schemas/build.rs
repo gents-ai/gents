@@ -18,38 +18,46 @@ struct TypeDef {
 struct CollectionDef {
     constant: String,
     name: String,
-    path: PathBuf,
+    relative_path: String,
 }
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("out dir"));
-    let agent_dir = manifest.join("schemas/agent");
+    let agent_dir = "schemas/agent";
     let mut types = BTreeMap::new();
     let mut collections = Vec::new();
     let schema_dirs = [
-        agent_dir.clone(),
-        manifest.join("../gents-protocol/schemas/inference"),
-        manifest.join("../gents-protocol/schemas/services"),
+        agent_dir,
+        "../gents-protocol/schemas/inference",
+        "../gents-protocol/schemas/services",
     ];
-    for schema_dir in &schema_dirs {
+    for schema_dir in schema_dirs {
         track_schema(schema_dir);
     }
-    let mut paths: Vec<_> = schema_dirs
+    let mut paths: Vec<(String, PathBuf)> = schema_dirs
         .iter()
         .flat_map(|schema_dir| {
-            fs::read_dir(schema_dir)
+            let dir = manifest.join(schema_dir);
+            fs::read_dir(&dir)
                 .expect("schema directory")
                 .map(|entry| entry.expect("schema entry").path())
                 .filter(|path| path.extension().is_some_and(|ext| ext == "graphql"))
+                .map(move |path| {
+                    let file_name = path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .expect("schema file name is UTF-8");
+                    (format!("{schema_dir}/{file_name}"), path)
+                })
         })
         .collect();
-    paths.sort();
-    for path in paths {
-        track_schema(&path);
+    paths.sort_by(|left, right| left.0.cmp(&right.0));
+    for (relative_path, path) in paths {
+        track_schema(&relative_path);
         let parsed = parse_types(&path);
-        if path.starts_with(&agent_dir) {
-            collections.push(collection(&path, &parsed));
+        if relative_path.starts_with(&format!("{agent_dir}/")) {
+            collections.push(collection(&path, &relative_path, &parsed));
         }
         for parsed in parsed {
             let name = parsed.name.clone();
@@ -72,7 +80,7 @@ fn main() {
     .expect("write generated collections");
 }
 
-fn collection(path: &Path, types: &[TypeDef]) -> CollectionDef {
+fn collection(path: &Path, relative_path: &str, types: &[TypeDef]) -> CollectionDef {
     let [def] = types else {
         panic!("{} must declare exactly one type", path.display());
     };
@@ -83,17 +91,17 @@ fn collection(path: &Path, types: &[TypeDef]) -> CollectionDef {
     CollectionDef {
         constant: stem.to_ascii_uppercase(),
         name: def.name.clone(),
-        path: path.to_path_buf(),
+        relative_path: relative_path.to_owned(),
     }
 }
 
 fn render_collections(collections: &[CollectionDef]) -> String {
     let mut out = String::new();
     for def in collections {
-        let path = def.path.to_str().expect("schema path is UTF-8");
+        let suffix = format!("/{}", def.relative_path);
         writeln!(
             out,
-            "pub const {}_NAME: &str = {:?};\npub const {}: &str = include_str!({path:?});",
+            "pub const {}_NAME: &str = {:?};\npub const {}: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), {suffix:?}));",
             def.constant, def.name, def.constant
         )
         .unwrap();
@@ -101,14 +109,10 @@ fn render_collections(collections: &[CollectionDef]) -> String {
     out
 }
 
-fn track_schema(path: &Path) {
+fn track_schema(relative_path: &str) {
     use std::io::Write;
-    writeln!(
-        std::io::stdout(),
-        "cargo:rerun-if-changed={}",
-        path.display()
-    )
-    .expect("write Cargo schema dependency");
+    writeln!(std::io::stdout(), "cargo:rerun-if-changed={relative_path}")
+        .expect("write Cargo schema dependency");
 }
 
 fn strip_comment(line: &str) -> &str {
