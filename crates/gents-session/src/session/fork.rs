@@ -2,11 +2,14 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
 use gents_protocol::output::{
-    MessageBlock, MessagePublication, MessageRole, SourceClose, TranscriptMessage,
+    MediaBlock, MediaData, MessageBlock, MessagePublication, MessageRole, SourceClose,
+    TranscriptMessage,
 };
+use gents_protocol::request_input::{AttachmentKey, MAX_ATTACHMENT_ENCODED_BYTES};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use serde_json::{json, Value};
 
+use super::attachments::copy_attachment_in_txn;
 use super::compaction_entries::{
     compaction_key, validate_compaction_chain, CompactionGenerationRow,
 };
@@ -24,6 +27,13 @@ use gents_store::config_client::agent_session::{
 use gents_store::config_client::{
     ConfigAccess, ConfigApplyTxn, ConfigClientError, RerunNote, TransactionFailure,
 };
+
+/// The files one fork copies: 80 of the largest a message can carry.
+///
+/// External premise: DefraDB commits a transaction as one record of at most
+/// 1 GiB, and a stored file takes about 2.7 times its size there. The rest of
+/// the record is left for the messages.
+pub(super) const MAX_FORK_ATTACHMENT_BYTES: usize = 80 * (MAX_ATTACHMENT_ENCODED_BYTES / 4 * 3);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct EditForkBinding {
@@ -114,6 +124,12 @@ pub enum ForkError {
     ForkAtUserTurnOutOfRange(u32, u32),
     #[error("the selected user message is missing, ambiguous, or not editable: {0}")]
     ForkMessageNotEditable(String),
+    #[error(
+        "This session holds {} MB of files, and a fork can copy at most {} MB. Start a new session and attach the files it needs.",
+        .0.div_ceil(1 << 20),
+        MAX_FORK_ATTACHMENT_BYTES >> 20
+    )]
+    ForkFilesTooLarge(usize),
     #[error("target agent not found: {0}")]
     ForkAgentNotFound(String),
     #[error(
@@ -149,6 +165,7 @@ impl TransactionFailure for ForkError {
             | Self::ForkSourceBusy
             | Self::ForkAtUserTurnOutOfRange(..)
             | Self::ForkMessageNotEditable(_)
+            | Self::ForkFilesTooLarge(_)
             | Self::ForkAgentNotFound(_)
             | Self::CrossAgentForkUnavailable
             | Self::ForkRecoveryIntentRequired(_) => None,
@@ -164,6 +181,7 @@ impl TransactionFailure for ForkError {
             | Self::ForkSourceBusy
             | Self::ForkAtUserTurnOutOfRange(..)
             | Self::ForkMessageNotEditable(_)
+            | Self::ForkFilesTooLarge(_)
             | Self::ForkAgentNotFound(_)
             | Self::CrossAgentForkUnavailable
             | Self::ForkRecoveryIntentRequired(_) => None,
@@ -685,6 +703,22 @@ fn fork_cut<'h, H>(
     })
 }
 
+/// Each file the messages name, once. Lean `SessionFork.namedDigests`.
+fn named_files<'a>(messages: impl Iterator<Item = &'a TranscriptMessage>) -> Vec<AttachmentKey> {
+    let mut seen = rapidhash::RapidHashSet::default();
+    messages
+        .flat_map(|message| &message.blocks)
+        .filter_map(|block| match block {
+            MessageBlock::Media(MediaBlock {
+                data: MediaData::Url { url },
+                ..
+            }) => AttachmentKey::from_url(url),
+            _ => None,
+        })
+        .filter(|key| seen.insert(key.clone()))
+        .collect()
+}
+
 fn fork_header(
     origin_doc_id: String,
     child: &str,
@@ -1112,6 +1146,14 @@ async fn fork_in_txn(
         &params.boundary,
         &cursors,
     )?;
+    let files = named_files(retained.iter().map(|header| &header.message));
+    let file_bytes = files
+        .iter()
+        .map(|key| key.size)
+        .fold(0, usize::saturating_add);
+    if file_bytes > MAX_FORK_ATTACHMENT_BYTES {
+        return Err(ForkError::ForkFilesTooLarge(file_bytes));
+    }
     let retained_sequences = retained
         .iter()
         .map(|header| header.message.sequence)
@@ -1248,6 +1290,12 @@ async fn fork_in_txn(
                 );
             }
         }
+    }
+
+    for key in &files {
+        copy_attachment_in_txn(txn, &parent_session_doc_id, &session_doc_id, key)
+            .await
+            .map_err(anyhow::Error::from)?;
     }
 
     copy_fork_inventory(

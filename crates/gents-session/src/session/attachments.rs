@@ -48,7 +48,7 @@ pub async fn stage_attachments_in_txn(
         ) {
             (Some(row), _) if row["size"] == key.size => {}
             (Some(_), _) => return Err(AttachmentStorageError::Changed { digest: key.digest }),
-            (None, Some(file)) => create(txn, session_doc_id, &key, file).await?,
+            (None, Some(file)) => create(txn, session_doc_id, &key, file.data()).await?,
             (None, None) => {
                 return Err(AttachmentStorageError::NotStored {
                     name: reference.name.clone(),
@@ -63,7 +63,7 @@ async fn create(
     txn: &ConfigApplyTxn<'_>,
     session_doc_id: &str,
     key: &AttachmentKey,
-    file: &AttachmentFile,
+    data: &str,
 ) -> Result<(), ConfigClientError> {
     let created = txn
         .execute_client_signed_create(
@@ -72,7 +72,7 @@ async fn create(
                 "session_doc_id": session_doc_id,
                 "digest": key.digest,
                 "size": key.size,
-                "data": file.data(),
+                "data": data,
             }}),
             schemas::ATTACHMENT,
         )
@@ -86,6 +86,18 @@ async fn create(
         session_doc_id,
     )
     .await
+}
+
+/// Copies one file the session `from` holds into the session `to`, which does
+/// not hold it yet.
+pub(super) async fn copy_attachment_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    from: &str,
+    to: &str,
+    key: &AttachmentKey,
+) -> Result<(), AttachmentStorageError> {
+    let data = read_attachment_in_txn(txn, from, key).await?;
+    Ok(create(txn, to, key, &data).await?)
 }
 
 /// The base64 of one file the session holds.

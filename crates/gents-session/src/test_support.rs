@@ -655,24 +655,58 @@ pub async fn session_rewrite_rows(
         .execute(
             "{ AgentSession { _docID session_id agent_did } \
            AgentMessage { _docID session_id sequence message_key } \
-           CompactionEntry { _docID session_id sequence compaction_key summary } }",
+           CompactionEntry { _docID session_id sequence compaction_key summary } \
+           Attachment { _docID session_doc_id digest } }",
         )
         .await
         .unwrap();
     let data = &response["data"];
-    ["AgentSession", "AgentMessage", "CompactionEntry"]
-        .into_iter()
-        .map(|collection| {
-            let mut rows = data[collection]
-                .as_array()
-                .expect("collection rows")
-                .iter()
-                .map(|row| row.to_string())
-                .collect::<Vec<_>>();
-            rows.sort();
-            rows
+    [
+        "AgentSession",
+        "AgentMessage",
+        "CompactionEntry",
+        "Attachment",
+    ]
+    .into_iter()
+    .map(|collection| {
+        let mut rows = data[collection]
+            .as_array()
+            .expect("collection rows")
+            .iter()
+            .map(|row| row.to_string())
+            .collect::<Vec<_>>();
+        rows.sort();
+        rows
+    })
+    .collect()
+}
+
+/// Stores `files` in the session as the send that names them does.
+pub async fn store_files(
+    access: &gents_store::config_client::ConfigAccess,
+    session_doc_id: &str,
+    files: &[gents_protocol::request_input::AttachmentFile],
+) {
+    let references = files
+        .iter()
+        .map(|file| file.reference().clone())
+        .collect::<Vec<_>>();
+    access
+        .transact_signed_conflict_rebuild("test.store_files", |txn| {
+            let references = &references;
+            Box::pin(async move {
+                crate::session::attachments::stage_attachments_in_txn(
+                    txn,
+                    session_doc_id,
+                    references,
+                    files,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
         })
-        .collect()
+        .await
+        .unwrap();
 }
 
 /// The shared fixture installs its Agent as the non-admin user, which the
