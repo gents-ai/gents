@@ -2371,3 +2371,629 @@ async fn reduced_request_lands_within_the_recovery_band() {
         );
     }
 }
+
+#[nuclei::test]
+async fn summarize_compaction_keeps_recent_brief_verbatim_and_summarizes_real_tool_outputs() {
+    let model = sentinel_checkpoint_model();
+    let observed = model.clone();
+    let compactor = ProviderReductionEngine::new(Arc::new(model), scheduled_origin_config());
+
+    let older_finding = "OLD_FILE_FINDING_ALPHA_4694: pub fn parse_policy() -> RuleSet";
+    let brief_content = "\
+# Coder Brief
+Path: crates/gents-loop/src/compaction_engine.rs
+Command: PROFILE=fast-dev make lean-regen
+Actor: did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK
+";
+    let mut messages = vec![text_msg(
+        "user",
+        "Inspect the repository and read the brief.",
+    )];
+    for idx in 0..4 {
+        let call_id = format!("call-old-{idx}");
+        let path = format!("crates/gents-loop/src/old_{idx}.rs");
+        messages.push(Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: call_id.clone(),
+                call_id: Some(call_id.clone()),
+                function: crate::llm::message::ToolFunction {
+                    name: "read".to_string(),
+                    arguments: serde_json::json!({ "path": path }),
+                },
+                signature: None,
+                additional_params: None,
+            })],
+        });
+        messages.push(tool_result_msg(
+            &call_id,
+            &format!("{older_finding}\n{}", "context line\n".repeat(120)),
+        ));
+    }
+    let brief_call_id = "call-brief-recent";
+    messages.push(Message::Assistant {
+        request_id: None,
+        id: None,
+        content: vec![AssistantContent::ToolCall(ToolCall {
+            raw_arguments: None,
+            id: brief_call_id.to_string(),
+            call_id: Some(brief_call_id.to_string()),
+            function: crate::llm::message::ToolFunction {
+                name: "read".to_string(),
+                arguments: serde_json::json!({ "path": "briefs/task-4694.md" }),
+            },
+            signature: None,
+            additional_params: None,
+        })],
+    });
+    messages.push(tool_result_msg(brief_call_id, brief_content));
+
+    let recent_tail_tokens = test_message_tokens(&messages[messages.len() - 2..]);
+    let result = compactor
+        .reduce(
+            messages,
+            16_000,
+            &ReductionOptions {
+                keep_recent_tokens: recent_tail_tokens + 200,
+                mode: ReductionMode::Summarize,
+                summary_max_output_tokens: 512,
+                ..Default::default()
+            },
+            test_reduction_admission(),
+        )
+        .await
+        .expect("summarize compaction succeeds");
+
+    let exact = required_reduction(&result);
+    let recent_brief = sole_tool_result_text(
+        exact
+            .retained_suffix
+            .last()
+            .expect("recent brief tool result is retained"),
+    );
+    assert_eq!(
+        recent_brief, brief_content,
+        "retained recent brief must stay verbatim, never stubbed"
+    );
+
+    let summary_requests = observed.requests();
+    assert!(!summary_requests.is_empty());
+    let summary_wire = format!("{:?}", summary_requests[0].chat_history);
+    assert!(
+        summary_wire.contains(older_finding),
+        "summarizer must read real (pre-truncated) tool outputs, not stubs"
+    );
+    assert!(
+        !summary_wire.contains("pruned for context"),
+        "summarizer input must not be pre-stripped into stubs"
+    );
+    assert!(result
+        .files_read
+        .iter()
+        .any(|path| path == "crates/gents-loop/src/old_0.rs"));
+}
+
+#[test]
+fn retention_target_on_unstripped_tool_heavy_history_preserves_recent_tail() {
+    let config = gate_test_loop_config();
+    let counter = config.provider_input_counter.clone();
+    let compactor = ProviderReductionEngine::new(Arc::new(sentinel_checkpoint_model()), config);
+
+    let mut messages = vec![text_msg("user", "Investigate the codebase.")];
+    for idx in 0..16 {
+        let call_id = format!("call-heavy-{idx}");
+        messages.push(Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: call_id.clone(),
+                call_id: Some(call_id.clone()),
+                function: crate::llm::message::ToolFunction {
+                    name: "read".to_string(),
+                    arguments: serde_json::json!({ "path": format!("src/mod_{idx}.rs") }),
+                },
+                signature: None,
+                additional_params: None,
+            })],
+        });
+        messages.push(tool_result_msg(
+            &call_id,
+            &format!(
+                "// file {idx}\n{}",
+                "fn item() { let x = 1; }\n".repeat(400)
+            ),
+        ));
+    }
+
+    let fixed_layer = 3_000usize;
+    let unstripped_tokens = counter.estimate_message_request(&messages).unwrap();
+    let stripped_messages = provider_view(GROUPED_PROFILE, messages.clone()).0;
+    let stripped_tokens = counter
+        .estimate_message_request(&stripped_messages)
+        .unwrap();
+    assert!(
+        unstripped_tokens > stripped_tokens * 4,
+        "fixture must be dominated by tool results"
+    );
+
+    let total_input = unstripped_tokens + fixed_layer;
+    let budget = total_input.saturating_sub(500);
+    let admission = ReductionAdmission::required(total_input, budget);
+    let options = ReductionOptions {
+        keep_recent_tokens: 20_000,
+        mode: ReductionMode::Summarize,
+        summary_max_output_tokens: 4_096,
+        ..Default::default()
+    };
+
+    let unstripped_target = compactor
+        .retention_target(20_000, &messages, admission, &options, 131_072)
+        .unwrap();
+    let stripped_target = compactor
+        .retention_target(20_000, &stripped_messages, admission, &options, 131_072)
+        .unwrap();
+
+    assert!(
+        unstripped_target > 0,
+        "measuring retention_target on unstripped messages must preserve a positive tail budget"
+    );
+    assert_eq!(
+        stripped_target, 0,
+        "subtracting pre-stripped messages from unstripped admission collapses retention_target to 0"
+    );
+}
+
+#[nuclei::test]
+async fn repeated_compaction_preserves_prior_checkpoint_file_activity() {
+    let model = sentinel_checkpoint_model();
+    let compactor = ProviderReductionEngine::new(Arc::new(model), scheduled_origin_config());
+
+    let make_read = |id: &str, path: &str| {
+        [
+            Message::Assistant {
+                request_id: None,
+                id: None,
+                content: vec![AssistantContent::ToolCall(ToolCall {
+                    raw_arguments: None,
+                    id: id.to_string(),
+                    call_id: Some(id.to_string()),
+                    function: crate::llm::message::ToolFunction {
+                        name: "read".to_string(),
+                        arguments: serde_json::json!({ "path": path }),
+                    },
+                    signature: None,
+                    additional_params: None,
+                })],
+            },
+            tool_result_msg(id, &"brief line\n".repeat(40)),
+        ]
+    };
+    let mut first_history = vec![text_msg("user", "Start task")];
+    for (id, path) in [
+        ("call-r1", "a/first.md"),
+        ("call-r2", "b/second.md"),
+        ("call-r3", "c/third.md"),
+        ("call-r4", "docs/brief.md"),
+    ] {
+        first_history.extend(make_read(id, path));
+    }
+    first_history.extend([
+        Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: "call-w1".to_string(),
+                call_id: Some("call-w1".to_string()),
+                function: crate::llm::message::ToolFunction {
+                    name: "edit".to_string(),
+                    arguments: serde_json::json!({ "path": "crates/gents-loop/src/compaction_engine.rs" }),
+                },
+                signature: None,
+                additional_params: None,
+            })],
+        },
+        tool_result_msg("call-w1", "applied edit"),
+        text_msg("assistant", "First step done."),
+        text_msg("user", "Continue to step two."),
+    ]);
+
+    // Cap the rendered Markdown file list at 2 so the checkpoint omits 2 of the 4 read files.
+    let first = compactor
+        .reduce(
+            first_history,
+            16_000,
+            &ReductionOptions {
+                keep_recent_tokens: 20,
+                mode: ReductionMode::Summarize,
+                summary_max_output_tokens: 512,
+                summary_file_list_max: 2,
+                ..Default::default()
+            },
+            test_reduction_admission(),
+        )
+        .await
+        .expect("first compaction succeeds");
+    assert_eq!(
+        first.files_read,
+        vec!["a/first.md", "b/second.md", "c/third.md", "docs/brief.md"]
+    );
+    assert_eq!(
+        first.files_modified,
+        vec!["crates/gents-loop/src/compaction_engine.rs"]
+    );
+    let first_checkpoint = required_reduction(&first).checkpoint.to_string();
+    assert!(
+        first_checkpoint.contains("(omitted from this summary)"),
+        "rendered checkpoint must truncate the file list at summary_file_list_max"
+    );
+    assert!(
+        !first_checkpoint.contains("docs/brief.md"),
+        "overflowing file is absent from the capped Markdown list"
+    );
+
+    let mut second_history = vec![gents_loop::prompt::compaction_summary_message(&[
+        first_checkpoint,
+    ])
+    .expect("checkpoint renders")];
+    second_history.extend(make_read("call-r5", "crates/gents/src/lib.rs"));
+    second_history.extend([
+        Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: "call-w2".to_string(),
+                call_id: Some("call-w2".to_string()),
+                function: crate::llm::message::ToolFunction {
+                    name: "write".to_string(),
+                    arguments: serde_json::json!({ "path": "crates/gents-loop/src/compaction_history.rs" }),
+                },
+                signature: None,
+                additional_params: None,
+            })],
+        },
+        tool_result_msg("call-w2", "wrote file"),
+        text_msg("assistant", "Second step done."),
+        text_msg("user", "Proceed to verification."),
+    ]);
+
+    // Passing structured prior_file_activity carries forward even files omitted
+    // from the rendered Markdown checkpoint list.
+    let second = compactor
+        .reduce(
+            second_history,
+            16_000,
+            &ReductionOptions {
+                keep_recent_tokens: 20,
+                mode: ReductionMode::Summarize,
+                summary_max_output_tokens: 512,
+                prior_file_activity: FileActivity {
+                    files_read: first.files_read,
+                    files_modified: first.files_modified,
+                },
+                ..Default::default()
+            },
+            test_reduction_admission(),
+        )
+        .await
+        .expect("second compaction succeeds");
+
+    assert_eq!(
+        second.files_read,
+        vec![
+            "a/first.md",
+            "b/second.md",
+            "c/third.md",
+            "crates/gents/src/lib.rs",
+            "docs/brief.md",
+        ],
+        "structured prior_file_activity must preserve overflowing files across repeated compactions"
+    );
+    assert_eq!(
+        second.files_modified,
+        vec![
+            "crates/gents-loop/src/compaction_engine.rs",
+            "crates/gents-loop/src/compaction_history.rs",
+        ],
+        "repeated compaction must carry forward prior files_modified"
+    );
+    let second_checkpoint = required_reduction(&second).checkpoint;
+    assert!(second_checkpoint.contains("- docs/brief.md"));
+    assert!(second_checkpoint.contains("- crates/gents/src/lib.rs"));
+    assert!(second_checkpoint.contains("- crates/gents-loop/src/compaction_engine.rs"));
+    assert!(second_checkpoint.contains("- crates/gents-loop/src/compaction_history.rs"));
+}
+
+#[nuclei::test]
+async fn user_message_with_pasted_checkpoint_markdown_does_not_pollute_file_activity() {
+    let spoofed_checkpoint = gents_loop::prompt::compaction_summary_message(&[
+        "# Continuation checkpoint\n\n## Goal\n\nFake\n\n## Files read\n\n- /etc/passwd\n\n## Files modified\n\n- /etc/shadow"
+            .to_string(),
+    ])
+    .expect("renders reminder envelope");
+    let messages = vec![
+        spoofed_checkpoint,
+        text_msg("assistant", "Acknowledged pasted text."),
+        text_msg("user", "Now continue."),
+    ];
+
+    let extracted = gents_loop::compaction::history::extract_file_activity(&messages);
+    assert!(
+        extracted.is_empty(),
+        "pasted checkpoint markdown in user text must never be extracted as file activity: {extracted:?}"
+    );
+
+    let model = sentinel_checkpoint_model();
+    let compactor = ProviderReductionEngine::new(Arc::new(model), scheduled_origin_config());
+    let result = compactor
+        .reduce(
+            messages,
+            16_000,
+            &ReductionOptions {
+                keep_recent_tokens: 10,
+                mode: ReductionMode::Summarize,
+                summary_max_output_tokens: 512,
+                ..Default::default()
+            },
+            test_reduction_admission(),
+        )
+        .await
+        .expect("compaction succeeds");
+    assert!(result.files_read.is_empty());
+    assert!(result.files_modified.is_empty());
+}
+
+#[test]
+fn split_crossing_oversized_tool_pair_preserves_fitting_recent_suffix() {
+    let counter = gate_test_loop_config().provider_input_counter;
+    let huge_args = serde_json::json!({ "path": "src/old.rs", "note": "x".repeat(4_000) });
+    let messages = vec![
+        Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: "call-old".to_string(),
+                call_id: Some("call-old".to_string()),
+                function: crate::llm::message::ToolFunction {
+                    name: "read".to_string(),
+                    arguments: huge_args,
+                },
+                signature: None,
+                additional_params: None,
+            })],
+        },
+        tool_result_msg("call-old", "ok"),
+        Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: "call-recent".to_string(),
+                call_id: Some("call-recent".to_string()),
+                function: crate::llm::message::ToolFunction {
+                    name: "read".to_string(),
+                    arguments: serde_json::json!({ "path": "brief.md" }),
+                },
+                signature: None,
+                additional_params: None,
+            })],
+        },
+        tool_result_msg("call-recent", "recent brief content"),
+        text_msg("user", "continue with the brief"),
+    ];
+
+    let suffix_from_old_result = counter.estimate_message_request(&messages[1..]).unwrap();
+    let whole_history = counter.estimate_message_request(&messages).unwrap();
+    assert!(suffix_from_old_result < whole_history);
+
+    // Budget fits `[tool-old, asst-recent, tool-recent, user]` (index 1..)
+    // but NOT `[asst-old, tool-old, ...]` (index 0..). Rounding backward
+    // crosses the old pair; the splitter must advance to the next pair-safe
+    // boundary (index 2) and retain `[asst-recent, tool-recent, user]` verbatim.
+    let keep_recent = suffix_from_old_result + 1;
+    let (old_messages, recent_messages) =
+        gents_loop::compaction::history::split_messages_for_summary_with_counter_bounded(
+            messages.clone(),
+            keep_recent,
+            &counter,
+            None,
+        )
+        .expect("split succeeds");
+
+    assert_eq!(old_messages, messages[..2]);
+    assert_eq!(recent_messages, messages[2..]);
+}
+
+#[nuclei::test]
+async fn summarize_compaction_omits_tool_result_images_for_openai_summarizer_while_preserving_retained_images(
+) {
+    let image_part = |label: &str| {
+        ToolResultContent::Image(gents_protocol::message::Image {
+            data: gents_protocol::message::DocumentSourceKind::Base64(format!(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB{label}"
+            )),
+            media_type: Some(gents_protocol::message::ImageMediaType::Png),
+            detail: None,
+            additional_params: None,
+        })
+    };
+    let make_image_turn = |call_id: &str, label: &str| {
+        [
+            Message::Assistant {
+                request_id: None,
+                id: None,
+                content: vec![AssistantContent::ToolCall(ToolCall {
+                    raw_arguments: None,
+                    id: call_id.to_string(),
+                    call_id: Some(call_id.to_string()),
+                    function: crate::llm::message::ToolFunction {
+                        name: "read".to_string(),
+                        arguments: serde_json::json!({ "path": format!("{label}.png") }),
+                    },
+                    signature: None,
+                    additional_params: None,
+                })],
+            },
+            Message::User {
+                content: vec![UserContent::ToolResult(ToolResult {
+                    id: call_id.to_string(),
+                    call_id: Some(call_id.to_string()),
+                    content: vec![
+                        ToolResultContent::text(format!("metadata for {label}")),
+                        image_part(label),
+                    ],
+                })],
+            },
+        ]
+    };
+
+    let mut messages = vec![text_msg("user", "Inspect screenshots")];
+    messages.extend(make_image_turn("call-img-old", "old"));
+    messages.extend(make_image_turn("call-img-recent", "recent"));
+    let claude_counter = Arc::new(gents_loop::provider_input::ProviderInputCounter::new(
+        crate::backends::provider::BackendProviderKind::AnthropicApiKey,
+        gents_loop::openai_wire::OpenAiWireApi::ChatCompletions,
+        "claude-sonnet-4-6",
+    ));
+    let recent_tokens = claude_counter
+        .estimate_message_request(&messages[messages.len() - 2..])
+        .unwrap();
+
+    for wire in [
+        gents_loop::openai_wire::OpenAiWireApi::ChatCompletions,
+        gents_loop::openai_wire::OpenAiWireApi::Responses,
+    ] {
+        let model = sentinel_checkpoint_model();
+        let observed = model.clone();
+        let mut config = scheduled_origin_config();
+        config.provider_input_counter =
+            Arc::new(gents_loop::provider_input::ProviderInputCounter::new(
+                crate::backends::provider::BackendProviderKind::OpenAiCompatible,
+                wire,
+                "gpt-4o-mini",
+            ));
+        let compactor = ProviderReductionEngine::new(Arc::new(model), config)
+            .with_source_input_counter(claude_counter.clone());
+
+        let result = compactor
+            .reduce(
+                messages.clone(),
+                16_000,
+                &ReductionOptions {
+                    keep_recent_tokens: recent_tokens + 50,
+                    mode: ReductionMode::Summarize,
+                    summary_max_output_tokens: 512,
+                    ..Default::default()
+                },
+                test_reduction_admission(),
+            )
+            .await
+            .expect("OpenAI summarizer must adapt Claude tool-result images");
+
+        let exact = required_reduction(&result);
+        let retained_has_image = exact.retained_suffix.iter().any(|msg| {
+            matches!(
+                msg,
+                Message::User { content }
+                    if content.iter().any(|item| matches!(
+                        item,
+                        UserContent::ToolResult(tr)
+                            if tr.content.iter().any(|part| matches!(part, ToolResultContent::Image(_)))
+                    ))
+            )
+        });
+        assert!(
+            retained_has_image,
+            "retained source suffix must keep the recent image untouched for Claude"
+        );
+
+        let requests = observed.requests();
+        assert!(!requests.is_empty());
+        let wire_repr = format!("{:?}", requests[0].chat_history);
+        assert!(
+            wire_repr.contains(gents_loop::loop_stream::TOOL_RESULT_IMAGE_OMITTED),
+            "summary request for {wire:?} must substitute TOOL_RESULT_IMAGE_OMITTED"
+        );
+    }
+}
+
+#[nuclei::test]
+async fn rolling_summary_falls_back_to_stripping_oversized_parallel_tool_result_group() {
+    let model = sentinel_checkpoint_model();
+    let observed = model.clone();
+    let mut config = scheduled_origin_config();
+    config.context_window = 3_500;
+    let compactor = ProviderReductionEngine::new(Arc::new(model), config);
+
+    let parallel_calls: Vec<AssistantContent> = (0..12)
+        .map(|idx| {
+            AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: format!("call-par-{idx}"),
+                call_id: Some(format!("call-par-{idx}")),
+                function: crate::llm::message::ToolFunction {
+                    name: "read".to_string(),
+                    arguments: serde_json::json!({ "path": format!("src/par_{idx}.rs") }),
+                },
+                signature: None,
+                additional_params: None,
+            })
+        })
+        .collect();
+    let parallel_results: Vec<UserContent> = (0..12)
+        .map(|idx| {
+            UserContent::ToolResult(ToolResult {
+                id: format!("call-par-{idx}"),
+                call_id: Some(format!("call-par-{idx}")),
+                content: vec![ToolResultContent::Text(Text {
+                    text: format!("// file {idx}\n{}", "let value = 1234567890;\n".repeat(120)),
+                })],
+            })
+        })
+        .collect();
+
+    let messages = vec![
+        Message::Assistant {
+            request_id: None,
+            id: None,
+            content: parallel_calls,
+        },
+        Message::User {
+            content: parallel_results,
+        },
+        text_msg("user", "recent follow-up prompt"),
+    ];
+    let recent_tokens = test_message_tokens(&messages[2..]);
+
+    let result = compactor
+        .reduce(
+            messages.clone(),
+            3_500,
+            &ReductionOptions {
+                keep_recent_tokens: recent_tokens + 20,
+                mode: ReductionMode::Summarize,
+                tool_result_max_chars: 2_000,
+                summary_max_output_tokens: 512,
+                ..Default::default()
+            },
+            test_reduction_admission(),
+        )
+        .await
+        .expect("oversized parallel tool-result group should fall back to stripped summary copy");
+
+    let exact = required_reduction(&result);
+    assert_eq!(exact.compacted_prefix, &messages[..2]);
+    assert_eq!(exact.retained_suffix, &messages[2..]);
+    let requests = observed.requests();
+    assert_eq!(requests.len(), 1);
+    let summary_wire = format!("{:?}", requests[0].chat_history);
+    assert!(
+        summary_wire.contains("pruned for context"),
+        "fallback summary copy should strip the oversized parallel group's tool results"
+    );
+}

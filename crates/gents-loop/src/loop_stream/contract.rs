@@ -264,6 +264,19 @@ impl TurnReductionCommit {
     pub(crate) fn run(self) -> TurnReductionCommitFuture {
         (self.0)()
     }
+
+    pub fn on_commit<F>(self, callback: F) -> Self
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        Self(Box::new(move || {
+            Box::pin(async move {
+                (self.0)().await?;
+                callback();
+                Ok(())
+            })
+        }))
+    }
 }
 
 impl std::fmt::Debug for TurnReductionCommit {

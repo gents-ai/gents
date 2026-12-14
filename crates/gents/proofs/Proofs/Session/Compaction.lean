@@ -12,3 +12,4 @@ import Proofs.Session.Compaction.ImmutableEntry
 import Proofs.Session.Compaction.PruneCursor
 import Proofs.Session.Compaction.ReductionEngine
 import Proofs.Session.Compaction.Rolling
+import Proofs.Session.Compaction.WorkingState

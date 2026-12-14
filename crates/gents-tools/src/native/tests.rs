@@ -3814,3 +3814,101 @@ async fn native_tool_blocking_calls_register_their_managed_executor() {
         case.check(gents_lean_vocab::families::managed_exec_tool_route::RouteOutput { work_class });
     }
 }
+
+#[nuclei::test]
+async fn brief_markdown_with_paths_make_commands_and_dids_returns_full_content_via_read_and_bash() {
+    let root = temp_root("gents-issue-4694-brief");
+    let brief_rel = "briefs/task-4694.md";
+    let brief_path = root.join(brief_rel);
+    std::fs::create_dir_all(brief_path.parent().unwrap()).unwrap();
+    let brief_body = "\
+# Task Brief: Issue 4694
+
+## Workspace paths
+- /Users/developer/workspace/crates/gents-loop/src/compaction_engine.rs
+- crates/gents/src/runtime/agent/daemon/inference/prepare.rs
+
+## Commands
+```bash
+git fetch origin && make worktree BRANCH=fix/brief BASE=origin/main
+PROFILE=fast-dev make lean-regen
+make gate-run JOB=test:session
+```
+
+## Public Actor DIDs
+- Operator: did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK
+- Agent: did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH
+- Node: did:key:z6MknGc3ocHs3zdPiJbnaaqDi58NGb4pk1Sp9WxWufuXSdxf
+";
+    std::fs::write(&brief_path, brief_body).unwrap();
+
+    let context = ToolContext::new(root.clone(), false).unwrap();
+    let read_tool = ReadFileTool::new(context.clone(), DEFAULT_MAX_FILE_CHARS);
+    let read_output = gents_loop::tool::Tool::call(
+        &read_tool,
+        ReadFileArgs {
+            path: brief_rel.to_string(),
+            start_line: None,
+            end_line: None,
+            max_chars: Some(DEFAULT_MAX_FILE_CHARS),
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+
+    for expected in [
+        "# Task Brief: Issue 4694",
+        "crates/gents-loop/src/compaction_engine.rs",
+        "PROFILE=fast-dev make lean-regen",
+        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+        "did:key:z6MknGc3ocHs3zdPiJbnaaqDi58NGb4pk1Sp9WxWufuXSdxf",
+    ] {
+        assert!(
+            read_output.contains(expected),
+            "read tool output missing {expected:?}:\n{read_output}"
+        );
+    }
+    assert!(
+        !read_output.contains("pruned for context") && !read_output.contains("[tool: "),
+        "read tool must return full file content, not a stub:\n{read_output}"
+    );
+
+    let bash_tool =
+        UnrestrictedBashTool::new(context, Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS));
+    let bash_output = gents_loop::tool::Tool::call(
+        &bash_tool,
+        BashArgs {
+            command: format!("cat {brief_rel}"),
+            args: Vec::new(),
+            cwd: None,
+            timeout_secs: Some(DEFAULT_COMMAND_TIMEOUT_SECS),
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+
+    for expected in [
+        "# Task Brief: Issue 4694",
+        "crates/gents-loop/src/compaction_engine.rs",
+        "PROFILE=fast-dev make lean-regen",
+        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+        "did:key:z6MknGc3ocHs3zdPiJbnaaqDi58NGb4pk1Sp9WxWufuXSdxf",
+    ] {
+        assert!(
+            bash_output.contains(expected),
+            "bash tool output missing {expected:?}:\n{bash_output}"
+        );
+    }
+    assert!(
+        !bash_output.contains("pruned for context") && !bash_output.contains("[tool: "),
+        "bash tool must return full file content, not a stub:\n{bash_output}"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
