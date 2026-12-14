@@ -527,7 +527,7 @@ describe("the notification owner", () => {
     await pass(PACE);
     expect(shown.map((n) => [n.title, n.body])).toEqual([
       ["Session finished", "Session a"],
-      ["3 sessions finished", "Session b, Session c, Session a"],
+      ["3 sessions finished", "Session c, Session a, Session b"],
     ]);
   });
 
@@ -542,7 +542,8 @@ describe("the notification owner", () => {
     await pass(PACE);
     expect(shown.map((n) => [named(n), n.replaces])).toEqual([
       ["Session finished: Session a", "finished"],
-      ["Session finished: Session b", "finished"],
+      /* the first is not seen yet, so the one in its place names it too */
+      ["2 sessions finished", "finished"],
       ["2 new items in the mailbox", "mailbox"],
     ]);
   });
@@ -575,8 +576,8 @@ describe("the notification owner", () => {
     await pass(PACE);
     expect(shown.map((n) => [named(n), n.at - began])).toEqual([
       ["Session finished: Session a", BURST_QUIET],
-      ["Session finished: Session b", BURST_QUIET + PACE + BURST_QUIET],
-      ["Session finished: Session c", BURST_QUIET + 2 * PACE],
+      ["2 sessions finished", BURST_QUIET + PACE + BURST_QUIET],
+      ["3 sessions finished", BURST_QUIET + 2 * PACE],
     ]);
   });
 
@@ -607,7 +608,7 @@ describe("the notification owner", () => {
     await pass(PACE);
     expect(shown.map(named)).toEqual([
       "Session finished: Session a",
-      "2 sessions finished",
+      "3 sessions finished",
     ]);
   });
 
@@ -629,7 +630,8 @@ describe("the notification owner", () => {
     refusing = false;
     set([session("a", "completed"), session("b", "completed")]);
     await pass(BURST_QUIET);
-    expect(shown.map(named)).toEqual(["Session finished: Session b"]);
+    /* the person never heard of the first, so the next names it */
+    expect(shown.map(named)).toEqual(["2 sessions finished"]);
   });
 
   it("drops what it held once the window comes to the front", async () => {
@@ -888,7 +890,7 @@ describe("the notification owner", () => {
     await pass(PACE);
     expect(shown.map((n) => n.title)).toEqual([
       "Session finished",
-      "2 sessions finished",
+      "3 sessions finished",
     ]);
     /* main closed out of sight; the person works in another view */
     for (const notice of shown) notice.onClick?.("gents-view-1");
@@ -1405,7 +1407,7 @@ describe("the notification owner", () => {
     await pass(PACE);
     expect(shown.map((n) => [named(n), n.replaces])).toEqual([
       ["Session finished: Session a", "finished"],
-      ["Session finished: Session b", "finished"],
+      ["2 sessions finished", "finished"],
     ]);
     /* the summary is still being posted in the place of the first notice */
     shownHere(session("a", "completed"));
@@ -1414,7 +1416,7 @@ describe("the notification owner", () => {
     expect(withdrawn).toEqual([]);
     shownHere(session("b", "completed"));
     await pass(0);
-    expect(withdrawn).toEqual(["Session finished: Session b"]);
+    expect(withdrawn).toEqual(["2 sessions finished"]);
   });
 
   it("never withdraws on behalf of a notice the system took after another took its place", async () => {
@@ -1427,7 +1429,7 @@ describe("the notification owner", () => {
     await pass(PACE);
     expect(shown.map(named)).toEqual([
       "Session finished: Session a",
-      "Session finished: Session b",
+      "2 sessions finished",
     ]);
     settling[0]!();
     await pass(0);
@@ -1437,7 +1439,7 @@ describe("the notification owner", () => {
     settling[1]!();
     shownHere(session("b", "completed"));
     await pass(0);
-    expect(withdrawn).toEqual(["Session finished: Session b"]);
+    expect(withdrawn).toEqual(["2 sessions finished"]);
   });
 
   it("withdraws a notice whose session was seen while it was posted", async () => {
@@ -1462,10 +1464,14 @@ describe("the notification owner", () => {
     throwing = false;
     set([session("a", "completed"), session("b", "completed")]);
     await pass(PACE);
-    expect(shown.map(named)).toEqual(["Session finished: Session b"]);
+    /* the first post threw, so the next names its session too */
+    expect(shown.map(named)).toEqual(["2 sessions finished"]);
     shownHere(session("b", "completed"));
     await pass(0);
-    expect(withdrawn).toEqual(["Session finished: Session b"]);
+    expect(withdrawn).toEqual([]);
+    shownHere(session("a", "completed"));
+    await pass(0);
+    expect(withdrawn).toEqual(["2 sessions finished"]);
   });
 
   it("withdraws only what the platform can, leaving the rest to the person", async () => {

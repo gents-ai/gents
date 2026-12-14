@@ -165,6 +165,7 @@ export function watchNotifications(
     stillDue: (e) => !onScreen(e) && unseen(e),
     /* a plugin's own window shows one page, never the fleet */
     pages: false,
+    place: (e) => replacing(e.kind).replaces ?? null,
   };
   const pacer = createPacer({ ...deps, posting: withdrawals.posting }, fleet);
 

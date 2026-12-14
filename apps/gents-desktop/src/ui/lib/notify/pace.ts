@@ -104,6 +104,9 @@ export type Source<E> = {
   hold?: (held: readonly E[]) => E[];
   /** says in the app what was held when the person comes back */
   back?: (held: readonly E[]) => void;
+  /** the place an event's notice takes in place of the last one there;
+      null for one that stays beside the others */
+  place?: (event: E) => string | null;
 };
 
 export type Pacer<E> = {
@@ -163,9 +166,13 @@ export const notShown = (error: unknown) =>
    first, then the rest, the newest of each */
 export const MISSED_KEPT = 64;
 
+/* each once, as its latest, in the order of their latest */
 const latest = <E>(source: Source<E>, events: readonly E[]) => {
   const kept = new Map<string, E>();
-  for (const e of events) kept.set(source.once(e), e);
+  for (const e of events) {
+    kept.delete(source.once(e));
+    kept.set(source.once(e), e);
+  }
   return [...kept.values()];
 };
 
@@ -186,6 +193,24 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
   let toldAt: number | null = null;
   let held: E[] = [];
   let paced: ReturnType<typeof setTimeout> | null = null;
+  /* what the notice in each place told, so the next one there still names
+     what is not yet seen rather than taking it away */
+  const standing = new Map<string, E[]>();
+  const withStanding = (events: readonly E[]) => {
+    const place = source.place;
+    if (!place) return events;
+    const places = new Set(events.map(place).filter((p) => p !== null));
+    const carried = [...places].flatMap((p) =>
+      (standing.get(p) ?? []).filter(source.stillDue),
+    );
+    const all = latest(source, [...carried, ...events]);
+    for (const p of places)
+      standing.set(
+        p,
+        all.filter((e) => place(e) === p),
+      );
+    return all;
+  };
   const teller = createTeller(deps);
   const decide = async (speaks: boolean, inFront: boolean | Promise<boolean>) => {
     const [permission, front] = await Promise.all([
@@ -264,7 +289,7 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
       /* what fell due is read again as it is told */
       const still = events.filter(source.stillDue);
       if (now === "tell" && !deps.focused() && still.length > 0)
-        tellPaced(source.noticesFor(still), opened, before);
+        tellPaced(source.noticesFor(withStanding(still)), opened, before);
       else if (toldAt === opened) toldAt = before;
     }, notShown);
   };
@@ -285,7 +310,7 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
     } else if (rest.length > 0) {
       const before = toldAt;
       toldAt = at;
-      tellPaced(source.noticesFor(rest), at, before);
+      tellPaced(source.noticesFor(withStanding(rest)), at, before);
     }
     if (held.length > 0 && !paced && toldAt !== null)
       paced = setTimeout(summarize, toldAt + PACE - at);
@@ -309,6 +334,7 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
       if (paced) clearTimeout(paced);
       paced = null;
       held = [];
+      standing.clear();
     },
   };
 }
