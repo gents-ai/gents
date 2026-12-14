@@ -6,7 +6,9 @@ use std::sync::Arc;
 use gents_inference::test_support::scripted_backend::{StreamPlan, StreamResponse};
 use gents_protocol::operations::request::MessageSendInput;
 use gents_protocol::request_input::{RequestAttachment, RequestInput};
+use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::runtime_connection::RuntimeConnection;
+use gents_session::request::lifecycle::{PendingMessageEdit, PendingQueueEdit};
 use gents_store::client_error::BridgeErrorCode;
 use gents_store::client_journal::{outbox, paths::DesktopPaths};
 use gents_store::subscription_source::subscribe_collections;
@@ -226,6 +228,197 @@ async fn a_queued_file_opens_while_updates_arrive() {
     held.release();
     desktop.wait_for_request_state(&running, "completed").await;
     desktop.wait_for_request_state(&queued, "completed").await;
+    desktop.shutdown().await;
+}
+
+/// Submits a message with a file as an earlier version writes it: the bytes
+/// inside the request's input. Returns the request's document.
+async fn send_as_an_earlier_version(
+    desktop: &RunningDesktop,
+    request_id: &str,
+    content: &str,
+) -> String {
+    use gents_protocol::request_admission::{
+        AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
+    };
+    let user = desktop.user_did();
+    let access = desktop.runtime.user_access();
+    let mut create = AgentRequestCreate::base(
+        RequestPurpose::Normal,
+        request_id,
+        RequestScope::new(desktop.node_did(), &user, &desktop.lead.agent_did, SESSION),
+        content.to_owned(),
+        "interactive",
+        chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        AgentRequestAdmissionRecord::client(&user),
+    );
+    let session = gents_session::request::lifecycle::reserve_goal_session(&access, &create)
+        .await
+        .unwrap();
+    let agent = desktop.runtime.agent_doc_id(&desktop.lead).await;
+    create.session_doc_id = Some(session.clone());
+    create.agent_doc_id = Some(agent.clone());
+    gents_session::request::admission::sign_agent_request_create(
+        desktop.core.node_identity(),
+        &mut create,
+    )
+    .await
+    .unwrap();
+    let mut input = gents_store::config_client::client_request_input(&create).unwrap();
+    input["input"] = serde_json::json!({"attachments": [image()]});
+    let variables = serde_json::json!({"input": input});
+    access
+        .transact_write("test.attachment_paths.earlier_version", |txn| {
+            let (variables, session, agent) = (&variables, &session, &agent);
+            Box::pin(async move {
+                let created = txn
+                    .execute_client_signed_create(
+                        "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
+                        variables,
+                        gents_protocol::schemas::AGENT_REQUEST,
+                    )
+                    .await?;
+                let request = gents_store::graphql::created_doc_id(&created, "AgentRequest")?;
+                gents_session::request::lifecycle::stage_request_relationships_in_txn(
+                    txn, &request, agent, session, &desktop.lead.agent_did,
+                )
+                .await?;
+                anyhow::Ok(request)
+            })
+        })
+        .await
+        .unwrap()
+}
+
+/// The message an earlier version sent, as the transcript shows it.
+fn unreadable_message(
+    snapshot: &crate::types::DesktopSessionSnapshot,
+) -> Option<RequestLifecycleState> {
+    snapshot
+        .timeline_items
+        .iter()
+        .find_map(|item| match item {
+            RenderedTimelineItem::PendingUserTurn {
+                request_id,
+                content,
+                attachments,
+                lifecycle_state,
+                ..
+            } if request_id == "older" => {
+                assert_eq!((content.as_str(), attachments), ("Read this", &None));
+                Some(*lifecycle_state)
+            }
+            _ => None,
+        })
+        .expect("the message stays in the transcript")
+}
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn a_file_message_of_an_earlier_version_hides_and_stops_nothing_else() {
+    let desktop = RunningDesktop::start(replies()).await;
+    let (core, node) = (&desktop.core, desktop.node_did());
+    let other = desktop.send("other", "elsewhere", "Hi").await;
+    desktop.wait_for_request_state(&other, "completed").await;
+    let held = desktop.provider.hold("running-message");
+    let running = send(&desktop, "running", "running-message", Vec::new()).await;
+    held.entered().await;
+    let older = send_as_an_earlier_version(&desktop, "older", "Read this").await;
+
+    core.refresh_node(node).await.unwrap();
+    let mut sessions = core
+        .stores()
+        .snapshot(node)
+        .sessions
+        .iter()
+        .map(|session| session.session_id.clone())
+        .collect::<Vec<_>>();
+    sessions.sort();
+    assert_eq!(sessions, [SESSION, "other"]);
+    assert_eq!(
+        unreadable_message(&snapshot(&desktop).await),
+        Some(RequestLifecycleState::Pending)
+    );
+    let edited = core
+        .edit_pending_queue(
+            node,
+            SESSION,
+            PendingQueueEdit {
+                expected_request_doc_ids: vec![older.clone()],
+                selected_request_doc_ids: vec![older.clone()],
+                messages: vec![PendingMessageEdit {
+                    request_doc_id: older.clone(),
+                    content: "Read that".into(),
+                    authored_input: None,
+                }],
+            },
+        )
+        .await;
+    assert!(edited.is_err(), "{edited:?}");
+
+    held.release();
+    desktop.wait_for_request_state(&running, "completed").await;
+    desktop.wait_for_request_state(&older, "failed").await;
+    core.refresh_node(node).await.unwrap();
+    assert_eq!(
+        unreadable_message(&snapshot(&desktop).await),
+        Some(RequestLifecycleState::Failed)
+    );
+    let again = crate::commands::retry_request(core, "older", node).await;
+    assert!(again.is_err(), "{again:?}");
+    for message_key in [format!("authored:{older}:prompt"), "pending-older".into()] {
+        let forked = core
+            .fork_session_before_message(node, SESSION, &message_key, &desktop.user_did(), "fork")
+            .await;
+        assert!(forked.is_err(), "{forked:?}");
+    }
+
+    // Sorts after "older", which decides between two messages of one second
+    // (Lean `AgentSession.newer`).
+    let then = send(&desktop, "then", "And now?", Vec::new()).await;
+    desktop.wait_for_request_state(&then, "completed").await;
+    let settled = snapshot(&desktop).await;
+    assert_eq!(settled.latest_request_id.as_deref(), Some("then"));
+    assert_eq!(settled.turn_state.as_deref(), Some("completed"));
+    assert!(settled.pending_turn.is_none() && settled.inference_activity.is_none());
+    let stored = desktop
+        .runtime
+        .user_access()
+        .execute(r#"{ AgentRequest(filter: {purpose: {_eq: "normal"}}, order: {request_id: ASC}) { request_id } }"#)
+        .await
+        .unwrap();
+    assert_eq!(
+        stored["data"]["AgentRequest"],
+        serde_json::json!([
+            {"request_id": "elsewhere"},
+            {"request_id": "older"},
+            {"request_id": "running"},
+            {"request_id": "then"},
+        ])
+    );
+    desktop.shutdown().await;
+}
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn stop_leaves_no_file_message_of_an_earlier_version_waiting() {
+    let desktop = RunningDesktop::start(replies()).await;
+    let held = desktop.provider.hold("running-message");
+    let running = send(&desktop, "running", "running-message", Vec::new()).await;
+    held.entered().await;
+    let older = send_as_an_earlier_version(&desktop, "older", "Read this").await;
+    crate::interrupt::interrupt_request(
+        &desktop.core,
+        &crate::types::DesktopInterruptRequest {
+            request_id: "running".into(),
+            node_did: Some(desktop.node_did().into()),
+            cause: "userCancelled".into(),
+        },
+    )
+    .await
+    .unwrap();
+    desktop
+        .wait_for_request_state(&running, "interrupted")
+        .await;
+    desktop.wait_for_request_state(&older, "failed").await;
     desktop.shutdown().await;
 }
 

@@ -6,6 +6,8 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_protocol::views::View;
 
+use serde::Deserialize as _;
+
 use super::transcript::Scope;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -34,6 +36,7 @@ pub struct RequestRows {
     seeds: Option<Vec<String>>,
     order: RequestOrder,
     limit: Option<u64>,
+    show_unreadable: bool,
 }
 
 impl RequestRows {
@@ -51,7 +54,16 @@ impl RequestRows {
             seeds: None,
             order: RequestOrder::default(),
             limit: None,
+            show_unreadable: false,
         }
+    }
+
+    /// Keeps a request another version of Gents wrote in a form this one cannot
+    /// read, without its input, so it does not hide everything else a reader
+    /// shows. Never for a reader that acts on requests.
+    pub fn show_unreadable(mut self) -> Self {
+        self.show_unreadable = true;
+        self
     }
 
     pub fn doc_ids(mut self, document_ids: Vec<String>) -> Self {
@@ -140,9 +152,46 @@ impl RequestRows {
     }
 }
 
+/// Decodes requests whose input another version of Gents may have written in a
+/// form this one cannot read. `unreadable` decides what becomes of such a
+/// request, given without its input; a request that cannot be read for another
+/// reason fails them all.
+pub(crate) fn decode_request_rows(
+    rows: serde_json::Value,
+    unreadable: impl Fn(AgentRequestRow) -> Option<AgentRequestRow>,
+) -> serde_json::Result<Vec<AgentRequestRow>> {
+    let rows: Vec<serde_json::Map<String, serde_json::Value>> = serde_json::from_value(rows)?;
+    rows.into_iter()
+        .filter_map(|mut row| match AgentRequestRow::deserialize(&row) {
+            Ok(row) => Some(Ok(row)),
+            Err(error) => {
+                row.remove("input");
+                let row = match AgentRequestRow::deserialize(&row) {
+                    Ok(row) => row,
+                    Err(error) => return Some(Err(error)),
+                };
+                tracing::warn!(
+                    request = row.doc_id.as_deref(),
+                    runtime = row.node_did.as_deref(),
+                    %error,
+                    "a request written by another version of Gents cannot be read"
+                );
+                unreadable(row).map(Ok)
+            }
+        })
+        .collect()
+}
+
 impl View for RequestRows {
     type Collection = request::Doc;
     type Row = AgentRequestRow;
+
+    fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
+        if !self.show_unreadable {
+            return serde_json::from_value(rows);
+        }
+        decode_request_rows(rows, Some)
+    }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         let mut query =

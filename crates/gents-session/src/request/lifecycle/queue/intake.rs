@@ -25,7 +25,7 @@ pub async fn pending_rows_in_txn(
         .render()
     };
     let response = txn.run(&rendered).await?;
-    serde_json::from_value(response["data"]["AgentRequest"].clone())
+    crate::views::requests::decode_request_rows(response["data"]["AgentRequest"].clone(), |_| None)
         .context("decode pending session requests")
 }
 
