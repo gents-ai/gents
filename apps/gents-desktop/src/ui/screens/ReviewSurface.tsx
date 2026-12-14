@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FileDiff } from "lucide-react";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@gents/ui/components/alert-dialog";
+import { Button } from "@gents/ui/components/button";
+import type { SessionReview } from "@source-inc/gents-desktop-client";
+import { useApp } from "@/app/AppContext";
+import { keptFiles } from "@/app/keptFiles";
+import { useSelectedSessionValue } from "@/hooks/useSelectedSession";
+import { withUndoNote, type PendingFile } from "@/lib/sessionReview";
+import { writeDraft } from "../../hooks/draftStore";
+import { usePendingReview, useReloadSessionReview } from "../../hooks/sessionReview";
+import { sessionDraftKey } from "../../hooks/shellView";
+import { errorText } from "../../lib/errorText";
+import type { SessionScope } from "../../lib/recordedFiles";
+import { TurnDiffs, type ReviewActions } from "./TurnDiffs";
+import { PanelEmpty } from "./PanelEmpty";
+import { fileName } from "./TurnChanges";
+
+const plural = (count: number, one: string) =>
+  `${count} ${one}${count === 1 ? "" : "s"}`;
+
+/** Everything the session changed that nobody has kept or undone, across its
+    turns, with Keep and Undo for each file and for all of them. */
+export function ReviewSurface({ scope }: { scope: SessionScope }) {
+  const { review, failed, files, commands = [] } = usePendingReview(scope);
+  const reload = useReloadSessionReview(scope);
+  useEffect(() => void reload(), [reload]);
+  const [path, setPath] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  /* the panel moves on to the next file left, rather than back to the top */
+  const decide = useCallback(
+    (decided: readonly PendingFile[], lastCommand?: string) => {
+      const at = files.findIndex((pending) => pending === decided[0]);
+      const left = (pending: PendingFile) => !decided.includes(pending);
+      const next = files.slice(at + 1).find(left) ?? files.filter(left).pop();
+      setPath(next?.file.path ?? null);
+      keptFiles.keep(
+        scope,
+        decided.map(({ file, through }) => ({ path: file.path, through })),
+        lastCommand,
+      );
+    },
+    [scope, files],
+  );
+  const { undo, undoing } = useUndo(scope, reload, decide);
+  const changed = useMemo(() => files.map((pending) => pending.file), [files]);
+  const chosen = changed.find((file) => file.path === path) ?? changed[0];
+  const chosenPath = chosen?.path;
+  const shown = useMemo(
+    () => (chosenPath ? { scope, turn: "", files: changed, path: chosenPath } : null),
+    [scope, changed, chosenPath],
+  );
+  const blocked = undoing
+    ? "Undoing…"
+    : review?.working
+      ? "The agent is still working. Undo when it finishes."
+      : null;
+  const actions = useMemo<ReviewActions>(() => {
+    const of = (wanted: string) =>
+      files.filter((pending) => pending.file.path === wanted);
+    return {
+      keep: (wanted) => decide(of(wanted)),
+      undo: (wanted) => void undo(of(wanted)),
+      blocked,
+    };
+  }, [files, decide, undo, blocked]);
+
+  if (!review)
+    return (
+      <PanelEmpty icon={FileDiff} title={failed ? "Couldn’t load changes" : "Changes"}>
+        {failed
+          ? "The runtime that ran this chat could not be read. Reconnect it, then open this again."
+          : "Files the agent changes will appear here to review."}
+      </PanelEmpty>
+    );
+  const lastCommand = commands[commands.length - 1]?.toolCallDocId;
+  const notes = <ReviewNotes review={review} commands={commands} />;
+  if (!shown)
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {commands.length > 0 && (
+          <div className="flex items-start justify-between gap-2 border-b border-border px-3 py-2">
+            {notes}
+            <Button variant="ghost" size="sm" onClick={() => decide([], lastCommand)}>
+              Dismiss
+            </Button>
+          </div>
+        )}
+        <div className="min-h-0 flex-1">
+          <PanelEmpty icon={FileDiff} title="Nothing to review">
+            Files the agent changes will appear here. Choose a file under a reply to see
+            one turn again.
+          </PanelEmpty>
+        </div>
+      </div>
+    );
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="review">
+      <div className="grid gap-1 border-b border-border px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm">{plural(files.length, "file")} to review</span>
+          <span className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={blocked !== null}
+              title={blocked ?? undefined}
+              onClick={() => setConfirming(true)}
+            >
+              Undo all
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => decide(files, lastCommand)}
+            >
+              Keep all
+            </Button>
+          </span>
+        </div>
+        {notes}
+      </div>
+      <div className="min-h-0 flex-1">
+        <TurnDiffs shown={shown} onChoose={setPath} review={actions} />
+      </div>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Undo {plural(files.length, "file")}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Each file goes back to how it was before the changes shown here. A file
+              that changed since is left as it is.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setConfirming(false);
+                void undo(files);
+              }}
+            >
+              Undo all
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+/* Undoes files one at a time, so one that can't be undone stops no other. */
+function useUndo(
+  scope: SessionScope,
+  reload: () => Promise<void>,
+  decide: (files: readonly PendingFile[]) => void,
+) {
+  const { api, drafts } = useApp();
+  const [undoing, setUndoing] = useState(false);
+  const undo = useCallback(
+    async (files: readonly PendingFile[]) => {
+      const apply = api.undoReviewedFile;
+      if (!apply) return;
+      setUndoing(true);
+      const undone: PendingFile[] = [];
+      const refused: string[] = [];
+      for (const pending of files) {
+        const { path } = pending.file;
+        try {
+          await apply({ ...scope, path, from: pending.from, through: pending.through });
+          undone.push(pending);
+        } catch (error) {
+          refused.push(`${fileName(path)}: ${errorText(error)}`);
+        }
+      }
+      if (undone.length) decide(undone);
+      writeDraft(drafts, sessionDraftKey(scope.nodeDid, scope.sessionId), (draft) =>
+        withUndoNote(
+          draft,
+          undone.map(({ file }) => file.path),
+        ),
+      );
+      setUndoing(false);
+      if (undone.length)
+        toast(
+          undone.length === 1
+            ? `Undid changes to ${fileName(undone[0]!.file.path)}`
+            : `Undid changes to ${undone.length} files`,
+        );
+      if (refused.length) {
+        toast("Some changes were not undone", { description: refused.join("\n") });
+        void reload();
+      }
+    },
+    [api, drafts, scope, reload, decide],
+  );
+  return { undo, undoing };
+}
+
+/** What the list cannot show: files that commands changed, and files changed
+    on another runtime. */
+function ReviewNotes({
+  review,
+  commands,
+}: {
+  review: SessionReview;
+  commands: readonly { toolCallDocId: string }[];
+}) {
+  const ran = useMemo(
+    () => new Set(commands.map((command) => command.toolCallDocId)),
+    [commands],
+  );
+  const texts = useSelectedSessionValue((session) =>
+    JSON.stringify(
+      (session?.timelineItems ?? []).flatMap((item) =>
+        item.kind === "toolGroup"
+          ? item.tools.flatMap((tool) =>
+              tool.toolCallDocId &&
+              ran.has(tool.toolCallDocId) &&
+              tool.presentation.kind === "command"
+                ? [tool.presentation.command]
+                : [],
+            )
+          : [],
+      ),
+    ),
+  );
+  const listed = JSON.parse(texts) as string[];
+  const elsewhere = review.sessionsElsewhere;
+  if (!commands.length && !elsewhere) return null;
+  return (
+    <div className="min-w-0 text-xs text-muted-foreground">
+      {commands.length > 0 && (
+        <details>
+          <summary className="cursor-default">
+            {plural(commands.length, "command")} also ran. Files{" "}
+            {commands.length === 1 ? "it" : "they"} changed are not listed.
+          </summary>
+          <ul className="max-h-40 overflow-y-auto py-1 font-mono">
+            {listed.map((command, i) => (
+              <li key={i} className="truncate" title={command}>
+                {command}
+              </li>
+            ))}
+            {listed.length < commands.length && (
+              <li className="font-sans">
+                {commands.length - listed.length} not loaded here
+              </li>
+            )}
+          </ul>
+        </details>
+      )}
+      {elsewhere > 0 && (
+        <p>
+          {plural(elsewhere, "session")} ran on another runtime. Files changed there are
+          not listed.
+        </p>
+      )}
+    </div>
+  );
+}

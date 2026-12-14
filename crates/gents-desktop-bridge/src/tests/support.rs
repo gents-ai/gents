@@ -124,6 +124,14 @@ impl RunningDesktop {
     pub async fn start(
         plans: Vec<gents_inference::test_support::scripted_backend::StreamPlan>,
     ) -> Self {
+        Self::start_with_files(plans, None).await
+    }
+
+    /// [`Self::start`] with a lead Agent that edits the files under `root`.
+    pub async fn start_with_files(
+        plans: Vec<gents_inference::test_support::scripted_backend::StreamPlan>,
+        root: Option<&std::path::Path>,
+    ) -> Self {
         let provider =
             gents_inference::test_support::scripted_backend::ScriptedBackend::start_with_plans(
                 SCRIPTED_MODEL,
@@ -159,8 +167,35 @@ impl RunningDesktop {
                 )],
             )
             .await;
+        let mut options = gents::DocumentRuntimeOptions::default();
+        if let Some(root) = root {
+            options.tool_ceiling = gents_tools::surface::ToolCeiling::readwrite(root);
+            runtime
+                .apply_as_user(
+                    "test.served_runtime.lead_files",
+                    vec![(
+                        gents_store::collection::Collection::Tools,
+                        serde_json::json!({
+                            "node_did": runtime.node_did(),
+                            "tools_id": "lead-tools",
+                            "host": {"root": root, "files": {"mode": "ReadWrite"}},
+                        }),
+                    )],
+                )
+                .await;
+            gents_tools::surface::set_workspace_root_with_readers(
+                &runtime.user_access(),
+                runtime.node_did(),
+                root.to_str().unwrap(),
+                None,
+                true,
+                std::slice::from_ref(&lead.agent_did),
+            )
+            .await
+            .unwrap();
+        }
         crate::client_test_support::connect_runtime(&runtime, &core).await;
-        let running = runtime.boot().await;
+        let running = runtime.boot_with(options).await;
         Self {
             core,
             runtime,

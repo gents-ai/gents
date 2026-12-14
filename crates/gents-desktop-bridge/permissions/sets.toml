@@ -34,6 +34,7 @@ permissions = [
   "allow-desktop-session-live-delta",
   "allow-desktop-session-rows",
   "allow-desktop-tool-file-changes",
+  "allow-desktop-session-review",
   "allow-desktop-session-goal",
 ]
 
@@ -41,6 +42,11 @@ permissions = [
 identifier = "session-control"
 description = "Explicit selected-session hydration retry"
 permissions = ["allow-desktop-session-reload"]
+
+[[set]]
+identifier = "review-control"
+description = "Undo of an agent's recorded edits to files on this computer"
+permissions = ["allow-desktop-review-undo"]
 
 [[set]]
 identifier = "trace-read"
@@ -271,6 +277,7 @@ permissions = [
   "default",
   "session-read",
   "session-control",
+  "review-control",
   "trace-read",
   "chat-write",
   "mailbox-read",

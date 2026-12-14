@@ -264,3 +264,35 @@ test("a right-click on a file's header or its row in the list gives the file's m
   );
   await expect(list.getByRole("img", { name: "Viewed" })).toHaveCount(2);
 });
+
+test("a session's changes are kept or undone, and an undo is drafted for the agent", async ({
+  page,
+}) => {
+  await gotoHarness(page, "coding");
+  await page
+    .getByTestId("sessions-screen")
+    .getByRole("link", { name: /introduction-and-greetings/ })
+    .click();
+  await page
+    .getByTestId("turn-changes")
+    .getByRole("button", { name: "Review", exact: true })
+    .click();
+  const review = page.getByTestId("review");
+  await expect(review).toContainText("2 files to review");
+  await expect(review).toContainText("1 command also ran");
+  await expect(review.getByText("Ast::default", { exact: false })).toBeVisible();
+
+  await review.getByRole("button", { name: "Undo changes to lexer.rs" }).click();
+  await expect(page.getByText(/Undo would lose that work/)).toBeVisible();
+  await expect(review).toContainText("2 files to review");
+
+  await review.getByRole("button", { name: "Undo changes to parser.rs" }).click();
+  await expect(review).toContainText("1 file to review");
+  await review.getByRole("button", { name: "Keep all" }).click();
+  await expect(page.getByText("Nothing to review")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer")).toContainText(
+    "I undid your changes to `/work/src/parser.rs`",
+  );
+  await expect(page.getByText(/No commands or skills match/)).toHaveCount(0);
+});

@@ -22,6 +22,11 @@ export const changesView = {
     preferFile(shown.scope, shown.path);
     store.setState({ [scopeKey(shown.scope)]: shown });
   },
+  /** leaves the turn shown, for everything still to review */
+  review(scope: SessionScope) {
+    const { [scopeKey(scope)]: _, ...others } = store.getState();
+    store.setState(others, true);
+  },
   /** choosing the chosen file again brings it back to the top and opens it */
   choose(scope: SessionScope, path: string) {
     const key = scopeKey(scope);

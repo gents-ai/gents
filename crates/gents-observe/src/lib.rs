@@ -8,6 +8,7 @@ pub mod client_projection;
 pub mod dataset_export;
 pub mod file_inventory;
 pub mod observe;
+pub mod session_review;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;

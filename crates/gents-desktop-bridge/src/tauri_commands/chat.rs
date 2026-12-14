@@ -148,6 +148,41 @@ pub async fn desktop_tool_file_changes(
     .await
 }
 
+/// The edits a session's agents recorded, for a person to keep or undo.
+#[tauri::command]
+pub async fn desktop_session_review(
+    node_did: String,
+    session_id: String,
+    state: State<'_, DesktopAppState>,
+) -> Result<Option<gents_protocol::session_review::SessionReview>, BridgeError> {
+    let Some(core) = current_core(&state) else {
+        return Ok(None);
+    };
+    run_bridge_on_edge(async move {
+        core.session_review(&node_did, &session_id)
+            .await
+            .map(Some)
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await
+}
+
+/// Returns one file to the version before the edits under review.
+#[tauri::command]
+pub async fn desktop_review_undo(
+    request: gents_protocol::session_review::ReviewUndoRequest,
+    state: State<'_, DesktopAppState>,
+) -> Result<gents_protocol::session_review::ReviewUndone, BridgeError> {
+    let core = current_core(&state)
+        .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
+    run_bridge_on_edge(async move {
+        core.undo_reviewed_file(&request)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn desktop_session_reload(
     session_id: String,

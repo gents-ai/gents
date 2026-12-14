@@ -40,6 +40,10 @@ import { patchText } from "@/lib/filePatch";
 import { relativeTo, type ChangedFile } from "@/lib/turnChanges";
 import { revealInFolder } from "../../lib/nativeShell";
 import { revealInFolderLabel } from "../../lib/shellPlatform";
+import { nodeOf } from "../../hooks/fleetStore";
+import { useFleet } from "../hooks/useFleet";
+import { agentName } from "./behavior";
+import type { ReviewActions } from "./TurnDiffs";
 import { isAbsolutePath } from "./tool-summary";
 import { CONTEXT_MENU, DROPDOWN_MENU, type MenuParts } from "./SessionMenu";
 import { FileCounts, FileLabel, fileName } from "./TurnChanges";
@@ -59,6 +63,7 @@ export const ChangedFileSection = memo(function ChangedFileSection({
   remote,
   onToggle,
   onViewed,
+  review,
   sections,
 }: {
   scope: SessionScope;
@@ -70,6 +75,8 @@ export const ChangedFileSection = memo(function ChangedFileSection({
   remote: boolean;
   onToggle: (path: string) => void;
   onViewed: (file: ChangedFile, viewed: boolean) => void;
+  /** the decisions offered while the file is under review */
+  review?: ReviewActions;
   /** where the panel finds each file's section to scroll to and watch */
   sections: Map<string, HTMLElement>;
 }) {
@@ -122,9 +129,36 @@ export const ChangedFileSection = memo(function ChangedFileSection({
             />
             <FileLabel path={file.path} within={within} />
             {viewed && <ViewedMark />}
+            {file.helpers && <Helpers agents={file.helpers} nodeDid={scope.nodeDid} />}
           </span>
           <FileCounts file={file} />
         </button>
+        {review && (
+          <>
+            {!remote && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="shrink-0"
+                aria-label={`Undo changes to ${fileName(file.path)}`}
+                disabled={review.blocked !== null}
+                title={review.blocked ?? undefined}
+                onClick={() => review.undo(file.path)}
+              >
+                Undo
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="shrink-0"
+              aria-label={`Keep changes to ${fileName(file.path)}`}
+              onClick={() => review.keep(file.path)}
+            >
+              Keep
+            </Button>
+          </>
+        )}
         <FileMenu {...items} />
       </FileContextMenu>
       {open &&
@@ -260,6 +294,16 @@ export function FileContextMenu({
         <FileItems {...props} {...CONTEXT_MENU} />
       </ContextMenuContent>
     </ContextMenu>
+  );
+}
+
+/* the agents a chat started that edited the file, beside its name */
+function Helpers({ agents, nodeDid }: { agents: readonly string[]; nodeDid: string }) {
+  const deployment = useFleet((state) => nodeOf(state, nodeDid)) ?? null;
+  return (
+    <span className="shrink-0 truncate text-xs text-muted-foreground">
+      by {agents.map((agentDid) => agentName(agentDid, deployment)).join(", ")}
+    </span>
   );
 }
 

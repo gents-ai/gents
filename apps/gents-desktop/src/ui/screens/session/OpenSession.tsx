@@ -40,6 +40,7 @@ import { useParentWork } from "../parentWork";
 import { SessionContext } from "../SessionContextMeter";
 import { StartedSessionsButton } from "../StartedSessionsButton";
 import { BackgroundButton } from "../BackgroundButton";
+import { ReviewButton } from "../ReviewButton";
 import { ParentLine, StartedByAutomation, Title } from "../SessionHeader";
 import { DROPDOWN_MENU, SessionItems, useRenameFromMenu } from "../SessionMenu";
 import { MOD } from "../shortcutKeys";
@@ -110,6 +111,13 @@ export function OpenSession() {
       });
     },
     [session?.sessionId, session?.nodeDid],
+  );
+  const reviewScope = useMemo(
+    () =>
+      session?.nodeDid
+        ? { nodeDid: session.nodeDid, sessionId: session.sessionId }
+        : null,
+    [session?.nodeDid, session?.sessionId],
   );
   const homeDid = useHomeDid();
   const [requestedStop, setRequestedStop] = useState<string | null>(null);
@@ -259,6 +267,9 @@ export function OpenSession() {
                     sessionId={session.sessionId}
                     className="max-md:hidden"
                   />
+                )}
+                {reviewScope && (
+                  <ReviewButton scope={reviewScope} className="max-md:hidden" />
                 )}
                 {session && (
                   <BackgroundButton

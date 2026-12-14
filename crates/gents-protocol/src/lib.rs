@@ -59,6 +59,7 @@ pub mod serve_lifecycle;
 pub mod session;
 pub mod session_command_row;
 pub mod session_input_edit;
+pub mod session_review;
 pub mod session_token_usage;
 pub mod timeline;
 pub mod tool_call;
