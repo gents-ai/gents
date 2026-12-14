@@ -13,11 +13,12 @@ use super::rolling::{
 };
 use super::summary::{compaction_prompt, format_summary, ContinuationCheckpoint};
 use super::{
-    apply_reduction_decision, bounded_summary, merge_optional_params, provider_view,
-    rolling_plan_is_valid, rolling_step_input, CompactionError, FileActivity, ReductionAdmission,
-    ReductionError, ReductionMode, ReductionOptions, ReductionOutcome, ReductionResult, Result,
-    MAX_CLAUDE_GUIDED_SUMMARY_RETRIES, MAX_COMPACTION_SUMMARY_FILE_LIST_MAX,
-    MAX_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,
+    apply_reduction_decision, bounded_summary, empty_prefix_fallback, merge_optional_params,
+    pre_split_action, provider_view, rolling_plan_is_valid, rolling_step_input,
+    sanitize_history_for_provider, CompactionError, EmptyPrefixFallback, FileActivity,
+    PreSplitAction, ReductionAdmission, ReductionError, ReductionOptions, ReductionOutcome,
+    ReductionResult, Result, MAX_CLAUDE_GUIDED_SUMMARY_RETRIES,
+    MAX_COMPACTION_SUMMARY_FILE_LIST_MAX, MAX_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,
 };
 use crate::provider::ProviderModel;
 use crate::provider_input::budget::{
@@ -200,13 +201,12 @@ where
                 .estimate_message_request(&messages)
                 .map_err(CompactionError::ProjectOriginal)?;
 
-            let (stripped_messages, stripped_activity, _) =
-                provider_view(counter.profile(), messages);
-
-            let stripped_token_estimate = counter
-                .estimate_message_request(&stripped_messages)
-                .map_err(CompactionError::ProjectNormalized)?;
-            if matches!(options.mode, ReductionMode::StripOnly) {
+            if matches!(pre_split_action(options.mode), PreSplitAction::StripAll) {
+                let (stripped_messages, stripped_activity, _) =
+                    provider_view(counter.profile(), messages);
+                let stripped_token_estimate = counter
+                    .estimate_message_request(&stripped_messages)
+                    .map_err(CompactionError::ProjectNormalized)?;
                 return Ok(ReductionResult {
                     state: ReductionResultState::provider_view_repaired(stripped_messages),
                     original_token_estimate,
@@ -216,21 +216,32 @@ where
                 });
             }
 
+            let prepared_messages = sanitize_history_for_provider(counter.profile(), messages);
+
             let (old_messages, recent_messages) = split_messages_for_summary_with_counter_bounded(
-                stripped_messages.clone(),
+                prepared_messages.clone(),
                 options.keep_recent_tokens,
                 counter,
                 options.max_compacted_prefix_messages,
             )?;
             if old_messages.is_empty() {
-                let state = if stripped_token_estimate < original_token_estimate {
-                    ReductionResultState::provider_view_repaired(stripped_messages)
-                } else {
-                    ReductionResultState::decided(apply_reduction_decision(
-                        stripped_messages,
-                        admission.decision(false, 0, String::new()),
-                    ))
-                };
+                let (stripped_messages, stripped_activity, _) =
+                    provider_view(counter.profile(), prepared_messages);
+                let stripped_token_estimate = counter
+                    .estimate_message_request(&stripped_messages)
+                    .map_err(CompactionError::ProjectNormalized)?;
+                let state =
+                    match empty_prefix_fallback(stripped_token_estimate, original_token_estimate) {
+                        EmptyPrefixFallback::RepairedByStripping => {
+                            ReductionResultState::provider_view_repaired(stripped_messages)
+                        }
+                        EmptyPrefixFallback::CannotFit => {
+                            ReductionResultState::decided(apply_reduction_decision(
+                                stripped_messages,
+                                admission.decision(false, 0, String::new()),
+                            ))
+                        }
+                    };
                 return Ok(ReductionResult {
                     state,
                     original_token_estimate,
@@ -449,7 +460,7 @@ where
                 })
             })?;
             let outcome = apply_reduction_decision(
-                stripped_messages,
+                prepared_messages,
                 admission.decision(true, prefix_len, summary),
             );
             if matches!(outcome, ReductionOutcome::CannotFit) {

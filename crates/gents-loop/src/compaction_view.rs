@@ -150,12 +150,12 @@ pub fn session_cursor_for_reduction(
     }
     let active =
         sanitize_history_for_provider(profile, full_provider_view.split_off(prior_provider_prefix));
-    if !reduction
-        .compacted_prefix
-        .iter()
-        .chain(reduction.retained_suffix.iter())
-        .eq(active.iter())
-    {
+    let mut reduced_combined =
+        Vec::with_capacity(reduction.compacted_prefix.len() + reduction.retained_suffix.len());
+    reduced_combined.extend_from_slice(reduction.compacted_prefix);
+    reduced_combined.extend_from_slice(reduction.retained_suffix);
+    let stripped_reduced = history::strip_tool_results(reduced_combined).0;
+    if stripped_reduced != active {
         return Err(CompactionError::ExactPartition);
     }
 
@@ -163,13 +163,14 @@ pub fn session_cursor_for_reduction(
         .checked_add(reduction.compacted_prefix.len())
         .ok_or(CompactionError::PrefixOverflow)?;
     let candidate = compacted_through_sequence(profile, rows, cumulative_prefix);
+    let expected_suffix = history::strip_tool_results(reduction.retained_suffix.to_vec()).0;
     Ok(candidate.filter(|cursor| {
         let suffix = rows
             .iter()
             .filter(|(sequence, _)| sequence > cursor)
             .map(|(_, message)| message.clone())
             .collect::<Vec<_>>();
-        provider_view(profile, suffix).0 == reduction.retained_suffix
+        provider_view(profile, suffix).0 == expected_suffix
     }))
 }
 

@@ -29,8 +29,10 @@ Preserve an unanswered user request or question exactly in critical context. \
 If the source contains an earlier continuation checkpoint, update it: preserve still-relevant \
 facts, advance progress states, and remove claims proven obsolete. Distinguish recorded evidence \
 from certainty. Put mutable, ambiguous, or correctness-critical facts in uncertainties so the \
-successor can re-check them rather than guess. Re-verification can be useful; avoid repeating \
-completed or expensive work without a concrete reason. Never claim that prior turns were absent \
+successor can re-check them rather than guess. Re-verification can be useful; avoid repeating completed or expensive work without a concrete reason. \
+Capture concrete facts, symbols, findings, and conclusions learned from files and command outputs \
+in completed work, key decisions, or critical context so the successor does not need to re-read \
+the same files. Never claim that prior turns were absent \
 when they are present. \
 Return the continuation checkpoint as a JSON object. \
 Keep each list under roughly eight short items. \
@@ -108,7 +110,7 @@ const SUMMARY_ITEM_MAX_BYTES: usize = 512;
 const SUMMARY_ITEM_TRUNCATION_SUFFIX: &str = "…";
 /// Bounds each model-authored list so a checkpoint stays usable as context.
 const MODEL_LIST_MAX_ITEMS: usize = 8;
-const LIST_OVERFLOW_SUFFIX: &str = "(omitted from this summary)";
+pub(super) const LIST_OVERFLOW_SUFFIX: &str = "(omitted from this summary)";
 
 fn sanitize_item(item: &str) -> String {
     let mut cleaned: String = item

@@ -208,10 +208,47 @@ pub enum CompactionStrategy {
     StripThenSummarize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReductionMode {
     StripOnly,
     Summarize,
+}
+
+/// Lean `Compaction.ReductionEngine.PreSplitAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreSplitAction {
+    StripAll,
+    KeepToolResults,
+}
+
+/// Lean `Compaction.ReductionEngine.preSplitAction`.
+pub const fn pre_split_action(mode: ReductionMode) -> PreSplitAction {
+    match mode {
+        ReductionMode::StripOnly => PreSplitAction::StripAll,
+        ReductionMode::Summarize => PreSplitAction::KeepToolResults,
+    }
+}
+
+/// Lean `Compaction.ReductionEngine.EmptyPrefixFallback`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmptyPrefixFallback {
+    RepairedByStripping,
+    CannotFit,
+}
+
+/// Lean `Compaction.ReductionEngine.emptyPrefixFallback`.
+pub const fn empty_prefix_fallback(
+    stripped_tokens: usize,
+    original_tokens: usize,
+) -> EmptyPrefixFallback {
+    if stripped_tokens < original_tokens {
+        EmptyPrefixFallback::RepairedByStripping
+    } else {
+        EmptyPrefixFallback::CannotFit
+    }
 }
 
 impl CompactionStrategy {
@@ -232,7 +269,7 @@ impl CompactionStrategy {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileActivity {
     pub files_read: Vec<String>,
     pub files_modified: Vec<String>,
@@ -241,6 +278,20 @@ pub struct FileActivity {
 impl FileActivity {
     pub fn is_empty(&self) -> bool {
         self.files_read.is_empty() && self.files_modified.is_empty()
+    }
+
+    /// Lean `Compaction.WorkingState.mergeFileActivity`.
+    pub fn merge(prior: Self, current: Self) -> Self {
+        let mut files_read = prior.files_read;
+        files_read.extend(current.files_read);
+        super::summary::dedupe_paths(&mut files_read);
+        let mut files_modified = prior.files_modified;
+        files_modified.extend(current.files_modified);
+        super::summary::dedupe_paths(&mut files_modified);
+        Self {
+            files_read,
+            files_modified,
+        }
     }
 }
 
@@ -468,6 +519,45 @@ mod conformance {
                     i.checkpoint_covered as usize,
                 ),
                 step_input: rolling_step_input(i.prior_payload, i.next_chunk.clone()),
+            }
+        });
+    }
+
+    #[test]
+    fn pre_split_action_matches_lean() {
+        gents_lean_vocab::families::compaction_reduction_engine_pre_split_action::replay::<
+            PreSplitAction,
+            ReductionMode,
+        >(|i| pre_split_action(i.reduction_mode));
+    }
+
+    #[test]
+    fn empty_prefix_fallback_matches_lean() {
+        gents_lean_vocab::families::contract_cases_empty_prefix_fallback_cases::replay::<
+            EmptyPrefixFallback,
+        >(|i| {
+            empty_prefix_fallback(i.stripped_tokens as usize, i.original_tokens as usize)
+        });
+    }
+
+    #[test]
+    fn working_state_merge_matches_lean() {
+        use gents_lean_vocab::families::contract_cases_working_state_merge_cases as family;
+
+        family::replay(|i| {
+            let merged = FileActivity::merge(
+                FileActivity {
+                    files_read: i.prior.files_read.clone(),
+                    files_modified: i.prior.files_modified.clone(),
+                },
+                FileActivity {
+                    files_read: i.current.files_read.clone(),
+                    files_modified: i.current.files_modified.clone(),
+                },
+            );
+            family::FileActivity {
+                files_read: merged.files_read,
+                files_modified: merged.files_modified,
             }
         });
     }

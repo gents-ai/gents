@@ -108,9 +108,21 @@ fn compact_turn(
         turn_context_window,
     } = compaction;
     Box::pin(async move {
-        let provider_view =
-            crate::runtime::agent::loop_stream::provider_view_tagged(compaction_request.messages)
-                .map_err(compactor_failure)?;
+        let pre_split = gents_inference::compaction::pre_split_action(options.mode);
+        let provider_view = match pre_split {
+            gents_inference::compaction::PreSplitAction::StripAll => {
+                crate::runtime::agent::loop_stream::provider_view_tagged(
+                    compaction_request.messages,
+                )
+                .map_err(compactor_failure)?
+            }
+            gents_inference::compaction::PreSplitAction::KeepToolResults => {
+                crate::runtime::agent::loop_stream::sanitize_tagged_history(
+                    compaction_request.messages,
+                )
+                .map_err(compactor_failure)?
+            }
+        };
         options.max_compacted_prefix_messages =
             crate::runtime::agent::loop_stream::replay_compaction_prefix_bound(
                 &provider_view,
@@ -183,10 +195,26 @@ fn compact_turn(
             if result.cannot_fit() {
                 return Ok(crate::runtime::agent::loop_stream::TurnCompactionOutcome::CannotFit);
             }
+            let (repaired_view, repaired_values) = match pre_split {
+                gents_inference::compaction::PreSplitAction::StripAll => {
+                    (provider_view, provider_values)
+                }
+                gents_inference::compaction::PreSplitAction::KeepToolResults => {
+                    let stripped =
+                        crate::runtime::agent::loop_stream::provider_view_tagged(provider_view)
+                            .map_err(compactor_failure)?;
+                    let values = crate::runtime::agent::loop_stream::provider_messages_with_time(
+                        provider_profile,
+                        message_time_mode,
+                        &stripped,
+                    );
+                    (stripped, values)
+                }
+            };
             if result
                 .provider_messages()
                 .map_err(gents_inference::compaction::CompactionError::from)?
-                != provider_values
+                != repaired_values
             {
                 return Err(compactor_failure(
                     "repaired provider view disagrees with source-index projection",
@@ -194,7 +222,7 @@ fn compact_turn(
             }
             return Ok(
                 crate::runtime::agent::loop_stream::TurnCompactionOutcome::ProviderViewRepaired {
-                    messages: provider_view,
+                    messages: repaired_view,
                 },
             );
         };

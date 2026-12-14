@@ -4,7 +4,7 @@ use gents_protocol::message::{
     AssistantContent, Message, Text, ToolCall, ToolResult, ToolResultContent, UserContent,
 };
 
-use super::summary::dedupe_paths;
+use super::summary::LIST_OVERFLOW_SUFFIX;
 use super::FileActivity;
 use crate::provider_input::ProviderInputProfile;
 use crate::receipt_ids::{receipt_ids, valid_receipt_id};
@@ -209,12 +209,11 @@ impl StubSizes {
     /// Dispatch receipts need no exemption from this floor: their stub keeps
     /// the receipt's `session_id` and `request_id`, so the IDs survive whether
     /// the receipt stays whole or is stubbed. With a 30-byte call id and
-    /// 36-byte IDs the stub is 266 bytes. The stored compact `agent new`
-    /// receipt is 268 bytes and the `agent message` receipt 287 bytes, so
-    /// both are stubbed, `agent new` by a margin of only 2 bytes. The margins
-    /// move with the call id length; the pinned receipt tests in
-    /// `compaction_history_stub_ids_tests.rs` fail if the stub wording moves
-    /// either receipt across the floor.
+    /// 36-byte IDs the stub is 286 bytes. The stored compact `agent new`
+    /// receipt is 268 bytes (stays verbatim) and the `agent message` receipt
+    /// is 287 bytes (stubbed by 1 byte). The margins move with the call id
+    /// length; the pinned receipt tests in `compaction_history_stub_ids_tests.rs`
+    /// fail if the stub wording moves either receipt across the floor.
     pub fn stub_saves_bytes(self) -> bool {
         self.stub_bytes < self.original_bytes
     }
@@ -666,7 +665,8 @@ pub fn extract_file_activity(messages: &[Message]) -> FileActivity {
 }
 
 fn extract_file_activity_iter<'a>(messages: impl IntoIterator<Item = &'a Message>) -> FileActivity {
-    let mut activity = FileActivity::default();
+    let mut prior = FileActivity::default();
+    let mut current = FileActivity::default();
     let mut pending: RapidHashMap<String, ToolCallInfo> = RapidHashMap::new();
 
     for message in messages {
@@ -686,10 +686,18 @@ fn extract_file_activity_iter<'a>(messages: impl IntoIterator<Item = &'a Message
             }
             Message::User { content } => {
                 for item in content.iter() {
-                    if let UserContent::ToolResult(tool_result) = item {
-                        if let Some(info) = pending.get(&tool_result_key(tool_result)) {
-                            push_file_activity(&mut activity, info);
+                    match item {
+                        UserContent::ToolResult(tool_result) => {
+                            if let Some(info) = pending.get(&tool_result_key(tool_result)) {
+                                push_file_activity(&mut current, info);
+                            }
                         }
+                        UserContent::Text(text)
+                            if crate::prompt::is_compaction_summary(&text.text) =>
+                        {
+                            extract_checkpoint_file_activity(&text.text, &mut prior);
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -697,9 +705,40 @@ fn extract_file_activity_iter<'a>(messages: impl IntoIterator<Item = &'a Message
         }
     }
 
-    dedupe_paths(&mut activity.files_read);
-    dedupe_paths(&mut activity.files_modified);
-    activity
+    FileActivity::merge(prior, current)
+}
+
+fn extract_checkpoint_file_activity(text: &str, activity: &mut FileActivity) {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Section {
+        None,
+        Read,
+        Modified,
+    }
+
+    let mut section = Section::None;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == "## Files read" {
+            section = Section::Read;
+        } else if trimmed == "## Files modified" {
+            section = Section::Modified;
+        } else if trimmed.starts_with('#') || trimmed == "---" {
+            section = Section::None;
+        } else if section != Section::None {
+            if let Some(item) = trimmed.strip_prefix("- ") {
+                if !item.is_empty() && !item.ends_with(LIST_OVERFLOW_SUFFIX) {
+                    match section {
+                        Section::Read => activity.files_read.push(item.to_owned()),
+                        Section::Modified => activity.files_modified.push(item.to_owned()),
+                        Section::None => {}
+                    }
+                }
+            } else if !trimmed.is_empty() {
+                section = Section::None;
+            }
+        }
+    }
 }
 
 fn truncate_tool_result_content(content: ToolResultContent, max_chars: usize) -> ToolResultContent {
@@ -733,6 +772,7 @@ const STUB_RECOVERY: &str = "full output: sessions ";
 const STUB_TAIL: &str = "]";
 const STUB_JOIN: &str = " — ";
 const STUB_TRUNCATED: &str = ", truncated";
+const STUB_REASON: &str = ", pruned for context";
 const STUB_SESSION_ID: &str = ", session_id: ";
 const STUB_REQUEST_ID: &str = ", request_id: ";
 const MAX_STUB_ARG_BYTES: usize = 60;
@@ -805,6 +845,7 @@ fn parse_stub(tool_result: &ToolResult) -> Option<StubFacts> {
         .strip_prefix(STUB_HEAD)?
         .strip_suffix(STUB_TAIL)?
         .rsplit_once(&format!("{STUB_JOIN}{STUB_RECOVERY}"))?;
+    let body = body.strip_suffix(STUB_REASON).unwrap_or(body);
     let (body, truncated) = match body.strip_suffix(STUB_TRUNCATED) {
         Some(head) => (head, true),
         None => (body, false),
@@ -1054,7 +1095,7 @@ fn stub_candidate(
         serde_json::json!({"argv": ["output"], "options": {"call_id": recovery_call_id}});
     format!(
         "{STUB_HEAD}{expected_prefix}{detail}, call_id: {call_id}{session}{request}, \
-         {byte_count} bytes{truncated}{STUB_JOIN}{STUB_RECOVERY}{recovery}{STUB_TAIL}"
+         {byte_count} bytes{truncated}{STUB_REASON}{STUB_JOIN}{STUB_RECOVERY}{recovery}{STUB_TAIL}"
     )
 }
 

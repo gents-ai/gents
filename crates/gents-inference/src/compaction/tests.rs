@@ -2371,3 +2371,319 @@ async fn reduced_request_lands_within_the_recovery_band() {
         );
     }
 }
+
+#[nuclei::test]
+async fn summarize_compaction_keeps_recent_brief_verbatim_and_summarizes_real_tool_outputs() {
+    let model = sentinel_checkpoint_model();
+    let observed = model.clone();
+    let compactor = ProviderReductionEngine::new(Arc::new(model), scheduled_origin_config());
+
+    let older_finding = "OLD_FILE_FINDING_ALPHA_4694: pub fn parse_policy() -> RuleSet";
+    let brief_content = "\
+# Coder Brief
+Path: crates/gents-loop/src/compaction_engine.rs
+Command: PROFILE=fast-dev make lean-regen
+Actor: did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK
+";
+    let mut messages = vec![text_msg(
+        "user",
+        "Inspect the repository and read the brief.",
+    )];
+    for idx in 0..4 {
+        let call_id = format!("call-old-{idx}");
+        let path = format!("crates/gents-loop/src/old_{idx}.rs");
+        messages.push(Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: call_id.clone(),
+                call_id: Some(call_id.clone()),
+                function: crate::llm::message::ToolFunction {
+                    name: "read".to_string(),
+                    arguments: serde_json::json!({ "path": path }),
+                },
+                signature: None,
+                additional_params: None,
+            })],
+        });
+        messages.push(tool_result_msg(
+            &call_id,
+            &format!("{older_finding}\n{}", "context line\n".repeat(120)),
+        ));
+    }
+    let brief_call_id = "call-brief-recent";
+    messages.push(Message::Assistant {
+        request_id: None,
+        id: None,
+        content: vec![AssistantContent::ToolCall(ToolCall {
+            raw_arguments: None,
+            id: brief_call_id.to_string(),
+            call_id: Some(brief_call_id.to_string()),
+            function: crate::llm::message::ToolFunction {
+                name: "read".to_string(),
+                arguments: serde_json::json!({ "path": "briefs/task-4694.md" }),
+            },
+            signature: None,
+            additional_params: None,
+        })],
+    });
+    messages.push(tool_result_msg(brief_call_id, brief_content));
+
+    let recent_tail_tokens = test_message_tokens(&messages[messages.len() - 2..]);
+    let result = compactor
+        .reduce(
+            messages,
+            16_000,
+            &ReductionOptions {
+                keep_recent_tokens: recent_tail_tokens + 200,
+                mode: ReductionMode::Summarize,
+                summary_max_output_tokens: 512,
+                ..Default::default()
+            },
+            test_reduction_admission(),
+        )
+        .await
+        .expect("summarize compaction succeeds");
+
+    let exact = required_reduction(&result);
+    let recent_brief = sole_tool_result_text(
+        exact
+            .retained_suffix
+            .last()
+            .expect("recent brief tool result is retained"),
+    );
+    assert_eq!(
+        recent_brief, brief_content,
+        "retained recent brief must stay verbatim, never stubbed"
+    );
+
+    let summary_requests = observed.requests();
+    assert!(!summary_requests.is_empty());
+    let summary_wire = format!("{:?}", summary_requests[0].chat_history);
+    assert!(
+        summary_wire.contains(older_finding),
+        "summarizer must read real (pre-truncated) tool outputs, not stubs"
+    );
+    assert!(
+        !summary_wire.contains("pruned for context"),
+        "summarizer input must not be pre-stripped into stubs"
+    );
+    assert!(result
+        .files_read
+        .iter()
+        .any(|path| path == "crates/gents-loop/src/old_0.rs"));
+}
+
+#[test]
+fn retention_target_on_unstripped_tool_heavy_history_preserves_recent_tail() {
+    let config = gate_test_loop_config();
+    let counter = config.provider_input_counter.clone();
+    let compactor = ProviderReductionEngine::new(Arc::new(sentinel_checkpoint_model()), config);
+
+    let mut messages = vec![text_msg("user", "Investigate the codebase.")];
+    for idx in 0..16 {
+        let call_id = format!("call-heavy-{idx}");
+        messages.push(Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: call_id.clone(),
+                call_id: Some(call_id.clone()),
+                function: crate::llm::message::ToolFunction {
+                    name: "read".to_string(),
+                    arguments: serde_json::json!({ "path": format!("src/mod_{idx}.rs") }),
+                },
+                signature: None,
+                additional_params: None,
+            })],
+        });
+        messages.push(tool_result_msg(
+            &call_id,
+            &format!(
+                "// file {idx}\n{}",
+                "fn item() { let x = 1; }\n".repeat(400)
+            ),
+        ));
+    }
+
+    let fixed_layer = 3_000usize;
+    let unstripped_tokens = counter.estimate_message_request(&messages).unwrap();
+    let stripped_messages = provider_view(GROUPED_PROFILE, messages.clone()).0;
+    let stripped_tokens = counter
+        .estimate_message_request(&stripped_messages)
+        .unwrap();
+    assert!(
+        unstripped_tokens > stripped_tokens * 4,
+        "fixture must be dominated by tool results"
+    );
+
+    let total_input = unstripped_tokens + fixed_layer;
+    let budget = total_input.saturating_sub(500);
+    let admission = ReductionAdmission::required(total_input, budget);
+    let options = ReductionOptions {
+        keep_recent_tokens: 20_000,
+        mode: ReductionMode::Summarize,
+        summary_max_output_tokens: 4_096,
+        ..Default::default()
+    };
+
+    let unstripped_target = compactor
+        .retention_target(20_000, &messages, admission, &options, 131_072)
+        .unwrap();
+    let stripped_target = compactor
+        .retention_target(20_000, &stripped_messages, admission, &options, 131_072)
+        .unwrap();
+
+    assert!(
+        unstripped_target > 0,
+        "measuring retention_target on unstripped messages must preserve a positive tail budget"
+    );
+    assert_eq!(
+        stripped_target, 0,
+        "subtracting pre-stripped messages from unstripped admission collapses retention_target to 0"
+    );
+}
+
+#[nuclei::test]
+async fn repeated_compaction_preserves_prior_checkpoint_file_activity() {
+    let model = sentinel_checkpoint_model();
+    let compactor = ProviderReductionEngine::new(Arc::new(model), scheduled_origin_config());
+
+    let first_history = vec![
+        text_msg("user", "Start task"),
+        Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: "call-r1".to_string(),
+                call_id: Some("call-r1".to_string()),
+                function: crate::llm::message::ToolFunction {
+                    name: "read".to_string(),
+                    arguments: serde_json::json!({ "path": "docs/brief.md" }),
+                },
+                signature: None,
+                additional_params: None,
+            })],
+        },
+        tool_result_msg("call-r1", &"brief line\n".repeat(80)),
+        Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: "call-w1".to_string(),
+                call_id: Some("call-w1".to_string()),
+                function: crate::llm::message::ToolFunction {
+                    name: "edit".to_string(),
+                    arguments: serde_json::json!({ "path": "crates/gents-loop/src/compaction_engine.rs" }),
+                },
+                signature: None,
+                additional_params: None,
+            })],
+        },
+        tool_result_msg("call-w1", "applied edit"),
+        text_msg("assistant", "First step done."),
+        text_msg("user", "Continue to step two."),
+    ];
+    let first = compactor
+        .reduce(
+            first_history,
+            16_000,
+            &ReductionOptions {
+                keep_recent_tokens: 20,
+                mode: ReductionMode::Summarize,
+                summary_max_output_tokens: 512,
+                ..Default::default()
+            },
+            test_reduction_admission(),
+        )
+        .await
+        .expect("first compaction succeeds");
+    assert_eq!(first.files_read, vec!["docs/brief.md"]);
+    assert_eq!(
+        first.files_modified,
+        vec!["crates/gents-loop/src/compaction_engine.rs"]
+    );
+    let first_checkpoint = required_reduction(&first).checkpoint.to_string();
+    assert!(first_checkpoint.contains("## Files read\n\n- docs/brief.md"));
+    assert!(first_checkpoint
+        .contains("## Files modified\n\n- crates/gents-loop/src/compaction_engine.rs"));
+
+    let mut second_history = vec![gents_loop::prompt::compaction_summary_message(&[
+        first_checkpoint,
+    ])
+    .expect("checkpoint renders")];
+    second_history.extend([
+        Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: "call-r2".to_string(),
+                call_id: Some("call-r2".to_string()),
+                function: crate::llm::message::ToolFunction {
+                    name: "read".to_string(),
+                    arguments: serde_json::json!({ "path": "crates/gents/src/lib.rs" }),
+                },
+                signature: None,
+                additional_params: None,
+            })],
+        },
+        tool_result_msg("call-r2", &"lib line\n".repeat(80)),
+        Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::ToolCall(ToolCall {
+                raw_arguments: None,
+                id: "call-w2".to_string(),
+                call_id: Some("call-w2".to_string()),
+                function: crate::llm::message::ToolFunction {
+                    name: "write".to_string(),
+                    arguments: serde_json::json!({ "path": "crates/gents-loop/src/compaction_history.rs" }),
+                },
+                signature: None,
+                additional_params: None,
+            })],
+        },
+        tool_result_msg("call-w2", "wrote file"),
+        text_msg("assistant", "Second step done."),
+        text_msg("user", "Proceed to verification."),
+    ]);
+
+    let second = compactor
+        .reduce(
+            second_history,
+            16_000,
+            &ReductionOptions {
+                keep_recent_tokens: 20,
+                mode: ReductionMode::Summarize,
+                summary_max_output_tokens: 512,
+                ..Default::default()
+            },
+            test_reduction_admission(),
+        )
+        .await
+        .expect("second compaction succeeds");
+
+    assert_eq!(
+        second.files_read,
+        vec!["crates/gents/src/lib.rs", "docs/brief.md"],
+        "repeated compaction must carry forward prior files_read"
+    );
+    assert_eq!(
+        second.files_modified,
+        vec![
+            "crates/gents-loop/src/compaction_engine.rs",
+            "crates/gents-loop/src/compaction_history.rs",
+        ],
+        "repeated compaction must carry forward prior files_modified"
+    );
+    let second_checkpoint = required_reduction(&second).checkpoint;
+    assert!(second_checkpoint.contains("- docs/brief.md"));
+    assert!(second_checkpoint.contains("- crates/gents/src/lib.rs"));
+    assert!(second_checkpoint.contains("- crates/gents-loop/src/compaction_engine.rs"));
+    assert!(second_checkpoint.contains("- crates/gents-loop/src/compaction_history.rs"));
+}
