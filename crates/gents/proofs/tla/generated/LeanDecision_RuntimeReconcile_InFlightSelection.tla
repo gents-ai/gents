@@ -4,137 +4,265 @@ EXTENDS TLC
 
 \* Lean `RuntimeReconcile.InFlightSelection.decide`.
 decide_table ==
-  (((((((<<FALSE, FALSE, "older", FALSE, FALSE, FALSE>> :> "pause"
-         @@ <<FALSE, FALSE, "older", FALSE, FALSE, TRUE>> :> "pause")
-        @@ (<<FALSE, FALSE, "older", FALSE, TRUE, FALSE>> :> "pause"
-            @@ <<FALSE, FALSE, "older", FALSE, TRUE, TRUE>> :> "pause"))
-       @@ ((<<FALSE, FALSE, "older", TRUE, FALSE, FALSE>> :> "pause"
-            @@ <<FALSE, FALSE, "older", TRUE, FALSE, TRUE>> :> "pause")
-           @@ (<<FALSE, FALSE, "older", TRUE, TRUE, FALSE>> :> "pause"
-               @@ <<FALSE, FALSE, "older", TRUE, TRUE, TRUE>> :> "pause")))
-      @@ (((<<FALSE, FALSE, "awaiting_probe", FALSE, FALSE, FALSE>> :> "pause"
-            @@ <<FALSE, FALSE, "awaiting_probe", FALSE, FALSE, TRUE>> :> "pause")
-           @@ (<<FALSE, FALSE, "awaiting_probe", FALSE, TRUE, FALSE>> :> "pause"
-               @@ <<FALSE, FALSE, "awaiting_probe", FALSE, TRUE, TRUE>> :> "pause"))
-          @@ ((<<FALSE, FALSE, "awaiting_probe", TRUE, FALSE, FALSE>> :> "pause"
-               @@ <<FALSE, FALSE, "awaiting_probe", TRUE, FALSE, TRUE>> :> "pause")
-              @@ (<<FALSE, FALSE, "awaiting_probe", TRUE, TRUE, FALSE>> :> "pause"
-                  @@ <<FALSE, FALSE, "awaiting_probe", TRUE, TRUE, TRUE>> :> "pause"))))
-     @@ ((((<<FALSE, FALSE, "unavailable", FALSE, FALSE, FALSE>> :> "pause"
-            @@ <<FALSE, FALSE, "unavailable", FALSE, FALSE, TRUE>> :> "pause")
-           @@ (<<FALSE, FALSE, "unavailable", FALSE, TRUE, FALSE>> :> "pause"
-               @@ <<FALSE, FALSE, "unavailable", FALSE, TRUE, TRUE>> :> "pause"))
-          @@ ((<<FALSE, FALSE, "unavailable", TRUE, FALSE, FALSE>> :> "pause"
-               @@ <<FALSE, FALSE, "unavailable", TRUE, FALSE, TRUE>> :> "pause")
-              @@ (<<FALSE, FALSE, "unavailable", TRUE, TRUE, FALSE>> :> "pause"
-                  @@ <<FALSE, FALSE, "unavailable", TRUE, TRUE, TRUE>> :> "pause")))
-         @@ (((<<FALSE, FALSE, "runs", FALSE, FALSE, FALSE>> :> "pause"
-               @@ <<FALSE, FALSE, "runs", FALSE, FALSE, TRUE>> :> "pause")
-              @@ (<<FALSE, FALSE, "runs", FALSE, TRUE, FALSE>> :> "pause"
-                  @@ <<FALSE, FALSE, "runs", FALSE, TRUE, TRUE>> :> "pause"))
-             @@ ((<<FALSE, FALSE, "runs", TRUE, FALSE, FALSE>> :> "pause"
-                  @@ <<FALSE, FALSE, "runs", TRUE, FALSE, TRUE>> :> "pause")
-                 @@ (<<FALSE, FALSE, "runs", TRUE, TRUE, FALSE>> :> "pause"
-                     @@ <<FALSE, FALSE, "runs", TRUE, TRUE, TRUE>> :> "pause")))))
-    @@ (((((<<FALSE, TRUE, "older", FALSE, FALSE, FALSE>> :> "pause"
-            @@ <<FALSE, TRUE, "older", FALSE, FALSE, TRUE>> :> "pause")
-           @@ (<<FALSE, TRUE, "older", FALSE, TRUE, FALSE>> :> "pause"
-               @@ <<FALSE, TRUE, "older", FALSE, TRUE, TRUE>> :> "pause"))
-          @@ ((<<FALSE, TRUE, "older", TRUE, FALSE, FALSE>> :> "pause"
-               @@ <<FALSE, TRUE, "older", TRUE, FALSE, TRUE>> :> "pause")
-              @@ (<<FALSE, TRUE, "older", TRUE, TRUE, FALSE>> :> "pause"
-                  @@ <<FALSE, TRUE, "older", TRUE, TRUE, TRUE>> :> "pause")))
-         @@ (((<<FALSE, TRUE, "awaiting_probe", FALSE, FALSE, FALSE>> :> "pause"
-               @@ <<FALSE, TRUE, "awaiting_probe", FALSE, FALSE, TRUE>> :> "pause")
-              @@ (<<FALSE, TRUE, "awaiting_probe", FALSE, TRUE, FALSE>> :> "pause"
-                  @@ <<FALSE, TRUE, "awaiting_probe", FALSE, TRUE, TRUE>> :> "pause"))
-             @@ ((<<FALSE, TRUE, "awaiting_probe", TRUE, FALSE, FALSE>> :> "pause"
-                  @@ <<FALSE, TRUE, "awaiting_probe", TRUE, FALSE, TRUE>> :> "pause")
-                 @@ (<<FALSE, TRUE, "awaiting_probe", TRUE, TRUE, FALSE>> :> "pause"
-                     @@ <<FALSE, TRUE, "awaiting_probe", TRUE, TRUE, TRUE>> :> "pause"))))
-        @@ ((((<<FALSE, TRUE, "unavailable", FALSE, FALSE, FALSE>> :> "pause"
-               @@ <<FALSE, TRUE, "unavailable", FALSE, FALSE, TRUE>> :> "pause")
-              @@ (<<FALSE, TRUE, "unavailable", FALSE, TRUE, FALSE>> :> "pause"
-                  @@ <<FALSE, TRUE, "unavailable", FALSE, TRUE, TRUE>> :> "pause"))
-             @@ ((<<FALSE, TRUE, "unavailable", TRUE, FALSE, FALSE>> :> "pause"
-                  @@ <<FALSE, TRUE, "unavailable", TRUE, FALSE, TRUE>> :> "pause")
-                 @@ (<<FALSE, TRUE, "unavailable", TRUE, TRUE, FALSE>> :> "pause"
-                     @@ <<FALSE, TRUE, "unavailable", TRUE, TRUE, TRUE>> :> "pause")))
-            @@ (((<<FALSE, TRUE, "runs", FALSE, FALSE, FALSE>> :> "pause"
-                  @@ <<FALSE, TRUE, "runs", FALSE, FALSE, TRUE>> :> "pause")
-                 @@ (<<FALSE, TRUE, "runs", FALSE, TRUE, FALSE>> :> "pause"
-                     @@ <<FALSE, TRUE, "runs", FALSE, TRUE, TRUE>> :> "pause"))
-                @@ ((<<FALSE, TRUE, "runs", TRUE, FALSE, FALSE>> :> "pause"
-                     @@ <<FALSE, TRUE, "runs", TRUE, FALSE, TRUE>> :> "pause")
-                    @@ (<<FALSE, TRUE, "runs", TRUE, TRUE, FALSE>> :> "pause"
-                        @@ <<FALSE, TRUE, "runs", TRUE, TRUE, TRUE>> :> "pause"))))))
-   @@ ((((((<<TRUE, FALSE, "older", FALSE, FALSE, FALSE>> :> "wait"
-            @@ <<TRUE, FALSE, "older", FALSE, FALSE, TRUE>> :> "pause")
-           @@ (<<TRUE, FALSE, "older", FALSE, TRUE, FALSE>> :> "wait"
-               @@ <<TRUE, FALSE, "older", FALSE, TRUE, TRUE>> :> "pause"))
-          @@ ((<<TRUE, FALSE, "older", TRUE, FALSE, FALSE>> :> "wait"
-               @@ <<TRUE, FALSE, "older", TRUE, FALSE, TRUE>> :> "pause")
-              @@ (<<TRUE, FALSE, "older", TRUE, TRUE, FALSE>> :> "wait"
-                  @@ <<TRUE, FALSE, "older", TRUE, TRUE, TRUE>> :> "pause")))
-         @@ (((<<TRUE, FALSE, "awaiting_probe", FALSE, FALSE, FALSE>> :> "wait"
-               @@ <<TRUE, FALSE, "awaiting_probe", FALSE, FALSE, TRUE>> :> "pause")
-              @@ (<<TRUE, FALSE, "awaiting_probe", FALSE, TRUE, FALSE>> :> "wait"
-                  @@ <<TRUE, FALSE, "awaiting_probe", FALSE, TRUE, TRUE>> :> "pause"))
-             @@ ((<<TRUE, FALSE, "awaiting_probe", TRUE, FALSE, FALSE>> :> "wait"
-                  @@ <<TRUE, FALSE, "awaiting_probe", TRUE, FALSE, TRUE>> :> "pause")
-                 @@ (<<TRUE, FALSE, "awaiting_probe", TRUE, TRUE, FALSE>> :> "wait"
-                     @@ <<TRUE, FALSE, "awaiting_probe", TRUE, TRUE, TRUE>> :> "pause"))))
-        @@ ((((<<TRUE, FALSE, "unavailable", FALSE, FALSE, FALSE>> :> "pause"
-               @@ <<TRUE, FALSE, "unavailable", FALSE, FALSE, TRUE>> :> "pause")
-              @@ (<<TRUE, FALSE, "unavailable", FALSE, TRUE, FALSE>> :> "pause"
-                  @@ <<TRUE, FALSE, "unavailable", FALSE, TRUE, TRUE>> :> "pause"))
-             @@ ((<<TRUE, FALSE, "unavailable", TRUE, FALSE, FALSE>> :> "pause"
-                  @@ <<TRUE, FALSE, "unavailable", TRUE, FALSE, TRUE>> :> "pause")
-                 @@ (<<TRUE, FALSE, "unavailable", TRUE, TRUE, FALSE>> :> "pause"
-                     @@ <<TRUE, FALSE, "unavailable", TRUE, TRUE, TRUE>> :> "pause")))
-            @@ (((<<TRUE, FALSE, "runs", FALSE, FALSE, FALSE>> :> "wait"
-                  @@ <<TRUE, FALSE, "runs", FALSE, FALSE, TRUE>> :> "pause")
-                 @@ (<<TRUE, FALSE, "runs", FALSE, TRUE, FALSE>> :> "wait"
-                     @@ <<TRUE, FALSE, "runs", FALSE, TRUE, TRUE>> :> "pause"))
-                @@ ((<<TRUE, FALSE, "runs", TRUE, FALSE, FALSE>> :> "drain_admitted"
-                     @@ <<TRUE, FALSE, "runs", TRUE, FALSE, TRUE>> :> "drain_admitted")
-                    @@ (<<TRUE, FALSE, "runs", TRUE, TRUE, FALSE>> :> "adopt"
-                        @@ <<TRUE, FALSE, "runs", TRUE, TRUE, TRUE>> :> "adopt")))))
-       @@ (((((<<TRUE, TRUE, "older", FALSE, FALSE, FALSE>> :> "keep"
-               @@ <<TRUE, TRUE, "older", FALSE, FALSE, TRUE>> :> "keep")
-              @@ (<<TRUE, TRUE, "older", FALSE, TRUE, FALSE>> :> "keep"
-                  @@ <<TRUE, TRUE, "older", FALSE, TRUE, TRUE>> :> "keep"))
-             @@ ((<<TRUE, TRUE, "older", TRUE, FALSE, FALSE>> :> "keep"
-                  @@ <<TRUE, TRUE, "older", TRUE, FALSE, TRUE>> :> "keep")
-                 @@ (<<TRUE, TRUE, "older", TRUE, TRUE, FALSE>> :> "keep"
-                     @@ <<TRUE, TRUE, "older", TRUE, TRUE, TRUE>> :> "keep")))
-            @@ (((<<TRUE, TRUE, "awaiting_probe", FALSE, FALSE, FALSE>> :> "keep"
-                  @@ <<TRUE, TRUE, "awaiting_probe", FALSE, FALSE, TRUE>> :> "keep")
-                 @@ (<<TRUE, TRUE, "awaiting_probe", FALSE, TRUE, FALSE>> :> "keep"
-                     @@ <<TRUE, TRUE, "awaiting_probe", FALSE, TRUE, TRUE>> :> "keep"))
-                @@ ((<<TRUE, TRUE, "awaiting_probe", TRUE, FALSE, FALSE>> :> "keep"
-                     @@ <<TRUE, TRUE, "awaiting_probe", TRUE, FALSE, TRUE>> :> "keep")
-                    @@ (<<TRUE, TRUE, "awaiting_probe", TRUE, TRUE, FALSE>> :> "keep"
-                        @@ <<TRUE, TRUE, "awaiting_probe", TRUE, TRUE, TRUE>> :> "keep"))))
-           @@ ((((<<TRUE, TRUE, "unavailable", FALSE, FALSE, FALSE>> :> "keep"
-                  @@ <<TRUE, TRUE, "unavailable", FALSE, FALSE, TRUE>> :> "keep")
-                 @@ (<<TRUE, TRUE, "unavailable", FALSE, TRUE, FALSE>> :> "keep"
-                     @@ <<TRUE, TRUE, "unavailable", FALSE, TRUE, TRUE>> :> "keep"))
-                @@ ((<<TRUE, TRUE, "unavailable", TRUE, FALSE, FALSE>> :> "keep"
-                     @@ <<TRUE, TRUE, "unavailable", TRUE, FALSE, TRUE>> :> "keep")
-                    @@ (<<TRUE, TRUE, "unavailable", TRUE, TRUE, FALSE>> :> "keep"
-                        @@ <<TRUE, TRUE, "unavailable", TRUE, TRUE, TRUE>> :> "keep")))
-               @@ (((<<TRUE, TRUE, "runs", FALSE, FALSE, FALSE>> :> "keep"
-                     @@ <<TRUE, TRUE, "runs", FALSE, FALSE, TRUE>> :> "keep")
-                    @@ (<<TRUE, TRUE, "runs", FALSE, TRUE, FALSE>> :> "keep"
-                        @@ <<TRUE, TRUE, "runs", FALSE, TRUE, TRUE>> :> "keep"))
-                   @@ ((<<TRUE, TRUE, "runs", TRUE, FALSE, FALSE>> :> "keep"
-                        @@ <<TRUE, TRUE, "runs", TRUE, FALSE, TRUE>> :> "keep")
-                       @@ (<<TRUE, TRUE, "runs", TRUE, TRUE, FALSE>> :> "keep"
-                           @@ <<TRUE, TRUE, "runs", TRUE, TRUE, TRUE>> :> "keep")))))))
+  ((((((((<<FALSE, FALSE, "older", FALSE, FALSE, FALSE, FALSE>> :> "pause"
+          @@ <<FALSE, FALSE, "older", FALSE, FALSE, FALSE, TRUE>> :> "pause")
+         @@ (<<FALSE, FALSE, "older", FALSE, FALSE, TRUE, FALSE>> :> "pause"
+             @@ <<FALSE, FALSE, "older", FALSE, FALSE, TRUE, TRUE>> :> "pause"))
+        @@ ((<<FALSE, FALSE, "older", FALSE, TRUE, FALSE, FALSE>> :> "pause"
+             @@ <<FALSE, FALSE, "older", FALSE, TRUE, FALSE, TRUE>> :> "pause")
+            @@ (<<FALSE, FALSE, "older", FALSE, TRUE, TRUE, FALSE>> :> "pause"
+                @@ <<FALSE, FALSE, "older", FALSE, TRUE, TRUE, TRUE>> :> "pause")))
+       @@ (((<<FALSE, FALSE, "older", TRUE, FALSE, FALSE, FALSE>> :> "pause"
+             @@ <<FALSE, FALSE, "older", TRUE, FALSE, FALSE, TRUE>> :> "pause")
+            @@ (<<FALSE, FALSE, "older", TRUE, FALSE, TRUE, FALSE>> :> "pause"
+                @@ <<FALSE, FALSE, "older", TRUE, FALSE, TRUE, TRUE>> :> "pause"))
+           @@ ((<<FALSE, FALSE, "older", TRUE, TRUE, FALSE, FALSE>> :> "pause"
+                @@ <<FALSE, FALSE, "older", TRUE, TRUE, FALSE, TRUE>> :> "pause")
+               @@ (<<FALSE, FALSE, "older", TRUE, TRUE, TRUE, FALSE>> :> "pause"
+                   @@ <<FALSE, FALSE, "older", TRUE, TRUE, TRUE, TRUE>> :> "pause"))))
+      @@ ((((<<FALSE, FALSE, "awaiting_probe", FALSE, FALSE, FALSE, FALSE>> :> "pause"
+             @@ <<FALSE, FALSE, "awaiting_probe", FALSE, FALSE, FALSE, TRUE>> :> "pause")
+            @@ (<<FALSE, FALSE, "awaiting_probe", FALSE, FALSE, TRUE, FALSE>> :> "pause"
+                @@ <<FALSE, FALSE, "awaiting_probe", FALSE, FALSE, TRUE, TRUE>> :> "pause"))
+           @@ ((<<FALSE, FALSE, "awaiting_probe", FALSE, TRUE, FALSE, FALSE>> :> "pause"
+                @@ <<FALSE, FALSE, "awaiting_probe", FALSE, TRUE, FALSE, TRUE>> :> "pause")
+               @@ (<<FALSE, FALSE, "awaiting_probe", FALSE, TRUE, TRUE, FALSE>> :> "pause"
+                   @@ <<FALSE, FALSE, "awaiting_probe", FALSE, TRUE, TRUE, TRUE>> :> "pause")))
+          @@ (((<<FALSE, FALSE, "awaiting_probe", TRUE, FALSE, FALSE, FALSE>> :> "pause"
+                @@ <<FALSE, FALSE, "awaiting_probe", TRUE, FALSE, FALSE, TRUE>> :> "pause")
+               @@ (<<FALSE, FALSE, "awaiting_probe", TRUE, FALSE, TRUE, FALSE>> :> "pause"
+                   @@ <<FALSE, FALSE, "awaiting_probe", TRUE, FALSE, TRUE, TRUE>> :> "pause"))
+              @@ ((<<FALSE, FALSE, "awaiting_probe", TRUE, TRUE, FALSE, FALSE>> :> "pause"
+                   @@ <<FALSE, FALSE, "awaiting_probe", TRUE, TRUE, FALSE, TRUE>> :> "pause")
+                  @@ (<<FALSE, FALSE, "awaiting_probe", TRUE, TRUE, TRUE, FALSE>> :> "pause"
+                      @@ <<FALSE, FALSE, "awaiting_probe", TRUE, TRUE, TRUE, TRUE>> :> "pause")))))
+     @@ (((((<<FALSE, FALSE, "unavailable", FALSE, FALSE, FALSE, FALSE>> :> "pause"
+             @@ <<FALSE, FALSE, "unavailable", FALSE, FALSE, FALSE, TRUE>> :> "pause")
+            @@ (<<FALSE, FALSE, "unavailable", FALSE, FALSE, TRUE, FALSE>> :> "pause"
+                @@ <<FALSE, FALSE, "unavailable", FALSE, FALSE, TRUE, TRUE>> :> "pause"))
+           @@ ((<<FALSE, FALSE, "unavailable", FALSE, TRUE, FALSE, FALSE>> :> "pause"
+                @@ <<FALSE, FALSE, "unavailable", FALSE, TRUE, FALSE, TRUE>> :> "pause")
+               @@ (<<FALSE, FALSE, "unavailable", FALSE, TRUE, TRUE, FALSE>> :> "pause"
+                   @@ <<FALSE, FALSE, "unavailable", FALSE, TRUE, TRUE, TRUE>> :> "pause")))
+          @@ (((<<FALSE, FALSE, "unavailable", TRUE, FALSE, FALSE, FALSE>> :> "pause"
+                @@ <<FALSE, FALSE, "unavailable", TRUE, FALSE, FALSE, TRUE>> :> "pause")
+               @@ (<<FALSE, FALSE, "unavailable", TRUE, FALSE, TRUE, FALSE>> :> "pause"
+                   @@ <<FALSE, FALSE, "unavailable", TRUE, FALSE, TRUE, TRUE>> :> "pause"))
+              @@ ((<<FALSE, FALSE, "unavailable", TRUE, TRUE, FALSE, FALSE>> :> "pause"
+                   @@ <<FALSE, FALSE, "unavailable", TRUE, TRUE, FALSE, TRUE>> :> "pause")
+                  @@ (<<FALSE, FALSE, "unavailable", TRUE, TRUE, TRUE, FALSE>> :> "pause"
+                      @@ <<FALSE, FALSE, "unavailable", TRUE, TRUE, TRUE, TRUE>> :> "pause"))))
+         @@ ((((<<FALSE, FALSE, "runs", FALSE, FALSE, FALSE, FALSE>> :> "pause"
+                @@ <<FALSE, FALSE, "runs", FALSE, FALSE, FALSE, TRUE>> :> "pause")
+               @@ (<<FALSE, FALSE, "runs", FALSE, FALSE, TRUE, FALSE>> :> "pause"
+                   @@ <<FALSE, FALSE, "runs", FALSE, FALSE, TRUE, TRUE>> :> "pause"))
+              @@ ((<<FALSE, FALSE, "runs", FALSE, TRUE, FALSE, FALSE>> :> "pause"
+                   @@ <<FALSE, FALSE, "runs", FALSE, TRUE, FALSE, TRUE>> :> "pause")
+                  @@ (<<FALSE, FALSE, "runs", FALSE, TRUE, TRUE, FALSE>> :> "pause"
+                      @@ <<FALSE, FALSE, "runs", FALSE, TRUE, TRUE, TRUE>> :> "pause")))
+             @@ (((<<FALSE, FALSE, "runs", TRUE, FALSE, FALSE, FALSE>> :> "pause"
+                   @@ <<FALSE, FALSE, "runs", TRUE, FALSE, FALSE, TRUE>> :> "pause")
+                  @@ (<<FALSE, FALSE, "runs", TRUE, FALSE, TRUE, FALSE>> :> "pause"
+                      @@ <<FALSE, FALSE, "runs", TRUE, FALSE, TRUE, TRUE>> :> "pause"))
+                 @@ ((<<FALSE, FALSE, "runs", TRUE, TRUE, FALSE, FALSE>> :> "pause"
+                      @@ <<FALSE, FALSE, "runs", TRUE, TRUE, FALSE, TRUE>> :> "pause")
+                     @@ (<<FALSE, FALSE, "runs", TRUE, TRUE, TRUE, FALSE>> :> "pause"
+                         @@ <<FALSE, FALSE, "runs", TRUE, TRUE, TRUE, TRUE>> :> "pause"))))))
+    @@ ((((((<<FALSE, TRUE, "older", FALSE, FALSE, FALSE, FALSE>> :> "pause"
+             @@ <<FALSE, TRUE, "older", FALSE, FALSE, FALSE, TRUE>> :> "pause")
+            @@ (<<FALSE, TRUE, "older", FALSE, FALSE, TRUE, FALSE>> :> "pause"
+                @@ <<FALSE, TRUE, "older", FALSE, FALSE, TRUE, TRUE>> :> "pause"))
+           @@ ((<<FALSE, TRUE, "older", FALSE, TRUE, FALSE, FALSE>> :> "pause"
+                @@ <<FALSE, TRUE, "older", FALSE, TRUE, FALSE, TRUE>> :> "pause")
+               @@ (<<FALSE, TRUE, "older", FALSE, TRUE, TRUE, FALSE>> :> "pause"
+                   @@ <<FALSE, TRUE, "older", FALSE, TRUE, TRUE, TRUE>> :> "pause")))
+          @@ (((<<FALSE, TRUE, "older", TRUE, FALSE, FALSE, FALSE>> :> "pause"
+                @@ <<FALSE, TRUE, "older", TRUE, FALSE, FALSE, TRUE>> :> "pause")
+               @@ (<<FALSE, TRUE, "older", TRUE, FALSE, TRUE, FALSE>> :> "pause"
+                   @@ <<FALSE, TRUE, "older", TRUE, FALSE, TRUE, TRUE>> :> "pause"))
+              @@ ((<<FALSE, TRUE, "older", TRUE, TRUE, FALSE, FALSE>> :> "pause"
+                   @@ <<FALSE, TRUE, "older", TRUE, TRUE, FALSE, TRUE>> :> "pause")
+                  @@ (<<FALSE, TRUE, "older", TRUE, TRUE, TRUE, FALSE>> :> "pause"
+                      @@ <<FALSE, TRUE, "older", TRUE, TRUE, TRUE, TRUE>> :> "pause"))))
+         @@ ((((<<FALSE, TRUE, "awaiting_probe", FALSE, FALSE, FALSE, FALSE>> :> "pause"
+                @@ <<FALSE, TRUE, "awaiting_probe", FALSE, FALSE, FALSE, TRUE>> :> "pause")
+               @@ (<<FALSE, TRUE, "awaiting_probe", FALSE, FALSE, TRUE, FALSE>> :> "pause"
+                   @@ <<FALSE, TRUE, "awaiting_probe", FALSE, FALSE, TRUE, TRUE>> :> "pause"))
+              @@ ((<<FALSE, TRUE, "awaiting_probe", FALSE, TRUE, FALSE, FALSE>> :> "pause"
+                   @@ <<FALSE, TRUE, "awaiting_probe", FALSE, TRUE, FALSE, TRUE>> :> "pause")
+                  @@ (<<FALSE, TRUE, "awaiting_probe", FALSE, TRUE, TRUE, FALSE>> :> "pause"
+                      @@ <<FALSE, TRUE, "awaiting_probe", FALSE, TRUE, TRUE, TRUE>> :> "pause")))
+             @@ (((<<FALSE, TRUE, "awaiting_probe", TRUE, FALSE, FALSE, FALSE>> :> "pause"
+                   @@ <<FALSE, TRUE, "awaiting_probe", TRUE, FALSE, FALSE, TRUE>> :> "pause")
+                  @@ (<<FALSE, TRUE, "awaiting_probe", TRUE, FALSE, TRUE, FALSE>> :> "pause"
+                      @@ <<FALSE, TRUE, "awaiting_probe", TRUE, FALSE, TRUE, TRUE>> :> "pause"))
+                 @@ ((<<FALSE, TRUE, "awaiting_probe", TRUE, TRUE, FALSE, FALSE>> :> "pause"
+                      @@ <<FALSE, TRUE, "awaiting_probe", TRUE, TRUE, FALSE, TRUE>> :> "pause")
+                     @@ (<<FALSE, TRUE, "awaiting_probe", TRUE, TRUE, TRUE, FALSE>> :> "pause"
+                         @@ <<FALSE, TRUE, "awaiting_probe", TRUE, TRUE, TRUE, TRUE>> :> "pause")))))
+        @@ (((((<<FALSE, TRUE, "unavailable", FALSE, FALSE, FALSE, FALSE>> :> "pause"
+                @@ <<FALSE, TRUE, "unavailable", FALSE, FALSE, FALSE, TRUE>> :> "pause")
+               @@ (<<FALSE, TRUE, "unavailable", FALSE, FALSE, TRUE, FALSE>> :> "pause"
+                   @@ <<FALSE, TRUE, "unavailable", FALSE, FALSE, TRUE, TRUE>> :> "pause"))
+              @@ ((<<FALSE, TRUE, "unavailable", FALSE, TRUE, FALSE, FALSE>> :> "pause"
+                   @@ <<FALSE, TRUE, "unavailable", FALSE, TRUE, FALSE, TRUE>> :> "pause")
+                  @@ (<<FALSE, TRUE, "unavailable", FALSE, TRUE, TRUE, FALSE>> :> "pause"
+                      @@ <<FALSE, TRUE, "unavailable", FALSE, TRUE, TRUE, TRUE>> :> "pause")))
+             @@ (((<<FALSE, TRUE, "unavailable", TRUE, FALSE, FALSE, FALSE>> :> "pause"
+                   @@ <<FALSE, TRUE, "unavailable", TRUE, FALSE, FALSE, TRUE>> :> "pause")
+                  @@ (<<FALSE, TRUE, "unavailable", TRUE, FALSE, TRUE, FALSE>> :> "pause"
+                      @@ <<FALSE, TRUE, "unavailable", TRUE, FALSE, TRUE, TRUE>> :> "pause"))
+                 @@ ((<<FALSE, TRUE, "unavailable", TRUE, TRUE, FALSE, FALSE>> :> "pause"
+                      @@ <<FALSE, TRUE, "unavailable", TRUE, TRUE, FALSE, TRUE>> :> "pause")
+                     @@ (<<FALSE, TRUE, "unavailable", TRUE, TRUE, TRUE, FALSE>> :> "pause"
+                         @@ <<FALSE, TRUE, "unavailable", TRUE, TRUE, TRUE, TRUE>> :> "pause"))))
+            @@ ((((<<FALSE, TRUE, "runs", FALSE, FALSE, FALSE, FALSE>> :> "pause"
+                   @@ <<FALSE, TRUE, "runs", FALSE, FALSE, FALSE, TRUE>> :> "pause")
+                  @@ (<<FALSE, TRUE, "runs", FALSE, FALSE, TRUE, FALSE>> :> "pause"
+                      @@ <<FALSE, TRUE, "runs", FALSE, FALSE, TRUE, TRUE>> :> "pause"))
+                 @@ ((<<FALSE, TRUE, "runs", FALSE, TRUE, FALSE, FALSE>> :> "pause"
+                      @@ <<FALSE, TRUE, "runs", FALSE, TRUE, FALSE, TRUE>> :> "pause")
+                     @@ (<<FALSE, TRUE, "runs", FALSE, TRUE, TRUE, FALSE>> :> "pause"
+                         @@ <<FALSE, TRUE, "runs", FALSE, TRUE, TRUE, TRUE>> :> "pause")))
+                @@ (((<<FALSE, TRUE, "runs", TRUE, FALSE, FALSE, FALSE>> :> "pause"
+                      @@ <<FALSE, TRUE, "runs", TRUE, FALSE, FALSE, TRUE>> :> "pause")
+                     @@ (<<FALSE, TRUE, "runs", TRUE, FALSE, TRUE, FALSE>> :> "pause"
+                         @@ <<FALSE, TRUE, "runs", TRUE, FALSE, TRUE, TRUE>> :> "pause"))
+                    @@ ((<<FALSE, TRUE, "runs", TRUE, TRUE, FALSE, FALSE>> :> "pause"
+                         @@ <<FALSE, TRUE, "runs", TRUE, TRUE, FALSE, TRUE>> :> "pause")
+                        @@ (<<FALSE, TRUE, "runs", TRUE, TRUE, TRUE, FALSE>> :> "pause"
+                            @@ <<FALSE, TRUE, "runs", TRUE, TRUE, TRUE, TRUE>> :> "pause")))))))
+   @@ (((((((<<TRUE, FALSE, "older", FALSE, FALSE, FALSE, FALSE>> :> "wait"
+             @@ <<TRUE, FALSE, "older", FALSE, FALSE, FALSE, TRUE>> :> "pause")
+            @@ (<<TRUE, FALSE, "older", FALSE, FALSE, TRUE, FALSE>> :> "wait"
+                @@ <<TRUE, FALSE, "older", FALSE, FALSE, TRUE, TRUE>> :> "pause"))
+           @@ ((<<TRUE, FALSE, "older", FALSE, TRUE, FALSE, FALSE>> :> "wait"
+                @@ <<TRUE, FALSE, "older", FALSE, TRUE, FALSE, TRUE>> :> "pause")
+               @@ (<<TRUE, FALSE, "older", FALSE, TRUE, TRUE, FALSE>> :> "wait"
+                   @@ <<TRUE, FALSE, "older", FALSE, TRUE, TRUE, TRUE>> :> "pause")))
+          @@ (((<<TRUE, FALSE, "older", TRUE, FALSE, FALSE, FALSE>> :> "wait"
+                @@ <<TRUE, FALSE, "older", TRUE, FALSE, FALSE, TRUE>> :> "pause")
+               @@ (<<TRUE, FALSE, "older", TRUE, FALSE, TRUE, FALSE>> :> "wait"
+                   @@ <<TRUE, FALSE, "older", TRUE, FALSE, TRUE, TRUE>> :> "pause"))
+              @@ ((<<TRUE, FALSE, "older", TRUE, TRUE, FALSE, FALSE>> :> "wait"
+                   @@ <<TRUE, FALSE, "older", TRUE, TRUE, FALSE, TRUE>> :> "pause")
+                  @@ (<<TRUE, FALSE, "older", TRUE, TRUE, TRUE, FALSE>> :> "wait"
+                      @@ <<TRUE, FALSE, "older", TRUE, TRUE, TRUE, TRUE>> :> "pause"))))
+         @@ ((((<<TRUE, FALSE, "awaiting_probe", FALSE, FALSE, FALSE, FALSE>> :> "wait"
+                @@ <<TRUE, FALSE, "awaiting_probe", FALSE, FALSE, FALSE, TRUE>> :> "pause")
+               @@ (<<TRUE, FALSE, "awaiting_probe", FALSE, FALSE, TRUE, FALSE>> :> "wait"
+                   @@ <<TRUE, FALSE, "awaiting_probe", FALSE, FALSE, TRUE, TRUE>> :> "pause"))
+              @@ ((<<TRUE, FALSE, "awaiting_probe", FALSE, TRUE, FALSE, FALSE>> :> "wait"
+                   @@ <<TRUE, FALSE, "awaiting_probe", FALSE, TRUE, FALSE, TRUE>> :> "pause")
+                  @@ (<<TRUE, FALSE, "awaiting_probe", FALSE, TRUE, TRUE, FALSE>> :> "wait"
+                      @@ <<TRUE, FALSE, "awaiting_probe", FALSE, TRUE, TRUE, TRUE>> :> "pause")))
+             @@ (((<<TRUE, FALSE, "awaiting_probe", TRUE, FALSE, FALSE, FALSE>> :> "wait"
+                   @@ <<TRUE, FALSE, "awaiting_probe", TRUE, FALSE, FALSE, TRUE>> :> "pause")
+                  @@ (<<TRUE, FALSE, "awaiting_probe", TRUE, FALSE, TRUE, FALSE>> :> "wait"
+                      @@ <<TRUE, FALSE, "awaiting_probe", TRUE, FALSE, TRUE, TRUE>> :> "pause"))
+                 @@ ((<<TRUE, FALSE, "awaiting_probe", TRUE, TRUE, FALSE, FALSE>> :> "wait"
+                      @@ <<TRUE, FALSE, "awaiting_probe", TRUE, TRUE, FALSE, TRUE>> :> "pause")
+                     @@ (<<TRUE, FALSE, "awaiting_probe", TRUE, TRUE, TRUE, FALSE>> :> "wait"
+                         @@ <<TRUE, FALSE, "awaiting_probe", TRUE, TRUE, TRUE, TRUE>> :> "pause")))))
+        @@ (((((<<TRUE, FALSE, "unavailable", FALSE, FALSE, FALSE, FALSE>> :> "pause"
+                @@ <<TRUE, FALSE, "unavailable", FALSE, FALSE, FALSE, TRUE>> :> "pause")
+               @@ (<<TRUE, FALSE, "unavailable", FALSE, FALSE, TRUE, FALSE>> :> "pause"
+                   @@ <<TRUE, FALSE, "unavailable", FALSE, FALSE, TRUE, TRUE>> :> "pause"))
+              @@ ((<<TRUE, FALSE, "unavailable", FALSE, TRUE, FALSE, FALSE>> :> "pause"
+                   @@ <<TRUE, FALSE, "unavailable", FALSE, TRUE, FALSE, TRUE>> :> "pause")
+                  @@ (<<TRUE, FALSE, "unavailable", FALSE, TRUE, TRUE, FALSE>> :> "pause"
+                      @@ <<TRUE, FALSE, "unavailable", FALSE, TRUE, TRUE, TRUE>> :> "pause")))
+             @@ (((<<TRUE, FALSE, "unavailable", TRUE, FALSE, FALSE, FALSE>> :> "pause"
+                   @@ <<TRUE, FALSE, "unavailable", TRUE, FALSE, FALSE, TRUE>> :> "pause")
+                  @@ (<<TRUE, FALSE, "unavailable", TRUE, FALSE, TRUE, FALSE>> :> "pause"
+                      @@ <<TRUE, FALSE, "unavailable", TRUE, FALSE, TRUE, TRUE>> :> "pause"))
+                 @@ ((<<TRUE, FALSE, "unavailable", TRUE, TRUE, FALSE, FALSE>> :> "pause"
+                      @@ <<TRUE, FALSE, "unavailable", TRUE, TRUE, FALSE, TRUE>> :> "pause")
+                     @@ (<<TRUE, FALSE, "unavailable", TRUE, TRUE, TRUE, FALSE>> :> "pause"
+                         @@ <<TRUE, FALSE, "unavailable", TRUE, TRUE, TRUE, TRUE>> :> "pause"))))
+            @@ ((((<<TRUE, FALSE, "runs", FALSE, FALSE, FALSE, FALSE>> :> "wait"
+                   @@ <<TRUE, FALSE, "runs", FALSE, FALSE, FALSE, TRUE>> :> "pause")
+                  @@ (<<TRUE, FALSE, "runs", FALSE, FALSE, TRUE, FALSE>> :> "wait"
+                      @@ <<TRUE, FALSE, "runs", FALSE, FALSE, TRUE, TRUE>> :> "pause"))
+                 @@ ((<<TRUE, FALSE, "runs", FALSE, TRUE, FALSE, FALSE>> :> "wait"
+                      @@ <<TRUE, FALSE, "runs", FALSE, TRUE, FALSE, TRUE>> :> "pause")
+                     @@ (<<TRUE, FALSE, "runs", FALSE, TRUE, TRUE, FALSE>> :> "wait"
+                         @@ <<TRUE, FALSE, "runs", FALSE, TRUE, TRUE, TRUE>> :> "pause")))
+                @@ (((<<TRUE, FALSE, "runs", TRUE, FALSE, FALSE, FALSE>> :> "wait"
+                      @@ <<TRUE, FALSE, "runs", TRUE, FALSE, FALSE, TRUE>> :> "pause")
+                     @@ (<<TRUE, FALSE, "runs", TRUE, FALSE, TRUE, FALSE>> :> "wait"
+                         @@ <<TRUE, FALSE, "runs", TRUE, FALSE, TRUE, TRUE>> :> "pause"))
+                    @@ ((<<TRUE, FALSE, "runs", TRUE, TRUE, FALSE, FALSE>> :> "pause"
+                         @@ <<TRUE, FALSE, "runs", TRUE, TRUE, FALSE, TRUE>> :> "pause")
+                        @@ (<<TRUE, FALSE, "runs", TRUE, TRUE, TRUE, FALSE>> :> "adopt"
+                            @@ <<TRUE, FALSE, "runs", TRUE, TRUE, TRUE, TRUE>> :> "adopt"))))))
+       @@ ((((((<<TRUE, TRUE, "older", FALSE, FALSE, FALSE, FALSE>> :> "keep"
+                @@ <<TRUE, TRUE, "older", FALSE, FALSE, FALSE, TRUE>> :> "keep")
+               @@ (<<TRUE, TRUE, "older", FALSE, FALSE, TRUE, FALSE>> :> "keep"
+                   @@ <<TRUE, TRUE, "older", FALSE, FALSE, TRUE, TRUE>> :> "keep"))
+              @@ ((<<TRUE, TRUE, "older", FALSE, TRUE, FALSE, FALSE>> :> "keep"
+                   @@ <<TRUE, TRUE, "older", FALSE, TRUE, FALSE, TRUE>> :> "keep")
+                  @@ (<<TRUE, TRUE, "older", FALSE, TRUE, TRUE, FALSE>> :> "keep"
+                      @@ <<TRUE, TRUE, "older", FALSE, TRUE, TRUE, TRUE>> :> "keep")))
+             @@ (((<<TRUE, TRUE, "older", TRUE, FALSE, FALSE, FALSE>> :> "keep"
+                   @@ <<TRUE, TRUE, "older", TRUE, FALSE, FALSE, TRUE>> :> "keep")
+                  @@ (<<TRUE, TRUE, "older", TRUE, FALSE, TRUE, FALSE>> :> "keep"
+                      @@ <<TRUE, TRUE, "older", TRUE, FALSE, TRUE, TRUE>> :> "keep"))
+                 @@ ((<<TRUE, TRUE, "older", TRUE, TRUE, FALSE, FALSE>> :> "keep"
+                      @@ <<TRUE, TRUE, "older", TRUE, TRUE, FALSE, TRUE>> :> "keep")
+                     @@ (<<TRUE, TRUE, "older", TRUE, TRUE, TRUE, FALSE>> :> "keep"
+                         @@ <<TRUE, TRUE, "older", TRUE, TRUE, TRUE, TRUE>> :> "keep"))))
+            @@ ((((<<TRUE, TRUE, "awaiting_probe", FALSE, FALSE, FALSE, FALSE>> :> "keep"
+                   @@ <<TRUE, TRUE, "awaiting_probe", FALSE, FALSE, FALSE, TRUE>> :> "keep")
+                  @@ (<<TRUE, TRUE, "awaiting_probe", FALSE, FALSE, TRUE, FALSE>> :> "keep"
+                      @@ <<TRUE, TRUE, "awaiting_probe", FALSE, FALSE, TRUE, TRUE>> :> "keep"))
+                 @@ ((<<TRUE, TRUE, "awaiting_probe", FALSE, TRUE, FALSE, FALSE>> :> "keep"
+                      @@ <<TRUE, TRUE, "awaiting_probe", FALSE, TRUE, FALSE, TRUE>> :> "keep")
+                     @@ (<<TRUE, TRUE, "awaiting_probe", FALSE, TRUE, TRUE, FALSE>> :> "keep"
+                         @@ <<TRUE, TRUE, "awaiting_probe", FALSE, TRUE, TRUE, TRUE>> :> "keep")))
+                @@ (((<<TRUE, TRUE, "awaiting_probe", TRUE, FALSE, FALSE, FALSE>> :> "keep"
+                      @@ <<TRUE, TRUE, "awaiting_probe", TRUE, FALSE, FALSE, TRUE>> :> "keep")
+                     @@ (<<TRUE, TRUE, "awaiting_probe", TRUE, FALSE, TRUE, FALSE>> :> "keep"
+                         @@ <<TRUE, TRUE, "awaiting_probe", TRUE, FALSE, TRUE, TRUE>> :> "keep"))
+                    @@ ((<<TRUE, TRUE, "awaiting_probe", TRUE, TRUE, FALSE, FALSE>> :> "keep"
+                         @@ <<TRUE, TRUE, "awaiting_probe", TRUE, TRUE, FALSE, TRUE>> :> "keep")
+                        @@ (<<TRUE, TRUE, "awaiting_probe", TRUE, TRUE, TRUE, FALSE>> :> "keep"
+                            @@ <<TRUE, TRUE, "awaiting_probe", TRUE, TRUE, TRUE, TRUE>> :> "keep")))))
+           @@ (((((<<TRUE, TRUE, "unavailable", FALSE, FALSE, FALSE, FALSE>> :> "keep"
+                   @@ <<TRUE, TRUE, "unavailable", FALSE, FALSE, FALSE, TRUE>> :> "keep")
+                  @@ (<<TRUE, TRUE, "unavailable", FALSE, FALSE, TRUE, FALSE>> :> "keep"
+                      @@ <<TRUE, TRUE, "unavailable", FALSE, FALSE, TRUE, TRUE>> :> "keep"))
+                 @@ ((<<TRUE, TRUE, "unavailable", FALSE, TRUE, FALSE, FALSE>> :> "keep"
+                      @@ <<TRUE, TRUE, "unavailable", FALSE, TRUE, FALSE, TRUE>> :> "keep")
+                     @@ (<<TRUE, TRUE, "unavailable", FALSE, TRUE, TRUE, FALSE>> :> "keep"
+                         @@ <<TRUE, TRUE, "unavailable", FALSE, TRUE, TRUE, TRUE>> :> "keep")))
+                @@ (((<<TRUE, TRUE, "unavailable", TRUE, FALSE, FALSE, FALSE>> :> "keep"
+                      @@ <<TRUE, TRUE, "unavailable", TRUE, FALSE, FALSE, TRUE>> :> "keep")
+                     @@ (<<TRUE, TRUE, "unavailable", TRUE, FALSE, TRUE, FALSE>> :> "keep"
+                         @@ <<TRUE, TRUE, "unavailable", TRUE, FALSE, TRUE, TRUE>> :> "keep"))
+                    @@ ((<<TRUE, TRUE, "unavailable", TRUE, TRUE, FALSE, FALSE>> :> "keep"
+                         @@ <<TRUE, TRUE, "unavailable", TRUE, TRUE, FALSE, TRUE>> :> "keep")
+                        @@ (<<TRUE, TRUE, "unavailable", TRUE, TRUE, TRUE, FALSE>> :> "keep"
+                            @@ <<TRUE, TRUE, "unavailable", TRUE, TRUE, TRUE, TRUE>> :> "keep"))))
+               @@ ((((<<TRUE, TRUE, "runs", FALSE, FALSE, FALSE, FALSE>> :> "keep"
+                      @@ <<TRUE, TRUE, "runs", FALSE, FALSE, FALSE, TRUE>> :> "keep")
+                     @@ (<<TRUE, TRUE, "runs", FALSE, FALSE, TRUE, FALSE>> :> "keep"
+                         @@ <<TRUE, TRUE, "runs", FALSE, FALSE, TRUE, TRUE>> :> "keep"))
+                    @@ ((<<TRUE, TRUE, "runs", FALSE, TRUE, FALSE, FALSE>> :> "keep"
+                         @@ <<TRUE, TRUE, "runs", FALSE, TRUE, FALSE, TRUE>> :> "keep")
+                        @@ (<<TRUE, TRUE, "runs", FALSE, TRUE, TRUE, FALSE>> :> "keep"
+                            @@ <<TRUE, TRUE, "runs", FALSE, TRUE, TRUE, TRUE>> :> "keep")))
+                   @@ (((<<TRUE, TRUE, "runs", TRUE, FALSE, FALSE, FALSE>> :> "keep"
+                         @@ <<TRUE, TRUE, "runs", TRUE, FALSE, FALSE, TRUE>> :> "keep")
+                        @@ (<<TRUE, TRUE, "runs", TRUE, FALSE, TRUE, FALSE>> :> "keep"
+                            @@ <<TRUE, TRUE, "runs", TRUE, FALSE, TRUE, TRUE>> :> "keep"))
+                       @@ ((<<TRUE, TRUE, "runs", TRUE, TRUE, FALSE, FALSE>> :> "keep"
+                            @@ <<TRUE, TRUE, "runs", TRUE, TRUE, FALSE, TRUE>> :> "keep")
+                           @@ (<<TRUE, TRUE, "runs", TRUE, TRUE, TRUE, FALSE>> :> "keep"
+                               @@ <<TRUE, TRUE, "runs", TRUE, TRUE, TRUE, TRUE>> :> "keep"))))))))
 
-decide(retained_visible, admitted_inference_visible, publication, replacement_inference_visible, compatible, expired) ==
-  decide_table[<<retained_visible, admitted_inference_visible, publication, replacement_inference_visible, compatible, expired>>]
+decide(retained_visible, admitted_inference_visible, publication, replacement_inference_visible, replacement_current, compatible, expired) ==
+  decide_table[<<retained_visible, admitted_inference_visible, publication, replacement_inference_visible, replacement_current, compatible, expired>>]
 
 \* Lean `RuntimeReconcile.InFlightSelection.wakeBackendAllowed`.
 wakeBackendAllowed_table ==

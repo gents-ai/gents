@@ -93,12 +93,20 @@ impl SelectedConfiguration {
         self
     }
 
+    pub fn is_summary_inference_document(&self, document: &SelectedConfigurationDocument) -> bool {
+        self.summary_inference_doc_ids
+            .iter()
+            .any(|id| id == &document.doc_id)
+    }
+
+    pub fn is_compaction_document(&self, document: &SelectedConfigurationDocument) -> bool {
+        document.collection == gents_store::collection::Collection::Compaction
+            || self.is_summary_inference_document(document)
+    }
+
     pub fn is_main_inference_document(&self, document: &SelectedConfigurationDocument) -> bool {
         is_inference_collection(document.collection)
-            && !self
-                .summary_inference_doc_ids
-                .iter()
-                .any(|id| id == &document.doc_id)
+            && !self.is_summary_inference_document(document)
     }
 
     /// Replaces only the main inference documents with `replacement`'s main
@@ -127,27 +135,33 @@ impl SelectedConfiguration {
         }
     }
 
-    /// Replaces all retained non-inference documents (`Agent`, `AgentContext`,
-    /// `Tools`, `Compaction`, `Skill`, and summary-provider documents) from
-    /// `replacement` while keeping `self`'s main inference documents.
-    pub fn replace_retained_from(&self, replacement: &Self) -> Self {
+    /// Replaces only the retained non-inference documents that tool rebinding
+    /// actually rebuilds (`Agent`, `AgentContext`, `Tools`, `Skill`), keeping
+    /// `self`'s main inference documents AND the pinned compactor's `Compaction`
+    /// and summary-provider documents untouched.
+    pub fn replace_rebound_tools_from(&self, replacement: &Self) -> Self {
         let mut documents: Vec<SelectedConfigurationDocument> = replacement
             .documents
             .iter()
-            .filter(|doc| !replacement.is_main_inference_document(doc))
+            .filter(|doc| {
+                !replacement.is_main_inference_document(doc)
+                    && !replacement.is_compaction_document(doc)
+            })
             .cloned()
             .collect();
         documents.extend(
             self.documents
                 .iter()
-                .filter(|doc| self.is_main_inference_document(doc))
+                .filter(|doc| {
+                    self.is_main_inference_document(doc) || self.is_compaction_document(doc)
+                })
                 .cloned(),
         );
         Self {
             node: Arc::clone(&self.node),
             actor: self.actor.clone(),
             documents,
-            summary_inference_doc_ids: replacement.summary_inference_doc_ids.clone(),
+            summary_inference_doc_ids: self.summary_inference_doc_ids.clone(),
         }
     }
 

@@ -16,26 +16,30 @@ Non-inference documents whose contents the running loop still retains
 (`Agent`, `AgentContext`, `Tools`, `Compaction`, `Skill`, and any separate
 summary-provider documents) must remain natively visible (`retainedVisible`);
 revoking one of them never triggers inference profile refresh while the loop
-continues using the old preamble or toolset.
+continues using the old preamble, toolset, or compactor.
 
-When retained documents remain visible and only the main inference selection
-lost visibility, the request observes the runtime's active generation:
+When retained documents remain visible:
 
-- If the admitted inference selection is still natively visible, keep it.
-- If a newer generation runs the Agent and its replacement inference selection
-  is natively visible:
-  - when the replacement keeps the same provider execution identity (same
-    backend, model, provider kind, wire, and endpoint), adopt the replacement
-    inference selection and compatible turn settings at the turn boundary;
-  - otherwise, keep draining the admitted provider execution to completion
-    while advancing the inference visibility witness to the replacement
-    generation.
-- If the control watcher has not yet activated a newer generation (or the
-  newer generation is waiting on its new backend's first health probe, or
-  was itself already superseded), wait up to the bounded reconcile wait.
-- If the newer generation cannot run the Agent or the wait bound expires
-  without a visible replacement, pause the request in a resumable state
-  instead of failing the work or sending with an unverified selection. -/
+- If the admitted inference selection is still natively visible, keep it (and
+  drain the admitted execution to completion).
+- If the admitted inference selection lost visibility, observe the runtime's
+  active generation:
+  - if a newer generation runs the Agent and its replacement selection is
+    natively visible AND its documents are at their current store versions:
+    - when the replacement keeps the same provider execution identity (same
+      backend, model, provider kind, wire, and endpoint), adopt the replacement
+      inference selection and compatible turn settings at the turn boundary;
+    - otherwise, do NOT substitute the replacement's visibility for permission
+      to send fresh input to the revoked admitted execution; pause the request
+      in `WaitingForBackend` (`WaitKind.configuration`) so it resumes cleanly
+      on the reconciled generation.
+  - if the control watcher has not yet activated a newer generation, or the
+    newer generation is waiting on its new backend's first health probe, or
+    its cached documents are stale or superseded, wait up to the bounded
+    reconcile wait.
+  - if the newer generation cannot run the Agent or the wait bound expires
+    without a visible current replacement, pause the request in a resumable
+    state instead of failing the work or sending with an unverified selection. -/
 
 namespace RuntimeReconcile.InFlightSelection
 
@@ -62,14 +66,12 @@ inductive Action where
   /-- Move to the newer generation's inference selection and compatible turn
   settings at the turn boundary while keeping retained non-inference checks. -/
   | adopt
-  /-- Keep draining the admitted provider execution to completion while
-  advancing the inference visibility witness to the newer generation. -/
-  | drainAdmitted
   /-- Observe the next active generation until the reconcile wait bound
   expires. -/
   | wait
-  /-- No visible runnable selection is available; pause the request in a
-  resumable state rather than failing the work or dispatching unauthorized. -/
+  /-- No visible current compatible selection is available for the admitted
+  execution; pause the request in a resumable state rather than failing the
+  work or dispatching unauthorized. -/
   | pause
   deriving DecidableEq, Repr
 
@@ -89,6 +91,8 @@ External premises:
 - `retainedVisible`, `admittedInferenceVisible`, and
   `replacementInferenceVisible` are native DefraDB reads under the executing
   Agent DID (`Identity.Configuration.providerConfigurationVisible`).
+- `replacementCurrent` is the native composite-version check on the replacement
+  generation's selected documents (`SelectedConfiguration::check_current`).
 - The control watcher resolves every committed desired-state change into a
   newer active generation (`ControlDebounce.due`).
 - A paused request parks in `WaitingForBackend` with `WaitKind.configuration`
@@ -99,6 +103,7 @@ def decide
     (admittedInferenceVisible : Bool)
     (publication : Publication)
     (replacementInferenceVisible : Bool)
+    (replacementCurrent : Bool)
     (compatible : Bool)
     (expired : Bool) : Action :=
   if !retainedVisible then
@@ -110,8 +115,8 @@ def decide
     | .unavailable => .pause
     | .older | .awaitingProbe => if expired then .pause else .wait
     | .runs =>
-        if replacementInferenceVisible then
-          if compatible then .adopt else .drainAdmitted
+        if replacementInferenceVisible && replacementCurrent then
+          if compatible then .adopt else .pause
         else if expired then
           .pause
         else
@@ -125,57 +130,80 @@ def wakeBackendAllowed (kind : WaitKind) (sameBackend : Bool) : Bool :=
   | .configuration => true
 
 /-- Revoking any retained non-inference document always pauses rather than
-refreshing the inference selection underneath an unchanged preamble or toolset. -/
+refreshing the inference selection underneath an unchanged preamble, toolset,
+or compactor. -/
 theorem revoked_retained_configuration_always_pauses
     (admittedInferenceVisible : Bool) (publication : Publication)
-    (replacementInferenceVisible compatible expired : Bool) :
+    (replacementInferenceVisible replacementCurrent compatible expired : Bool) :
     decide false admittedInferenceVisible publication
-      replacementInferenceVisible compatible expired = .pause := rfl
+      replacementInferenceVisible replacementCurrent compatible expired = .pause := rfl
 
 /-- When retained and admitted inference documents are visible, keep them. -/
 theorem admitted_visible_keeps_configuration
-    (publication : Publication) (replacementInferenceVisible compatible expired : Bool) :
-    decide true true publication replacementInferenceVisible compatible expired = .keep := rfl
+    (publication : Publication)
+    (replacementInferenceVisible replacementCurrent compatible expired : Bool) :
+    decide true true publication
+      replacementInferenceVisible replacementCurrent compatible expired = .keep := rfl
 
-/-- The request proceeds to provider assembly (`keep`, `adopt`, or
-`drainAdmitted`) only when retained non-inference documents are natively
-visible AND either the admitted inference selection or a newer runnable
-generation's replacement inference selection is natively visible. -/
+/-- The request proceeds to provider assembly (`keep` or `adopt`) only when
+retained non-inference documents are natively visible AND the exact execution
+being dispatched is authorized: either the admitted inference selection is
+still natively visible (`keep`), or a newer runnable generation has a natively
+visible, version-current, compatible replacement (`adopt`). -/
 theorem proceeds_only_with_visible_selection
     (retainedVisible admittedInferenceVisible : Bool) (publication : Publication)
-    (replacementInferenceVisible compatible expired : Bool)
+    (replacementInferenceVisible replacementCurrent compatible expired : Bool)
     (h : decide retainedVisible admittedInferenceVisible publication
-      replacementInferenceVisible compatible expired ∈ [.keep, .adopt, .drainAdmitted]) :
+      replacementInferenceVisible replacementCurrent compatible expired ∈ [.keep, .adopt]) :
     retainedVisible = true ∧
-      (admittedInferenceVisible = true ∨
-        (publication = .runs ∧ replacementInferenceVisible = true)) := by
+      ((decide retainedVisible admittedInferenceVisible publication
+          replacementInferenceVisible replacementCurrent compatible expired = .keep ∧
+        admittedInferenceVisible = true) ∨
+       (decide retainedVisible admittedInferenceVisible publication
+          replacementInferenceVisible replacementCurrent compatible expired = .adopt ∧
+        publication = .runs ∧ replacementInferenceVisible = true ∧
+        replacementCurrent = true ∧ compatible = true)) := by
   cases retainedVisible <;> cases admittedInferenceVisible <;> cases publication <;>
-    cases replacementInferenceVisible <;> cases compatible <;> cases expired <;>
+    cases replacementInferenceVisible <;> cases replacementCurrent <;>
+    cases compatible <;> cases expired <;>
     simp_all [decide]
 
 /-- Turn settings are adopted only when retained documents remain visible and a
-newer runnable generation has a natively visible compatible inference selection. -/
-theorem adopts_only_compatible_visible_runnable_replacement
+newer runnable generation has a natively visible, version-current, compatible
+inference selection. -/
+theorem adopts_only_compatible_current_visible_replacement
     (retainedVisible admittedInferenceVisible : Bool) (publication : Publication)
-    (replacementInferenceVisible compatible expired : Bool) :
+    (replacementInferenceVisible replacementCurrent compatible expired : Bool) :
     decide retainedVisible admittedInferenceVisible publication
-      replacementInferenceVisible compatible expired = .adopt ↔
+      replacementInferenceVisible replacementCurrent compatible expired = .adopt ↔
       retainedVisible = true ∧ admittedInferenceVisible = false ∧
-        publication = .runs ∧ replacementInferenceVisible = true ∧ compatible = true := by
+        publication = .runs ∧ replacementInferenceVisible = true ∧
+        replacementCurrent = true ∧ compatible = true := by
   cases retainedVisible <;> cases admittedInferenceVisible <;> cases publication <;>
-    cases replacementInferenceVisible <;> cases compatible <;> cases expired <;>
+    cases replacementInferenceVisible <;> cases replacementCurrent <;>
+    cases compatible <;> cases expired <;>
     simp [decide]
 
-/-- A visible runnable replacement targeting a different provider execution
-keeps draining the admitted execution rather than swapping incompatible wires
-mid-request. -/
-theorem incompatible_visible_replacement_drains_admitted
+/-- An incompatible replacement never authorizes continuing to send fresh input
+to a revoked admitted execution; it pauses so the request can resume cleanly on
+the reconciled generation. -/
+theorem incompatible_revoked_replacement_pauses
+    (retainedVisible replacementInferenceVisible replacementCurrent expired : Bool) :
+    decide retainedVisible false .runs
+      replacementInferenceVisible replacementCurrent false expired ≠ .adopt ∧
+    decide retainedVisible false .runs
+      replacementInferenceVisible replacementCurrent false expired ≠ .keep := by
+  cases retainedVisible <;> cases replacementInferenceVisible <;>
+    cases replacementCurrent <;> cases expired <;> simp [decide]
+
+/-- A stale replacement generation (where a document was edited in place after
+the snapshot was built) is never adopted; the executor waits for a fresh
+generation or pauses at the bound. -/
+theorem stale_replacement_never_adopted
     (retainedVisible admittedInferenceVisible : Bool) (publication : Publication)
     (replacementInferenceVisible compatible expired : Bool) :
     decide retainedVisible admittedInferenceVisible publication
-      replacementInferenceVisible compatible expired = .drainAdmitted ↔
-      retainedVisible = true ∧ admittedInferenceVisible = false ∧
-        publication = .runs ∧ replacementInferenceVisible = true ∧ compatible = false := by
+      replacementInferenceVisible false compatible expired ≠ .adopt := by
   cases retainedVisible <;> cases admittedInferenceVisible <;> cases publication <;>
     cases replacementInferenceVisible <;> cases compatible <;> cases expired <;>
     simp [decide]
@@ -183,27 +211,20 @@ theorem incompatible_visible_replacement_drains_admitted
 /-- An active generation that cannot run the Agent pauses immediately rather
 than waiting out the reconcile bound or proceeding without authorization. -/
 theorem unavailable_agent_pauses_immediately
-    (retainedVisible replacementInferenceVisible compatible expired : Bool) :
+    (retainedVisible replacementInferenceVisible replacementCurrent compatible expired : Bool) :
     decide retainedVisible false .unavailable
-      replacementInferenceVisible compatible expired = .pause := by
+      replacementInferenceVisible replacementCurrent compatible expired = .pause := by
   cases retainedVisible <;> rfl
 
 /-- Waiting always ends once the reconcile wait bound expires. -/
 theorem wait_ends_at_bound
     (retainedVisible admittedInferenceVisible : Bool) (publication : Publication)
-    (replacementInferenceVisible compatible : Bool) :
+    (replacementInferenceVisible replacementCurrent compatible : Bool) :
     decide retainedVisible admittedInferenceVisible publication
-      replacementInferenceVisible compatible true ≠ .wait := by
+      replacementInferenceVisible replacementCurrent compatible true ≠ .wait := by
   cases retainedVisible <;> cases admittedInferenceVisible <;> cases publication <;>
-    cases replacementInferenceVisible <;> cases compatible <;> simp [decide]
-
-/-- A clean switch to a visible runnable generation never pauses or waits when
-retained documents stay visible. -/
-theorem visible_runnable_switch_proceeds
-    (compatible expired : Bool) :
-    decide true false .runs true compatible expired ≠ .pause ∧
-    decide true false .runs true compatible expired ≠ .wait := by
-  cases compatible <;> cases expired <;> simp [decide]
+    cases replacementInferenceVisible <;> cases replacementCurrent <;>
+    cases compatible <;> simp [decide]
 
 /-- Ordinary backend outages remain fenced to their claimed backend. -/
 theorem backend_wait_requires_same_backend (sameBackend : Bool) :

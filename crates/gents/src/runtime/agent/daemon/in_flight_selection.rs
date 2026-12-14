@@ -36,7 +36,6 @@ pub(in crate::runtime::agent) enum Publication {
 pub(in crate::runtime::agent) enum Action {
     Keep,
     Adopt,
-    DrainAdmitted,
     Wait,
     Pause,
 }
@@ -47,6 +46,7 @@ pub(in crate::runtime::agent) fn decide(
     admitted_inference_visible: bool,
     publication: Publication,
     replacement_inference_visible: bool,
+    replacement_current: bool,
     compatible: bool,
     expired: bool,
 ) -> Action {
@@ -65,11 +65,11 @@ pub(in crate::runtime::agent) fn decide(
                 }
             }
             Publication::Runs => {
-                if replacement_inference_visible {
+                if replacement_inference_visible && replacement_current {
                     if compatible {
                         Action::Adopt
                     } else {
-                        Action::DrainAdmitted
+                        Action::Pause
                     }
                 } else if expired {
                     Action::Pause
@@ -173,20 +173,23 @@ impl InFlightSelection {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = provenance;
     }
 
-    /// Synchronizes retained non-inference documents after `ToolRebinding`
-    /// rebuilds tools and preamble from `agent`. If the same reconciled
-    /// snapshot also switched the Agent's inference profile, preserves the
-    /// compatible inference adoption so the next turn boundary applies it.
+    /// Synchronizes only the retained documents that `ToolRebinding` actually
+    /// rebuilds (tools, skills, and preamble from `agent`), keeping the pinned
+    /// compactor's `Compaction` and summary-provider documents untouched. If
+    /// the same reconciled snapshot also switched the Agent's main inference
+    /// profile compatibly, stages the replacement settings so the next turn
+    /// boundary applies them; incompatible switches are left untouched so the
+    /// turn boundary pauses rather than dispatching to a revoked execution.
     pub(super) async fn sync_rebound_tools(&self, generation: u64, agent: &Arc<ResolvedAgent>) {
         let mut bound = self.state.lock().await;
         if generation < bound.generation {
             return;
         }
-        bound.configuration = replace_retained(&bound.configuration, &agent.configuration);
+        bound.configuration = replace_rebound_tools(&bound.configuration, &agent.configuration);
         if main_inference_changed(&bound.configuration, &agent.configuration) {
-            bound.configuration =
-                replace_main_inference(&bound.configuration, &agent.configuration);
             if compatible_provider_execution(&self.admitted, agent) {
+                bound.configuration =
+                    replace_main_inference(&bound.configuration, &agent.configuration);
                 if let Ok(settings) =
                     crate::turn::completion_factory::adopted_turn_settings_for_request(
                         agent,
@@ -196,11 +199,13 @@ impl InFlightSelection {
                 {
                     bound.staged_settings = Some((settings, agent.max_turns_provenance));
                 }
+                bound.generation = generation;
             } else {
                 bound.staged_settings = None;
             }
+        } else {
+            bound.generation = generation;
         }
-        bound.generation = generation;
     }
 
     pub(super) fn configuration_guard(self: &Arc<Self>) -> Option<ProviderConfigurationGuard> {
@@ -254,6 +259,7 @@ impl InFlightSelection {
             false,
             false,
             false,
+            false,
         ) {
             Action::Keep => {
                 if at_turn_boundary {
@@ -272,7 +278,7 @@ impl InFlightSelection {
                 );
                 return Err(ConfigurationVisibilityError::Unavailable);
             }
-            Action::Wait | Action::Adopt | Action::DrainAdmitted => {}
+            Action::Wait | Action::Adopt => {}
         }
 
         let Some(mut snapshots) = self
@@ -289,12 +295,18 @@ impl InFlightSelection {
             let retained_visible = check_retained(&bound.configuration).await?;
             let snapshot = snapshots.borrow_and_update().clone();
             let (publication, replacement) = observe(&snapshot, bound.generation, &self.agent_did);
-            let (replacement_inference_visible, compatible) = match replacement {
-                Some(agent) if retained_visible => (
-                    check_main_inference(&agent.configuration).await?,
-                    compatible_provider_execution(&self.admitted, agent),
-                ),
-                _ => (false, false),
+            let (replacement_inference_visible, replacement_current, compatible) = match replacement
+            {
+                Some(agent) if retained_visible => {
+                    let (visible, current) =
+                        check_replacement_current(&agent.configuration).await?;
+                    (
+                        visible,
+                        current,
+                        compatible_provider_execution(&self.admitted, agent),
+                    )
+                }
+                _ => (false, false, false),
             };
             let expired = nuclei::time::Instant::now() >= deadline
                 || self.request_token.is_cancelled()
@@ -304,6 +316,7 @@ impl InFlightSelection {
                 false,
                 publication,
                 replacement_inference_visible,
+                replacement_current,
                 compatible,
                 expired,
             ) {
@@ -353,22 +366,6 @@ impl InFlightSelection {
                     bound.staged_settings = Some((settings, agent.max_turns_provenance));
                     return Ok(None);
                 }
-                Action::DrainAdmitted => {
-                    let agent =
-                        replacement.expect("drain_admitted requires a runnable replacement");
-                    tracing::info!(
-                        agent_did = %self.agent_did,
-                        from_generation = bound.generation,
-                        to_generation = snapshot.generation,
-                        profile_id = ?agent.profile_id,
-                        "in-flight request keeping admitted execution after incompatible profile switch"
-                    );
-                    bound.generation = snapshot.generation;
-                    bound.configuration =
-                        replace_main_inference(&bound.configuration, &agent.configuration);
-                    bound.staged_settings = None;
-                    return Ok(None);
-                }
                 Action::Pause => {
                     tracing::warn!(
                         agent_did = %self.agent_did,
@@ -377,6 +374,8 @@ impl InFlightSelection {
                         retained_visible,
                         ?publication,
                         replacement_inference_visible,
+                        replacement_current,
+                        compatible,
                         expired,
                         "in-flight request configuration is unavailable; pausing in resumable state"
                     );
@@ -432,6 +431,19 @@ async fn check_main_inference(
     }
 }
 
+async fn check_replacement_current(
+    configuration: &ResolvedConfiguration,
+) -> Result<(bool, bool), ConfigurationVisibilityError> {
+    match configuration {
+        ResolvedConfiguration::Static => Ok((true, true)),
+        ResolvedConfiguration::Documents(selection) => match selection.check_current().await {
+            Ok(current) => Ok((true, current)),
+            Err(ConfigurationVisibilityError::Unavailable) => Ok((false, false)),
+            Err(error) => Err(error),
+        },
+    }
+}
+
 fn replace_main_inference(
     current: &ResolvedConfiguration,
     replacement: &ResolvedConfiguration,
@@ -444,13 +456,13 @@ fn replace_main_inference(
     }
 }
 
-fn replace_retained(
+fn replace_rebound_tools(
     current: &ResolvedConfiguration,
     replacement: &ResolvedConfiguration,
 ) -> ResolvedConfiguration {
     match (current, replacement) {
         (ResolvedConfiguration::Documents(cur), ResolvedConfiguration::Documents(rep)) => {
-            ResolvedConfiguration::Documents(cur.replace_retained_from(rep))
+            ResolvedConfiguration::Documents(cur.replace_rebound_tools_from(rep))
         }
         _ => replacement.clone(),
     }
@@ -519,6 +531,7 @@ mod tests {
                 i.admitted_inference_visible,
                 i.publication,
                 i.replacement_inference_visible,
+                i.replacement_current,
                 i.compatible,
                 i.expired,
             )
@@ -710,6 +723,399 @@ mod tests {
             selection.max_turns_provenance(),
             MaxTurnsProvenance::ExecutionProfile
         );
+
+        signed.node.shutdown().await.unwrap();
+    }
+
+    #[nuclei::test]
+    async fn tool_rebinding_sync_preserves_pinned_compaction_and_summary_documents() {
+        use gents_inference::resolved::{SelectedConfiguration, SelectedConfigurationDocument};
+        use gents_store::collection::Collection;
+
+        let signed = gents_documents::test_support::SignedHome::enroll(
+            crate::support::trial_store("in-flight-rebind-summary").await,
+            "in-flight-rebind-summary",
+        )
+        .await;
+        let binding = gents_inference::test_support::default_agent(&signed).await;
+        let agent_identity = gents_store::identity::resolve_agent_identity(
+            signed.store.node_identity.as_ref(),
+            &binding,
+        )
+        .unwrap();
+        let actor = identity::Did::new(agent_identity.did()).unwrap();
+        let make_agent = |tools_doc: &str,
+                          compaction_doc: &str,
+                          summary_profile_doc: &str,
+                          main_profile_doc: &str,
+                          model_name: &str| {
+            let mut configured = crate::runtime::agent::PendingAgent::new("general")
+                .build_with_identity_for_test(gents_store::test_support::test_identity(
+                    "in-flight-rebind-summary",
+                ));
+            let agent = Arc::make_mut(&mut configured.agent);
+            agent.agent_did = binding.agent_did.clone();
+            agent.model_name = model_name.to_owned();
+            agent.configuration = ResolvedConfiguration::Documents(
+                SelectedConfiguration::new(
+                    signed.node.clone(),
+                    actor.clone(),
+                    vec![
+                        SelectedConfigurationDocument {
+                            collection: Collection::Agent,
+                            version: "v1".to_owned(),
+                            doc_id: "agent-doc".to_owned(),
+                            logical_id: None,
+                        },
+                        SelectedConfigurationDocument {
+                            collection: Collection::Tools,
+                            version: "v1".to_owned(),
+                            doc_id: tools_doc.to_owned(),
+                            logical_id: None,
+                        },
+                        SelectedConfigurationDocument {
+                            collection: Collection::Compaction,
+                            version: "v1".to_owned(),
+                            doc_id: compaction_doc.to_owned(),
+                            logical_id: None,
+                        },
+                        SelectedConfigurationDocument {
+                            collection: Collection::InferenceProfile,
+                            version: "v1".to_owned(),
+                            doc_id: summary_profile_doc.to_owned(),
+                            logical_id: None,
+                        },
+                        SelectedConfigurationDocument {
+                            collection: Collection::InferenceProfile,
+                            version: "v1".to_owned(),
+                            doc_id: main_profile_doc.to_owned(),
+                            logical_id: None,
+                        },
+                    ],
+                )
+                .with_summary_inference_doc_ids(vec![summary_profile_doc.to_owned()]),
+            );
+            configured.agent
+        };
+
+        let admitted = make_agent(
+            "tools-old",
+            "compaction-old",
+            "summary-profile-old",
+            "main-profile-old",
+            "default",
+        );
+        // Replacement updates tools, compaction, summary profile, AND switches
+        // to an incompatible main model.
+        let replacement = make_agent(
+            "tools-new",
+            "compaction-new",
+            "summary-profile-new",
+            "main-profile-new",
+            "other-model",
+        );
+        let request = test_request(&binding.agent_did, "rebind-summary-req");
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let selection = Arc::new(InFlightSelection::new(
+            admitted,
+            request,
+            1,
+            None,
+            None,
+            CancellationToken::new(),
+            shutdown_rx,
+        ));
+
+        selection.sync_rebound_tools(2, &replacement).await;
+        let bound = selection.state.lock().await;
+        let ResolvedConfiguration::Documents(selected) = &bound.configuration else {
+            panic!("expected document-backed configuration");
+        };
+        let doc_ids: Vec<&str> = selected
+            .documents
+            .iter()
+            .map(|doc| doc.doc_id.as_str())
+            .collect();
+        assert!(
+            doc_ids.contains(&"tools-new") && !doc_ids.contains(&"tools-old"),
+            "rebound tools document must update: {doc_ids:?}"
+        );
+        assert!(
+            doc_ids.contains(&"compaction-old") && !doc_ids.contains(&"compaction-new"),
+            "pinned Compaction document must stay untouched when compactor is not rebuilt: {doc_ids:?}"
+        );
+        assert!(
+            doc_ids.contains(&"summary-profile-old") && !doc_ids.contains(&"summary-profile-new"),
+            "pinned summary inference document must stay untouched when compactor is not rebuilt: {doc_ids:?}"
+        );
+        assert_eq!(
+            selected.summary_inference_doc_ids,
+            vec!["summary-profile-old".to_owned()],
+            "summary_inference_doc_ids must remain pinned to the retained compactor"
+        );
+        assert!(
+            doc_ids.contains(&"main-profile-old") && !doc_ids.contains(&"main-profile-new"),
+            "incompatible main inference profile must not be swapped by tool rebinding: {doc_ids:?}"
+        );
+        drop(bound);
+
+        signed.node.shutdown().await.unwrap();
+    }
+
+    #[nuclei::test]
+    async fn in_flight_selection_waits_for_current_replacement_after_in_place_edit() {
+        use gents_inference::resolved::{SelectedConfiguration, SelectedConfigurationDocument};
+        use gents_store::collection::Collection;
+
+        let signed = gents_documents::test_support::SignedHome::enroll(
+            crate::support::trial_store("in-flight-currency").await,
+            "in-flight-currency",
+        )
+        .await;
+        let binding = gents_inference::test_support::default_agent(&signed).await;
+        let agent_identity = gents_store::identity::resolve_agent_identity(
+            signed.store.node_identity.as_ref(),
+            &binding,
+        )
+        .unwrap();
+        let actor = identity::Did::new(agent_identity.did()).unwrap();
+        let node_did = signed.node_did().to_owned();
+
+        // Create a real backend + execution + profile and point the Agent at it
+        // through desired-state apply so DefraDB grants real `selected_by` ACP
+        // visibility on `exec-currency-test`.
+        let apply_docs = |docs: Vec<(Collection, serde_json::Value)>| {
+            gents_documents::DesiredStateApplyPlan::new(
+                docs.into_iter()
+                    .map(
+                        |(collection, value)| gents_documents::DesiredStateApplyDocument {
+                            collection,
+                            add: value.clone(),
+                            update: value,
+                        },
+                    )
+                    .collect(),
+            )
+            .unwrap()
+        };
+        let initial_plan = apply_docs(vec![
+            (
+                Collection::InferenceBackend,
+                serde_json::json!({
+                    "node_did": node_did,
+                    "backend_id": "backend-currency-test",
+                    "name": "Currency test backend",
+                    "provider_kind": "OpenAiCompatible",
+                    "endpoint": "http://127.0.0.1:1/v1",
+                    "enabled": true,
+                    "auth": {"kind": "unauthenticated"},
+                }),
+            ),
+            (
+                Collection::InferenceExecution,
+                serde_json::json!({
+                    "node_did": node_did,
+                    "execution_id": "exec-currency-test",
+                    "max_turns": 15,
+                }),
+            ),
+            (
+                Collection::InferenceProfile,
+                serde_json::json!({
+                    "node_did": node_did,
+                    "profile_id": "profile-currency-test",
+                    "backend_id": "backend-currency-test",
+                    "model_name": "default",
+                    "execution_id": "exec-currency-test",
+                }),
+            ),
+            (
+                Collection::Agent,
+                serde_json::json!({
+                    "node_did": node_did,
+                    "agent_did": binding.agent_did,
+                    "creation_nonce": binding.creation_nonce,
+                    "display_name": "general",
+                    "inference_profile_id": "profile-currency-test",
+                    "enabled": true,
+                }),
+            ),
+        ]);
+        signed
+            .user_access
+            .transact_write("in_flight_currency.create_exec", |txn| {
+                let initial_plan = initial_plan.clone();
+                Box::pin(async move {
+                    gents_documents::apply_desired_state_plan(
+                        txn,
+                        &initial_plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+
+        // Read the real Agent and InferenceExecution documents and composite CIDs.
+        let agent_query = format!(
+            "{{ Agent(filter: {{agent_did: {{_eq: \"{}\"}}}}) {{ _docID _version {{ cid height fieldName }} }} }}",
+            gents_store::graphql::escape_graphql_string(&binding.agent_did)
+        );
+        let agent_resp = signed.user_access.execute(&agent_query).await.unwrap();
+        let agent_row = &agent_resp["data"]["Agent"][0];
+        let agent_doc_id = agent_row["_docID"].as_str().unwrap().to_owned();
+        let agent_version =
+            gents_store::graphql::document_composite_version(agent_row, "in_flight_currency_test")
+                .unwrap()
+                .unwrap()
+                .cid;
+
+        let exec_query = "{ InferenceExecution(filter: {execution_id: {_eq: \"exec-currency-test\"}}) { _docID _version { cid height fieldName } } }";
+        let exec_resp_v1 = signed.user_access.execute(exec_query).await.unwrap();
+        let exec_doc_id = exec_resp_v1["data"]["InferenceExecution"][0]["_docID"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let exec_version_v1 = gents_store::graphql::document_composite_version(
+            &exec_resp_v1["data"]["InferenceExecution"][0],
+            "in_flight_currency_test",
+        )
+        .unwrap()
+        .unwrap()
+        .cid;
+
+        // Edit the execution document in place so v1 is now stale in DefraDB.
+        let edit_plan = apply_docs(vec![(
+            Collection::InferenceExecution,
+            serde_json::json!({
+                "node_did": node_did,
+                "execution_id": "exec-currency-test",
+                "max_turns": 44,
+            }),
+        )]);
+        signed
+            .user_access
+            .transact_write("in_flight_currency.edit_exec", |txn| {
+                let edit_plan = edit_plan.clone();
+                Box::pin(async move {
+                    gents_documents::apply_desired_state_plan(
+                        txn,
+                        &edit_plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+        let exec_resp_v2 = signed.user_access.execute(exec_query).await.unwrap();
+        let exec_version_v2 = gents_store::graphql::document_composite_version(
+            &exec_resp_v2["data"]["InferenceExecution"][0],
+            "in_flight_currency_test",
+        )
+        .unwrap()
+        .unwrap()
+        .cid;
+        assert_ne!(
+            exec_version_v1, exec_version_v2,
+            "in-place edit must advance the composite document version"
+        );
+
+        let build_agent = |exec_doc: &str, exec_version: &str, max_turns: usize| {
+            let mut configured = crate::runtime::agent::PendingAgent::new("general")
+                .build_with_identity_for_test(gents_store::test_support::test_identity(
+                    "in-flight-currency",
+                ));
+            let agent = Arc::make_mut(&mut configured.agent);
+            agent.agent_did = binding.agent_did.clone();
+            agent.max_turns = max_turns;
+            agent.max_turns_provenance = MaxTurnsProvenance::ExecutionProfile;
+            agent.configuration = ResolvedConfiguration::Documents(SelectedConfiguration::new(
+                signed.node.clone(),
+                actor.clone(),
+                vec![
+                    SelectedConfigurationDocument {
+                        collection: Collection::Agent,
+                        version: agent_version.clone(),
+                        doc_id: agent_doc_id.clone(),
+                        logical_id: None,
+                    },
+                    SelectedConfigurationDocument {
+                        collection: Collection::InferenceExecution,
+                        version: exec_version.to_owned(),
+                        doc_id: exec_doc.to_owned(),
+                        logical_id: None,
+                    },
+                ],
+            ));
+            configured.agent
+        };
+
+        let make_snapshot = |generation: u64, agent: Arc<ResolvedAgent>| {
+            Arc::new(ActiveRuntimeSnapshot {
+                generation,
+                node: None,
+                local_did: node_did.clone(),
+                default_agent_did: binding.agent_did.clone(),
+                agents: rapidhash::RapidHashMap::from_iter([(binding.agent_did.clone(), agent)]),
+                tool_configs: Default::default(),
+                tool_surfaces: Default::default(),
+                backend_admission_configs: Default::default(),
+                unavailable_agents: Default::default(),
+                active_schedules: Default::default(),
+                unavailable_schedules: Default::default(),
+                active_event_triggers: Default::default(),
+                unavailable_event_triggers: Default::default(),
+                active_tasks: Default::default(),
+                placement_basis: Default::default(),
+                placement_bodies: Default::default(),
+                dispatchers: Default::default(),
+                agent_executor_capacities: Default::default(),
+            })
+        };
+
+        // Admitted selection points to a revoked/missing execution doc, so
+        // `ensure_selection` consults the active snapshot.
+        let admitted = build_agent("revoked-exec-doc", "v0", 10);
+        let stale_replacement = build_agent(&exec_doc_id, &exec_version_v1, 15);
+        let fresh_replacement = build_agent(&exec_doc_id, &exec_version_v2, 44);
+
+        let (snapshot_tx, snapshot_rx) = watch::channel(make_snapshot(2, stale_replacement));
+        let active_snapshots = ActiveSnapshots::default();
+        active_snapshots.bind(snapshot_rx);
+        let request = test_request(&binding.agent_did, "currency-req");
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let mut selection = InFlightSelection::new(
+            admitted,
+            request,
+            1,
+            Some(active_snapshots),
+            None,
+            CancellationToken::new(),
+            shutdown_rx,
+        );
+        selection.wait_bound = Duration::ZERO;
+
+        // Generation 2 is visible (`selected_by` granted) but STALE after the
+        // in-place edit: `ensure_selection` must refuse to adopt stale settings.
+        let stale_result = selection.ensure_selection(true).await;
+        assert!(
+            matches!(stale_result, Err(ConfigurationVisibilityError::Unavailable)),
+            "stale replacement generation must not be adopted: {stale_result:?}"
+        );
+
+        // Once generation 3 publishes with the current composite CID, adoption
+        // succeeds with the edited `max_turns = 44`.
+        snapshot_tx
+            .send(make_snapshot(3, fresh_replacement))
+            .unwrap();
+        let adopted = selection
+            .ensure_selection(true)
+            .await
+            .expect("current replacement generation must succeed")
+            .expect("compatible current replacement must return adopted settings");
+        assert_eq!(adopted.max_turns, 44);
 
         signed.node.shutdown().await.unwrap();
     }

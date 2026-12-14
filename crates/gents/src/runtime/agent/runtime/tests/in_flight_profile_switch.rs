@@ -230,11 +230,13 @@ async fn switching_profile_during_held_call_adopts_new_profile_at_turn_boundary_
 }
 
 /// Switching the Agent's profile to a different model while a multi-turn
-/// request is held in Turn 0 revokes `selected_by` on the old profile, yet the
-/// in-flight request drains its admitted model to completion rather than
-/// failing, while a subsequent fresh request uses the new model.
+/// request is held in Turn 0 revokes `selected_by` on the old profile. Turn 0
+/// finishes without failing; at Turn 1, rather than substituting the new
+/// profile's visibility to send fresh input to the revoked model, the request
+/// pauses cleanly (`WaitKind::Configuration`) and resumes on the reconciled
+/// `"next-model"` generation to completion.
 #[nuclei::test]
-async fn switching_to_different_model_profile_during_held_call_drains_admitted_and_completes() {
+async fn switching_to_different_model_profile_during_held_call_pauses_and_resumes_on_new_model() {
     const REQUEST: &str = "profile-switch-drain-request";
     const FOLLOWUP: &str = "profile-switch-drain-followup";
     let backend = ScriptedBackend::builder("default")
@@ -244,7 +246,7 @@ async fn switching_to_different_model_profile_during_held_call_drains_admitted_a
                 REQUEST,
                 vec![
                     StreamResponse::tool_call("call-drain-1", "discover_tools", "{}"),
-                    StreamResponse::text("drained admitted model"),
+                    StreamResponse::text("resumed on next model"),
                 ],
             ),
             StreamPlan::new(FOLLOWUP, vec![StreamResponse::text("ran on next model")]),
@@ -307,7 +309,11 @@ async fn switching_to_different_model_profile_during_held_call_drains_admitted_a
         .await;
 
     held.release();
-    wait_for_request_state(&home, REQUEST, "completed").await;
+    let completed = wait_for_request_state(&home, REQUEST, "completed").await;
+    assert_no_failure(
+        &completed,
+        "incompatible profile switch must pause and resume without failing",
+    );
 
     home.submit_request(
         &agent_did,
@@ -316,7 +322,8 @@ async fn switching_to_different_model_profile_during_held_call_drains_admitted_a
         FOLLOWUP,
     )
     .await;
-    wait_for_request_state(&home, FOLLOWUP, "completed").await;
+    let followup_completed = wait_for_request_state(&home, FOLLOWUP, "completed").await;
+    assert_no_failure(&followup_completed, "followup request must complete");
 
     let models: Vec<String> = backend
         .observed_completion_bodies()
@@ -327,10 +334,10 @@ async fn switching_to_different_model_profile_during_held_call_drains_admitted_a
         models,
         vec![
             "default".to_owned(),
-            "default".to_owned(),
+            "next-model".to_owned(),
             "next-model".to_owned()
         ],
-        "in-flight turns must drain on the admitted model and the fresh request must use the switched model"
+        "Turn 0 completes on the admitted model without failing, Turn 1 pauses off the revoked profile and resumes on next-model, and followup uses next-model"
     );
 
     runtime.shutdown().await.unwrap();
