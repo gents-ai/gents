@@ -155,6 +155,24 @@ fn other_device() -> anyhow::Result<vera_node::Device> {
     })
 }
 
+async fn assert_idle_height(node: &defra_node::Node) {
+    let hosted = node.embedded_vera().expect("the home runs its node");
+    let transport = hosted.transport(Duration::from_secs(10));
+    let height = async || {
+        let status = transport
+            .call("vera_nodeStatus", serde_json::json!([]), 1 << 20)
+            .await
+            .expect("the node serves on");
+        status["finalizedHeight"]
+            .as_u64()
+            .expect("finalized height")
+    };
+    let idle = height().await;
+    assert!(idle > 0);
+    nuclei::time::sleep(Duration::from_secs(12)).await;
+    assert_eq!(height().await, idle, "idle home finalized an empty block");
+}
+
 /// A home on one device starts its node without switching, as before homes
 /// could be shared: it takes no device while it runs, and goes on serving.
 #[nuclei::test(threads = 2)]
@@ -174,21 +192,7 @@ async fn a_home_on_one_device_starts_its_node_without_switching() -> anyhow::Res
         ),
         "{refused}"
     );
-    let hosted = solo.embedded_vera().expect("the home runs its node");
-    let transport = hosted.transport(Duration::from_secs(10));
-    let height = async || {
-        let status = transport
-            .call("vera_nodeStatus", serde_json::json!([]), 1 << 20)
-            .await
-            .expect("the node serves on");
-        status["finalizedHeight"]
-            .as_u64()
-            .expect("finalized height")
-    };
-    let idle = height().await;
-    assert!(idle > 0);
-    nuclei::time::sleep(Duration::from_secs(12)).await;
-    assert_eq!(height().await, idle, "idle home finalized an empty block");
+    assert_idle_height(&solo).await;
     solo.shutdown().await?;
     Ok(())
 }
@@ -227,6 +231,7 @@ pub(in crate::local::document_acp) fn backup_of(
             address: active,
         }],
     ));
+    settings.demand_driven = true;
     settings.catch_up_timeout = crate::test_support::STALL_CEILING;
     Ok(settings)
 }
@@ -257,6 +262,7 @@ async fn the_active_device_admits_the_backups_its_home_lists() -> anyhow::Result
     let stranger = EmbeddedNode::start(stranger_config).await;
 
     let listed = listed?;
+    assert_idle_height(&active).await;
     listed.stop().await?;
     assert!(
         matches!(&stranger, Err(EmbedError::Stopped(_))),
