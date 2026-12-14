@@ -125,7 +125,7 @@ pub enum ForkError {
     #[error("the selected user message is missing, ambiguous, or not editable: {0}")]
     ForkMessageNotEditable(String),
     #[error(
-        "This session holds {} MB of files, and a fork can copy at most {} MB. Start a new session and attach the files it needs.",
+        "This session holds {} MiB of files, and a fork can copy at most {} MiB. Start a new session and attach the files it needs.",
         .0.div_ceil(1 << 20),
         MAX_FORK_ATTACHMENT_BYTES >> 20
     )]
@@ -703,19 +703,28 @@ fn fork_cut<'h, H>(
     })
 }
 
-/// Each file the messages name, once. Lean `SessionFork.namedDigests`.
-fn named_files<'a>(messages: impl Iterator<Item = &'a TranscriptMessage>) -> Vec<AttachmentKey> {
+/// Each file the messages name, once, and what the first of them calls it.
+/// Lean `SessionFork.namedDigests`.
+fn named_files<'a>(
+    messages: impl Iterator<Item = &'a TranscriptMessage>,
+) -> Vec<(AttachmentKey, &'a str)> {
     let mut seen = rapidhash::RapidHashSet::default();
     messages
         .flat_map(|message| &message.blocks)
         .filter_map(|block| match block {
             MessageBlock::Media(MediaBlock {
                 data: MediaData::Url { url },
+                additional_params,
                 ..
-            }) => AttachmentKey::from_url(url),
+            }) => {
+                let name = additional_params
+                    .as_ref()
+                    .and_then(|params| params["gents_attachment"].as_str());
+                Some((AttachmentKey::from_url(url)?, name.unwrap_or(url)))
+            }
             _ => None,
         })
-        .filter(|key| seen.insert(key.clone()))
+        .filter(|(key, _)| seen.insert(key.clone()))
         .collect()
 }
 
@@ -1149,7 +1158,7 @@ async fn fork_in_txn(
     let files = named_files(retained.iter().map(|header| &header.message));
     let file_bytes = files
         .iter()
-        .map(|key| key.size)
+        .map(|(key, _)| key.size)
         .fold(0, usize::saturating_add);
     if file_bytes > MAX_FORK_ATTACHMENT_BYTES {
         return Err(ForkError::ForkFilesTooLarge(file_bytes));
@@ -1292,8 +1301,8 @@ async fn fork_in_txn(
         }
     }
 
-    for key in &files {
-        copy_attachment_in_txn(txn, &parent_session_doc_id, &session_doc_id, key)
+    for (key, name) in &files {
+        copy_attachment_in_txn(txn, &parent_session_doc_id, &session_doc_id, key, name)
             .await
             .map_err(anyhow::Error::from)?;
     }

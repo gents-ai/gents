@@ -279,7 +279,7 @@ async fn held_files(
     let session = target::row_field("session_doc_id", parent.session_doc_id.clone())?;
     let mut files = Vec::with_capacity(input.attachments.len());
     for reference in &input.attachments {
-        let data = read_attachment(access, &session, &reference.key())
+        let data = read_attachment(access, &session, &reference.key(), &reference.name)
             .await
             .map_err(RequestOperationError::passthrough_error)?;
         files.push(

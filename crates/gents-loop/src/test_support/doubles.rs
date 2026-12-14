@@ -89,6 +89,7 @@ impl AttachmentSource for StoredFiles {
     fn read<'a>(
         &'a self,
         key: &'a AttachmentKey,
+        _name: &'a str,
     ) -> futures::future::BoxFuture<'a, Result<String, AttachmentReadError>> {
         self.reads.fetch_add(1, Ordering::SeqCst);
         let file = self

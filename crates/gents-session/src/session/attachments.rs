@@ -16,10 +16,10 @@ mod tests;
 pub enum AttachmentStorageError {
     #[error("The file {name} is not stored in this session. Attach it again.")]
     NotStored { name: String },
-    #[error("This session no longer holds the file {digest}. Attach it again.")]
-    Missing { digest: String },
-    #[error("The stored copy of the file {digest} does not match what was attached. Start a new session and attach the file there.")]
-    Changed { digest: String },
+    #[error("This session no longer holds the file {name}. Start a new session and attach the file there.")]
+    Missing { name: String, digest: String },
+    #[error("The stored copy of the file {name} does not match what was attached. Start a new session and attach the file there.")]
+    Changed { name: String, digest: String },
     #[error("The files of this session could not be read or saved. Try again.")]
     Store(#[from] ConfigClientError),
 }
@@ -47,7 +47,12 @@ pub async fn stage_attachments_in_txn(
             files.iter().find(|file| file.reference().key() == key),
         ) {
             (Some(row), _) if row["size"] == key.size => {}
-            (Some(_), _) => return Err(AttachmentStorageError::Changed { digest: key.digest }),
+            (Some(_), _) => {
+                return Err(AttachmentStorageError::Changed {
+                    name: reference.name.clone(),
+                    digest: key.digest,
+                })
+            }
             (None, Some(file)) => create(txn, session_doc_id, &key, file.data()).await?,
             (None, None) => {
                 return Err(AttachmentStorageError::NotStored {
@@ -95,22 +100,25 @@ pub(super) async fn copy_attachment_in_txn(
     from: &str,
     to: &str,
     key: &AttachmentKey,
+    name: &str,
 ) -> Result<(), AttachmentStorageError> {
-    let data = read_attachment_in_txn(txn, from, key).await?;
+    let data = read_attachment_in_txn(txn, from, key, name).await?;
     Ok(create(txn, to, key, &data).await?)
 }
 
-/// The base64 of one file the session holds.
+/// The base64 of one file the session holds. `name` is what its message calls
+/// it.
 pub async fn read_attachment(
     access: &ConfigAccess,
     session_doc_id: &str,
     key: &AttachmentKey,
+    name: &str,
 ) -> Result<String, AttachmentStorageError> {
     let query = stored(session_doc_id, key, Selection::new().field(fields::DATA));
     let response = access
         .execute_with_variables(&query.document, &query.variables)
         .await?;
-    verified(&response, key)
+    verified(&response, key, name)
 }
 
 /// [`read_attachment`] inside the caller's transaction.
@@ -118,9 +126,10 @@ pub async fn read_attachment_in_txn(
     txn: &ConfigApplyTxn<'_>,
     session_doc_id: &str,
     key: &AttachmentKey,
+    name: &str,
 ) -> Result<String, AttachmentStorageError> {
     let query = stored(session_doc_id, key, Selection::new().field(fields::DATA));
-    verified(&txn.run(&query).await?, key)
+    verified(&txn.run(&query).await?, key, name)
 }
 
 fn stored(
@@ -145,11 +154,15 @@ fn stored(
 fn verified(
     response: &serde_json::Value,
     key: &AttachmentKey,
+    name: &str,
 ) -> Result<String, AttachmentStorageError> {
-    let digest = || key.digest.clone();
+    let (name, digest) = (|| name.to_owned(), || key.digest.clone());
     let row = rows(response, schemas::ATTACHMENT_NAME)
         .first()
-        .ok_or_else(|| AttachmentStorageError::Missing { digest: digest() })?;
+        .ok_or_else(|| AttachmentStorageError::Missing {
+            name: name(),
+            digest: digest(),
+        })?;
     row["data"]
         .as_str()
         .filter(|data| {
@@ -158,5 +171,8 @@ fn verified(
                 .is_ok_and(|bytes| AttachmentKey::of(&bytes) == *key)
         })
         .map(str::to_owned)
-        .ok_or_else(|| AttachmentStorageError::Changed { digest: digest() })
+        .ok_or_else(|| AttachmentStorageError::Changed {
+            name: name(),
+            digest: digest(),
+        })
 }

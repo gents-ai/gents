@@ -19,11 +19,13 @@ pub enum AttachmentReadError {
     Read(#[from] PassedThrough),
 }
 
-/// Reads a stored file as the base64 of its bytes.
+/// Reads a stored file, which its message calls `name`, as the base64 of its
+/// bytes.
 pub trait AttachmentSource: Send + Sync {
     fn read<'a>(
         &'a self,
         key: &'a AttachmentKey,
+        name: &'a str,
     ) -> BoxFuture<'a, Result<String, AttachmentReadError>>;
 }
 
@@ -45,8 +47,8 @@ impl RequestFiles {
     /// Replaces each reference in `messages` with the file it names.
     pub async fn restore(&self, messages: &mut [Message]) -> Result<(), AttachmentReadError> {
         for message in messages {
-            for (key, source) in references(message) {
-                *source = DocumentSourceKind::Base64(self.data(key).await?);
+            for (key, name, source) in references(message) {
+                *source = DocumentSourceKind::Base64(self.data(key, name).await?);
             }
         }
         Ok(())
@@ -83,7 +85,7 @@ impl RequestFiles {
         }
     }
 
-    async fn data(&self, key: AttachmentKey) -> Result<String, AttachmentReadError> {
+    async fn data(&self, key: AttachmentKey, name: &str) -> Result<String, AttachmentReadError> {
         let known = self
             .files()
             .iter()
@@ -92,7 +94,7 @@ impl RequestFiles {
         if let Some(data) = known {
             return Ok(data);
         }
-        let data = self.source.read(&key).await?;
+        let data = self.source.read(&key, name).await?;
         self.files().push((key, data.clone()));
         Ok(data)
     }
@@ -119,10 +121,11 @@ pub(crate) fn names_a_file(message: &Message) -> bool {
     !AttachmentReference::from_message(message).is_empty()
 }
 
-/// Each stored file `message` names, with the place its bytes belong.
+/// Each stored file `message` names, what it calls the file and the place the
+/// bytes belong.
 pub(crate) fn references(
     message: &mut Message,
-) -> impl Iterator<Item = (AttachmentKey, &mut DocumentSourceKind)> {
+) -> impl Iterator<Item = (AttachmentKey, &str, &mut DocumentSourceKind)> {
     let parts = match message {
         Message::User { content } => content.as_mut_slice(),
         _ => &mut [],
@@ -133,12 +136,12 @@ pub(crate) fn references(
             UserContent::Document(document) => (&mut document.data, &document.additional_params),
             _ => return None,
         };
-        params.as_ref()?.get("gents_attachment")?;
+        let name = params.as_ref()?.get("gents_attachment")?.as_str()?;
         let key = match &*source {
             DocumentSourceKind::Url(url) => AttachmentKey::from_url(url)?,
             _ => return None,
         };
-        Some((key, source))
+        Some((key, name, source))
     })
 }
 

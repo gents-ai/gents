@@ -15,6 +15,7 @@ use gents_protocol::request_input::{
     RequestQueue,
 };
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use gents_protocol::schemas::{ATTACHMENT, ATTACHMENT_NAME};
 use gents_session::request::lifecycle::{
     pending_steer_edit, pending_user_queue, submit_pending_user_edit, submit_pending_user_steer,
     PendingMessageEdit, PendingQueueEdit, SteeredMessage,
@@ -565,6 +566,70 @@ async fn compaction_reads_the_file_and_the_next_turn_continues() {
     let last = bodies.last().unwrap();
     assert!(last.to_string().contains("the picture is one pixel"));
     assert!(files(conversation(last)).is_empty());
+    let mut recorded_summaries = 0;
+    for request in ["first", "turn-2", "turn-3", "turn-4", "turn-5"] {
+        for row in rendered_requests_as(&chat.home.home.user_access, request).await {
+            let record = row["request_json"].as_str().unwrap();
+            assert!(!record.contains(PNG), "{request} records the file's bytes");
+            recorded_summaries += usize::from(record.contains(CHECKPOINT_PROMPT));
+        }
+    }
+    assert_eq!(recorded_summaries, summaries.len());
+    chat.stop().await;
+}
+
+#[nuclei::test(threads = 2)]
+async fn a_lost_file_is_named_and_a_new_session_takes_it() {
+    let wire = ProviderWire::Responses;
+    let chat = Chat::start("lost-file", wire, vec![reply("seen")]).await;
+    let held = || file("plan.pdf", "application/pdf", PDF);
+    chat.ask("first", "Read both", vec![image(), held()]).await;
+    let user = &chat.home.home.user_access;
+    let stored = user
+        .execute("{ Attachment { _docID data } }")
+        .await
+        .unwrap();
+    let lost = stored["data"]["Attachment"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["data"] == PDF)
+        .unwrap()["_docID"]
+        .as_str()
+        .unwrap();
+    user.transact_write("test.attachment_paths.lose", |txn| {
+        Box::pin(txn.delete_document_with_schema(ATTACHMENT_NAME, lost, ATTACHMENT))
+    })
+    .await
+    .unwrap();
+
+    let refused = chat.send("second", "And now?", Vec::new()).await;
+    assert_eq!(chat.end_of(&refused).await, RequestLifecycleState::Failed);
+    let row = user
+        .execute(&format!(
+            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{refused}" }} }}) {{ failure_reason }} }}"#
+        ))
+        .await
+        .unwrap();
+    let reason = row["data"]["AgentRequest"][0]["failure_reason"]
+        .as_str()
+        .unwrap();
+    assert!(
+        reason.ends_with(
+            "This session no longer holds the file plan.pdf. \
+             Start a new session and attach the file there."
+        ),
+        "{reason}"
+    );
+
+    let input = RequestInput {
+        attachments: vec![held()],
+        ..Default::default()
+    };
+    let moved = chat.submit("elsewhere", "third", "Here it is", input).await;
+    chat.completes(&moved).await;
+    let body = chat.bodies().pop().unwrap();
+    assert_eq!(files(conversation(&body)), vec![pdf_block(wire)]);
     chat.stop().await;
 }
 

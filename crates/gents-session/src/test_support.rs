@@ -691,23 +691,34 @@ pub async fn store_files(
         .iter()
         .map(|file| file.reference().clone())
         .collect::<Vec<_>>();
+    stage_files(access, session_doc_id, &references, files)
+        .await
+        .unwrap();
+}
+
+/// [`store_files`] for a send that names `references` and brings `files`.
+pub(crate) async fn stage_files(
+    access: &gents_store::config_client::ConfigAccess,
+    session_doc_id: &str,
+    references: &[gents_protocol::request_input::AttachmentReference],
+    files: &[gents_protocol::request_input::AttachmentFile],
+) -> anyhow::Result<()> {
     access
-        .transact_signed_conflict_rebuild("test.store_files", |txn| {
-            let references = &references;
+        .transact_signed_conflict_rebuild(STAGE_FILES, |txn| {
             Box::pin(async move {
-                crate::session::attachments::stage_attachments_in_txn(
+                Ok(crate::session::attachments::stage_attachments_in_txn(
                     txn,
                     session_doc_id,
                     references,
                     files,
                 )
-                .await?;
-                Ok::<_, anyhow::Error>(())
+                .await?)
             })
         })
         .await
-        .unwrap();
 }
+
+pub(crate) const STAGE_FILES: &str = "test.stage_files";
 
 /// The shared fixture installs its Agent as the non-admin user, which the
 /// native source projection refuses; this fixture installs it as the node.

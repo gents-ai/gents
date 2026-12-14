@@ -34,8 +34,8 @@ pub enum AttachmentError {
     LimitsExceeded,
 }
 
-/// Frozen bytes are carried by the signed request and its existing ACP. The
-/// name is display metadata, never a path to reopen on the executing node.
+/// A file with its bytes, as a person attached it. The name is display
+/// metadata, never a path to reopen on the executing node.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -391,15 +391,18 @@ fn within_limits(encoded_lengths: impl ExactSizeIterator<Item = usize>) -> bool 
         && encoded_lengths.sum::<usize>() <= MAX_TOTAL_ATTACHMENT_ENCODED_BYTES
 }
 
+fn check_message_limits(attachments: &[RequestAttachment]) -> Result<(), AttachmentError> {
+    (attachments.iter().all(RequestAttachment::is_well_formed)
+        && within_limits(attachments.iter().map(|a| a.data.len())))
+    .then_some(())
+    .ok_or(AttachmentError::LimitsExceeded)
+}
+
 /// The names one message signs for its files, and the files themselves.
 fn freeze_all(
     attachments: Vec<RequestAttachment>,
 ) -> Result<(Vec<AttachmentReference>, Vec<AttachmentFile>), AttachmentError> {
-    if attachments.iter().any(|a| !a.is_well_formed())
-        || !within_limits(attachments.iter().map(|a| a.data.len()))
-    {
-        return Err(AttachmentError::LimitsExceeded);
-    }
+    check_message_limits(&attachments)?;
     let files = attachments
         .into_iter()
         .map(RequestAttachment::freeze)
@@ -411,6 +414,13 @@ fn freeze_all(
 }
 
 impl super::RequestInput<RequestAttachment> {
+    pub fn validate_attachments(&self) -> Result<(), AttachmentError> {
+        check_message_limits(&self.attachments)?;
+        self.attachments
+            .iter()
+            .try_for_each(RequestAttachment::validate)
+    }
+
     /// Splits the input into the form a request signs and the files its session
     /// stores.
     pub fn freeze(self) -> Result<(super::RequestInput, Vec<AttachmentFile>), AttachmentError> {

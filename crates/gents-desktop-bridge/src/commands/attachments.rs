@@ -60,7 +60,7 @@ pub async fn request_attachments(
         .ok_or_else(unavailable)?;
     let mut attachments = Vec::with_capacity(references.len());
     for reference in references {
-        let data = read_attachment(&access, &session.doc_id, &reference.key())
+        let data = read_attachment(&access, &session.doc_id, &reference.key(), &reference.name)
             .await
             .map_err(|error| BridgeError::classify_transport_error(error.into()))?;
         attachments.push(reference.open(data));

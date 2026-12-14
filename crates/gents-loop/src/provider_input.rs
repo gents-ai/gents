@@ -107,7 +107,7 @@ pub fn captured_context_for_provider(
         attachments: attached,
         ..Default::default()
     }
-    .freeze()?;
+    .validate_attachments()?;
     if let Message::User { content } = &mut message {
         for part in content {
             if let UserContent::Document(document) = part {
@@ -177,7 +177,7 @@ pub fn stand_in(
         return Cow::Borrowed(message);
     }
     let mut message = message.clone();
-    for (key, source) in crate::request_files::references(&mut message) {
+    for (key, _, source) in crate::request_files::references(&mut message) {
         *source = gents_protocol::message::DocumentSourceKind::Base64(
             base64::engine::general_purpose::STANDARD.encode(vec![b'x'; key.size]),
         );

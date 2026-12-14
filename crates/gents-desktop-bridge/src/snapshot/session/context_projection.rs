@@ -137,8 +137,11 @@ pub(super) fn build_session_context_view(
     let durable_messages = durable_messages
         .into_iter()
         .map(|(sequence, message)| {
-            let sized = gents_loop::provider_input::stand_in(&message).into_owned();
-            (sequence, sized)
+            let sized = match gents_loop::provider_input::stand_in(&message) {
+                std::borrow::Cow::Owned(sized) => Some(sized),
+                std::borrow::Cow::Borrowed(_) => None,
+            };
+            (sequence, sized.unwrap_or(message))
         })
         .collect::<Vec<_>>();
     let durable_message_count = durable_messages.len();

@@ -27,7 +27,7 @@ impl SessionAttachments {
         }
     }
 
-    async fn load(&self, key: &AttachmentKey) -> Result<String, PassedThrough> {
+    async fn load(&self, key: &AttachmentKey, name: &str) -> Result<String, PassedThrough> {
         let session = self
             .session_doc_id
             .get_or_try_init(|| async {
@@ -38,7 +38,7 @@ impl SessionAttachments {
                     .map_err(PassedThrough::new)
             })
             .await?;
-        read_attachment(&self.access, session, key)
+        read_attachment(&self.access, session, key, name)
             .await
             .map_err(PassedThrough::error)
     }
@@ -48,7 +48,8 @@ impl AttachmentSource for SessionAttachments {
     fn read<'a>(
         &'a self,
         key: &'a AttachmentKey,
+        name: &'a str,
     ) -> BoxFuture<'a, Result<String, AttachmentReadError>> {
-        Box::pin(async move { Ok(self.load(key).await?) })
+        Box::pin(async move { Ok(self.load(key, name).await?) })
     }
 }

@@ -11,9 +11,7 @@ use gents_store::identity::{KeyIdentity, NodeIdentity};
 use gents_store::test_support::paused_transaction::{PausedTransaction, TransactionCheckpoint};
 
 use super::*;
-use crate::test_support::AgentHome;
-
-const STAGE: &str = "test.attachments.stage";
+use crate::test_support::{stage_files as stage, AgentHome, STAGE_FILES as STAGE};
 
 fn file(name: &str, bytes: &[u8]) -> AttachmentFile {
     RequestAttachment {
@@ -45,21 +43,6 @@ async fn session(home: &AgentHome, session_id: &str) -> String {
         .await
         .unwrap()
         .0
-}
-
-async fn stage(
-    access: &ConfigAccess,
-    session: &str,
-    references: &[AttachmentReference],
-    files: &[AttachmentFile],
-) -> anyhow::Result<()> {
-    access
-        .transact_signed_conflict_rebuild(STAGE, |txn| {
-            Box::pin(
-                async move { Ok(stage_attachments_in_txn(txn, session, references, files).await?) },
-            )
-        })
-        .await
 }
 
 async fn stored_ids(access: &ConfigAccess, session: &str) -> Vec<String> {
@@ -185,13 +168,13 @@ async fn reading_follows_the_lean_outcome() {
         if !case.input.size_matches {
             key.size += 1;
         }
-        let read = read_attachment(access, &session, &key).await;
+        let read = read_attachment(access, &session, &key, "plan.pdf").await;
         let in_txn = access
             .transact_readonly("test.attachments.read", |txn| {
                 let (session, key) = (&session, &key);
                 Box::pin(async move {
                     Ok::<_, anyhow::Error>(
-                        read_attachment_in_txn(txn, session, key)
+                        read_attachment_in_txn(txn, session, key, "plan.pdf")
                             .await
                             .map_err(|refused| refused.to_string()),
                     )
@@ -205,12 +188,12 @@ async fn reading_follows_the_lean_outcome() {
                 assert_eq!(STANDARD.decode(data).unwrap(), bytes);
                 "bytes"
             }
-            Err(AttachmentStorageError::Missing { digest }) => {
-                assert_eq!(digest, key.digest);
+            Err(AttachmentStorageError::Missing { name, digest }) => {
+                assert_eq!((name.as_str(), digest), ("plan.pdf", key.digest));
                 "missing"
             }
-            Err(AttachmentStorageError::Changed { digest }) => {
-                assert_eq!(digest, key.digest);
+            Err(AttachmentStorageError::Changed { name, digest }) => {
+                assert_eq!((name.as_str(), digest), ("plan.pdf", key.digest));
                 "changed"
             }
             Err(error) => panic!("unmodeled refusal {error}"),
@@ -230,9 +213,14 @@ async fn a_file_named_twice_is_stored_once() {
     assert_eq!(stored_ids(&home.user_access, &session).await.len(), 1);
     for reference in references {
         assert_eq!(
-            read_attachment(&home.user_access, &session, &reference.key())
-                .await
-                .unwrap(),
+            read_attachment(
+                &home.user_access,
+                &session,
+                &reference.key(),
+                &reference.name
+            )
+            .await
+            .unwrap(),
             files[0].data()
         );
     }
@@ -271,9 +259,14 @@ async fn two_overlapping_sends_of_one_file_both_land() {
     second.finish().await.unwrap();
     assert_eq!(stored_ids(&home.user_access, &session).await.len(), 1);
     assert_eq!(
-        read_attachment(&home.user_access, &session, &references[0].key())
-            .await
-            .unwrap(),
+        read_attachment(
+            &home.user_access,
+            &session,
+            &references[0].key(),
+            &references[0].name
+        )
+        .await
+        .unwrap(),
         files[0].data()
     );
 }
@@ -360,7 +353,7 @@ async fn a_reader_of_the_session_reads_its_files_and_others_do_not() {
             reads,
             "{person} and the message"
         );
-        match read_attachment(&access, &session, &reference.key()).await {
+        match read_attachment(&access, &session, &reference.key(), &reference.name).await {
             Ok(data) => {
                 assert!(reads, "{person} read the file");
                 assert_eq!(data, files[0].data());

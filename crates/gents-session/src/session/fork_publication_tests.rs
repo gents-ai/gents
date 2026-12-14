@@ -622,7 +622,7 @@ async fn fork_readers(
                 .await
                 .is_ok_and(|history| history == owned);
         for key in named {
-            reads_transcript &= read_attachment(&sharee_access, &child_doc, key)
+            reads_transcript &= read_attachment(&sharee_access, &child_doc, key, "")
                 .await
                 .is_ok();
         }
@@ -646,7 +646,7 @@ fn missing_file(error: &ForkError) -> Option<&str> {
         return None;
     };
     match error.downcast_ref()? {
-        AttachmentStorageError::Missing { digest } => Some(digest),
+        AttachmentStorageError::Missing { digest, .. } => Some(digest),
         _ => None,
     }
 }
@@ -885,11 +885,13 @@ async fn a_reader_of_the_child_alone_opens_its_file() {
         .await
         .unwrap();
     assert_eq!(
-        read_attachment(&reader_access, &child, &key).await.unwrap(),
+        read_attachment(&reader_access, &child, &key, "")
+            .await
+            .unwrap(),
         file.data()
     );
     assert!(matches!(
-        read_attachment(&reader_access, &source, &key).await,
+        read_attachment(&reader_access, &source, &key, "").await,
         Err(AttachmentStorageError::Missing { .. })
     ));
     db.node.shutdown().await.expect("shut down test node");
@@ -935,7 +937,7 @@ async fn a_fork_over_the_limit_is_refused_before_it_reads() {
     .unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "This session holds 400 MB of files, and a fork can copy at most 320 MB. \
+        "This session holds 400 MiB of files, and a fork can copy at most 320 MiB. \
          Start a new session and attach the files it needs."
     );
     assert_eq!(session_rewrite_rows(&client).await, before);
