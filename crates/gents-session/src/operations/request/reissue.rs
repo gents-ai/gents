@@ -259,7 +259,7 @@ pub(super) async fn resend(
     )
     .await
     .map_err(RequestOperationError::passthrough)?;
-    let held = send_client_request(access, &create)
+    let held = send_client_request(access, &create, &[])
         .await
         .map_err(|error| target::submission_error(&successor, error))?;
     Ok(lineage.receipt(held, session_id, Some(agent_did)))

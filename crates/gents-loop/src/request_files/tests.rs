@@ -226,7 +226,10 @@ async fn a_reference_without_a_source_is_an_error() {
 async fn a_record_names_known_files_and_keeps_look_alikes() {
     let known = stored(&[image()]).remove(0);
     let files = RequestFiles::new(StoredFiles::new(vec![known.clone()]));
-    files.restore(&mut [named(&[known.clone()])]).await.unwrap();
+    files
+        .restore(&mut [named(std::slice::from_ref(&known))])
+        .await
+        .unwrap();
     let data = known.data();
     let look_alike = data.replace('a', "b");
     assert_ne!(look_alike, data);

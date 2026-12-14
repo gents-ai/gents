@@ -32,7 +32,7 @@ pub enum RequestInputError {
 
 type Result<T, E = RequestInputError> = std::result::Result<T, E>;
 
-pub const REQUEST_INPUT_CONTRACT_VERSION: u32 = 3;
+pub const REQUEST_INPUT_CONTRACT_VERSION: u32 = 4;
 pub const STATUS_INPUT_CONTRACT_FIELD: &str = "request_input_contract_version";
 
 /// A source-signed session creation intent. It does not itself grant authority;
@@ -44,16 +44,32 @@ pub enum SessionCreationIntent {
     PluginJob,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+/// What a person wrote for one message. It names its files by default;
+/// `AuthoredRequestInput<RequestAttachment>` carries their bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "typescript",
+    derive(ts_rs::TS),
+    ts(concrete(A = RequestAttachment))
+)]
 #[serde(deny_unknown_fields)]
-pub struct AuthoredRequestInput {
+pub struct AuthoredRequestInput<A = AttachmentReference> {
     pub selected_skill_ids: Vec<String>,
     pub captured_context: Vec<CapturedContext>,
-    pub attachments: Vec<RequestAttachment>,
+    pub attachments: Vec<A>,
 }
 
-impl AuthoredRequestInput {
+impl<A> Default for AuthoredRequestInput<A> {
+    fn default() -> Self {
+        Self {
+            selected_skill_ids: Vec::new(),
+            captured_context: Vec::new(),
+            attachments: Vec::new(),
+        }
+    }
+}
+
+impl<A> AuthoredRequestInput<A> {
     pub fn has_authored_input(&self, prose: &str) -> bool {
         has_authored_input(
             prose,
@@ -64,11 +80,11 @@ impl AuthoredRequestInput {
     }
 }
 
-fn has_authored_input(
+fn has_authored_input<A>(
     prose: &str,
     selected_skill_ids: &[String],
     captured_context: &[CapturedContext],
-    attachments: &[RequestAttachment],
+    attachments: &[A],
 ) -> bool {
     !prose.trim().is_empty()
         || !selected_skill_ids.is_empty()
@@ -76,9 +92,11 @@ fn has_authored_input(
         || !attachments.is_empty()
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RequestInput {
+/// One request's input. A signed request, a stored row and a prompt name their
+/// files; `RequestInput<RequestAttachment>` carries the bytes a person attached.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "A: Deserialize<'de>"))]
+pub struct RequestInput<A = AttachmentReference> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_creation: Option<SessionCreationIntent>,
     /// Explicit activation within AgentContext.skill_ids, not an extra skill grant.
@@ -124,12 +142,42 @@ pub struct RequestInput {
         deserialize_with = "crate::row::deserialize_null_default",
         skip_serializing_if = "Vec::is_empty"
     )]
-    pub attachments: Vec<RequestAttachment>,
+    pub attachments: Vec<A>,
     /// Per-run approval and command-sandbox bypass (`gents --yolo`).
     /// Admitted only on a direct User-signed `Client` request targeting the
     /// node's default Agent (Lean `Enrollment.unrestrictedRunAdmitted`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unrestricted_run: bool,
+}
+
+impl<A> Default for RequestInput<A> {
+    fn default() -> Self {
+        Self {
+            session_creation: None,
+            selected_skill_ids: Vec::new(),
+            cwd: None,
+            initial_title: None,
+            started_by: None,
+            queue: None,
+            goal_continuation: None,
+            goal_assignment: None,
+            question_reply: None,
+            captured_context: Vec::new(),
+            attachments: Vec::new(),
+            unrestricted_run: false,
+        }
+    }
+}
+
+impl<A> RequestInput<A> {
+    pub fn has_authored_input(&self, prose: &str) -> bool {
+        has_authored_input(
+            prose,
+            &self.selected_skill_ids,
+            &self.captured_context,
+            &self.attachments,
+        )
+    }
 }
 
 impl RequestInput {
@@ -141,13 +189,13 @@ impl RequestInput {
     /// The serving runtime must advertise support before a client publishes
     /// typed captures. This observation grants no request or workspace authority.
     pub fn captured_input_compatible(&self, runtime_version: Option<u64>) -> bool {
-        (self.attachments.is_empty() || matches!(runtime_version, Some(2 | 3)))
-            && (self.captured_context.is_empty() || matches!(runtime_version, Some(1..=3)))
+        (self.attachments.is_empty() || runtime_version == Some(4))
+            && (self.captured_context.is_empty() || matches!(runtime_version, Some(1..=4)))
             && (self
                 .captured_context
                 .iter()
                 .all(|context| context.source != CapturedContextSource::Composer)
-                || runtime_version == Some(3))
+                || matches!(runtime_version, Some(3 | 4)))
     }
 
     pub fn goal_assignment_compatible(&self, runtime_version: Option<u64>) -> bool {
@@ -164,15 +212,6 @@ impl RequestInput {
                     && version <= u64::from(crate::mailbox_question::MAILBOX_QUESTION_VERSION)
             })
         })
-    }
-
-    pub fn has_authored_input(&self, prose: &str) -> bool {
-        has_authored_input(
-            prose,
-            &self.selected_skill_ids,
-            &self.captured_context,
-            &self.attachments,
-        )
     }
 
     /// A retry or queue edit is a new physical request in the same session.
@@ -227,7 +266,7 @@ impl RequestInput {
         for context in &self.captured_context {
             content.push(UserContent::Document(context.to_document()?));
         }
-        content.extend(self.attachments.iter().map(RequestAttachment::to_content));
+        content.extend(self.attachments.iter().map(AttachmentReference::to_content));
         Ok(Message::User { content })
     }
 

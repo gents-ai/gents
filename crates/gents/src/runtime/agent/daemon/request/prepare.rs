@@ -34,6 +34,9 @@ pub(in crate::runtime::agent::daemon) struct RequestInputs<'a> {
     /// The request's capture scope, which its provider calls are captured in.
     pub(in crate::runtime::agent::daemon) capture:
         Option<&'a std::sync::Arc<gents_inference::rendered_request::scope::RequestCaptureScope>>,
+    /// The stored files its messages name, read once for all of its calls.
+    pub(in crate::runtime::agent::daemon) files:
+        &'a std::sync::Arc<gents_loop::request_files::RequestFiles>,
     pub(in crate::runtime::agent::daemon) in_flight_selection:
         &'a std::sync::Arc<super::super::in_flight_selection::InFlightSelection>,
     /// The worker lease of this request, so its hook can lend the worker back
@@ -691,6 +694,7 @@ where
             effective_seed,
             admission: admission_context,
             capture,
+            files,
             ..
         } = inputs;
         let SessionReduction {
@@ -736,6 +740,7 @@ where
         )?;
         options.provider_call.admission = Some(admission_context.for_call(CallKind::Compaction, 1));
         options.provider_call.capture = capture.cloned();
+        options.provider_call.files = Some(files.clone());
         let result = self
             .compactor
             .reduce(

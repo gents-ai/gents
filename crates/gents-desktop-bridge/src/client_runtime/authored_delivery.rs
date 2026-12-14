@@ -185,10 +185,12 @@ impl ClientRuntime {
                 let access = self.session_queue_access(&record.node_did)?;
                 let receipt = if let Some(prepared) = &record.prepared {
                     let create = serde_json::from_str(prepared)?;
+                    let (_, files) = input.input.freeze()?;
                     gents_session::operations::request::send_prepared(
                         &access,
                         &self.node_identity,
                         &create,
+                        &files,
                     )
                     .await?
                 } else {

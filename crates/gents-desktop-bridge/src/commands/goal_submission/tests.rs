@@ -193,7 +193,12 @@ async fn goal_resume_refuses_missing_or_reauthored_input_without_replacing_signe
         submitting.abort();
         let submitted = submitting.join().await;
         let record = retained?.with_context(|| format!("native Goal preparation ended as {submitted:?}"))?;
-        assert_eq!(record["record"]["prepared"]["initial_request"]["input"]["attachments"], request["attachments"]);
+        let attached: gents_protocol::request_input::RequestAttachment =
+            serde_json::from_value(request["attachments"][0].clone())?;
+        assert_eq!(
+            record["record"]["prepared"]["initial_request"]["input"]["attachments"],
+            json!([attached.freeze()?.reference()])
+        );
         let mut receipt = submission()["receipt"].clone();
         receipt["clientDid"] = json!(did);
         receipt["nodeDid"] = json!(node);

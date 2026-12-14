@@ -2834,7 +2834,7 @@ impl Source {
         session: Option<String>,
         agent: &str,
         text: String,
-        (input, delivery): (RequestInput, DeliveryChoice),
+        (input, delivery): (RequestInput<RequestAttachment>, DeliveryChoice),
         request: Option<String>,
     ) -> Option<(String, String)> {
         let work = match self.work.clone() {
@@ -3238,7 +3238,7 @@ impl Source {
 }
 
 /// The input that carries the box's images as the request's attachments.
-fn attached(images: Vec<Image>) -> RequestInput {
+fn attached(images: Vec<Image>) -> RequestInput<RequestAttachment> {
     let attachments = images.into_iter().map(|image| RequestAttachment {
         name: image.name,
         media_type: image.media_type,

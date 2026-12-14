@@ -118,7 +118,10 @@ async fn submit_while_runtime_answers(
     )
     .unwrap();
     let mut submission = std::pin::pin!(submit_prepared_session_goal_control(
-        access, requester, command
+        access,
+        requester,
+        command,
+        &[]
     ));
     let doc_id = nuclei::select! {
         settled = submission.as_mut() => {
@@ -423,7 +426,7 @@ async fn cross_actor_stale_goal_rejection_is_durable_and_recoverable() {
                     .expect("a refused submission is recoverable");
                 assert_eq!(recovered, receipt);
                 assert_eq!(
-                    submit_prepared_session_goal_control(&access, user.as_ref(), &prepared)
+                    submit_prepared_session_goal_control(&access, user.as_ref(), &prepared, &[])
                         .await
                         .unwrap(),
                     recovered

@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use gents_protocol::request_input::RequestAttachment;
 use gents_store::config_client::ConfigAccess;
 
 use super::{ensure_runtime_connection, ClientRuntime};
@@ -60,7 +61,9 @@ async fn merge_accepted_edit_projection(
     (receipt, result)
 }
 
-fn normalize_pending_edit_skills(edit: &mut gents_session::request::lifecycle::PendingQueueEdit) {
+fn normalize_pending_edit_skills(
+    edit: &mut gents_session::request::lifecycle::PendingQueueEdit<RequestAttachment>,
+) {
     for message in &mut edit.messages {
         if let Some(authored) = &mut message.authored_input {
             let selection = gents_documents::skills::prompt_slash_skill_selection(&message.content);
@@ -128,7 +131,7 @@ impl ClientRuntime {
         &self,
         node_did: &str,
         session_id: &str,
-        mut edit: gents_session::request::lifecycle::PendingQueueEdit,
+        mut edit: gents_session::request::lifecycle::PendingQueueEdit<RequestAttachment>,
     ) -> Result<gents_protocol::session_input_edit::SessionInputEditReceipt> {
         normalize_pending_edit_skills(&mut edit);
         self.apply_pending_queue_edit(node_did, session_id, edit, None, None)
@@ -157,7 +160,7 @@ impl ClientRuntime {
         &self,
         node_did: &str,
         session_id: &str,
-        edit: gents_session::request::lifecycle::PendingQueueEdit,
+        edit: gents_session::request::lifecycle::PendingQueueEdit<RequestAttachment>,
         steer: Option<&str>,
         request_id: Option<&str>,
     ) -> Result<gents_protocol::session_input_edit::SessionInputEditReceipt> {

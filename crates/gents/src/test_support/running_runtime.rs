@@ -446,7 +446,9 @@ impl AgentRuntimeHome {
         request_id: &str,
         session_id: &str,
         content: &str,
-        input: gents_protocol::request_input::RequestInput,
+        input: gents_protocol::request_input::RequestInput<
+            gents_protocol::request_input::RequestAttachment,
+        >,
     ) -> String {
         self.submit_request_until(agent_did, request_id, session_id, content, input, None)
             .await
@@ -460,7 +462,9 @@ impl AgentRuntimeHome {
         request_id: &str,
         session_id: &str,
         content: &str,
-        input: gents_protocol::request_input::RequestInput,
+        input: gents_protocol::request_input::RequestInput<
+            gents_protocol::request_input::RequestAttachment,
+        >,
         valid_until: Option<String>,
     ) -> String {
         use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
@@ -468,6 +472,7 @@ impl AgentRuntimeHome {
         let access = &self.home.user_access;
         let user_did = self.home.user.did();
         let node_did = self.home.node_did();
+        let (input, files) = input.freeze().unwrap();
         let create = gents_session::request::lifecycle::build_signed_reserved_client_request(
             access,
             RequestSpec {
@@ -504,9 +509,11 @@ impl AgentRuntimeHome {
         )
         .await
         .unwrap();
-        gents_session::request::lifecycle::submit_client_request(access, &create)
-            .await
-            .unwrap();
+        gents_session::request::lifecycle::submit_client_request_with_files(
+            access, &create, &files,
+        )
+        .await
+        .unwrap();
         self.request_doc(request_id).await
     }
 

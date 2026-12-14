@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use gents_protocol::authored_submission::AuthoredGoal;
 use gents_protocol::goal_control::SessionGoalControlReceipt;
+use gents_protocol::request_input::AttachmentFile;
 use gents_store::identity::NodeIdentity;
 
 use crate::client_runtime::ClientRuntime;
@@ -87,6 +88,7 @@ impl ClientRuntime {
         &self,
         node_did: &str,
         reference: &GoalSubmissionReference,
+        files: &[AttachmentFile],
     ) -> Result<SessionGoalControlReceipt> {
         let retained = self
             .recover_goal_submission(node_did, &reference.command_id)
@@ -141,6 +143,7 @@ impl ClientRuntime {
             &self.session_queue_access(node_did)?,
             signer.as_ref(),
             command,
+            files,
         )
         .await?;
         let settled =
@@ -247,8 +250,9 @@ impl ClientRuntime {
             let proposal = goal_delivery::Record::proposal(intent, command)?;
             records::goal::reserve(&self.node_arc(), &proposal).await?
         };
+        let (_, files) = input.input.freeze()?;
         let receipt = self
-            .resume_goal_submission(node_did, &record.reference)
+            .resume_goal_submission(node_did, &record.reference, &files)
             .await?;
         Ok(receipt)
     }

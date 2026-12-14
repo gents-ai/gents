@@ -232,7 +232,9 @@ fn export_all(dir: &Path) -> Result<(), String> {
         RuntimeAccessDecisionRequest,
         HomeRecoveryRequest,
         ChatSendRequest,
-        gents_protocol::request_input::AuthoredRequestInput,
+        gents_protocol::request_input::AuthoredRequestInput<
+            gents_protocol::request_input::RequestAttachment,
+        >,
         PendingMessageEditRequest,
         PendingQueueEditRequest,
         PendingMessageSteerRequest,

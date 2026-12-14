@@ -144,7 +144,7 @@ impl Chat {
         session: &str,
         request: &str,
         text: &str,
-        input: RequestInput,
+        input: RequestInput<RequestAttachment>,
     ) -> String {
         self.home
             .submit_request_with_input(&self.home.binding.agent_did, request, session, text, input)

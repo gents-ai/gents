@@ -4,7 +4,6 @@ use crate::message::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 pub const MAX_ATTACHMENT_ENCODED_BYTES: usize = 5_592_408;
 pub const MAX_TOTAL_ATTACHMENT_ENCODED_BYTES: usize = 11_184_816;
@@ -44,16 +43,6 @@ pub struct RequestAttachment {
     pub name: String,
     pub media_type: String,
     pub data: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub struct AttachmentView {
-    pub name: String,
-    pub media_type: String,
-    pub digest: String,
-    pub size: usize,
 }
 
 /// What names a stored file inside its session: the BLAKE3 hash of the raw
@@ -343,15 +332,6 @@ impl RequestAttachment {
         Ok(attachment)
     }
 
-    pub fn view(&self) -> AttachmentView {
-        AttachmentView {
-            name: self.name.clone(),
-            media_type: self.media_type.clone(),
-            digest: format!("{:x}", Sha256::digest(self.data.as_bytes())),
-            size: STANDARD.decode(&self.data).map(|b| b.len()).unwrap_or(0),
-        }
-    }
-
     pub fn to_content(&self) -> UserContent {
         content(
             &self.name,
@@ -395,22 +375,75 @@ fn sniffed_media_type(bytes: &[u8]) -> Option<&'static str> {
 
 impl super::RequestInput {
     pub fn attachments_well_formed(&self) -> bool {
-        self.attachments.len() <= MAX_ATTACHMENTS
-            && self
-                .attachments
-                .iter()
-                .all(RequestAttachment::is_well_formed)
-            && self.attachments.iter().map(|a| a.data.len()).sum::<usize>()
-                <= MAX_TOTAL_ATTACHMENT_ENCODED_BYTES
+        self.attachments.iter().all(|a| a.validate().is_ok())
+            && within_limits(self.attachments.iter().map(|a| a.key().encoded_len()))
     }
+
     pub fn validate_attachments(&self) -> Result<(), AttachmentError> {
-        if !self.attachments_well_formed() {
-            return Err(AttachmentError::LimitsExceeded);
-        }
-        for attachment in &self.attachments {
-            attachment.validate()?;
-        }
-        Ok(())
+        self.attachments_well_formed()
+            .then_some(())
+            .ok_or(AttachmentError::LimitsExceeded)
+    }
+}
+
+fn within_limits(encoded_lengths: impl ExactSizeIterator<Item = usize>) -> bool {
+    encoded_lengths.len() <= MAX_ATTACHMENTS
+        && encoded_lengths.sum::<usize>() <= MAX_TOTAL_ATTACHMENT_ENCODED_BYTES
+}
+
+/// The names one message signs for its files, and the files themselves.
+fn freeze_all(
+    attachments: Vec<RequestAttachment>,
+) -> Result<(Vec<AttachmentReference>, Vec<AttachmentFile>), AttachmentError> {
+    if attachments.iter().any(|a| !a.is_well_formed())
+        || !within_limits(attachments.iter().map(|a| a.data.len()))
+    {
+        return Err(AttachmentError::LimitsExceeded);
+    }
+    let files = attachments
+        .into_iter()
+        .map(RequestAttachment::freeze)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((
+        files.iter().map(|file| file.reference.clone()).collect(),
+        files,
+    ))
+}
+
+impl super::RequestInput<RequestAttachment> {
+    /// Splits the input into the form a request signs and the files its session
+    /// stores.
+    pub fn freeze(self) -> Result<(super::RequestInput, Vec<AttachmentFile>), AttachmentError> {
+        let (attachments, files) = freeze_all(self.attachments)?;
+        let input = super::RequestInput {
+            session_creation: self.session_creation,
+            selected_skill_ids: self.selected_skill_ids,
+            cwd: self.cwd,
+            initial_title: self.initial_title,
+            started_by: self.started_by,
+            queue: self.queue,
+            goal_continuation: self.goal_continuation,
+            goal_assignment: self.goal_assignment,
+            question_reply: self.question_reply,
+            captured_context: self.captured_context,
+            attachments,
+            unrestricted_run: self.unrestricted_run,
+        };
+        Ok((input, files))
+    }
+}
+
+impl super::AuthoredRequestInput<RequestAttachment> {
+    pub fn freeze(
+        self,
+    ) -> Result<(super::AuthoredRequestInput, Vec<AttachmentFile>), AttachmentError> {
+        let (attachments, files) = freeze_all(self.attachments)?;
+        let input = super::AuthoredRequestInput {
+            selected_skill_ids: self.selected_skill_ids,
+            captured_context: self.captured_context,
+            attachments,
+        };
+        Ok((input, files))
     }
 }
 
@@ -418,27 +451,32 @@ impl super::RequestInput {
 mod tests {
     use super::*;
     #[test]
-    fn native_attachment_codec_retains_exact_frozen_bytes() {
+    fn a_signed_input_names_its_files_and_keeps_their_exact_bytes() {
         let attachment = RequestAttachment {
             name: "résumé.txt".into(),
             media_type: "text/plain".into(),
             data: STANDARD.encode("unsaved text\n"),
         };
         attachment.validate().unwrap();
-        let input = crate::request_input::RequestInput {
+        let (input, files) = crate::request_input::RequestInput {
             attachments: vec![attachment.clone()],
             ..Default::default()
-        };
+        }
+        .freeze()
+        .unwrap();
+        assert_eq!(files[0].data(), attachment.data);
+        assert_eq!(input.attachments, [files[0].reference().clone()]);
         let native = input.authored_message("").unwrap();
         assert_eq!(
-            RequestAttachment::from_message(&native),
-            vec![attachment.clone()]
+            AttachmentReference::from_message(&native),
+            input.attachments
         );
         let Message::User { content } = native else {
             panic!()
         };
         assert_eq!(content.len(), 1);
         let encoded = serde_json::to_string(&input).unwrap();
+        assert!(!encoded.contains(&attachment.data));
         let decoded: crate::request_input::RequestInput = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, input);
         assert_eq!(input.for_fresh_session().attachments, input.attachments);

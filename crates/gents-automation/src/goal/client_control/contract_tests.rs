@@ -18,7 +18,7 @@ pub(super) async fn try_persist_command(
     access: &gents_store::config_client::ConfigAccess,
     command: &SessionGoalControl,
 ) -> anyhow::Result<String> {
-    let document = crate::goal::client_submission::publish(access, command).await?;
+    let document = crate::goal::client_submission::publish(access, command, &[]).await?;
     crate::goal::client_submission::grant_command_relationships(access, command, &document).await?;
     Ok(document)
 }

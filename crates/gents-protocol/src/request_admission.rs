@@ -885,7 +885,8 @@ fn push_request_input(fields: &mut Vec<Vec<u8>>, input: &crate::request_input::R
         for attachment in &input.attachments {
             push_text(fields, &attachment.name);
             push_text(fields, &attachment.media_type);
-            push_text(fields, &attachment.data);
+            push_text(fields, &attachment.digest);
+            push_text(fields, &attachment.size.to_string());
         }
     }
     if input.unrestricted_run {

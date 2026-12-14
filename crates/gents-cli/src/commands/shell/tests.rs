@@ -3130,7 +3130,8 @@ async fn a_pasted_image_path_is_sent_as_the_requests_attachment() {
     let input: gents_protocol::request_input::RequestInput =
         serde_json::from_value(rows["data"]["AgentRequest"][0]["input"].clone()).unwrap();
     let sent = gents_protocol::request_input::RequestAttachment::from_bytes("shot.png", &png);
-    assert_eq!(input.attachments, [sent.unwrap()], "{rows}");
+    let sent = sent.unwrap().freeze().unwrap();
+    assert_eq!(input.attachments, [sent.reference().clone()], "{rows}");
     shell.close().await;
     node._node.shutdown().await.expect("node shutdown");
 }

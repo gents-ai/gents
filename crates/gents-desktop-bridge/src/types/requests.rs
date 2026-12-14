@@ -616,7 +616,11 @@ pub struct PendingMessageEditRequest {
     pub content: String,
     #[serde(default)]
     #[ts(optional = nullable)]
-    pub authored_input: Option<gents_protocol::request_input::AuthoredRequestInput>,
+    pub authored_input: Option<
+        gents_protocol::request_input::AuthoredRequestInput<
+            gents_protocol::request_input::RequestAttachment,
+        >,
+    >,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]

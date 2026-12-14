@@ -529,10 +529,11 @@ async fn generated_session_goal_reads_classify_and_bind() {
         let state = read().await;
         let observed_state = modeled_state(&state);
         let next = serde_json::from_value(json!(state.next())).unwrap();
-        let input = gents_protocol::request_input::RequestInput {
-            goal_assignment: modeled_reference(&case["captured"]),
-            ..Default::default()
-        };
+        let input: gents_protocol::request_input::RequestInput =
+            gents_protocol::request_input::RequestInput {
+                goal_assignment: modeled_reference(&case["captured"]),
+                ..Default::default()
+            };
         let bound = bind_goal_input(input.clone(), state);
         let refusal = bound
             .as_ref()

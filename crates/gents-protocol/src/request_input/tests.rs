@@ -187,7 +187,7 @@ fn request_input_rejects_legacy_controls_and_incomplete_goal_facts() {
             "{value}"
         );
     }
-    let compact = serde_json::to_value(RequestInput::default()).unwrap();
+    let compact = serde_json::to_value(<RequestInput>::default()).unwrap();
     assert_eq!(compact, json!({}));
 }
 
@@ -303,8 +303,8 @@ fn attachment_limits_hold_to_the_byte() {
                 .collect(),
             ..Default::default()
         }
-        .validate_attachments()
-        .is_ok()
+        .freeze()
+        .is_ok_and(|(input, _)| input.validate_attachments().is_ok())
     };
     let largest = 4_194_306;
     assert!(accepted(&[largest]));

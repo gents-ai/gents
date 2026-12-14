@@ -63,8 +63,9 @@ impl ClientRuntime {
             expected,
             operation,
             agent_did,
-            mut input,
+            input,
         } = goal;
+        let (mut input, _) = input.freeze()?;
         let node_did = node_did.as_str();
         let session_id = session_id.as_str();
         let agent_did = agent_did.as_deref();

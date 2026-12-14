@@ -712,10 +712,10 @@ pub fn observe_session_goal(
 }
 
 /// Lean `SessionObservation.bind` and `refusal`.
-pub fn bind_goal_input(
-    input: gents_protocol::request_input::RequestInput,
+pub fn bind_goal_input<A>(
+    input: gents_protocol::request_input::RequestInput<A>,
     state: SessionGoalObservationState,
-) -> std::result::Result<gents_protocol::request_input::RequestInput, GoalInputRefused> {
+) -> std::result::Result<gents_protocol::request_input::RequestInput<A>, GoalInputRefused> {
     if input.goal_assignment.is_some() {
         return Ok(input);
     }
@@ -734,10 +734,10 @@ pub fn bind_goal_input(
     Ok(bind_goal_reference(input, reference))
 }
 
-fn bind_goal_reference(
-    mut input: gents_protocol::request_input::RequestInput,
+fn bind_goal_reference<A>(
+    mut input: gents_protocol::request_input::RequestInput<A>,
     reference: Option<gents_protocol::request_input::GoalAssignmentInput>,
-) -> gents_protocol::request_input::RequestInput {
+) -> gents_protocol::request_input::RequestInput<A> {
     if input.goal_assignment.is_none() {
         input.goal_assignment = reference;
     }
@@ -745,13 +745,13 @@ fn bind_goal_reference(
 }
 
 /// The client's send preparation: one read transaction, then the binding.
-pub async fn prepare_client_goal_input(
+pub async fn prepare_client_goal_input<A>(
     access: &ConfigAccess,
     verifier: &dyn NodeIdentity,
     node_did: &str,
     session_id: &str,
-    input: gents_protocol::request_input::RequestInput,
-) -> Result<gents_protocol::request_input::RequestInput> {
+    input: gents_protocol::request_input::RequestInput<A>,
+) -> Result<gents_protocol::request_input::RequestInput<A>> {
     if input.goal_assignment.is_some() {
         return Ok(input);
     }

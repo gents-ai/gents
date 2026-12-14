@@ -1,5 +1,16 @@
-use gents_protocol::message::{Message, UserContent};
+use gents_protocol::message::{DocumentSourceKind, Message, UserContent};
 use gents_protocol::request_input::RequestInput;
+
+/// The authored message of `input` with the bytes of its files put back.
+fn restored(input: &RequestInput, data: &[String], text: &str) -> Message {
+    let mut message = input.authored_message(text).unwrap();
+    let mut data = data.iter();
+    for (_, source) in crate::request_files::references(&mut message) {
+        *source = DocumentSourceKind::Base64(data.next().unwrap().clone());
+    }
+    assert!(data.next().is_none(), "a file was not named in the message");
+    message
+}
 
 fn chat_attachments_supported(name: &str, authored: &Message) -> bool {
     let request =
@@ -67,7 +78,7 @@ fn claude_attachment_parts(
 fn accepted_inputs_cross_the_provider_boundary_as_the_model_formats_them() {
     gents_lean_vocab::families::request_input_contracts_provider::replay(|case| {
         let input: RequestInput = gents_lean_vocab::production_request_input(&case.input);
-        let native = input.authored_message(&case.authored_text).unwrap();
+        let native = restored(&input, &case.attachment_data, &case.authored_text);
         let chat_attachments_supported = chat_attachments_supported(&case.name, &native);
         let provider = crate::provider_input::captured_context_for_provider(native)
             .unwrap_or_else(|error| panic!("{}: provider refused: {error}", case.name));
@@ -103,7 +114,7 @@ fn accepted_inputs_cross_the_provider_boundary_as_the_model_formats_them() {
 fn refused_inputs_do_not_cross_the_provider_boundary() {
     gents_lean_vocab::families::request_input_contracts_provider_refusal::replay(|case| {
         let input: RequestInput = gents_lean_vocab::production_request_input(&case.input);
-        let native = input.authored_message(&case.authored_text).unwrap();
+        let native = restored(&input, &case.attachment_data, &case.authored_text);
         gents_lean_vocab::families::request_input_contracts_provider_refusal::ProviderRefused {
             chat_attachments_supported: chat_attachments_supported(&case.name, &native),
             provider_accepted: crate::provider_input::captured_context_for_provider(native).is_ok(),

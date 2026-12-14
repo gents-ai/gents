@@ -31,7 +31,7 @@ pub struct PendingQueueEntry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub captured_context: Vec<gents_protocol::request_input::CapturedContext>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub attachments: Vec<gents_protocol::request_input::AttachmentView>,
+    pub attachments: Vec<gents_protocol::request_input::AttachmentReference>,
     pub editable: bool,
     pub steerable: bool,
     pub edit_group: Option<String>,
@@ -123,9 +123,7 @@ pub async fn pending_user_queue_projection(
                             attachments: if row.requester_did.as_deref() == Some(requester_did) {
                                 row.input
                                     .as_ref()
-                                    .map(|input| {
-                                        input.attachments.iter().map(|a| a.view()).collect()
-                                    })
+                                    .map(|input| input.attachments.clone())
                                     .unwrap_or_default()
                             } else {
                                 Vec::new()
@@ -913,7 +911,7 @@ pub fn pending_steer_edit(
     snapshot: &PendingQueueSnapshot,
     expected: Vec<String>,
     request_doc_id: &str,
-) -> Result<PendingQueueEdit> {
+) -> Result<PendingQueueEdit<gents_protocol::request_input::RequestAttachment>> {
     anyhow::ensure!(
         snapshot
             .entries

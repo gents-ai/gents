@@ -107,7 +107,7 @@ pub fn captured_context_for_provider(
         attachments: attached,
         ..Default::default()
     }
-    .validate_attachments()?;
+    .freeze()?;
     if let Message::User { content } = &mut message {
         for part in content {
             if let UserContent::Document(document) = part {

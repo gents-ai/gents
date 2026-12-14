@@ -41,15 +41,18 @@ pub async fn request_attachments(
         }
         row.input.unwrap_or_default().attachments
     };
-    select_attachments(attachments, index)
+    if select_attachments(attachments, index)?.is_empty() {
+        return Ok(Vec::new());
+    }
+    Err(BridgeError::untyped("This attachment is not available"))
 }
 
 /// Native requests can hold more encoded bytes than a client-host frame. A
 /// reader can select one attachment without terminating its shared connection.
-fn select_attachments(
-    mut attachments: Vec<RequestAttachment>,
+fn select_attachments<A>(
+    mut attachments: Vec<A>,
     index: Option<u32>,
-) -> Result<Vec<RequestAttachment>, BridgeError> {
+) -> Result<Vec<A>, BridgeError> {
     if let Some(index) = index {
         let index = index as usize;
         if index >= attachments.len() {
@@ -122,7 +125,8 @@ mod tests {
             "2026-10-28T00:00:00Z",
             gents_protocol::request_admission::AgentRequestAdmissionRecord::client(&requester),
         );
-        create.input.attachments = vec![image.clone()];
+        let file = image.clone().freeze().unwrap();
+        create.input.attachments = vec![file.reference().clone()];
         create.session_doc_id = Some(
             gents_session::request::lifecycle::reserve_goal_session(&access, &create)
                 .await
@@ -135,9 +139,13 @@ mod tests {
         )
         .await
         .unwrap();
-        gents_session::request::lifecycle::submit_client_request(&access, &create)
-            .await
-            .unwrap();
+        gents_session::request::lifecycle::submit_client_request_with_files(
+            &access,
+            &create,
+            &[file],
+        )
+        .await
+        .unwrap();
         core.refresh_node(&node_did).await.unwrap();
         assert_eq!(
             request_attachments(
@@ -198,6 +206,8 @@ mod tests {
             );
         }
         assert!(select_attachments(files, Some(2)).is_err());
-        assert_eq!(select_attachments(vec![], None).unwrap(), vec![]);
+        assert!(select_attachments::<RequestAttachment>(vec![], None)
+            .unwrap()
+            .is_empty());
     }
 }
