@@ -19,7 +19,7 @@ test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-gua
 test-fixtures = ["test-home-guard", "dep:axum", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures"]
 
 [dependencies]
-wat = "1.254"
+wat = "1.263"
 gents-store.workspace = true
 gents-documents.workspace = true
 gents-inference.workspace = true
@@ -67,10 +67,10 @@ memmap2 = "0.9"
 tar = "0.4"
 flate2 = "1"
 semver = "1"
-afterburner-afb = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
-afterburner-core = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
-afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1", default-features = false, features = [
-    "afb-run",
+afterburner-afb = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" }
+afterburner-core = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" }
+afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e", default-features = false, features = [
+    "afb-run-slim",
     "ts",
 ] }
 # The page compiler (src/plugin/ux/compile.rs). Pinned to the oxc Afterburner
@@ -82,8 +82,8 @@ oxc = { version = "=0.127.0", default-features = false, features = [
     "ast_visit",
 ] }
 nuclei.workspace = true
-wasmtime = { version = "49", default-features = false, features = ["runtime"] }
-wasmparser = "0.258"
+wasmtime = { version = "51", default-features = false, features = ["runtime"] }
+wasmparser = "0.263"
 
 [dev-dependencies]
 gents-pack = { path = ".", features = ["test-fixtures", "typescript"] }

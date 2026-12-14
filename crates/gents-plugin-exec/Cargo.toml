@@ -52,8 +52,8 @@ edge.workspace = true
 net.workspace = true
 url.workspace = true
 tempfile = "3"
-afterburner-afb = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
-afterburner-core = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
+afterburner-afb = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" }
+afterburner-core = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" }
 
 [dev-dependencies]
 gents-fs-runner = { path = "../gents-fs-runner" }

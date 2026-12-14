@@ -58,11 +58,13 @@ uuid.workspace = true
 # than growing a second one: `dispatch_compile` covers Ruby via wasi-vfs, Python
 # to an emscripten-pyodide bundle, Rust/Go/C/C++ via their native toolchains, and
 # non-sealed JS/TS; sealed JS/TS plugins bundle in-process for Afterburner's
-# embedded QuickJS. `cli::compile` sits behind the `bin` feature. Pinned to the
-# same rev as the afterburner-* crates in crates/gents/Cargo.toml so all of them
-# agree on the `.afb`/`Manifold` wire shapes.
-afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1", default-features = false, features = [
-    "bin",
+# embedded QuickJS. `compile` exposes `afterburner::compile` without the CLI,
+# registry client, or Node host shims, and `ts` enables TypeScript transpilation.
+# Pinned to the same rev as the afterburner-* crates in crates/gents-pack/Cargo.toml
+# so all of them agree on the `.afb`/`Manifold` wire shapes.
+afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e", default-features = false, features = [
+    "compile",
+    "ts",
 ] }
 # The package loader `dispatch_compile` expects (`pkg::LocalPackage`):
 # `burn compile` loads a tool's source the same way, so this reuses that
@@ -71,7 +73,7 @@ afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev =
 # Pinned to the same rev as `afterburner` above: `dispatch_compile` takes a
 # `pkg::LocalPackage` from this crate, and two instances of it at different
 # revs are different types to the compiler.
-afterburner-cloud = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
+afterburner-cloud = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e", default-features = false }
 
 # `pack build` points stdout at stderr while the plugin compiler runs, so
 # stdout carries only the JSON report.
