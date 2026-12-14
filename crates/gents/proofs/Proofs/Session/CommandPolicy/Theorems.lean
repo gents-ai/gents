@@ -149,7 +149,7 @@ theorem read_only_effects_are_bounded_by_the_read_only_profile
     (backend : support.workspaceWriteSandboxEnforced = true) :
     commandProfile support { policy with readOnlyAllowlist := allowlist } request =
       some { writes := .nothing
-             network := readOnlyReachesNetwork request && policy.networkMode.allowsNetwork
+             network := kernelNetwork .readOnly policy.networkMode (readOnlyReachesNetwork request)
              processInfo := .all } := by
   rcases support with ⟨sb⟩
   rcases policy with ⟨mode, allowed, forbidden, network, listed⟩
@@ -157,12 +157,8 @@ theorem read_only_effects_are_bounded_by_the_read_only_profile
   subst readOnly
   cases sb with
   | none => simp [RuntimeSupport.workspaceWriteSandboxEnforced] at backend
-  | macosSeatbelt =>
+  | macosSeatbelt | linuxLandlock =>
       simp only [commandProfile, selectSandbox, seatbeltProfile]
-      cases network <;> rfl
-  | linuxLandlock =>
-      simp only [commandProfile, selectSandbox, seatbeltProfile]
-      cases network <;> rfl
 
 /-- Without a sandbox backend no kernel profile contains a read-only command:
 the allowlist, the argument validators and the launch options

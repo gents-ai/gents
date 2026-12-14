@@ -22,7 +22,8 @@ structure Output where
 @[conformance_family]
 def resolution : Family Input Output where
   inputs :=
-    [ ⟨["root"], some ["root"], some ["root", "repo"], none, false, ["README.md"]⟩
+    [ ⟨["root"], some ["root", "home"], none, some ["root"], false, ["README.md"]⟩
+    , ⟨["root"], some ["root"], some ["root", "repo"], none, false, ["README.md"]⟩
     , ⟨["baked"], none, some ["placement"], some ["placement"], false, ["notes.txt"]⟩
     , ⟨["baked"], none, some ["placement"], some ["placement"], true, ["baked", "secret.txt"]⟩
     , ⟨["root"], some ["root", "repo"], none, none, false, ["README.md"]⟩

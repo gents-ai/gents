@@ -1,3 +1,4 @@
+import { supportsLoopback } from "./automation";
 import { Pencil } from "lucide-react";
 import type { Tools } from "@source-inc/gents-desktop-client";
 import type { NodeView } from "../../../hooks/fleetStore";
@@ -10,6 +11,7 @@ import { usersOf } from "./behaviorDraft";
 
 type Files = "Off" | "ReadOnly" | "ReadWrite";
 type Bash = "Off" | "ReadOnly" | "Unrestricted";
+type BashSettings = NonNullable<NonNullable<Tools["host"]>["bash"]>;
 
 const FILES: Record<Files, string> = {
   ReadWrite: "read and edit files",
@@ -26,14 +28,40 @@ const BASH: Record<Bash, string> = {
 /** What these tools let an agent do, in a sentence. */
 export function toolsSentence(
   tools: Tools,
-  draft: { files: Files; bash: Bash; root: string },
+  draft: {
+    files: Files;
+    bash: Bash;
+    root: string;
+    executionMode?: BashSettings["execution_mode"];
+    networkMode?: BashSettings["network_mode"];
+  },
 ) {
   if (draft.files === "Off" && draft.bash === "Off")
     return "Can't touch files or run commands.";
   const root = draft.root.trim();
   const where = root ? `in ${shortPath(root, { max: 40 })}` : "in its workspace";
-  const reaches = tools.host?.bash?.network_mode === "enabled";
-  const commands = `${BASH[draft.bash]}${reaches ? " and reach the network" : ", with no network"}`;
+  const network =
+    draft.networkMode !== undefined
+      ? draft.networkMode
+      : tools.host?.bash?.network_mode;
+  const executionMode =
+    draft.executionMode !== undefined
+      ? draft.executionMode
+      : tools.host?.bash?.execution_mode;
+  if (
+    network === "loopback" &&
+    draft.bash !== "Off" &&
+    !supportsLoopback(draft.bash, executionMode)
+  ) {
+    return "Bash is blocked. Localhost access requires workspace write or artifact write execution with command access.";
+  }
+  const scope =
+    network === "loopback"
+      ? " with localhost access only"
+      : network === "enabled"
+        ? " and reach the network"
+        : ", with no network";
+  const commands = `${BASH[draft.bash]}${scope}`;
   if (draft.files === "Off") return `Can ${commands}, but not touch files.`;
   if (draft.bash === "Off")
     return `Can ${FILES[draft.files]} ${where}, but run no commands.`;
@@ -110,7 +138,14 @@ export function ToolsSummary({
   deployment: NodeView;
   tools: Tools;
   /** what the header says, as the form has it */
-  draft: { name: string; files: Files; bash: Bash; root: string };
+  draft: {
+    name: string;
+    files: Files;
+    bash: Bash;
+    root: string;
+    executionMode?: BashSettings["execution_mode"];
+    networkMode?: BashSettings["network_mode"];
+  };
   edit: { open: boolean; onToggle: () => void; controls: string };
 }) {
   const agents = toolsUsers(deployment, tools.tools_id);

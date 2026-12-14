@@ -392,6 +392,13 @@ async fn serve_with_startup(
     let _keychain_prompt_guard =
         gents_service::process_resources::prevent_keychain_prompts(args.no_keychain_prompts)?;
     gents_service::process_resources::prepare()?;
+    if startup.is_none() && args.system_log && args.data_dir.is_none() {
+        gents_service::lifecycle::check_launch(
+            &resolve_home_dir(args.home.as_deref()),
+            gents_protocol::operations::service::ServiceLifecycleAction::Start,
+        )
+        .await?;
+    }
     if keychain_startup::should_wait(startup.is_none(), args.no_keychain_prompts) {
         if let WaitEnd::Shutdown = keychain_startup::wait(&args).await? {
             return Ok(());

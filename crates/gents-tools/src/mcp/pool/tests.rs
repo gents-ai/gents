@@ -33,6 +33,7 @@ async fn list_tools_after_transport_failure(
             async move {
                 let attempt = connect_attempts.fetch_add(1, Ordering::SeqCst) + 1;
                 Ok(McpConnection {
+                    catalog: Default::default(),
                     endpoint,
                     node_did_header,
                     trace_context_headers: trace_headers,
@@ -99,6 +100,7 @@ async fn call_tool_after_transport_failure(
         guard.insert(
             super::ParkKey::new(&service_id, endpoint, None),
             Arc::new(McpConnection {
+                catalog: Default::default(),
                 endpoint: endpoint.to_string(),
                 node_did_header: None,
                 trace_context_headers: RapidHashMap::new(),
@@ -352,6 +354,12 @@ pub(crate) struct CapturedMcpHttpRequest {
 
 pub(crate) async fn spawn_header_capture_mcp_server(
 ) -> (String, Arc<Mutex<Vec<CapturedMcpHttpRequest>>>) {
+    spawn_http_server(mcp_http_response).await
+}
+
+async fn spawn_http_server(
+    reply: fn(&str, Option<serde_json::Value>) -> String,
+) -> (String, Arc<Mutex<Vec<CapturedMcpHttpRequest>>>) {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind mock MCP server");
@@ -369,7 +377,7 @@ pub(crate) async fn spawn_header_capture_mcp_server(
                 let Ok(request) = read_mcp_http_request(&mut stream).await else {
                     return;
                 };
-                let response = mcp_http_response(&request.method, request.id);
+                let response = reply(&request.method, request.id);
                 captures
                     .lock()
                     .expect("captures lock")
@@ -639,6 +647,26 @@ fn mcp_http_response(method: &str, id: Option<serde_json::Value>) -> String {
     )
 }
 
+#[nuclei::test]
+async fn list_changed_in_a_call_response_invalidates_the_flat_catalog() {
+    let (endpoint, _) = spawn_http_server(|method, id| {
+        if method != "tools/call" {
+            return mcp_http_response(method, id);
+        }
+        let change = serde_json::json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"});
+        let result = serde_json::json!({"jsonrpc":"2.0","id":id,"result":{"content":[]}});
+        let body = format!("data: {change}\n\ndata: {result}\n\n");
+        format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len())
+    }).await;
+    let pool = McpPool::new();
+    pool.list_tools("shared", &endpoint).await.unwrap();
+    assert!(pool.flat_catalog("shared", &endpoint, None).await.is_some());
+    pool.call_tool("shared", &endpoint, "reply", serde_json::json!({}))
+        .await
+        .unwrap();
+    assert!(pool.flat_catalog("shared", &endpoint, None).await.is_none());
+}
+
 fn pending_connect_pool() -> McpPool {
     McpPool::new_with_connector(|_service_id, _endpoint, _node_did, _trace_headers| async {
         std::future::pending::<anyhow::Result<McpConnection>>().await
@@ -693,6 +721,7 @@ async fn hung_connect_does_not_wedge_other_services() {
                 std::future::pending::<()>().await;
             }
             Ok(McpConnection {
+                catalog: Default::default(),
                 endpoint,
                 node_did_header: node_did,
                 trace_context_headers: trace_headers,
@@ -756,6 +785,7 @@ fn counting_pool(
                 .expect("policies lock")
                 .push(Arc::clone(&resume_policy));
             Ok(McpConnection {
+                catalog: Default::default(),
                 endpoint,
                 node_did_header: node_did,
                 trace_context_headers: trace_headers,
@@ -955,6 +985,7 @@ async fn healthy_service_concurrent_cold_connects_stay_benign() {
             attempts.fetch_add(1, Ordering::SeqCst);
             barrier.wait().await;
             Ok(McpConnection {
+                catalog: Default::default(),
                 endpoint,
                 node_did_header: node_did,
                 trace_context_headers: trace_headers,
@@ -1013,6 +1044,7 @@ async fn poison_recovery_preserves_list_tools_safe_read_retry() {
                 .expect("policies lock")
                 .push(Arc::clone(&resume_policy));
             Ok(McpConnection {
+                catalog: Default::default(),
                 endpoint,
                 node_did_header: node_did,
                 trace_context_headers: trace_headers,
@@ -1261,6 +1293,7 @@ async fn pinned_connection_cannot_be_rebound_between_admission_and_dispatch() {
     let pool = McpPool::new_with_connector(|service, endpoint, header, trace| async move {
         let result = header.clone().unwrap_or_default();
         Ok(McpConnection {
+            catalog: Default::default(),
             endpoint,
             node_did_header: header,
             trace_context_headers: trace,
@@ -1445,6 +1478,7 @@ async fn mcp_call_tool_retry_matches_lean_contract() {
                         _ => {}
                     }
                     Ok(McpConnection {
+                        catalog: Default::default(),
                         endpoint,
                         node_did_header,
                         trace_context_headers: trace_headers,

@@ -1,3 +1,4 @@
+mod catalog;
 pub mod client;
 pub mod health;
 pub mod meta;

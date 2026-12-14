@@ -58,17 +58,14 @@ fn net_from_rank(rank: u64) -> CommandNetworkMode {
     match rank {
         0 => CommandNetworkMode::Disabled,
         1 => CommandNetworkMode::Inherit,
-        2 => CommandNetworkMode::Enabled,
+        2 => CommandNetworkMode::Loopback,
+        3 => CommandNetworkMode::Enabled,
         other => panic!("unknown command network rank {other}"),
     }
 }
 
 fn net_rank(mode: CommandNetworkMode) -> u64 {
-    match mode {
-        CommandNetworkMode::Disabled => 0,
-        CommandNetworkMode::Inherit => 1,
-        CommandNetworkMode::Enabled => 2,
-    }
+    u64::from(mode.rank())
 }
 
 fn unit_scope_from_strings(kind: &str, keys: &[String]) -> EndpointScope<String, ()> {

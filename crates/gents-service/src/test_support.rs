@@ -216,6 +216,7 @@ mod unit {
     /// `systemctl --user show` render it the way the managers do.
     pub(crate) struct HeldManager {
         record: Option<ServiceRecord>,
+        pub(crate) pid: Cell<Option<u32>>,
         unloaded: Cell<bool>,
         pub(crate) calls: RefCell<Vec<Vec<String>>>,
     }
@@ -224,6 +225,7 @@ mod unit {
         pub(crate) fn new(record: Option<ServiceRecord>) -> Self {
             Self {
                 record,
+                pid: Cell::new(Some(4242)),
                 unloaded: Cell::new(false),
                 calls: Default::default(),
             }
@@ -237,8 +239,13 @@ mod unit {
                 .map(|path| format!("\tpath = {}\n", path.display()))
                 .unwrap_or_default();
             let home = record.home.as_ref().unwrap().display();
+            let pid = self
+                .pid
+                .get()
+                .map(|id| format!("\tpid = {id}\n"))
+                .unwrap_or_default();
             Some(format!(
-                "gui/501/{SERVICE_LABEL} = {{\n\tactive count = 1\n{path}\ttype = LaunchAgent\n\tstate = running\n\n\tprogram = /opt/gents/gents\n\targuments = {{\n\t\t/opt/gents/gents\n\t\tserver\n\t\t--home\n\t\t{home}\n\t\t--system-log\n\t}}\n\n\tstdout path = /dev/null\n\tpid = 4242\n}}"
+                "gui/501/{SERVICE_LABEL} = {{\n\tactive count = 1\n{path}\ttype = LaunchAgent\n\tstate = running\n\n\tprogram = /opt/gents/gents\n\targuments = {{\n\t\t/opt/gents/gents\n\t\tserver\n\t\t--home\n\t\t{home}\n\t\t--system-log\n\t}}\n\n\tstdout path = /dev/null\n{pid}}}"
             ))
         }
 

@@ -52,9 +52,14 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
         .to_string();
 
     let session_id = format!("session-{}", Uuid::new_v4().simple());
-    for mutation in [
-        format!(
-            r#"mutation {{
+    let expected = std::iter::once(session_id.clone())
+        .chain(["b", "c", "d", "e"].map(|suffix| format!("{session_id}-{suffix}")))
+        .collect::<Vec<_>>();
+    for id in &expected {
+        graphql_query(
+            &graphql,
+            &format!(
+                r#"mutation {{
                 create_AgentSession(input: {{
                     session_id: "{}",
                     node_did: "{}",
@@ -62,10 +67,14 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
                     created_at: "2026-06-12T10:00:00Z"
                 }}) {{ _docID }}
             }}"#,
-            escape_graphql_string(&session_id),
-            escape_graphql_string(&node_did),
-            escape_graphql_string(&agent_did),
-        ),
+                escape_graphql_string(id),
+                escape_graphql_string(&node_did),
+                escape_graphql_string(&agent_did),
+            ),
+        )
+        .await?;
+    }
+    for mutation in [
         format!(
             r#"mutation {{
                 create_AgentRequest(input: {{purpose: "normal", 
@@ -102,6 +111,19 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
         graphql_query(&graphql, &mutation).await?;
     }
 
+    let implicit = run_cli_json(&home_dir, &["sessions", "list", "--output", "json"])?;
+    let table = run_cli_text(&home_dir, &["sessions", "list"])?;
+    let items = implicit["items"]
+        .as_array()
+        .context("missing session items")?;
+    assert_eq!(implicit["count"], items.len());
+    for id in expected {
+        assert!(
+            items.iter().any(|row| row["session_id"] == id),
+            "{implicit}"
+        );
+        assert!(table.split_whitespace().any(|cell| cell == id), "{table}");
+    }
     let list = run_cli_json(
         &home_dir,
         &[
@@ -113,6 +135,7 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
             "json",
         ],
     )?;
+    assert_eq!(implicit["count"], list["count"]);
     let list_row = list
         .get("items")
         .and_then(Value::as_array)
@@ -127,10 +150,7 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
         Some(2)
     );
 
-    let show = run_cli_json(
-        &home_dir,
-        &["sessions", "show", "--graphql", &graphql, &session_id],
-    )?;
+    let show = run_cli_json(&home_dir, &["sessions", "show", &session_id])?;
     assert_eq!(
         show.get("session_id").and_then(Value::as_str),
         Some(session_id.as_str())

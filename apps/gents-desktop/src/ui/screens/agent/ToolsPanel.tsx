@@ -1,3 +1,4 @@
+import { supportsLoopback } from "./automation";
 import type { NodeView } from "../../../hooks/fleetStore";
 import type { Tools, AgentTargetDocument } from "@source-inc/gents-desktop-client";
 import { deleteBlocker } from "./dependents";
@@ -254,6 +255,15 @@ export function ToolsEditor({
       );
       const advancedHost =
         advanced.host && typeof advanced.host === "object" ? advanced.host : {};
+      if (
+        next.bash !== "Off" &&
+        advancedHost.bash?.network_mode === "loopback" &&
+        !supportsLoopback(next.bash, advancedHost.bash.execution_mode)
+      ) {
+        throw new Error(
+          "Localhost access requires workspace write or artifact write execution with command access.",
+        );
+      }
       const document: Tools = {
         ...tools,
         ...advanced,
@@ -301,6 +311,23 @@ export function ToolsEditor({
   const id = (f: string) => `${tools.tools_id}-${f}`;
   /* its own page opens on what the tools allow; a sheet keeps the form */
   const page = !embedded && !draftMode;
+  const draftBash = (() => {
+    try {
+      const parsed = JSON.parse(d.draft.advanced) as Partial<Tools>;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return {
+          executionMode: parsed.host?.bash?.execution_mode ?? null,
+          networkMode: parsed.host?.bash?.network_mode ?? null,
+        };
+      }
+    } catch {
+      /* keep saved bash settings while canonical JSON is temporarily invalid */
+    }
+    return {
+      executionMode: tools.host?.bash?.execution_mode ?? null,
+      networkMode: tools.host?.bash?.network_mode ?? null,
+    };
+  })();
   const identity = (
     <>
       {!draftMode && (
@@ -328,6 +355,8 @@ export function ToolsEditor({
               files: d.draft.files,
               bash: d.draft.bash,
               root: d.draft.root,
+              executionMode: draftBash.executionMode,
+              networkMode: draftBash.networkMode,
             }}
             edit={{
               open: editing,
@@ -382,6 +411,7 @@ export function ToolsEditor({
         />
       </Group>
       <ToolGroupControls
+        bashMode={d.draft.bash}
         key={controlsGeneration}
         onInvalid={reportInvalidLimit}
 

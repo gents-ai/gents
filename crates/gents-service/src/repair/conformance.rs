@@ -146,6 +146,171 @@ fn install_repair_service_holders_match_lean() {
     }
 }
 
+#[test]
+fn refused_home_unloads_and_disables_only_its_own_launch_agent() {
+    let platform = NativeServicePlatform::Macos;
+    let me = std::process::id();
+    for (
+        recorded,
+        at_expected_path,
+        plist_uses_chosen,
+        executable,
+        pid,
+        expected_may_change,
+        expected_stop,
+    ) in [
+        (
+            "chosen",
+            true,
+            true,
+            "/opt/gents/gents",
+            Some(me),
+            true,
+            true,
+        ),
+        ("chosen", true, true, "/opt/gents/gents", None, true, true),
+        (
+            "chosen",
+            true,
+            true,
+            "/opt/gents/gents",
+            Some(me + 1),
+            true,
+            false,
+        ),
+        ("chosen", true, true, "/opt/newer/gents", None, true, false),
+        ("other", true, false, "/opt/gents/gents", None, false, false),
+        (
+            "chosen",
+            false,
+            true,
+            "/opt/gents/gents",
+            None,
+            false,
+            false,
+        ),
+        ("other", true, true, "/opt/gents/gents", None, false, false),
+    ] {
+        let machine = HeldMachine::new(
+            &serde_json::json!({
+                "recorded": recorded, "at_expected_path": at_expected_path,
+                "home_present": true, "definition_present": true,
+            }),
+            platform,
+        );
+        let manager = machine.manager(platform);
+        manager.runner().pid.set(pid);
+        assert_eq!(
+            manager.holder().unwrap().may_change(),
+            expected_may_change,
+            "recorded={recorded} at_expected_path={at_expected_path}"
+        );
+        let home = if plist_uses_chosen {
+            &machine.chosen
+        } else {
+            machine.record.as_ref().unwrap().home.as_ref().unwrap()
+        };
+        let plist = format!(
+            r#"<plist><dict><key>Label</key><string>{SERVICE_LABEL}</string><key>ProgramArguments</key><array>
+            <string>{executable}</string><string>server</string>
+            <string>--home</string><string>{}</string><string>--system-log</string>
+            </array><key>KeepAlive</key><true/></dict></plist>"#,
+            home.display()
+        );
+        std::fs::create_dir_all(machine.expected.parent().unwrap()).unwrap();
+        std::fs::write(&machine.expected, plist).unwrap();
+        crate::lifecycle::stop_refused_job(&manager).unwrap();
+        let calls = manager.runner().calls.borrow();
+        for verb in ["bootout", "disable"] {
+            assert_eq!(
+                calls
+                    .iter()
+                    .any(|call| call.get(1).is_some_and(|name| name == verb)),
+                expected_stop,
+                "recorded={recorded} at_expected_path={at_expected_path} plist_uses_chosen={plist_uses_chosen} calls={calls:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn refused_launch_preserves_enablement_during_pending_update_and_respects_selected_executable() {
+    use gents_protocol::operations::service::{ServiceLifecycleAction, ServiceLifecycleRefusal};
+
+    let platform = NativeServicePlatform::Macos;
+    let machine = HeldMachine::new(
+        &serde_json::json!({
+            "recorded": "chosen", "at_expected_path": true,
+            "home_present": true, "definition_present": true,
+        }),
+        platform,
+    );
+    let selected = PathBuf::from("/opt/selected/gents");
+    let current = PathBuf::from("/opt/cli-a/gents");
+    let mut config = machine.manager(platform).config().clone();
+    config.executable = selected.clone();
+    let manager = NativeServiceManager::with_runner(
+        config,
+        platform,
+        HeldManager::new(machine.record.clone()),
+    );
+    manager.runner().pid.set(None);
+    let plist = format!(
+        r#"<plist><dict><key>Label</key><string>{SERVICE_LABEL}</string><key>ProgramArguments</key><array>
+        <string>{}</string><string>server</string>
+        <string>--home</string><string>{}</string><string>--system-log</string>
+        </array><key>KeepAlive</key><true/></dict></plist>"#,
+        selected.display(),
+        machine.chosen.display()
+    );
+    std::fs::write(&machine.expected, plist).unwrap();
+
+    assert!(
+        !crate::lifecycle::check_command_launch(&manager, ServiceLifecycleAction::Start, &current)
+            .unwrap(),
+        "starting a service whose installed executable differs from the current CLI binary defers compatibility to the selected executable"
+    );
+    assert!(
+        crate::lifecycle::check_command_launch(&manager, ServiceLifecycleAction::Start, &selected)
+            .unwrap(),
+        "starting a stopped service matching the current CLI binary checks compatibility before launch"
+    );
+
+    let update_id = uuid::Uuid::new_v4();
+    let update_dir = machine
+        .chosen
+        .join(gents_store::local::home::SERVICE_UPDATES_DIR_NAME)
+        .join(update_id.to_string());
+    std::fs::create_dir_all(&update_dir).unwrap();
+    std::fs::write(update_dir.join("receipt.json"), r#"{"phase":"accepted"}"#).unwrap();
+
+    let admitted = crate::lifecycle::admit(&manager, ServiceLifecycleAction::Start);
+    assert!(
+        matches!(
+            admitted,
+            Err(crate::lifecycle::ServiceLifecycleError::Refused(
+                ServiceLifecycleRefusal::UpdateInProgress { .. }
+            ))
+        ),
+        "start yields to a pending update before any launch refusal runs: {admitted:?}"
+    );
+
+    crate::lifecycle::stop_refused_job(&manager).unwrap();
+    let calls = manager.runner().calls.borrow();
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.get(1).is_some_and(|name| name == "bootout")),
+        "refused job is still unloaded: {calls:?}"
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call.get(1).is_some_and(|name| name == "disable")),
+        "pending update preserves login enablement: {calls:?}"
+    );
+}
+
 fn holder_name(holder: &ServiceHolder) -> &'static str {
     match holder {
         ServiceHolder::Free => "free",
