@@ -6,6 +6,32 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+## 1.0.0-rc6 - 2026-12-14
+
+- End-to-end hands-free voice conversation stack: packs ship `VoiceProfile`
+  configuration documents (`voice_profiles`) naming OpenAI-style transcription
+  and speech endpoints, turn-end pause, approval phrases, and target
+  `agent_slot` (#4767), backed by the core voice engine (#4768), `gents-shell`
+  TUI voice controls (#4769), voice pack split (#4757), conversation context
+  injection (#4800), and sentence-gap pacing (#4846).
+- `afterburner` v0.3.4 and `nuclei` 0.5.10 alignment with slim embedder
+  features, deduplicating the workspace onto a single `wasmtime` 51 /
+  `cranelift` stack (−115 resolved crates) while keeping writable-page
+  reclamation active (#4862), alongside updated `defradb.rs` and `vera.rs`
+  pins (#4762, #4813).
+- Multi-tenant ACP Lean/TLA+ model and tenant-scoped engineer / pooled eval
+  runtime support (#4775, #4809, #4812, #4814, #4841, #4844, #4855, #4856),
+  plus unified source workspaces and lens grants (#4773, #4785).
+- In-flight requests survive agent `InferenceProfile` switches—adopting
+  compatible changes at turn boundaries or cleanly pausing and resuming on
+  incompatible switches (#4864); waiting requests return their worker slot to
+  their concurrency level (#4859); and summary compaction preserves recent tool
+  outputs verbatim while bounding retention targets to prevent runaway
+  compaction loops (#4863).
+- CLI, tools, MCP catalog, and service repair sweep (#4817), tool-surface and
+  host-escape hardening (#4803, #4805, #4806), desktop composer layout and
+  accessibility polish (#4795, #4815), and provider credit-limit surfacing
+  (#4798, #4867).
 - `db schema view create` refuses a view that would serve documents past
   their `@policy`: a view that stores a copy of its source (a materialized
   view or a `@downsample`, which DefraDB builds without access control) when
@@ -32,12 +58,6 @@ source consistency checks, not a separate runtime compatibility version.
   `gents runtime service status` and `gents status` say it is waiting, and
   repair names the wait. The launchd job doesn't pass `--no-keychain-prompts`
   yet; that comes in a later release (#4748).
-- Packs can ship a `VoiceProfile` configuration document
-  (`voice_profiles`): the OpenAI-style transcription and speech endpoints a
-  hands-free conversation calls, the pause that ends a turn, and the phrases
-  it says and understands around approvals. A pack names the Agent it talks
-  to with an `agent_slot`, and the profile is exportable, validate-able and
-  listed through the typed `VoiceProfileList` view.
 
 ## 1.0.0-rc5 - 2026-12-10
 
