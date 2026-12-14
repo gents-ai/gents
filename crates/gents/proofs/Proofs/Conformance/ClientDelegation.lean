@@ -152,16 +152,26 @@ def outboxPreparation : Family OutboxPreparationInput String where
   model := fun i => ClientAuthoredOutbox.reservationToken <|
     ClientAuthoredOutbox.prepare i.bindingMatches i.pending i.retainedExists i.same
 
+deriving instance ToJson for ClientAuthoredOutbox.SavedSend
+
 structure OutboxSelectionInput where
-  pending : List String
+  pending : List ClientAuthoredOutbox.SavedSend
+  takesFiles : Bool
   steer : Option String
   deriving ToJson
 
 @[conformance_family]
 def outboxSelection : Family OutboxSelectionInput (Option String) where
-  inputs := [[], ["first"], ["first", "second"]].flatMap fun pending =>
-    [none, some "first", some "second", some "missing"].map fun steer => { pending, steer }
-  model := fun i => ClientAuthoredOutbox.select i.pending i.steer
+  inputs :=
+    let file (id : String) : ClientAuthoredOutbox.SavedSend := ⟨id, true⟩
+    let plain (id : String) : ClientAuthoredOutbox.SavedSend := ⟨id, false⟩
+    [[], [plain "first"], [file "first"], [plain "first", plain "second"],
+      [file "first", plain "second"], [plain "first", file "second"],
+      [file "first", file "second"]].flatMap fun pending =>
+    [false, true].flatMap fun takesFiles =>
+    [none, some "first", some "second", some "missing"].map fun steer =>
+      { pending, takesFiles, steer }
+  model := fun i => ClientAuthoredOutbox.select i.pending i.takesFiles i.steer
 
 structure OutboxSessionInput where
   submission : String

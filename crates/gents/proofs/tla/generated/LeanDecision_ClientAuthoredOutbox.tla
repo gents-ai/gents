@@ -12,4 +12,18 @@ acknowledge_table ==
 acknowledge(binding_matches, runtime_confirmed) ==
   acknowledge_table[<<binding_matches, runtime_confirmed>>]
 
+\* Lean `ClientAuthoredOutbox.withdraw`.
+withdraw_table ==
+  (((<<FALSE, FALSE, FALSE>> :> "refused"
+     @@ <<FALSE, FALSE, TRUE>> :> "refused")
+    @@ (<<FALSE, TRUE, FALSE>> :> "refused"
+        @@ <<FALSE, TRUE, TRUE>> :> "refused"))
+   @@ ((<<TRUE, FALSE, FALSE>> :> "withdrawn"
+        @@ <<TRUE, FALSE, TRUE>> :> "withdrawn")
+       @@ (<<TRUE, TRUE, FALSE>> :> "delivered"
+           @@ <<TRUE, TRUE, TRUE>> :> "withdrawn")))
+
+withdraw(binding_matches, retained_exists, pending) ==
+  withdraw_table[<<binding_matches, retained_exists, pending>>]
+
 ====

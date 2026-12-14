@@ -81,6 +81,8 @@ end ServiceLifecycle
 
 attribute [conformance_function] ClientAuthoredOutbox.acknowledge
 attribute [conformance_function] ClientAuthoredOutbox.requiresRetainedChatBinding
+deriving instance Lean.ToJson for ClientAuthoredOutbox.Withdrawal
+attribute [conformance_function] ClientAuthoredOutbox.withdraw
 
 namespace ClientRuntimeAccess
 
