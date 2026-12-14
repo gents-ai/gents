@@ -456,6 +456,12 @@ pub(crate) struct AgentUpsertArgs {
         help = "Requests of one level that may wait with their worker given back, 0 to 256 (default: the level's workers)"
     )]
     pub(crate) wait_cap: Option<i64>,
+    #[arg(
+        long,
+        conflicts_with = "wait_cap",
+        help = "Clear the stored wait cap, so the level's workers are what one request may wait with again"
+    )]
+    pub(crate) clear_wait_cap: bool,
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
     pub(crate) enabled: bool,
 }

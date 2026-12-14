@@ -67,6 +67,11 @@ pub(super) async fn agent_set(args: AgentUpsertArgs) -> Result<()> {
             if args.wait_cap.is_some() {
                 agent.wait_cap = args.wait_cap;
             }
+            // A cleared cap takes the dynamic default back, which the store
+            // spells as no value at all (`apply` drops a `Some(None)`).
+            if args.clear_wait_cap {
+                agent.wait_cap = None;
+            }
             (agent, None)
         }
         None => {

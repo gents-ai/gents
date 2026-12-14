@@ -547,3 +547,46 @@ fn agent_set_wait_cap_accepts_zero_and_stops_at_the_level_workers() {
     assert!(parse("257").is_err());
     assert!(parse("-1").is_err());
 }
+
+#[test]
+fn agent_set_clears_a_wait_cap_it_cannot_otherwise_unset() {
+    let parse = |extra: &[&str]| {
+        let mut argv = vec![
+            "gents",
+            "config",
+            "agent",
+            "set",
+            "--graphql",
+            "http://127.0.0.1:1",
+            "--node-did",
+            "did:key:node",
+            "--inference-profile-id",
+            "profile",
+        ];
+        argv.extend_from_slice(extra);
+        Cli::try_parse_from(argv)
+    };
+    let cap_of = |extra: &[&str]| match parse(extra).expect("the command parses").command {
+        Some(Command::Config {
+            command:
+                ConfigCommand::Agent {
+                    command: AgentCommand::Set(args),
+                },
+        }) => (args.wait_cap, args.clear_wait_cap),
+        _ => panic!("expected `config agent set`"),
+    };
+    assert_eq!(
+        cap_of(&["--clear-wait-cap"]),
+        (None, true),
+        "clearing takes the dynamic default back without a number"
+    );
+    assert_eq!(
+        cap_of(&[]),
+        (None, false),
+        "an omitted flag keeps the value"
+    );
+    assert!(
+        parse(&["--wait-cap", "1", "--clear-wait-cap"]).is_err(),
+        "one command either sets the cap or clears it"
+    );
+}
