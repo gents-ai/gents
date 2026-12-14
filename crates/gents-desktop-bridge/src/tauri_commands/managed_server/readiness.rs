@@ -87,6 +87,22 @@ pub(super) fn ensure_selected_restart_compatible(
     Ok(())
 }
 
+pub(super) async fn classify_stopped_progress(
+    progress: NativeProgress,
+    same_build_executable: bool,
+    node_home: &Path,
+) -> NativeProgress {
+    if matches!(progress, NativeProgress::Stopped) && same_build_executable {
+        if let Some(store) = gents_service::repair::home::store_check(node_home)
+            .await
+            .filter(|store| super::status::requires_store_recovery(&store.kind))
+        {
+            return NativeProgress::Refused(store);
+        }
+    }
+    progress
+}
+
 pub(super) async fn wait_for_managed_server<R>(
     app: &AppHandle<R>,
     state: &DesktopAppState,
@@ -95,8 +111,11 @@ pub(super) async fn wait_for_managed_server<R>(
 where
     R: Runtime,
 {
-    let selected = run_native(native_service(app, state)?, |service| {
-        service.has_managed_executable()
+    let (selected, same_executable) = run_native(native_service(app, state)?, |service| {
+        Ok((
+            service.has_managed_executable()?,
+            !service.installed_executable_differs()?,
+        ))
     })
     .await?;
     let result = await_runtime_readiness(
@@ -107,15 +126,7 @@ where
         },
         || async {
             let progress = observe_native_progress(app, state).await?;
-            if matches!(progress, NativeProgress::Stopped) {
-                if let Some(store) = gents_service::repair::home::store_check(node_home)
-                    .await
-                    .filter(|store| super::status::requires_store_recovery(&store.kind))
-                {
-                    return Ok(NativeProgress::Refused(store));
-                }
-            }
-            Ok(progress)
+            Ok(classify_stopped_progress(progress, !selected && same_executable, node_home).await)
         },
         || last_runtime_error(state),
     )

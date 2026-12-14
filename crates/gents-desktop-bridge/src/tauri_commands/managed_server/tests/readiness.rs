@@ -449,3 +449,38 @@ async fn a_missing_store_key_exit_is_not_an_incompatible_home() {
     assert!(error.bridge().is_none(), "{error}");
     assert!(refused_kind(&error).is_none(), "{error}");
 }
+
+#[tokio::test]
+async fn stopped_selected_managed_runtime_is_not_judged_against_desktop_build_schema() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join(".gents");
+    std::fs::create_dir_all(home.join("data")).unwrap();
+    std::fs::create_dir_all(home.join("keys")).unwrap();
+    std::fs::write(home.join("keys/local.key"), b"node key").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(
+            home.join("keys/local.key"),
+            std::fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+    }
+    std::fs::write(home.join("data/wal_000019.log"), b"wal").unwrap();
+    std::fs::write(home.join("data/MANIFEST"), b"REGOMAN older store").unwrap();
+
+    assert!(
+        matches!(
+            classify_stopped_progress(NativeProgress::Stopped, false, &home).await,
+            NativeProgress::Stopped
+        ),
+        "a selected managed runtime must not be marked refused by the desktop build's schema"
+    );
+    assert!(
+        matches!(
+            classify_stopped_progress(NativeProgress::Stopped, true, &home).await,
+            NativeProgress::Refused(_)
+        ),
+        "the desktop build's own runtime still surfaces its refused store when stopped"
+    );
+}

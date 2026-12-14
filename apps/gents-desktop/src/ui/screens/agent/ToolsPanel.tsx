@@ -311,6 +311,23 @@ export function ToolsEditor({
   const id = (f: string) => `${tools.tools_id}-${f}`;
   /* its own page opens on what the tools allow; a sheet keeps the form */
   const page = !embedded && !draftMode;
+  const draftBash = (() => {
+    try {
+      const parsed = JSON.parse(d.draft.advanced) as Partial<Tools>;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return {
+          executionMode: parsed.host?.bash?.execution_mode ?? null,
+          networkMode: parsed.host?.bash?.network_mode ?? null,
+        };
+      }
+    } catch {
+      /* keep saved bash settings while canonical JSON is temporarily invalid */
+    }
+    return {
+      executionMode: tools.host?.bash?.execution_mode ?? null,
+      networkMode: tools.host?.bash?.network_mode ?? null,
+    };
+  })();
   const identity = (
     <>
       {!draftMode && (
@@ -338,6 +355,8 @@ export function ToolsEditor({
               files: d.draft.files,
               bash: d.draft.bash,
               root: d.draft.root,
+              executionMode: draftBash.executionMode,
+              networkMode: draftBash.networkMode,
             }}
             edit={{
               open: editing,

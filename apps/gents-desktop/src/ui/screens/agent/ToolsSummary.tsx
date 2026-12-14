@@ -11,6 +11,7 @@ import { usersOf } from "./behaviorDraft";
 
 type Files = "Off" | "ReadOnly" | "ReadWrite";
 type Bash = "Off" | "ReadOnly" | "Unrestricted";
+type BashSettings = NonNullable<NonNullable<Tools["host"]>["bash"]>;
 
 const FILES: Record<Files, string> = {
   ReadWrite: "read and edit files",
@@ -27,17 +28,30 @@ const BASH: Record<Bash, string> = {
 /** What these tools let an agent do, in a sentence. */
 export function toolsSentence(
   tools: Tools,
-  draft: { files: Files; bash: Bash; root: string },
+  draft: {
+    files: Files;
+    bash: Bash;
+    root: string;
+    executionMode?: BashSettings["execution_mode"];
+    networkMode?: BashSettings["network_mode"];
+  },
 ) {
   if (draft.files === "Off" && draft.bash === "Off")
     return "Can't touch files or run commands.";
   const root = draft.root.trim();
   const where = root ? `in ${shortPath(root, { max: 40 })}` : "in its workspace";
-  const network = tools.host?.bash?.network_mode;
+  const network =
+    draft.networkMode !== undefined
+      ? draft.networkMode
+      : tools.host?.bash?.network_mode;
+  const executionMode =
+    draft.executionMode !== undefined
+      ? draft.executionMode
+      : tools.host?.bash?.execution_mode;
   if (
     network === "loopback" &&
     draft.bash !== "Off" &&
-    !supportsLoopback(draft.bash, tools.host?.bash?.execution_mode)
+    !supportsLoopback(draft.bash, executionMode)
   ) {
     return "Bash is blocked. Localhost access requires workspace write or artifact write execution with command access.";
   }
@@ -124,7 +138,14 @@ export function ToolsSummary({
   deployment: NodeView;
   tools: Tools;
   /** what the header says, as the form has it */
-  draft: { name: string; files: Files; bash: Bash; root: string };
+  draft: {
+    name: string;
+    files: Files;
+    bash: Bash;
+    root: string;
+    executionMode?: BashSettings["execution_mode"];
+    networkMode?: BashSettings["network_mode"];
+  };
   edit: { open: boolean; onToggle: () => void; controls: string };
 }) {
   const agents = toolsUsers(deployment, tools.tools_id);

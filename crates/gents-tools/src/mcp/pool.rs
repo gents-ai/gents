@@ -694,7 +694,7 @@ impl McpPool {
     ) -> Result<ListToolsResult> {
         nuclei::time::timeout(
             timeout,
-            connection.catalog.list((connection.list_tools_fn)()),
+            connection.catalog.list(|| (connection.list_tools_fn)()),
         )
         .await
         .map_err(|_| {

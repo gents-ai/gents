@@ -152,7 +152,7 @@ where
     let same = if action == ServiceLifecycleAction::Install {
         manager.config().executable == current
     } else {
-        !manager.installed_executable_differs()?
+        manager.installed_executable_matches(current)?
     };
     let running = same && !action.disrupts() && manager.job_pid()?.is_some();
     Ok(action.check_launch(same, running))
@@ -210,16 +210,14 @@ where
     ) {
         return Ok(());
     }
+    let keep_enabled = manager.pending_update()?.is_some();
     if job == Some(std::process::id()) {
-        manager.set_enabled(false)?;
+        if !keep_enabled {
+            manager.set_enabled(false)?;
+        }
         manager.stop(false)?;
     } else {
-        perform(
-            manager,
-            &ServiceAction::Stop {
-                keep_enabled: false,
-            },
-        )?;
+        perform(manager, &ServiceAction::Stop { keep_enabled })?;
     }
     Ok(())
 }

@@ -29,6 +29,9 @@ fn publish(current: bool, newer_published: bool) -> bool {
     current && !newer_published
 }
 
+const CATALOG_TTL: Duration = Duration::from_secs(60);
+const MAX_REFRESH_ATTEMPTS: usize = 3;
+
 impl Catalog {
     pub(super) fn invalidate(&self) {
         self.revision.fetch_add(1, Ordering::AcqRel);
@@ -52,33 +55,45 @@ impl Catalog {
         let snapshot = guard.as_ref()?;
         reusable(
             snapshot.revision == self.revision.load(Ordering::Acquire),
-            snapshot.listed.elapsed() < Duration::from_secs(60),
+            snapshot.listed.elapsed() < CATALOG_TTL,
         )
         .then(|| Arc::clone(&snapshot.tools))
     }
 
-    pub(super) async fn list(
-        &self,
-        fetch: impl Future<Output = anyhow::Result<ListToolsResult>>,
-    ) -> anyhow::Result<ListToolsResult> {
-        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
-        let revision = self.revision.load(Ordering::Acquire);
-        let tools = fetch.await?;
-        let mut guard = self.snapshot.lock().await;
-        if publish(
-            revision == self.revision.load(Ordering::Acquire),
-            guard
+    pub(super) async fn list<F, Fut>(&self, mut fetch: F) -> anyhow::Result<ListToolsResult>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = anyhow::Result<ListToolsResult>>,
+    {
+        for _ in 0..MAX_REFRESH_ATTEMPTS {
+            let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
+            let revision = self.revision.load(Ordering::Acquire);
+            let tools = fetch().await?;
+            let mut guard = self.snapshot.lock().await;
+            let current_revision = self.revision.load(Ordering::Acquire);
+            let current = revision == current_revision;
+            let newer_published = guard
                 .as_ref()
-                .is_some_and(|prior| prior.sequence > sequence),
-        ) {
-            *guard = Some(Snapshot {
-                sequence,
-                revision,
-                listed: Instant::now(),
-                tools: Arc::new(tools.clone()),
-            });
+                .is_some_and(|prior| prior.sequence > sequence);
+            if publish(current, newer_published) {
+                *guard = Some(Snapshot {
+                    sequence,
+                    revision,
+                    listed: Instant::now(),
+                    tools: Arc::new(tools.clone()),
+                });
+                return Ok(tools);
+            }
+            if let Some(snapshot) = guard.as_ref().filter(|snapshot| {
+                reusable(
+                    snapshot.revision == current_revision,
+                    snapshot.listed.elapsed() < CATALOG_TTL,
+                )
+            }) {
+                return Ok((*snapshot.tools).clone());
+            }
         }
-        Ok(tools)
+        anyhow::bail!("MCP tool catalog invalidated while listing tools")
     }
 }
 
@@ -93,15 +108,50 @@ fn catalog_reuse_matches_lean() {
 }
 
 #[nuclei::test]
-async fn change_during_listing_keeps_the_reply_invalidated() {
+async fn change_during_listing_refetches_instead_of_returning_stale_definition() {
     let catalog = Catalog::default();
-    catalog
-        .list(async {
-            catalog.observe(r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#);
-            Ok(ListToolsResult::default())
+    let calls = AtomicU64::new(0);
+    let listed = catalog
+        .list(|| {
+            let attempt = calls.fetch_add(1, Ordering::SeqCst);
+            let catalog = &catalog;
+            async move {
+                if attempt == 0 {
+                    catalog.observe(
+                        r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#,
+                    );
+                    Ok(ListToolsResult::with_all_items(vec![
+                        gents_protocol::mcp::Tool::new("stale", "stale", Default::default()),
+                    ]))
+                } else {
+                    Ok(ListToolsResult::with_all_items(vec![
+                        gents_protocol::mcp::Tool::new("fresh", "fresh", Default::default()),
+                    ]))
+                }
+            }
         })
         .await
         .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(listed.tools[0].name, "fresh");
+    assert_eq!(catalog.current().await.unwrap().tools[0].name, "fresh");
+}
+
+#[nuclei::test]
+async fn persistent_change_during_listing_rejects_stale_reply_and_keeps_cache_empty() {
+    let catalog = Catalog::default();
+    let result = catalog
+        .list(|| {
+            let catalog = &catalog;
+            async move {
+                catalog.observe(r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#);
+                Ok(ListToolsResult::with_all_items(vec![
+                    gents_protocol::mcp::Tool::new("stale", "stale", Default::default()),
+                ]))
+            }
+        })
+        .await;
+    assert!(result.is_err());
     assert!(catalog.current().await.is_none());
 }
 
@@ -113,13 +163,18 @@ async fn a_late_listing_cannot_replace_a_newer_listing() {
         "new",
         Default::default(),
     )]);
-    catalog
-        .list(async {
-            catalog.list(async { Ok(newer) }).await?;
-            assert_eq!(catalog.current().await.unwrap().tools[0].name, "new");
-            Ok(ListToolsResult::default())
+    let listed = catalog
+        .list(|| {
+            let catalog = &catalog;
+            let newer = newer.clone();
+            async move {
+                catalog.list(|| async { Ok(newer.clone()) }).await?;
+                assert_eq!(catalog.current().await.unwrap().tools[0].name, "new");
+                Ok(ListToolsResult::default())
+            }
         })
         .await
         .unwrap();
+    assert_eq!(listed.tools[0].name, "new");
     assert_eq!(catalog.current().await.unwrap().tools[0].name, "new");
 }

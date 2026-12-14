@@ -557,6 +557,7 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
     let lifecycle = action.lifecycle();
     let (manager, check) = nuclei::task::spawn_blocking(move || -> Result<_> {
         let manager = NativeServiceManager::new(NativeServiceConfig::new(home, executable)?)?;
+        gents_service::lifecycle::admit(&manager, lifecycle)?;
         let check = gents_service::lifecycle::check_command_launch(&manager, lifecycle, &current)?;
         Ok((manager, check))
     })

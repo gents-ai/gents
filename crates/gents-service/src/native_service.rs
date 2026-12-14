@@ -1346,10 +1346,10 @@ where
         }
     }
 
-    pub fn installed_executable_differs(&self) -> Result<bool> {
+    pub fn installed_executable_matches(&self, executable: &Path) -> Result<bool> {
         let path = self.config.definition_path(self.platform);
         if !path.is_file() {
-            return Ok(false);
+            return Ok(self.config.executable == executable);
         }
         let definition = fs::read(&path)
             .with_context(|| format!("reading native service definition {}", path.display()))?;
@@ -1360,7 +1360,11 @@ where
             NativeServicePlatform::Macos => launchd_executable(text)?,
             NativeServicePlatform::Linux => systemd_executable(text)?,
         };
-        Ok(Path::new(&installed) != self.config.executable)
+        Ok(Path::new(&installed) == executable)
+    }
+
+    pub fn installed_executable_differs(&self) -> Result<bool> {
+        Ok(!self.installed_executable_matches(&self.config.executable)?)
     }
 
     pub fn uninstall(&self) -> Result<()> {
