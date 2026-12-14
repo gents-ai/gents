@@ -66,6 +66,14 @@ fn busy(text: &str) -> UnavailableAgent {
     failure(text).with_publication_busy(true)
 }
 
+fn build_failure(text: &str) -> UnavailableAgent {
+    failure(text).with_tool_surface_build_failure(true)
+}
+
+fn busy_build_failure(text: &str) -> UnavailableAgent {
+    build_failure(text).with_publication_busy(true)
+}
+
 fn error_event() -> (Level, String) {
     (Level::ERROR, ERROR_MSG.to_string())
 }
@@ -258,7 +266,7 @@ fn agents_are_independent() {
 fn seeded_failure_repeats_on_first_call() {
     let (log, _guard) = capture();
     let mut unavailable = RapidHashMap::new();
-    unavailable.insert("did:a".to_string(), failure(TEXT));
+    unavailable.insert("did:a".to_string(), build_failure(TEXT));
     let mut failures = SurfaceFailureLog::seeded_from(&unavailable);
 
     let report = failures.note_failure("did:a", &failure(TEXT), |_| {
@@ -273,7 +281,7 @@ fn seeded_failure_repeats_on_first_call() {
 fn seeded_busy_entry_is_not_carried_over() {
     let (log, _guard) = capture();
     let mut unavailable = RapidHashMap::new();
-    unavailable.insert("did:a".to_string(), busy(TEXT));
+    unavailable.insert("did:a".to_string(), busy_build_failure(TEXT));
     let mut lines = Vec::new();
     let mut failures = SurfaceFailureLog::seeded_from(&unavailable);
 
@@ -291,14 +299,14 @@ fn seeded_busy_entry_is_not_carried_over() {
 }
 
 #[test]
-fn seeded_disabled_agent_is_not_announced_as_recovered() {
+fn disabled_startup_entry_is_not_seeded() {
     let (log, _guard) = capture();
     let mut unavailable = RapidHashMap::new();
     unavailable.insert(
         "did:a".to_string(),
         UnavailableAgent::new(
             AgentReadinessUnavailableReason::AgentDisabled,
-            "behavior is disabled".to_string(),
+            "agent is disabled".to_string(),
         ),
     );
     let mut failures = SurfaceFailureLog::seeded_from(&unavailable);
@@ -309,4 +317,71 @@ fn seeded_disabled_agent_is_not_announced_as_recovered() {
     assert!(!recovered);
     assert!(take(&log).is_empty());
     assert!(lines.is_empty());
+}
+
+#[test]
+fn resolution_time_surface_entry_is_not_seeded() {
+    let (log, _guard) = capture();
+    let mut unavailable = RapidHashMap::new();
+    unavailable.insert(
+        "did:a".to_string(),
+        UnavailableAgent::new(
+            AgentReadinessUnavailableReason::ToolSurfaceUnavailable,
+            "some resolve error".to_string(),
+        ),
+    );
+    let mut failures = SurfaceFailureLog::seeded_from(&unavailable);
+    let mut lines = Vec::new();
+
+    let recovered = failures.note_built("did:a", |line| lines.push(line.to_string()));
+
+    assert!(!recovered);
+    assert!(take(&log).is_empty());
+    assert!(lines.is_empty());
+}
+
+#[test]
+fn build_failure_entries_of_both_reasons_are_seeded() {
+    let (log, _guard) = capture();
+    let mut unavailable = RapidHashMap::new();
+    unavailable.insert(
+        "did:a".to_string(),
+        UnavailableAgent::new(
+            AgentReadinessUnavailableReason::ToolSurfaceUnavailable,
+            TEXT.to_string(),
+        )
+        .with_tool_surface_build_failure(true),
+    );
+    unavailable.insert(
+        "did:b".to_string(),
+        UnavailableAgent::new(
+            AgentReadinessUnavailableReason::WorkspaceRootReaderMissing,
+            TEXT.to_string(),
+        )
+        .with_tool_surface_build_failure(true),
+    );
+    let mut failures = SurfaceFailureLog::seeded_from(&unavailable);
+
+    let reader_missing = UnavailableAgent::new(
+        AgentReadinessUnavailableReason::WorkspaceRootReaderMissing,
+        TEXT.to_string(),
+    )
+    .with_tool_surface_build_failure(true);
+
+    let a = failures.note_failure("did:a", &build_failure(TEXT), |_| {
+        panic!("seeded repeat mirrored")
+    });
+    let b = failures.note_failure("did:b", &reader_missing, |_| {
+        panic!("seeded repeat mirrored")
+    });
+
+    assert_eq!(a, FailureReport::Repeat);
+    assert_eq!(b, FailureReport::Repeat);
+    assert_eq!(
+        take(&log),
+        vec![
+            (Level::DEBUG, ERROR_MSG.to_string()),
+            (Level::DEBUG, ERROR_MSG.to_string()),
+        ]
+    );
 }

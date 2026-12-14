@@ -34,7 +34,7 @@ impl SurfaceFailureLog {
     ) -> Self {
         let mut log = Self::new();
         for (agent_did, reason) in unavailable {
-            if !reason.publication_busy && is_tool_surface_failure(reason.public_reason) {
+            if !reason.publication_busy && reason.tool_surface_build_failure {
                 log.last.insert(
                     agent_did.clone(),
                     (reason.public_reason, reason.diagnostic.clone()),
@@ -103,12 +103,4 @@ impl SurfaceFailureLog {
         ));
         true
     }
-}
-
-fn is_tool_surface_failure(reason: AgentReadinessUnavailableReason) -> bool {
-    matches!(
-        reason,
-        AgentReadinessUnavailableReason::ToolSurfaceUnavailable
-            | AgentReadinessUnavailableReason::WorkspaceRootReaderMissing
-    )
 }

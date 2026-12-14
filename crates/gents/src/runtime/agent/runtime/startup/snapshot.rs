@@ -93,7 +93,8 @@ pub(in crate::runtime::agent::runtime) async fn demote_unbuildable_agents(
                     gents_pack::plugin::store::PublishedPluginReadError::error_chain_is_busy(
                         error.as_ref(),
                     ),
-                );
+                )
+                .with_tool_surface_build_failure(true);
                 failures.note_failure(&agent_did, &reason, |line| {
                     gents_session::native_logging::mirror_service_diagnostic(system_log, line)
                 });
