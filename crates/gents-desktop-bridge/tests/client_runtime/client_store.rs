@@ -831,6 +831,7 @@ fn default_agent_did_does_not_require_a_gossiped_node() {
             enabled: true,
             tags: Vec::new(),
             request_workers: None,
+            wait_cap: None,
             created_at: None,
         }],
         ..ClientStoreRows::default()
@@ -857,6 +858,7 @@ fn default_agent_selection_wins_over_the_single_enabled_agent() {
         enabled: true,
         tags: Vec::new(),
         request_workers: None,
+        wait_cap: None,
         created_at: None,
     };
     let store = ClientStore::from_rows(ClientStoreRows {

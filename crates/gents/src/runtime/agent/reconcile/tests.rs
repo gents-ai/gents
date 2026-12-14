@@ -1278,11 +1278,13 @@ fn worker_layout_follows_the_lean_model() {
             case.input
                 .requested
                 .map(|workers| usize::try_from(workers).unwrap()),
+            case.input.wait_cap.map(|cap| usize::try_from(cap).unwrap()),
         );
         case.check(
             gents_lean_vocab::families::agent_workers_level_workers::LevelWorkersObservation {
                 level_workers: u64::try_from(layout.level_workers).unwrap(),
                 workers: u64::try_from(layout.workers()).unwrap(),
+                wait_cap: u64::try_from(layout.wait_cap).unwrap(),
             },
         );
     }

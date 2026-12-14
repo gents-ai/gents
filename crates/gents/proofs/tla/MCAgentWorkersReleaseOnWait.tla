@@ -1,0 +1,4 @@
+---- MODULE MCAgentWorkersReleaseOnWait ----
+EXTENDS AgentWorkers
+
+====

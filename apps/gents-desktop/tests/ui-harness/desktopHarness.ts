@@ -2554,6 +2554,7 @@ export function createDesktopUiHarness(
         isDefault: agentDid === deployment.node.defaultAgentDid,
         tags: document.tags ?? [],
         requestWorkers: document.request_workers ?? null,
+        waitCap: document.wait_cap ?? null,
         createdAt: null,
       };
       deployment = {
@@ -3997,6 +3998,7 @@ function createDeployment(): DeploymentView {
         isDefault: true,
         tags: [],
         requestWorkers: null,
+        waitCap: null,
         createdAt: STARTED_AT,
       },
       {
@@ -4011,6 +4013,7 @@ function createDeployment(): DeploymentView {
         isDefault: false,
         tags: [],
         requestWorkers: null,
+        waitCap: null,
         createdAt: STARTED_AT,
       },
     ],

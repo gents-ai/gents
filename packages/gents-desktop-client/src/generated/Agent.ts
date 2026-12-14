@@ -4,4 +4,9 @@ export type Agent = { agent_did: string, creation_nonce: string, node_did: strin
 /**
  * Requests this Agent works on at once per level; unset takes the default.
  */
-request_workers?: number | null, created_at?: string | null, };
+request_workers?: number | null,
+/**
+ * Requests of one level that may wait with their worker given back; unset
+ * takes the level's workers (Lean `WorkerLevels.resolveWaitCap`).
+ */
+wait_cap?: number | null, created_at?: string | null, };

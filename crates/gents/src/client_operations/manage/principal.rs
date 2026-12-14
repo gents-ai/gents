@@ -245,6 +245,12 @@ pub(crate) fn agent_edit_from_patch(
                     ),
                 })
             }
+            "wait_cap" => {
+                edit.wait_cap = Some(match value {
+                    None | Some(serde_json::Value::Null) => None,
+                    Some(value) => Some(value.as_i64().context("wait_cap must be a whole number")?),
+                })
+            }
             other => {
                 return Err(agent_failure(AgentOperationError::UnsupportedEditField(
                     other.to_owned(),

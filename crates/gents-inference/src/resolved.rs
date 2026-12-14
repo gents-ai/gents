@@ -111,6 +111,8 @@ pub struct ResolvedAgent {
     pub max_request_retries: u64,
     /// The Agent's own count of requests it works on at once per level.
     pub request_workers: Option<usize>,
+    /// The most of those requests that may wait with their worker given back.
+    pub wait_cap: Option<usize>,
     pub stream_batch_ms: u64,
     pub stream_liveness_timeout: Duration,
     pub provider_idle_timeout: Duration,
@@ -435,6 +437,7 @@ impl std::fmt::Debug for ResolvedAgent {
             )
             .field("max_request_retries", &self.max_request_retries)
             .field("request_workers", &self.request_workers)
+            .field("wait_cap", &self.wait_cap)
             .field("stream_batch_ms", &self.stream_batch_ms)
             .field("stream_liveness_timeout", &self.stream_liveness_timeout)
             .field("provider_idle_timeout", &self.provider_idle_timeout)
@@ -1042,6 +1045,7 @@ mod tests {
             skills: Vec::new(),
             oauth_pool: Vec::new(),
             request_workers: None,
+            wait_cap: None,
         }
     }
 

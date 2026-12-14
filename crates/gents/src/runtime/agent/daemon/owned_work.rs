@@ -130,20 +130,29 @@ where
         lifecycle: &mut RequestLifecycle,
         stream_writer: &DefraStreamWriter,
         request: &AgentRequest,
-        shutdown: nuclei::sync::watch::Receiver<bool>,
-        interrupt_rx: nuclei::sync::watch::Receiver<
-            Option<gents_session::request::interrupt::InterruptIntent>,
-        >,
-        hook_record: Option<&gents_tools::task_hooks::TaskHookRecordHandle>,
+        scope: OwnedWorkScope<'_>,
     ) -> OwnedWorkOutcome {
         use gents_tools::task_hooks::TaskAgentResult;
+
+        let OwnedWorkScope {
+            shutdown,
+            interrupt_rx,
+            hook_record,
+            worker,
+        } = scope;
 
         // Erased so the agent loop's `Send` proof restarts here: through the
         // request, inference, tool-call and store futures the inline proof
         // sits at the trait solver's recursion limit.
         let work: std::pin::Pin<
             Box<dyn std::future::Future<Output = Result<HandleRequestOutcome>> + Send + '_>,
-        > = Box::pin(self.handle_request(lifecycle, stream_writer, shutdown, interrupt_rx.clone()));
+        > = Box::pin(self.handle_request(
+            lifecycle,
+            stream_writer,
+            shutdown,
+            interrupt_rx.clone(),
+            worker,
+        ));
         let result = work.await;
 
         match result {
@@ -305,6 +314,17 @@ async fn lost_execution_ownership(lifecycle: &RequestLifecycle, error: &anyhow::
         return true;
     }
     matches!(lifecycle.owns_execution().await, Ok(false))
+}
+
+/// The stop signals, hook record and worker permit one request's owned work
+/// runs under.
+pub(super) struct OwnedWorkScope<'a> {
+    pub(super) shutdown: nuclei::sync::watch::Receiver<bool>,
+    pub(super) interrupt_rx:
+        nuclei::sync::watch::Receiver<Option<gents_session::request::interrupt::InterruptIntent>>,
+    pub(super) hook_record: Option<&'a gents_tools::task_hooks::TaskHookRecordHandle>,
+    pub(super) worker:
+        Option<&'a std::sync::Arc<crate::runtime::agent::worker_capacity::WorkerLease>>,
 }
 
 pub(super) enum OwnedWorkOutcome {

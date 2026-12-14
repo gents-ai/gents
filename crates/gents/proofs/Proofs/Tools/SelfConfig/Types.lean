@@ -64,10 +64,10 @@ the Rust `validate` typed auth guard. A Task's `command` is host code the Node
 runs on a timer, so only the operator authors it: an Agent cannot edit one, and
 a pack that ships one installs only under the operator's authority grant
 (`--grant-authority`, or the pack authority it gave the installing Agent), as
-a pack plugin does. An Agent's own worker count is the operator's to set, so
-the Agent cannot raise it. -/
+a pack plugin does. An Agent's own worker count and its cap on workerless waits
+are the operator's to set, so the Agent can raise neither. -/
 def protectedKey (t : Target) (k : FieldKey) : Bool :=
-  (t == .task && (k == "agent_did" || k == "command")) || (t == .agent && (k == "creation_nonce" || k == "request_workers")) ||
+  (t == .task && (k == "agent_did" || k == "command")) || (t == .agent && (k == "creation_nonce" || k == "request_workers" || k == "wait_cap")) ||
     k == t.uniqueField || ["node_did", "created_at", "updated_at", "created_by",
     "artifact_bytes", "canonical_args", "signer_did", "provenance"].contains k
 
@@ -95,6 +95,10 @@ theorem node_did_never_writable :
 theorem agent_creation_nonce_protected :
     "creation_nonce" ∈ protectedFields .agent ∧
     "creation_nonce" ∉ writableFields .agent := by decide
+
+theorem agent_wait_cap_is_the_operators :
+    "wait_cap" ∈ protectedFields .agent ∧
+    "wait_cap" ∉ writableFields .agent := by decide
 
 theorem auth_reference_editable : "auth" ∈ writableFields .inferenceBackend := by decide
 

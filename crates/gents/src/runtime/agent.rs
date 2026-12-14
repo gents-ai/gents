@@ -714,6 +714,10 @@ pub(crate) fn agent_config_from_documents(
             .request_workers
             .filter(|&workers| gents_documents::request_workers_valid(workers))
             .and_then(|workers| usize::try_from(workers).ok()),
+        wait_cap: agent_config
+            .wait_cap
+            .filter(|&cap| gents_documents::wait_cap_valid(cap))
+            .and_then(|cap| usize::try_from(cap).ok()),
         system_prompt: context
             .and_then(|context| context.system_prompt.clone())
             .unwrap_or_default(),

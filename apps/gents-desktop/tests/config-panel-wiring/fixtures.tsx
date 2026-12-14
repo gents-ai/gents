@@ -75,6 +75,7 @@ export const deployment: DeploymentView = {
       isDefault: true,
       tags: [],
       requestWorkers: null,
+      waitCap: null,
       createdAt: null,
     },
     {
@@ -89,6 +90,7 @@ export const deployment: DeploymentView = {
       isDefault: false,
       tags: [],
       requestWorkers: null,
+      waitCap: null,
       createdAt: null,
     },
   ],

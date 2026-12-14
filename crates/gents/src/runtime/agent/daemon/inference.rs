@@ -228,6 +228,7 @@ where
             resume_from_history,
             admission,
             capture,
+            worker,
             ..
         } = inputs;
         let PreparedRequestInput {
@@ -364,6 +365,7 @@ where
                         folded_prompts: &folded_prompts,
                         history: &built.messages,
                         wake_notifications: &wake_notifications,
+                        worker,
                     },
                     replay,
                     aggregate_token_budget.clone(),

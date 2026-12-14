@@ -107,6 +107,7 @@ export function AgentEditor({
     ...contextFields(context),
     inferenceProfileId: agent.inferenceProfileId ?? "",
     requestWorkers: agent.requestWorkers == null ? "" : String(agent.requestWorkers),
+    waitCap: agent.waitCap == null ? "" : String(agent.waitCap),
   };
   const [confirmUnused, setConfirmUnused] = useState<AgentContext | null>(null);
   const [newProfile, setNewProfile] = useState<((id: string | null) => void) | null>(
@@ -730,6 +731,15 @@ export function AgentEditor({
           onChange={(v) => d.set("requestWorkers", v)}
           error={errors.requestWorkers}
           placeholder="Default (16)"
+        />
+        <NumberRow
+          id={id("wait-cap")}
+          label="Wait cap"
+          description="Requests of one level that may wait with their worker given back, 0 to 256."
+          value={d.draft.waitCap}
+          onChange={(v) => d.set("waitCap", v)}
+          error={errors.waitCap}
+          placeholder="Default (the workers)"
         />
       </Group>
       <ProfileSheet
