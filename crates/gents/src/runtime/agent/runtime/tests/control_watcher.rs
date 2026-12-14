@@ -182,6 +182,7 @@ impl WatchedAgent {
                 health_events_rx,
                 placement_resolves: nuclei::sync::watch::channel(0).1,
                 shutdown: shutdown_rx,
+                surface_failures: Default::default(),
             },
             timing,
         );

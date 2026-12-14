@@ -643,6 +643,10 @@ pub(super) fn spawn_request_tasks(
     });
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the control watcher takes each startup input as a separate argument"
+)]
 pub(super) fn spawn_control_watcher(
     startup: StartupTasks<'_>,
     background_tasks: &mut JoinSet<BackgroundTaskResult>,
@@ -651,6 +655,7 @@ pub(super) fn spawn_control_watcher(
     control_tool_runtime: ToolRuntimeContext,
     backend_health_events_rx: nuclei::sync::mpsc::Receiver<()>,
     placement_resolves: nuclei::sync::watch::Receiver<u64>,
+    surface_failures: super::surface_failure_log::SurfaceFailureLog,
 ) {
     let StartupTasks {
         agent,
@@ -688,6 +693,7 @@ pub(super) fn spawn_control_watcher(
                         health_events_rx: backend_health_events_rx,
                         placement_resolves,
                         shutdown: control_shutdown,
+                        surface_failures,
                     },
                 )
                 .await,
