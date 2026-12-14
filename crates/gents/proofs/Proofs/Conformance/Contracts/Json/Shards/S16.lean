@@ -1,6 +1,7 @@
 import Proofs.Conformance.Contracts.Json.Vocabularies
 import Proofs.Automation.EventDelivery.WatcherConformance
 import Proofs.Conformance.BackendPreflight
+import Proofs.Conformance.BroadcastTopics
 import Proofs.Conformance.ContractCases.RenderedCapture
 import Proofs.Conformance.Contracts.Json.Callback
 import Proofs.Conformance.DeviceChannel

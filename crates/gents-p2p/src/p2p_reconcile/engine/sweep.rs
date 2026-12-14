@@ -52,15 +52,19 @@ pub async fn run_pairing_reconciler(
         gents_store::subscription_source::subscribe_collections(&node, PAIRING_STATE_COLLECTIONS)?;
     let connections = node.subscribe(&[events::EventName::PeerConnection]);
 
-    run_pairing_reconciler_loop(
-        &admin,
-        &store,
-        subscription,
-        connections,
-        intervals.pairing_sweep,
-        &cancel,
-    )
-    .await;
+    let catch_up_node = node.clone();
+    let catch_up_cancel = cancel.clone();
+    let ((), ()) = futures::join!(
+        run_pairing_reconciler_loop(
+            &admin,
+            &store,
+            subscription,
+            connections,
+            intervals.pairing_sweep,
+            &cancel,
+        ),
+        crate::p2p::broadcast_policy::run_broadcast_catch_up(catch_up_node, catch_up_cancel),
+    );
     Ok(())
 }
 

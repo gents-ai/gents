@@ -45,6 +45,8 @@ tempfile = "3"
 hex = "0.4"
 
 [dev-dependencies]
+blockstore.workspace = true
+cid = "0.11"
 gents-claude = { workspace = true, features = ["transport"] }
 gents-workspace-hack = { workspace = true }
 gents-p2p = { path = ".", features = ["test-fixtures", "typescript"] }

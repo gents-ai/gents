@@ -133,7 +133,7 @@ impl RateLimitFilter {
             .limiter
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let config = if is_worker_poll_report(meta) {
+        let config = if is_worker_poll_report(meta) || is_p2p_broadcast_failure_report(meta) {
             RateLimitConfig {
                 max_per_window: 1,
                 window: Duration::from_secs(60),
@@ -178,4 +178,16 @@ fn is_worker_poll_report(meta: &tracing::Metadata<'_>) -> bool {
         && ["task", "worker", "elapsed_ms", "limit_ms"]
             .iter()
             .all(|field| meta.fields().field(field).is_some())
+}
+
+/// DefraDB's broadcast mutator and broadcaster report per-document broadcast
+/// failures under these targets; cap them to one rate-limited summary per
+/// minute so a burst never floods logs with one line per document.
+fn is_p2p_broadcast_failure_report(meta: &tracing::Metadata<'_>) -> bool {
+    matches!(
+        meta.target(),
+        "db::merge::broadcast_mutator::broadcast"
+            | "db::merge::broadcast_mutator::batch"
+            | "p2p::sync::broadcaster"
+    ) && matches!(*meta.level(), tracing::Level::WARN | tracing::Level::ERROR)
 }

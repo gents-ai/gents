@@ -2105,6 +2105,8 @@ fn resolve_server_p2p_config(
             max_doc_sync_request_doc_ids: p2p::sync::DEFAULT_MAX_DOC_SYNC_REQUEST_DOC_IDS,
             max_pending_dags,
             replicator_retry_intervals: None,
+            publish_document_topics: gents_p2p::p2p::broadcast_policy::GENTS_BROADCAST_TOPIC_POLICY
+                .publishes_document_topics(),
             ..Default::default()
         },
         ..Default::default()

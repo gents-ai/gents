@@ -32,6 +32,11 @@ async fn p2p_node_with_options(
             bind: SocketAddr::from(([127, 0, 0, 1], 0)),
             secret_key_path: None,
             load_persisted_collections: false,
+            sync: defra_node::SyncTuning {
+                publish_document_topics: crate::p2p::broadcast_policy::GENTS_BROADCAST_TOPIC_POLICY
+                    .publishes_document_topics(),
+                ..Default::default()
+            },
             ..Default::default()
         });
     if let Some(did) = node_identity_did {

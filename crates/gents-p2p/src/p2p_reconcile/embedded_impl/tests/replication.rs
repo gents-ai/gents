@@ -1292,3 +1292,611 @@ async fn embedded_p2p_refuses_runtime_local_and_app_collections_before_transport
     sender.shutdown().await.expect("node shutdown");
     receiver.shutdown().await.expect("node shutdown");
 }
+
+#[nuclei::test]
+async fn runtime_writing_past_topic_limit_keeps_broadcasting_and_replicates_every_document() {
+    use defra_node::defra_pinc::{generate_seed, PincAllowlistConfig};
+    use defra_node::{spawn_pinc_hub, PincHubConfig};
+    use gents_store::test_support::transport::{wait_for_connected_peer, wait_for_listen_addr};
+    use gents_store::test_support::STALL_CEILING;
+
+    const TOPIC_LIMIT: usize = 16;
+    const DOC_COUNT: usize = 64;
+    const PRIMARY_SCHEMA: &str = "type TopicBoundNote { seq: Int }";
+    const LATER_SCHEMA: &str = "type TopicBoundLater { tag: String }";
+
+    let hub_scope = gents_store::test_support::test_edge().scope();
+    let mut hub_config = PincHubConfig::new(
+        generate_seed().expect("hub seed"),
+        SocketAddr::from(([127, 0, 0, 1], 0)),
+    );
+    hub_config.members = PincAllowlistConfig::AcceptAll;
+    let (hub_ticket, _hub_handle, hub_task) = spawn_pinc_hub(hub_config, hub_scope.edge().clone())
+        .await
+        .expect("spawn pinc hub");
+
+    let sender_dir = tempfile::tempdir().expect("sender tempdir");
+    let receiver_dir = tempfile::tempdir().expect("receiver tempdir");
+
+    let node_config = |dir: &std::path::Path| PincConfig {
+        bind: SocketAddr::from(([127, 0, 0, 1], 0)),
+        secret_key_path: Some(dir.join("p2p.key")),
+        peer_key: defra_node::PeerKeySource::File,
+        load_persisted_collections: false,
+        max_topics: TOPIC_LIMIT,
+        hubs: vec![hub_ticket.clone()],
+        sync: defra_node::SyncTuning {
+            publish_document_topics: crate::p2p::broadcast_policy::GENTS_BROADCAST_TOPIC_POLICY
+                .publishes_document_topics(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    let sender = Arc::new(
+        EmbeddedNode::builder()
+            .data_path(sender_dir.path())
+            .with_pinc(node_config(sender_dir.path()))
+            .build()
+            .await
+            .expect("sender node"),
+    );
+    let receiver = Arc::new(
+        EmbeddedNode::builder()
+            .data_path(receiver_dir.path())
+            .with_pinc(node_config(receiver_dir.path()))
+            .build()
+            .await
+            .expect("receiver node"),
+    );
+
+    for node in [&sender, &receiver] {
+        node.add_collection(PRIMARY_SCHEMA)
+            .await
+            .expect("add TopicBoundNote");
+    }
+
+    let sender_addr = wait_for_listen_addr(&sender).await;
+    let receiver_addr = wait_for_listen_addr(&receiver).await;
+    let sender_p2p = gents_store::node_access::operations(&sender).expect("sender p2p");
+    let receiver_p2p = gents_store::node_access::operations(&receiver).expect("receiver p2p");
+
+    sender_p2p
+        .connect_peer(&receiver_addr)
+        .await
+        .expect("connect sender to receiver");
+    wait_for_connected_peer(&sender).await;
+    wait_for_connected_peer(&receiver).await;
+
+    let primary = vec!["TopicBoundNote".to_owned()];
+    for p2p in [&sender_p2p, &receiver_p2p] {
+        p2p.add_collections(primary.clone())
+            .await
+            .expect("subscribe TopicBoundNote");
+    }
+    receiver_p2p
+        .add_replicator(
+            primary.clone(),
+            Some(&sender_addr),
+            Default::default(),
+            Vec::new(),
+            None,
+        )
+        .await
+        .expect("receiver admits sender");
+    sender_p2p
+        .add_replicator(
+            primary,
+            Some(&receiver_addr),
+            Default::default(),
+            Vec::new(),
+            None,
+        )
+        .await
+        .expect("sender replicates to receiver");
+
+    let mut arrivals =
+        gents_store::subscription_source::subscribe_collections(&receiver, ["TopicBoundNote"])
+            .expect("subscribe receiver changes");
+
+    for seq in 0..DOC_COUNT {
+        let mutation =
+            format!("mutation {{ create_TopicBoundNote(input: [{{seq: {seq}}}]) {{ _docID }} }}");
+        gents_store::config_client::ConfigAccess::write_local(
+            &sender,
+            "test.topic_limit.create",
+            &mutation,
+        )
+        .await
+        .expect("create TopicBoundNote");
+    }
+
+    let count_primary = || async {
+        let resp = gents_store::graphql::graphql_with_transaction_retry(
+            &receiver,
+            "{ TopicBoundNote { seq } }",
+            "test.topic_limit.read_receiver",
+        )
+        .await
+        .expect("query receiver");
+        resp.data
+            .as_ref()
+            .and_then(|data| data["TopicBoundNote"].as_array())
+            .map_or(0, Vec::len)
+    };
+    while count_primary().await < DOC_COUNT {
+        nuclei::time::timeout(STALL_CEILING, arrivals.recv())
+            .await
+            .unwrap_or_else(|_| panic!("receiver stalled before receiving all {DOC_COUNT} docs"))
+            .expect("change subscription open");
+    }
+    assert_eq!(count_primary().await, DOC_COUNT);
+
+    let sender_status = crate::p2p::observability::observe_embedded_sync_status(&sender)
+        .await
+        .expect("sender sync status");
+    assert_eq!(
+        sender_status.broadcast_failed_total, 0,
+        "writing {DOC_COUNT} docs past topic limit {TOPIC_LIMIT} must not fail broadcasts"
+    );
+
+    // Adding a brand-new collection AFTER writing 4x past the topic limit must
+    // still have topic room and replicate cleanly.
+    for node in [&sender, &receiver] {
+        node.add_collection(LATER_SCHEMA)
+            .await
+            .expect("add TopicBoundLater");
+    }
+    let later = vec!["TopicBoundLater".to_owned()];
+    for p2p in [&sender_p2p, &receiver_p2p] {
+        p2p.add_collections(later.clone())
+            .await
+            .expect("subscribe TopicBoundLater");
+    }
+    receiver_p2p
+        .add_replicator(
+            later.clone(),
+            Some(&sender_addr),
+            Default::default(),
+            Vec::new(),
+            None,
+        )
+        .await
+        .expect("receiver admits later collection");
+    sender_p2p
+        .add_replicator(
+            later,
+            Some(&receiver_addr),
+            Default::default(),
+            Vec::new(),
+            None,
+        )
+        .await
+        .expect("sender replicates later collection");
+
+    let mut later_arrivals =
+        gents_store::subscription_source::subscribe_collections(&receiver, ["TopicBoundLater"])
+            .expect("subscribe later changes");
+    gents_store::config_client::ConfigAccess::write_local(
+        &sender,
+        "test.topic_limit.create_later",
+        r#"mutation { create_TopicBoundLater(input: [{tag: "after-burst"}]) { _docID } }"#,
+    )
+    .await
+    .expect("create TopicBoundLater");
+
+    let has_later = || async {
+        let resp = gents_store::graphql::graphql_with_transaction_retry(
+            &receiver,
+            "{ TopicBoundLater { tag } }",
+            "test.topic_limit.read_later",
+        )
+        .await
+        .expect("query later");
+        resp.data
+            .as_ref()
+            .and_then(|data| data["TopicBoundLater"].as_array())
+            .is_some_and(|rows| rows.iter().any(|row| row["tag"] == "after-burst"))
+    };
+    while !has_later().await {
+        nuclei::time::timeout(STALL_CEILING, later_arrivals.recv())
+            .await
+            .expect("receiver stalled waiting for post-burst collection")
+            .expect("later change subscription open");
+    }
+
+    let sender_status_after = crate::p2p::observability::observe_embedded_sync_status(&sender)
+        .await
+        .expect("sender sync status after later collection");
+    assert_eq!(sender_status_after.broadcast_failed_total, 0);
+
+    sender.shutdown().await.expect("sender shutdown");
+    receiver.shutdown().await.expect("receiver shutdown");
+    hub_scope.close();
+    let _ = hub_task.await;
+}
+
+#[nuclei::test]
+async fn dropped_broadcast_triggers_catch_up_so_peer_receives_every_document() {
+    use gents_store::test_support::transport::{wait_for_connected_peer, wait_for_listen_addr};
+    use gents_store::test_support::STALL_CEILING;
+
+    const SCHEMA: &str = "type CatchUpProbe { label: String }";
+    let sender_dir = tempfile::tempdir().expect("sender tempdir");
+    let receiver_dir = tempfile::tempdir().expect("receiver tempdir");
+
+    // Park the normal replicator retry ladder for 1 hour so the missed document
+    // cannot be delivered by the periodic retry loop; only `run_broadcast_catch_up`
+    // resolving `collection_id -> "CatchUpProbe"` can deliver it during this test.
+    let sender = Arc::new(
+        EmbeddedNode::builder()
+            .data_path(sender_dir.path())
+            .with_pinc(PincConfig {
+                bind: SocketAddr::from(([127, 0, 0, 1], 0)),
+                secret_key_path: None,
+                load_persisted_collections: false,
+                sync: defra_node::SyncTuning {
+                    replicator_retry_intervals: Some(vec![3600]),
+                    publish_document_topics:
+                        crate::p2p::broadcast_policy::GENTS_BROADCAST_TOPIC_POLICY
+                            .publishes_document_topics(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .build()
+            .await
+            .expect("sender node"),
+    );
+    let receiver = Arc::new(
+        EmbeddedNode::builder()
+            .data_path(receiver_dir.path())
+            .with_pinc(PincConfig {
+                bind: SocketAddr::from(([127, 0, 0, 1], 0)),
+                secret_key_path: None,
+                load_persisted_collections: false,
+                sync: defra_node::SyncTuning {
+                    publish_document_topics:
+                        crate::p2p::broadcast_policy::GENTS_BROADCAST_TOPIC_POLICY
+                            .publishes_document_topics(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .build()
+            .await
+            .expect("receiver node"),
+    );
+
+    for node in [&sender, &receiver] {
+        node.add_collection(SCHEMA).await.expect("add CatchUpProbe");
+    }
+
+    let sender_addr = wait_for_listen_addr(&sender).await;
+    let receiver_addr = wait_for_listen_addr(&receiver).await;
+    let sender_p2p = gents_store::node_access::operations(&sender).expect("sender p2p");
+    let receiver_p2p = gents_store::node_access::operations(&receiver).expect("receiver p2p");
+
+    sender_p2p
+        .connect_peer(&receiver_addr)
+        .await
+        .expect("connect");
+    wait_for_connected_peer(&sender).await;
+    wait_for_connected_peer(&receiver).await;
+
+    // Install sender replicator BEFORE receiver admits sender so the initial push
+    // is refused and parked on the 1-hour retry ladder.
+    let collections = vec!["CatchUpProbe".to_owned()];
+    sender_p2p
+        .add_replicator(
+            collections.clone(),
+            Some(&receiver_addr),
+            Default::default(),
+            Vec::new(),
+            None,
+        )
+        .await
+        .expect("sender installs replicator");
+
+    let created = gents_store::config_client::ConfigAccess::write_local(
+        &sender,
+        "test.catch_up.create",
+        r#"mutation { create_CatchUpProbe(input: [{label: "caught-up"}]) { _docID } }"#,
+    )
+    .await
+    .expect("create CatchUpProbe");
+    let doc_id = gents_store::graphql::created_doc_id(&created, "CatchUpProbe").expect("doc_id");
+
+    // Wait until sender has recorded the failed initial push on its retry ladder.
+    let wait_retry_marker = async {
+        loop {
+            let status = crate::p2p::observability::observe_embedded_sync_status(&sender)
+                .await
+                .expect("sender status");
+            if status.push_retry_markers.document_markers > 0
+                && status.push_retry_markers.scheduled_peers > 0
+            {
+                break;
+            }
+            nuclei::task::yield_now().await;
+        }
+    };
+    nuclei::time::timeout(STALL_CEILING, wait_retry_marker)
+        .await
+        .expect("sender parked failed initial push on retry ladder");
+
+    let read_labels = || async {
+        let resp = gents_store::graphql::graphql_with_transaction_retry(
+            &receiver,
+            "{ CatchUpProbe { label } }",
+            "test.catch_up.read_receiver",
+        )
+        .await
+        .expect("query receiver");
+        resp.data
+            .as_ref()
+            .and_then(|data| data["CatchUpProbe"].as_array())
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(|row| row["label"].as_str().map(str::to_owned))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    assert!(
+        read_labels().await.is_empty(),
+        "receiver must not have the doc before catch-up"
+    );
+
+    // Now admit sender on receiver; sender's retry ladder remains parked for 1 hour.
+    receiver_p2p
+        .add_replicator(
+            collections,
+            Some(&sender_addr),
+            Default::default(),
+            Vec::new(),
+            None,
+        )
+        .await
+        .expect("receiver admits sender");
+
+    let (ready_tx, ready_rx) = futures::channel::oneshot::channel();
+    let cancel = nuclei::sync::CancellationToken::new();
+    let catch_up_task = nuclei::spawn(
+        crate::p2p::broadcast_policy::run_broadcast_catch_up_with_ready(
+            sender.clone(),
+            cancel.clone(),
+            Some(ready_tx),
+        ),
+    );
+    ready_rx.await.expect("catch-up subscription armed");
+
+    let mut arrivals =
+        gents_store::subscription_source::subscribe_collections(&receiver, ["CatchUpProbe"])
+            .expect("subscribe receiver");
+    let col_id = collection_id(&sender, "CatchUpProbe");
+    assert_ne!(
+        col_id, "CatchUpProbe",
+        "event must carry a real DefraDB collection ID distinct from the collection name"
+    );
+    sender.database().event_bus().expect("event bus").publish(
+        events::Message::p2p_broadcast_dropped(events::P2PBroadcastDroppedData {
+            cid: Default::default(),
+            doc_id,
+            collection_id: col_id,
+        }),
+    );
+
+    while !read_labels().await.iter().any(|label| label == "caught-up") {
+        nuclei::time::timeout(STALL_CEILING, arrivals.recv())
+            .await
+            .expect("receiver stalled waiting for caught-up doc")
+            .expect("change subscription open");
+    }
+
+    cancel.cancel();
+    nuclei::time::timeout(STALL_CEILING, catch_up_task)
+        .await
+        .expect("catch-up task cancelled promptly");
+    sender.shutdown().await.expect("sender shutdown");
+    receiver.shutdown().await.expect("receiver shutdown");
+}
+
+#[nuclei::test]
+async fn dropped_broadcast_catch_up_preserves_replicator_filters() {
+    use defra_p2p_adapter::{ReplicationFilter, ReplicationFilters};
+    use gents_store::test_support::transport::{wait_for_connected_peer, wait_for_listen_addr};
+    use gents_store::test_support::STALL_CEILING;
+
+    const SCHEMA: &str = "type CatchUpFiltered { scope: String @immutable label: String }";
+    let sender_dir = tempfile::tempdir().expect("sender tempdir");
+    let receiver_dir = tempfile::tempdir().expect("receiver tempdir");
+
+    let sender = Arc::new(
+        EmbeddedNode::builder()
+            .data_path(sender_dir.path())
+            .with_pinc(PincConfig {
+                bind: SocketAddr::from(([127, 0, 0, 1], 0)),
+                secret_key_path: None,
+                load_persisted_collections: false,
+                sync: defra_node::SyncTuning {
+                    replicator_retry_intervals: Some(vec![3600]),
+                    publish_document_topics:
+                        crate::p2p::broadcast_policy::GENTS_BROADCAST_TOPIC_POLICY
+                            .publishes_document_topics(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .build()
+            .await
+            .expect("sender node"),
+    );
+    let receiver = Arc::new(
+        EmbeddedNode::builder()
+            .data_path(receiver_dir.path())
+            .with_pinc(PincConfig {
+                bind: SocketAddr::from(([127, 0, 0, 1], 0)),
+                secret_key_path: None,
+                load_persisted_collections: false,
+                sync: defra_node::SyncTuning {
+                    publish_document_topics:
+                        crate::p2p::broadcast_policy::GENTS_BROADCAST_TOPIC_POLICY
+                            .publishes_document_topics(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .build()
+            .await
+            .expect("receiver node"),
+    );
+
+    for node in [&sender, &receiver] {
+        node.add_collection(SCHEMA)
+            .await
+            .expect("add CatchUpFiltered");
+    }
+
+    let sender_addr = wait_for_listen_addr(&sender).await;
+    let receiver_addr = wait_for_listen_addr(&receiver).await;
+    let sender_p2p = gents_store::node_access::operations(&sender).expect("sender p2p");
+    let receiver_p2p = gents_store::node_access::operations(&receiver).expect("receiver p2p");
+
+    sender_p2p
+        .connect_peer(&receiver_addr)
+        .await
+        .expect("connect");
+    wait_for_connected_peer(&sender).await;
+    wait_for_connected_peer(&receiver).await;
+
+    let collections = vec!["CatchUpFiltered".to_owned()];
+    let mut filters = ReplicationFilters::new();
+    filters.insert(
+        "CatchUpFiltered".to_owned(),
+        ReplicationFilter::eq("scope", serde_json::json!("allowed")),
+    );
+    sender_p2p
+        .add_replicator(
+            collections.clone(),
+            Some(&receiver_addr),
+            filters,
+            Vec::new(),
+            None,
+        )
+        .await
+        .expect("sender installs filtered replicator");
+
+    let blocked_created = gents_store::config_client::ConfigAccess::write_local(
+        &sender,
+        "test.catch_up_filter.create_blocked",
+        r#"mutation { create_CatchUpFiltered(input: [{scope: "blocked", label: "secret"}]) { _docID } }"#,
+    )
+    .await
+    .expect("create blocked doc");
+    let blocked_id =
+        gents_store::graphql::created_doc_id(&blocked_created, "CatchUpFiltered").expect("id");
+
+    let allowed_created = gents_store::config_client::ConfigAccess::write_local(
+        &sender,
+        "test.catch_up_filter.create_allowed",
+        r#"mutation { create_CatchUpFiltered(input: [{scope: "allowed", label: "visible"}]) { _docID } }"#,
+    )
+    .await
+    .expect("create allowed doc");
+    let allowed_id =
+        gents_store::graphql::created_doc_id(&allowed_created, "CatchUpFiltered").expect("id");
+
+    let wait_retry_marker = async {
+        loop {
+            let status = crate::p2p::observability::observe_embedded_sync_status(&sender)
+                .await
+                .expect("sender status");
+            if status.push_retry_markers.document_markers > 0
+                && status.push_retry_markers.scheduled_peers > 0
+            {
+                break;
+            }
+            nuclei::task::yield_now().await;
+        }
+    };
+    nuclei::time::timeout(STALL_CEILING, wait_retry_marker)
+        .await
+        .expect("sender parked failed initial filtered push on retry ladder");
+
+    receiver_p2p
+        .add_replicator(
+            collections,
+            Some(&sender_addr),
+            Default::default(),
+            Vec::new(),
+            None,
+        )
+        .await
+        .expect("receiver admits sender");
+
+    let (ready_tx, ready_rx) = futures::channel::oneshot::channel();
+    let cancel = nuclei::sync::CancellationToken::new();
+    let catch_up_task = nuclei::spawn(
+        crate::p2p::broadcast_policy::run_broadcast_catch_up_with_ready(
+            sender.clone(),
+            cancel.clone(),
+            Some(ready_tx),
+        ),
+    );
+    ready_rx.await.expect("catch-up subscription armed");
+
+    let mut arrivals =
+        gents_store::subscription_source::subscribe_collections(&receiver, ["CatchUpFiltered"])
+            .expect("subscribe receiver");
+    let col_id = collection_id(&sender, "CatchUpFiltered");
+    let bus = sender.database().event_bus().expect("event bus");
+    // Emit both blocked and allowed docs in the same drop burst: blocked must
+    // be filtered out while allowed is delivered by catch-up.
+    for doc_id in [blocked_id, allowed_id] {
+        bus.publish(events::Message::p2p_broadcast_dropped(
+            events::P2PBroadcastDroppedData {
+                cid: Default::default(),
+                doc_id,
+                collection_id: col_id.clone(),
+            },
+        ));
+    }
+
+    let read_labels = || async {
+        let resp = gents_store::graphql::graphql_with_transaction_retry(
+            &receiver,
+            "{ CatchUpFiltered { scope label } }",
+            "test.catch_up_filter.read_receiver",
+        )
+        .await
+        .expect("query receiver");
+        resp.data
+            .as_ref()
+            .and_then(|data| data["CatchUpFiltered"].as_array())
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(|row| row["label"].as_str().map(str::to_owned))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    while !read_labels().await.iter().any(|label| label == "visible") {
+        nuclei::time::timeout(STALL_CEILING, arrivals.recv())
+            .await
+            .expect("receiver stalled waiting for allowed caught-up doc")
+            .expect("change subscription open");
+    }
+    assert_eq!(
+        read_labels().await,
+        vec!["visible".to_owned()],
+        "catch-up must never push a document outside the replicator's filter"
+    );
+
+    cancel.cancel();
+    nuclei::time::timeout(STALL_CEILING, catch_up_task)
+        .await
+        .expect("catch-up task cancelled promptly");
+    sender.shutdown().await.expect("sender shutdown");
+    receiver.shutdown().await.expect("receiver shutdown");
+}
