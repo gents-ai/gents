@@ -226,7 +226,7 @@ pub(crate) async fn model_agent_apply(
             .map_err(anyhow::Error::from)?,
         );
     }
-    agent_apply_access(
+    let receipt = agent_apply_access(
         &ConfigAccess::local_managed_agent(core.node_handle(), actor, identity)?,
         core.node_did(),
         &args,
@@ -242,5 +242,35 @@ pub(crate) async fn model_agent_apply(
             attempt,
         },
     )
-    .await
+    .await?;
+    if let Ok(runtime) = core.runtime_identity() {
+        if AgentCreateOperation::for_verb(requested_operation(&args)).is_some() {
+            if let Err(error) = gents_store::identity::enroll_managed_tenant_agent_member(
+                &core.node_handle(),
+                runtime,
+                &receipt.agent.agent_did,
+            )
+            .await
+            {
+                tracing::warn!(
+                    agent_did = %receipt.agent.agent_did,
+                    error = %gents_protocol::error_chain::ErrorChain(&error),
+                    "post-commit managed tenant specialist enrollment failed after Agent creation committed"
+                );
+            }
+        }
+        if let Err(error) = gents_store::config_client::reconcile_tool_permissions_as_node(
+            &core.node_handle(),
+            runtime,
+        )
+        .await
+        {
+            tracing::warn!(
+                agent_did = %receipt.agent.agent_did,
+                error = %gents_protocol::error_chain::ErrorChain(&error),
+                "post-commit deferred tool-permission reconciliation failed; durable Systemstore marker remains pending"
+            );
+        }
+    }
+    Ok(receipt)
 }

@@ -24,8 +24,8 @@ use super::inference_backend::{
 use super::InferenceBackend;
 #[cfg(test)]
 use apply::confirm_removal;
-pub(crate) use apply::find_node_doc_id;
 pub use apply::{configuration_node_doc, ConfigurationNodeBinding};
+pub(crate) use apply::{find_node_doc_id, resolve_parent_resource_in_txn};
 pub use apply::{
     grant_node_administration, grant_selected_self_configuration, provision_admin_engineer,
     provision_tenant_engineer, revoke_node_administration,

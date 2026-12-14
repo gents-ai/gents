@@ -53,9 +53,20 @@ pub async fn write_tools_document_in_txn(
     tools: &Tools,
     policy: &dyn crate::inference_backend::AdvertisedProfilePolicy,
 ) -> std::result::Result<(), ToolsWriteError> {
+    write_tools_document_for_tenant_in_txn(txn, tools, None, policy).await
+}
+
+pub async fn write_tools_document_for_tenant_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    tools: &Tools,
+    tenant_id: Option<&str>,
+    policy: &dyn crate::inference_backend::AdvertisedProfilePolicy,
+) -> std::result::Result<(), ToolsWriteError> {
     tools.validate().map_err(ToolsWriteError::Invalid)?;
-    let value =
-        serde_json::to_value(tools).map_err(|error| ToolsWriteError::Invalid(error.into()))?;
+    let value = crate::stamp_tenant_metadata(
+        serde_json::to_value(tools).map_err(|error| ToolsWriteError::Invalid(error.into()))?,
+        tenant_id,
+    );
     let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
         collection: Collection::Tools,
         add: value.clone(),

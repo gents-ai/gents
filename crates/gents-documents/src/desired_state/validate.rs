@@ -105,47 +105,52 @@ pub(super) async fn validate_trigger_document_fields(
     for document in plan.documents() {
         let (document_owner, id) = document_identity(document.collection, &document.add)?;
         if document_owner == owner {
-            written.insert((document.collection, id.to_owned()));
+            let tenant_id = super::plan::document_tenant_id(document.collection, &document.add);
+            written.insert((document.collection, tenant_id.to_owned(), id.to_owned()));
         }
     }
     if written.is_empty() {
         return Ok(());
     }
-    let lookup = |collection: Collection, id: &str| {
+    let lookup = |collection: Collection, tenant_id: &str, id: &str| {
         references
-            .documents()
-            .find(|((kind, key), _)| *kind == collection && key == id)
+            .scoped_documents()
+            .find(|((kind, tid, key), _)| *kind == collection && tid == tenant_id && key == id)
             .map(|(_, value)| value.clone())
     };
     let triggers = references
-        .documents()
-        .filter(|((collection, _), _)| *collection == Collection::Trigger)
-        .map(|(_, value)| {
-            serde_json::from_value::<crate::Trigger>(super::projection::strip_tenant_metadata(
-                value,
-            ))
+        .scoped_documents()
+        .filter(|((collection, _, _), _)| *collection == Collection::Trigger)
+        .map(|((_, tenant_id, _), value)| {
+            super::projection::decode_desired_state_document::<crate::Trigger>(value)
+                .map(|trigger| (tenant_id.clone(), trigger))
         })
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    for trigger in triggers {
+    for (tenant_id, trigger) in triggers {
         let crate::TriggerSource::Event { event_source_id } = &trigger.source else {
             continue;
         };
-        if !written.contains(&(Collection::Trigger, trigger.trigger_id.clone()))
-            && !written.contains(&(Collection::Task, trigger.task_id.clone()))
-            && !written.contains(&(Collection::EventSource, event_source_id.clone()))
+        if !written.contains(&(
+            Collection::Trigger,
+            tenant_id.clone(),
+            trigger.trigger_id.clone(),
+        )) && !written.contains(&(Collection::Task, tenant_id.clone(), trigger.task_id.clone()))
+            && !written.contains(&(
+                Collection::EventSource,
+                tenant_id.clone(),
+                event_source_id.clone(),
+            ))
         {
             continue;
         }
         let (Some(task), Some(source)) = (
-            lookup(Collection::Task, &trigger.task_id),
-            lookup(Collection::EventSource, event_source_id),
+            lookup(Collection::Task, &tenant_id, &trigger.task_id),
+            lookup(Collection::EventSource, &tenant_id, event_source_id),
         ) else {
             continue;
         };
-        let task: crate::Task =
-            serde_json::from_value(super::projection::strip_tenant_metadata(&task))?;
-        let source: crate::EventSource =
-            serde_json::from_value(super::projection::strip_tenant_metadata(&source))?;
+        let task: crate::Task = super::projection::decode_desired_state_document(&task)?;
+        let source: crate::EventSource = super::projection::decode_desired_state_document(&source)?;
         let Some(fields) = declared_fields(txn, &source.source_collection, introspected).await?
         else {
             continue;

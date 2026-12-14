@@ -264,6 +264,95 @@ pub async fn read_desired_state_document_in_txn(
         .map(|(_, value)| super::projection::strip_tenant_metadata(&value)))
 }
 
+pub async fn read_desired_state_documents_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    collection: Collection,
+    owner: &str,
+    ids: &[&str],
+) -> Result<BTreeMap<String, Value>> {
+    Ok(read_records(txn, collection, owner, ids)
+        .await?
+        .into_iter()
+        .map(|(id, (_, value))| (id, super::projection::strip_tenant_metadata(&value)))
+        .collect())
+}
+
+pub async fn read_desired_state_typed_in_txn<T>(
+    txn: &ConfigApplyTxn<'_>,
+    collection: Collection,
+    owner: &str,
+    id: &str,
+) -> Result<Option<T>>
+where
+    T: serde::de::DeserializeOwned,
+{
+    read_record(txn, collection, owner, id)
+        .await?
+        .map(|(_, value)| {
+            super::projection::decode_desired_state_document(&value)
+                .with_context(|| format!("decoding {} {id:?}", collection.graphql_type()))
+        })
+        .transpose()
+}
+
+pub async fn read_desired_state_typed_scoped_in_txn<T>(
+    txn: &ConfigApplyTxn<'_>,
+    collection: Collection,
+    owner: &str,
+    tenant_id: &str,
+    id: &str,
+) -> Result<Option<T>>
+where
+    T: serde::de::DeserializeOwned,
+{
+    read_record_scoped(txn, collection, owner, tenant_id, id)
+        .await?
+        .map(|(_, value)| {
+            super::projection::decode_desired_state_document(&value)
+                .with_context(|| format!("decoding {} {id:?}", collection.graphql_type()))
+        })
+        .transpose()
+}
+
+pub async fn read_desired_state_typed_record_in_txn<T>(
+    txn: &ConfigApplyTxn<'_>,
+    collection: Collection,
+    owner: &str,
+    id: &str,
+) -> Result<Option<(String, T)>>
+where
+    T: serde::de::DeserializeOwned,
+{
+    read_record(txn, collection, owner, id)
+        .await?
+        .map(|(doc_id, value)| {
+            let decoded = super::projection::decode_desired_state_document(&value)
+                .with_context(|| format!("decoding {} {id:?}", collection.graphql_type()))?;
+            Ok((doc_id, decoded))
+        })
+        .transpose()
+}
+
+pub async fn read_desired_state_typed_records_in_txn<T>(
+    txn: &ConfigApplyTxn<'_>,
+    collection: Collection,
+    owner: &str,
+    ids: &[&str],
+) -> Result<BTreeMap<String, (String, T)>>
+where
+    T: serde::de::DeserializeOwned,
+{
+    read_records(txn, collection, owner, ids)
+        .await?
+        .into_iter()
+        .map(|(id, (doc_id, value))| {
+            let decoded = super::projection::decode_desired_state_document(&value)
+                .with_context(|| format!("decoding {} {id:?}", collection.graphql_type()))?;
+            Ok((id, (doc_id, decoded)))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 pub(crate) async fn expect_existing_documents_unchanged(
     txn: &ConfigApplyTxn<'_>,

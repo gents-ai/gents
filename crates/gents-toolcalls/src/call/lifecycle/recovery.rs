@@ -1261,7 +1261,7 @@ async fn lookup_parent_request(
     let query = format!(
         r#"{{ AgentRequest(filter: {{ {filter} }}, limit: 2) {{
             _docID request_id node_did requester_did session_id agent_did lifecycle_state
-            caused_by_trigger_id request_hop workspace_id workspace_authority
+            caused_by_trigger_id caused_by_trigger_doc_id request_hop workspace_id workspace_authority
             workspace_owner_node_did workspace_seal_hash
         }} }}"#
     );

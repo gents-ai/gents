@@ -135,6 +135,10 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
             0,
             cluster.primary(),
             tenant.primary_access(),
+            StageRunOptions {
+                quiet_for: SETTLE_QUIET,
+                seen_prompt_stage: false,
+            },
         ));
         nuclei::time::timeout(Duration::from_secs(5), async {
             nuclei::select! {
@@ -242,13 +246,14 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
         if cancel_stage {
             let cancel = CancellationToken::new();
             cancel.cancel();
-            let (terminal, stopped) = nuclei::time::timeout(
+            let (terminal, stopped, cancelled) = nuclei::time::timeout(
                 Duration::from_secs(30),
                 observe_stage_terminal(client, &cancel, cluster.primary(), &request_id, None),
             )
             .await
             .expect("stage cancellation must settle active inference");
             assert!(stopped);
+            assert!(cancelled);
             assert_eq!(
                 terminal.unwrap().terminal_state,
                 Some(RequestLifecycleState::Interrupted)
@@ -367,6 +372,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
             bindings: None,
         },
         &stage,
+        false,
     )
     .await;
 
@@ -440,6 +446,7 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
                 bindings: None,
             },
             &stage,
+            false,
         ),
     )
     .await
@@ -579,6 +586,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
                 bindings: None,
             },
             &stage,
+            false,
         ),
     )
     .await;
@@ -630,9 +638,10 @@ async fn a_request_that_settled_before_its_runtime_exited_keeps_its_outcome() {
     assert!(!node.is_running());
 
     nuclei::time::pause();
-    let (observed, stopped) =
+    let (observed, stopped, cancelled) =
         observe_stage_terminal(&access, &CancellationToken::new(), &node, request_id, None).await;
     nuclei::time::resume();
+    assert!(!cancelled);
 
     let observed = observed.expect("settled request should remain observable after exit");
     assert_eq!(
@@ -653,4 +662,262 @@ async fn a_request_that_settled_before_its_runtime_exited_keeps_its_outcome() {
 
 async fn seed_request(home: &EmbeddedHome, request_id: &str) {
     seed_request_with_state(home, request_id, "completed").await;
+}
+
+#[test]
+fn settle_cancellation_does_not_erase_decided_stage_subject_failure() {
+    assert!(!stage_cancelled(
+        false,
+        true,
+        Some((OutcomeKind::Tool, None))
+    ));
+    assert!(!stage_cancelled(
+        false,
+        true,
+        Some((OutcomeKind::ModelAcceptance, None))
+    ));
+    assert!(!stage_cancelled(
+        false,
+        true,
+        Some((OutcomeKind::Provider, Some(crate::ProviderReason::Rejected)))
+    ));
+    assert!(stage_cancelled(false, true, None));
+    assert!(stage_cancelled(
+        false,
+        true,
+        Some((OutcomeKind::Infrastructure, None))
+    ));
+    assert!(stage_cancelled(
+        false,
+        true,
+        Some((
+            OutcomeKind::Provider,
+            Some(crate::ProviderReason::Unavailable)
+        ))
+    ));
+    assert!(stage_cancelled(
+        true,
+        false,
+        Some((OutcomeKind::Runtime, None))
+    ));
+}
+
+#[nuclei::test]
+async fn a_continuation_capture_error_populates_failure_detail() {
+    use crate::checks::CheckRegistry;
+    use crate::runner::executor::TrialEvidence;
+    use crate::runner::grade::grade;
+    use crate::runner::review::StageReview;
+    use gents_documents::{EvalCase, EvalContinuation};
+    use gents_inference::test_support::scripted_backend::{
+        ScriptedBackend, StreamPlan, StreamResponse,
+    };
+
+    let marker = "continuation-capture-error-prompt";
+    let backend = ScriptedBackend::start_with_plans(
+        "frozen-model",
+        vec![StreamPlan::new(
+            marker,
+            vec![StreamResponse::text("completed first pass")],
+        )],
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (home, spec, agent_did) = Box::pin(
+        EmbeddedTrial::new(dir.path(), "continuation-detail")
+            .with_spec(|spec| spec.inference.backend["endpoint"] = json!(backend.endpoint()))
+            .install(),
+    )
+    .await;
+    let (runtime, _) = Box::pin(boot_runtime(
+        &home,
+        home.node_identity.clone(),
+        DocumentRuntimeOptions::default(),
+    ))
+    .await
+    .unwrap();
+    let locator = TrialLocator {
+        trial_node_did: home.did().to_string(),
+        peer_node_dids: Vec::new(),
+        session_id: "continuation-detail-session".to_string(),
+        home_hint: None,
+    };
+    let scope = TrialScopeHandle::new(crate::runner::embedded::executor::scope::TrialScope::new(
+        home.did(),
+        &locator.session_id,
+    ));
+    let stage = StageSpec {
+        stage_id: "build".to_string(),
+        prompt: marker.to_string(),
+        seed: None,
+        expect_fire: true,
+        deadline_secs: None,
+        settle: true,
+        continuation: Some(EvalContinuation {
+            prompt: "Continue.".to_string(),
+            max: 1,
+            until: "receipts".to_string(),
+        }),
+        review_previous: false,
+        node: None,
+        captures: vec![Capture::Documents {
+            name: "receipts".to_string(),
+            collection: "SourceReceipt".to_string(),
+            filter: json!({"node_did": {"_eq": "$trial"}}),
+            fields: vec!["outcome".to_string()],
+            signer: false,
+            signed_by: None,
+            node: None,
+        }],
+    };
+    let (cluster, tenant) = cluster_for_booted(
+        home,
+        runtime,
+        watch::channel(None).1,
+        &spec.evaluator_did,
+        &dir.path().join("workspace"),
+    );
+
+    let evidence = run_stage_with_quiet(
+        &spec,
+        &StageEnv {
+            agent_did: &agent_did,
+            peer_agent_dids: &[],
+            cancel: &CancellationToken::new(),
+            cluster: &cluster,
+            tenant: &tenant,
+            locator: &locator,
+            scope: &scope,
+            fixture: None,
+            bindings: None,
+        },
+        &stage,
+        Duration::ZERO,
+    )
+    .await;
+    cluster.shutdown().await;
+
+    assert_failure_class(
+        evidence.failure_kind,
+        OutcomeKind::Infrastructure,
+        crate::EvidenceClass::NotEvidence,
+    );
+    let detail = evidence
+        .failure_detail
+        .clone()
+        .expect("continuation capture failure must populate failure_detail");
+    assert!(
+        detail.contains("receipts") && detail.contains("node_did"),
+        "expected detail to name capture and underlying error, got: {detail}"
+    );
+
+    let case: EvalCase = serde_json::from_value(json!({
+        "case_id": "continuation-detail",
+        "split": "train",
+        "stages": [{
+            "stage_id": "build",
+            "prompt": marker,
+            "checks": [{
+                "check": "captured_rows_count",
+                "tier": "acceptance",
+                "params": {"name": "receipts", "min": 1}
+            }]
+        }]
+    }))
+    .unwrap();
+    let summary = StageReview::new(&case).summarize(&evidence);
+    assert_eq!(summary["failure_detail"], detail);
+    assert_eq!(summary["checks"][0]["detail"], detail);
+
+    let trial = TrialEvidence {
+        stages: vec![evidence],
+        ..crate::runner::scripted::ScriptedExecutor::not_evidence(&locator.trial_node_did)
+    };
+    let verdicts = grade(&case, &trial, &CheckRegistry::builtin());
+    assert_eq!(verdicts.len(), 1);
+    assert_eq!(verdicts[0].kind, OutcomeKind::Infrastructure);
+    assert_eq!(verdicts[0].raw["reason_code"], "stage_failed");
+    assert_eq!(verdicts[0].raw["detail"], detail);
+}
+
+#[nuclei::test]
+async fn breaking_fixture_schema_seed_stage_surfaces_model_acceptance_not_not_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, mut spec, _installed) = EmbeddedTrial::new(dir.path(), "seed-schema-incompatible")
+        .install()
+        .await;
+    // Live schema omits the fixture's required `status` field.
+    let owner =
+        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    install_schema(&owner, "type FleetOrder { order_id: String }")
+        .await
+        .unwrap();
+    spec.fixtures
+        .schemas
+        .push("type FleetOrder { order_id: String status: String }".to_owned());
+    let stage = StageSpec {
+        stage_id: "seed-after-edit".into(),
+        prompt: String::new(),
+        seed: Some(FixtureDocument {
+            collection: "FleetOrder".into(),
+            document: json!({"order_id": "ord-1", "status": "open"}),
+            session_readers: Vec::new(),
+            session_agent_owned: false,
+            expired_client_request: false,
+        }),
+        expect_fire: true,
+        deadline_secs: None,
+        settle: false,
+        continuation: None,
+        review_previous: false,
+        node: None,
+        captures: Vec::new(),
+    };
+    let locator = TrialLocator {
+        trial_node_did: home.did().to_string(),
+        peer_node_dids: Vec::new(),
+        session_id: "s".into(),
+        home_hint: None,
+    };
+    let (_ready_tx, ready) = watch::channel(Some(Ok(())));
+    let scope = TrialScopeHandle::new(crate::runner::embedded::executor::scope::TrialScope::new(
+        home.did(),
+        &locator.session_id,
+    ));
+    let (cluster, tenant) = cluster_for_exited(home, ready, &spec.evaluator_did, Path::new("."));
+    let cancel = CancellationToken::new();
+    let stage_env = StageEnv {
+        agent_did: "did:test:unselected",
+        peer_agent_dids: &[],
+        cancel: &cancel,
+        cluster: &cluster,
+        tenant: &tenant,
+        locator: &locator,
+        scope: &scope,
+        fixture: None,
+        bindings: None,
+    };
+    let post_prompt = run_stage(&spec, &stage_env, &stage, true).await;
+    assert_failure_class(
+        post_prompt.failure_kind,
+        OutcomeKind::ModelAcceptance,
+        crate::EvidenceClass::Fail,
+    );
+    assert!(
+        post_prompt
+            .failure_detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("FleetOrder") && detail.contains("status")),
+        "{:?}",
+        post_prompt.failure_detail
+    );
+
+    // Pre-prompt incompatibility cannot be the subject's fault -> Infrastructure (not_evidence).
+    let pre_prompt = run_stage(&spec, &stage_env, &stage, false).await;
+    assert_failure_class(
+        pre_prompt.failure_kind,
+        OutcomeKind::Infrastructure,
+        crate::EvidenceClass::NotEvidence,
+    );
+    cluster.shutdown().await;
 }

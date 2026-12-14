@@ -40,7 +40,19 @@ def cases : List Case := [
   { name := "capture-order", raw := "", captures := [capture "First snapshot", capture "Second snapshot"] },
   { name := "empty-capture", raw := "", captures := [capture ""] },
   { name := "whitespace-capture", raw := "", fallback := "\t\n", captures := [capture " \n\t"] },
-  { name := "long-capture-bounded-prompt", raw := "", captures := [capture (String.mk (List.replicate 1000 '界'))] }
+  { name := "long-capture-bounded-prompt", raw := "", captures := [capture (String.mk (List.replicate 1000 '界'))] },
+  { name := "voice-opening-note", raw := "", fallback := "[voice-note] this is spoken\nOpen sagax." },
+  { name := "voice-opening-note-with-glossary-multiline", raw := "",
+    fallback := "[voice-note] spoken Names: \"Saga X\" = sagax.\nCheck sagax logs\nand report back" },
+  { name := "voice-opening-note-leading-unicode-whitespace", raw := "",
+    fallback := " \u00a0[voice-note] spoken\nRun the tests." },
+  { name := "voice-note-marker-alone", raw := "", fallback := "[voice-note]\nOkay." },
+  { name := "voice-note-only", raw := "", fallback := "[voice-note] cut off before you heard any reply" },
+  { name := "voice-note-only-falls-back-to-capture", raw := "",
+    fallback := "[voice-note] this is spoken\n   ",
+    captures := [capture "Inspect voice dictionary"] },
+  { name := "voice-note-inline-preserved", raw := "",
+    fallback := "Explain [voice-note] handling" }
 ]
 
 structure GenerationOutput where

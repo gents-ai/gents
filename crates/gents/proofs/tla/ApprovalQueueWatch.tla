@@ -1,6 +1,6 @@
 ---- MODULE ApprovalQueueWatch ----
 \* lean: none
-\* crates: gents-tools
+\* crates: gents-tools, gents-desktop-bridge
 
 \* One approval waiter (`approval::ask` calling `write_atomic`) and one test
 \* observer (`approval::testing::wait_for_question` / `observe`) watching the
@@ -18,16 +18,26 @@
 \* Safeguards, removed by constants:
 \*   FilterListenerOnly  drop kqueue events attributed to `.listening`
 \*   NonRecursiveInit    do not pre-register `.listening` in `kqueue.watches`
+\*   SerializeRenewal   keep unsubscribe outside the desktop listener's
+\*                      subscription read and .listening timestamp write
 
-CONSTANTS FilterListenerOnly, NonRecursiveInit
+CONSTANTS FilterListenerOnly, NonRecursiveInit, SerializeRenewal
 
 VARIABLES tempCreated, requestVisible, dirDirty, listenerWatched,
           pendingWake, observerPhase, seen, fallback
 
-vars == <<tempCreated, requestVisible, dirDirty, listenerWatched,
+VARIABLES subscribed, renewing, lateMark
+
+queueVars == <<tempCreated, requestVisible, dirDirty, listenerWatched,
           pendingWake, observerPhase, seen, fallback>>
 
+listenerVars == <<subscribed, renewing, lateMark>>
+vars == <<queueVars, listenerVars>>
+
 Init ==
+  /\ subscribed = TRUE
+  /\ renewing = FALSE
+  /\ lateMark = FALSE
   /\ tempCreated = FALSE
   /\ requestVisible = FALSE
   /\ dirDirty = FALSE
@@ -89,9 +99,28 @@ TimeoutFallback ==
 
 Done ==
   /\ seen
-  /\ UNCHANGED vars
+  /\ UNCHANGED queueVars
 
-Next ==
+\* A heartbeat or filesystem wake starts one renewal. A borrowed nuclei
+\* watch value remains readable even after another thread replaces it.
+ReadSubscription ==
+  /\ subscribed /\ ~renewing
+  /\ renewing' = TRUE
+  /\ UNCHANGED <<subscribed, lateMark, queueVars>>
+
+RefreshMark ==
+  /\ renewing
+  /\ renewing' = FALSE
+  /\ lateMark' = ~subscribed
+  /\ UNCHANGED <<subscribed, queueVars>>
+
+LastUnsubscribe ==
+  /\ subscribed
+  /\ (~SerializeRenewal \/ ~renewing)
+  /\ subscribed' = FALSE
+  /\ UNCHANGED <<renewing, lateMark, queueVars>>
+
+QueueStep ==
   \/ WriteTemp
   \/ PersistRequest
   \/ KqueueDeliverListener
@@ -101,17 +130,24 @@ Next ==
   \/ TimeoutFallback
   \/ Done
 
+Next ==
+  \/ (QueueStep /\ UNCHANGED listenerVars)
+  \/ ReadSubscription
+  \/ RefreshMark
+  \/ LastUnsubscribe
+
 Spec ==
   /\ Init
   /\ [][Next]_vars
-  /\ WF_vars(WriteTemp)
-  /\ WF_vars(PersistRequest)
-  /\ WF_vars(KqueueDeliverListener)
-  /\ WF_vars(KqueueDeliverOther)
-  /\ WF_vars(ObserverWake)
-  /\ WF_vars(ObserverRead)
-  /\ WF_vars(TimeoutFallback)
+  /\ WF_queueVars(WriteTemp)
+  /\ WF_queueVars(PersistRequest)
+  /\ WF_queueVars(KqueueDeliverListener)
+  /\ WF_queueVars(KqueueDeliverOther)
+  /\ WF_queueVars(ObserverWake)
+  /\ WF_queueVars(ObserverRead)
+  /\ WF_queueVars(TimeoutFallback)
 
+NoLateMark == ~lateMark
 WokenByEvents == ~fallback
 Seen == <> seen
 ====

@@ -23,7 +23,9 @@ use gents_store::identity::{
     create_tenant, grant_shared_backend_to_tenant, KeyIdentity, NodeIdentity,
     TENANT_ENGINEER_NAC_PERMISSIONS,
 };
-use gents_tools::surface::tenant_ceiling::clamp_tools_to_tenant_ceiling;
+use gents_tools::surface::tenant_ceiling::{
+    clamp_tools_to_tenant_ceiling, validate_tools_against_tenant_ceiling,
+};
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde_json::{json, Value};
 
@@ -33,7 +35,7 @@ use super::install::{
 };
 use crate::runner::cluster::wave::canonical_core_pack_profile;
 use crate::runner::cluster::{
-    authenticated_graphql_access, extract_conflict_surface_from_spec, LeasedTenant,
+    authenticated_graphql_access, extract_conflict_surface_from_spec, ClusterError, LeasedTenant,
     PooledTenantProvisioner, PooledWorkload, SharedWaveServer, TenantHandle, WaveBootstrapContext,
 };
 use crate::runner::executor::{InferenceBinding, TrialSpec};
@@ -145,10 +147,21 @@ impl PooledTenantProvisioner for MultiTenantProvisioner {
             .await
             .with_context(|| format!("installing shared core packs for wave {}", ctx.wave_id))?;
         let mut installed_backends: BTreeMap<String, (Value, String)> = BTreeMap::new();
+        let mut wave_agent_dids: BTreeSet<String> = BTreeSet::new();
         let mut wave_prepared: Vec<(String, PreparedTenant)> =
             Vec::with_capacity(ctx.spec.trials.len());
 
         for spec in &ctx.spec.trials {
+            if spec.host_bash {
+                return Err(ClusterError::TenantProvisionFailed {
+                    trial_id: spec.trial_id.clone(),
+                    detail: format!(
+                        "pooled wave {} refuses trial {} with host_bash enabled",
+                        ctx.wave_id, spec.trial_id
+                    ),
+                }
+                .into());
+            }
             let tenant_id = format!("tenant-{}", spec.trial_id);
             let prepared = provision_one_tenant(
                 ctx,
@@ -159,16 +172,30 @@ impl PooledTenantProvisioner for MultiTenantProvisioner {
                 &runtime_nac_access,
                 &planning_access,
                 &mut installed_backends,
+                &mut wave_agent_dids,
             )
             .await
-            .with_context(|| {
-                format!(
-                    "provisioning pooled tenant {tenant_id} for trial {} in wave {}",
-                    spec.trial_id, ctx.wave_id
-                )
+            .map_err(|error| ClusterError::TenantProvisionFailed {
+                trial_id: spec.trial_id.clone(),
+                detail: format!(
+                    "provisioning pooled tenant {tenant_id} in wave {}: {error:#}",
+                    ctx.wave_id
+                ),
             })?;
             wave_prepared.push((spec.trial_id.clone(), prepared));
         }
+
+        gents_store::config_client::reconcile_tool_permissions_as_node(
+            &ctx.home.node,
+            ctx.home.node_identity.as_ref(),
+        )
+        .await
+        .with_context(|| {
+            format!(
+                "reconciling deferred tenant tool permissions for wave {}",
+                ctx.wave_id
+            )
+        })?;
 
         let mut map = self.prepared_guard();
         for (trial_id, prepared) in wave_prepared {
@@ -242,6 +269,7 @@ async fn provision_one_tenant(
     runtime_nac_access: &ConfigAccess,
     planning_access: &ConfigAccess,
     installed_backends: &mut BTreeMap<String, (Value, String)>,
+    wave_agent_dids: &mut BTreeSet<String>,
 ) -> Result<PreparedTenant> {
     let node_did = ctx.node_did;
     let base_dir = if spec.trial_dir.as_os_str().is_empty() {
@@ -362,14 +390,13 @@ async fn provision_one_tenant(
         .context("wiring shared core packs onto pooled tenant config")?;
     clamp_pack_tools_to_tenant_ceiling(&mut config);
 
-    // Tenant configuration documents (`Agent`, `Tools`, `AgentContext`,
-    // `InferenceProfile`, `InferenceSampling`, ...) include `Agent` and `Tools`
-    // whose creation triggers DefraDB's native source projection (requiring
-    // `NacRelationAdd`, intentionally omitted from `TENANT_MEMBER_NAC_PERMISSIONS`).
-    // Applying through the hosting custodian (`runtime_nac_access`, the same
-    // custodian that owns `Tenant` in `create_tenant`) with `"tenant_id"`
-    // parents every document strictly to `tenants:<tenant_doc_id>` and links
-    // `Agent#administrator` only to `tenants#tenant_owner`.
+    // Base inference and pack configuration documents are applied through the
+    // hosting custodian (`runtime_nac_access`, the custodian that owns `Tenant`
+    // in `create_tenant`) with `"tenant_id"`, parenting every document strictly
+    // to `tenants:<tenant_doc_id>` and linking `Agent#administrator` only to
+    // `tenants#tenant_owner`. Trial-specific fixtures below apply as
+    // `tenant_access`, with any deferred `Tools` NAC projections converged by
+    // `reconcile_tool_permissions_as_node` before closing the wave bootstrap home.
     let inference_plan =
         tenant_inference_plan(&spec.inference, node_did, tenant_id, &effective_backend_id)?;
     apply(
@@ -484,18 +511,36 @@ async fn provision_one_tenant(
             bind_fixture_actors(&fixture.document, node_did, tenant_user_identity.did());
     }
 
+    let enrolled_agent_dids: BTreeSet<String> = bound
+        .agent_bindings
+        .values()
+        .map(|binding| binding.agent_did.clone())
+        .collect();
+    for did in &enrolled_agent_dids {
+        anyhow::ensure!(
+            wave_agent_dids.insert(did.clone()),
+            "pooled wave agent_did {did} collides with a sibling tenant"
+        );
+    }
+
     let policy_app_doc_ids = install_tenant_fixtures(
         &TenantFixtureContext {
+            home: ctx.home,
             tenant_access: &tenant_access,
+            node_admin_access,
             runtime_nac_access,
             node_did,
             tenant_id,
+            tenant_doc_id: &created.tenant_doc_id,
+            backend_doc_id: &backend_doc_id,
+            enrolled_agent_dids: &enrolled_agent_dids,
             workspace: &workspace_root,
             manifest: &manifest,
             assets: &assets,
             query_allowlist: &query_allowlist,
         },
         &fixtures,
+        wave_agent_dids,
         &mut policy_app_collections,
     )
     .await?;
@@ -750,19 +795,47 @@ fn record_policy_collections(sdl: &str, out: &mut BTreeSet<String>) {
 }
 
 struct TenantFixtureContext<'a> {
+    home: &'a gents_store::local::home::ServedHome,
     tenant_access: &'a ConfigAccess,
+    node_admin_access: &'a ConfigAccess,
     runtime_nac_access: &'a ConfigAccess,
     node_did: &'a str,
     tenant_id: &'a str,
+    tenant_doc_id: &'a str,
+    backend_doc_id: &'a str,
+    enrolled_agent_dids: &'a BTreeSet<String>,
     workspace: &'a Path,
     manifest: &'a PackManifest,
     assets: &'a BTreeMap<String, Vec<u8>>,
     query_allowlist: &'a [String],
 }
 
+fn clamp_tools_json_to_tenant_ceiling(document: &mut Value) -> Result<()> {
+    let cleaned = gents_documents::strip_tenant_metadata(document);
+    let tools: gents_documents::Tools = serde_json::from_value(cleaned)
+        .context("decoding fixture Tools for tenant ceiling clamp")?;
+    if validate_tools_against_tenant_ceiling(&tools).is_err() {
+        let clamped = clamp_tools_to_tenant_ceiling(&tools);
+        *document = serde_json::to_value(clamped)?;
+    }
+    Ok(())
+}
+
+fn json_agent_is_engineer(document: &Value) -> bool {
+    document
+        .get("tags")
+        .and_then(Value::as_array)
+        .is_some_and(|tags| {
+            tags.iter().any(|tag| {
+                tag.as_str() == Some(gents_tools::builtin::self_config::ENGINEER_AGENT_TAG)
+            })
+        })
+}
+
 async fn install_tenant_fixtures(
     ctx: &TenantFixtureContext<'_>,
     fixtures: &crate::runner::executor::TrialFixtures,
+    wave_agent_dids: &mut BTreeSet<String>,
     policy_app_collections: &mut BTreeSet<String>,
 ) -> Result<BTreeMap<String, BTreeSet<String>>> {
     for sdl in &fixtures.schemas {
@@ -773,6 +846,7 @@ async fn install_tenant_fixtures(
     }
 
     let mut configuration_docs: Vec<DesiredStateApplyDocument> = Vec::new();
+    let mut new_fixture_agents: BTreeMap<String, bool> = BTreeMap::new();
     let mut policy_app_doc_ids: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
 
     for fixture in &fixtures.documents {
@@ -785,11 +859,28 @@ async fn install_tenant_fixtures(
         let mut document = bind_fixture_owner(&fixture.document, ctx.node_did);
         if let Some(collection) = Collection::ALL.into_iter().find(|collection| {
             collection.graphql_type() == fixture.collection
-                && gents_protocol::schemas::identity_policy_resource(collection.graphql_type())
-                    == Some("configuration")
+                || (*collection == Collection::InferenceBackend
+                    && fixture.collection == "InferenceBackend")
         }) {
+            anyhow::ensure!(
+                collection_supports_tenant_id(collection),
+                "pooled tenant mode refuses node-scoped configuration fixture {}",
+                fixture.collection
+            );
             if collection == Collection::Tools {
                 scope_tools_json_defra_query(&mut document, ctx.query_allowlist);
+                clamp_tools_json_to_tenant_ceiling(&mut document)?;
+            } else if collection == Collection::Agent {
+                if let Some(agent_did) = document.get("agent_did").and_then(Value::as_str) {
+                    if !ctx.enrolled_agent_dids.contains(agent_did) {
+                        anyhow::ensure!(
+                            wave_agent_dids.insert(agent_did.to_owned()),
+                            "pooled fixture Agent {agent_did} collides with a sibling tenant's agent_did"
+                        );
+                        new_fixture_agents
+                            .insert(agent_did.to_owned(), json_agent_is_engineer(&document));
+                    }
+                }
             }
             tag_tenant_id(&mut document, collection, ctx.tenant_id);
             configuration_docs.push(desired(collection, document));
@@ -823,6 +914,70 @@ async fn install_tenant_fixtures(
         )
         .await
         .context("applying pooled tenant configuration fixtures")?;
+    }
+
+    for (agent_did, is_engineer) in new_fixture_agents {
+        let target = ::identity::Did::new(&agent_did)?;
+        if let Some(agent_doc_id) = ctx
+            .tenant_access
+            .transact_readonly("eval.pooled.fixture_agent_doc", |txn| {
+                let agent_did = &agent_did;
+                let node_did = ctx.node_did;
+                let tenant_id = ctx.tenant_id;
+                Box::pin(async move {
+                    Ok::<_, anyhow::Error>(
+                        gents_documents::read_desired_state_record_scoped_in_txn(
+                            txn,
+                            Collection::Agent,
+                            node_did,
+                            tenant_id,
+                            agent_did,
+                        )
+                        .await?
+                        .map(|(doc_id, _)| doc_id),
+                    )
+                })
+            })
+            .await?
+        {
+            ctx.tenant_access
+                .add_actor_relationship("Agent", &agent_doc_id, "config_writer", &target)
+                .await
+                .context("granting config_writer to fixture agent")?;
+        }
+        if is_engineer {
+            grant_nac_permissions(
+                ctx.runtime_nac_access,
+                &agent_did,
+                TENANT_ENGINEER_NAC_PERMISSIONS,
+            )
+            .await?;
+            ctx.tenant_access
+                .add_actor_relationship("Tenant", ctx.tenant_doc_id, "administrator", &target)
+                .await
+                .context("granting tenant administrator to fixture engineer agent")?;
+        } else {
+            gents_store::identity::enroll_tenant_member(
+                &ctx.home.node,
+                ctx.tenant_access,
+                ctx.runtime_nac_access,
+                ctx.node_did,
+                ctx.tenant_id,
+                &agent_did,
+                gents_store::identity::UserEnrollmentRole::Member,
+            )
+            .await
+            .context("enrolling fixture agent as tenant member")?;
+        }
+        ctx.node_admin_access
+            .add_actor_relationship(
+                "InferenceBackendMetadata",
+                ctx.backend_doc_id,
+                "uses",
+                &target,
+            )
+            .await
+            .context("granting shared backend use to fixture agent")?;
     }
 
     for file in &fixtures.files {
@@ -998,6 +1153,7 @@ fn plugin_safe_for_tenant_engineer(
     let ceiling = installed.ceiling();
     !installed.declaration.job.0
         && installed.declaration.service.is_none()
+        && installed.declaration.bind_dir.is_none()
         && !ceiling.child_process
         && ceiling.fs == sealed.fs
         && ceiling.env == sealed.env
@@ -1426,5 +1582,106 @@ mod tests {
         let err = attach_core_packs_to_tenant_config(&mut config, "did:key:eng", &core_packs)
             .expect_err("missing tools_id must fail instead of silently dropping plugins");
         assert!(err.to_string().contains("no tools_id"), "{err:#}");
+    }
+
+    #[test]
+    fn plugin_safe_for_tenant_engineer_rejects_bind_dir_plugins_even_when_fs_sealed() {
+        let sealed = Manifold::sealed();
+        let bind_dir_plugin: gents_pack::plugin::store::InstalledPlugin =
+            serde_json::from_value(json!({
+                "namespace": "gents",
+                "name": "data_tables",
+                "version": "1.0.0",
+                "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "language": "rust",
+                "declaration": {
+                    "name": "data_tables",
+                    "description": "Read host CSV/TSV files",
+                    "artifact": "plugins/data_tables.afb",
+                    "language": "rust",
+                    "input_schema": { "type": "object" },
+                    "bind_dir": {
+                        "input_field": "path",
+                        "description": "Directory to read",
+                        "access": "read"
+                    }
+                }
+            }))
+            .expect("deserialize bind_dir InstalledPlugin");
+        assert_eq!(bind_dir_plugin.ceiling().fs, sealed.fs);
+        assert!(
+            !plugin_safe_for_tenant_engineer(&bind_dir_plugin, &sealed),
+            "call-bound host directory plugins (`bind_dir`) must never be wired onto TenantEngineer"
+        );
+
+        let sealed_db_plugin: gents_pack::plugin::store::InstalledPlugin =
+            serde_json::from_value(json!({
+                "namespace": "gents",
+                "name": "script",
+                "version": "1.0.0",
+                "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "language": "rust",
+                "declaration": {
+                    "name": "script",
+                    "description": "Pure sandbox script plugin",
+                    "artifact": "plugins/script.afb",
+                    "language": "rust",
+                    "input_schema": { "type": "object" }
+                }
+            }))
+            .expect("deserialize sealed InstalledPlugin");
+        assert!(
+            plugin_safe_for_tenant_engineer(&sealed_db_plugin, &sealed),
+            "sealed plugins without bind_dir/job/service/fs/env remain safe for TenantEngineer"
+        );
+    }
+
+    #[test]
+    fn clamp_tools_json_to_tenant_ceiling_strips_forbidden_capabilities_and_keeps_scoped_query() {
+        let mut doc = json!({
+            "tools_id": "fixture-tools",
+            "node_did": "did:key:node",
+            "host": {
+                "bash": { "mode": "Unrestricted" }
+            },
+            "agents": {
+                "enabled": true,
+                "target_ids": ["t1"]
+            },
+            "datastore": {
+                "enable_defra_query": true
+            },
+            "built_ins": {
+                "enable_goal_tools": true,
+                "enable_goal_creation": true,
+                "enable_schema_tool": true,
+                "enable_p2p_tool": true,
+                "enable_p2p_mutations": true
+            },
+            "self_config": {
+                "enable_self_config": true,
+                "self_config_categories": ["agent", "tools", "node", "pack"],
+                "enable_pack_install": true
+            }
+        });
+        scope_tools_json_defra_query(&mut doc, &["Agent".to_owned(), "WatchdogAlert".to_owned()]);
+        clamp_tools_json_to_tenant_ceiling(&mut doc).unwrap();
+        assert!(doc.get("host").is_none_or(Value::is_null), "{doc}");
+        assert!(doc.get("agents").is_none_or(Value::is_null), "{doc}");
+        assert_eq!(doc["datastore"]["enable_defra_query"], json!(true));
+        assert_eq!(
+            doc["datastore"]["defra_query_collections"],
+            json!(["Agent", "WatchdogAlert"])
+        );
+        assert_eq!(doc["built_ins"]["enable_goal_tools"], json!(true));
+        assert_eq!(doc["built_ins"]["enable_goal_creation"], json!(true));
+        assert_eq!(doc["built_ins"]["enable_schema_tool"], json!(false));
+        assert_eq!(doc["built_ins"]["enable_p2p_tool"], json!(false));
+        assert_eq!(doc["built_ins"]["enable_p2p_mutations"], json!(false));
+        assert_eq!(doc["self_config"]["enable_pack_install"], json!(false));
+        assert_eq!(
+            doc["self_config"]["self_config_categories"],
+            json!(["agent", "tools"])
+        );
     }
 }

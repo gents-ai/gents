@@ -194,4 +194,88 @@ def documentCreateCases : List DocumentCreateCase :=
   , ⟨"no-signer", { validDocumentInput with heldSigner := false }⟩
   , ⟨"non-http", { validDocumentInput with http := false }⟩ ]
 
+/-- Client-signed creation against an evolved live application collection
+version (e.g. after an additive schema patch that updates `VersionID` and
+`PreviousVersion`). Authority still comes exclusively from the caller's
+authored baseline SDL (`authoredBaseline = true`); the store verifies that the
+observed active `CollectionVersion` is a non-runtime, non-derived collection
+(`liveNotDerived`: no view query, downsample source, generated `@chunk`
+collection, embedded-only type, or placeholder) with matching name, policy
+(`livePolicyMatches`: matching `policy`, verified `policy_cid` when present,
+matching `governance_root`, and unchanged field-level `policy_relation`
+bindings with no newly added field-level bindings), and compatible fields (`liveFieldsCompatible`:
+matching branchability, vector embeddings, and every non-`_docID` baseline
+field's type, CRDT, immutability, relation, primary, and size), and that the
+supplied input is compatible with every live defaulted/non-null field
+(`liveInputCompatible`) and equals the transaction's `variables["input"]`
+(`inputMatchesVariables`) outside a pack interpreter (`notPackInterpreter`)
+over HTTP with a held User signer. Without an authored baseline, signing is
+always refused (`unauthored_evolution_refused`). -/
+structure AuthoredEvolutionInput where
+  authoredBaseline : Bool
+  singleCollection : Bool
+  applicationCollection : Bool
+  liveActive : Bool
+  liveMatchesName : Bool
+  liveNotDerived : Bool
+  livePolicyMatches : Bool
+  liveFieldsCompatible : Bool
+  liveInputCompatible : Bool
+  inputMatchesVariables : Bool
+  notPackInterpreter : Bool
+  heldSigner : Bool
+  http : Bool
+  deriving DecidableEq, Repr
+
+def authoredEvolutionRoute (input : AuthoredEvolutionInput) : Route :=
+  if input.authoredBaseline && input.singleCollection && input.applicationCollection &&
+      input.liveActive && input.liveMatchesName && input.liveNotDerived &&
+      input.livePolicyMatches && input.liveFieldsCompatible && input.liveInputCompatible &&
+      input.inputMatchesVariables && input.notPackInterpreter &&
+      input.heldSigner && input.http then .signed else .refuse
+
+theorem unauthored_evolution_refused (input : AuthoredEvolutionInput)
+    (unauthored : input.authoredBaseline = false) :
+    authoredEvolutionRoute input = .refuse := by
+  simp [authoredEvolutionRoute, unauthored]
+
+theorem runtime_evolution_refused (input : AuthoredEvolutionInput)
+    (runtime : input.applicationCollection = false) :
+    authoredEvolutionRoute input = .refuse := by
+  simp [authoredEvolutionRoute, runtime]
+
+theorem derived_collection_evolution_refused (input : AuthoredEvolutionInput)
+    (derived : input.liveNotDerived = false) :
+    authoredEvolutionRoute input = .refuse := by
+  simp [authoredEvolutionRoute, derived]
+
+theorem mismatched_variables_evolution_refused (input : AuthoredEvolutionInput)
+    (mismatch : input.inputMatchesVariables = false) :
+    authoredEvolutionRoute input = .refuse := by
+  simp [authoredEvolutionRoute, mismatch]
+
+theorem authored_evolution_has_no_native_fallback (input : AuthoredEvolutionInput) :
+    authoredEvolutionRoute input ≠ .native := by
+  unfold authoredEvolutionRoute
+  split <;> decide
+
+def validAuthoredEvolutionInput : AuthoredEvolutionInput :=
+  ⟨true, true, true, true, true, true, true, true, true, true, true, true, true⟩
+
+def authoredEvolutionCases : List AuthoredEvolutionInput :=
+  [ validAuthoredEvolutionInput
+  , { validAuthoredEvolutionInput with authoredBaseline := false }
+  , { validAuthoredEvolutionInput with singleCollection := false }
+  , { validAuthoredEvolutionInput with applicationCollection := false }
+  , { validAuthoredEvolutionInput with liveActive := false }
+  , { validAuthoredEvolutionInput with liveMatchesName := false }
+  , { validAuthoredEvolutionInput with liveNotDerived := false }
+  , { validAuthoredEvolutionInput with livePolicyMatches := false }
+  , { validAuthoredEvolutionInput with liveFieldsCompatible := false }
+  , { validAuthoredEvolutionInput with liveInputCompatible := false }
+  , { validAuthoredEvolutionInput with inputMatchesVariables := false }
+  , { validAuthoredEvolutionInput with notPackInterpreter := false }
+  , { validAuthoredEvolutionInput with heldSigner := false }
+  , { validAuthoredEvolutionInput with http := false } ]
+
 end Identity.ClientAgentCreation

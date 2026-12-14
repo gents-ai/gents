@@ -227,6 +227,7 @@ async fn in_process_and_child_process_executors_produce_identical_stage_evidence
         script_key: None,
         progress: Default::default(),
         review: Default::default(),
+        partial_evidence: Default::default(),
     };
 
     let edge = test_edge();
@@ -619,6 +620,7 @@ async fn dedicated_multinode_pinc_cluster_survives_peer_kill_restart_and_capture
         script_key: None,
         progress: Default::default(),
         review: Default::default(),
+        partial_evidence: Default::default(),
     };
 
     let gents_bin = gents_binary();
@@ -1974,6 +1976,309 @@ async fn pooled_engineer_trials_with_shared_core_packs_share_one_server_and_matc
         "Dedicated trials must run on distinct server PIDs"
     );
     for pid in ded_pids {
+        assert!(process_is_dead(pid));
+    }
+
+    home.store.node.shutdown().await.unwrap();
+}
+
+/// Regression for the live `ws2` crash where a `ChildProcessNodeControl` pooled
+/// wave with a tenant-scoped `Tools` fixture (changing NAC-projected tool
+/// capabilities, e.g. `schedules-and-callbacks` `clerk-tools`) closed the
+/// bootstrap store and failed `gents runtime server` startup inside `open_database`
+/// with `source projection requires an authorized actor`.
+#[nuclei::test]
+async fn pooled_child_process_tenant_tools_fixture_boots_and_passes_isolation_oracle() {
+    use gents_inference::test_support::scripted_backend::{
+        ScriptedBackend, StreamChunk, StreamPlan, StreamResponse,
+    };
+    use gents_store::node_extension::Extensions;
+    use gents_store::test_support::test_edge;
+
+    const MODEL: &str = "pooled-child-tools-fixture-model";
+    let prompt_a = "pooled-child-tools-fixture-a";
+    let prompt_b = "pooled-child-tools-fixture-b";
+    let backend = ScriptedBackend::start_with_plans(
+        MODEL,
+        vec![
+            StreamPlan::new(
+                prompt_a,
+                vec![StreamResponse::streams(
+                    prompt_a,
+                    vec![StreamChunk::text("fixture-tenant-a-ok")],
+                )],
+            ),
+            StreamPlan::new(
+                prompt_b,
+                vec![StreamResponse::streams(
+                    prompt_b,
+                    vec![StreamChunk::text("fixture-tenant-b-ok")],
+                )],
+            ),
+        ],
+    )
+    .unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let pack_dir = dir.path().join("pack");
+    std::fs::create_dir_all(pack_dir.join("agents/clerk")).unwrap();
+    std::fs::write(
+        pack_dir.join("agents/clerk/system_prompt.md"),
+        "You are a tenant clerk.",
+    )
+    .unwrap();
+    std::fs::write(pack_dir.join("README.md"), "# Pooled Tools Fixture Pack\n").unwrap();
+    std::fs::write(
+        pack_dir.join("manifest.json"),
+        serde_json::to_vec_pretty(&json!({
+            "manifest_version": 1,
+            "name": "pooled_tools_fixture_pack",
+            "version": "1.0.0",
+            "description": "Subject pack whose Tools doc is updated by a tenant fixture.",
+            "authors": ["gents-ai contributors"],
+            "tags": ["eval"],
+            "assets": [
+                "README.md",
+                "agents/clerk/system_prompt.md",
+                "pack_config.json"
+            ],
+            "config": "pack_config.json",
+            "inference_slots": [
+                {
+                    "name": "primary",
+                    "description": "Runs the clerk.",
+                    "agents": ["clerk"]
+                }
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        pack_dir.join("pack_config.json"),
+        serde_json::to_vec_pretty(&json!({
+            "agents": [
+                {
+                    "display_name": "Clerk",
+                    "context_id": "clerk-context",
+                    "inference_profile_id": "gents:inference-slot:primary",
+                    "agent_slot": "clerk"
+                }
+            ],
+            "contexts": [
+                {
+                    "context_id": "clerk-context",
+                    "display_name": "Clerk Context",
+                    "system_prompt": "./agents/clerk/system_prompt.md",
+                    "tools_id": "clerk-tools"
+                }
+            ],
+            "tools": [
+                {
+                    "tools_id": "clerk-tools",
+                    "display_name": "Clerk Base Tools",
+                    "datastore": { "enable_defra_query": true }
+                }
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let home = SignedHome::start("eval-pooled-child-tools-fixture", Extensions::none()).await;
+    let owner = home.node_did().to_owned();
+    let user_identity: Arc<dyn NodeIdentity> = Arc::new(home.user.clone());
+    let user_capability = home.user.client_signing_capability().unwrap();
+
+    let definition_id = "pooled-child-tools-fixture-def";
+    apply_docs(
+        &home.user_access,
+        "eval.test.pooled_child_tools_fixture_setup",
+        vec![
+            desired_doc(
+                Collection::InferenceBackend,
+                json!({
+                    "backend_id": "fixture-backend",
+                    "node_did": owner,
+                    "name": "Fixture Backend",
+                    "provider_kind": "OpenAiCompatible",
+                    "openai_wire_api": "chat_completions",
+                    "endpoint": backend.endpoint(),
+                    "max_concurrent": 2,
+                    "auth": { "kind": "unauthenticated" }
+                }),
+            ),
+            desired_doc(
+                Collection::InferenceProfile,
+                json!({
+                    "profile_id": "fixture-profile",
+                    "node_did": owner,
+                    "display_name": "Fixture Profile",
+                    "backend_id": "fixture-backend",
+                    "model_name": MODEL
+                }),
+            ),
+            desired_doc(
+                Collection::EvalDefinition,
+                json!({
+                    "definition_id": definition_id,
+                    "node_did": owner,
+                    "title": "Pooled ChildProcess Tools Fixture Definition",
+                    "comparability_version": 1,
+                    "subject": {
+                        "kind": "agent",
+                        "inference_slots": ["primary"],
+                        "host_bash": false
+                    },
+                    "fixtures": {
+                        "documents": [
+                            {
+                                "collection": "Tools",
+                                "document": {
+                                    "tools_id": "clerk-tools",
+                                    "node_did": "$trial",
+                                    "display_name": "Clerk Fixture Tools",
+                                    "datastore": { "enable_defra_query": true },
+                                    "built_ins": {
+                                        "enable_goal_tools": true,
+                                        "enable_goal_creation": true
+                                    },
+                                    "self_config": {
+                                        "enable_self_config": true,
+                                        "self_config_categories": ["agent", "tools", "automation"]
+                                    }
+                                }
+                            }
+                        ]
+                    },
+                    "cases": [
+                        {
+                            "case_id": "fixture-a",
+                            "split": "train",
+                            "stages": [{
+                                "stage_id": "s1",
+                                "prompt": prompt_a,
+                                "checks": [{
+                                    "check": "final_message_matches",
+                                    "tier": "acceptance",
+                                    "params": { "all": [{ "matches": "fixture-tenant-a-ok" }] },
+                                    "weight": 1
+                                }]
+                            }]
+                        },
+                        {
+                            "case_id": "fixture-b",
+                            "split": "train",
+                            "stages": [{
+                                "stage_id": "s1",
+                                "prompt": prompt_b,
+                                "checks": [{
+                                    "check": "final_message_matches",
+                                    "tier": "acceptance",
+                                    "params": { "all": [{ "matches": "fixture-tenant-b-ok" }] },
+                                    "weight": 1
+                                }]
+                            }]
+                        }
+                    ]
+                }),
+            ),
+        ],
+    )
+    .await;
+
+    let runs_dir = dir.path().join("runs");
+    std::fs::create_dir_all(&runs_dir).unwrap();
+    let pooled_pids: Arc<std::sync::Mutex<std::collections::BTreeMap<String, u32>>> =
+        Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::new()));
+    let pooled_pids_hook = pooled_pids.clone();
+
+    let executor = HostDrivenExecutor::child_process(
+        gents_binary(),
+        Placement::pooled_single(),
+        runs_dir.clone(),
+        test_edge(),
+    )
+    .unwrap()
+    .with_evaluator_identity(user_identity, user_capability)
+    .with_on_cluster_ready(Arc::new(move |trial_id, cluster| {
+        if let Some(pid) = cluster.primary().control().pid() {
+            pooled_pids_hook
+                .lock()
+                .unwrap()
+                .insert(trial_id.to_owned(), pid);
+        }
+    }));
+
+    let run_id = "run-pooled-child-tools-fixture";
+    let request = RunRequest {
+        run_id: run_id.to_owned(),
+        owner: owner.clone(),
+        evaluator_did: home.user.did().to_owned(),
+        definition_id: definition_id.to_owned(),
+        split: EvalSplit::Train,
+        case_ids: None,
+        cells: vec![CellRequest {
+            cell_id: "clerk".to_owned(),
+            label: "clerk".to_owned(),
+            source: CellSource::Directory(pack_dir),
+            agent_slot: "clerk".to_owned(),
+            inference_profile_id: "fixture-profile".to_owned(),
+        }],
+        trials_per_case: 1,
+        seed_base: 3000,
+        deadline_secs: None,
+        concurrency: 2,
+        max_infra_retries: 0,
+        breaker_threshold: 1,
+        purpose: "eval".to_owned(),
+        source_commit: "test".to_owned(),
+        source_dirty: false,
+        captures: Vec::new(),
+        runs_dir: runs_dir.clone(),
+        divergences: Some(Vec::new()),
+    };
+
+    let outcome = run(
+        &home.user_access,
+        &request,
+        &executor,
+        &CheckRegistry::builtin(),
+        CancellationToken::new(),
+        &RunOptions {
+            scope: ScopeSelection::Pooled,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("ChildProcess pooled wave with tenant Tools fixture must boot and pass AfterWaveIsolationOracle");
+    assert_eq!(
+        (
+            outcome.completed,
+            outcome.not_evidence,
+            outcome.breaker_tripped
+        ),
+        (2, 0, false),
+        "{outcome:#?}"
+    );
+    let verdicts = load_verdicts(&home.user_access, &owner, run_id)
+        .await
+        .unwrap();
+    assert_eq!(verdicts.len(), 2, "{verdicts:#?}");
+    assert!(
+        verdicts
+            .iter()
+            .all(|v| v.kind == OutcomeKind::Passed && v.score_bp == Some(10_000)),
+        "all verdicts must pass: {verdicts:#?}"
+    );
+    let pids: std::collections::BTreeSet<u32> =
+        pooled_pids.lock().unwrap().values().copied().collect();
+    assert_eq!(
+        pids.len(),
+        1,
+        "both pooled trials must share one ChildProcess gents runtime server PID: {pids:?}"
+    );
+    for pid in pids {
         assert!(process_is_dead(pid));
     }
 

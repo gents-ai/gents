@@ -11,7 +11,8 @@ pub(super) fn catalog_from_documents(
     for ((collection, id), value) in refs.documents() {
         match collection {
             gents_store::collection::Collection::Agent => {
-                let doc: Agent = serde_json::from_value(value.clone())?;
+                let doc: Agent =
+                    serde_json::from_value(gents_documents::strip_tenant_metadata(value))?;
                 view.agents.insert(id.clone(), doc.enabled);
             }
             gents_store::collection::Collection::InferenceProfile => {
@@ -132,11 +133,26 @@ pub(super) struct AgentCaller<'a> {
     pub lockout: Option<&'a SelfConfigCore>,
 }
 
-pub(super) fn replacement(
+pub(super) fn replacement_scoped(
     collection: gents_store::collection::Collection,
     value: impl serde::Serialize,
+    tenant_id: Option<&str>,
 ) -> Result<DesiredStateApplyDocument> {
-    let value = serde_json::to_value(value)?;
+    let mut value = serde_json::to_value(value)?;
+    if let Some(tid) = tenant_id.filter(|tid| !tid.is_empty()) {
+        if gents_documents::collection_supports_tenant_id(collection) {
+            if let Some(object) = value.as_object_mut() {
+                if let Some(existing) = object.get("tenant_id").and_then(Value::as_str) {
+                    anyhow::ensure!(
+                        existing == tid,
+                        "tenant-scoped actor in {tid:?} cannot author {} for tenant {existing:?}",
+                        collection.graphql_type()
+                    );
+                }
+                object.insert("tenant_id".to_owned(), Value::String(tid.to_owned()));
+            }
+        }
+    }
     Ok(DesiredStateApplyDocument {
         collection,
         add: value.clone(),

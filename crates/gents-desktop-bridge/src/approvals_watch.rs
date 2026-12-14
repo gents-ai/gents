@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
@@ -13,6 +14,27 @@ pub(crate) const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 pub(crate) struct PromptSubscriptions {
     windows: BTreeMap<String, BTreeSet<String>>,
     active: watch::Sender<bool>,
+    renewal: Arc<Mutex<()>>,
+}
+
+pub(crate) struct PromptActivity {
+    active: watch::Receiver<bool>,
+    renewal: Arc<Mutex<()>>,
+}
+
+impl PromptActivity {
+    pub(crate) fn is_active(&self) -> bool {
+        *self.active.borrow()
+    }
+
+    fn renew_listener(&self, home: &Path) -> Result<bool> {
+        let _renewal = self.renewal.lock().expect("approval renewal lock poisoned");
+        if !self.is_active() {
+            return Ok(false);
+        }
+        approval::mark_listening(home)?;
+        Ok(true)
+    }
 }
 
 impl Default for PromptSubscriptions {
@@ -20,13 +42,17 @@ impl Default for PromptSubscriptions {
         Self {
             windows: BTreeMap::new(),
             active: watch::channel(false).0,
+            renewal: Arc::default(),
         }
     }
 }
 
 impl PromptSubscriptions {
-    pub(crate) fn changes(&self) -> watch::Receiver<bool> {
-        self.active.subscribe()
+    pub(crate) fn changes(&self) -> PromptActivity {
+        PromptActivity {
+            active: self.active.subscribe(),
+            renewal: Arc::clone(&self.renewal),
+        }
     }
 
     pub(crate) fn token_count(&self) -> usize {
@@ -66,7 +92,10 @@ impl PromptSubscriptions {
         self.update();
     }
 
+    /// A nuclei watch borrow is a snapshot. Serialize publication with the
+    /// mark write so no in-flight renewal can outlive the last unsubscribe.
     fn update(&self) {
+        let _renewal = self.renewal.lock().expect("approval renewal lock poisoned");
         let active = !self.windows.is_empty();
         self.active.send_if_modified(|current| {
             let changed = *current != active;
@@ -206,15 +235,6 @@ impl QueueWatch {
     }
 }
 
-fn renew_listener(home: &Path, subscriptions: &watch::Receiver<bool>) -> Result<bool> {
-    let active = subscriptions.borrow();
-    if !*active {
-        return Ok(false);
-    }
-    approval::mark_listening(home)?;
-    Ok(true)
-}
-
 async fn until_expiry(expiry: Option<Instant>) {
     match expiry {
         Some(expiry) => nuclei::time::sleep_until(expiry).await,
@@ -225,7 +245,7 @@ async fn until_expiry(expiry: Option<Instant>) {
 pub(crate) async fn watch_queue(
     home: PathBuf,
     heartbeat_interval: Duration,
-    subscriptions: watch::Receiver<bool>,
+    subscriptions: PromptActivity,
     observed: impl FnMut(bool) + Send,
 ) {
     watch_queue_inner(home, heartbeat_interval, subscriptions, observed, || {}).await;
@@ -235,7 +255,7 @@ pub(crate) async fn watch_queue(
 pub(crate) async fn watch_queue_with_ticks(
     home: PathBuf,
     heartbeat_interval: Duration,
-    subscriptions: watch::Receiver<bool>,
+    subscriptions: PromptActivity,
     observed: impl FnMut(bool) + Send,
     on_heartbeat: impl FnMut() + Send,
 ) {
@@ -252,7 +272,7 @@ pub(crate) async fn watch_queue_with_ticks(
 async fn watch_queue_inner(
     home: PathBuf,
     heartbeat_interval: Duration,
-    mut subscriptions: watch::Receiver<bool>,
+    mut subscriptions: PromptActivity,
     mut observed: impl FnMut(bool) + Send,
     mut on_heartbeat: impl FnMut() + Send,
 ) {
@@ -263,11 +283,11 @@ async fn watch_queue_inner(
     let mut pending = PendingQueue::default();
     loop {
         nuclei::select! {
-            changed = subscriptions.changed() => {
+            changed = subscriptions.active.changed() => {
                 if changed.is_err() {
                     return;
                 }
-                if !*subscriptions.borrow_and_update() {
+                if !*subscriptions.active.borrow_and_update() {
                     watcher = None;
                     pending.expires_at = None;
                 } else {
@@ -276,7 +296,7 @@ async fn watch_queue_inner(
                 }
             }
             _ = heartbeat.tick() => {
-                if *subscriptions.borrow() {
+                if subscriptions.is_active() {
                     if watcher.is_none() {
                         match QueueWatch::start(&home, send.clone()) {
                             Ok(watch) => {
@@ -293,7 +313,7 @@ async fn watch_queue_inner(
                         }
                     }
                     if watcher.is_some() {
-                        if let Err(error) = renew_listener(&home, &subscriptions) {
+                        if let Err(error) = subscriptions.renew_listener(&home) {
                             tracing::warn!(%error, "refreshing the plugin approval listener");
                             watcher = None;
                         }
@@ -302,7 +322,7 @@ async fn watch_queue_inner(
                 on_heartbeat();
             }
             _ = receive.recv() => {
-                if !*subscriptions.borrow() {
+                if !subscriptions.is_active() {
                     continue;
                 }
                 let Some(watch) = watcher.as_mut() else {
@@ -315,7 +335,7 @@ async fn watch_queue_inner(
                 }
                 match pending.refresh(&home) {
                     Ok(changed) => {
-                        match renew_listener(&home, &subscriptions) {
+                        match subscriptions.renew_listener(&home) {
                             Ok(true) => observed(changed),
                             Ok(false) => {}
                             Err(error) => {
@@ -331,7 +351,7 @@ async fn watch_queue_inner(
                 }
             }
             _ = until_expiry(pending.expires_at) => {
-                if !*subscriptions.borrow() {
+                if !subscriptions.is_active() {
                     pending.expires_at = None;
                     continue;
                 }
@@ -348,10 +368,10 @@ async fn watch_queue_inner(
 }
 
 #[cfg(feature = "tauri-host")]
-pub fn spawn_plugin_approvals_watch<R>(
+pub(crate) fn spawn_plugin_approvals_watch<R>(
     app: tauri::AppHandle<R>,
     home: PathBuf,
-    subscriptions: watch::Receiver<bool>,
+    subscriptions: PromptActivity,
 ) -> edge::Task<()>
 where
     R: tauri::Runtime,

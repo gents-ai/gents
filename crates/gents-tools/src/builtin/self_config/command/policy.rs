@@ -1455,6 +1455,7 @@ mod tests {
                         plugin_builder: None,
                         ux_preview_assets: None,
                         tenant_bounded: false,
+                        tenant_catalog_acp: false,
                     };
                     let mut tools = crate::builtin::self_config::build_runtime_self_config_tools(
                         std::sync::Arc::default(),

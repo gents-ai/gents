@@ -362,7 +362,67 @@ mod tests {
                 Some("GENTS_EVAL_SCOPE"),
                 "{command}"
             );
+            assert_eq!(
+                env(command, "trial_timeout").as_deref(),
+                Some("GENTS_EVAL_TRIAL_TIMEOUT"),
+                "{command}"
+            );
         }
+        let parse_without_env = |argv: &[&str]| -> EvalCommand {
+            use clap::FromArgMatches;
+            let matches = crate::cli::Cli::command()
+                .mut_subcommand("utils", |utils| {
+                    utils.mut_subcommand("eval", |eval| {
+                        eval.mut_subcommands(|sub| sub.mut_args(|arg| arg.env(None)))
+                    })
+                })
+                .try_get_matches_from(
+                    ["gents", "utils", "eval"]
+                        .into_iter()
+                        .chain(argv.iter().copied()),
+                )
+                .unwrap();
+            let cli = crate::cli::Cli::from_arg_matches(&matches).unwrap();
+            let Some(crate::cli::Command::Utils {
+                command: crate::cli::UtilsCommand::Eval { command: cmd },
+            }) = cli.command
+            else {
+                panic!("not an eval command");
+            };
+            cmd
+        };
+        assert_eq!(
+            parse_without_env(&["batch", "--plan", "p", "--concurrency", "4"]).trial_timeout_secs(),
+            None
+        );
+        assert_eq!(
+            parse_without_env(&[
+                "batch",
+                "--plan",
+                "p",
+                "--concurrency",
+                "4",
+                "--trial-timeout",
+                "2400"
+            ])
+            .trial_timeout_secs(),
+            Some(2400)
+        );
+        assert_eq!(
+            parse_without_env(&["run", "d", "--cell", "a=/p", "--trial-timeout", "900"])
+                .trial_timeout_secs(),
+            Some(900)
+        );
+        assert_eq!(
+            parse_without_env(&["resume", "r", "--trial-timeout", "1800"]).trial_timeout_secs(),
+            Some(1800)
+        );
+        assert_eq!(
+            crate::cli::parse_optional_positive_secs(""),
+            Ok(crate::cli::OptionalPositiveSecs(None))
+        );
+        assert!(crate::cli::parse_optional_positive_secs("0").is_err());
+        assert!(crate::cli::parse_optional_positive_secs("abc").is_err());
         assert_eq!(
             eval_command(&["batch", "--plan", "p", "--concurrency", "4"]).placement_scope(),
             crate::cli::EvalScopeModeArg::Auto
@@ -396,5 +456,107 @@ mod tests {
             panic!("not a run");
         };
         assert_eq!(args.cases, ["one", "two", "three"]);
+    }
+
+    #[test]
+    fn max_wave_size_is_pure_cli_arg_requiring_positive_integer() {
+        use clap::{CommandFactory, Parser};
+
+        let cli = crate::cli::Cli::command();
+        let eval = cli
+            .find_subcommand("utils")
+            .and_then(|utils| utils.find_subcommand("eval"))
+            .unwrap();
+        for command in ["run", "batch", "resume"] {
+            let arg = eval
+                .find_subcommand(command)
+                .unwrap()
+                .get_arguments()
+                .find(|arg| arg.get_id() == "max_wave_size")
+                .unwrap_or_else(|| panic!("{command} missing --max-wave-size"));
+            assert_eq!(
+                arg.get_env(),
+                None,
+                "--max-wave-size on {command} must be a pure CLI arg with no env var"
+            );
+        }
+
+        assert_eq!(
+            eval_command(&["run", "d", "--cell", "a=/p"]).max_wave_size(),
+            None
+        );
+        assert_eq!(
+            eval_command(&["batch", "--plan", "p", "--concurrency", "4"]).max_wave_size(),
+            None
+        );
+        assert_eq!(eval_command(&["resume", "r"]).max_wave_size(), None);
+        assert_eq!(
+            eval_command(&["run", "d", "--cell", "a=/p", "--max-wave-size", "6"]).max_wave_size(),
+            Some(6)
+        );
+        assert_eq!(
+            eval_command(&[
+                "batch",
+                "--plan",
+                "p",
+                "--concurrency",
+                "16",
+                "--max-wave-size",
+                "12",
+            ])
+            .max_wave_size(),
+            Some(12)
+        );
+        assert_eq!(
+            eval_command(&["resume", "r", "--max-wave-size", "4"]).max_wave_size(),
+            Some(4)
+        );
+
+        for bad in ["0", "-1", "129", "abc", ""] {
+            assert!(
+                crate::cli::Cli::try_parse_from([
+                    "gents",
+                    "utils",
+                    "eval",
+                    "batch",
+                    "--plan",
+                    "p",
+                    "--concurrency",
+                    "4",
+                    "--max-wave-size",
+                    bad,
+                ])
+                .is_err(),
+                "expected --max-wave-size {bad:?} to be rejected"
+            );
+            assert!(
+                crate::cli::Cli::try_parse_from([
+                    "gents",
+                    "utils",
+                    "eval",
+                    "run",
+                    "d",
+                    "--cell",
+                    "a=/p",
+                    "--max-wave-size",
+                    bad,
+                ])
+                .is_err(),
+                "expected --max-wave-size {bad:?} to be rejected on run"
+            );
+            assert!(
+                crate::cli::Cli::try_parse_from([
+                    "gents",
+                    "utils",
+                    "eval",
+                    "resume",
+                    "r",
+                    "--max-wave-size",
+                    bad,
+                ])
+                .is_err(),
+                "expected --max-wave-size {bad:?} to be rejected on resume"
+            );
+        }
     }
 }

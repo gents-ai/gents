@@ -159,6 +159,92 @@ impl SignedHome {
         .unwrap()
     }
 
+    pub async fn create_tenant_with_shared_backend(
+        &self,
+        tenant_id: &str,
+        backend_id: &str,
+        profiles: &dyn AdvertisedProfilePolicy,
+    ) -> anyhow::Result<(
+        KeyIdentity,
+        ConfigAccess,
+        gents_store::identity::CreatedTenant,
+    )> {
+        use gents_store::collection::Collection;
+
+        let node_did = self.node_did();
+        let owner = KeyIdentity::generate()?;
+        let created = gents_store::identity::create_tenant(
+            &self.user_access,
+            &self.node_access(),
+            node_did,
+            tenant_id,
+            tenant_id,
+            owner.did(),
+            false,
+        )
+        .await?;
+        let existing_backend = self
+            .user_access
+            .transact_readonly("test.signed_home.shared_backend_read", |txn| {
+                Box::pin(async move {
+                    crate::read_desired_state_record_in_txn(
+                        txn,
+                        Collection::InferenceBackend,
+                        node_did,
+                        backend_id,
+                    )
+                    .await
+                })
+            })
+            .await?;
+        let backend_doc_id = match existing_backend {
+            Some((doc_id, _)) => doc_id,
+            None => {
+                let backend_doc = serde_json::json!({
+                    "node_did": node_did,
+                    "backend_id": backend_id,
+                    "name": backend_id,
+                    "provider_kind": "OpenAiCompatible",
+                    "endpoint": "http://127.0.0.1:8000/v1",
+                    "auth": {"kind": "unauthenticated"}
+                });
+                let plan =
+                    crate::DesiredStateApplyPlan::new(vec![crate::DesiredStateApplyDocument {
+                        collection: Collection::InferenceBackend,
+                        add: backend_doc.clone(),
+                        update: backend_doc,
+                    }])?;
+                self.user_access
+                    .transact_write("test.signed_home.shared_backend_seed", |txn| {
+                        let plan = &plan;
+                        Box::pin(async move {
+                            crate::apply_desired_state_plan(txn, plan, profiles).await?;
+                            Ok::<_, anyhow::Error>(
+                                crate::read_desired_state_record_in_txn(
+                                    txn,
+                                    Collection::InferenceBackend,
+                                    node_did,
+                                    backend_id,
+                                )
+                                .await?
+                                .expect("seeded shared backend doc")
+                                .0,
+                            )
+                        })
+                    })
+                    .await?
+            }
+        };
+        gents_store::identity::grant_shared_backend_to_tenant(
+            &self.user_access,
+            &backend_doc_id,
+            &created.tenant_doc_id,
+        )
+        .await?;
+        let access = self.store.client_access(&owner);
+        Ok((owner, access, created))
+    }
+
     pub fn into_parts(self) -> (TestStore, KeyIdentity, ConfigAccess) {
         (self.store, self.user, self.user_access)
     }

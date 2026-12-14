@@ -474,8 +474,22 @@ inductive Answer where
   | forbidden
   /-- DefraDB's `DELEGATION_OUTSIDE_WINDOW` error. -/
   | outsideWindow
+  | expiredBeforeDispatch
   | other
   deriving DecidableEq, Repr
+
+/-- External premise: DefraDB can accept a bearer at the HTTP edge but refuse
+it at dispatch when its lifetime has elapsed. For the first answer to a
+standalone query, mint a fresh identity token locally and send the query once
+more. This requires no audience read and grants no transaction replay. A
+forwarded bearer cannot be renewed by this client. -/
+def remintQuery (answer : Answer) (presented : Credential) : Bool :=
+  decide (answer = .expiredBeforeDispatch ∧ presented = .identityToken)
+
+theorem only_a_local_expired_bearer_is_reminted (answer : Answer) (presented : Credential) :
+    remintQuery answer presented = true ↔
+      answer = .expiredBeforeDispatch ∧ presented = .identityToken := by
+  simp [remintQuery]
 
 /-- External premise: the edge of a Vera home answers a User's identity token
 with 401 (`UserDelegation.edge`), and DefraDB answers a delegation it does not
@@ -489,7 +503,7 @@ hold at the provider's time with the error code `DELEGATION_OUTSIDE_WINDOW`;
 only a presented delegation can be refused so. -/
 def refusalOf (answer : Answer) (presented : Credential) : Refusal :=
   match answer, presented with
-  | .other, _ => .other
+  | .other, _ | .expiredBeforeDispatch, _ => .other
   | .outsideWindow, .delegation => .outsideWindow
   | .outsideWindow, _ => .other
   | _, .identityToken => .delegationRequired
@@ -576,7 +590,7 @@ theorem only_a_credential_refusal_is_sent_again (resent : Bool) (record : Change
     resend resent .other record = false := by
   cases resent <;> rfl
 
-/-- A home on the node's own store never sends a request again: its status
+/-- An audience read on the node's own store never triggers a resend: its status
 names no audience, so its record never comes to name one. -/
 theorem a_home_on_the_node_store_never_resends (resent : Bool) (refusal : Refusal)
     (held : Held) (sameAudience clockMoved : Bool) (presented : Credential)
@@ -687,6 +701,14 @@ theorem a_unit_that_sent_a_signed_write_runs_again_only_as_a_rebuild (resent : B
     (h : resendUnit resent refusal record stage mode true = true) :
     mode = .signedConflictRebuild := by
   cases mode <;> simp_all [resendUnit, TransactionReplay.rerunHonoured]
+
+theorem reminting_a_query_never_replays_a_transaction (answer : Answer)
+    (presented : Credential) (record : Change) (stage : UnitStage)
+    (mode : TransactionReplay.Mode) (dispatched : Bool)
+    (renew : remintQuery answer presented = true) :
+    resendUnit false (refusalOf answer presented) record stage mode dispatched = false := by
+  obtain ⟨rfl, rfl⟩ := (only_a_local_expired_bearer_is_reminted answer presented).mp renew
+  simp [refusalOf, resendUnit, resend]
 
 theorem a_unit_on_the_node_store_is_never_run_again (resent : Bool) (held : Held)
     (sameAudience clockMoved : Bool) (stage : UnitStage) (mode : TransactionReplay.Mode)

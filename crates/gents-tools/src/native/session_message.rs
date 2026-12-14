@@ -136,7 +136,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
                 json!({
                     "ok": true,
                     "tool": AGENT_TOOL_NAME,
-                    "summary": "Delegate to and control agent sessions. new/message run in the background and return a receipt immediately; end your turn so the answer arrives as a message here.",
+                    "summary": "Delegate to and control agent sessions. new/message run in the background and return a receipt immediately; end your turn so the answer arrives as a message here. When delegating an operational write to a role agent, wait for the role agent to finish rather than performing the write yourself.",
                     "verbs": verbs,
                     "allowed_targets": targets,
                     "next_call": { "tool": AGENT_TOOL_NAME, "arguments": { "argv": ["help", "new"] } }

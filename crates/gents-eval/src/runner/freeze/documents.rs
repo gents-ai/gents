@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use super::refused;
 use crate::runner::executor::InferenceBinding;
 use crate::DefinitionRef;
-use gents_documents::{desired_state_document_digest, read_desired_state_record_in_txn};
+use gents_documents::{desired_state_document_digest, read_desired_state_document_in_txn};
 use gents_documents::{
     EvalDefinition, InferenceBackend, InferenceExecution, InferenceProfile, InferenceRetryPolicy,
     InferenceSampling,
@@ -23,12 +23,12 @@ where
     let found = access
         .transact_readonly("eval.freeze.read_configuration", |txn| {
             Box::pin(
-                async move { read_desired_state_record_in_txn(txn, collection, owner, id).await },
+                async move { read_desired_state_document_in_txn(txn, collection, owner, id).await },
             )
         })
         .await?;
     found
-        .map(|(_, value)| {
+        .map(|value| {
             serde_json::from_value(value)
                 .with_context(|| format!("decoding {} {id:?}", collection.graphql_type()))
         })

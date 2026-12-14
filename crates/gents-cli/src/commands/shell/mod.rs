@@ -1,3 +1,4 @@
+mod approvals;
 mod forms;
 mod git;
 mod image;
@@ -13,6 +14,7 @@ mod sharing;
 mod source;
 mod tree;
 mod usage;
+mod voice;
 mod work;
 
 #[cfg(test)]

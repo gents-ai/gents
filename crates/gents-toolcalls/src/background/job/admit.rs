@@ -646,8 +646,12 @@ fn engine_changed(ctx: &StepContext, job: &StepRow, out: &JobStepOutput) -> bool
 }
 
 /// Lean `ch.key.root == job.root`, read by re-encoding, never by decoding.
-fn in_chain(job: &StepRow, child: &StepChild) -> bool {
-    child.retry_key == job_spawn_key(&job.root, &child.slot, child.attempt)
+fn in_chain(root: &str, child: &StepChild) -> bool {
+    child.retry_key == job_spawn_key(root, &child.slot, child.attempt)
+}
+
+pub(super) fn terminal_for(root: &str, child: &StepChild) -> bool {
+    child.state != JobChildState::Live && in_chain(root, child)
 }
 
 fn spawn_key(job: &StepRow, spawn: &JobSpawn) -> String {
@@ -672,7 +676,7 @@ fn fresh_of<'a>(job: &StepRow, spawns: &'a [JobSpawn]) -> Vec<&'a JobSpawn> {
 fn live_own_children(job: &StepRow) -> impl Iterator<Item = &StepChild> {
     job.children
         .iter()
-        .filter(|child| in_chain(job, child) && child.state == JobChildState::Live)
+        .filter(|child| in_chain(&job.root, child) && child.state == JobChildState::Live)
 }
 
 pub fn live_count(job: &StepRow) -> usize {
@@ -682,14 +686,14 @@ pub fn live_count(job: &StepRow) -> usize {
 pub fn terminal_count(job: &StepRow) -> usize {
     job.children
         .iter()
-        .filter(|child| in_chain(job, child) && child.state != JobChildState::Live)
+        .filter(|child| terminal_for(&job.root, child))
         .count()
 }
 
 fn latest_attempt<'a>(job: &'a StepRow, slot: &str) -> Option<&'a StepChild> {
     job.children
         .iter()
-        .filter(|child| in_chain(job, child) && child.slot == slot)
+        .filter(|child| in_chain(&job.root, child) && child.slot == slot)
         .fold(None, |acc: Option<&StepChild>, child| match acc {
             Some(latest) if latest.attempt >= child.attempt => Some(latest),
             _ => Some(child),

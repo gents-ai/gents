@@ -4,6 +4,7 @@ use gents_protocol::timeline::{
     build_timeline_order, PendingInput, PendingPlacement, TimelineMessageInput, TimelineRole,
     TimelineSlot,
 };
+use gents_protocol::voice_note::without_note;
 
 use super::super::types::{
     normalize_optional, MessageReconstructionView, MessageView, PendingTurnView,
@@ -118,7 +119,11 @@ fn render_timeline_order(
                         item_key: format!("pending-{}", pending_turn.request_id),
                         started_goal_id: pending_turn.started_goal_id.clone(),
                         request_id: pending_turn.request_id.clone(),
-                        content: pending_turn.content.clone(),
+                        content: if pending_turn.origin.is_none() {
+                            without_note(&pending_turn.content).to_owned()
+                        } else {
+                            pending_turn.content.clone()
+                        },
                         captured_context: pending_turn.captured_context.clone(),
                         attachments: pending_turn.attachments.clone(),
                         selected_skill_ids: pending_turn.selected_skill_ids.clone(),
@@ -169,10 +174,18 @@ pub(super) fn build_rendered_timeline(
         let automated = message.origin.clone().filter(|_| is_user);
         let is_background_control = is_user && message.runtime_control;
         let unresolved = message.reconstruction_state != ReconstructionState::Ready;
+        // A voice turn's note (opening or cut-off) is for the agent only.
+        let display_content = message.display_content.as_deref().map(|content| {
+            if is_user && automated.is_none() {
+                without_note(content)
+            } else {
+                content
+            }
+        });
         let keep = (!is_background_control || automated.is_some())
             && (unresolved
                 || (!message.has_tool_results
-                    && (!normalize_timeline_text(message.display_content.as_deref()).is_empty()
+                    && (!normalize_timeline_text(display_content).is_empty()
                         || !normalize_timeline_text(message.reasoning.as_deref()).is_empty()
                         || message.attachments.as_ref().is_some_and(|a| !a.is_empty())
                         || message.has_tool_calls
@@ -183,7 +196,7 @@ pub(super) fn build_rendered_timeline(
         if !keep {
             continue;
         }
-        let normalized_content = normalize_optional(message.display_content.as_deref());
+        let normalized_content = normalize_optional(display_content);
         let normalized_reasoning = normalize_optional(message.reasoning.as_deref());
         let reconstruction = MessageReconstructionView {
             state: message.reconstruction_state,
@@ -337,6 +350,54 @@ mod tests {
             input_text: None,
             timestamp: None,
         }
+    }
+
+    #[test]
+    fn a_voice_turn_shows_without_its_cut_off_note() {
+        let cut = "[voice-note] you were cut off; the user heard up to \"Sure.\"\nWhat about Rust?";
+        let mut reply = user_message(
+            "reply",
+            2,
+            "[voice-note] you were cut off; the user heard \"x\"\nok",
+        );
+        reply.role = Some("assistant".into());
+        reply.display_role = Some("assistant".into());
+        let messages = [
+            user_message("said", 1, cut),
+            reply,
+            user_message(
+                "only",
+                3,
+                "[voice-note] you were cut off before the user heard any of your reply",
+            ),
+            user_message("plain", 4, "[voice: on] is just text"),
+        ];
+        let shown: Vec<(String, Option<String>)> = build_rendered_timeline(&messages, &[], &[])
+            .into_iter()
+            .filter_map(|item| match item {
+                RenderedTimelineItem::UserMessage {
+                    item_key, content, ..
+                } => Some((item_key, content)),
+                RenderedTimelineItem::AssistantMessage {
+                    item_key, content, ..
+                } => Some((item_key, content)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("said".to_string(), Some("What about Rust?".to_string())),
+                (
+                    "reply".to_string(),
+                    Some("[voice-note] you were cut off; the user heard \"x\"\nok".to_string())
+                ),
+                (
+                    "plain".to_string(),
+                    Some("[voice: on] is just text".to_string())
+                ),
+            ]
+        );
     }
 
     #[test]
@@ -548,5 +609,67 @@ result_range: None, notification: false, tool_call_doc_id: None, tool_name: None
             ..visible
         };
         assert!(build_rendered_timeline(&[empty], &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn pending_voice_turns_hide_their_note_in_the_rendered_timeline() {
+        let pending =
+            |request_id: &str, content: &str, origin: Option<crate::types::RequestOriginView>| {
+                (
+                    super::PendingTurnView {
+                        question_reply: None,
+                        request_id: request_id.into(),
+                        started_goal_id: None,
+                        request_doc_id: Some(format!("doc-{request_id}")),
+                        content: content.into(),
+                        captured_context: None,
+                        attachments: None,
+                        selected_skill_ids: Vec::new(),
+                        lifecycle_state: None,
+                        folded_into_request_id: None,
+                        origin,
+                        created_at: None,
+                    },
+                    None,
+                )
+            };
+        let opening = gents_protocol::voice_note::opening(
+            "[voice-note] spoken Names: \"Saga X\" = sagax.",
+            "Open sagax.",
+        );
+        let automated = "[voice-note] automated\nRun report.";
+        let inline = "Explain [voice-note] handling";
+        let turns = [
+            pending("voice", &opening, None),
+            pending("inline", inline, None),
+            pending(
+                "automated",
+                automated,
+                Some(crate::types::RequestOriginView::Trigger {
+                    display_body: None,
+                    trigger_id: "trigger-1".into(),
+                    trigger_kind: None,
+                }),
+            ),
+        ];
+        let rendered: Vec<(String, String)> = build_rendered_timeline(&[], &[], &turns)
+            .into_iter()
+            .filter_map(|item| match item {
+                RenderedTimelineItem::PendingUserTurn {
+                    request_id,
+                    content,
+                    ..
+                } => Some((request_id, content)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            rendered,
+            [
+                ("voice".to_string(), "Open sagax.".to_string()),
+                ("inline".to_string(), inline.to_string()),
+                ("automated".to_string(), automated.to_string()),
+            ]
+        );
     }
 }

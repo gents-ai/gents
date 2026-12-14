@@ -29,6 +29,7 @@ members = [
     "crates/gents-host",
     "crates/gents-client-host",
     "crates/gents-media-host",
+    "crates/gents-voice",
     "crates/gents-desktop",
     "crates/gents-desktop-bridge",
     "crates/gents-desktop-core",
@@ -70,6 +71,7 @@ default-members = [
     "crates/gents-host",
     "crates/gents-client-host",
     "crates/gents-media-host",
+    "crates/gents-voice",
     "crates/gents-desktop",
     "crates/gents-desktop-bridge",
     "crates/gents-desktop-core",
@@ -99,7 +101,7 @@ futures-io = "0.3"
 http = "1"
 hyper = { version = "1.9.0", features = ["http1", "server"] }
 hyper-util = { version = "0.1.20", default-features = false, features = ["server-auto", "service", "http1"] }
-nuclei = "0.5.9"
+nuclei = "0.5.10"
 tower-service = "0.3"
 url = "2"
 crdt = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "48cb1c0f8f42acecc1918d5d8af22d372bc16939" }
@@ -144,6 +146,7 @@ gents-memory-embed = { path = "crates/gents-memory-embed" }
 gents-chatgpt-login = { path = "crates/gents-chatgpt-login" }
 gents-login-ui = { path = "crates/gents-login-ui" }
 gents-shell = { path = "crates/gents-shell" }
+gents-voice = { path = "crates/gents-voice" }
 gents-claude = { path = "crates/gents-claude" }
 gents-claude-login = { path = "crates/gents-claude-login" }
 gents-schemas = { path = "crates/gents-schemas" }

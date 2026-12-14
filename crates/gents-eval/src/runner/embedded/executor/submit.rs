@@ -4,7 +4,10 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 
 use super::action::{Delivery, DueSchedule};
-use super::install::{bind_fixture_actors, create_document};
+use super::install::{
+    bind_fixture_actors, create_document_with_signing, seed_schema_incompatible_outcome,
+    SeedSigningTarget,
+};
 use super::outcome::{failed_fires, fire_failure_kind, FailedFires, FireFailure};
 use super::scope::{resolve_trial_triggers, TrialScope, TrialScopeHandle};
 use super::settle::{remaining_of, request_counts, Quiet};
@@ -43,13 +46,6 @@ pub(super) enum StageSubmission {
         kind: OutcomeKind,
         detail: Option<String>,
     },
-}
-
-/// A seed stage's document and how its wait ended.
-#[derive(Debug)]
-pub(super) struct Seeded {
-    pub(super) doc_id: String,
-    pub(super) submission: StageSubmission,
 }
 
 /// Lean `Eval.SeedObservation`.
@@ -170,29 +166,66 @@ pub(super) async fn await_event_sources(node: &NodeHandle) -> Result<()> {
         .map_err(anyhow::Error::from)
 }
 
+#[cfg(test)]
 pub(super) async fn seed_and_await_fire(
     node: &NodeHandle,
     access: &ConfigAccess,
     evaluator_did: &str,
     scope: &TrialScopeHandle,
     stage: &StageSpec,
-    trusted_schema: Option<&str>,
-) -> Result<Seeded> {
+    trusted_schema: Option<&SeedSigningTarget>,
+) -> Result<(Option<String>, StageSubmission)> {
+    await_event_sources(node).await?;
+    seed_and_await_fire_ready(
+        node,
+        access,
+        evaluator_did,
+        scope,
+        stage,
+        trusted_schema,
+        true,
+    )
+    .await
+}
+
+pub(super) async fn seed_and_await_fire_ready(
+    node: &NodeHandle,
+    access: &ConfigAccess,
+    evaluator_did: &str,
+    scope: &TrialScopeHandle,
+    stage: &StageSpec,
+    trusted_schema: Option<&SeedSigningTarget>,
+    seen_prompt_stage: bool,
+) -> Result<(Option<String>, StageSubmission)> {
     let seed = stage.seed.as_ref().context("stage has no seed document")?;
     anyhow::ensure!(
         !seed.expired_client_request,
         "expired client requests are trial fixtures, not event seeds"
     );
-    await_event_sources(node).await?;
     let since = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
-    let doc_id = create_document(
+    let doc_id = match create_document_with_signing(
         access,
         "eval.trial.seed_document",
         &seed.collection,
         &bind_fixture_actors(&seed.document, node.did(), evaluator_did),
         trusted_schema,
     )
-    .await?;
+    .await
+    {
+        Ok(doc_id) => doc_id,
+        Err(error)
+            if gents_store::config_client::is_permanent_write_rejection_error(error.as_ref()) =>
+        {
+            return Ok((
+                None,
+                StageSubmission::Failed {
+                    kind: seed_schema_incompatible_outcome(seen_prompt_stage),
+                    detail: Some(format!("{error:#}")),
+                },
+            ));
+        }
+        Err(error) => return Err(error),
+    };
     scope.record_seed_doc(&doc_id);
     tracing::debug!(collection = %seed.collection, doc_id = %doc_id, "eval seed document written");
     let submission = await_fire(
@@ -210,7 +243,7 @@ pub(super) async fn seed_and_await_fire(
         },
     )
     .await?;
-    Ok(Seeded { doc_id, submission })
+    Ok((Some(doc_id), submission))
 }
 
 /// The trial a stage waits in for what it caused to fire.

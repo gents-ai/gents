@@ -1436,6 +1436,8 @@ async fn verify_automated_trigger_source(
     #[derive(Deserialize)]
     struct TriggerRow {
         trigger_id: String,
+        #[serde(default)]
+        tenant_id: Option<String>,
         node_did: String,
         task_id: String,
         source: gents_documents::TriggerSource,
@@ -1454,6 +1456,7 @@ async fn verify_automated_trigger_source(
     let trigger_query = Query::select(
         Selection::new()
             .field(trigger_fields::TRIGGER_ID)
+            .field(trigger_fields::TENANT_ID)
             .field(trigger_fields::NODE_DID)
             .field(trigger_fields::TASK_ID)
             .field(trigger_fields::SOURCE)
@@ -1484,6 +1487,15 @@ async fn verify_automated_trigger_source(
             ),
         "runtime trigger physical source, node, kind, or availability changed",
     )?;
+    let tenant_id = trigger.tenant_id.as_deref().unwrap_or("");
+    let task_tenant_filter = if tenant_id.is_empty() {
+        Filter::any([
+            Filter::eq(task_fields::TENANT_ID, ""),
+            Filter::is_null(task_fields::TENANT_ID),
+        ])
+    } else {
+        Filter::eq(task_fields::TENANT_ID, tenant_id)
+    };
     let task_query = Query::select(
         Selection::new()
             .field(task_fields::AGENT_DID)
@@ -1491,6 +1503,7 @@ async fn verify_automated_trigger_source(
     )
     .filter(Filter::eq(task_fields::TASK_ID, &trigger.task_id))
     .filter(Filter::eq(task_fields::NODE_DID, node_did))
+    .filter(task_tenant_filter)
     .limit(2)
     .render();
     let response =

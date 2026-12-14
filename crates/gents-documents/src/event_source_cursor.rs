@@ -428,6 +428,15 @@ pub(crate) fn seed_after(head: Option<&str>) -> String {
     head.unwrap_or("0").to_owned()
 }
 
+fn consumer_tenant_id(consumer: &EventConsumer) -> Option<&str> {
+    let key = match consumer {
+        EventConsumer::Trigger { trigger_id } => trigger_id.as_str(),
+        EventConsumer::CallbackBinding { binding_id } => binding_id.as_str(),
+    };
+    let (tenant_id, _) = gents_protocol::trigger_delivery::split_scoped_automation_key(key);
+    (!tenant_id.is_empty()).then_some(tenant_id)
+}
+
 /// The caller has checked that no cursor exists and resolved
 /// `writer_agent_did`, the consumer's selected Agent, in this transaction.
 pub(crate) async fn seed_for_source(
@@ -477,10 +486,23 @@ pub(crate) async fn seed_for_source(
         &json!({"input": cursor}), gents_protocol::schemas::EVENT_SOURCE_CURSOR,
     ).await?;
     let doc_id = gents_store::graphql::created_doc_id(&response, "EventSourceCursor")?;
-    let node_doc = super::configuration_node_doc(txn, owner, node_binding).await?;
-    let agent = identity::Did::new(writer_agent_did)?;
-    txn.add_resource_relationship("EventSourceCursor", &doc_id, "parent", "nodes", &node_doc)
+    let (parent_rel, parent_res, parent_doc) =
+        super::desired_state::resolve_parent_resource_in_txn(
+            txn,
+            owner,
+            consumer_tenant_id(consumer),
+            node_binding,
+        )
         .await?;
+    let agent = identity::Did::new(writer_agent_did)?;
+    txn.add_resource_relationship(
+        "EventSourceCursor",
+        &doc_id,
+        parent_rel,
+        parent_res,
+        &parent_doc,
+    )
+    .await?;
     txn.add_actor_relationship("EventSourceCursor", &doc_id, "writer", &agent)
         .await?;
     Ok(CursorRecord { doc_id, cursor })
@@ -709,6 +731,8 @@ async fn admitted_arrival(
             .await;
         }
     };
+    let (_, logical_trigger_id) =
+        gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
     let identity = gents_protocol::trigger_delivery::FireIdentity {
         owner_did: owner.into(),
         trigger_id: trigger_id.into(),
@@ -730,7 +754,7 @@ async fn admitted_arrival(
         receipts.len() == 1
             && receipts[0]["request_id"] == request_id
             && receipts[0]["owner_did"] == owner
-            && receipts[0]["trigger_id"] == trigger_id
+            && receipts[0]["trigger_id"] == logical_trigger_id
             && receipts[0]["source_collection"] == source_collection
             && receipts[0]["source_doc_id"] == source_doc_id,
         "arrival receipt disagrees with canonical identity"

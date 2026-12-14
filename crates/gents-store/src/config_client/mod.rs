@@ -55,7 +55,7 @@ pub use client_signed_agent::prepare_request_evidence;
 pub use client_signed_agent::ClientSigningCapability;
 pub use client_signed_agent::{
     configuration_replacement_patch, prepare_goal_delete_evidence, verify_goal_delete_evidence,
-    verify_request_evidence,
+    verify_request_evidence, AuthoredSchemaIncompatibility, ValidatedSigningVersion,
 };
 pub use pack_difference::{
     PackMutationDifference, PackMutationKind, ValueShape, MAX_REPORTED_DIFFERENCES,
@@ -122,7 +122,10 @@ pub use acp::nac::NodePermission;
 pub use pack_effect::{PackApprovalError, PackEffectApprover, PackReplayTransport};
 pub use subscription::{GraphqlSubscription, SubscriptionEnd, SUBSCRIPTION_RENEWAL_PERIOD};
 pub use txn::TRACING_TARGET as TXN_TRACING_TARGET;
-pub use txn::{ResourceRelationship, VerifiedPackTransactionError, VerifiedPackTxn};
+pub use txn::{
+    reconcile_tool_permissions_as_node, ResourceRelationship, VerifiedPackTransactionError,
+    VerifiedPackTxn,
+};
 pub mod write_telemetry;
 
 pub fn is_transaction_step_unavailable<E>(error: &E) -> bool
@@ -140,6 +143,13 @@ where
     E: TransactionFailure + ?Sized,
 {
     retry::classified_transaction_conflict(error).is_some()
+}
+
+/// Whether `error` carries a permanent database write rejection (unique-index
+/// violation, invalid GraphQL request, or document constraint failure) rather
+/// than a transport, credential, or storage failure.
+pub fn is_permanent_write_rejection_error(error: &(dyn std::error::Error + 'static)) -> bool {
+    access_error(error).is_some_and(ConfigClientError::is_permanent_write_rejection)
 }
 
 /// The store's account of the race a conflict lost; it names the access and the winning
@@ -340,6 +350,14 @@ impl EndpointMemory {
 
     fn bearer_lifetime(&self) -> std::time::Duration {
         std::time::Duration::from_secs(u64::from(self.0.bearer_lifetime_secs))
+    }
+
+    fn forget_bearer(&self) {
+        self.0
+            .bearer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
     }
 
     fn reuse_or_mint(&self, mint: impl FnOnce() -> Result<String>) -> Result<String> {
@@ -654,6 +672,13 @@ impl GraphqlEndpoint {
     }
 
     pub fn authorization(&self) -> Result<Option<String>> {
+        self.authorization_for(&self.delegation_audience.record())
+    }
+
+    fn authorization_for(
+        &self,
+        record: &gents_protocol::delegation_audience::HeldRecord,
+    ) -> Result<Option<String>> {
         if let Some(value) = &self.delegated_authorization {
             return Ok(Some(value.to_str()?.to_owned()));
         }
@@ -663,7 +688,6 @@ impl GraphqlEndpoint {
         let Some(capability) = &self.client_signing_capability else {
             return Err(ConfigClientError::ClientAgentSignerRequired);
         };
-        let record = self.delegation_audience.record();
         let authorization = match &record.audience {
             Some(node) => format!(
                 "Bearer {}",

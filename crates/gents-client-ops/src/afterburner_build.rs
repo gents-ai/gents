@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::str::FromStr;
 
-use afterburner::cli::compile::dispatch_compile;
-use afterburner::cli::compile::lang::SourceLang;
+use afterburner::compile::dispatch_compile;
+use afterburner::compile::lang::SourceLang;
 use afterburner::{EnvAccess, FsAccess};
 use afterburner_cloud::{pkg, Afb};
 use anyhow::{Context, Result};
@@ -75,6 +75,7 @@ pub fn compile(owner: &str, dir: &Path, local: pkg::LocalPackage, out_path: &Pat
         && matches!(local.manifold.env, EnvAccess::None)
         && !local.manifold.crypto
         && !local.manifold.child_process
+        && !local.manifold.worker
     {
         return compile_embedded_js(owner, lang, local, out_path)
             .with_context(|| format!("compiling {owner} from {}", dir.display()));

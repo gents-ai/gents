@@ -711,9 +711,13 @@ impl TriggerSource for ScheduleSource {
                         }
 
                         let fired_at = now.to_rfc3339_opts(SecondsFormat::Secs, true);
+                        let (_, logical_trigger_id) =
+                            gents_protocol::trigger_delivery::split_scoped_automation_key(
+                                trigger_id,
+                            );
                         let event_vars = serde_json::json!({
                             "fired_at": fired_at,
-                            "trigger_id": trigger_id,
+                            "trigger_id": logical_trigger_id,
                             "trigger_kind": "schedule",
                         });
 

@@ -35,8 +35,15 @@ pub(crate) fn directory_name(kind: &str, value: &str) -> Result<()> {
     let mut components = Path::new(value).components();
     let one_normal = matches!(components.next(), Some(std::path::Component::Normal(_)))
         && components.next().is_none();
-    if one_normal && !value.contains('/') && !value.contains('\\') {
+    let has_control = value.chars().any(char::is_control);
+    let reserved = kind == "run_id" && value == "_pooled_waves";
+    if one_normal && !value.contains('/') && !value.contains('\\') && !has_control && !reserved {
         return Ok(());
+    }
+    if reserved {
+        return Err(refused(format!(
+            "{kind} {value:?} is reserved for pooled wave infrastructure"
+        )));
     }
     Err(refused(format!(
         "{kind} {value:?} must be one ordinary path component"

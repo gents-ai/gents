@@ -145,6 +145,9 @@ pub struct EligibilityContext {
     pub pack_schemas: Vec<String>,
     pub explicit_opt_out: bool,
     pub subject_tenant_ceiling_blockers: Vec<String>,
+    /// Number of agents declared in the subject pack's `pack_config.json`
+    /// (`0` when not loaded; callers treat `0` as the 1 base Engineer agent).
+    pub subject_agent_count: usize,
 }
 
 impl EligibilityContext {
@@ -184,6 +187,10 @@ impl EligibilityContext {
                     serde_json::from_slice::<Value>(&config_bytes).map_err(|err| err.to_string())
                 }) {
                 Ok(config) => {
+                    ctx.subject_agent_count = config
+                        .get("agents")
+                        .and_then(Value::as_array)
+                        .map_or(0, Vec::len);
                     inspect_subject_pack_config(&config, &mut ctx.subject_tenant_ceiling_blockers);
                 }
                 Err(err) => {

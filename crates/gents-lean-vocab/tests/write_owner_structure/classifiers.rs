@@ -19,6 +19,7 @@ use syn::{Expr, ExprCall, ExprMethodCall, ItemFn, ItemImpl};
 /// addition.
 #[rustfmt::skip]
 const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
+    ("crates/gents-cli/src/commands/chat/mod.rs", &["wait_stopped_exit_code"]),
     ("crates/gents-client-host/src/editor_store.rs", &["HistoryUnlockRequired::occurs_in"]),
     ("crates/gents-desktop-bridge/src/client_runtime/authored_delivery.rs", &["SavedForDelivery::in_error"]),
     ("crates/gents-store/src/client_error.rs", &["BridgeError::carried_by", "BridgeError::classify_transport_error"]),
@@ -30,6 +31,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-eval/src/optimization/job.rs", &["journal_conflict"]),
     ("crates/gents-eval/src/optimization/promote.rs", &["promote_refused"]),
     ("crates/gents-eval/src/report/mod.rs", &["report_refused"]),
+    ("crates/gents-eval/src/runner/cluster/mod.rs", &["tenant_provision_failure"]),
     ("crates/gents-eval/src/runner/freeze.rs", &["freeze_refused"]),
     ("crates/gents-eval/src/runner/mod.rs", &["provider_down"]),
     ("crates/gents-inference/src/backends/provider.rs", &["ModelDiscoveryHttpError::in_chain"]),
@@ -131,6 +133,7 @@ const ADAPTER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-tools/src/builtin/schema_help/mod.rs", &["sdl_help_call"]),
     ("crates/gents-tools/src/builtin/self_config/command/patch.rs", &["serde_found_string"]),
     ("crates/gents-tools/src/mcp/health.rs", &["classify_last_error"]),
+    ("crates/gents-voice/src/media.rs", &["speaks_queue_full"]),
 ];
 
 const EXTERNAL_PREMISE: &str = "External premise:";

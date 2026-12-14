@@ -297,7 +297,7 @@ impl ConfigCommandTool {
             agent
                 .as_deref()
                 .is_none_or(|agent| agent == self.core.agent_did())
-                || self.categories.contains("node"),
+                || self.holds_catalog_grant(),
             "wiring a pack into another agent's Tools needs the agent catalog grant (category node); without options.agent the pack is wired into your own Tools"
         );
         Ok((parsed.positionals[0].clone(), agent, remove))

@@ -78,6 +78,7 @@ pub fn build_pack(
         .with_context(|| format!("reading the pack manifest at {}", manifest_path.display()))?;
     let manifest: PackManifest = serde_json::from_slice(&manifest_bytes)
         .with_context(|| format!("parsing the pack manifest at {}", manifest_path.display()))?;
+    super::check::ensure_declared_schema_assets(&manifest)?;
 
     for plugin in &manifest.metadata.plugins {
         build_plugin(&dir, &manifest, plugin, compiler)?;
@@ -92,6 +93,7 @@ pub fn build_pack(
 pub fn pack_built(dir: impl OpenRoot, out: Option<&Located>) -> Result<BuildReport> {
     let dir = dir.open_root()?;
     let manifest = super::check::read_manifest(&dir)?;
+    super::check::ensure_declared_schema_assets(&manifest)?;
     match out {
         Some(out) => pack_directory(&dir, &manifest, out, out.path()),
         None => {

@@ -11,7 +11,7 @@ impl ConfigCommandTool {
         anyhow::ensure!(
             super::grants::agent_command_exposed(&self.categories),
             "agent configuration is not granted; enabled resources: {}",
-            model_resources(&self.categories, self.core.held_grants().pack_install).join(", ")
+            self.enabled_resources().join(", ")
         );
         let Some(verb) = argv.first().map(String::as_str) else {
             bail!("agent command is required; see [\"help\",\"agent\"]");
@@ -212,7 +212,9 @@ impl ConfigCommandTool {
                     .get("context")
                     .filter(|context| !context.is_null())
                     .map(|context| {
-                        serde_json::from_value::<gents_documents::AgentContext>(context.clone())
+                        serde_json::from_value::<gents_documents::AgentContext>(
+                            gents_documents::strip_tenant_metadata(context),
+                        )
                     })
                     .transpose()
                     .context("decoding the selected AgentContext")?;
@@ -301,7 +303,7 @@ impl ConfigCommandTool {
 
     pub async fn resolve_agent_did(&self, id: &str) -> Result<String> {
         let current = self.core.agent_did();
-        if !self.categories.contains("node") {
+        if !self.holds_catalog_grant() {
             ::identity::Did::new(id.to_owned()).context("agent selection requires its DID")?;
             return Ok(id.to_owned());
         }

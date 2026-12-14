@@ -404,6 +404,7 @@ pub fn request_operation_failure(
         E::WaitTimedOut { .. }
         | E::OutputUnavailable { .. }
         | E::SuccessorInvalid { .. }
+        | E::ReceiptUnavailable { .. }
         | E::ReceiptMismatch { .. }
         | E::Unconfirmed { .. }
         | E::Passthrough(_) => BridgeErrorCode::Unknown,

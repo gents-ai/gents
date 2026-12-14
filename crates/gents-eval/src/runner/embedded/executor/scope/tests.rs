@@ -130,6 +130,187 @@ async fn foreign_executing_request_does_not_block_trial_settle() {
 }
 
 #[nuclei::test]
+async fn pending_request_for_disabled_or_deleted_agent_does_not_block_trial_settle() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, spec, trial_agent) = configured_trial(dir.path(), "settle-orphan-pending").await;
+    let access = home.client_access(&spec.evaluator_did).unwrap();
+    let node_did = escape_graphql_string(home.did());
+    let trial_agent_escaped = escape_graphql_string(&trial_agent);
+
+    // Completed stage request on the enabled trial agent.
+    let stage_req = ConfigAccess::write_local(
+        &home.node,
+        "eval.test.settle.orphan.stage_req",
+        &format!(
+            r#"mutation {{ create_AgentRequest(input: {{ request_id: "stage-done", purpose: "normal", node_did: "{node_did}", requester_did: "{node_did}", agent_did: "{trial_agent_escaped}", session_id: "trial-session", content: "stage", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-06-01T00:00:00Z" }}) {{ _docID }} }}"#
+        ),
+    )
+    .await
+    .unwrap();
+    let stage_doc = created_doc_id(&stage_req, "AgentRequest").unwrap();
+    let stage_doc_escaped = escape_graphql_string(&stage_doc);
+
+    // Create a secondary `locum` Agent initially enabled, plus a pending request targeting it.
+    let locum_did = "did:key:zLocumVet";
+    let locum_agent_res = ConfigAccess::write_local(
+        &home.node,
+        "eval.test.settle.orphan.locum_agent",
+        &format!(
+            r#"mutation {{ create_Agent(input: {{ node_did: "{node_did}", agent_did: "{locum_did}", inference_profile_id: "frozen-profile", enabled: true }}) {{ _docID }} }}"#
+        ),
+    )
+    .await
+    .unwrap();
+    let locum_agent_doc = created_doc_id(&locum_agent_res, "Agent").unwrap();
+
+    let locum_req = ConfigAccess::write_local(
+        &home.node,
+        "eval.test.settle.orphan.locum_pending",
+        &format!(
+            r#"mutation {{ create_AgentRequest(input: {{ request_id: "locum-pending", purpose: "normal", node_did: "{node_did}", requester_did: "{trial_agent_escaped}", agent_did: "{locum_did}", session_id: "locum-session", caused_by_parent_request_id: "stage-done", caused_by_parent_request_doc_id: "{stage_doc_escaped}", content: "locum task", execution_origin: "interactive", lifecycle_state: "pending", created_at: "2026-06-01T00:00:01Z" }}) {{ _docID }} }}"#
+        ),
+    )
+    .await
+    .unwrap();
+    let locum_req_doc = created_doc_id(&locum_req, "AgentRequest").unwrap();
+
+    let mut scope = TrialScope::new(home.did(), "trial-session");
+    scope.agent_dids.insert(trial_agent.clone());
+    scope.stage_request_ids.insert("stage-done".into());
+    let handle = TrialScopeHandle::new(scope.clone());
+
+    assert_eq!(request_counts(&access, &scope).await.unwrap(), (2, 1));
+    assert!(
+        !settle_trial_with_quiet(&access, &handle, Duration::ZERO, Some(Duration::ZERO))
+            .await
+            .unwrap(),
+        "an enabled agent's pending request must keep blocking quiescence"
+    );
+
+    ConfigAccess::write_local(
+        &home.node,
+        "eval.test.settle.orphan.disable_locum",
+        &format!(
+            r#"mutation {{ update_Agent(docID: "{}", input: {{ enabled: false }}) {{ _docID }} }}"#,
+            escape_graphql_string(&locum_agent_doc)
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(request_counts(&access, &scope).await.unwrap(), (2, 0));
+    assert!(
+        settle_trial_with_quiet(&access, &handle, Duration::ZERO, Some(UNREACHED_DEADLINE))
+            .await
+            .unwrap(),
+        "an unclaimed pending request for a disabled agent must not deadlock settle_trial"
+    );
+
+    ConfigAccess::write_local(
+        &home.node,
+        "eval.test.settle.orphan.missing_pending",
+        &format!(
+            r#"mutation {{ create_AgentRequest(input: {{ request_id: "deleted-pending", purpose: "normal", node_did: "{node_did}", requester_did: "{trial_agent_escaped}", agent_did: "did:key:zDeletedAgent", session_id: "deleted-session", caused_by_parent_request_id: "stage-done", caused_by_parent_request_doc_id: "{stage_doc_escaped}", content: "deleted task", execution_origin: "interactive", lifecycle_state: "pending", created_at: "2026-06-01T00:00:02Z" }}) {{ _docID }} }}"#
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(request_counts(&access, &scope).await.unwrap(), (3, 0));
+    assert!(
+        settle_trial_with_quiet(&access, &handle, Duration::ZERO, Some(UNREACHED_DEADLINE))
+            .await
+            .unwrap(),
+        "an unclaimed pending request for a deleted/missing agent must not deadlock settle_trial"
+    );
+
+    ConfigAccess::write_local(
+        &home.node,
+        "eval.test.settle.orphan.locum_processing",
+        &format!(
+            r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ lifecycle_state: "processing" }}) {{ _docID }} }}"#,
+            escape_graphql_string(&locum_req_doc)
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(request_counts(&access, &scope).await.unwrap(), (3, 1));
+
+    ConfigAccess::write_local(
+        &home.node,
+        "eval.test.settle.orphan.locum_completed",
+        &format!(
+            r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ lifecycle_state: "completed" }}) {{ _docID }} }}"#,
+            escape_graphql_string(&locum_req_doc)
+        ),
+    )
+    .await
+    .unwrap();
+    let engineer_access = managed_agent_access(&home, &access, &trial_agent).await;
+    let clerk_binding =
+        gents_store::identity::provision_agent_identity(home.node_identity.as_ref()).unwrap();
+    let node_doc = access
+        .transact_readonly("eval.test.settle.orphan.node_doc", |txn| {
+            let node_did = home.did().to_owned();
+            Box::pin(async move {
+                gents_documents::read_desired_state_record_in_txn(
+                    txn,
+                    gents_store::collection::Collection::Node,
+                    &node_did,
+                    &node_did,
+                )
+                .await
+                .map(|row| row.unwrap().0)
+            })
+        })
+        .await
+        .unwrap();
+    engineer_access
+        .transact_write("eval.test.settle.orphan.agent_signed_clerk", |txn| {
+            let node_did = home.did().to_owned();
+            let clerk_did = clerk_binding.agent_did.clone();
+            let nonce = clerk_binding.creation_nonce.clone();
+            let node_doc = node_doc.clone();
+            Box::pin(async move {
+                let response = txn
+                    .execute_with_variables(
+                        "mutation($input: AgentMutationInputArg!) { create_Agent(input: $input) { _docID } }",
+                        &json!({
+                            "input": {
+                                "node_did": node_did,
+                                "agent_did": clerk_did,
+                                "creation_nonce": nonce,
+                                "inference_profile_id": "frozen-profile",
+                                "enabled": true,
+                            }
+                        }),
+                    )
+                    .await?;
+                let doc = created_doc_id(&response, "Agent")?;
+                txn.add_resource_relationship("Agent", &doc, "parent", "nodes", &node_doc)
+                    .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+    let clerk_did_escaped = escape_graphql_string(&clerk_binding.agent_did);
+    ConfigAccess::write_local(
+        &home.node,
+        "eval.test.settle.orphan.clerk_pending",
+        &format!(
+            r#"mutation {{ create_AgentRequest(input: {{ request_id: "clerk-pending", purpose: "normal", node_did: "{node_did}", requester_did: "{trial_agent_escaped}", agent_did: "{clerk_did_escaped}", session_id: "clerk-session", caused_by_parent_request_id: "stage-done", caused_by_parent_request_doc_id: "{stage_doc_escaped}", content: "active", execution_origin: "interactive", lifecycle_state: "pending", created_at: "2026-06-01T00:00:03Z" }}) {{ _docID }} }}"#
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        request_counts(&access, &scope).await.unwrap(),
+        (4, 1),
+        "an Agent-signed enabled Agent's pending request must remain visible to the trial User and block quiescence"
+    );
+    close(home).await;
+}
+
+#[nuclei::test]
 async fn foreign_calls_and_tools_are_excluded_while_delegated_and_triggered_trial_work_is_charged()
 {
     let dir = tempfile::tempdir().unwrap();

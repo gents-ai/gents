@@ -5,7 +5,8 @@ namespace Conformance.ClientAgentCreation
 
 open Lean Identity.ClientAgentCreation
 
-deriving instance ToJson for Input, Route, DocumentSchemaSource, DocumentCreateInput
+deriving instance ToJson for Input, Route, DocumentSchemaSource, DocumentCreateInput,
+  AuthoredEvolutionInput
 
 /-- The native route decision observes the create intent, the target
 collection, the create operation and the transport. A case whose other
@@ -25,5 +26,10 @@ def agentRoute : Family Input Route where
 def documentRoute : Family DocumentCreateInput Route where
   inputs := documentCreateCases.map (·.input)
   model := fun i => documentCreateRoute i
+
+@[conformance_family]
+def authoredEvolution : Family AuthoredEvolutionInput Route where
+  inputs := authoredEvolutionCases
+  model := fun i => authoredEvolutionRoute i
 
 end Conformance.ClientAgentCreation

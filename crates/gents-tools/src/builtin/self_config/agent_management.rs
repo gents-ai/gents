@@ -10,8 +10,8 @@ use gents_protocol::operations::agent::{
 use gents_store::config_client::{ConfigAccess, ConfigClientError, TransactionFailure};
 
 use super::agent_admission::{
-    admission_actor, admission_facts, admission_targets, catalog_from_documents, replacement,
-    AdmissionFacts, AgentCaller,
+    admission_actor, admission_facts, admission_targets, catalog_from_documents,
+    replacement_scoped, AdmissionFacts, AgentCaller,
 };
 use super::agent_clone::{
     clone_override_values, clone_report, override_reported, prompt_mentions_config,
@@ -278,6 +278,7 @@ pub(super) async fn agent_apply_in_txn(
         ..
     } = *request;
     let refs = gents_documents::ConfigReferences::load_in_txn(txn, owner).await?;
+    let caller_tenant = txn.caller_agent_tenant_id(owner).await?;
     let mut view = catalog_from_documents(&refs)?;
     let actor = admission_actor(txn, owner, facts, actor_did, &mut view).await?;
     let resolved;
@@ -426,6 +427,7 @@ pub(super) async fn agent_apply_in_txn(
         ))
     };
     let mut documents = Vec::new();
+    let mut effective_tenant = caller_tenant.clone();
     let doc: Agent;
     let mut root_access = None;
     let mut not_copied = Vec::new();
@@ -454,10 +456,27 @@ pub(super) async fn agent_apply_in_txn(
             doc = serde_json::from_value(
                 json!({"agent_did":id,"creation_nonce":args.identity_binding.as_ref().ok_or(AgentOperationError::IdentityBindingMissing)?.creation_nonce,"node_did":owner,"display_name":input.display_name,"description":args.description.value(),"context_id":context_id,"inference_profile_id":input.inference_profile_id,"tags":args.tags,"request_workers":args.request_workers.flatten(),"wait_cap":args.wait_cap.flatten()}),
             )?;
+            let selected =
+                serde_json::Map::from_iter([("context_id".to_owned(), json!(context_id))]);
+            let tools_doc = selected_tools(&selected)?;
             if let Some(held) = caller.held {
-                let selected =
-                    serde_json::Map::from_iter([("context_id".to_owned(), json!(context_id))]);
-                ops::reselection_keeps_grants(held, None, selected_tools(&selected)?.as_ref())?;
+                ops::reselection_keeps_grants(held, None, tools_doc.as_ref())?;
+            }
+            if caller_tenant.is_some() {
+                if let Some(tools_map) = tools_doc {
+                    let tools: Tools = serde_json::from_value(
+                        gents_documents::strip_tenant_metadata(&Value::Object(tools_map)),
+                    )?;
+                    if let Err(violations) =
+                        crate::surface::validate_tools_against_tenant_ceiling(&tools)
+                    {
+                        return Err(AgentOperationError::CloneSourceGrantNotHeld {
+                            from: context_id.to_owned(),
+                            source: anyhow::anyhow!(violations.join("; ")).into(),
+                        }
+                        .into());
+                    }
+                }
             }
             guard_agent_profile_choice(txn, owner, None, None, Some(&input.inference_profile_id))
                 .await?;
@@ -465,15 +484,18 @@ pub(super) async fn agent_apply_in_txn(
         agent::AgentOperation::Create(input) => {
             let mut context: AgentContext = match input.clone_from.as_deref() {
                 Some(source) => {
-                    let source: Agent = serde_json::from_value(load(
-                        gents_store::collection::Collection::Agent,
-                        source,
-                    )?)?;
+                    let source: Agent =
+                        serde_json::from_value(gents_documents::strip_tenant_metadata(&load(
+                            gents_store::collection::Collection::Agent,
+                            source,
+                        )?))?;
                     match source.context_id {
-                        Some(id) => serde_json::from_value(load(
-                            gents_store::collection::Collection::AgentContext,
-                            &id,
-                        )?)?,
+                        Some(id) => {
+                            serde_json::from_value(gents_documents::strip_tenant_metadata(&load(
+                                gents_store::collection::Collection::AgentContext,
+                                &id,
+                            )?))?
+                        }
                         None => serde_json::from_value(json!({"context_id":"", "node_did":owner}))?,
                     }
                 }
@@ -495,10 +517,12 @@ pub(super) async fn agent_apply_in_txn(
                 context.description = args.description.owned_value();
             }
             let mut tools: Option<Tools> = match context.tools_id.as_deref() {
-                Some(id) => Some(serde_json::from_value(load(
-                    gents_store::collection::Collection::Tools,
-                    id,
-                )?)?),
+                Some(id) => Some(serde_json::from_value(
+                    gents_documents::strip_tenant_metadata(&load(
+                        gents_store::collection::Collection::Tools,
+                        id,
+                    )?),
+                )?),
                 None => None,
             };
             let is_clone = operation == "clone";
@@ -650,9 +674,24 @@ pub(super) async fn agent_apply_in_txn(
                     }
                 })?;
             }
-            documents.push(replacement(
+            if caller_tenant.is_some() {
+                if let Err(violations) =
+                    crate::surface::validate_tools_against_tenant_ceiling(&tools)
+                {
+                    return Err(AgentOperationError::CloneSourceGrantNotHeld {
+                        from: input
+                            .clone_from
+                            .clone()
+                            .unwrap_or_else(|| "tenant_ceiling".to_owned()),
+                        source: anyhow::anyhow!(violations.join("; ")).into(),
+                    }
+                    .into());
+                }
+            }
+            documents.push(replacement_scoped(
                 gents_store::collection::Collection::Tools,
                 tools,
+                caller_tenant.as_deref(),
             )?);
             doc = serde_json::from_value(
                 json!({"agent_did":id,"creation_nonce":args.identity_binding.as_ref().ok_or(AgentOperationError::IdentityBindingMissing)?.creation_nonce,"node_did":owner,"display_name":input.display_name,"description":args.description.value(),"context_id":context.context_id,"inference_profile_id":input.inference_profile_id,"tags":args.tags,"request_workers":args.request_workers.flatten(),"wait_cap":args.wait_cap.flatten()}),
@@ -665,9 +704,10 @@ pub(super) async fn agent_apply_in_txn(
                 Some(&input.inference_profile_id),
             )
             .await?;
-            documents.push(replacement(
+            documents.push(replacement_scoped(
                 gents_store::collection::Collection::AgentContext,
                 context,
+                caller_tenant.as_deref(),
             )?);
         }
         agent::AgentOperation::Edit(_) | agent::AgentOperation::Disable => {
@@ -677,6 +717,11 @@ pub(super) async fn agent_apply_in_txn(
                 .as_object()
                 .ok_or(AgentOperationError::ObjectRequired("agent"))?
                 .clone();
+            if effective_tenant.is_none() {
+                effective_tenant = refs
+                    .tenant_id_for(gents_store::collection::Collection::Agent, &id)
+                    .map(str::to_owned);
+            }
             let agent_patch = edit
                 .iter()
                 .filter(|(field, _)| field != "system_prompt")
@@ -698,10 +743,26 @@ pub(super) async fn agent_apply_in_txn(
                     None => {}
                 }
             }
+            let after_tools = selected_tools(&merged)?;
             if let Some(held) = caller.held {
                 let before = selected_tools(&stored)?;
-                let after = selected_tools(&merged)?;
-                ops::reselection_keeps_grants(held, before.as_ref(), after.as_ref())?;
+                ops::reselection_keeps_grants(held, before.as_ref(), after_tools.as_ref())?;
+            }
+            if caller_tenant.is_some() {
+                if let Some(tools_map) = after_tools {
+                    let tools: Tools = serde_json::from_value(
+                        gents_documents::strip_tenant_metadata(&Value::Object(tools_map)),
+                    )?;
+                    if let Err(violations) =
+                        crate::surface::validate_tools_against_tenant_ceiling(&tools)
+                    {
+                        return Err(AgentOperationError::CloneSourceGrantNotHeld {
+                            from: id.clone(),
+                            source: anyhow::anyhow!(violations.join("; ")).into(),
+                        }
+                        .into());
+                    }
+                }
             }
             if args.system_prompt.is_present() {
                 let context_id = merged
@@ -716,14 +777,16 @@ pub(super) async fn agent_apply_in_txn(
                     })
                     .count();
                 admit(sharers == 1, AgentOperationError::SystemPromptContextShared)?;
-                let mut context: AgentContext = serde_json::from_value(load(
-                    gents_store::collection::Collection::AgentContext,
-                    context_id,
-                )?)?;
+                let mut context: AgentContext =
+                    serde_json::from_value(gents_documents::strip_tenant_metadata(&load(
+                        gents_store::collection::Collection::AgentContext,
+                        context_id,
+                    )?))?;
                 context.system_prompt = args.system_prompt.owned_value();
-                documents.push(replacement(
+                documents.push(replacement_scoped(
                     gents_store::collection::Collection::AgentContext,
                     context,
+                    effective_tenant.as_deref(),
                 )?);
             }
             guard_agent_profile_choice(txn, owner, Some(&id), None, args.profile_id.value())
@@ -746,7 +809,9 @@ pub(super) async fn agent_apply_in_txn(
                 core.guard_lockout_chain_in_txn(txn, &merged).await?;
             }
             experience_changes = ops::safe_diff(SelfConfigTarget::Agent, &stored, &merged);
-            doc = serde_json::from_value(Value::Object(merged))?;
+            doc = serde_json::from_value(gents_documents::strip_tenant_metadata(&Value::Object(
+                merged,
+            )))?;
         }
     }
     if matches!(op, agent::AgentOperation::Create(_)) {
@@ -759,14 +824,16 @@ pub(super) async fn agent_apply_in_txn(
                 .ok_or(AgentOperationError::ObjectRequired("agent"))?,
         );
     }
-    documents.push(replacement(
+    documents.push(replacement_scoped(
         gents_store::collection::Collection::Agent,
         &doc,
+        effective_tenant.as_deref(),
     )?);
     if args.make_default {
-        documents.push(replacement(
+        documents.push(replacement_scoped(
             gents_store::collection::Collection::DefaultAgentSelection,
             DefaultAgentSelection::new(owner, &id),
+            effective_tenant.as_deref(),
         )?);
     }
     let plan = DesiredStateApplyPlan::new(documents)?;
@@ -790,19 +857,20 @@ pub(super) async fn agent_apply_in_txn(
         }
         let mut candidate = agent::AgentCandidate::default();
         for ((collection, _), value) in merged {
+            let clean = gents_documents::strip_tenant_metadata(&value);
             match collection {
                 gents_store::collection::Collection::Agent => {
-                    candidate.agents.push(serde_json::from_value(value)?)
+                    candidate.agents.push(serde_json::from_value(clean)?)
                 }
                 gents_store::collection::Collection::AgentContext => {
-                    candidate.contexts.push(serde_json::from_value(value)?)
+                    candidate.contexts.push(serde_json::from_value(clean)?)
                 }
                 gents_store::collection::Collection::InferenceProfile => candidate
                     .inference_profiles
-                    .push(serde_json::from_value(value)?),
+                    .push(serde_json::from_value(clean)?),
                 gents_store::collection::Collection::InferenceBackend => candidate
                     .inference_backends
-                    .push(serde_json::from_value(value)?),
+                    .push(serde_json::from_value(clean)?),
                 _ => {}
             }
         }

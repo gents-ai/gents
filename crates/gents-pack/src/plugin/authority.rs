@@ -302,6 +302,9 @@ pub fn describe_manifold(manifold: &Manifold) -> Option<String> {
     if manifold.child_process {
         parts.push("subprocesses".to_owned());
     }
+    if manifold.worker {
+        parts.push("workers".to_owned());
+    }
     if manifold.crypto {
         parts.push("cryptography".to_owned());
     }

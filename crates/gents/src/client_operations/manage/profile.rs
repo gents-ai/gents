@@ -1,7 +1,9 @@
 use anyhow::{Context, Result};
+use gents_documents::list_inference_profiles_for_tenant_in_txn;
+#[cfg(test)]
 use gents_documents::list_inference_profiles_in_txn;
-use gents_documents::read_desired_state_record_in_txn;
 use gents_documents::InferenceProfile;
+use gents_documents::{read_desired_state_record_in_txn, read_desired_state_typed_scoped_in_txn};
 use gents_inference::operations;
 use gents_protocol::operations::inference::{InferenceDocument, WriteMode};
 use gents_store::collection::Collection;
@@ -39,18 +41,22 @@ pub async fn select_agent_model_on(
                     read_desired_state_record_in_txn(txn, Collection::Agent, node_did, agent_did)
                         .await?
                         .context("The selected agent no longer exists.")?;
+                let agent_tenant = agent
+                    .get("tenant_id")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID);
                 let profile_id = agent["inference_profile_id"]
                     .as_str()
                     .context("The selected agent has no inference profile.")?;
-                let (_, value) = read_desired_state_record_in_txn(
+                let current: InferenceProfile = read_desired_state_typed_scoped_in_txn(
                     txn,
                     Collection::InferenceProfile,
                     node_did,
+                    agent_tenant,
                     profile_id,
                 )
                 .await?
                 .context("The agent's inference profile is unavailable.")?;
-                let current: InferenceProfile = serde_json::from_value(value)?;
                 let mut selected = current.clone();
                 if current.backend_id != backend_id || current.model_name != model_name.trim() {
                     selected.replay_plaintext_reasoning = None;
@@ -62,7 +68,8 @@ pub async fn select_agent_model_on(
                 if selected == current {
                     return Ok(current);
                 }
-                let profiles = list_inference_profiles_in_txn(txn, node_did).await?;
+                let profiles =
+                    list_inference_profiles_for_tenant_in_txn(txn, node_did, agent_tenant).await?;
                 let reusable = profiles.into_iter().find(|candidate| {
                     let mut comparable = selected.clone();
                     comparable.profile_id = candidate.profile_id.clone();
@@ -81,11 +88,16 @@ pub async fn select_agent_model_on(
                         &serde_json::to_value(&selected)?,
                         WriteMode::Create,
                     )?;
-                    operations::write_in_txn(txn, &profile_node, &write)
-                        .await
-                        .map_err(|failure| {
-                            operation_failure(failure, InferenceDocument::Profile, "create")
-                        })?;
+                    operations::write_in_txn_for_tenant(
+                        txn,
+                        &profile_node,
+                        &write,
+                        (!agent_tenant.is_empty()).then_some(agent_tenant),
+                    )
+                    .await
+                    .map_err(|failure| {
+                        operation_failure(failure, InferenceDocument::Profile, "create")
+                    })?;
                 }
                 let binding = AgentEdit {
                     inference_profile_id: StringUpdate::Set(selected.profile_id.clone()),
@@ -339,6 +351,149 @@ mod tests {
             original
         );
         runtime.shutdown().await;
+        Ok(())
+    }
+
+    #[nuclei::test]
+    async fn select_agent_model_on_preserves_tenant_scope_on_write_back() -> Result<()> {
+        use gents_documents::test_support::SignedHome;
+        use gents_documents::{
+            apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan,
+        };
+
+        let home = SignedHome::start(
+            "tenant-select-agent-model",
+            gents_store::node_extension::Extensions::none(),
+        )
+        .await;
+        let owner = home.node_did().to_owned();
+        let (_owner_a, owner_a_access, _tenant_a) = home
+            .create_tenant_with_shared_backend(
+                "tenant-a",
+                "backend",
+                &gents_inference::resolved::ProviderProfilePolicy,
+            )
+            .await?;
+
+        let binding = home.provision_agent().await;
+        let agent = binding.agent_did.as_str();
+        let node_profile = json!({
+            "node_did": owner,
+            "profile_id": "node-target-model",
+            "backend_id": "backend",
+            "model_name": "next-model"
+        });
+        let node_plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+            collection: Collection::InferenceProfile,
+            add: node_profile.clone(),
+            update: node_profile,
+        }])?;
+        home.user_access
+            .transact_write("test.tenant_profile_select.seed_node", |txn| {
+                let plan = &node_plan;
+                Box::pin(async move {
+                    apply_desired_state_plan(
+                        txn,
+                        plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await?;
+        let tenant_docs = vec![
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": owner,
+                    "tenant_id": "tenant-a",
+                    "profile_id": "tenant-initial",
+                    "backend_id": "backend",
+                    "model_name": "initial-model"
+                }),
+            ),
+            (
+                Collection::Agent,
+                json!({
+                    "node_did": owner,
+                    "tenant_id": "tenant-a",
+                    "agent_did": agent,
+                    "creation_nonce": binding.creation_nonce,
+                    "inference_profile_id": "tenant-initial"
+                }),
+            ),
+        ];
+        let plan = DesiredStateApplyPlan::new(
+            tenant_docs
+                .into_iter()
+                .map(|(collection, value)| DesiredStateApplyDocument {
+                    collection,
+                    add: value.clone(),
+                    update: value,
+                })
+                .collect(),
+        )?;
+        owner_a_access
+            .transact_write("test.tenant_profile_select.seed_tenant", |txn| {
+                let plan = &plan;
+                Box::pin(async move {
+                    apply_desired_state_plan(
+                        txn,
+                        plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await?;
+
+        let chosen = select_agent_model_on(
+            &owner_a_access,
+            &owner,
+            agent,
+            "backend",
+            "next-model",
+            None,
+            None,
+        )
+        .await?;
+        assert_ne!(
+            chosen.profile_id, "node-target-model",
+            "tenant model selection must not reuse a node-tier profile"
+        );
+        home.node_access()
+            .transact_readonly("test.tenant_profile_select.verify", |txn| {
+                let owner = owner.as_str();
+                let profile_id = chosen.profile_id.as_str();
+                Box::pin(async move {
+                    let (_, raw) = gents_documents::read_desired_state_record_scoped_in_txn(
+                        txn,
+                        Collection::InferenceProfile,
+                        owner,
+                        "tenant-a",
+                        profile_id,
+                    )
+                    .await?
+                    .expect("new profile created in tenant-a");
+                    assert_eq!(raw["tenant_id"], json!("tenant-a"));
+                    assert!(
+                        gents_documents::read_desired_state_record_scoped_in_txn(
+                            txn,
+                            Collection::InferenceProfile,
+                            owner,
+                            gents_store::identity::DEFAULT_TENANT_ID,
+                            profile_id,
+                        )
+                        .await?
+                        .is_none(),
+                        "no node-tier copy created"
+                    );
+                    Ok::<_, anyhow::Error>(())
+                })
+            })
+            .await?;
+
+        home.store.node.shutdown().await?;
         Ok(())
     }
 }

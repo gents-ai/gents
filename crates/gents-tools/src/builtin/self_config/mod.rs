@@ -58,6 +58,7 @@ pub mod test_support {
     };
 }
 
+pub(crate) use command::observe_tenant_catalog_acp;
 pub use ops::{
     apply_tool_grant_selection, guard_agent_keeps_reach, guard_tools_keep_control,
     guard_tools_keep_grants, reselection_keeps_grants, validate_tool_network_selection,
@@ -258,6 +259,20 @@ pub async fn build_runtime_self_config_tools(
 ) -> Result<Vec<Box<dyn ToolDyn>>> {
     let node_did = runtime_identity.did().to_owned();
     let binding = runtime_node_binding(&node, &node_did, runtime_identity.as_ref()).await?;
+    let tenant_catalog_acp = if config.enabled {
+        observe_tenant_catalog_acp(
+            &node,
+            &node_did,
+            Some(agent_identity.did()),
+            &config.categories,
+            config.tenant_bounded,
+        )
+        .await
+    } else {
+        config.tenant_catalog_acp
+    };
+    let mut config = config.clone();
+    config.tenant_catalog_acp = tenant_catalog_acp;
     Ok(build_self_config_tools_with_runtime(
         SelfConfigRuntime {
             usage_cache,
@@ -269,7 +284,7 @@ pub async fn build_runtime_self_config_tools(
             tasks,
             skill_pointers: Arc::default(),
         },
-        config,
+        &config,
         Some(binding),
     ))
 }
@@ -358,6 +373,8 @@ pub fn build_self_config_tools_with_runtime(
         skill_pointers,
         memory_enabled: config.memory_enabled,
         schema_tool: config.enable_schema_tool,
+        tenant_bounded: config.tenant_bounded,
+        tenant_catalog_acp: config.tenant_catalog_acp,
         experience: None,
         batch_item: None,
         envelope: gents_loop::tool::ToolCallEnvelope::default(),

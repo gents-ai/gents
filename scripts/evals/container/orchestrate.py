@@ -524,6 +524,7 @@ class Run:
             "GENTS_EVAL_SCOPE": "dedicated" if host_bash else self.scope,
             "GENTS_EVAL_AGENT_MEMORY": self.agent_memory,
             "GENTS_EVAL_EXECUTOR": "child-process",
+            "GENTS_EVAL_TRIAL_TIMEOUT": "",
             "GENTS_EVAL_WATCH": "0",
             "GENTS_EVAL_SHA": (self.config.get("image_commit") or "host")[:10],
         })

@@ -45,8 +45,10 @@ use nuclei::sync::CancellationToken;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde_json::Value;
 
+use super::approvals::{self, ApprovalAsk, Approvals};
 use super::sections::{self, new_id};
 use super::tree::git_changes;
+use super::voice::{self, Following, ShellAgent, Speaking, VoiceCall};
 use super::work::{self, Work};
 use super::{forms, git, image, items, menus, nodes, packs, prefs, queue, setup, sharing, usage};
 use crate::commands::accounts::account_rows;
@@ -103,6 +105,8 @@ pub(super) async fn run(
     let (watching, mut watched) = mpsc::unbounded_channel();
     let principal = node.did.clone();
     let mut source = Source::new(updates, work, home, runtime.clone(), watching, principal);
+    let (voice_calls, mut voice_called) = mpsc::unbounded_channel();
+    source.voice_calls = voice_calls;
     source.node = node;
     source.local = local;
     source.tree = tree;
@@ -159,6 +163,11 @@ pub(super) async fn run(
     let asked = read_mailbox(work.clone(), true).await;
     source.asked(asked);
     source.reread_work();
+    // Held for the conversation's life and marked seen as each question is
+    // passed on: a receiver taken again on every pass would be "changed" from
+    // the moment one question arrived, and spin the loop.
+    let mut approval_watch = source.approvals.as_ref().map(|approvals| approvals.watch());
+    let mut watched_run = source.speaking.as_ref().map(|speaking| speaking.id);
     let mut lost = None;
     let next = loop {
         nuclei::select! {
@@ -168,6 +177,8 @@ pub(super) async fn run(
                 },
                 None => break None,
             },
+            Some(call) = voice_called.recv() => source.voice_call(call).await,
+            _ = waiting_approval(&mut approval_watch) => {}
             Some(event) = watched.recv() => match event {
                 Watched::Ended(Feed::Chat(_), error) => {
                     lost = Some(closed(error));
@@ -176,10 +187,23 @@ pub(super) async fn run(
                 event => source.watched(event),
             },
         }
+        // The conversation may have started or stopped above: its queue watch
+        // follows it, and a question that arrives is marked seen as it is
+        // passed on, so the loop then waits for the next one.
+        source.follow_approvals();
+        if let Some(watch) = &mut approval_watch {
+            watch.borrow_and_update();
+        }
+        let run = source.speaking.as_ref().map(|speaking| speaking.id);
+        if run != watched_run {
+            watched_run = run;
+            approval_watch = source.approvals.as_ref().map(|approvals| approvals.watch());
+        }
     };
     // The feeds end once nothing reads them, and a waiting sign-in once cancelled; the rest
     // end with their reads.
     drop(watched);
+    source.stop_voice();
     if let Some(waiting) = source.signing_in.take() {
         waiting.cancel();
     }
@@ -197,6 +221,17 @@ struct Runnable {
     agents: Vec<Agent>,
     /// Why the node's default agent cannot run, while it cannot.
     unready: Option<String>,
+}
+
+/// Resolves when the watched approval queue reports a change, or never while
+/// no conversation runs.
+async fn waiting_approval(watch: &mut Option<nuclei::sync::watch::Receiver<Option<ApprovalAsk>>>) {
+    match watch {
+        Some(receiver) => {
+            let _ = receiver.changed().await;
+        }
+        None => std::future::pending().await,
+    }
 }
 
 async fn runnable(access: &ConfigAccess, node: &str) -> Result<Runnable, String> {
@@ -400,6 +435,8 @@ enum Watched {
     PackChanged,
     /// A setup, menu or form action ended that may change which agents can run.
     Configured,
+    /// The numbered hands-free conversation ended, stopped or on its own.
+    VoiceEnded(u64),
     Agents(Box<AgentsRead>),
 }
 
@@ -921,6 +958,12 @@ struct Source {
     skills: RapidHashMap<String, Vec<String>>,
     /// The Engineer DID when opened with `gents --yolo`.
     unrestricted_agent: Option<String>,
+    speaking: Option<Speaking>,
+    /// What the followed turn's plugin approval queue reported last.
+    approvals: Option<Approvals>,
+    /// Numbers each conversation started.
+    voice_runs: u64,
+    voice_calls: mpsc::UnboundedSender<VoiceCall>,
 }
 
 impl Source {
@@ -987,6 +1030,10 @@ impl Source {
             pack_changes: Arc::default(),
             skills: RapidHashMap::new(),
             unrestricted_agent: None,
+            speaking: None,
+            approvals: None,
+            voice_runs: 0,
+            voice_calls: mpsc::unbounded_channel().0,
         }
     }
 
@@ -1176,7 +1223,7 @@ impl Source {
             } => {
                 let input = (attached(images), DeliveryChoice::steer_when(steer));
                 self.send(tab, session, &agent, text, input, Some(request))
-                    .await
+                    .await;
             }
             Intent::ChangeQueued {
                 tab,
@@ -1207,7 +1254,7 @@ impl Source {
                     ..attached(images)
                 };
                 let input = (input, DeliveryChoice::Unspecified);
-                self.send(tab, session, &agent, text, input, None).await
+                self.send(tab, session, &agent, text, input, None).await;
             }
             Intent::SetGoal {
                 tab,
@@ -1230,6 +1277,11 @@ impl Source {
             Intent::ReadMenu(menu) => self.read_menu(menu),
             Intent::ReadProfiles { agent } => self.read_profiles(agent),
             Intent::SavePrefs(prefs) => self.save_prefs(prefs),
+            Intent::Voice {
+                tab,
+                session,
+                agent,
+            } => self.toggle_voice(tab, session, agent).await,
             Intent::Act {
                 act: MenuAct::Pack(act),
                 ..
@@ -1983,6 +2035,7 @@ impl Source {
                 self.reread_agents();
             }
             Watched::Changed(Feed::Readiness, _) | Watched::Configured => self.reread_agents(),
+            Watched::VoiceEnded(id) => self.voice_ended(id),
             Watched::Agents(read) => self.agents_read(*read),
             // The loop ends the source on it: the shell has no chat without its feed.
             Watched::Ended(Feed::Chat(collection), _) => {
@@ -2275,6 +2328,7 @@ impl Source {
         for session in read.sessions {
             self.chatted_session(session);
         }
+        self.voice_turn_ended();
         if let Some((scopes, settled)) = read.scopes {
             let again = match requeue(settled) {
                 Requeue::Nothing => None,
@@ -2482,6 +2536,7 @@ impl Source {
             if chat.lines.get(&id) == Some(&line) {
                 continue;
             }
+            voice::tap(&mut self.speaking, session, &line);
             chat.lines.insert(id, line.clone());
             let session = session.to_string();
             told.push(Update::Item { session, line });
@@ -2500,6 +2555,7 @@ impl Source {
         let mut told = Vec::new();
         for line in lines {
             let id = line.item.clone().unwrap_or_default();
+            voice::tap(&mut self.speaking, session, &line);
             let shown = chat.lines.get(&id).filter(|shown| shown.tone == line.tone);
             let added = shown.and_then(|shown| line.text.strip_prefix(shown.text.as_str()));
             let session = session.to_string();
@@ -2771,7 +2827,7 @@ impl Source {
     }
 
     /// A tab with no session gets one first, and `Started` either way. A refused turn is told
-    /// as `StartFailed`.
+    /// as `StartFailed`; a sent one answers its session and request.
     async fn send(
         &mut self,
         tab: u64,
@@ -2780,24 +2836,26 @@ impl Source {
         text: String,
         (input, delivery): (RequestInput, DeliveryChoice),
         request: Option<String>,
-    ) {
+    ) -> Option<(String, String)> {
         let work = match self.work.clone() {
             Ok(work) => work,
             Err(message) => {
-                return self.tell(Update::StartFailed {
+                self.tell(Update::StartFailed {
                     tab,
                     message,
                     request,
-                })
+                });
+                return None;
             }
         };
         if !self.shown_agents.iter().any(|shown| shown == agent) {
             let message = not_connected(agent);
-            return self.tell(Update::StartFailed {
+            self.tell(Update::StartFailed {
                 tab,
                 message,
                 request,
             });
+            return None;
         }
         let session = self.session_for(tab, session);
         let resent = request
@@ -2827,13 +2885,13 @@ impl Source {
                 let queue = submitted.input.and_then(|input| input.queue);
                 let queued = queue.is_some_and(|queue| queue.queued_after_request_id.is_some());
                 let reply = Update::reply(
-                    session,
+                    session.clone(),
                     submitted.request_id.clone(),
                     chat.turn.as_deref(),
                     queued,
                 );
                 if matches!(reply, Update::Turn { .. }) {
-                    chat.turn = Some(submitted.request_id);
+                    chat.turn = Some(submitted.request_id.clone());
                 }
                 self.tell(reply);
                 // A resend makes no change when the runtime already holds its request, so only a
@@ -2841,6 +2899,7 @@ impl Source {
                 if resent {
                     self.reread_chat(stale(&self.principal, "AgentRequest", None));
                 }
+                Some((session, submitted.request_id))
             }
             Err(error) => {
                 self.tell(Update::StartFailed {
@@ -2848,7 +2907,257 @@ impl Source {
                     message: format!("{error:#}"),
                     request,
                 });
+                None
             }
+        }
+    }
+
+    /// Starts the hands-free conversation, or stops the one running.
+    async fn toggle_voice(&mut self, tab: u64, session: Option<String>, agent: String) {
+        if self.speaking.is_some() {
+            return self.stop_voice();
+        }
+        let work = match self.work.clone() {
+            Ok(work) => work,
+            Err(message) => return self.tell(Update::Notice(message)),
+        };
+        let Some(host) = voice::media_host() else {
+            let missing = "voice needs gents-media-host beside gents".to_owned();
+            return self.tell(Update::Notice(missing));
+        };
+        let view = gents_documents::views::config::VoiceProfileList::new(&self.principal);
+        let profiles = match work.access().read_view(&view).await {
+            Ok(rows) => rows.into_iter().map(|row| row.document).collect(),
+            Err(error) => {
+                tracing::warn!("voice profiles: {error}");
+                Vec::new()
+            }
+        };
+        let Some(profile) = voice::pick(profiles, &agent) else {
+            let missing = "voice needs a voice profile: install the voice pack".to_owned();
+            return self.tell(Update::Notice(missing));
+        };
+        let view = gents_documents::views::config::VoiceDictionaryList::new(&self.principal);
+        let dictionaries = match work.access().read_view(&view).await {
+            Ok(rows) => rows.into_iter().map(|row| row.document).collect(),
+            Err(error) => {
+                tracing::warn!("voice dictionaries: {error}");
+                Vec::new()
+            }
+        };
+        let script = match voice::script(&profile, dictionaries) {
+            Ok(script) => script,
+            Err(message) => return self.tell(Update::Notice(format!("voice: {message}"))),
+        };
+        let calls = self.voice_calls.clone();
+        let mut voice = match gents_voice::start(
+            ShellAgent { calls },
+            profile,
+            script,
+            &host,
+            self.runtime.clone(),
+        )
+        .await
+        {
+            Ok(voice) => voice,
+            Err(error) => return self.tell(Update::Notice(format!("voice: {error}"))),
+        };
+        self.voice_runs += 1;
+        let id = self.voice_runs;
+        let mut phase = voice.phase();
+        let mut heard = voice.heard();
+        let mut notices = voice.notices();
+        let updates = self.updates.clone();
+        let watching = self.watching.clone();
+        self.spawn(async move {
+            let mut state = Some(voice::state(*phase.borrow_and_update()));
+            loop {
+                if let Some(state) = state.take() {
+                    let _ = updates.send(Input::Runtime(Update::Voice(Some(state))));
+                }
+                let notice = async {
+                    match &mut notices {
+                        Some(notices) => notices.recv().await,
+                        None => std::future::pending().await,
+                    }
+                };
+                nuclei::select! {
+                    changed = phase.changed() => match changed {
+                        Ok(()) => state = Some(voice::state(*phase.borrow_and_update())),
+                        Err(_) => break,
+                    },
+                    Ok(()) = heard.changed() => {
+                        let words = heard.borrow_and_update().clone();
+                        let _ = updates.send(Input::Runtime(Update::VoiceHeard(words)));
+                    }
+                    Some(notice) = notice => {
+                        let _ = updates.send(Input::Runtime(Update::Notice(format!("voice: {notice}"))));
+                    }
+                }
+            }
+            let _ = watching.send(Watched::VoiceEnded(id));
+        });
+        self.approvals = Some(approvals::follow(&self.home, session.clone()));
+        self.speaking = Some(Speaking {
+            id,
+            tab,
+            session,
+            agent,
+            voice,
+            turn: None,
+        });
+        self.follow_approvals();
+    }
+
+    fn stop_voice(&mut self) {
+        let Some(speaking) = self.speaking.take() else {
+            return;
+        };
+        self.approvals = None;
+        self.tell(Update::Voice(None));
+        self.spawn(async move {
+            if let Err(error) = speaking.voice.stop().await {
+                tracing::warn!("voice: {error}");
+            }
+        });
+    }
+
+    /// A conversation whose device or speech service failed says why.
+    fn voice_ended(&mut self, id: u64) {
+        if !self
+            .speaking
+            .as_ref()
+            .is_some_and(|speaking| speaking.id == id)
+        {
+            return;
+        }
+        let Some(speaking) = self.speaking.take() else {
+            return;
+        };
+        self.approvals = None;
+        self.tell(Update::Voice(None));
+        let updates = self.updates.clone();
+        self.spawn(async move {
+            if let Err(error) = speaking.voice.stop().await {
+                let notice = Update::Notice(format!("voice stopped: {error}"));
+                let _ = updates.send(Input::Runtime(notice));
+            }
+        });
+    }
+
+    async fn voice_call(&mut self, call: VoiceCall) {
+        match call {
+            VoiceCall::Send { text, reply } => {
+                let Some(speaking) = &self.speaking else {
+                    return;
+                };
+                let (tab, session) = (speaking.tab, speaking.session.clone());
+                let agent = speaking.agent.clone();
+                let Some((session, request)) = self
+                    .send(
+                        tab,
+                        session,
+                        &agent,
+                        text,
+                        (RequestInput::default(), DeliveryChoice::Unspecified),
+                        None,
+                    )
+                    .await
+                else {
+                    let refused = gents_voice::VoiceError::Agent("The turn was not sent.".into());
+                    let _ = reply.send(Err(refused));
+                    return;
+                };
+                let (events, received) = mpsc::channel(256);
+                let empty = RapidHashMap::new();
+                let shown = self.chats.get(&session).map_or(&empty, |chat| &chat.lines);
+                let following = Following::new(request.clone(), events, shown);
+                if let Some(speaking) = &mut self.speaking {
+                    speaking.session = Some(session.clone());
+                    speaking.turn = Some(following);
+                }
+                if let Some(approvals) = &self.approvals {
+                    approvals.set_session(Some(session));
+                }
+                self.follow_approvals();
+                let turn = gents_voice::Turn {
+                    id: request,
+                    events: received,
+                };
+                let _ = reply.send(Ok(turn));
+            }
+            VoiceCall::Interrupt { turn } => {
+                let Some(speaking) = &mut self.speaking else {
+                    return;
+                };
+                if speaking
+                    .turn
+                    .as_ref()
+                    .is_some_and(|following| following.request == turn)
+                {
+                    speaking.turn = None;
+                }
+                if let Some(session) = speaking.session.clone() {
+                    self.interrupt(session, turn).await;
+                }
+            }
+            VoiceCall::Decide {
+                approval,
+                allow,
+                reply,
+            } => {
+                let session = self
+                    .speaking
+                    .as_ref()
+                    .and_then(|speaking| speaking.session.clone());
+                let decided = approvals::decide(&self.home, approval, allow, session).await;
+                if let Err(error) = &decided {
+                    self.tell(Update::Notice(format!("voice approval: {error:#}")));
+                }
+                let _ = reply.send(
+                    decided.map_err(|error| gents_voice::VoiceError::Agent(format!("{error:#}"))),
+                );
+            }
+        }
+    }
+
+    /// Tells the followed turn what its plugin approval queue shows: a
+    /// waiting question is asked aloud, and one answered or expired is
+    /// settled.
+    fn follow_approvals(&mut self) {
+        let Some(approvals) = self.approvals.as_ref() else {
+            return;
+        };
+        let waiting = approvals.watch();
+        let waiting = waiting.borrow();
+        let Some(speaking) = &mut self.speaking else {
+            return;
+        };
+        let Some(following) = &mut speaking.turn else {
+            return;
+        };
+        for event in voice::approval_changed(following, waiting.as_ref()) {
+            let _ = following.events.try_send(event);
+        }
+    }
+
+    /// The followed turn ended once the node shows its request finished and its last lines
+    /// were passed on. A tab's turn changing is no sign: a read older than the send shows none.
+    fn voice_turn_ended(&mut self) {
+        let Some(speaking) = &mut self.speaking else {
+            return;
+        };
+        let (store, node) = (self.store.snapshot(), &self.principal);
+        let finished = speaking.turn.as_ref().is_some_and(|following| {
+            store
+                .derive_turn_for_request_for_node(&following.request, node)
+                .is_some_and(|state| state.is_terminal())
+        });
+        if !finished {
+            return;
+        }
+        if let Some(following) = speaking.turn.take() {
+            let _ = following.events.try_send(gents_voice::TurnEvent::Done);
         }
     }
 

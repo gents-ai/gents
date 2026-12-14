@@ -974,19 +974,8 @@ fn voice_profile_authored_schema_accepts_null_defaults() {
             "sample_rate": 24000
         },
         "turn": null,
-        "phrases": {
-            "say": {
-                "approval": "{question}?",
-                "approval_again": "{question}?",
-                "approved": "Approved.",
-                "denied": "Denied.",
-                "no_answer": "No answer."
-            },
-            "yes": ["yes"],
-            "no": ["no"],
-            "fillers": null,
-            "corrections": null
-        }
+        "dictionary_ids": null,
+        "tags": null
     });
     let document_schema = authored_document_schema(Collection::VoiceProfile);
     let document_validator =

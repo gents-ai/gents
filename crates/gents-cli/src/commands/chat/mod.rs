@@ -4,13 +4,16 @@ pub(crate) mod streaming;
 use std::path::Path;
 
 use anyhow::{bail, Result};
-use gents_protocol::operations::request::{DeliveryChoice, MessageSendInput};
+use gents_protocol::operations::request::{
+    DeliveryChoice, MessageSendInput, RequestOperationError, RequestReceipt, RequestWaitInput,
+};
 use gents_protocol::request_input::RequestInput;
+use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_tools::plugin::approval::Answer;
 
 use crate::operation_failure::OperationFailure;
-use crate::request_helpers::{client_signer, request_ref, wait_for_request};
+use crate::request_helpers::{client_signer, request_output_envelope, request_ref};
 use crate::RequestOutputEnvelope;
 
 pub(crate) use streaming::stream_turn_progress;
@@ -55,7 +58,7 @@ pub(crate) async fn print_reply(request: PrintReply<'_>) -> Result<()> {
         &signer,
         MessageSendInput {
             node_did: node_did.to_owned(),
-            session_id: Some(session_id.clone()),
+            session_id: Some(session_id),
             agent_did: agent_did.map(str::to_owned),
             content: message.to_owned(),
             input: RequestInput {
@@ -67,15 +70,8 @@ pub(crate) async fn print_reply(request: PrintReply<'_>) -> Result<()> {
         },
     )
     .await
-    .map_err(OperationFailure::from)?;
-    let envelope = wait_for_request(
-        &access,
-        request_ref(&receipt.node_did, &receipt.request_id),
-        PRINT_TIMEOUT_SECS,
-        PRINT_POLL_SECS,
-        || deny_pending_approvals(home, &session_id),
-    )
-    .await?;
+    .map_err(|error| send_error(home, error))?;
+    let envelope = wait_for_reply(home, &access, &receipt).await?;
     if let Some(reason) = envelope
         .request
         .failure_reason
@@ -89,6 +85,97 @@ pub(crate) async fn print_reply(request: PrintReply<'_>) -> Result<()> {
         println!("{reply}");
     }
     Ok(())
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("Message sent. The wait stopped because {reason} (last observed state {state}).\nRequest {request_id} in session {session_id}\nFollow it with `gents utils debug response wait {request_id} --home {home}`")]
+pub(crate) struct WaitStopped {
+    request_id: String,
+    session_id: String,
+    state: &'static str,
+    reason: &'static str,
+    home: String,
+}
+
+fn send_error(home: &Path, error: RequestOperationError) -> anyhow::Error {
+    match error {
+        RequestOperationError::ReceiptUnavailable {
+            ref request_id,
+            ref session_id,
+            ..
+        } => WaitStopped::new(home, request_id, session_id, None, wait_reason(&error)).into(),
+        error => OperationFailure::from(error).into(),
+    }
+}
+
+fn wait_reason(error: &RequestOperationError) -> &'static str {
+    match gents_store::config_client::access_error(error) {
+        Some(cause) if cause.is_query_timeout() => "the query timed out",
+        Some(cause) if cause.is_permission_denied() => "the node denied access",
+        Some(cause) if cause.transport_error().is_some() => "the connection to the node failed",
+        _ => match error {
+            RequestOperationError::ReceiptUnavailable { .. } => {
+                "the send receipt could not be read"
+            }
+            RequestOperationError::WaitTimedOut { .. } => "the request stopped making progress",
+            RequestOperationError::OutputUnavailable { .. } => "the reply is unavailable",
+            RequestOperationError::SuccessorInvalid { .. } => "the successor could not be verified",
+            RequestOperationError::Ambiguous { .. } => "the request ID is ambiguous",
+            _ => "the request could not be observed",
+        },
+    }
+}
+
+impl WaitStopped {
+    fn new(
+        home: &Path,
+        request_id: &str,
+        session_id: &str,
+        state: Option<RequestLifecycleState>,
+        reason: &'static str,
+    ) -> Self {
+        Self {
+            request_id: request_id.to_owned(),
+            session_id: session_id.to_owned(),
+            reason,
+            state: state.map_or("unknown", RequestLifecycleState::as_str),
+            home: crate::shell_word(home),
+        }
+    }
+}
+
+pub(crate) fn wait_stopped_exit_code(error: &(dyn std::error::Error + 'static)) -> Option<i32> {
+    gents_protocol::error_chain::find_map_source(error, |cause| {
+        gents_protocol::error_chain::as_owner::<WaitStopped>(cause).map(|_| 4)
+    })
+}
+
+async fn wait_for_reply(
+    home: &Path,
+    access: &ConfigAccess,
+    receipt: &RequestReceipt,
+) -> Result<RequestOutputEnvelope, WaitStopped> {
+    let input = RequestWaitInput {
+        request: request_ref(&receipt.node_did, &receipt.request_id),
+        timeout_secs: PRINT_TIMEOUT_SECS,
+        poll_secs: PRINT_POLL_SECS,
+    };
+    let mut state = None;
+    let result = gents_session::operations::request::wait(access, input, &mut state, || {
+        deny_pending_approvals(home, &receipt.session_id)
+    })
+    .await;
+    let stopped = |reason| {
+        WaitStopped::new(
+            home,
+            &receipt.request_id,
+            &receipt.session_id,
+            state,
+            reason,
+        )
+    };
+    let (row, output) = result.map_err(|error| stopped(wait_reason(&error)))?;
+    request_output_envelope(&row, output).map_err(|_| stopped("the reply could not be decoded"))
 }
 
 /// A turn refused because its agent has no model that answers is fixed in the shell, which
@@ -135,6 +222,119 @@ mod tests {
     use gents_protocol::node_readiness::AgentReadinessUnavailableReason as Reason;
 
     use super::turn_failure;
+
+    #[test]
+    fn only_an_unreadable_receipt_reports_a_confirmed_send() {
+        use super::RequestOperationError;
+        let home = std::path::Path::new("print home");
+        let stopped = super::send_error(
+            home,
+            RequestOperationError::ReceiptUnavailable {
+                request_id: "sent-id".into(),
+                session_id: "session-id".into(),
+                source: std::io::Error::other("offline").into(),
+            },
+        );
+        assert_eq!(crate::wait_stopped_exit_code(stopped.as_ref()), Some(4));
+        let diagnostic = stopped.to_string();
+        for text in [
+            "session-id",
+            "state unknown",
+            "receipt could not be read",
+            "gents utils debug response wait sent-id",
+            &crate::shell_word(home),
+        ] {
+            assert!(diagnostic.contains(text), "{diagnostic}");
+        }
+        for error in [
+            RequestOperationError::ReceiptMismatch {
+                request_id: "other".into(),
+                reason: "wrong signer",
+            },
+            RequestOperationError::Unconfirmed {
+                request_id: "uncertain".into(),
+                source: std::io::Error::other("offline").into(),
+            },
+        ] {
+            assert_eq!(
+                crate::wait_stopped_exit_code(super::send_error(home, error).as_ref()),
+                None
+            );
+        }
+    }
+
+    #[nuclei::test]
+    async fn a_sent_turn_survives_a_read_timeout_and_remains_followable_on_wait_failure() {
+        use axum::{routing::post, Json, Router};
+        use gents_store::config_client::ConfigAccess;
+        use serde_json::json;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let home = gents_documents::test_support::SignedHome::start(
+            "print-wait",
+            gents_session::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let agent = gents_inference::test_support::default_agent(&home).await;
+        let receipt = gents_session::operations::request::send(
+            &home.user_access,
+            &home.user,
+            super::MessageSendInput {
+                node_did: home.node_did().to_owned(),
+                session_id: Some("print-session".into()),
+                request_id: Some("print-request".into()),
+                agent_did: Some(agent.agent_did),
+                content: "one turn".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let row = gents_session::operations::request::get(
+            &home.user_access,
+            &super::request_ref(&receipt.node_did, &receipt.request_id),
+        )
+        .await
+        .unwrap();
+        let expected = row.lifecycle_state.unwrap().as_str();
+        let mut wire = serde_json::to_value(row).unwrap();
+        wire["_docID"] = json!(receipt.request_doc_id);
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let reads = attempts.clone();
+        let app = Router::new().route("/graphql", post(move || {
+            let response = match reads.fetch_add(1, Ordering::SeqCst) {
+                0 => json!({"errors":[{"message":"query execution timed out after 30 seconds; raise or turn off the node's query timeout: api.query_timeout"}]}),
+                1 => json!({"data":{"AgentRequest":[wire]}}),
+                _ => json!({"errors":[{"message":"permission denied","extensions":{"code":"PERMISSION_DENIED"}}]}),
+            };
+            async move { Json(response) }
+        }));
+        let (addr, server) = gents_store::test_support::spawn_test_router(app).await;
+        let observer = ConfigAccess::graphql(format!("http://{addr}/graphql"));
+        let stopped = nuclei::time::timeout(
+            gents_store::test_support::STALL_CEILING,
+            super::wait_for_reply(home.path(), &observer, &receipt),
+        )
+        .await
+        .unwrap()
+        .unwrap_err();
+        server.abort();
+        assert_eq!(attempts.load(Ordering::SeqCst), 3);
+        assert_eq!(crate::wait_stopped_exit_code(&stopped), Some(4));
+        let diagnostic = stopped.to_string();
+        for text in [
+            "print-session",
+            "denied access",
+            expected,
+            "gents utils debug response wait print-request",
+            &crate::shell_word(home.path()),
+        ] {
+            assert!(diagnostic.contains(text), "{diagnostic}");
+        }
+        assert!(!diagnostic.contains("gents init"));
+        home.store.node.shutdown().await.unwrap();
+    }
 
     /// `gents -p` has no terminal to set a model up in, so a turn refused for want of one
     /// names the shell, never a file to edit.

@@ -591,6 +591,28 @@ impl SelfConfigCore {
                 ))),
                 refused => refused,
             })?;
+        if matches!(
+            request.target,
+            SelfConfigTarget::Agent
+                | SelfConfigTarget::AgentContext
+                | SelfConfigTarget::Tools
+                | SelfConfigTarget::DatastoreToolSurface
+        ) {
+            if let Ok(runtime) = self.runtime_identity() {
+                if let Err(error) = gents_store::config_client::reconcile_tool_permissions_as_node(
+                    &self.node_handle(),
+                    runtime,
+                )
+                .await
+                {
+                    tracing::warn!(
+                        target = request.target.collection_name(),
+                        error = %gents_protocol::error_chain::ErrorChain(&error),
+                        "post-commit deferred tool-permission reconciliation failed; durable Systemstore marker remains pending"
+                    );
+                }
+            }
+        }
         Ok(PatchOutcome {
             committed: true,
             ..outcome

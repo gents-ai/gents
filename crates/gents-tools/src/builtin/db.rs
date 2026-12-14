@@ -78,6 +78,7 @@ pub struct DbTool {
     mutate: Option<Arc<dyn ToolDyn>>,
     p2p: Option<P2pTool>,
     holds_tools: bool,
+    tenant_bounded: bool,
     caller: Option<(gents_store::config_client::ConfigAccess, String, String)>,
     skill_pointers: Arc<SkillPointers>,
 }
@@ -125,6 +126,11 @@ impl DbTool {
 
     pub fn with_tools_category(mut self, held: bool) -> Self {
         self.holds_tools = held;
+        self
+    }
+
+    pub fn with_tenant_bounded(mut self, bounded: bool) -> Self {
+        self.tenant_bounded = bounded;
         self
     }
 
@@ -217,6 +223,12 @@ impl DbTool {
     }
 
     fn ungranted_domain_message(&self, domain: &str, field: &str) -> String {
+        if self.tenant_bounded && matches!(domain, "schema" | "p2p") {
+            if domain == "schema" && self.query.is_some() {
+                return "db schema (DDL) is not available under tenant bounds; use db query fields to inspect installed collection schemas and fields".to_owned();
+            }
+            return format!("db {domain} is not available under tenant bounds");
+        }
         if self.holds_tools {
             format!("db {domain} is not granted on this agent; enable {field}")
         } else {
@@ -231,6 +243,16 @@ impl DbTool {
                 "db {domain} is not granted on this agent; ask an operator or Engineer to enable {label} on your agent tools (you do not hold config tools access)"
             )
         }
+    }
+
+    fn grant_recovery_for(&self, domain: &str) -> Value {
+        if self.tenant_bounded && matches!(domain, "schema" | "p2p") {
+            if domain == "schema" && self.query.is_some() {
+                return json!({"tool": DB_TOOL_NAME, "args": {"argv": ["query", "fields"]}});
+            }
+            return json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help"]}});
+        }
+        self.grant_recovery()
     }
 
     fn grant_recovery(&self) -> Value {
@@ -307,7 +329,7 @@ impl DbTool {
                             "schema",
                             "Tools.built_ins.enable_schema_tool",
                         ),
-                        self.grant_recovery(),
+                        self.grant_recovery_for("schema"),
                     ));
                 }
                 let mut words: Vec<String> = rest
@@ -435,7 +457,7 @@ impl DbTool {
                 let Some(p2p) = &self.p2p else {
                     return Err(db_error(
                         self.ungranted_domain_message("p2p", "Tools.built_ins.enable_p2p_tool"),
-                        self.grant_recovery(),
+                        self.grant_recovery_for("p2p"),
                     ));
                 };
                 let mut topic: Vec<&str> = rest
@@ -508,7 +530,7 @@ impl DbTool {
                             "schema",
                             "Tools.built_ins.enable_schema_tool",
                         ),
-                        self.grant_recovery(),
+                        self.grant_recovery_for("schema"),
                     ));
                 }
                 if !dash_help && !args.options.is_empty() {
@@ -715,7 +737,7 @@ impl Tool for DbTool {
                             "schema",
                             "Tools.built_ins.enable_schema_tool",
                         ),
-                        self.grant_recovery(),
+                        self.grant_recovery_for("schema"),
                     ));
                 };
                 if sub_argv.is_empty() {
@@ -802,7 +824,7 @@ impl Tool for DbTool {
                 let Some(p2p) = &self.p2p else {
                     return Err(db_error(
                         self.ungranted_domain_message("p2p", "Tools.built_ins.enable_p2p_tool"),
-                        self.grant_recovery(),
+                        self.grant_recovery_for("p2p"),
                     ));
                 };
                 if sub_argv.is_empty() {

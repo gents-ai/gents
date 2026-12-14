@@ -253,10 +253,16 @@ pub enum CredentialAnswer {
     Unauthorized,
     Forbidden,
     OutsideWindow,
+    ExpiredBeforeDispatch,
     Other,
 }
 
 impl CredentialAnswer {
+    /// `Identity.HeldAudience.remintQuery`.
+    pub fn remint_query(self, presented: PresentedCredential) -> bool {
+        self == Self::ExpiredBeforeDispatch && presented == PresentedCredential::IdentityToken
+    }
+
     pub fn of_status(status: u16) -> Self {
         match status {
             401 => Self::Unauthorized,
@@ -278,7 +284,8 @@ impl CredentialRefusal {
     /// `Identity.HeldAudience.refusalOf`.
     pub fn of(answer: CredentialAnswer, presented: PresentedCredential) -> Self {
         match (answer, presented) {
-            (CredentialAnswer::Other, _) | (_, PresentedCredential::None) => Self::Other,
+            (CredentialAnswer::Other | CredentialAnswer::ExpiredBeforeDispatch, _)
+            | (_, PresentedCredential::None) => Self::Other,
             (CredentialAnswer::OutsideWindow, PresentedCredential::Delegation) => {
                 Self::OutsideWindow
             }

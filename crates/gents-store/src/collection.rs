@@ -31,15 +31,16 @@ pub enum Collection {
     EvalDefinition,
     Page,
     VoiceProfile,
+    VoiceDictionary,
 }
 
 /// This enumeration provides no reference-safety guarantee; publication must
 /// validate the complete manifest and atomically commit it, including legal
 /// reference cycles.
-pub const DESIRED_STATE_APPLY_ORDER: [Collection; 27] = Collection::ALL;
+pub const DESIRED_STATE_APPLY_ORDER: [Collection; 28] = Collection::ALL;
 
 impl Collection {
-    pub const ALL: [Collection; 27] = [
+    pub const ALL: [Collection; 28] = [
         Self::Node,
         Self::DefaultAgentSelection,
         Self::Agent,
@@ -67,6 +68,7 @@ impl Collection {
         Self::EvalDefinition,
         Self::Page,
         Self::VoiceProfile,
+        Self::VoiceDictionary,
     ];
 
     /// One document per Node, whose logical ID is its owner's `node_did`.
@@ -110,6 +112,7 @@ impl Collection {
             Self::EvalDefinition => Some("eval_definitions"),
             Self::Page => Some("pages"),
             Self::VoiceProfile => Some("voice_profiles"),
+            Self::VoiceDictionary => Some("voice_dictionaries"),
         }
     }
 
@@ -142,6 +145,7 @@ impl Collection {
             Self::EvalDefinition => "EvalDefinition",
             Self::Page => "Page",
             Self::VoiceProfile => "VoiceProfile",
+            Self::VoiceDictionary => "VoiceDictionary",
         }
     }
 
@@ -175,6 +179,7 @@ impl Collection {
             Self::EvalDefinition => "definition_id",
             Self::Page => "page_id",
             Self::VoiceProfile => "voice_profile_id",
+            Self::VoiceDictionary => "dictionary_id",
         }
     }
 }

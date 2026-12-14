@@ -4,6 +4,13 @@ use gents_protocol::operations::request::DeliveryChoice;
 use super::{reissue_decision, request_lookup};
 
 #[test]
+fn wait_read_recovery_matches_lean() {
+    gents_lean_vocab::families::session_operations_wait_disposition::replay(|i| {
+        super::wait_disposition(i.observed, i.idle_budget_left)
+    });
+}
+
+#[test]
 fn request_lookup_matches_lean() {
     gents_lean_vocab::families::session_operations_request_lookup::replay(|i| {
         request_lookup(i.found)

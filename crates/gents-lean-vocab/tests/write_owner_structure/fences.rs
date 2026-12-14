@@ -41,7 +41,7 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-automation/src/triggers/engine/durable.rs::stage_fire_receipt",
         1,
-        "UniqueIndex(TriggerFire(owner_did, trigger_id, fire_sequence)): each receipt takes the sequence one past the receipts its admission counted",
+        "UniqueIndex(TriggerFire(owner_did, trigger_id, actor_did, fire_sequence)): each receipt takes the sequence one past the admitting actor's receipts its admission counted",
     ),
     (
         "crates/gents-automation/src/triggers/engine/durable.rs::supersede_trigger_requests_in_txn",
@@ -59,19 +59,9 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "PointRead(Agent(node_did, agent_did)): reads the unique Agent document and adds idempotent ACP config_writer and selected configuration relationships",
     ),
     (
-        "crates/gents-documents/src/desired_state/event_grants.rs::grant_changes",
-        1,
-        "Idempotent(each selected EventSource, Callback and CallbackModule receives the idempotent ACP reader relationship for the trigger or binding agent)",
-    ),
-    (
         "crates/gents-documents/src/desired_state/self_config_inference.rs::grant_selected_inference",
         1,
         "Idempotent(walks the selected inference configuration graph and adds ACP selection_manager relationships by document id)",
-    ),
-    (
-        "crates/gents-documents/src/desired_state/task_selection.rs::apply_task_selections",
-        1,
-        "PointRead(Agent(node_did, agent_did)): reads the unique target Agent document and adds or removes the idempotent selected_by relationship on the Task by document id",
     ),
     (
         "crates/gents-documents/src/event_trigger.rs::update_trigger_runtime_fields::transact_local_write",
