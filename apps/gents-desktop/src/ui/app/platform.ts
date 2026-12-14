@@ -20,6 +20,7 @@ import {
   preferences,
 } from "../preferences";
 import { onZoomKeys, type ZoomAction } from "../lib/zoom";
+import { followScrollbarStyle } from "../lib/scrollbar";
 
 export function usePlatformSetup() {
   const { openExternalUrl } = useApp().actions;
@@ -35,6 +36,7 @@ export function usePlatformSetup() {
     void startNativeSimulatorE2e();
   }, []);
   useEffect(() => followOtherWindows(), []);
+  useEffect(() => followScrollbarStyle(), []);
   useEffect(() => {
     if (!inNativeShell()) return;
     const step = (action: ZoomAction) => preferences.zoom(action);

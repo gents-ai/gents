@@ -135,6 +135,47 @@ body,
   overflow: hidden;
 }
 
+/* Where the system draws classic scrollbars (a Mac set to show them always,
+   or with a mouse plugged in), every native scroller gets the kit's thin
+   bar instead of the system's 17px one: a rounded thumb in the border
+   colour on a clear track. Overlay scrollbars are left to the system, where
+   a styled bar would take room and never hide. Zero specificity, so a
+   scroller's own styling wins; a scroller with `scrollbar-width` set (the
+   kit's scroll areas set none) ignores these rules in WebKit. */
+:where(
+  :root[data-scrollbars="classic"] :not([data-scrollbar-probe])
+)::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+:where(
+  :root[data-scrollbars="classic"] :not([data-scrollbar-probe])
+)::-webkit-scrollbar-track,
+:where(
+  :root[data-scrollbars="classic"] :not([data-scrollbar-probe])
+)::-webkit-scrollbar-corner {
+  background: transparent;
+}
+:where(
+  :root[data-scrollbars="classic"] :not([data-scrollbar-probe])
+)::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 9999px;
+  background: var(--color-border) padding-box;
+}
+/* A classic scrollbar takes room, and inside a grid or flex row (the
+   transcript's rows) WebKit sizes the box's parents before the bar appears
+   and keeps that height: the block then paints over the line under it. A
+   reply's sideways scrollers keep the bar's room from the start. A code
+   block's bar takes that room out of its bottom padding, so a block that
+   fits looks as it does with overlay scrollbars. */
+:root[data-scrollbars="classic"] .prose-app :is(pre, :has(> table)) {
+  overflow-x: scroll;
+}
+:root[data-scrollbars="classic"] .prose-app pre {
+  padding-bottom: max(0px, calc(1em - 10px));
+}
+
 /* macOS and Linux reserve native chrome outside the webview; only Windows
    uses a web window bar. */
 .titlebar-drag-region {

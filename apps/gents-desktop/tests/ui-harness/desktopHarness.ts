@@ -293,6 +293,47 @@ function harnessWorkflowProgress(
   };
 }
 
+/* a reply with a command too long for the column, inside a numbered list
+   and followed by more of the step: its code block scrolls sideways */
+function codeBlockItems(): RenderedTimelineItem[] {
+  return [
+    harnessAssistantItem({
+      itemKey: "code-blocks-assistant",
+      sequence: 2,
+      content: [
+        "1. Check the disk image is there.",
+        "2. Once step 1 shows the image, attach it:",
+        "",
+        "   ```sh",
+        "   hdiutil attach -nobrowse -noautoopen -mountpoint /Users/example/Development/project/.work /Volumes/External/Work.sparsebundle",
+        "   ```",
+        "",
+        "   Or let the mount service do it: `launchctl kickstart -k gui/$(id -u)/example.workdisk`.",
+        "3. Check it mounted.",
+      ].join("\n"),
+      reasoning: null,
+      timestamp: "2026-06-03T14:06:00Z",
+    }),
+    /* the same step as a tight list, the way a model usually writes it: no
+       blank lines, no language, the line after the block bare text */
+    harnessAssistantItem({
+      itemKey: "code-blocks-tight",
+      sequence: 3,
+      content: [
+        "1. Check the disk image is there.",
+        "2. Once step 1 shows the image, attach it:",
+        "   ```",
+        "   hdiutil attach -nobrowse -noautoopen -mountpoint /Users/example/Development/project/.work /Volumes/External/Work.sparsebundle",
+        "   ```",
+        "   Or let the mount service do it: `launchctl kickstart -k gui/$(id -u)/example.workdisk`.",
+        "3. Check it mounted.",
+      ].join("\n"),
+      reasoning: null,
+      timestamp: "2026-06-03T14:07:00Z",
+    }),
+  ];
+}
+
 function workflowItems(): RenderedTimelineItem[] {
   return [
     {
@@ -351,6 +392,7 @@ export type DesktopUiHarnessScenario =
   | "days"
   | "workflows"
   | "notices"
+  | "code-blocks"
   | "startup-port-in-use"
   | SharingScenario;
 
@@ -873,6 +915,7 @@ export function createDesktopUiHarness(
         : []),
       ...(scenario === "days" ? dayItems() : []),
       ...(scenario === "workflows" ? workflowItems() : []),
+      ...(scenario === "code-blocks" ? codeBlockItems() : []),
       ...(scenario === "coding"
         ? [
             {
@@ -4422,6 +4465,7 @@ function normalizeScenario(value?: string | null): DesktopUiHarnessScenario {
     case "days":
     case "workflows":
     case "notices":
+    case "code-blocks":
       return value;
     default:
       return isSharingScenario(value) ? value : "default";
