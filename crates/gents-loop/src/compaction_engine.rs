@@ -267,6 +267,9 @@ where
             summary_config.max_tokens = Some(summary_max_output_tokens as u64);
             summary_config.aggregate_token_budget = options.aggregate_token_budget.clone();
             summary_config.provider_call = options.provider_call.clone();
+            if let Some(guard) = options.configuration_guard.clone() {
+                summary_config.configuration_guard = Some(guard);
+            }
             summary_config.additional_params = merge_optional_params(
                 merge_optional_params(
                     summary_config.additional_params.take(),

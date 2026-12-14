@@ -479,3 +479,272 @@ async fn genuinely_unavailable_profile_pauses_in_flight_request_and_resumes_when
     runtime.shutdown().await.unwrap();
     home.home.node.shutdown().await.unwrap();
 }
+
+/// A configuration-paused request can resume on a brand-new healthy backend
+/// once the operator points the Agent at a profile on that backend, without
+/// being stuck behind ordinary backend-wait same-backend fencing.
+#[nuclei::test]
+async fn configuration_paused_request_resumes_on_new_healthy_backend() {
+    const REQUEST: &str = "profile-pause-new-backend-request";
+    let backend_a = ScriptedBackend::start_with_plans(
+        "default",
+        vec![StreamPlan::new(
+            REQUEST,
+            vec![StreamResponse::tool_call(
+                "call-new-backend-1",
+                "discover_tools",
+                "{}",
+            )],
+        )],
+    )
+    .unwrap();
+    let backend_b = ScriptedBackend::start_with_plans(
+        "default",
+        vec![StreamPlan::new(
+            REQUEST,
+            vec![StreamResponse::text("resumed on replacement backend B")],
+        )],
+    )
+    .unwrap();
+    let held = backend_a.hold(REQUEST);
+    let home = AgentRuntimeHome::start(
+        "profile-pause-new-backend",
+        None,
+        backend_a.endpoint(),
+        2,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let node_did = home.home.node_did().to_owned();
+    let agent_did = home.agent.did().to_owned();
+
+    let runtime = BootedRuntime::boot(
+        &home,
+        crate::runtime::agent::DocumentRuntimeOptions {
+            tool_ceiling: ToolCeiling::meta_only(),
+            ..Default::default()
+        },
+    )
+    .await;
+    let initial_generation = runtime
+        .readiness()
+        .await
+        .expect("ready runtime has readiness")
+        .active_generation;
+
+    home.submit_request(
+        &agent_did,
+        REQUEST,
+        "profile-pause-new-backend-session",
+        REQUEST,
+    )
+    .await;
+    held.entered().await;
+
+    // Point the Agent at a disabled backend so Turn 1 pauses with
+    // `WaitKind::Configuration`.
+    apply_plan(
+        &home,
+        vec![
+            (
+                Collection::InferenceBackend,
+                json!({
+                    "node_did": node_did,
+                    "backend_id": "backend-disabled-a",
+                    "name": "Disabled backend A",
+                    "provider_kind": "OpenAiCompatible",
+                    "endpoint": backend_a.endpoint(),
+                    "enabled": false,
+                    "auth": {"kind": "unauthenticated"},
+                }),
+            ),
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": node_did,
+                    "profile_id": "profile-disabled-a",
+                    "backend_id": "backend-disabled-a",
+                    "model_name": "default",
+                }),
+            ),
+            agent_document(&home, "profile-disabled-a", true),
+        ],
+    )
+    .await;
+    let unavailable_generation = runtime
+        .readiness_when("disabled backend generation is active", |snapshot| {
+            snapshot.active_generation > initial_generation
+                && snapshot.router_generation == snapshot.active_generation
+        })
+        .await
+        .active_generation;
+
+    held.release();
+
+    let parked = wait_for_request_state(&home, REQUEST, "waitingForBackend").await;
+    assert_no_failure(&parked, "paused request must not record a failure");
+
+    // Now switch the Agent to a brand-new healthy backend B.
+    apply_plan(
+        &home,
+        vec![
+            (
+                Collection::InferenceBackend,
+                json!({
+                    "node_did": node_did,
+                    "backend_id": "backend-b",
+                    "name": "Replacement backend B",
+                    "provider_kind": "OpenAiCompatible",
+                    "endpoint": backend_b.endpoint(),
+                    "max_concurrent": 2,
+                    "auth": {"kind": "unauthenticated"},
+                }),
+            ),
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": node_did,
+                    "profile_id": "profile-backend-b",
+                    "backend_id": "backend-b",
+                    "model_name": "default",
+                }),
+            ),
+            agent_document(&home, "profile-backend-b", true),
+        ],
+    )
+    .await;
+    gents_inference::backends::registry::set_backend_probe_status_as(
+        &home.home.node_access(),
+        &node_did,
+        "backend-b",
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await
+    .unwrap();
+    runtime
+        .readiness_when("backend B generation is active and routed", |snapshot| {
+            snapshot.active_generation > unavailable_generation
+                && snapshot.router_generation == snapshot.active_generation
+                && snapshot.agents.iter().any(|agent| {
+                    agent.agent_did == agent_did && agent.state == AgentReadinessState::Ready
+                })
+        })
+        .await;
+
+    let completed = wait_for_request_state(&home, REQUEST, "completed").await;
+    assert_no_failure(&completed, "resumed request on backend B must complete");
+    assert_eq!(backend_a.observed_completion_requests(), 1);
+    assert_eq!(
+        backend_b.observed_completion_requests(),
+        1,
+        "Turn 1 must resume and execute on replacement backend B"
+    );
+
+    runtime.shutdown().await.unwrap();
+    home.home.node.shutdown().await.unwrap();
+}
+
+/// Switching the Agent's `AgentContext` (a retained non-inference document)
+/// revokes `selected_by` on the old context while the running loop still holds
+/// the old preamble. The in-flight request must NOT treat that as an inference
+/// profile switch and dispatch Turn 1 with the revoked context; it pauses and
+/// resumes on the reconciled generation with the new context.
+#[nuclei::test]
+async fn switching_retained_context_pauses_instead_of_dispatching_revoked_preamble() {
+    const REQUEST: &str = "retained-context-switch-request";
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        vec![StreamPlan::new(
+            REQUEST,
+            vec![
+                StreamResponse::tool_call("call-ctx-1", "discover_tools", "{}"),
+                StreamResponse::text("resumed with replacement context"),
+            ],
+        )],
+    )
+    .unwrap();
+    let held = backend.hold(REQUEST);
+    let home = AgentRuntimeHome::start(
+        "retained-context-switch",
+        None,
+        backend.endpoint(),
+        2,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let node_did = home.home.node_did().to_owned();
+    let agent_did = home.agent.did().to_owned();
+    let profile_id = format!("{agent_did}:inference");
+
+    let runtime = BootedRuntime::boot(
+        &home,
+        crate::runtime::agent::DocumentRuntimeOptions {
+            tool_ceiling: ToolCeiling::meta_only(),
+            ..Default::default()
+        },
+    )
+    .await;
+    let initial_generation = runtime
+        .readiness()
+        .await
+        .expect("ready runtime has readiness")
+        .active_generation;
+
+    home.submit_request(&agent_did, REQUEST, "retained-context-session", REQUEST)
+        .await;
+    held.entered().await;
+
+    // Point the Agent at a brand-new AgentContext with a distinct system
+    // prompt while leaving its InferenceProfile intact, revoking `selected_by`
+    // on the retained old AgentContext.
+    apply_plan(
+        &home,
+        vec![
+            (
+                Collection::AgentContext,
+                json!({
+                    "node_did": node_did,
+                    "context_id": "context-replacement",
+                    "system_prompt": "REPLACEMENT_CONTEXT_MARKER",
+                    "tools_id": format!("{agent_did}:tools"),
+                }),
+            ),
+            (
+                Collection::Agent,
+                json!({
+                    "node_did": node_did,
+                    "agent_did": agent_did,
+                    "creation_nonce": home.binding.creation_nonce,
+                    "context_id": "context-replacement",
+                    "inference_profile_id": profile_id,
+                    "enabled": true,
+                }),
+            ),
+        ],
+    )
+    .await;
+    runtime
+        .readiness_when("replacement context generation is active", |snapshot| {
+            snapshot.active_generation > initial_generation
+                && snapshot.router_generation == snapshot.active_generation
+        })
+        .await;
+
+    held.release();
+
+    let completed = wait_for_request_state(&home, REQUEST, "completed").await;
+    assert_no_failure(
+        &completed,
+        "paused retained-context request must resume on the new generation and complete",
+    );
+    let bodies = backend.observed_completion_bodies();
+    assert_eq!(bodies.len(), 2);
+    let turn_1_serialized = bodies[1].to_string();
+    assert!(
+        turn_1_serialized.contains("REPLACEMENT_CONTEXT_MARKER"),
+        "Turn 1 must not dispatch with the revoked old preamble; it must resume on the replacement context: {turn_1_serialized}"
+    );
+
+    runtime.shutdown().await.unwrap();
+    home.home.node.shutdown().await.unwrap();
+}

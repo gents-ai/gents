@@ -37,6 +37,34 @@ impl SelectedConfiguration {
             .map(|_| ())
     }
 
+    /// Recheck native Agent visibility of all retained non-inference documents
+    /// (`Agent`, `AgentContext`, `Tools`, `Compaction`, `Skill`, and any
+    /// separate summary-provider documents).
+    pub async fn check_retained(&self) -> Result<(), ConfigurationVisibilityError> {
+        self.validate()?;
+        let documents = self
+            .documents
+            .iter()
+            .filter(|doc| !self.is_main_inference_document(doc))
+            .cloned()
+            .collect();
+        self.check_documents(documents, false).await.map(|_| ())
+    }
+
+    /// Recheck native Agent visibility of the main inference documents
+    /// (`InferenceProfile`, `InferenceBackend`, `InferenceSampling`,
+    /// `InferenceExecution`, `InferenceRetryPolicy`).
+    pub async fn check_main_inference(&self) -> Result<(), ConfigurationVisibilityError> {
+        self.validate()?;
+        let documents = self
+            .documents
+            .iter()
+            .filter(|doc| self.is_main_inference_document(doc))
+            .cloned()
+            .collect();
+        self.check_documents(documents, false).await.map(|_| ())
+    }
+
     pub async fn check_current(&self) -> Result<bool, ConfigurationVisibilityError> {
         self.validate()?;
         self.check_documents(self.documents.clone(), true).await

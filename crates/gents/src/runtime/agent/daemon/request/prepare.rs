@@ -697,6 +697,7 @@ where
             context_calibration.clone(),
             self.compaction_provider_params(request).await?,
         );
+        options.configuration_guard = inputs.in_flight_selection.configuration_guard();
         let projected = provider_view_tagged(history)?;
         options.max_compacted_prefix_messages =
             crate::runtime::agent::loop_stream::replay_compaction_prefix_bound(

@@ -104,9 +104,13 @@ pub enum CompactionError {
     GuidedProviderFailure {
         deadline_context: &'static str,
         diagnostic: String,
+        #[source]
+        source: Box<crate::loop_stream::OneShotError>,
     },
     #[error("compaction_provider_failure: guided structured output failed: {guided}; non-guided JSON fallback failed: {fallback}")]
     FallbackProviderFailure { guided: String, fallback: String },
+    #[error("compaction selected provider configuration is unavailable")]
+    ConfigurationUnavailable(#[source] Box<crate::loop_stream::OneShotError>),
     /// The provider rejected a summary request as over its context window.
     #[error("compaction_provider_failure: summary request exceeded the provider's context window: {diagnostic}")]
     SummaryContextOverflow {

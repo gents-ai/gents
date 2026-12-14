@@ -32,7 +32,7 @@ pub fn rolling_step_input<T>(prior_checkpoint: Option<T>, chunk: Vec<T>) -> Vec<
     prior_checkpoint.into_iter().chain(chunk).collect()
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ReductionOptions {
     pub tool_result_max_chars: usize,
     pub keep_recent_tokens: usize,
@@ -52,6 +52,37 @@ pub struct ReductionOptions {
     pub provider_params: Option<serde_json::Value>,
     /// What the summary calls carry: the requesting execution's admission.
     pub provider_call: crate::provider_call::ProviderCall,
+    /// Optional request-scoped configuration guard that overrides the engine's
+    /// static snapshot guard so summary calls stay aligned with refreshed
+    /// in-flight configuration while continuing to check retained summary docs.
+    pub configuration_guard: Option<crate::loop_stream::ProviderConfigurationGuard>,
+}
+
+impl std::fmt::Debug for ReductionOptions {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ReductionOptions")
+            .field("tool_result_max_chars", &self.tool_result_max_chars)
+            .field("keep_recent_tokens", &self.keep_recent_tokens)
+            .field("mode", &self.mode)
+            .field(
+                "max_compacted_prefix_messages",
+                &self.max_compacted_prefix_messages,
+            )
+            .field("summary_max_output_tokens", &self.summary_max_output_tokens)
+            .field("summary_file_list_max", &self.summary_file_list_max)
+            .field("deadline", &self.deadline)
+            .field("aggregate_token_budget", &self.aggregate_token_budget)
+            .field("sampling_seed", &self.sampling_seed)
+            .field("context_calibration", &self.context_calibration)
+            .field("provider_params", &self.provider_params)
+            .field("provider_call", &self.provider_call)
+            .field(
+                "configuration_guard",
+                &self.configuration_guard.as_ref().map(|_| ".."),
+            )
+            .finish()
+    }
 }
 
 impl Default for ReductionOptions {
@@ -69,6 +100,7 @@ impl Default for ReductionOptions {
             context_calibration: None,
             provider_params: None,
             provider_call: Default::default(),
+            configuration_guard: None,
         }
     }
 }

@@ -14,7 +14,6 @@ use crate::turn::provider_input::budget::ContextCalibration;
 use crate::turn::provider_input::ProviderInputProfile;
 use gents_inference::compaction::{ReductionEngine, ReductionOptions};
 use gents_inference::llm::message::Message;
-use gents_inference::resolved::MaxTurnsProvenance;
 use gents_loop::provider_call::admission::CallKind;
 use gents_protocol::row::AgentRequest;
 use gents_toolcalls::call::hook::DefraSessionHook;
@@ -34,6 +33,7 @@ pub(super) struct InferencePreparation<'a> {
     pub(super) folded_prompts: &'a Vec<FoldedPrompt>,
     pub(super) history: &'a [TaggedMessage],
     pub(super) wake_notifications: &'a [TaggedMessage],
+    pub(super) in_flight_selection: &'a Arc<super::super::in_flight_selection::InFlightSelection>,
 }
 
 pub(super) struct PreparedInference<M> {
@@ -43,7 +43,6 @@ pub(super) struct PreparedInference<M> {
     pub(super) loop_config: LoopConfig,
     pub(super) loop_history: Vec<TaggedMessage>,
     pub(super) loop_prompt: TaggedMessage,
-    pub(super) max_turns_provenance: MaxTurnsProvenance,
 }
 
 #[derive(Clone)]
@@ -270,6 +269,7 @@ where
             request_context_message,
             resume_from_history,
             folded_prompts,
+            in_flight_selection,
             ..
         } = preparation;
         let (hook, output_obligation_gate) = self.session_hook(preparation).await?;
@@ -292,14 +292,14 @@ where
         )
         .await?;
         crate::claude_request_context::apply(&mut loop_config, claude_context.as_ref())?;
+        in_flight_selection.set_claude_context(claude_context.clone());
         loop_config.deadline = request_deadline;
         loop_config.context_calibration = context_calibration.clone();
         loop_config.output_obligation_gate = output_obligation_gate;
         let turn_compactor = self.compactor.clone();
         let provider_profile = loop_config.provider_input_counter.profile();
         let turn_context_window = self.agent_config.context_window;
-        let max_turns_provenance = self.agent_config.max_turns_provenance;
-        let turn_compaction_options = self.compaction_options_for_request(
+        let mut turn_compaction_options = self.compaction_options_for_request(
             request_deadline,
             aggregate_token_budget,
             effective_seed,
@@ -309,6 +309,7 @@ where
                 .map(crate::claude_request_context::compaction_params)
                 .transpose()?,
         );
+        turn_compaction_options.configuration_guard = in_flight_selection.configuration_guard();
         let turn_node = self.node.clone();
         let turn_agent_did = self.agent_config.agent_did.clone();
         let turn_agent_signer = self
@@ -352,7 +353,6 @@ where
             loop_config,
             loop_history,
             loop_prompt,
-            max_turns_provenance,
         })
     }
 

@@ -366,6 +366,7 @@ where
                         folded_prompts: &folded_prompts,
                         history: &built.messages,
                         wake_notifications: &wake_notifications,
+                        in_flight_selection,
                     },
                     replay,
                     aggregate_token_budget.clone(),
@@ -383,7 +384,6 @@ where
                     loop_config,
                     loop_history,
                     loop_prompt,
-                    max_turns_provenance,
                 } = prepared?;
                 let mut loop_config = loop_config;
                 loop_config.configuration_guard = in_flight_selection.configuration_guard();
@@ -451,7 +451,7 @@ where
                             request_deadline,
                             driven_deadline: self.driven_deadline(),
                             terminal_failure_reason: &terminal_failure_reason,
-                            max_turns_provenance,
+                            in_flight_selection,
                             capture,
                         },
                         stream,

@@ -176,6 +176,9 @@ enum HandleRequestOutcome {
     /// The provider stayed unavailable through the transport budget; the
     /// request may wait for it instead of failing.
     BackendUnavailable(anyhow::Error),
+    /// The selected provider configuration is unavailable; the request pauses
+    /// and may resume on the Agent's reconciled backend once restored.
+    ConfigurationUnavailable(anyhow::Error),
     Interrupted(RequestInterruptionSource),
 }
 

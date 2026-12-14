@@ -2372,3 +2372,68 @@ async fn reduced_request_lands_within_the_recovery_band() {
         );
     }
 }
+
+#[nuclei::test]
+async fn options_configuration_guard_overrides_stale_engine_guard() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let messages = rolling_prefix_messages();
+    let counter = gate_test_loop_config().provider_input_counter;
+    let total_raw = counter.estimate_message_request(&messages).unwrap() + 1_000;
+    let budget = total_raw * 6_000 / 10_000;
+    let admission = ReductionAdmission::required(total_raw, budget);
+
+    let mut stale_config = gate_test_loop_config();
+    stale_config.configuration_guard = Some(Arc::new(|| {
+        Box::pin(async {
+            Err(
+                gents_loop::loop_stream::ProviderConfigurationGuardError::Unavailable(Box::new(
+                    std::io::Error::other("superseded profile selection is unavailable"),
+                )),
+            )
+        })
+    }));
+    let engine = ProviderReductionEngine::new(Arc::new(sentinel_checkpoint_model()), stale_config);
+
+    // Without the request-scoped override, the stale static guard fails compaction.
+    let stale_options = ReductionOptions {
+        keep_recent_tokens: 1,
+        mode: ReductionMode::Summarize,
+        summary_max_output_tokens: 512,
+        ..Default::default()
+    };
+    let stale_err = engine
+        .reduce(messages.clone(), 1_000_000, &stale_options, admission)
+        .await
+        .expect_err("stale static guard must fail summary compaction");
+    assert!(
+        gents_loop::loop_stream::ProviderConfigurationGuardError::in_chain(&stale_err).is_some(),
+        "failure chain must preserve ProviderConfigurationGuardError: {stale_err:#}"
+    );
+
+    // With the refreshed request-scoped guard supplied via ReductionOptions,
+    // compaction runs against the refreshed guard and succeeds.
+    let refreshed_calls = Arc::new(AtomicUsize::new(0));
+    let refreshed_options = ReductionOptions {
+        configuration_guard: Some(Arc::new({
+            let refreshed_calls = Arc::clone(&refreshed_calls);
+            move || {
+                let refreshed_calls = Arc::clone(&refreshed_calls);
+                Box::pin(async move {
+                    refreshed_calls.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                })
+            }
+        })),
+        ..stale_options
+    };
+    let result = engine
+        .reduce(messages, 1_000_000, &refreshed_options, admission)
+        .await
+        .expect("refreshed guard must allow summary compaction");
+    required_reduction(&result);
+    assert!(
+        refreshed_calls.load(Ordering::SeqCst) >= 1,
+        "refreshed guard must be invoked by summary assembly"
+    );
+}

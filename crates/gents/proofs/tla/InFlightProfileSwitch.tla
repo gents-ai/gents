@@ -1,41 +1,46 @@
 ---- MODULE InFlightProfileSwitch ----
-\* lean: RuntimeReconcile.InFlightSelection.decide
-\* crates: gents, gents-loop, gents-inference
+\* lean: RuntimeReconcile.InFlightSelection.decide, RuntimeReconcile.InFlightSelection.wakeBackendAllowed
+\* crates: gents, gents-loop, gents-inference, gents-session
 EXTENDS Naturals, LeanDecision_RuntimeReconcile_InFlightSelection
 
 \* Interleaving between configuration apply (switching or breaking an Agent's
-\* InferenceProfile and atomically updating ACP `selected_by` visibility), the
+\* InferenceProfile and atomically updating ACP `selected_by` visibility, or
+\* revoking retained non-inference documents such as Context/Tools), the
 \* control watcher (resolving desired state into generations, including
 \* awaiting first backend probe and transient resolve failures), and an
 \* in-flight request executor reaching a turn boundary after its running turn.
 \*
 \* Safeguards, each removed by one constant:
-\*   RefreshOnSupersede       when the admitted selection loses visibility,
-\*                            observe the active generation through Lean
-\*                            `decide` instead of immediately failing;
+\*   RefreshOnSupersede       when the admitted inference selection loses
+\*                            visibility, observe the active generation through
+\*                            Lean `decide` instead of immediately failing;
+\*   CheckRetained            verify native Agent visibility of retained
+\*                            non-inference documents (Context/Tools/Skills)
+\*                            separately so revoking them never triggers
+\*                            inference adoption underneath an unchanged toolset;
 \*   PauseOnUnavailable       when Lean `decide` returns `"pause"`, park the
 \*                            request in a resumable paused state instead of
 \*                            failing it;
 \*   VerifyReplacementVisible check native Agent visibility of the replacement
-\*                            generation's selection before adopting or
-\*                            draining;
+\*                            generation's inference selection before adopting
+\*                            or draining;
 \*   CheckCompatible          adopt turn settings in place only when the
 \*                            replacement shares the admitted provider
 \*                            execution;
 \*   Bounded                  end waiting after `Bound` observations.
 
-CONSTANTS RefreshOnSupersede, PauseOnUnavailable, VerifyReplacementVisible,
-          CheckCompatible, Bounded, Bound, MaxGen
+CONSTANTS RefreshOnSupersede, CheckRetained, PauseOnUnavailable,
+          VerifyReplacementVisible, CheckCompatible, Bounded, Bound, MaxGen
 
 None == [profile |-> 9, status |-> "none"]
 
-VARIABLES profileCompat, agentProfile, broken, probePending, visibleProfiles,
-          resolving, active, phase, boundGen, boundProfile, executedProfile,
-          adoptedInPlace, dispatchedAuthorized, waited
+VARIABLES profileCompat, agentProfile, retainedVisible, broken, probePending,
+          visibleProfiles, resolving, active, phase, boundGen, boundProfile,
+          executedProfile, adoptedInPlace, dispatchedAuthorized, waited
 
-vars == <<profileCompat, agentProfile, broken, probePending, visibleProfiles,
-          resolving, active, phase, boundGen, boundProfile, executedProfile,
-          adoptedInPlace, dispatchedAuthorized, waited>>
+vars == <<profileCompat, agentProfile, retainedVisible, broken, probePending,
+          visibleProfiles, resolving, active, phase, boundGen, boundProfile,
+          executedProfile, adoptedInPlace, dispatchedAuthorized, waited>>
 
 StoreStatus ==
   IF broken THEN "unavailable"
@@ -46,6 +51,7 @@ Init ==
   /\ profileCompat \in {[p \in {0, 1, 2} |-> IF p = 0 THEN TRUE ELSE c[p]] :
                           c \in [{1, 2} -> BOOLEAN]}
   /\ agentProfile = 0
+  /\ retainedVisible = TRUE
   /\ broken = FALSE
   /\ probePending = FALSE
   /\ visibleProfiles = {0}
@@ -69,7 +75,17 @@ SwitchProfile ==
        /\ broken' = FALSE
        /\ probePending' = needsProbe
        /\ visibleProfiles' = {agentProfile + 1}
-  /\ UNCHANGED <<profileCompat, resolving, active, phase, boundGen,
+  /\ UNCHANGED <<profileCompat, retainedVisible, resolving, active, phase,
+                 boundGen, boundProfile, executedProfile, adoptedInPlace,
+                 dispatchedAuthorized, waited>>
+
+\* Operator switches or revokes a retained non-inference document (Context or
+\* Tools) without rebinding the running loop's preamble/toolset.
+RevokeRetained ==
+  /\ retainedVisible
+  /\ retainedVisible' = FALSE
+  /\ UNCHANGED <<profileCompat, agentProfile, broken, probePending,
+                 visibleProfiles, resolving, active, phase, boundGen,
                  boundProfile, executedProfile, adoptedInPlace,
                  dispatchedAuthorized, waited>>
 
@@ -77,9 +93,10 @@ SwitchProfile ==
 ProbeHealthy ==
   /\ probePending
   /\ probePending' = FALSE
-  /\ UNCHANGED <<profileCompat, agentProfile, broken, visibleProfiles,
-                 resolving, active, phase, boundGen, boundProfile,
-                 executedProfile, adoptedInPlace, dispatchedAuthorized, waited>>
+  /\ UNCHANGED <<profileCompat, agentProfile, retainedVisible, broken,
+                 visibleProfiles, resolving, active, phase, boundGen,
+                 boundProfile, executedProfile, adoptedInPlace,
+                 dispatchedAuthorized, waited>>
 
 \* Configuration becomes genuinely unavailable (removed, broken, or revoked).
 BreakConfig ==
@@ -87,9 +104,9 @@ BreakConfig ==
   /\ broken' = TRUE
   /\ probePending' = FALSE
   /\ visibleProfiles' = {}
-  /\ UNCHANGED <<profileCompat, agentProfile, resolving, active, phase,
-                 boundGen, boundProfile, executedProfile, adoptedInPlace,
-                 dispatchedAuthorized, waited>>
+  /\ UNCHANGED <<profileCompat, agentProfile, retainedVisible, resolving,
+                 active, phase, boundGen, boundProfile, executedProfile,
+                 adoptedInPlace, dispatchedAuthorized, waited>>
 
 \* Operator restores a valid configuration for the Agent.
 RestoreConfig ==
@@ -97,17 +114,18 @@ RestoreConfig ==
   /\ broken' = FALSE
   /\ probePending' = FALSE
   /\ visibleProfiles' = {agentProfile}
-  /\ UNCHANGED <<profileCompat, agentProfile, resolving, active, phase,
-                 boundGen, boundProfile, executedProfile, adoptedInPlace,
-                 dispatchedAuthorized, waited>>
+  /\ UNCHANGED <<profileCompat, agentProfile, retainedVisible, resolving,
+                 active, phase, boundGen, boundProfile, executedProfile,
+                 adoptedInPlace, dispatchedAuthorized, waited>>
 
 \* Control watcher reads desired state from the store.
 StartResolve ==
   /\ resolving = None /\ active.gen < MaxGen
   /\ resolving' = [profile |-> agentProfile, status |-> StoreStatus]
-  /\ UNCHANGED <<profileCompat, agentProfile, broken, probePending,
-                 visibleProfiles, active, phase, boundGen, boundProfile,
-                 executedProfile, adoptedInPlace, dispatchedAuthorized, waited>>
+  /\ UNCHANGED <<profileCompat, agentProfile, retainedVisible, broken,
+                 probePending, visibleProfiles, active, phase, boundGen,
+                 boundProfile, executedProfile, adoptedInPlace,
+                 dispatchedAuthorized, waited>>
 
 \* Control watcher activates the resolved generation.
 Activate ==
@@ -116,28 +134,32 @@ Activate ==
                 profile |-> resolving.profile,
                 status |-> resolving.status]
   /\ resolving' = None
-  /\ UNCHANGED <<profileCompat, agentProfile, broken, probePending,
-                 visibleProfiles, phase, boundGen, boundProfile,
+  /\ UNCHANGED <<profileCompat, agentProfile, retainedVisible, broken,
+                 probePending, visibleProfiles, phase, boundGen, boundProfile,
                  executedProfile, adoptedInPlace, dispatchedAuthorized, waited>>
 
 \* A resolve attempt fails transiently.
 FailResolve ==
   /\ resolving # None
   /\ resolving' = None
-  /\ UNCHANGED <<profileCompat, agentProfile, broken, probePending,
-                 visibleProfiles, active, phase, boundGen, boundProfile,
-                 executedProfile, adoptedInPlace, dispatchedAuthorized, waited>>
+  /\ UNCHANGED <<profileCompat, agentProfile, retainedVisible, broken,
+                 probePending, visibleProfiles, active, phase, boundGen,
+                 boundProfile, executedProfile, adoptedInPlace,
+                 dispatchedAuthorized, waited>>
 
 \* The running turn (e.g. a HeldCall and its tool calls) finishes cleanly and
 \* reaches the next turn boundary.
 FinishTurn ==
   /\ phase = "running_turn"
   /\ phase' = "boundary"
-  /\ UNCHANGED <<profileCompat, agentProfile, broken, probePending,
-                 visibleProfiles, resolving, active, boundGen, boundProfile,
-                 executedProfile, adoptedInPlace, dispatchedAuthorized, waited>>
+  /\ UNCHANGED <<profileCompat, agentProfile, retainedVisible, broken,
+                 probePending, visibleProfiles, resolving, active, boundGen,
+                 boundProfile, executedProfile, adoptedInPlace,
+                 dispatchedAuthorized, waited>>
 
 AdmittedVisible == boundProfile \in visibleProfiles
+
+RetainedInput == IF CheckRetained THEN retainedVisible ELSE TRUE
 
 Publication ==
   IF active.gen <= boundGen THEN "older"
@@ -152,12 +174,13 @@ CompatibleInput ==
 Expired == Bounded /\ waited >= Bound
 
 Decision ==
-  decide(AdmittedVisible, Publication, ReplacementVisibleInput, CompatibleInput, Expired)
+  decide(RetainedInput, AdmittedVisible, Publication, ReplacementVisibleInput,
+         CompatibleInput, Expired)
 
 \* At the turn boundary, the executor checks its selection through Lean `decide`.
 CheckSelection ==
   /\ phase = "boundary"
-  /\ IF ~RefreshOnSupersede /\ ~AdmittedVisible
+  /\ IF ~RefreshOnSupersede /\ ~(retainedVisible /\ AdmittedVisible)
        THEN /\ phase' = "failed"
             /\ dispatchedAuthorized' = FALSE
             /\ UNCHANGED <<boundGen, boundProfile, executedProfile,
@@ -165,7 +188,7 @@ CheckSelection ==
        ELSE CASE Decision = "keep" ->
                    /\ phase' = "dispatched"
                    /\ executedProfile' = boundProfile
-                   /\ dispatchedAuthorized' = AdmittedVisible
+                   /\ dispatchedAuthorized' = (retainedVisible /\ AdmittedVisible)
                    /\ UNCHANGED <<boundGen, boundProfile, adoptedInPlace, waited>>
               [] Decision = "adopt" ->
                    /\ boundGen' = active.gen
@@ -173,14 +196,14 @@ CheckSelection ==
                    /\ executedProfile' = active.profile
                    /\ adoptedInPlace' = TRUE
                    /\ phase' = "dispatched"
-                   /\ dispatchedAuthorized' = (active.profile \in visibleProfiles)
+                   /\ dispatchedAuthorized' = (retainedVisible /\ (active.profile \in visibleProfiles))
                    /\ UNCHANGED waited
               [] Decision = "drain_admitted" ->
                    /\ boundGen' = active.gen
                    /\ boundProfile' = active.profile
                    /\ executedProfile' = 0
                    /\ phase' = "dispatched"
-                   /\ dispatchedAuthorized' = (active.profile \in visibleProfiles)
+                   /\ dispatchedAuthorized' = (retainedVisible /\ (active.profile \in visibleProfiles))
                    /\ UNCHANGED <<adoptedInPlace, waited>>
               [] Decision = "wait" ->
                    /\ waited' = IF waited < Bound THEN waited + 1 ELSE waited
@@ -190,23 +213,26 @@ CheckSelection ==
                    /\ phase' = IF PauseOnUnavailable THEN "paused" ELSE "failed"
                    /\ UNCHANGED <<boundGen, boundProfile, executedProfile,
                                   adoptedInPlace, dispatchedAuthorized, waited>>
-  /\ UNCHANGED <<profileCompat, agentProfile, broken, probePending,
-                 visibleProfiles, resolving, active>>
+  /\ UNCHANGED <<profileCompat, agentProfile, retainedVisible, broken,
+                 probePending, visibleProfiles, resolving, active>>
 
-\* A paused request resumes once a runnable generation has a visible selection.
+\* A configuration-paused request resumes on the Agent's current reconciled
+\* generation (even if its backend changed: Lean `wakeBackendAllowed`).
 ResumePaused ==
   /\ phase = "paused"
   /\ active.status = "runs"
   /\ active.profile \in visibleProfiles
+  /\ wakeBackendAllowed("configuration", profileCompat[active.profile])
   /\ phase' = "dispatched"
   /\ boundGen' = active.gen
   /\ boundProfile' = active.profile
   /\ executedProfile' = active.profile
   /\ dispatchedAuthorized' = TRUE
-  /\ UNCHANGED <<profileCompat, agentProfile, broken, probePending,
-                 visibleProfiles, resolving, active, adoptedInPlace, waited>>
+  /\ UNCHANGED <<profileCompat, agentProfile, retainedVisible, broken,
+                 probePending, visibleProfiles, resolving, active,
+                 adoptedInPlace, waited>>
 
-Config == SwitchProfile \/ ProbeHealthy \/ BreakConfig \/ RestoreConfig
+Config == SwitchProfile \/ RevokeRetained \/ ProbeHealthy \/ BreakConfig \/ RestoreConfig
 Watcher == StartResolve \/ Activate \/ FailResolve
 Executor == FinishTurn \/ CheckSelection \/ ResumePaused
 
@@ -221,7 +247,8 @@ Spec ==
 \* A configuration change or unavailability never fails an in-flight request.
 NeverFailsOnConfigChange == phase # "failed"
 
-\* Every dispatched turn is authorized by a natively visible selection.
+\* Every dispatched turn is authorized by natively visible retained and
+\* inference selections.
 DispatchedWithVisibleSelection == phase = "dispatched" => dispatchedAuthorized
 
 \* Turn settings are adopted in place only from a compatible profile.

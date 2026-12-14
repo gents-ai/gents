@@ -208,21 +208,39 @@ where
             Ok(HandleRequestOutcome::Interrupted(source)) => OwnedWorkOutcome::Interrupted(source),
             Ok(
                 HandleRequestOutcome::FailedAfterResponse(error)
-                | HandleRequestOutcome::BackendUnavailable(error),
+                | HandleRequestOutcome::BackendUnavailable(error)
+                | HandleRequestOutcome::ConfigurationUnavailable(error),
             ) if lost_execution_ownership(lifecycle, &error).await => {
                 tracing::warn!(request_id = %request.request_id, %error, "request work stopped after execution ownership loss");
                 OwnedWorkOutcome::OwnershipLost
             }
-            Ok(HandleRequestOutcome::BackendUnavailable(error)) => {
+            Ok(
+                outcome @ (HandleRequestOutcome::BackendUnavailable(_)
+                | HandleRequestOutcome::ConfigurationUnavailable(_)),
+            ) => {
+                let (configuration_wait, error) = match outcome {
+                    HandleRequestOutcome::BackendUnavailable(error) => (false, error),
+                    HandleRequestOutcome::ConfigurationUnavailable(error) => (true, error),
+                    _ => unreachable!(),
+                };
                 if let Some(record) = hook_record {
                     if let Err(persist_error) = record.work_started().await {
                         return OwnedWorkOutcome::observed(TaskAgentResult::Failure,
                             Some(format!("could not retain task hook state before provider recovery: {persist_error}")), true);
                     }
                 }
-                match lifecycle.park_for_backend().await {
+                let parked = if configuration_wait {
+                    lifecycle.park_for_configuration().await
+                } else {
+                    lifecycle.park_for_backend().await
+                };
+                match parked {
                     Ok(true) => {
-                        record_current_request_outcome("waiting_for_backend");
+                        record_current_request_outcome(if configuration_wait {
+                            "waiting_for_configuration"
+                        } else {
+                            "waiting_for_backend"
+                        });
                         OwnedWorkOutcome::Parked
                     }
                     Ok(false) if interrupt_rx.borrow().is_some() => {

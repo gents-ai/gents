@@ -219,6 +219,7 @@ where
             let in_flight_selection =
                 std::sync::Arc::new(super::in_flight_selection::InFlightSelection::new(
                     self.agent_config.clone(),
+                    request.clone(),
                     self.slot_generation,
                     self.tool_rebinding
                         .as_ref()
@@ -261,7 +262,7 @@ where
                     )
                     .is_some() =>
                 {
-                    return Ok(HandleRequestOutcome::BackendUnavailable(error));
+                    return Ok(HandleRequestOutcome::ConfigurationUnavailable(error));
                 }
                 Err(error) => return Err(error),
             };

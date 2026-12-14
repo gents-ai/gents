@@ -193,7 +193,7 @@ impl RequestToolRebinding {
         let adopted = receipt::Held::offered_by(advertised(&tools.loop_tools), surface);
         let rebound = receipt::rebound(&bound.held, &adopted, surface, snapshot);
         self.in_flight_selection
-            .sync_bound(snapshot.generation, agent.configuration.clone())
+            .sync_rebound_tools(snapshot.generation, agent)
             .await;
         *self
             .staged
