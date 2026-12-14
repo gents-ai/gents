@@ -7,10 +7,7 @@ struct Admitted {
     ready: Option<EffectResult>,
 }
 
-impl<H> EffectDispatcher<H>
-where
-    H: SessionHook + 'static,
-{
+impl EffectDispatcher {
     async fn record_fatal(&self, reason: &str) {
         self.fatal
             .lock()

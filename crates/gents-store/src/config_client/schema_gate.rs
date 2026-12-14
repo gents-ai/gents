@@ -6,6 +6,8 @@
 //! A patch that carries a migration is made only here: the node's raw patch
 //! adapter takes none.
 
+use std::sync::{Arc, Mutex as StdMutex};
+
 use acp::nac::NodePermission;
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -14,6 +16,9 @@ use serde_json::{json, Value};
 use super::write_telemetry::ConflictSource;
 use super::{graphql, retry, ConfigAccess, ConfigClientError, ConfigRead};
 use crate::node_scope::{SchemaTxn, TxnMutationGuard};
+
+type ErasedSchemaChange =
+    Box<dyn for<'c> FnOnce(&'c SchemaChange<'c>) -> BoxFuture<'c, bool> + Send>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -345,8 +350,35 @@ impl ConfigAccess {
         E: From<SchemaChangeError> + Send + 'static,
         F: for<'c> FnOnce(&'c SchemaChange<'c>) -> BoxFuture<'c, Result<T, E>> + Send + 'static,
     {
+        let slot = Arc::new(StdMutex::new(None::<Result<T, E>>));
+        let slot_for_task = Arc::clone(&slot);
+        self.transact_schema_erased(Box::new(move |schema| {
+            Box::pin(async move {
+                let result = change(schema).await;
+                let ok = result.is_ok();
+                *slot_for_task
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(result);
+                ok
+            })
+        }))
+        .await
+        .map_err(E::from)?;
+        let result = slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+            .expect("schema change stores callback result before completion");
+        result
+    }
+
+    #[inline(never)]
+    async fn transact_schema_erased(
+        &self,
+        change: ErasedSchemaChange,
+    ) -> Result<(), SchemaChangeError> {
         let Self::Local(local) = self else {
-            return Err(SchemaChangeError::from(ConfigClientError::EmbeddedAccessRequired).into());
+            return Err(ConfigClientError::EmbeddedAccessRequired.into());
         };
         let window = self.schema_change_window().await;
         let context = local.request_context();
@@ -356,31 +388,28 @@ impl ConfigAccess {
                 let schema = SchemaChange {
                     txn: SchemaTxn::begin(&node, &context).await?,
                 };
-                match change(&schema).await {
-                    Ok(value) if !schema.txn.is_poisoned() => {
+                if change(&schema).await {
+                    if !schema.txn.is_poisoned() {
                         schema
                             .txn
                             .commit()
                             .await
                             .map_err(retry::native_commit_error)?;
-                        Ok(Ok(value))
-                    }
-                    Ok(_) => {
+                        Ok(())
+                    } else {
                         if let Err(discarded) = schema.txn.discard().await {
                             tracing::warn!(%discarded, "a poisoned schema change was not discarded");
                         }
-                        Ok(Err(E::from(SchemaChangeError::Poisoned)))
+                        Err(SchemaChangeError::Poisoned)
                     }
-                    Err(error) => {
-                        if let Err(discarded) = schema.txn.discard().await {
-                            tracing::warn!(%discarded, "a refused schema change was not discarded");
-                        }
-                        Ok(Err(error))
+                } else {
+                    if let Err(discarded) = schema.txn.discard().await {
+                        tracing::warn!(%discarded, "a refused schema change was not discarded");
                     }
+                    Ok(())
                 }
             })
             .await
-            .map_err(E::from)?
     }
 
     /// Whether the gate admits `call` for this access's actor now: what an

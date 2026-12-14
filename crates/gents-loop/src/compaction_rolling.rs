@@ -9,7 +9,7 @@ use super::summary::{
     parse_fallback_checkpoint, ContinuationCheckpoint,
 };
 use super::{rolling_step_input, CompactionError, ReductionError, ReductionOptions};
-use crate::provider::ProviderModel;
+use crate::provider::model::DynProviderModel;
 use crate::provider_input::budget::{configured_output_ceiling, rolling_summary_input_budget};
 use crate::provider_input::ProviderInputProfile;
 
@@ -272,20 +272,18 @@ async fn summary_candidate_tokens(
         .map_err(CompactionError::ProjectSummaryRequest)
 }
 
-pub(super) async fn summarize_checkpoint<M>(
-    model: &M,
+#[inline(never)]
+pub(super) async fn summarize_checkpoint(
+    model: &Arc<dyn DynProviderModel>,
     prepared_history: Vec<Message>,
     summary_config: crate::loop_stream::LoopConfig,
     now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
-) -> Result<ContinuationCheckpoint, CompactionError>
-where
-    M: ProviderModel,
-{
+) -> Result<ContinuationCheckpoint, CompactionError> {
     if deadline_elapsed(summary_config.deadline, now.as_ref()) {
         return Err(ReductionError::DeadlineElapsed.into());
     }
-    let guided_result = crate::loop_stream::run_loop_to_typed(
-        model.clone(),
+    let guided_result = crate::loop_stream::run_loop_to_typed_dyn(
+        Arc::clone(model),
         Message::user(compaction_request_prompt()),
         prepared_history.clone(),
         std::sync::Arc::new(Vec::new()),
@@ -315,8 +313,8 @@ where
             // The system prefix stays byte-identical to the guided attempts so
             // the provider's prompt cache still covers the chunk; the strict
             // JSON instruction rides in the final user message instead.
-            let raw = crate::loop_stream::run_loop_to_text(
-                model.clone(),
+            let raw = crate::loop_stream::run_loop_to_text_dyn(
+                Arc::clone(model),
                 Message::user(format!(
                     "{}\n\n{}",
                     compaction_request_prompt(),

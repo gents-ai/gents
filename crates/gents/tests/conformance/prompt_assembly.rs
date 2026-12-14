@@ -113,6 +113,7 @@ fn provider_invocations_are_confined_to_the_owned_loop_seam() {
 #[test]
 fn owned_loop_entry_points_are_registered() {
     let expected = BTreeSet::from([
+        "crates/gents-loop/src/loop_stream.rs".to_string(),
         "crates/gents-loop/src/loop_stream/one_shot.rs".to_string(),
         "crates/gents/src/runtime/agent/daemon/inference.rs".to_string(),
         "crates/gents/src/runtime/agent/daemon/title.rs".to_string(),
@@ -123,10 +124,14 @@ fn owned_loop_entry_points_are_registered() {
     let found = files_containing(&[
         "run_loop_stream(",
         "run_loop_stream::<",
+        "run_loop_stream_dyn(",
         "run_loop_to_text(",
         "run_loop_to_text::<",
+        "run_loop_to_text_dyn(",
         "run_loop_to_typed(",
         "run_loop_to_typed::<",
+        "run_loop_to_typed_dyn(",
+        "run_loop_to_typed_dyn::<",
     ]);
     assert_eq!(
         found, expected,
