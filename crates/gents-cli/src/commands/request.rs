@@ -94,13 +94,16 @@ async fn request_submit(args: RequestSubmitArgs) -> Result<()> {
     let node_did = resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?;
     let content = resolve_request_content(args.content.as_deref(), args.content_file.as_deref())?;
     let valid_until = parse_valid_until_flag(args.valid_until.as_deref())?;
-    let input = args
+    let mut input = args
         .input
         .as_deref()
         .map(serde_json::from_str::<RequestInput<RequestAttachment>>)
         .transpose()
         .context("--input must be canonical RequestInput JSON")?
         .unwrap_or_default();
+    if let Some(turns) = args.max_turns {
+        input.max_turns = Some(turns);
+    }
     let access = ConfigAccess::Graphql(graphql);
     let signer = client_signer(&access)?;
     let receipt = gents::operations::request::send(
