@@ -189,6 +189,46 @@ async fn a_sent_file_opens_from_the_transcript_and_the_queue() {
     desktop.shutdown().await;
 }
 
+/// An update of its session lands while the file is being read.
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn a_queued_file_opens_while_updates_arrive() {
+    let desktop = RunningDesktop::start(replies()).await;
+    let node = desktop.node_did().to_owned();
+    let held = desktop.provider.hold("running-message");
+    let running = send(&desktop, "running", "running-message", Vec::new()).await;
+    held.entered().await;
+    let queued = send(&desktop, "queued", "Then this", vec![image()]).await;
+    desktop.wait_for_request_state(&queued, "pending").await;
+    desktop.core.stop_observer_for_test().await;
+
+    let store = desktop.core.stores().ensure(&node);
+    let updates = async {
+        loop {
+            store.observe_scope_event(&[SESSION.to_owned()]);
+            nuclei::task::yield_now().await;
+        }
+    };
+    let open = request_attachments(&desktop.core, &node, SESSION, "queued", None, None);
+    let opened = match futures::future::select(Box::pin(open), Box::pin(updates)).await {
+        futures::future::Either::Left((opened, _)) => opened,
+        futures::future::Either::Right((never, _)) => never,
+    };
+    assert_eq!(opened.unwrap(), vec![image()]);
+
+    let absent = request_attachments(&desktop.core, &node, "absent", "queued", None, None)
+        .await
+        .unwrap_err();
+    assert_ne!(absent.code, BridgeErrorCode::ProjectionPending);
+    assert_eq!(
+        absent.message,
+        "Attachment session is unavailable or unreadable"
+    );
+    held.release();
+    desktop.wait_for_request_state(&running, "completed").await;
+    desktop.wait_for_request_state(&queued, "completed").await;
+    desktop.shutdown().await;
+}
+
 #[nuclei::test(threads = 4)]
 async fn an_offline_send_with_a_file_arrives_after_a_restart() {
     let directory = tempfile::tempdir().unwrap();

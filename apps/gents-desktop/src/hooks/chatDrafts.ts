@@ -1,5 +1,5 @@
 import type {
-  AttachmentView,
+  AttachmentReference,
   BridgeErrorPayload,
   ChatSendRequest,
   ChatSendResult,
@@ -38,7 +38,7 @@ const identifier = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
-const attachmentView = (value: unknown): value is AttachmentView =>
+const attachmentView = (value: unknown): value is AttachmentReference =>
   object(value) &&
   typeof value.name === "string" &&
   typeof value.mediaType === "string" &&
@@ -46,7 +46,7 @@ const attachmentView = (value: unknown): value is AttachmentView =>
   typeof value.size === "number";
 
 export type SavedChatInput = Omit<ChatSendRequest, "attachments"> & {
-  attachments?: AttachmentView[];
+  attachments?: AttachmentReference[];
 };
 
 export function chatDraftKey(
@@ -144,7 +144,7 @@ export function chatDraftOf(
   selectedSessionId: string | null,
   queued = false,
   mailbox?: ChatDraft["mailbox"],
-  attachments: AttachmentView[] = [],
+  attachments: AttachmentReference[] = [],
 ): ChatDraft {
   const { attachments: files, ...input } = request;
   if ((files?.length ?? 0) !== attachments.length)

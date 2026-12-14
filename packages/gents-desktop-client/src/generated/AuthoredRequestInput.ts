@@ -2,4 +2,8 @@
 import type { CapturedContext } from "./CapturedContext.js";
 import type { RequestAttachment } from "./RequestAttachment.js";
 
+/**
+ * What a person wrote for one message. It names its files by default;
+ * `AuthoredRequestInput<RequestAttachment>` carries their bytes.
+ */
 export type AuthoredRequestInput = { selected_skill_ids: Array<string>, captured_context: Array<CapturedContext>, attachments: Array<RequestAttachment>, };

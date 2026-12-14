@@ -273,7 +273,7 @@ export type { GoalSubmissionOutcome } from "./generated/GoalSubmissionOutcome.js
 export type { GoalSubmissionRecovery } from "./generated/GoalSubmissionRecovery.js";
 
 export type { RequestAttachment } from "./generated/RequestAttachment.js";
-export type { AttachmentView } from "./generated/AttachmentView.js";
+export type { AttachmentReference } from "./generated/AttachmentReference.js";
 export type { ProviderRecoveryPlan } from "./generated/ProviderRecoveryPlan.js";
 export type { ProviderRecoveryAction } from "./generated/ProviderRecoveryAction.js";
 export type { ProviderRecoveryResult } from "./generated/ProviderRecoveryResult.js";

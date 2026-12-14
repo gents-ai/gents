@@ -7,7 +7,7 @@ import { writeAttachments } from "../../../hooks/draftStore";
 import { withCommandLines, withSkillLines } from "../../lib/skillLines";
 import type {
   RequestAttachment,
-  AttachmentView,
+  AttachmentReference,
 } from "@source-inc/gents-desktop-client";
 import {
   createContext,
@@ -57,7 +57,7 @@ export function useComposerEditing({
   const [editing, setEditing] = useState<{
     docId: string;
     requestId: string;
-    attachments?: AttachmentView[] | null;
+    attachments?: AttachmentReference[] | null;
     removedAttachments: number[];
     capturedContext: CapturedContext[];
     skills: string[];
