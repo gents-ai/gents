@@ -77,6 +77,11 @@ private def cases : List Input :=
                failure "transport", failure "transport"], maxTurns := 2, summaryAtLimit := true },
    { calls := [{ tool := true }, { tool := true }, { text := ["wrap-up"] }, done],
      maxTurns := 1, summaryAtLimit := true },
+   -- The wrap-up is the budget's last turn, not one past it: a run of two turns
+   -- with a budget of two spends the second turn reporting what it found.
+   { calls := [{ tool := true }, { text := ["wrap-up"] }], maxTurns := 2, summaryAtLimit := true },
+   { calls := [{ tool := true }, { tool := true }, { text := ["wrap-up"] }],
+     maxTurns := 3, summaryAtLimit := true },
    { calls := [done], maxTurns := 1, summaryAtLimit := true }] ++
   [{ calls := [{ tool := true }, { tool := true }, { tool := true }, { tool := true }, done],
      maxTurns := 10, noProgressStop := true },

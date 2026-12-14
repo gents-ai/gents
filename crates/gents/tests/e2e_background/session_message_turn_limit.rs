@@ -556,13 +556,12 @@ async fn assert_session_reports_the_run(
         Some(EXPLICIT_CHILD_MAX_TURNS as u64),
         "the session reports the budget the first claim pinned"
     );
-    // The budget's last turn is the wrap-up, so the run dispatches one turn
-    // more than the budget it was pinned to and the session counts what the
-    // captures hold rather than what the budget allowed.
+    // The wrap-up *is* the budget's last turn, so the run dispatches exactly the
+    // turns it was pinned to and never one past them.
     assert_eq!(
         entry.turns_used,
-        Some(EXPLICIT_CHILD_MAX_TURNS as u64 + 1),
-        "the session counts the turns the run dispatched, including the wrap-up"
+        Some(EXPLICIT_CHILD_MAX_TURNS as u64),
+        "the run dispatched the budget's own turns, the wrap-up among them"
     );
     assert_eq!(
         entry.end_reason.as_deref(),

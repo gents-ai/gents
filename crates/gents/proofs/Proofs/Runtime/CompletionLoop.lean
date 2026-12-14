@@ -171,14 +171,20 @@ def run (input : Input) : Observation := Id.run do
   let mut wrapUp : Option Nat := none
   for call in input.calls do
     if result.failure.isSome || result.finalText.isSome then break
-    if input.summaryAtLimit && state.turn ≥ input.maxTurns then
+    -- The budget counts dispatches, so a run whose turns have all run dispatches
+    -- nothing more; it never spends a turn it was not admitted under.
+    if state.turn ≥ input.maxTurns then
+      result := { result with failure := some .turnLimit }
+      break
+    -- The wrap-up is the budget's *last* turn: deciding it once the budget was
+    -- already spent made the run dispatch `maxTurns + 1` provider turns, so a
+    -- request pinned at the ceiling exceeded the budget it was admitted under.
+    -- It is offered once: a second attempt at it is the budget already spent.
+    if input.summaryAtLimit && state.turn + 1 ≥ input.maxTurns then
       if wrapUp.isSome then
         result := { result with failure := some .turnLimit }
         break
       wrapUp := some state.turn
-    else if state.turn ≥ input.maxTurns then
-      result := { result with failure := some .turnLimit }
-      break
     if input.noProgressStop && streak.stopped then
       result := { result with failure := some .noProgress }
       break

@@ -359,17 +359,26 @@ fn owned_loop_stream(
             // budget, the progress streak, then the request itself. A wrap-up turn
             // that produced no reply leaves the budget as the `turnLimit` it is,
             // and only one wrap-up turn is ever offered.
-            if config.summary_at_limit && current_turn >= config.max_turns {
+            // Lean `CompletionLoop.run` decides the turn's fate in this order: the
+            // budget, the wrap-up, then the progress streak. The budget counts
+            // dispatches, so a turn past it is the `turnLimit` it is, and the
+            // wrap-up spends the budget's *last* turn: gating it on
+            // `current_turn >= max_turns` decided it only after the budget was
+            // already spent, so the run dispatched `max_turns + 1` provider turns
+            // and a request pinned at the ceiling exceeded its budget by one.
+            if current_turn >= config.max_turns {
+                Err(StreamingError::Prompt(Box::new(PromptError::MaxTurnsError {
+                    max_turns: config.max_turns,
+                })))?;
+            } else if config.summary_at_limit && current_turn + 1 >= config.max_turns {
+                // The wrap-up is offered once: a second turn at it is a budget
+                // already spent (Lean `wrapUp.isSome`).
                 if wrap_up_turn.is_some() {
                     Err(StreamingError::Prompt(Box::new(PromptError::MaxTurnsError {
                         max_turns: config.max_turns,
                     })))?;
                 }
                 wrap_up_turn = Some(current_turn);
-            } else if current_turn >= config.max_turns {
-                Err(StreamingError::Prompt(Box::new(PromptError::MaxTurnsError {
-                    max_turns: config.max_turns,
-                })))?;
             }
             if config.no_progress_stop && turn_progress.stopped() {
                 Err(loop_verdict_error(
