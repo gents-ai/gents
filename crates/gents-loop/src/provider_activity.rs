@@ -13,6 +13,7 @@ pub enum ActivityPhase {
 #[derive(Debug, Default)]
 struct ActivityState {
     phase: ActivityPhase,
+    accepted: bool,
     stall_reason: Option<String>,
     token_limit_reached: bool,
     unterminated_eof: bool,
@@ -41,6 +42,18 @@ impl ProviderActivity {
 
     pub fn touch(&self) {
         self.lock().phase = ActivityPhase::Active(Instant::now());
+    }
+
+    /// The provider answered the attempt with a success status: it serves the
+    /// request. Sending the attempt and a refusal's body are activity only.
+    pub fn accept(&self) {
+        let mut state = self.lock();
+        state.phase = ActivityPhase::Active(Instant::now());
+        state.accepted = true;
+    }
+
+    pub fn accepted(&self) -> bool {
+        self.lock().accepted
     }
 
     pub fn settle(&self) {
