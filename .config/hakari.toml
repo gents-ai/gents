@@ -20,7 +20,6 @@ third-party = [
     { name = "db", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "48cb1c0f8f42acecc1918d5d8af22d372bc16939" },
     { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "48cb1c0f8f42acecc1918d5d8af22d372bc16939" },
     { name = "defra-p2p-adapter", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "48cb1c0f8f42acecc1918d5d8af22d372bc16939" },
-    { name = "edge", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "48cb1c0f8f42acecc1918d5d8af22d372bc16939" },
     { name = "lens", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "48cb1c0f8f42acecc1918d5d8af22d372bc16939" },
     { name = "net", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "48cb1c0f8f42acecc1918d5d8af22d372bc16939" },
     { name = "p2p", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "48cb1c0f8f42acecc1918d5d8af22d372bc16939" },

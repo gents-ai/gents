@@ -16,14 +16,34 @@ pub fn compile_lock() -> &'static Mutex<()> {
     LOCK.get_or_init(|| Mutex::new(()))
 }
 
+fn pack_fixtures_root() -> PathBuf {
+    let candidates = ["NEXTEST_WORKSPACE_ROOT", "CARGO_MANIFEST_DIR"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .chain(std::env::current_dir().ok())
+        .chain(
+            std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(Path::to_path_buf)),
+        );
+    for root in candidates {
+        for ancestor in root.ancestors() {
+            let candidate = ancestor.join("crates/gents/tests/fixtures/packs");
+            if candidate.is_dir() {
+                return candidate;
+            }
+        }
+    }
+    panic!("could not locate workspace root containing crates/gents/tests/fixtures/packs");
+}
+
 pub fn fixture_dir(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../gents/tests/fixtures/packs")
-        .join(name)
+    pack_fixtures_root().join(name)
 }
 
 pub fn every_fixture_dir() -> Vec<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gents/tests/fixtures/packs");
+    let root = pack_fixtures_root();
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)
         .unwrap_or_else(|error| panic!("reading {}: {error:#}", root.display()))
         .filter_map(Result::ok)

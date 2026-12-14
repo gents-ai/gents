@@ -774,9 +774,25 @@ pub async fn pipe_websocket(
 }
 
 pub fn pack_fixture_dir(name: &str) -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../gents/tests/fixtures/packs")
-        .join(name)
+    let candidates = ["NEXTEST_WORKSPACE_ROOT", "CARGO_MANIFEST_DIR"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(std::path::PathBuf::from)
+        .chain(std::env::current_dir().ok())
+        .chain(
+            std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)),
+        );
+    for root in candidates {
+        for ancestor in root.ancestors() {
+            let candidate = ancestor.join("crates/gents/tests/fixtures/packs");
+            if candidate.is_dir() {
+                return candidate.join(name);
+            }
+        }
+    }
+    panic!("could not locate workspace root containing crates/gents/tests/fixtures/packs");
 }
 
 pub mod cli {

@@ -15,7 +15,7 @@ typescript = ["gents-protocol/typescript"]
 vera = ["defra-node/embedded-vera", "dep:commonware-codec", "dep:vera", "dep:vera-embedded", "dep:vera-node"]
 live-e2e = []
 test-home-guard = []
-test-fixtures = ["test-home-guard", "gents-protocol/test-fixtures"]
+test-fixtures = ["test-home-guard", "gents-fs-runner/test-fixtures", "gents-protocol/test-fixtures"]
 
 [dependencies]
 ts-rs = { version = "10.1", default-features = false, features = ["serde-compat", "no-serde-warnings"] }
