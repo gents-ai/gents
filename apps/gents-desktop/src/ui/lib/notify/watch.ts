@@ -1,5 +1,6 @@
 import type { FleetStore } from "../../../hooks/fleetStore";
 import type { SelectionStore } from "../../../hooks/selectionStore";
+import { keepsSeen, type SessionShownStore } from "../../../hooks/sessionShown";
 import { notifyKinds, notifyMinSeconds } from "@/preferences";
 import { inNativeShell, windowLabel } from "../../../lib/nativeShell";
 import type { Route } from "../router";
@@ -116,6 +117,8 @@ export function watchNotifications(
   stores: {
     fleet: FleetStore;
     selection: SelectionStore;
+    /** whether the selected session's page is the one showing */
+    sessionShown: SessionShownStore;
     /** asks a node whether a mailbox item it held was settled */
     settledAtNode: SettledAtNode;
   },
@@ -134,8 +137,12 @@ export function watchNotifications(
   let first = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
+  /* the selected session is on screen only on its own page, as its seen
+     mark is kept (Lean `SessionShown.keepsSeen`) */
   const onScreen = (e: NotifyEvent) => {
-    if (!e.session || !deps.visible()) return false;
+    if (!e.session) return false;
+    if (!keepsSeen(deps.visible(), stores.sessionShown.getState().shown, true))
+      return false;
     const { nodeDid, sessionId } = stores.selection.getState();
     return e.session.nodeDid === nodeDid && e.session.sessionId === sessionId;
   };

@@ -135,6 +135,7 @@ export function createDesktopApp({
   keepSeen(stores, sessionShown);
   watchNotifications({
     ...stores,
+    sessionShown,
     settledAtNode: settledAtNodeVia(api, stores.client),
   });
   const sharing =

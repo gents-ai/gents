@@ -5,6 +5,7 @@ import { createStore } from "zustand/vanilla";
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
 
 import { sessionKeyOf, type FleetState, type NodeView } from "../src/hooks/fleetStore";
+import { createSessionShownStore } from "../src/hooks/sessionShown";
 import { changesBetween, type NotifyKind } from "../src/ui/lib/notify/events";
 import {
   notifyPlatform,
@@ -305,12 +306,14 @@ describe("the notification owner", () => {
       nodeDid: NODE as string | null,
       sessionId: null as string | null,
     }));
+    const sessionShown = createSessionShownStore();
     const own: (() => void)[] = [];
     const pace = paceDeps(reportsClicks, own);
     const stop = watchNotifications(
       {
         fleet: fleet as never,
         selection: selection as never,
+        sessionShown,
         settledAtNode: async ({ itemId }) => {
           askedNode.push(itemId);
           if (holdingAnswers) await new Promise<void>((give) => answers.push(give));
@@ -334,7 +337,7 @@ describe("the notification owner", () => {
     ) => fleet.setState(fleetOf(sessions, items, node) as FleetState, true);
     /* this window alone comes back to the front */
     const backHere = () => own.forEach((then) => then());
-    return { set, selection, stop, backHere, pace };
+    return { set, selection, sessionShown, stop, backHere, pace };
   };
 
   /* another window showed the session: this one hears of it only as the
@@ -687,6 +690,16 @@ describe("the notification owner", () => {
     set([session("a", "completed"), session("b", "completed")]);
     await pass(BURST_QUIET);
     expect(shown).toEqual([]);
+  });
+
+  it("tells about the selected session while another page shows", async () => {
+    const { set, selection, sessionShown } = start([session("a", "running")]);
+    visible = true;
+    selection.setState({ nodeDid: NODE, sessionId: "a" });
+    sessionShown.setState({ shown: false });
+    set([session("a", "completed")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["Session finished: Session a"]);
   });
 
   it("follows each kind's switch", async () => {
