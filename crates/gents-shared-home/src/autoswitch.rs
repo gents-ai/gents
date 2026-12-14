@@ -16,9 +16,9 @@ use vera_embedded::{TermCertificate, TermChange};
 use super::role;
 use super::switch::{self, begin_handover_follow, follow_begun};
 use super::terms::{
-    self, after_refusal, approvers, by_account, next_account_change, refusal_of, Account,
-    Approvers, Next,
+    self, after_refusal, approvers, by_account, next_account_change, refusal_of, Approvers, Next,
 };
+use super::Account;
 use super::{DevicePeer, Result, TakeOverError};
 
 /// `DeviceSwitch.Candidate`.

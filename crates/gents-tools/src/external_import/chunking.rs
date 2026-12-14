@@ -1,5 +1,5 @@
+use crate::memory::embedder::{DIMENSIONS, MODEL_ID};
 use anyhow::{Context as _, Result};
-use gents_memory_embed::{DIMENSIONS, MODEL_ID};
 use gents_protocol::document_query::{fields::session_search_chunk, Filter, Query, Selection};
 use gents_protocol::output::MessageRole;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ResourceRelationship};

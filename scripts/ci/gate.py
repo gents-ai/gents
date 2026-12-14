@@ -983,25 +983,21 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
     # The live suites (`live-e2e`) run after merge; lint them when they or a
     # crate they use changed, or when clippy.toml changed.
     live_e2e_lint = [package for package in ("gents", "gents-cli") if package in built or lint_config]
-    # The `vera` feature checks of the CLI, wherever the Vera tests run, and of
-    # the desktop bridge, whose shared-home recovery only that feature builds.
-    lint_vera = bool({"gents-cli", "gents-desktop-bridge"} & built)
+    # The `vera` feature check of the CLI, wherever the Vera tests run.
+    lint_vera = "gents-cli" in built
     # The builds beside the product's: each variant runs as its own matrix job
-    # so the heavy checks (live-e2e clippy, CLI vera, desktop-bridge vera) run
-    # in parallel rather than serially on one runner. `desktop-capabilities`
-    # runs a lightweight JSON/shell check and uses the `linux` role instead of
-    # occupying a `portable` Rust build runner.
+    # so the heavy checks (live-e2e clippy, CLI vera) run in parallel rather
+    # than serially on one runner. `desktop-capabilities` runs a lightweight
+    # JSON/shell check and uses the `linux` role instead of occupying a
+    # `portable` Rust build runner.
     portable_runs_on = placement("portable")["runs_on"]
     linux_runs_on = placement("linux")["runs_on"]
     lint_variants = []
     if live_e2e_lint:
         lint_variants.append({"variant": "live-e2e", "packages": live_e2e_lint, "unit": "lint-variants:live-e2e",
                               "runs_on": portable_runs_on})
-    if lint_vera and "gents-cli" in built:
+    if lint_vera:
         lint_variants.append({"variant": "vera-cli", "unit": "lint-variants:vera-cli", "runs_on": portable_runs_on})
-    if lint_vera and "gents-desktop-bridge" in built:
-        lint_variants.append({"variant": "vera-bridge", "unit": "lint-variants:vera-bridge",
-                              "runs_on": portable_runs_on})
     if "gents-loop" in built:
         lint_variants.append({"variant": "wasi", "unit": "lint-variants:wasi", "runs_on": portable_runs_on})
     if "gents-desktop-tauri" in built:
@@ -1409,7 +1405,7 @@ def run_lint(selection):
     sh(["cargo", "clippy", *packages, "--all-targets", *profile, "--", "-D", "warnings"])
 
 
-LINT_VARIANTS = ("live-e2e", "vera-cli", "vera-bridge", "wasi", "desktop-capabilities")
+LINT_VARIANTS = ("live-e2e", "vera-cli", "wasi", "desktop-capabilities")
 
 
 def run_lint_variants(selection, variant=None):
@@ -1438,9 +1434,6 @@ def run_lint_variants(selection, variant=None):
         elif kind == "vera-cli":
             sh(["cargo", "check", "-p", "gents-cli", "--tests", "--features", "vera", *profile],
                env={**os.environ, **side_tree_env("vera")})
-        elif kind == "vera-bridge":
-            sh(["cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
-                *profile], env={**os.environ, **side_tree_env("vera-bridge")})
         elif kind == "wasi":
             if not rust_target_installed("wasm32-wasip1"):
                 sh(["rustup", "target", "add", "wasm32-wasip1"])

@@ -1,7 +1,6 @@
 //! Shared-home multi-device coordination, pairing, role settlement,
 //! switchover, handover, device channel, device hub, and sleep handover.
 
-#[cfg(feature = "vera")]
 mod account_recovery;
 #[cfg(feature = "vera")]
 mod autoswitch;
@@ -31,14 +30,15 @@ mod terms;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
 
-#[cfg(feature = "vera")]
-pub use account_recovery::recover_home_with_account;
+pub use account_recovery::{
+    recover_home_with_account, Account, AccountRecoveryApproval, AccountRecoveryProposal,
+};
 #[cfg(feature = "vera")]
 pub use autoswitch::{leave, take_over_when_gone, Moved};
 #[cfg(feature = "vera")]
 pub use device_desk::{
-    sign_letter, signed_by, AccountRecoveryApproval, AccountRecoveryProposal, ApprovalError,
-    DevicePeer, HomeDesk, Standing, TakeOverError, NONCES_FILE_NAME,
+    sign_letter, signed_by, ApprovalError, DevicePeer, HomeDesk, Standing, TakeOverError,
+    NONCES_FILE_NAME,
 };
 #[cfg(feature = "vera")]
 pub use device_state::{change_device, home_devices, remove_device};
@@ -61,6 +61,6 @@ pub use runtime::{hand_over_on_leave, hand_over_on_leave_bounded, watch_device_s
 #[cfg(feature = "vera")]
 pub use switch::{follow, take_over};
 #[cfg(feature = "vera")]
-pub use terms::{hand_over, take_over_alone, Account, TermApprover};
+pub use terms::{hand_over, take_over_alone, TermApprover};
 
 type Result<T> = std::result::Result<T, DocumentAcpError>;
