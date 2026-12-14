@@ -371,7 +371,7 @@ core-packs-test:
 		grep -q "^$$pack"$$'\t' <<< "$$listed" || { echo "$$pack is not a pack of $(GENTS_STARTER_BUNDLE_MANIFEST)" >&2; exit 2; }; \
 	done; \
 	$(RESOLVE_STARTER_BUNDLE); \
-	python3 -c "$$RUN_CORE_PACKS" test "$(CORE_PACK_TEST_JOBS)" "$(abspath $(CORE_PACK_TOOL))" "$$wanted" <<< "$$packs"
+	python3 -c "$$RUN_CORE_PACKS" test "$(CORE_PACK_TEST_JOBS)" "$(abspath $(CORE_PACK_TOOL))" "$(strip $(CORE_PACK_TESTS))" <<< "$$packs"
 
 .PHONY: release-cli fast-dev-cli dist-cli dist-docs measure-build-graph measure-release-cli measure-build-attribution
 release-cli:
