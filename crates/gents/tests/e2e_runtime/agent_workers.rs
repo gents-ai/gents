@@ -473,43 +473,48 @@ async fn a_request_waiting_on_a_tool_call_gives_its_worker_back() {
     .expect("boot runtime");
     let runtime = BootedAgent::from_running(running);
     let access = db.client_access(&user);
-    let mut request_ids = Vec::new();
-    for (request_id, session_id, prompt) in [
-        ("agent-workers-first", FIRST_SESSION, FIRST_PROMPT),
-        ("agent-workers-second", SECOND_SESSION, SECOND_PROMPT),
-    ] {
-        let request = build_signed_client_request(
-            &access,
-            RequestSpec::new(
-                RequestPurpose::Normal,
-                RequestIdentity {
-                    request_id: request_id.into(),
-                    node_did: db.node_identity.did().into(),
-                    requester_did: Some(user.did().into()),
-                    agent_did: agent_did.clone(),
-                    session_id: session_id.into(),
-                    content: prompt.into(),
-                    execution_origin: ExecutionOrigin::Interactive,
-                    created_at: chrono::Utc::now()
-                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                },
-                AgentRequestAdmissionRecord::client(user.did()),
-            ),
-            RequestSigner::Identity(&user),
-        )
-        .await
-        .expect("build signed client request");
-        submit_client_request(&access, &request)
+    let submit = |request_id: &'static str, session_id: &'static str, prompt: &'static str| {
+        let access = &access;
+        let user = &user;
+        let agent_did = &agent_did;
+        let db = &db;
+        async move {
+            let request = build_signed_client_request(
+                access,
+                RequestSpec::new(
+                    RequestPurpose::Normal,
+                    RequestIdentity {
+                        request_id: request_id.into(),
+                        node_did: db.node_identity.did().into(),
+                        requester_did: Some(user.did().into()),
+                        agent_did: agent_did.clone(),
+                        session_id: session_id.into(),
+                        content: prompt.into(),
+                        execution_origin: ExecutionOrigin::Interactive,
+                        created_at: chrono::Utc::now()
+                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    },
+                    AgentRequestAdmissionRecord::client(user.did()),
+                ),
+                RequestSigner::Identity(user),
+            )
             .await
-            .expect("publish client request");
-        request_ids.push(request_id.to_owned());
-    }
+            .expect("build signed client request");
+            submit_client_request(access, &request)
+                .await
+                .expect("publish client request");
+        }
+    };
+    let mut request_ids = Vec::new();
+    submit("agent-workers-first", FIRST_SESSION, FIRST_PROMPT).await;
+    request_ids.push("agent-workers-first".to_owned());
 
     let agent_access = ConfigAccess::local_as(db.node.clone(), agent_did.parse().unwrap());
     // `request_doc_id` is the document ID, not the logical request id.
     let escaped = escape_graphql_string("agent-workers-first");
-    // The first request waits inside its tool call before the second is
-    // claimed: the wait has to exist for the release to matter.
+    // The first request holds the level's only worker until it reaches its tool
+    // call, and the second is published only now: the wait has to exist for the
+    // release to matter, so the second request cannot be the one to run first.
     read_when_changed(
         &agent_access,
         "AgentToolCall",
@@ -531,6 +536,8 @@ async fn a_request_waiting_on_a_tool_call_gives_its_worker_back() {
         },
     )
     .await;
+    submit("agent-workers-second", SECOND_SESSION, SECOND_PROMPT).await;
+    request_ids.push("agent-workers-second".to_owned());
 
     // One worker per level: the second request runs to its end while the first
     // only waits, which the level allows only because the first gave its worker
