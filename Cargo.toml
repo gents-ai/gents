@@ -212,9 +212,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "v5"] }
 
 [profile.release]
-# On the dedicated M4 release host, disabling LTO with 16 CGUs cut a fresh-target
-# CLI build from 836s to 209s. The gzip-9 artifact also shrank 3.5% (27.8 MB to
-# 26.8 MB); only the uncompressed binary grew, from 62.1 MB to 70.7 MB.
+# Measured on 60f5b5fda8 (gents-cli --features vera, macOS arm64 with export hiding):
+# baseline opt-level = 3: 404.07 MiB binary / 184.51 MiB gz / 15.62 GiB peak RSS / 7,141s CPU;
+# opt-level = "s" + hot crypto/embed overrides below: 257.84 MiB / 124.11 MiB gz / 6.63 GiB RSS / 2,747s CPU.
+# ThinLTO peaked at 19-45 GiB RSS, exceeding the 7-9 GiB ARM64 release runner cap.
+opt-level = "s"
 lto = "off"
 codegen-units = 16
 panic = "abort"
@@ -223,6 +225,34 @@ panic = "abort"
 strip = true
 overflow-checks = true
 debug = "line-tables-only"
+
+# Keep hot crypto and embedding kernels at opt-level = 3 under size-optimized releases.
+[profile.release.package.blst]
+opt-level = 3
+
+[profile.release.package.aws-lc-sys]
+opt-level = 3
+
+[profile.release.package.aws-lc-rs]
+opt-level = 3
+
+[profile.release.package.model2vec-rs]
+opt-level = 3
+
+[profile.release.package.blake3]
+opt-level = 3
+
+[profile.release.package.sha2]
+opt-level = 3
+
+[profile.release.package.chacha20poly1305]
+opt-level = 3
+
+[profile.release.package.ed25519-dalek]
+opt-level = 3
+
+[profile.release.package.curve25519-dalek]
+opt-level = 3
 
 [profile.dev-install]
 inherits = "release"
