@@ -1157,3 +1157,133 @@ async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
 
     watcher.stop().await;
 }
+#[derive(Clone, Default)]
+struct SurfaceLogCapture {
+    events: Arc<StdMutex<Vec<(tracing::Level, String)>>>,
+}
+
+#[derive(Default)]
+struct SurfaceLogMessage(String);
+
+impl Visit for SurfaceLogMessage {
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        if field.name() == "message" {
+            self.0 = format!("{value:?}");
+        }
+    }
+}
+
+impl<S> Layer<S> for SurfaceLogCapture
+where
+    S: tracing::Subscriber,
+{
+    fn on_event(&self, event: &tracing::Event<'_>, _context: LayerContext<'_, S>) {
+        let mut message = SurfaceLogMessage::default();
+        event.record(&mut message);
+        self.events
+            .lock()
+            .expect("surface log capture")
+            .push((*event.metadata().level(), message.0));
+    }
+}
+
+fn surface_announcements(events: &StdMutex<Vec<(tracing::Level, String)>>) -> usize {
+    events
+        .lock()
+        .expect("surface log capture")
+        .iter()
+        .filter(|(level, message)| {
+            *level == tracing::Level::ERROR
+                && message == "agent_config tool surface unavailable; running without it"
+        })
+        .count()
+}
+
+fn surface_recoveries(events: &StdMutex<Vec<(tracing::Level, String)>>) -> usize {
+    events
+        .lock()
+        .expect("surface log capture")
+        .iter()
+        .filter(|(level, message)| {
+            *level == tracing::Level::INFO && message == "tool surface recovered"
+        })
+        .count()
+}
+
+#[nuclei::test]
+async fn control_watcher_announces_a_surface_failure_once_and_its_recovery_once() {
+    let fixture = AgentRuntimeHome::start(
+        "control-watcher-surface-episode",
+        None,
+        "http://127.0.0.1:8118/v1",
+        1,
+        "healthy",
+    )
+    .await;
+    let plugin_home = tempfile::tempdir().unwrap();
+    let watched =
+        WatchedAgent::start(&fixture, ToolCeiling::meta_only(), Some(plugin_home.path())).await;
+    let node_did = watched.agent.node_did().to_string();
+    let agent_did = watched.agent.default_agent_did().to_string();
+    let capture = SurfaceLogCapture::default();
+    let events = Arc::clone(&capture.events);
+    let subscriber = Registry::default().with(capture);
+    let mut watcher = watched.spawn(
+        watched.subscribe(),
+        TEST_CONTROL_WATCHER_TIMING,
+        Some(subscriber.into()),
+    );
+    nuclei::task::yield_now().await;
+
+    write_tools_naming_plugin(
+        &fixture.home.user_access,
+        &node_did,
+        &format!("{agent_did}:tools"),
+    )
+    .await;
+    let failed = watcher
+        .next_proposal("the Tools write naming a missing plugin must reach the reconcile owner")
+        .await;
+    assert_eq!(
+        failed.unavailable_agents[&agent_did].public_reason,
+        AgentReadinessUnavailableReason::ToolSurfaceUnavailable,
+    );
+    assert_eq!(
+        surface_announcements(&events),
+        1,
+        "the first failed build is announced"
+    );
+
+    gents_pack::plugin::store::write_record(plugin_home.path(), &installed_record()).unwrap();
+    let pack = installed_pack();
+    record_plugin_change(&fixture, plugin_home.path(), &pack.coordinate, Some(&pack)).await;
+    let installed = watcher
+        .next_proposal("a pack install must wake the reconcile owner")
+        .await;
+    assert!(
+        !installed.unavailable_agents.contains_key(&agent_did),
+        "an installed plugin makes the agent's tool surface buildable"
+    );
+    assert_eq!(
+        surface_recoveries(&events),
+        1,
+        "the recovery is announced once"
+    );
+
+    record_plugin_change(&fixture, plugin_home.path(), &pack.coordinate, Some(&pack)).await;
+    let rebuilt = watcher
+        .next_proposal("the reinstall observation must reach the reconcile owner")
+        .await;
+    assert_eq!(
+        rebuilt.configuration_fingerprint(),
+        installed.configuration_fingerprint(),
+    );
+    assert_eq!(
+        surface_recoveries(&events),
+        1,
+        "a clean rebuild after recovery announces nothing"
+    );
+    assert_eq!(surface_announcements(&events), 1);
+
+    watcher.stop().await;
+}

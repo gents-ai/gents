@@ -277,12 +277,36 @@ fn seeded_busy_entry_is_not_carried_over() {
     let mut lines = Vec::new();
     let mut failures = SurfaceFailureLog::seeded_from(&unavailable);
 
-    // A non-busy failure with the same text, before any busy call. A correct
-    // seed holds nothing for the busy entry, so this is announced.
     let report =
         failures.note_failure("did:a", &failure(TEXT), |line| lines.push(line.to_string()));
 
     assert_eq!(report, FailureReport::Announce);
     assert_eq!(take(&log), vec![error_event()]);
-    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines,
+        vec![format!(
+            "gents runtime: agent_config did:a unavailable: {TEXT}"
+        )]
+    );
+}
+
+#[test]
+fn seeded_disabled_agent_is_not_announced_as_recovered() {
+    let (log, _guard) = capture();
+    let mut unavailable = RapidHashMap::new();
+    unavailable.insert(
+        "did:a".to_string(),
+        UnavailableAgent::new(
+            AgentReadinessUnavailableReason::AgentDisabled,
+            "behavior is disabled".to_string(),
+        ),
+    );
+    let mut failures = SurfaceFailureLog::seeded_from(&unavailable);
+    let mut lines = Vec::new();
+
+    let recovered = failures.note_built("did:a", |line| lines.push(line.to_string()));
+
+    assert!(!recovered);
+    assert!(take(&log).is_empty());
+    assert!(lines.is_empty());
 }

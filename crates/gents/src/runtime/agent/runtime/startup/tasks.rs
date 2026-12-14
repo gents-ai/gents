@@ -645,7 +645,7 @@ pub(super) fn spawn_request_tasks(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "the control watcher takes each startup input as a separate argument"
+    reason = "each argument is a different owner's hand-off (task set, subscription, reconcile channel, tool runtime, two signals, failure seed); a bundle would hide which owner supplies which one"
 )]
 pub(super) fn spawn_control_watcher(
     startup: StartupTasks<'_>,

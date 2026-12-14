@@ -5,8 +5,6 @@ use gents_protocol::node_readiness::AgentReadinessUnavailableReason;
 
 type FailureKey = (AgentReadinessUnavailableReason, String);
 
-/// What the last failed build of each agent looked like, so a repeat of the
-/// same failure is not announced again.
 #[derive(Debug)]
 pub(in crate::runtime::agent::runtime) struct SurfaceFailureLog {
     last: RapidHashMap<String, FailureKey>,
@@ -31,14 +29,12 @@ impl SurfaceFailureLog {
         }
     }
 
-    /// The failures a startup snapshot already carries. A busy entry is
-    /// transient and is never carried over.
     pub(in crate::runtime::agent::runtime) fn seeded_from(
         unavailable: &RapidHashMap<String, UnavailableAgent>,
     ) -> Self {
         let mut log = Self::new();
         for (agent_did, reason) in unavailable {
-            if !reason.publication_busy {
+            if !reason.publication_busy && is_tool_surface_failure(reason.public_reason) {
                 log.last.insert(
                     agent_did.clone(),
                     (reason.public_reason, reason.diagnostic.clone()),
@@ -48,13 +44,11 @@ impl SurfaceFailureLog {
         log
     }
 
-    /// Forget every agent that is not in `present`.
     pub(in crate::runtime::agent::runtime) fn retain_present(&mut self, present: &[String]) {
         self.last
             .retain(|agent_did, _| present.iter().any(|did| did == agent_did));
     }
 
-    /// Log one failed build and say whether it was announced or repeated.
     pub(in crate::runtime::agent::runtime) fn note_failure(
         &mut self,
         agent_did: &str,
@@ -95,7 +89,6 @@ impl SurfaceFailureLog {
         FailureReport::Announce
     }
 
-    /// Log one successful build. Returns true if it ended a failure.
     pub(in crate::runtime::agent::runtime) fn note_built(
         &mut self,
         agent_did: &str,
@@ -110,4 +103,12 @@ impl SurfaceFailureLog {
         ));
         true
     }
+}
+
+fn is_tool_surface_failure(reason: AgentReadinessUnavailableReason) -> bool {
+    matches!(
+        reason,
+        AgentReadinessUnavailableReason::ToolSurfaceUnavailable
+            | AgentReadinessUnavailableReason::WorkspaceRootReaderMissing
+    )
 }
