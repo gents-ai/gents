@@ -251,7 +251,7 @@ impl ToolContext {
     fn effective_base(&self) -> PathBuf {
         let root = self.effective_root();
         let runtime_base = crate::runtime_context::tool_runtime_context(&self.call)
-            .and_then(|runtime| runtime.workspace_cwd)
+            .and_then(|runtime| runtime.workspace_cwd.or(runtime.workspace_root))
             .and_then(|base| resolve_base_dir(&root, Some(base)).ok());
         runtime_base
             .unwrap_or_else(|| resolve_base_dir(&root, Some((*self.base).clone())).unwrap_or(root))

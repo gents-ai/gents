@@ -343,6 +343,10 @@ def validateNetworkMode
   match networkMode with
   | .inherit => .allow
   | .enabled => .allow
+  | .loopback =>
+      match mode with
+      | .workspaceWrite | .artifactWrite => .allow
+      | _ => .deny .disabledNetworkUnenforceable
   | .disabled =>
       match mode with
       | .workspaceWrite | .artifactWrite => .allow

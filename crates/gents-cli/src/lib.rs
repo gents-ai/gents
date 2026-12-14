@@ -551,14 +551,25 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
     use gents_service::lifecycle::ServiceLifecycleReceipt;
     use gents_service::native_service::{NativeServiceConfig, NativeServiceManager};
 
-    nuclei::task::spawn_blocking(move || -> Result<()> {
-        let (home, executable, action) = command.into_parts();
-        let home = absolutize(resolve_home_dir(home.as_deref()))?;
-        let executable = match executable {
-            Some(path) => absolutize(path)?,
-            None => std::env::current_exe().context("resolving the gents executable")?,
-        };
+    let (home, executable, action) = command.into_parts();
+    let home = absolutize(resolve_home_dir(home.as_deref()))?;
+    let current = std::env::current_exe().context("resolving the gents executable")?;
+    let executable = executable
+        .map(absolutize)
+        .transpose()?
+        .unwrap_or_else(|| current.clone());
+    let lifecycle = action.lifecycle();
+    let (manager, check) = nuclei::task::spawn_blocking(move || -> Result<_> {
         let manager = NativeServiceManager::new(NativeServiceConfig::new(home, executable)?)?;
+        gents_service::lifecycle::admit(&manager, lifecycle)?;
+        let check = gents_service::lifecycle::check_command_launch(&manager, lifecycle, &current)?;
+        Ok((manager, check))
+    })
+    .await?;
+    if check {
+        gents_service::lifecycle::check_launch(manager.home(), lifecycle).await?;
+    }
+    nuclei::task::spawn_blocking(move || -> Result<()> {
         let clears_keychain_wait = matches!(
             action,
             gents_service::args::ServiceAction::Stop { .. }

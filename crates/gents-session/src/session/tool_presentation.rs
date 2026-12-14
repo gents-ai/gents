@@ -481,7 +481,7 @@ pub fn compact_tool_result_stub(
     let byte_count = rendered_output.len();
     format!(
         "[tool: {tool_name}, call_id: {call_id}{result_session}{result_request}, \
-         {byte_count} bytes — full output: sessions {recovery}]"
+         {byte_count} bytes, omitted in transcript — full output: sessions {recovery}]"
     )
 }
 

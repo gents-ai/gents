@@ -151,7 +151,24 @@ def unitVM : ValueMeet Unit :=
 def networkRank : CommandPolicy.NetworkMode → Nat
   | .disabled => 0
   | .inherit => 1
-  | .enabled => 2
+  | .loopback => 2
+  | .enabled => 3
+
+/-- Inherit is offline for bounded commands and host access otherwise.
+Before the execution mode is known, the only scope guaranteed to fit
+both an inherited ceiling and a loopback ceiling is disabled. -/
+def networkMeet (left right : CommandPolicy.NetworkMode) : CommandPolicy.NetworkMode :=
+  match left, right with
+  | .inherit, .loopback | .loopback, .inherit => .disabled
+  | _, _ => if networkRank left ≤ networkRank right then left else right
+
+@[simp] theorem networkMeet_self (n : CommandPolicy.NetworkMode) : networkMeet n n = n := by
+  cases n <;> rfl
+
+theorem loopback_never_meets_to_host_access (other : CommandPolicy.NetworkMode) :
+    networkMeet .loopback other ∈ [.disabled, .loopback] ∧
+    networkMeet other .loopback ∈ [.disabled, .loopback] := by
+  cases other <;> decide
 
 structure CmdReq where
   argv : List String
@@ -183,7 +200,7 @@ def BashPolicy.permits (p : BashPolicy) (req : CmdReq) : Prop :=
 
 def BashPolicy.meet (a b : BashPolicy) : BashPolicy :=
   { mode := a.mode.meet b.mode
-  , network := if networkRank a.network ≤ networkRank b.network then a.network else b.network
+  , network := networkMeet a.network b.network
   , forbidden := a.forbidden ∪ b.forbidden
   , allowed := a.allowed.meet unitVM b.allowed
   , readOnly := a.readOnly.meet unitVM b.readOnly

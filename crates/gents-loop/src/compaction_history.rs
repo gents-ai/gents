@@ -209,12 +209,11 @@ impl StubSizes {
     /// Dispatch receipts need no exemption from this floor: their stub keeps
     /// the receipt's `session_id` and `request_id`, so the IDs survive whether
     /// the receipt stays whole or is stubbed. With a 30-byte call id and
-    /// 36-byte IDs the stub is 266 bytes. The stored compact `agent new`
-    /// receipt is 268 bytes and the `agent message` receipt 287 bytes, so
-    /// both are stubbed, `agent new` by a margin of only 2 bytes. The margins
-    /// move with the call id length; the pinned receipt tests in
-    /// `compaction_history_stub_ids_tests.rs` fail if the stub wording moves
-    /// either receipt across the floor.
+    /// 36-byte IDs the stub is 286 bytes. The stored compact `agent new`
+    /// receipt is 268 bytes (stays verbatim) and the `agent message` receipt
+    /// is 287 bytes (stubbed by 1 byte). The margins move with the call id
+    /// length; the pinned receipt tests in `compaction_history_stub_ids_tests.rs`
+    /// fail if the stub wording moves either receipt across the floor.
     pub fn stub_saves_bytes(self) -> bool {
         self.stub_bytes < self.original_bytes
     }
@@ -578,9 +577,13 @@ pub fn split_messages_for_summary_with_counter_bounded(
     if max_compacted_prefix_messages.is_none()
         && split_index < raw_split_index
         && retained_tokens > keep_recent_tokens
-        && pair_safe_boundary(&messages, messages.len()) == messages.len()
     {
-        split_index = messages.len();
+        if let Some(next_boundary) = pair_safe_boundaries(&messages)
+            .into_iter()
+            .find(|&boundary| boundary > raw_split_index)
+        {
+            split_index = next_boundary;
+        }
     }
 
     if split_index == 0 {
@@ -733,6 +736,7 @@ const STUB_RECOVERY: &str = "full output: sessions ";
 const STUB_TAIL: &str = "]";
 const STUB_JOIN: &str = " — ";
 const STUB_TRUNCATED: &str = ", truncated";
+const STUB_REASON: &str = ", pruned for context";
 const STUB_SESSION_ID: &str = ", session_id: ";
 const STUB_REQUEST_ID: &str = ", request_id: ";
 const MAX_STUB_ARG_BYTES: usize = 60;
@@ -796,6 +800,10 @@ fn stub_ids_after_call_id(head: &str, call_id: &str) -> (Option<String>, Option<
     (checked(session_value), checked(request_value))
 }
 
+pub(super) fn is_stub_shaped(tool_result: &ToolResult) -> bool {
+    parse_stub(tool_result).is_some()
+}
+
 fn parse_stub(tool_result: &ToolResult) -> Option<StubFacts> {
     let [ToolResultContent::Text(text)] = tool_result.content.as_slice() else {
         return None;
@@ -805,6 +813,7 @@ fn parse_stub(tool_result: &ToolResult) -> Option<StubFacts> {
         .strip_prefix(STUB_HEAD)?
         .strip_suffix(STUB_TAIL)?
         .rsplit_once(&format!("{STUB_JOIN}{STUB_RECOVERY}"))?;
+    let body = body.strip_suffix(STUB_REASON).unwrap_or(body);
     let (body, truncated) = match body.strip_suffix(STUB_TRUNCATED) {
         Some(head) => (head, true),
         None => (body, false),
@@ -1054,7 +1063,7 @@ fn stub_candidate(
         serde_json::json!({"argv": ["output"], "options": {"call_id": recovery_call_id}});
     format!(
         "{STUB_HEAD}{expected_prefix}{detail}, call_id: {call_id}{session}{request}, \
-         {byte_count} bytes{truncated}{STUB_JOIN}{STUB_RECOVERY}{recovery}{STUB_TAIL}"
+         {byte_count} bytes{truncated}{STUB_REASON}{STUB_JOIN}{STUB_RECOVERY}{recovery}{STUB_TAIL}"
     )
 }
 

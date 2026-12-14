@@ -63,6 +63,7 @@ type ConnectFn = dyn Fn(String, String, Option<String>, RapidHashMap<String, Str
 type TraceContextHeadersFn = dyn Fn() -> RapidHashMap<String, String> + Send + Sync;
 
 struct McpConnection {
+    catalog: Arc<super::catalog::Catalog>,
     endpoint: String,
     node_did_header: Option<String>,
     trace_context_headers: RapidHashMap<String, String>,
@@ -100,6 +101,7 @@ fn wrap_connection(
     let c2 = Arc::clone(&client);
 
     McpConnection {
+        catalog: client.catalog(),
         endpoint,
         node_did_header: None,
         trace_context_headers: RapidHashMap::new(),
@@ -408,6 +410,7 @@ impl McpPool {
                     let service_id_for_list = service_id.clone();
                     let endpoint_for_list = endpoint.clone();
                     Ok(McpConnection {
+                        catalog: Default::default(),
                         endpoint,
                         node_did_header,
                         trace_context_headers: trace_headers,
@@ -662,6 +665,20 @@ impl McpPool {
         .await
     }
 
+    pub(super) async fn flat_catalog(
+        &self,
+        service_id: &str,
+        endpoint: &str,
+        node_did: Option<&str>,
+    ) -> Option<Arc<ListToolsResult>> {
+        let key = self.scoped_key(service_id, endpoint, node_did);
+        let connection = self.inner.read().await.get(&key).cloned()?;
+        if connection.resume_poisoned() {
+            return None;
+        }
+        connection.catalog.current().await
+    }
+
     pub async fn remove(&self, service_id: &str) {
         let mut guard = self.inner.write().await;
         guard.retain(|key, _| {
@@ -675,14 +692,17 @@ impl McpPool {
         connection: &McpConnection,
         timeout: std::time::Duration,
     ) -> Result<ListToolsResult> {
-        nuclei::time::timeout(timeout, (connection.list_tools_fn)())
-            .await
-            .map_err(|_| {
-                anyhow::anyhow!(
-                    "MCP list_tools on '{service_id}' timed out after {}s",
-                    timeout.as_secs()
-                )
-            })?
+        nuclei::time::timeout(
+            timeout,
+            connection.catalog.list(|| (connection.list_tools_fn)()),
+        )
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "MCP list_tools on '{service_id}' timed out after {}s",
+                timeout.as_secs()
+            )
+        })?
     }
 
     async fn call_tool_once(

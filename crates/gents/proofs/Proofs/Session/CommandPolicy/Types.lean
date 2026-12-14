@@ -22,6 +22,7 @@ end ExecutionMode
 inductive NetworkMode where
   | inherit
   | disabled
+  | loopback
   | enabled
   deriving DecidableEq, Repr
 
@@ -30,6 +31,7 @@ namespace NetworkMode
 def toDefraDB : NetworkMode → String
   | .inherit => "inherit"
   | .disabled => "disabled"
+  | .loopback => "loopback"
   | .enabled => "enabled"
 
 end NetworkMode
@@ -207,7 +209,7 @@ Under every profile it reads files, starts processes, which inherit the
 profile, and signals only processes in its own sandbox. -/
 structure SeatbeltProfile where
   writes : WriteScope
-  network : Bool
+  network : NetworkMode
   processInfo : ProcessScope
   deriving DecidableEq, Repr
 

@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use anyhow::{anyhow, Context as _};
 use gents_fs_runner::protocol::{NativeFsRunnerRequest, NativeFsRunnerResponse};
@@ -68,21 +67,13 @@ fn fs_runner_timed_out_error(
 
 #[derive(Clone)]
 pub(crate) struct NativeFsRunner {
-    root: PathBuf,
-    base: PathBuf,
-    executables: Arc<NativeExecutables>,
-    #[cfg(test)]
-    blocker: Option<std::sync::Arc<gents_fs_runner::TraversalBlocker>>,
+    context: ToolContext,
 }
 
 impl NativeFsRunner {
     pub(crate) fn new(context: &ToolContext) -> Self {
         Self {
-            root: context.root(),
-            base: context.base(),
-            executables: context.native_executables(),
-            #[cfg(test)]
-            blocker: context.runner_blocker(),
+            context: context.clone(),
         }
     }
 
@@ -92,7 +83,7 @@ impl NativeFsRunner {
         pattern: &str,
         max_matches: usize,
     ) -> Result<Vec<PathBuf>, ToolError> {
-        let base = self.effective_base(call);
+        let base = self.context.for_call(call).base();
         let raw = self
             .run(
                 call,
@@ -116,10 +107,11 @@ impl NativeFsRunner {
         request: NativeFsRunnerRequest,
         tool_name: &'static str,
     ) -> Result<String, ToolError> {
+        let context = self.context.for_call(call);
         let runner = resolve_runner_command(
-            &self.executables,
-            &self.effective_root(call),
-            &self.effective_base(call),
+            &context.native_executables(),
+            &context.root(),
+            &context.base(),
         )?;
         #[cfg(test)]
         let runner = self.with_blocker_args(runner);
@@ -128,7 +120,7 @@ impl NativeFsRunner {
 
     #[cfg(test)]
     fn with_blocker_args(&self, mut runner: RunnerCommand) -> RunnerCommand {
-        if let Some(blocker) = &self.blocker {
+        if let Some(blocker) = self.context.runner_blocker() {
             runner.argv.extend(blocker.to_args());
         }
         runner
@@ -148,7 +140,7 @@ impl NativeFsRunner {
             .as_ref()
             .map(|runtime| runtime.cancellation_token.clone())
             .unwrap_or_default();
-        let root = self.effective_root(call);
+        let root = self.context.for_call(call).root();
         let (argv, environment, linux_sandbox) = if runtime
             .as_ref()
             .is_some_and(|scope| scope.workspace_artifact.is_some())
@@ -235,20 +227,6 @@ impl NativeFsRunner {
             .into()),
         }
     }
-
-    fn effective_root(&self, call: &gents_loop::tool::ToolCallEnvelope) -> PathBuf {
-        crate::runtime_context::tool_runtime_context(call)
-            .and_then(|runtime| runtime.workspace_root)
-            .unwrap_or_else(|| self.root.clone())
-    }
-
-    fn effective_base(&self, call: &gents_loop::tool::ToolCallEnvelope) -> PathBuf {
-        let root = self.effective_root(call);
-        let runtime_base = crate::runtime_context::tool_runtime_context(call)
-            .and_then(|runtime| runtime.workspace_cwd)
-            .and_then(|base| resolve_base_dir(&root, &base).ok());
-        runtime_base.unwrap_or_else(|| resolve_base_dir(&root, &self.base).unwrap_or(root))
-    }
 }
 
 struct RunnerCommand {
@@ -313,19 +291,6 @@ fn self_runner_argv(program: String, root: &Path, base: &Path) -> Vec<String> {
         argv.push(base.to_string_lossy().into_owned());
     }
     argv
-}
-
-fn resolve_base_dir(root: &Path, base: &Path) -> Result<PathBuf, ToolError> {
-    let canonical =
-        std::fs::canonicalize(base).context("resolving native filesystem base directory")?;
-    if canonical.is_dir() && canonical.starts_with(root) {
-        Ok(canonical)
-    } else {
-        Err(
-            anyhow!("native filesystem base is outside workspace/root or is not a directory")
-                .into(),
-        )
-    }
 }
 
 pub(super) fn cargo_profile_dir(executable: &Path) -> Option<&Path> {

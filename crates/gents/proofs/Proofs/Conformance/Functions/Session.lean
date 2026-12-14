@@ -1,3 +1,4 @@
+import Proofs.Session.Request.CrossActorAuthorization
 import Proofs.Session.TranscriptInputOrigin
 import Proofs.Conformance.Family
 import Proofs.Session.AgentSession
@@ -107,3 +108,8 @@ deriving instance Lean.ToJson for Backlog, RequestActivity, TriggerKind, TailOwn
 attribute [conformance_function] decideIndex decideCommit
 
 end SessionSearchIndex
+
+namespace Request.CrossActorAuthorization.WatcherReport
+deriving instance Lean.ToJson for Rejection
+attribute [conformance_function] confirmed report
+end Request.CrossActorAuthorization.WatcherReport
