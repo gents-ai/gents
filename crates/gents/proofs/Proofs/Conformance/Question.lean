@@ -32,4 +32,29 @@ def questions : Family Shape QuestionOutput where
               { optional, multiSelect, freeText, prompts, recommendedOrder }
   model := fun shape => { valid := shape.valid }
 
+deriving instance ToJson for Response
+
+structure AnswerInput where
+  shape : Shape
+  response : Response
+  deriving ToJson
+
+structure AnswerOutput where
+  accepted : Bool
+  deriving ToJson
+
+@[conformance_family]
+def answers : Family AnswerInput AnswerOutput where
+  inputs := [0, 1, 2, 4, 5].flatMap fun count =>
+    [false, true].flatMap fun optional =>
+      [false, true].flatMap fun multiSelect =>
+        [false, true].flatMap fun freeText =>
+          [false, true].flatMap fun skip =>
+            [0, 1, 2, 5].flatMap fun selected =>
+              [false, true].map fun text =>
+                { shape := { optional, multiSelect, freeText
+                             prompts := List.replicate count none, recommendedOrder := none }
+                  response := { skip, selected, text } }
+  model := fun i => { accepted := accepts i.shape i.response }
+
 end Conformance.QuestionContracts
