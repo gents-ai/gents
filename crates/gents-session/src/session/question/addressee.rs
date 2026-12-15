@@ -1,3 +1,11 @@
+use std::sync::Arc;
+
+use anyhow::{Context, Result};
+use defra_node::Node as EmbeddedNode;
+use gents_protocol::request_admission::{AgentRequestAdmissionKind, RuntimeInternalSourceKind};
+use gents_protocol::row::AgentRequestRow;
+use gents_store::config_client::ConfigAccess;
+
 /// Lean `Question.Addressee.Admission`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -6,6 +14,31 @@ pub(crate) enum Admission {
     AutomatedTrigger,
     LocalControl,
     Other,
+}
+
+impl Admission {
+    fn of(row: &AgentRequestRow) -> Self {
+        let kind = row
+            .admission_kind
+            .as_deref()
+            .and_then(|kind| AgentRequestAdmissionKind::try_from(kind).ok());
+        let source = row
+            .runtime_source_kind
+            .as_deref()
+            .and_then(|source| RuntimeInternalSourceKind::try_from(source).ok());
+        match (kind, source) {
+            (Some(AgentRequestAdmissionKind::Client), _) => Self::Client,
+            (
+                Some(AgentRequestAdmissionKind::RuntimeInternal),
+                Some(RuntimeInternalSourceKind::AutomatedTrigger),
+            ) => Self::AutomatedTrigger,
+            (
+                Some(AgentRequestAdmissionKind::RuntimeInternal),
+                Some(RuntimeInternalSourceKind::LocalControl),
+            ) => Self::LocalControl,
+            _ => Self::Other,
+        }
+    }
 }
 
 /// Lean `Question.Addressee.Hop`.
@@ -59,6 +92,131 @@ pub(crate) fn filing_recipient(
         (None, LineageRoot::Signed(signer)) if continues => Some(signer.to_owned()),
         (None, _) => None,
     }
+}
+
+/// Who the claimed `request` asks: the run's signer, the root of
+/// its continuations, or for a trigger run the Node's owner.
+pub(crate) async fn addressee(
+    node: &Arc<EmbeddedNode>,
+    access: &ConfigAccess,
+    request: &gents_loop::tool::ToolRequestContext,
+) -> Result<Option<String>> {
+    if let Some(admitted) = &request.admitted_client {
+        anyhow::ensure!(
+            admitted.request_doc_id == request.request_doc_id,
+            "question request provenance does not match the claimed request"
+        );
+        return Ok(filing_recipient(Some(&admitted.signer_did), &[], None));
+    }
+    let lineage = lineage(access, &request.request_doc_id).await?;
+    let owner = match lineage_root(&lineage) {
+        LineageRoot::AutomatedTrigger => {
+            automated_trigger_owner(node, &request.node_did, &request.agent_did).await?
+        }
+        LineageRoot::Signed(_) | LineageRoot::Other => None,
+    };
+    Ok(filing_recipient(None, &lineage, owner.as_deref()))
+}
+
+/// The owner a trigger's run asks. A Node-tier Agent's run asks the Node's
+/// owner. A tenant's Agent has no owner the runtime observes for it, so its
+/// run asks no one.
+pub(crate) async fn automated_trigger_owner(
+    node: &Arc<EmbeddedNode>,
+    node_did: &str,
+    agent_did: &str,
+) -> Result<Option<String>> {
+    let tier = gents_store::identity::resolve_agent_tier(node, node_did, agent_did).await?;
+    if tier.tenant_id.is_some() || tier.is_tenant_bounded() {
+        Ok(None)
+    } else {
+        node_owner(node, node_did).await
+    }
+}
+
+/// The filing request's admission, then each parent's while the request
+/// before it is a continuation: through its stored parent link, and only when
+/// its signed source request is that parent; a parent it does not name reads
+/// as `Other`.
+pub(crate) async fn lineage(access: &ConfigAccess, request_doc_id: &str) -> Result<Vec<Hop>> {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, Filter, Query, Selection,
+    };
+    let mut lineage = Vec::new();
+    let mut seen = rapidhash::RapidHashSet::default();
+    let mut next = Some((request_doc_id.to_owned(), None::<Option<String>>));
+    while let Some((doc_id, named_source)) = next.take() {
+        if !seen.insert(doc_id.clone()) {
+            break;
+        }
+        let query = Query::select(
+            Selection::doc_id()
+                .field(fields::REQUEST_ID)
+                .field(fields::ADMISSION_KIND)
+                .field(fields::ADMISSION_SIGNER_DID)
+                .field(fields::RUNTIME_SOURCE_KIND)
+                .field(fields::RUNTIME_SOURCE_REQUEST_ID)
+                .field(fields::CAUSED_BY_PARENT_REQUEST_DOC_ID),
+        )
+        .filter(Filter::eq(fields::DOC_ID, &doc_id))
+        .limit(1)
+        .render();
+        let response = access.read(&query).await?;
+        let Some(row) = response.pointer("/data/AgentRequest/0") else {
+            break;
+        };
+        let row: AgentRequestRow =
+            serde_json::from_value(row.clone()).context("decode filing request lineage")?;
+        let named = named_source.is_none_or(|source| source.as_deref() == Some(&row.request_id));
+        let admission = match named {
+            true => Admission::of(&row),
+            false => Admission::Other,
+        };
+        lineage.push(Hop {
+            admission,
+            signer: row.admission_signer_did.clone().unwrap_or_default(),
+        });
+        if admission == Admission::LocalControl {
+            next = row
+                .caused_by_parent_request_doc_id
+                .map(|parent| (parent, Some(row.runtime_source_request_id.clone())));
+        }
+    }
+    Ok(lineage)
+}
+
+/// The Node document's native owner, as the runtime reading its own Node
+/// observes it.
+pub(crate) async fn node_owner(node: &Arc<EmbeddedNode>, node_did: &str) -> Result<Option<String>> {
+    let runtime = identity::Did::new(node_did)?;
+    ConfigAccess::transact_local_readonly(
+        node,
+        Some(runtime),
+        "question.addressee.node_owner",
+        |txn| {
+            Box::pin(async move {
+                let Some((doc_id, _)) = gents_documents::read_desired_state_record_in_txn(
+                    txn,
+                    gents_store::collection::Collection::Node,
+                    node_did,
+                    node_did,
+                )
+                .await?
+                else {
+                    return Ok::<_, anyhow::Error>(None);
+                };
+                let owners = txn
+                    .document_owners("Node", std::slice::from_ref(&doc_id))
+                    .await?;
+                Ok(owners
+                    .into_iter()
+                    .find(|observed| observed.doc_id == doc_id && observed.visible)
+                    .and_then(|observed| observed.owner)
+                    .map(|owner| owner.as_str().to_owned()))
+            })
+        },
+    )
+    .await
 }
 
 #[cfg(test)]

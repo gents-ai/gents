@@ -1,5 +1,14 @@
-#[cfg(test)]
-mod addressee;
+#[cfg(feature = "embedded-node")]
+pub(crate) mod addressee;
+#[cfg(all(test, feature = "embedded-node"))]
+mod tests;
+#[cfg(feature = "embedded-node")]
+mod tool;
+
+#[cfg(feature = "embedded-node")]
+pub(crate) use addressee::addressee;
+#[cfg(feature = "embedded-node")]
+pub use tool::{AskParams, AskTool, AskToolError};
 
 use serde::{Deserialize, Serialize};
 

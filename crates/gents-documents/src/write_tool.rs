@@ -582,6 +582,7 @@ pub fn is_reserved_builtin_tool_name(name: &str) -> bool {
         CONTEXT_BUDGET_TOOL_NAME,
         SESSION_HISTORY_TOOL_NAME,
         MEMORY_TOOL_NAME,
+        gents_protocol::tool_names::ASK_TOOL_NAME,
         EXTERNAL_IMPORT_TOOL_NAME,
         gents_protocol::goal_names::GOAL_TOOL_NAME,
     ];

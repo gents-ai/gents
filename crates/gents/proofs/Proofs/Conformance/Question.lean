@@ -3,6 +3,14 @@ import Proofs.Conformance.Family
 
 attribute [conformance_vocabulary] Question.Status.toDefraDB
 
+namespace Question
+
+deriving instance Lean.ToJson for AskDecision
+
+attribute [conformance_function] askDecision
+
+end Question
+
 namespace Conformance.QuestionContracts
 open Lean Question
 

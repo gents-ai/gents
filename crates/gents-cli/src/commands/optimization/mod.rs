@@ -207,6 +207,8 @@ fn ensure_tool_less(
                 .map(|cli| cli.name.clone()),
         );
     }
+    // Every managed Agent has `ask`, whatever its pack gives it.
+    names.retain(|name| name != gents_protocol::tool_names::ASK_TOOL_NAME);
     anyhow::ensure!(
         names.is_empty(),
         "proposer agent {agent_did} has tools {names:?}; a proposer must be tool-less"

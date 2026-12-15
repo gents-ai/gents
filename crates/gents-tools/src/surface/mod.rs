@@ -25,8 +25,8 @@ pub use build::measured_available_mcp_service_ids;
 pub use build::measured_mcp_services_for_access;
 pub use explain::{ToolSurfaceExplanation, ToolSurfaceWarning};
 use gents_protocol::tool_names::{
-    CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, EXTERNAL_IMPORT_TOOL_NAME, MEMORY_TOOL_NAME,
-    SESSION_HISTORY_TOOL_NAME,
+    ASK_TOOL_NAME, CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, EXTERNAL_IMPORT_TOOL_NAME,
+    MEMORY_TOOL_NAME, SESSION_HISTORY_TOOL_NAME,
 };
 pub(crate) use gents_session::surface_root::configured_tool_selection;
 use gents_session::surface_root::tenant_ceiling::{
@@ -387,6 +387,7 @@ impl ToolSurface {
         if self.enable_session_history_tool {
             names.push(SESSION_HISTORY_TOOL_NAME.to_string());
         }
+        names.push(ASK_TOOL_NAME.to_string());
         if self.enable_memory_tool {
             names.push(MEMORY_TOOL_NAME.to_string());
         }
@@ -570,6 +571,20 @@ impl ToolSurface {
                         .did(),
                 )?,
             ));
+        }
+        if let Some(agent) = runtime
+            .agent_identity
+            .as_ref()
+            .filter(|agent| agent.did() != runtime.node_did)
+        {
+            tools.push(Box::new(gents_session::session::question::AskTool::new(
+                runtime.node.clone(),
+                gents_store::config_client::ConfigAccess::local_managed_agent(
+                    runtime.node.clone(),
+                    identity::Did::new(agent.did())?,
+                    agent.as_ref(),
+                )?,
+            )) as Box<dyn ToolDyn>);
         }
         if self.enable_memory_tool {
             if let Some(agent) = runtime
