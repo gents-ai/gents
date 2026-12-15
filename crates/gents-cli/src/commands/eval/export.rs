@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::Write;
 
 use anyhow::{Context, Result};
@@ -152,7 +153,7 @@ pub(super) async fn export(
         .clamp(1, MAX_EXPORT_CONCURRENCY);
     let tasks_ref = &tasks;
     let run_summary = &report.run;
-    let mut indexed_records: Vec<(usize, ExportRecord)> = stream::iter(grouped_indices)
+    let mut completed = stream::iter(grouped_indices)
         .map(|group| async move {
             let mut records = Vec::with_capacity(group.len());
             for task_index in group {
@@ -162,13 +163,22 @@ pub(super) async fn export(
             }
             records
         })
-        .buffered(concurrency)
-        .flat_map(stream::iter)
-        .collect()
-        .await;
-    indexed_records.sort_by_key(|(index, _)| *index);
+        .buffer_unordered(concurrency);
+    let mut pending: BTreeMap<usize, ExportRecord> = BTreeMap::new();
+    let mut next_to_write = 0usize;
     let mut written = 0usize;
-    for (_, record) in indexed_records {
+    while let Some(group_records) = completed.next().await {
+        for (task_index, record) in group_records {
+            pending.insert(task_index, record);
+        }
+        while let Some(record) = pending.remove(&next_to_write) {
+            serde_json::to_writer(&mut *sink, &record)?;
+            writeln!(sink)?;
+            written += 1;
+            next_to_write += 1;
+        }
+    }
+    for (_, record) in pending {
         serde_json::to_writer(&mut *sink, &record)?;
         writeln!(sink)?;
         written += 1;

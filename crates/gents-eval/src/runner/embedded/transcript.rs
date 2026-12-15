@@ -37,9 +37,7 @@ use serde_json::Value;
 
 use super::executor::evidence::{session_requests_with_access, SessionRequest};
 use super::inspect::read_retained_home;
-use super::transcript_fetch::{
-    load_capture_bodies, RequestForest, ToolCallSummaryRow, TrialTranscriptRows,
-};
+use super::transcript_fetch::{RequestForest, ToolCallSummaryRow, TrialTranscriptRows};
 use crate::runner::TrialLocator;
 
 /// Body fields holding the conversation in each provider wire: `messages`
@@ -196,20 +194,22 @@ pub async fn export_retained_transcript(
         let trial_dir = super::inspect::retained_trial_dir(runs_dir, hint)?;
         let pooled_path = trial_dir.join(super::inspect::POOLED_TRANSCRIPT_FILE);
         if pooled_path.exists() {
-            let bytes = nuclei::task::spawn_blocking(move || std::fs::read(&pooled_path))
-                .await
-                .context("reading persisted pooled trial transcript")?;
-            let mut transcript: TrialTranscript = serde_json::from_slice(&bytes)
-                .context("decoding persisted pooled trial transcript")?;
-            if !stage_request_ids.is_empty() {
-                transcript
-                    .stages
-                    .retain(|stage| stage_request_ids.contains(&stage.request_id));
-            }
-            for stage in &mut transcript.stages {
-                apply_transcript_options(stage, options);
-            }
-            return Ok(transcript);
+            return nuclei::task::spawn_blocking(move || -> Result<TrialTranscript> {
+                let bytes = std::fs::read(&pooled_path)
+                    .context("reading persisted pooled trial transcript")?;
+                let mut transcript: TrialTranscript = serde_json::from_slice(&bytes)
+                    .context("decoding persisted pooled trial transcript")?;
+                if !stage_request_ids.is_empty() {
+                    transcript
+                        .stages
+                        .retain(|stage| stage_request_ids.contains(&stage.request_id));
+                }
+                for stage in &mut transcript.stages {
+                    apply_transcript_options(stage, options);
+                }
+                Ok(transcript)
+            })
+            .await;
         }
     }
     let session_id = locator.session_id.clone();
@@ -231,6 +231,7 @@ pub async fn export_retained_transcript(
                 &session_id,
                 &stage_request_ids,
                 persisted_scope.as_ref(),
+                None,
                 options,
             )
             .await
@@ -246,110 +247,152 @@ pub(super) async fn export_trial_transcript_with_access(
     session_id: &str,
     stage_request_ids: &[String],
     persisted_scope: Option<&crate::runner::executor::TrialScopeRecord>,
+    precomputed_usage: Option<TokenUsage>,
     options: TranscriptOptions,
 ) -> Result<TrialTranscript> {
-    let backends = trial_backends(access, node_did).await?;
     let mut forest = RequestForest::empty();
-    forest
-        .load_roots_and_descendants(access, stage_request_ids)
-        .await?;
-    let mut phase1_ids = rapidhash::RapidHashSet::default();
-    forest.collect_reachable_ids(stage_request_ids, &mut phase1_ids);
-    let session_requests = session_requests_with_access(access, node_did, session_id).await?;
-    let follow_ups = stage_follow_up_requests(stage_request_ids, &session_requests, &phase1_ids);
+    let (backends, phase1_docs, session_requests) = futures::try_join!(
+        trial_backends(access, node_did),
+        forest.load_roots_and_descendants(access, stage_request_ids),
+        session_requests_with_access(access, node_did, session_id),
+    )?;
+
+    let mut rows = TrialTranscriptRows::default();
+    rows.load_more(access, &forest, &phase1_docs).await?;
+    let mut capture_cache = CaptureReadCache::default();
+    preload_doc_capture_trees(
+        access,
+        &rows,
+        &phase1_docs,
+        options.calls,
+        &mut capture_cache,
+    )
+    .await;
+
+    let mut stages = Vec::with_capacity(stage_request_ids.len());
+    let mut exported_ids = rapidhash::RapidHashSet::default();
+    {
+        let mut builder = TranscriptBuilder {
+            access,
+            forest: &forest,
+            rows: &rows,
+            backends: &backends,
+            capture_cache: &mut capture_cache,
+            options,
+            active_doc_ids: rapidhash::RapidHashSet::default(),
+        };
+        for request_id in stage_request_ids {
+            let transcript = builder.build_root_request(request_id).await?;
+            collect_exported_request_ids(&transcript, &mut exported_ids);
+            stages.push(transcript);
+        }
+    }
+
+    let follow_ups = stage_follow_up_requests(stage_request_ids, &session_requests, &exported_ids);
     let all_follow_up_ids = follow_ups
         .iter()
         .flatten()
         .map(|(request_id, _)| request_id.clone())
         .collect::<Vec<_>>();
-    forest
-        .load_roots_and_descendants(access, &all_follow_up_ids)
-        .await?;
+    if !all_follow_up_ids.is_empty() {
+        let phase2_docs = forest
+            .load_roots_and_descendants(access, &all_follow_up_ids)
+            .await?;
+        rows.load_more(access, &forest, &phase2_docs).await?;
+        preload_doc_capture_trees(
+            access,
+            &rows,
+            &phase2_docs,
+            options.calls,
+            &mut capture_cache,
+        )
+        .await;
+    }
 
-    let rows = TrialTranscriptRows::load(access, &forest).await?;
-    let selected = selected_captures(&rows, options.calls);
-    let selected_doc_ids = selected
-        .iter()
-        .map(|(doc_id, _)| doc_id.clone())
-        .collect::<Vec<_>>();
-    let capture_bodies = load_capture_bodies(access, &selected_doc_ids).await?;
-    let mut capture_cache = CaptureReadCache::default();
-    preload_selected_capture_trees(access, &selected, &capture_bodies, &mut capture_cache).await?;
-    let mut builder = TranscriptBuilder {
-        access,
-        forest: &forest,
-        rows: &rows,
-        backends: &backends,
-        capture_bodies: &capture_bodies,
-        capture_cache: &mut capture_cache,
-        options,
+    {
+        let mut builder = TranscriptBuilder {
+            access,
+            forest: &forest,
+            rows: &rows,
+            backends: &backends,
+            capture_cache: &mut capture_cache,
+            options,
+            active_doc_ids: rapidhash::RapidHashSet::default(),
+        };
+        for (stage, stage_follow_ups) in stages.iter_mut().zip(follow_ups) {
+            for (request_id, lifecycle_state) in stage_follow_ups {
+                if !exported_ids.insert(request_id.clone()) {
+                    continue;
+                }
+                let fallback_state = (!lifecycle_state.is_empty()).then_some(lifecycle_state);
+                match builder.build_root_request(&request_id).await {
+                    Ok(exported) => {
+                        collect_exported_request_ids(&exported, &mut exported_ids);
+                        stage.child_requests.push(ChildRequest {
+                            request_id,
+                            session_id: exported
+                                .session_id
+                                .clone()
+                                .or_else(|| Some(session_id.to_owned())),
+                            lifecycle_state: exported.lifecycle_state.clone().or(fallback_state),
+                            caused_by_tool_call_id: None,
+                            transcript: Some(Box::new(exported)),
+                            transcript_error: None,
+                        });
+                    }
+                    Err(error) => {
+                        stage.child_requests.push(ChildRequest {
+                            request_id,
+                            session_id: Some(session_id.to_owned()),
+                            lifecycle_state: fallback_state,
+                            caused_by_tool_call_id: None,
+                            transcript: None,
+                            transcript_error: Some(format!("{error:#}")),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    let usage = match precomputed_usage {
+        Some(usage) => usage,
+        None => {
+            let mut scope = super::executor::scope::TrialScope::from_record(
+                node_did,
+                session_id,
+                persisted_scope,
+            );
+            scope
+                .stage_request_ids
+                .extend(stage_request_ids.iter().cloned());
+            scope.stage_request_ids.extend(exported_ids.iter().cloned());
+            for stage in &stages {
+                if let Some(agent_did) = stage.agent_did.as_deref().filter(|did| !did.is_empty()) {
+                    scope.agent_dids.insert(agent_did.to_owned());
+                }
+            }
+            trial_token_usage(access, &scope).await?
+        }
     };
-
-    let mut stages = Vec::with_capacity(stage_request_ids.len());
-    let mut exported_ids = rapidhash::RapidHashSet::default();
-    for request_id in stage_request_ids {
-        let transcript = builder.build_request(request_id).await?;
-        collect_exported_request_ids(&transcript, &mut exported_ids);
-        stages.push(transcript);
-    }
-    for (stage, stage_follow_ups) in stages.iter_mut().zip(follow_ups) {
-        for (request_id, lifecycle_state) in stage_follow_ups {
-            if !exported_ids.insert(request_id.clone()) {
-                continue;
-            }
-            let fallback_state = (!lifecycle_state.is_empty()).then_some(lifecycle_state);
-            match builder.build_request(&request_id).await {
-                Ok(exported) => {
-                    collect_exported_request_ids(&exported, &mut exported_ids);
-                    stage.child_requests.push(ChildRequest {
-                        request_id,
-                        session_id: exported
-                            .session_id
-                            .clone()
-                            .or_else(|| Some(session_id.to_owned())),
-                        lifecycle_state: exported.lifecycle_state.clone().or(fallback_state),
-                        caused_by_tool_call_id: None,
-                        transcript: Some(Box::new(exported)),
-                        transcript_error: None,
-                    });
-                }
-                Err(error) => {
-                    stage.child_requests.push(ChildRequest {
-                        request_id,
-                        session_id: Some(session_id.to_owned()),
-                        lifecycle_state: fallback_state,
-                        caused_by_tool_call_id: None,
-                        transcript: None,
-                        transcript_error: Some(format!("{error:#}")),
-                    });
-                }
-            }
-        }
-    }
-    let mut scope =
-        super::executor::scope::TrialScope::from_record(node_did, session_id, persisted_scope);
-    scope
-        .stage_request_ids
-        .extend(stage_request_ids.iter().cloned());
-    scope.stage_request_ids.extend(exported_ids.iter().cloned());
-    for stage in &stages {
-        if let Some(agent_did) = stage.agent_did.as_deref().filter(|did| !did.is_empty()) {
-            scope.agent_dids.insert(agent_did.to_owned());
-        }
-    }
-    Ok(TrialTranscript {
-        usage: trial_token_usage(access, &scope).await?,
-        stages,
-    })
+    Ok(TrialTranscript { usage, stages })
 }
 
 fn apply_transcript_options(stage: &mut StageTranscript, options: TranscriptOptions) {
     if options.calls == TranscriptCalls::Final && stage.calls.len() > 1 {
-        let last = stage.calls.pop();
+        let inference_prefix = format!("{}.", CaptureScopeKind::Inference.as_str());
+        let selected_index = stage
+            .calls
+            .iter()
+            .rposition(|call| {
+                call.capture_scope
+                    .as_deref()
+                    .is_some_and(|scope| scope.starts_with(&inference_prefix))
+            })
+            .unwrap_or(stage.calls.len() - 1);
+        let chosen = stage.calls.swap_remove(selected_index);
         stage.calls.clear();
-        if let Some(call) = last {
-            stage.calls.push(call);
-        }
+        stage.calls.push(chosen);
     }
     if options.redaction != ProjectionRedactionMode::Full {
         for call in &mut stage.calls {
@@ -430,62 +473,84 @@ fn stage_follow_up_requests(
     per_stage
 }
 
-fn selected_captures(
-    rows: &TrialTranscriptRows,
-    mode: TranscriptCalls,
-) -> Vec<(String, Option<u32>)> {
-    let mut selected = Vec::new();
-    for captures_raw in rows.rendered_requests_by_doc.values() {
-        let mut captures = captures_raw
-            .iter()
-            .map(|row| (row, rendered_request_event(row)))
-            .collect::<Vec<_>>();
-        captures
-            .sort_by_cached_key(|(_, event)| (event.call_seq, rendered_request_tiebreak(event)));
-        match mode {
-            TranscriptCalls::Final => {
-                if let Some((row, _)) = last_inference_capture(&captures) {
-                    if let Some(doc_id) = row.doc_id.as_deref() {
-                        selected.push((
-                            doc_id.to_owned(),
-                            row.capture_version.and_then(|v| u32::try_from(v).ok()),
-                        ));
-                    }
-                }
+struct PreparedCapture<'a> {
+    row: &'a TimelineRenderedRequestRow,
+    event: TimelineRenderedRequestEvent,
+    stubbing: Option<HistoryStubbing>,
+}
+
+fn prepare_captures(rows: &[TimelineRenderedRequestRow]) -> Vec<PreparedCapture<'_>> {
+    let mut captures = rows
+        .iter()
+        .map(|row| {
+            let event = rendered_request_event(row);
+            let stubbing = history_stubbing(row);
+            PreparedCapture {
+                row,
+                event,
+                stubbing,
             }
-            TranscriptCalls::All => {
-                for (row, _) in captures {
-                    if let Some(doc_id) = row.doc_id.as_deref() {
-                        selected.push((
-                            doc_id.to_owned(),
-                            row.capture_version.and_then(|v| u32::try_from(v).ok()),
-                        ));
-                    }
-                }
+        })
+        .collect::<Vec<_>>();
+    captures.sort_by_cached_key(|capture| {
+        (
+            capture.event.call_seq,
+            rendered_request_tiebreak(&capture.event),
+        )
+    });
+    captures
+}
+
+fn last_inference_prepared<'a>(
+    captures: &'a [PreparedCapture<'a>],
+) -> Option<&'a PreparedCapture<'a>> {
+    captures.iter().rev().find(|capture| {
+        capture.event.scope_kind.as_deref() == Some(CaptureScopeKind::Inference.as_str())
+    })
+}
+
+async fn preload_doc_capture_trees(
+    access: &ConfigAccess,
+    rows: &TrialTranscriptRows,
+    doc_ids: &[String],
+    mode: TranscriptCalls,
+    capture_cache: &mut CaptureReadCache,
+) {
+    let mut trees = Vec::new();
+    for doc_id in doc_ids {
+        let Some(captures_raw) = rows.rendered_requests_by_doc.get(doc_id) else {
+            continue;
+        };
+        let captures = prepare_captures(captures_raw);
+        let selected: Vec<&TimelineRenderedRequestRow> = match mode {
+            TranscriptCalls::Final => last_inference_prepared(&captures)
+                .into_iter()
+                .map(|capture| capture.row)
+                .collect(),
+            TranscriptCalls::All => captures.iter().map(|capture| capture.row).collect(),
+        };
+        for row in selected {
+            let Some(capture_doc_id) = row.doc_id.as_deref() else {
+                continue;
+            };
+            let Some(version) = row.capture_version.and_then(|v| u32::try_from(v).ok()) else {
+                continue;
+            };
+            let Some(stored) = rows.capture_bodies_by_doc.get(capture_doc_id) else {
+                continue;
+            };
+            if let Ok(tree) =
+                decode_capture_record(version, stored, CapturePayloadKind::RequestBody)
+            {
+                trees.push(tree);
             }
         }
     }
-    selected
-}
-
-async fn preload_selected_capture_trees(
-    access: &ConfigAccess,
-    selected: &[(String, Option<u32>)],
-    capture_bodies: &RapidHashMap<String, String>,
-    capture_cache: &mut CaptureReadCache,
-) -> Result<()> {
-    let trees = selected
-        .iter()
-        .filter_map(|(doc_id, version)| {
-            let version = (*version)?;
-            let stored = capture_bodies.get(doc_id)?;
-            decode_capture_record(version, stored, CapturePayloadKind::RequestBody).ok()
-        })
-        .collect::<Vec<_>>();
     if !trees.is_empty() {
-        preload_manifest_trees(access, &trees, capture_cache).await?;
+        // Preloading is an optimization: ignore batch errors so per-request decode
+        // isolates any single corrupted child capture into that child's `transcript_error`.
+        let _ = preload_manifest_trees(access, &trees, capture_cache).await;
     }
-    Ok(())
 }
 
 struct TranscriptBuilder<'a> {
@@ -493,74 +558,111 @@ struct TranscriptBuilder<'a> {
     forest: &'a RequestForest,
     rows: &'a TrialTranscriptRows,
     backends: &'a [InferenceBackend],
-    capture_bodies: &'a RapidHashMap<String, String>,
     capture_cache: &'a mut CaptureReadCache,
     options: TranscriptOptions,
+    active_doc_ids: rapidhash::RapidHashSet<String>,
 }
 
 impl<'a> TranscriptBuilder<'a> {
+    async fn build_root_request(&mut self, request_id: &str) -> Result<StageTranscript> {
+        let doc_id = match self.forest.root_doc_by_id.get(request_id) {
+            Some(Ok(doc_id)) => doc_id.clone(),
+            Some(Err(message)) => {
+                return Err(anyhow::anyhow!("{message}"))
+                    .with_context(|| format!("loading request {request_id}"));
+            }
+            None => {
+                return Err(anyhow::anyhow!("request {request_id} not found"))
+                    .with_context(|| format!("loading request {request_id}"));
+            }
+        };
+        self.build_doc_request(&doc_id, request_id).await
+    }
+
     /// One request's transcript, with every request it caused exported in turn.
-    fn build_request<'b>(
+    fn build_doc_request<'b>(
         &'b mut self,
+        doc_id: &'b str,
         request_id: &'b str,
     ) -> BoxFuture<'b, Result<StageTranscript>> {
         async move {
-            let request = match self.forest.requests_by_id.get(request_id) {
-                Some(Ok(request)) => request,
-                Some(Err(message)) => {
-                    return Err(anyhow::anyhow!("{message}"))
-                        .with_context(|| format!("loading request {request_id}"));
-                }
-                None => {
-                    return Err(anyhow::anyhow!("request {request_id} not found"))
-                        .with_context(|| format!("loading request {request_id}"));
-                }
-            };
-            let doc_id = request
-                .doc_id
-                .as_deref()
-                .context("stage request has no physical document ID")
-                .with_context(|| format!("exporting request {request_id}"))?;
-            let mut transcript = self
-                .build_stage_transcript(request, doc_id)
-                .await
-                .with_context(|| format!("exporting request {request_id}"))?;
-            let child_links = self
-                .forest
-                .children_by_parent_doc
-                .get(doc_id)
-                .cloned()
-                .unwrap_or_default();
-            for link in child_links {
-                if let Some(error) = link.load_error {
-                    transcript.child_requests.push(ChildRequest {
-                        request_id: link.request_id,
-                        session_id: link.session_id,
-                        lifecycle_state: link.lifecycle_state,
-                        caused_by_tool_call_id: link.caused_by_tool_call_id,
-                        transcript: None,
-                        transcript_error: Some(error),
-                    });
-                    continue;
-                }
-                let child_id = link.request_id.clone();
-                let mut child = ChildRequest {
-                    request_id: link.request_id,
-                    session_id: link.session_id,
-                    lifecycle_state: link.lifecycle_state,
-                    caused_by_tool_call_id: link.caused_by_tool_call_id,
-                    transcript: None,
-                    transcript_error: None,
-                };
-                match self.build_request(&child_id).await {
-                    Ok(exported) => child.transcript = Some(Box::new(exported)),
-                    Err(error) => child.transcript_error = Some(format!("{error:#}")),
-                }
-                transcript.child_requests.push(child);
+            if let Some(&count) = self.forest.ambiguous_request_ids.get(request_id) {
+                return Err(anyhow::anyhow!(
+                    "request_id {request_id} is ambiguous across {count} AgentRequest documents"
+                ))
+                .with_context(|| format!("loading request {request_id}"));
             }
-            Ok(transcript)
+            if !self.active_doc_ids.insert(doc_id.to_owned()) {
+                return Err(anyhow::anyhow!(
+                    "cyclic causal request lineage at AgentRequest {doc_id} ({request_id})"
+                ))
+                .with_context(|| format!("loading request {request_id}"));
+            }
+            let result = self.build_doc_request_inner(doc_id, request_id).await;
+            self.active_doc_ids.remove(doc_id);
+            result
         }
         .boxed()
+    }
+
+    async fn build_doc_request_inner(
+        &mut self,
+        doc_id: &str,
+        request_id: &str,
+    ) -> Result<StageTranscript> {
+        if let Some(error) = self.forest.parent_errors_by_doc.get(doc_id) {
+            return Err(anyhow::anyhow!("{error}"))
+                .with_context(|| format!("loading request {request_id}"));
+        }
+        if let Some(error) = self.rows.request_errors_by_doc.get(doc_id) {
+            return Err(anyhow::anyhow!("{error}"))
+                .with_context(|| format!("loading request {request_id}"));
+        }
+        let request = self
+            .forest
+            .request_by_doc_id
+            .get(doc_id)
+            .with_context(|| format!("request {request_id} not found"))
+            .with_context(|| format!("loading request {request_id}"))?;
+        let mut transcript = self
+            .build_stage_transcript(request, doc_id)
+            .await
+            .with_context(|| format!("exporting request {request_id}"))?;
+        let child_links = self
+            .forest
+            .children_by_parent_doc
+            .get(doc_id)
+            .cloned()
+            .unwrap_or_default();
+        for link in child_links {
+            let child_request_id = link.request_id.clone();
+            let mut child = ChildRequest {
+                request_id: link.request_id,
+                session_id: link.session_id,
+                lifecycle_state: link.lifecycle_state,
+                caused_by_tool_call_id: link.caused_by_tool_call_id,
+                transcript: None,
+                transcript_error: None,
+            };
+            match link.doc_id.as_deref() {
+                Some(child_doc_id) => {
+                    match self
+                        .build_doc_request(child_doc_id, &child_request_id)
+                        .await
+                    {
+                        Ok(exported) => child.transcript = Some(Box::new(exported)),
+                        Err(error) => child.transcript_error = Some(format!("{error:#}")),
+                    }
+                }
+                None => {
+                    child.transcript_error = Some(format!(
+                        "loading request {child_request_id}: timeline root AgentRequest has no _docID"
+                    ));
+                }
+            }
+            transcript.child_requests.push(child);
+        }
+        Ok(transcript)
     }
 
     async fn build_stage_transcript(
@@ -574,23 +676,22 @@ impl<'a> TranscriptBuilder<'a> {
             .get(doc_id)
             .map(|items| items.iter().collect())
             .unwrap_or_default();
-        let mut captures = self
+        let calls_by_id: RapidHashMap<&str, &TimelineInferenceCallRow> = calls
+            .iter()
+            .copied()
+            .map(|call| (call.call_id.as_str(), call))
+            .collect();
+        let captures_raw = self
             .rows
             .rendered_requests_by_doc
             .get(doc_id)
-            .map(|items| {
-                items
-                    .iter()
-                    .map(|row| (row, rendered_request_event(row)))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        captures
-            .sort_by_cached_key(|(_, event)| (event.call_seq, rendered_request_tiebreak(event)));
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let captures = prepare_captures(captures_raw);
         let is_kind = |event: &TimelineRenderedRequestEvent, kind: CaptureScopeKind| {
             event.scope_kind.as_deref() == Some(kind.as_str())
         };
-        let final_capture = last_inference_capture(&captures);
+        let final_capture = last_inference_prepared(&captures);
         let assistant_rows: &[TimelineMessageRow] =
             match self.rows.assistant_messages_by_doc.get(doc_id) {
                 Some(Ok(messages)) => messages.as_slice(),
@@ -602,19 +703,23 @@ impl<'a> TranscriptBuilder<'a> {
             doc_id,
             &captures,
             &calls,
+            &calls_by_id,
             self.backends,
             self.options.redaction,
         )?;
-        let selected = match self.options.calls {
-            TranscriptCalls::Final => final_capture.into_iter().collect::<Vec<_>>(),
+        let selected: Vec<&PreparedCapture<'_>> = match self.options.calls {
+            TranscriptCalls::Final => final_capture.into_iter().collect(),
             TranscriptCalls::All => captures.iter().collect(),
         };
         let mut exported = Vec::with_capacity(selected.len());
-        for (row, event) in selected {
-            let output = capture_coordinate(event)
+        for capture in selected {
+            let output = capture_coordinate(&capture.event)
                 .and_then(|coord| outputs_by_coord.get(&coord).copied())
                 .map(|index| outputs[index].clone());
-            exported.push(self.build_provider_call(row, event, &calls, output).await?);
+            exported.push(
+                self.build_provider_call(capture, &calls_by_id, output)
+                    .await?,
+            );
         }
         let final_output = outputs.last().cloned();
         let compactions = self
@@ -673,14 +778,14 @@ impl<'a> TranscriptBuilder<'a> {
             tool_calls: tool_call_counts(tool_rows),
             context: ContextReductions {
                 final_call_reduced: final_capture
-                    .is_some_and(|(_, event)| !event.reduction_keys.is_empty()),
+                    .is_some_and(|capture| !capture.event.reduction_keys.is_empty()),
                 final_call_history_stubbing: final_capture
-                    .and_then(|(row, _)| history_stubbing(row)),
+                    .and_then(|capture| capture.stubbing.clone()),
                 compaction_calls: captures
                     .iter()
-                    .filter(|(_, event)| {
-                        is_kind(event, CaptureScopeKind::Compaction)
-                            || is_kind(event, CaptureScopeKind::CompactionFallback)
+                    .filter(|capture| {
+                        is_kind(&capture.event, CaptureScopeKind::Compaction)
+                            || is_kind(&capture.event, CaptureScopeKind::CompactionFallback)
                     })
                     .count(),
                 compactions,
@@ -692,15 +797,21 @@ impl<'a> TranscriptBuilder<'a> {
             final_output,
         })
     }
+
     async fn build_provider_call(
         &mut self,
-        row: &TimelineRenderedRequestRow,
-        event: &TimelineRenderedRequestEvent,
-        calls: &[&TimelineInferenceCallRow],
+        capture: &PreparedCapture<'_>,
+        calls_by_id: &RapidHashMap<&str, &TimelineInferenceCallRow>,
         output: Option<AssistantOutput>,
     ) -> Result<ProviderCall> {
-        let body = capture_body(self.access, row, self.capture_bodies, self.capture_cache).await?;
-        let sampling = match capture_source(row) {
+        let body = capture_body(
+            self.access,
+            capture.row,
+            &self.rows.capture_bodies_by_doc,
+            self.capture_cache,
+        )
+        .await?;
+        let sampling = match capture_source(capture.row) {
             Ok(source) => {
                 let mut sampling_input = serde_json::Map::new();
                 for key in [
@@ -719,23 +830,24 @@ impl<'a> TranscriptBuilder<'a> {
             }
             Err(_) => Value::Null,
         };
-        let call = event
+        let call = capture
+            .event
             .call_id
             .as_deref()
-            .and_then(|call_id| calls.iter().find(|call| call.call_id == call_id));
+            .and_then(|call_id| calls_by_id.get(call_id).copied());
         Ok(ProviderCall {
-            capture_scope: event.capture_scope.clone(),
-            turn_index: event.turn_index,
-            attempt: event.attempt,
-            call_id: event.call_id.clone(),
-            call_seq: event.call_seq,
+            capture_scope: capture.event.capture_scope.clone(),
+            turn_index: capture.event.turn_index,
+            attempt: capture.event.attempt,
+            call_id: capture.event.call_id.clone(),
+            call_seq: capture.event.call_seq,
             call_state: call.map(|call| call.call_state.clone()),
-            model_name: event.model_name.clone(),
-            source: event.source.clone(),
-            created_at: event.created_at.clone(),
-            reduction_keys: event.reduction_keys.clone(),
-            history_stubbing: history_stubbing(row),
-            usage: call.map(|call| TokenUsage::of(call)),
+            model_name: capture.event.model_name.clone(),
+            source: capture.event.source.clone(),
+            created_at: capture.event.created_at.clone(),
+            reduction_keys: capture.event.reduction_keys.clone(),
+            history_stubbing: capture.stubbing.clone(),
+            usage: call.map(TokenUsage::of),
             sampling,
             request: redact_body(body, self.options.redaction),
             output,
@@ -795,14 +907,6 @@ struct TurnCoordinate {
     attempt: i64,
 }
 
-fn last_inference_capture<'a>(
-    captures: &'a [(&'a TimelineRenderedRequestRow, TimelineRenderedRequestEvent)],
-) -> Option<&'a (&'a TimelineRenderedRequestRow, TimelineRenderedRequestEvent)> {
-    captures.iter().rev().find(|(_, event)| {
-        event.scope_kind.as_deref() == Some(CaptureScopeKind::Inference.as_str())
-    })
-}
-
 fn capture_coordinate(event: &TimelineRenderedRequestEvent) -> Option<TurnCoordinate> {
     Some(TurnCoordinate {
         capture_scope: event.capture_scope.clone()?,
@@ -836,18 +940,20 @@ fn message_turn_coordinate(message: &TimelineMessageRow, doc_id: &str) -> Option
 fn stage_assistant_outputs(
     messages: &[TimelineMessageRow],
     doc_id: &str,
-    captures: &[(&TimelineRenderedRequestRow, TimelineRenderedRequestEvent)],
+    captures: &[PreparedCapture<'_>],
     calls: &[&TimelineInferenceCallRow],
+    calls_by_id: &RapidHashMap<&str, &TimelineInferenceCallRow>,
     backends: &[InferenceBackend],
     redaction: ProjectionRedactionMode,
 ) -> Result<(Vec<AssistantOutput>, BTreeMap<TurnCoordinate, usize>)> {
     let mut captures_by_coord = BTreeMap::new();
-    for (row, event) in captures {
-        if let Some(coord) = capture_coordinate(event) {
-            captures_by_coord.insert(coord, (*row, event));
+    for capture in captures {
+        if let Some(coord) = capture_coordinate(&capture.event) {
+            captures_by_coord.insert(coord, (capture.row, &capture.event));
         }
     }
-    let final_capture = last_inference_capture(captures).map(|(row, event)| (*row, event));
+    let final_capture =
+        last_inference_prepared(captures).map(|capture| (capture.row, &capture.event));
     let mut outputs = Vec::with_capacity(messages.len());
     let mut outputs_by_coord = BTreeMap::new();
     for message in messages {
@@ -865,7 +971,7 @@ fn stage_assistant_outputs(
             capture_row,
             matched_event,
             coord.as_ref(),
-            wire_counter(calls, backends, capture_row, call_id)?,
+            wire_counter(calls, calls_by_id, backends, capture_row, call_id)?,
             redaction,
         )?;
         let index = outputs.len();
@@ -881,15 +987,15 @@ fn stage_assistant_outputs(
 /// backend its inference calls ran on, at the model the capture names.
 fn wire_counter(
     calls: &[&TimelineInferenceCallRow],
+    calls_by_id: &RapidHashMap<&str, &TimelineInferenceCallRow>,
     backends: &[InferenceBackend],
     capture: &TimelineRenderedRequestRow,
     call_id: Option<&str>,
 ) -> Result<ProviderInputCounter> {
     let backend_id = call_id
         .and_then(|id| {
-            calls
-                .iter()
-                .find(|call| call.call_id == id)
+            calls_by_id
+                .get(id)
                 .and_then(|call| call.backend_id.as_deref())
         })
         .or_else(|| {
@@ -998,15 +1104,32 @@ async fn trial_backends(access: &ConfigAccess, node_did: &str) -> Result<Vec<Inf
         .await
 }
 
+pub(super) fn token_usage_for_rows(
+    requests: &[super::executor::scope::RequestRow],
+    calls: &[super::executor::usage::CallRow],
+) -> TokenUsage {
+    let title_audit_docs: rapidhash::RapidHashSet<&str> = requests
+        .iter()
+        .filter(|request| {
+            request.purpose.as_deref()
+                == Some(gents_protocol::request_admission::RequestPurpose::TitleAudit.as_str())
+        })
+        .map(|request| request.doc_id.as_str())
+        .collect();
+    let charged = calls.iter().filter(|call| {
+        call.request_doc_id
+            .as_deref()
+            .is_none_or(|doc_id| !title_audit_docs.contains(doc_id))
+    });
+    TokenUsage::sum_rows(charged)
+}
+
 async fn trial_token_usage(
     access: &ConfigAccess,
     scope: &super::executor::scope::TrialScope,
 ) -> Result<TokenUsage> {
     let (requests, calls) = super::executor::usage::trial_call_rows(access, scope).await?;
-    let charged = calls
-        .iter()
-        .filter(|call| super::executor::usage::charged(&requests, call.request_doc_id.as_deref()));
-    Ok(TokenUsage::sum_rows(charged))
+    Ok(token_usage_for_rows(&requests, &calls))
 }
 
 impl TokenUsage {
@@ -1184,5 +1307,204 @@ mod tests {
                 vec![("stage-2-prod-1".into(), "completed".into())],
             ]
         );
+    }
+
+    #[test]
+    fn apply_transcript_options_final_keeps_last_inference_call_over_trailing_compaction() {
+        let call = |scope: &str, id: &str| ProviderCall {
+            capture_scope: Some(scope.into()),
+            turn_index: Some(0),
+            attempt: Some(0),
+            call_id: Some(id.into()),
+            call_seq: Some(0),
+            call_state: Some("completed".into()),
+            model_name: Some("m".into()),
+            source: Some("openai_chat".into()),
+            created_at: None,
+            reduction_keys: Vec::new(),
+            history_stubbing: None,
+            usage: None,
+            sampling: Value::Null,
+            request: serde_json::json!({}),
+            output: None,
+        };
+        let mut stage = StageTranscript {
+            request_id: "req-1".into(),
+            session_id: Some("s-1".into()),
+            agent_did: None,
+            lifecycle_state: Some("completed".into()),
+            inference_calls: 3,
+            model_turns: 2,
+            usage: TokenUsage::sum(std::iter::empty()),
+            tool_calls: ToolCallCounts::default(),
+            context: ContextReductions::default(),
+            child_requests: Vec::new(),
+            calls: vec![
+                call("inference.1", "c1"),
+                call("inference.2", "c2"),
+                call("compaction.1", "c3"),
+            ],
+            outputs: Vec::new(),
+            final_output: None,
+        };
+        apply_transcript_options(
+            &mut stage,
+            TranscriptOptions {
+                calls: TranscriptCalls::Final,
+                redaction: ProjectionRedactionMode::Full,
+            },
+        );
+        assert_eq!(stage.calls.len(), 1);
+        assert_eq!(stage.calls[0].call_id.as_deref(), Some("c2"));
+    }
+
+    #[test]
+    fn token_usage_for_rows_excludes_title_audit_calls() {
+        use super::super::executor::scope::RequestRow;
+        use super::super::executor::usage::CallRow;
+        let requests = vec![
+            RequestRow {
+                doc_id: "doc-normal".into(),
+                purpose: Some("normal".into()),
+                ..Default::default()
+            },
+            RequestRow {
+                doc_id: "doc-title".into(),
+                purpose: Some("title-audit".into()),
+                ..Default::default()
+            },
+        ];
+        let calls = vec![
+            CallRow {
+                request_doc_id: Some("doc-normal".into()),
+                prompt_tokens: Some(100),
+                completion_tokens: Some(20),
+                reasoning_output_tokens: Some(5),
+                cached_input_tokens: Some(50),
+                cache_creation_input_tokens: Some(0),
+                ..Default::default()
+            },
+            CallRow {
+                request_doc_id: Some("doc-title".into()),
+                prompt_tokens: Some(999),
+                completion_tokens: Some(999),
+                reasoning_output_tokens: Some(0),
+                cached_input_tokens: Some(0),
+                cache_creation_input_tokens: Some(0),
+                ..Default::default()
+            },
+        ];
+        let usage = token_usage_for_rows(&requests, &calls);
+        assert_eq!(usage.input_tokens, Some(100));
+        assert_eq!(usage.output_tokens, Some(20));
+        assert_eq!(usage.reasoning_output_tokens, Some(5));
+        assert_eq!(usage.cached_input_tokens, Some(50));
+    }
+
+    #[nuclei::test]
+    async fn builder_isolates_child_errors_and_guards_against_cycles_and_ambiguity() {
+        use super::super::transcript_fetch::ChildLink;
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::support::trial_store_at(dir.path()).await;
+        let access = ConfigAccess::local(store.node.clone());
+        let mut forest = RequestForest::empty();
+        let req = |doc_id: &str, request_id: &str| TimelineRequestRow {
+            doc_id: Some(doc_id.into()),
+            request_id: request_id.into(),
+            node_did: Some("did:key:node".into()),
+            session_id: Some("session-1".into()),
+            ..Default::default()
+        };
+        forest
+            .root_doc_by_id
+            .insert("root".into(), Ok("doc-root".into()));
+        forest
+            .request_by_doc_id
+            .insert("doc-root".into(), req("doc-root", "root"));
+        forest
+            .request_by_doc_id
+            .insert("doc-ok".into(), req("doc-ok", "child-ok"));
+        forest
+            .request_by_doc_id
+            .insert("doc-bad".into(), req("doc-bad", "child-bad"));
+        forest
+            .request_by_doc_id
+            .insert("doc-dup".into(), req("doc-dup", "child-dup"));
+        forest.ambiguous_request_ids.insert("child-dup".into(), 2);
+        forest.children_by_parent_doc.insert(
+            "doc-root".into(),
+            vec![
+                ChildLink {
+                    doc_id: Some("doc-ok".into()),
+                    request_id: "child-ok".into(),
+                    session_id: Some("session-1".into()),
+                    lifecycle_state: Some("completed".into()),
+                    caused_by_tool_call_id: None,
+                    caused_by_tool_call_doc_id: None,
+                },
+                ChildLink {
+                    doc_id: Some("doc-bad".into()),
+                    request_id: "child-bad".into(),
+                    session_id: Some("session-1".into()),
+                    lifecycle_state: Some("completed".into()),
+                    caused_by_tool_call_id: None,
+                    caused_by_tool_call_doc_id: None,
+                },
+                ChildLink {
+                    doc_id: Some("doc-dup".into()),
+                    request_id: "child-dup".into(),
+                    session_id: Some("session-1".into()),
+                    lifecycle_state: Some("completed".into()),
+                    caused_by_tool_call_id: None,
+                    caused_by_tool_call_doc_id: None,
+                },
+                ChildLink {
+                    doc_id: Some("doc-root".into()),
+                    request_id: "root".into(),
+                    session_id: Some("session-1".into()),
+                    lifecycle_state: Some("completed".into()),
+                    caused_by_tool_call_id: None,
+                    caused_by_tool_call_doc_id: None,
+                },
+            ],
+        );
+        let mut rows = TrialTranscriptRows::default();
+        rows.request_errors_by_doc.insert(
+            "doc-bad".into(),
+            "AgentToolCall t1 request_doc_id doc-bad belongs to child-bad, not other".into(),
+        );
+        let mut capture_cache = CaptureReadCache::default();
+        let mut builder = TranscriptBuilder {
+            access: &access,
+            forest: &forest,
+            rows: &rows,
+            backends: &[],
+            capture_cache: &mut capture_cache,
+            options: TranscriptOptions {
+                calls: TranscriptCalls::Final,
+                redaction: ProjectionRedactionMode::Full,
+            },
+            active_doc_ids: rapidhash::RapidHashSet::default(),
+        };
+        let exported = builder.build_root_request("root").await.unwrap();
+        assert_eq!(exported.child_requests.len(), 4);
+        assert!(exported.child_requests[0].transcript.is_some());
+        assert!(exported.child_requests[0].transcript_error.is_none());
+        assert!(exported.child_requests[1].transcript.is_none());
+        assert!(exported.child_requests[1]
+            .transcript_error
+            .as_deref()
+            .is_some_and(|e| e.contains("belongs to child-bad")));
+        assert!(exported.child_requests[2].transcript.is_none());
+        assert!(exported.child_requests[2]
+            .transcript_error
+            .as_deref()
+            .is_some_and(|e| e.contains("ambiguous across 2")));
+        assert!(exported.child_requests[3].transcript.is_none());
+        assert!(exported.child_requests[3]
+            .transcript_error
+            .as_deref()
+            .is_some_and(|e| e.contains("cyclic causal request lineage")));
+        store.node.shutdown().await.unwrap();
     }
 }
