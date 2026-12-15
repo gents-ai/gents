@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Settings2, X } from "lucide-react";
 import type {
   DesktopSessionSnapshot,
@@ -360,11 +360,13 @@ export function SessionContext({
     details: SessionContextDetails | null;
   } | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const requestNow = useEffectEvent(() => lastRequest);
   useEffect(() => {
-    if (!popover.open || !lastRequest || !loadDetails || !callKey) return;
+    const request = requestNow();
+    if (!popover.open || !request || !loadDetails || !callKey) return;
     let current = true;
     setPendingKey(callKey);
-    loadDetails(lastRequest)
+    loadDetails(request)
       .then(
         (details) => {
           if (current) setLoaded({ key: callKey, loader: loadDetails, details });

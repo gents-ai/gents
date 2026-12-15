@@ -374,7 +374,7 @@ where
         async move {
             *outcome.lock().await = Some(
                 super::packs::run::<serde_json::Value, _, _>(move || {
-                    gents_server::packs::enable_core_packs(home, enabling)
+                    gents_client_ops::packs::enable_core_packs(home, enabling)
                 })
                 .await,
             );
@@ -396,7 +396,7 @@ where
     let failed = serde_json::from_value(report["failed"].clone())
         .map_err(|error| BridgeError::untyped(format!("invalid pack report: {error}")))?;
     let listed: crate::types::DefaultPacksView =
-        super::packs::run(move || gents_server::packs::core_packs(home)).await?;
+        super::packs::run(move || gents_client_ops::packs::core_packs(home)).await?;
     Ok(crate::types::DefaultPacksApprovalView {
         packs: listed.packs,
         failed,
@@ -533,7 +533,7 @@ where
     ensure_native_owns_running_endpoint(&port, service_status.job_loaded)?;
     drain_managed_runtime_pairing(state).await;
     let was_enabled = service_status.enabled;
-    let provision = gents_server::server_host::ProvisionOptions {
+    let provision = gents_client_ops::server_host::ProvisionOptions {
         home: node_home.clone(),
         desktop_root: state.policy.desktop_paths.root().to_path_buf(),
         node_name: request.node_name.clone(),
@@ -552,7 +552,7 @@ where
         },
         || async {
             if !managed_selection {
-                gents_server::server_host::ensure_standard_home(
+                gents_client_ops::server_host::ensure_standard_home(
                     crate::runtime_setup::desktop_edge(),
                     provision,
                 )

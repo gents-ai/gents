@@ -1,4 +1,0 @@
----- MODULE MCStopCompletionRaceNoAdopt ----
-EXTENDS StopCompletionRace
-
-====

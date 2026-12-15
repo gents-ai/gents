@@ -8,13 +8,14 @@ description = "DefraDB access, identity and schema owners for Gents"
 
 [features]
 default = ["defra-node/native", "defra-node/http"]
-typescript = ["gents-loop/typescript", "gents-protocol/typescript"]
+p2p = ["defra-node/p2p", "dep:defra-p2p-adapter", "dep:p2p"]
+typescript = ["gents-protocol/typescript"]
 # Carries the single-validator Vera node a home may decide document access
 # through. It runs on a runtime of its own; see AGENTS.md.
-vera = ["defra-node/embedded-vera", "dep:commonware-codec", "dep:vera", "dep:vera-embedded", "dep:vera-node", "dep:pinc-crypto", "dep:ed25519-dalek"]
+vera = ["defra-node/embedded-vera", "dep:commonware-codec", "dep:vera", "dep:vera-embedded", "dep:vera-node", "dep:ed25519-dalek"]
 live-e2e = []
 test-home-guard = []
-test-fixtures = ["test-home-guard", "gents-protocol/test-fixtures"]
+test-fixtures = ["test-home-guard", "gents-fs-runner/test-fixtures", "gents-protocol/test-fixtures"]
 
 [dependencies]
 ts-rs = { version = "10.1", default-features = false, features = ["serde-compat", "no-serde-warnings"] }
@@ -38,7 +39,9 @@ crypto.workspace = true
 cursor.workspace = true
 defra-core.workspace = true
 defra-http.workspace = true
-gents-loop.workspace = true
+defra-p2p-adapter = { workspace = true, optional = true }
+p2p = { workspace = true, optional = true }
+gents-fs-runner = { path = "../gents-fs-runner" }
 gents-protocol.workspace = true
 gents-schemas.workspace = true
 defra-node.workspace = true
@@ -79,7 +82,6 @@ vera = { workspace = true, optional = true }
 vera-embedded = { workspace = true, optional = true, features = ["node"] }
 vera-modules.workspace = true
 vera-node = { workspace = true, optional = true }
-pinc-crypto = { workspace = true, optional = true }
 tempfile = "3"
 
 [target.'cfg(target_os = "ios")'.dependencies]

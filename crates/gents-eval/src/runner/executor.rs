@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::runner::cluster::NodeTarget;
 use crate::runner::embedded::observe::{InferenceCallEvidence, MessageEvidence, ToolCallEvidence};
 use crate::runner::progress::StageProgress;
 use crate::runner::scripted::ScriptKey;
@@ -25,6 +26,72 @@ pub enum Isolation {
     /// subject opting in may then hold.
     Contained,
     Process,
+}
+
+/// Thread-safe slot where an executor snapshots completed stage evidence
+/// (including scope and pooled provenance) before post-stage I/O or cluster
+/// shutdown, so forced teardown drop never loses decided subject failures or
+/// pooled provenance.
+#[derive(Clone, Default)]
+pub struct PartialEvidenceSlot(std::sync::Arc<std::sync::Mutex<Option<TrialEvidence>>>);
+
+impl PartialEq for PartialEvidenceSlot {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for PartialEvidenceSlot {}
+
+impl std::fmt::Debug for PartialEvidenceSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PartialEvidenceSlot")
+    }
+}
+
+impl PartialEvidenceSlot {
+    pub fn store(&self, evidence: TrialEvidence) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(evidence);
+    }
+
+    pub fn push_stage(&self, stage: StageEvidence) {
+        let mut guard = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(evidence) = guard.as_mut() {
+            evidence.stages.push(stage);
+            evidence.anchor = Anchor {
+                terminal_states: evidence
+                    .stages
+                    .iter()
+                    .filter_map(|s| s.terminal_state)
+                    .collect(),
+                requests: evidence
+                    .stages
+                    .iter()
+                    .filter(|s| s.request_id.is_some())
+                    .count() as u32,
+                inference_calls: evidence
+                    .stages
+                    .iter()
+                    .map(|s| s.inference_calls.len() as u32)
+                    .sum(),
+            };
+            evidence.evidence_digest =
+                TrialEvidence::digest(&evidence.stages, &evidence.usage, &evidence.anchor);
+        }
+    }
+
+    pub fn take(&self) -> Option<TrialEvidence> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +122,8 @@ pub struct TrialSpec {
     pub progress: StageProgress,
     #[serde(skip)]
     pub review: super::review::StageReview,
+    #[serde(skip)]
+    pub partial_evidence: PartialEvidenceSlot,
 }
 
 impl TrialSpec {
@@ -90,6 +159,7 @@ impl TrialSpec {
             script_key: None,
             progress: StageProgress::default(),
             review: Default::default(),
+            partial_evidence: PartialEvidenceSlot::default(),
         }
     }
 }
@@ -149,6 +219,8 @@ pub struct StageSpec {
     pub continuation: Option<gents_documents::EvalContinuation>,
     #[serde(default)]
     pub review_previous: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<NodeTarget>,
     pub captures: Vec<Capture>,
 }
 
@@ -158,6 +230,8 @@ pub enum Capture {
     Schema {
         name: String,
         collections: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node: Option<NodeTarget>,
     },
     Documents {
         name: String,
@@ -168,6 +242,8 @@ pub enum Capture {
         signer: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         signed_by: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node: Option<NodeTarget>,
     },
     File {
         name: String,
@@ -176,13 +252,38 @@ pub enum Capture {
         /// alone, so retained text is bounded by what the case names.
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         text_paths: BTreeSet<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node: Option<NodeTarget>,
     },
     Runs {
         name: String,
         trigger_id: Option<String>,
         source_collection: Option<String>,
         of_seed: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node: Option<NodeTarget>,
     },
+}
+
+impl Capture {
+    pub fn node(&self) -> Option<NodeTarget> {
+        match self {
+            Self::Schema { node, .. }
+            | Self::Documents { node, .. }
+            | Self::File { node, .. }
+            | Self::Runs { node, .. } => *node,
+        }
+    }
+
+    pub fn on_node(mut self, target: NodeTarget) -> Self {
+        match &mut self {
+            Self::Schema { node, .. }
+            | Self::Documents { node, .. }
+            | Self::File { node, .. }
+            | Self::Runs { node, .. } => *node = Some(target),
+        }
+        self
+    }
 }
 
 fn fire_expected() -> bool {
@@ -195,6 +296,7 @@ impl From<&EvalCapture> for Capture {
             EvalCapture::Schema { name, collections } => Self::Schema {
                 name: name.clone(),
                 collections: collections.clone(),
+                node: None,
             },
             EvalCapture::Documents {
                 name,
@@ -210,11 +312,13 @@ impl From<&EvalCapture> for Capture {
                 fields: fields.clone(),
                 signer: *signer,
                 signed_by: signed_by.clone(),
+                node: None,
             },
             EvalCapture::File { name, glob } => Self::File {
                 name: name.clone(),
                 glob: glob.clone(),
                 text_paths: BTreeSet::new(),
+                node: None,
             },
             EvalCapture::Runs {
                 name,
@@ -226,6 +330,7 @@ impl From<&EvalCapture> for Capture {
                 trigger_id: trigger_id.clone(),
                 source_collection: source_collection.clone(),
                 of_seed: *of_seed,
+                node: None,
             },
         }
     }
@@ -234,6 +339,8 @@ impl From<&EvalCapture> for Capture {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrialLocator {
     pub trial_node_did: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub peer_node_dids: Vec<String>,
     pub session_id: String,
     /// A locator only. Never identity.
     pub home_hint: Option<String>,
@@ -255,6 +362,10 @@ pub struct StageEvidence {
     /// Set when a pre-prompt fixture-seed stage drifted (`Eval.seedDriftOutcome`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub seed_drifted: bool,
+    /// Set when this stage was ended by the trial's cancellation token rather
+    /// than a subject or runtime failure of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cancelled: bool,
     pub provider_reason: Option<ProviderReason>,
     pub messages: Vec<MessageEvidence>,
     pub tool_calls: Vec<ToolCallEvidence>,
@@ -320,6 +431,56 @@ impl FileRef {
             text,
         }
     }
+
+    pub fn from_reader<R>(
+        path: String,
+        mut reader: R,
+        keep_text: bool,
+        max_bytes: u64,
+    ) -> anyhow::Result<Self>
+    where
+        R: std::io::Read,
+    {
+        let mut hasher = Sha256::new();
+        let mut buf = [0u8; 64 * 1024];
+        let mut total: u64 = 0;
+        let mut kept: Vec<u8> = Vec::new();
+        let mut over_text_limit = false;
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            total = total.saturating_add(n as u64);
+            anyhow::ensure!(
+                total <= max_bytes,
+                "captured file {path:?} exceeds maximum capture size ({max_bytes} bytes)"
+            );
+            hasher.update(&buf[..n]);
+            if keep_text && !over_text_limit {
+                if kept.len() as u64 + n as u64 > FILE_TEXT_LIMIT_BYTES {
+                    over_text_limit = true;
+                    kept.clear();
+                } else {
+                    kept.extend_from_slice(&buf[..n]);
+                }
+            }
+        }
+        let sha256 = format!("{:x}", hasher.finalize());
+        let text = keep_text.then(|| {
+            if over_text_limit {
+                FileText::OverLimit
+            } else {
+                String::from_utf8(kept).map_or(FileText::NotUtf8, FileText::Kept)
+            }
+        });
+        Ok(Self {
+            path,
+            sha256,
+            bytes: total,
+            text,
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -327,6 +488,22 @@ pub enum FileText {
     Kept(String),
     NotUtf8,
     OverLimit,
+}
+
+/// Persisted trial ownership roots written beside retained trial evidence so
+/// `recollect` and transcript export evaluate the exact same scope as `run`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrialScopeRecord {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_dids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trigger_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub session_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stage_request_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seed_doc_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -340,6 +517,14 @@ pub struct TrialEvidence {
     /// is the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject_usage: Option<SubjectUsage>,
+    /// Outside the digest: persisted scope roots for retained recollection and
+    /// transcript export parity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial_scope: Option<TrialScopeRecord>,
+    /// Outside the digest: server generation, wave membership, and honest
+    /// isolation classification for pooled trials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pooled: Option<crate::runner::cluster::PooledProvenance>,
 }
 
 impl TrialEvidence {
@@ -390,6 +575,8 @@ impl TrialEvidence {
             anchor,
             evidence_digest,
             subject_usage: None,
+            trial_scope: None,
+            pooled: None,
         }
     }
 
@@ -435,6 +622,46 @@ pub trait TrialExecutor: Send + Sync {
     fn wants_script_key(&self) -> bool {
         false
     }
+
+    /// How many DefraDB nodes one trial occupies, used to budget in-process
+    /// trial concurrency against `EMBEDDED_TRIAL_CEILING`.
+    fn nodes_per_trial(&self) -> usize {
+        1
+    }
+
+    /// Whether this executor supports pooled wave execution on a shared server.
+    fn supports_pooled(&self) -> bool {
+        false
+    }
+
+    /// Core pack archives carried for trial installation and freeze validation.
+    fn core_pack_archives(&self) -> gents::core_packs::Archives<'_> {
+        gents_core_packs::archives()
+    }
+
+    /// Boots one shared server generation for a conflict-free pooled wave,
+    /// returning its unique `server_id`.
+    async fn begin_pooled_wave(
+        &self,
+        _spec: &crate::runner::cluster::PooledWaveSpec,
+    ) -> anyhow::Result<String> {
+        Err(crate::runner::cluster::ClusterError::PooledProvisionerUnavailable.into())
+    }
+
+    /// Drains all tenants leased in `wave_id`, runs the after-wave cross-tenant
+    /// isolation oracle when `run_oracle` is true, shuts down the shared server,
+    /// and wipes its store cleanly before the next wave begins.
+    async fn finish_pooled_wave(
+        &self,
+        _wave_id: &str,
+        _run_oracle: bool,
+    ) -> anyhow::Result<crate::runner::cluster::WaveOracleReport> {
+        Err(crate::runner::cluster::ClusterError::PooledProvisionerUnavailable.into())
+    }
+
+    /// Synchronously detach and tear down an active pooled wave generation on
+    /// future drop or panic so no child server or bookkeeping is stranded.
+    fn abort_pooled_wave(&self, _wave_id: &str) {}
 
     /// Creates the trial's identity (and, for embedded, its home) so the
     /// `EvalTrial` row can be written before execution. Never returns `Err`: a

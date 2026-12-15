@@ -1,11 +1,15 @@
 use std::path::{Path, PathBuf};
 
+mod custody;
 mod init_config;
 mod lock;
 mod retire;
 mod served;
 mod test_guard;
 
+pub use custody::{
+    load_home_node_identity, load_recorded_home_identity, HomeNodeIdentityError, RecordedCustody,
+};
 pub use init_config::{
     default_key_path, ensure_home_identity_can_serve, init_config_path, keys_dir,
     normalize_registry, read_init_config, recorded_client_identity, recorded_registry,
@@ -347,6 +351,10 @@ fn write_remembered_home(
 
 const DATA_DIR_NAME: &str = "data";
 const KEYS_DIR_NAME: &str = "keys";
+/// The node key of a home opened without an `init.json` — a trial or embedded
+/// home, which `ServedHome::open_at` creates and `EmbeddedHome::open_retained`
+/// requires. Initialized homes keep theirs under `init.json`'s `key_path`.
+pub const HOME_NODE_KEY_FILE_NAME: &str = "node.key";
 pub const RUNTIME_STATE_FILE_NAME: &str = "runtime.json";
 /// Written with the first `runtime.json` and kept by `gents reset`, so a home
 /// that has served is never taken for a new one.
@@ -382,12 +390,13 @@ pub const CODEX_UI_DIR_NAME: &str = "codex-ui";
 pub const SERVICE_UPDATES_DIR_NAME: &str = "service-updates";
 pub const EVAL_DIR_NAME: &str = "eval";
 pub const PACK_INSTALLS_DIR_NAME: &str = "pack-installs";
-/// Scratch pack directories `config plugin build` materializes from
-/// `PluginSource` documents, one per plugin; each is its build's sandbox root.
-pub const PLUGIN_BUILDS_DIR_NAME: &str = "plugin-builds";
 /// Screenshots and `report.json` that `config ux preview` writes, one
 /// directory per previewed page; each preview replaces its own.
 pub const UX_PREVIEW_DIR_NAME: &str = "ux-preview";
+/// Managed scratch (`local::scratch`): the registry and each owner's leased
+/// directory, by class and key.
+pub const SCRATCH_DIR_NAME: &str = "scratch";
+pub const SCRATCH_LOCK_FILE_NAME: &str = "scratch.lock";
 /// Present from when `init` records key custody until it publishes configuration. A home in
 /// that window has `init.json` but no default agent, and a service started on it exits at once
 /// and is restarted forever.
@@ -410,6 +419,7 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     DATA_DIR_NAME,
     INIT_CONFIG_FILE_NAME,
     INIT_PENDING_FILE_NAME,
+    HOME_NODE_KEY_FILE_NAME,
     BOOTSTRAP_CONSUMED_FILE_NAME,
     SETUP_UNFINISHED_FILE_NAME,
     KEYS_DIR_NAME,
@@ -424,6 +434,7 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     HUB_SECRET_KEY_TMP_FILE_NAME,
     PACKS_DIR_NAME,
     PLUGINS_DIR_NAME,
+    "plugin-builds",
     PLUGIN_SERVICES_DIR_NAME,
     ALLOWED_DIRS_FILE_NAME,
     WORKSPACE_APPROVALS_FILE_NAME,
@@ -433,8 +444,8 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     CODEX_UI_DIR_NAME,
     EVAL_DIR_NAME,
     PACK_INSTALLS_DIR_NAME,
-    PLUGIN_BUILDS_DIR_NAME,
     UX_PREVIEW_DIR_NAME,
+    SCRATCH_DIR_NAME,
 ];
 
 /// Lock files stay in place when state is retired: replacing a held lock file
@@ -446,6 +457,7 @@ pub const RUNTIME_HOME_LOCK_FILES: &[&str] = &[
     ALLOWED_DIRS_LOCK_FILE_NAME,
     WORKSPACE_APPROVALS_LOCK_FILE_NAME,
     PLUGIN_APPROVALS_LOCK_FILE_NAME,
+    SCRATCH_LOCK_FILE_NAME,
 ];
 
 /// Independently supervised maintenance retains its receipts, executables and

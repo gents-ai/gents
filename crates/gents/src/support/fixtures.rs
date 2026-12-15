@@ -5,6 +5,28 @@ use gents_inference::{backends::provider::BackendProviderKind, resolved::Resolve
 use gents_store::{identity::NodeIdentity, identity::RuntimeNode};
 use gents_tools::surface::AgentToolSurfaceConfig;
 
+fn pack_fixtures_root() -> std::path::PathBuf {
+    let candidates = ["NEXTEST_WORKSPACE_ROOT", "CARGO_MANIFEST_DIR"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(std::path::PathBuf::from)
+        .chain(std::env::current_dir().ok())
+        .chain(
+            std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)),
+        );
+    for root in candidates {
+        for ancestor in root.ancestors() {
+            let candidate = ancestor.join("crates/gents/tests/fixtures/packs");
+            if candidate.is_dir() {
+                return candidate;
+            }
+        }
+    }
+    panic!("could not locate workspace root containing crates/gents/tests/fixtures/packs");
+}
+
 pub fn fixture_pack_names() -> Vec<String> {
     const KNOWN: [&str; 8] = [
         "assets_fixture",
@@ -16,7 +38,7 @@ pub fn fixture_pack_names() -> Vec<String> {
         "job_plugin_fixture",
         "plugin_documents_fixture",
     ];
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs");
+    let root = pack_fixtures_root();
     let mut names = Vec::new();
     for entry in std::fs::read_dir(&root)
         .unwrap_or_else(|error| panic!("reading {}: {error}", root.display()))
@@ -132,6 +154,7 @@ pub fn test_agent_with_identity(
         repeated_tool_failure_limit: gents_loop::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
         max_request_retries: gents_documents::inference_defaults::DEFAULT_REQUEST_MAX_RETRIES,
         request_workers: None,
+        wait_cap: None,
         stream_batch_ms: gents_inference::resolved::DEFAULT_STREAM_BATCH_MS,
         stream_liveness_timeout: Duration::from_secs(
             gents_documents::inference_defaults::DEFAULT_STREAM_LIVENESS_TIMEOUT_SECS,

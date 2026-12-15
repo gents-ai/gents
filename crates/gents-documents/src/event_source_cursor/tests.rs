@@ -32,6 +32,124 @@ fn read_access_probe_decisions_match_lean() {
     });
 }
 
+#[test]
+fn multi_tenant_actor_probe_decision_matches_lean() {
+    use gents_lean_vocab::families::conformance_multi_tenant_probe_decide_actor_probe as fam;
+    fam::replay(|i: &fam::Input<ProbeMode, ProbeOutcomeKind>| {
+        decide_actor_probe(
+            i.mode,
+            i.actor_tenant_active,
+            i.source_tenant_active,
+            i.already_seen,
+            i.suppressed_at_current_rev,
+            i.outcome,
+        )
+    });
+}
+
+#[test]
+fn multi_tenant_probe_cursor_prefix_matches_lean() {
+    use gents_lean_vocab::families::multi_tenant_probe_cursor_prefix as fam;
+    fam::replay(|i: &fam::CursorPrefixInput| {
+        let outcome1 = match i.doc1_outcome.as_str() {
+            "visible_match" => ProbeOutcomeKind::VisibleMatch,
+            "visible_miss" => ProbeOutcomeKind::VisibleMiss,
+            "transient" => ProbeOutcomeKind::TransientError,
+            _ => ProbeOutcomeKind::NotVisibleToActor,
+        };
+        let obs1 = step_doc_observation(
+            ProbeMode::BoundedAtAuthRev,
+            i.actor_tenant_active,
+            true,
+            DocObservation::default(),
+            0,
+            outcome1,
+            outcome1 == ProbeOutcomeKind::VisibleMatch,
+        );
+        let mut obs_repeat = obs1;
+        for _ in 0..3 {
+            obs_repeat = step_doc_observation(
+                ProbeMode::BoundedAtAuthRev,
+                i.actor_tenant_active,
+                true,
+                obs_repeat,
+                0,
+                outcome1,
+                false,
+            );
+        }
+        let obs2 = if i.doc2_delivered {
+            step_doc_observation(
+                ProbeMode::BoundedAtAuthRev,
+                i.actor_tenant_active,
+                true,
+                DocObservation::default(),
+                0,
+                ProbeOutcomeKind::VisibleMatch,
+                true,
+            )
+        } else {
+            DocObservation::default()
+        };
+        let journal = if i.partial_slice {
+            vec![ArrivalSlot {
+                pos: 2,
+                doc_id: "d2".to_owned(),
+            }]
+        } else {
+            vec![
+                ArrivalSlot {
+                    pos: 1,
+                    doc_id: "d1".to_owned(),
+                },
+                ArrivalSlot {
+                    pos: 2,
+                    doc_id: "d2".to_owned(),
+                },
+            ]
+        };
+        let cursor_before = advance_cursor_prefix(
+            |d| match d {
+                "d1" => obs_repeat.seen,
+                "d2" => obs2.seen,
+                _ => false,
+            },
+            0,
+            &journal,
+        );
+        let obs_after = if i.doc1_rev_bump {
+            step_doc_observation(
+                ProbeMode::BoundedAtAuthRev,
+                i.actor_tenant_active,
+                true,
+                obs_repeat.clone(),
+                1,
+                ProbeOutcomeKind::VisibleMatch,
+                true,
+            )
+        } else {
+            obs_repeat.clone()
+        };
+        let cursor_after = advance_cursor_prefix(
+            |d| match d {
+                "d1" => obs_after.seen,
+                "d2" => obs2.seen,
+                _ => false,
+            },
+            cursor_before,
+            &journal,
+        );
+        fam::CursorPrefixOutcome {
+            suppressed_at_rev0: obs_repeat.is_suppressed_at(0),
+            defer_count: obs_repeat.defer_count,
+            probe_count_after_repeat: obs_repeat.probe_count,
+            delivered_after_bump: obs_after.admitted,
+            cursor_before_bump: cursor_before,
+            cursor_after_bump: cursor_after,
+        }
+    });
+}
+
 #[nuclei::test]
 async fn held_agent_cursor_seed_uses_runtime_observed_node_binding() -> Result<()> {
     let fixture = fixture(false)
@@ -224,5 +342,287 @@ async fn first_arrival_after_missing_collection_matches_the_lean_model() -> Resu
         );
         node.shutdown().await.expect("node shutdown");
     }
+    Ok(())
+}
+
+#[nuclei::test]
+async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() -> Result<()> {
+    use crate::DesiredStateApplyDocument;
+    use gents_store::collection::Collection;
+    use gents_store::config_client::ConfigAccess;
+    use gents_store::identity::{
+        create_tenant, enroll_tenant_member, KeyIdentity, NodeIdentity, UserEnrollmentRole,
+    };
+    use gents_store::node_extension::Extensions;
+
+    let home =
+        crate::test_support::SignedHome::start("tenant-cursor-seed", Extensions::none()).await;
+    let node_did = home.node_did().to_owned();
+    let admin = home.node_access();
+    let operator = &home.user_access;
+    admin
+        .add_collection("type AlertItem { title: String }")
+        .await?;
+
+    let dir = tempfile::tempdir()?;
+    let user_a = KeyIdentity::load_or_create(dir.path().join("user_a.key"), None)?;
+    let user_b = KeyIdentity::load_or_create(dir.path().join("user_b.key"), None)?;
+    let agent_a = KeyIdentity::load_or_create(dir.path().join("agent_a.key"), None)?;
+    let agent_b = KeyIdentity::load_or_create(dir.path().join("agent_b.key"), None)?;
+
+    create_tenant(
+        operator,
+        &admin,
+        &node_did,
+        "tenant-a",
+        "Tenant A",
+        user_a.did(),
+        false,
+    )
+    .await?;
+    create_tenant(
+        operator,
+        &admin,
+        &node_did,
+        "tenant-b",
+        "Tenant B",
+        user_b.did(),
+        false,
+    )
+    .await?;
+
+    let access_a = home.store.client_access(&user_a);
+    let access_b = home.store.client_access(&user_b);
+
+    // Neither TenantUser can observe the shared Node document.
+    for (label, access) in [("tenant-a", &access_a), ("tenant-b", &access_b)] {
+        let node_rows = access.execute("{ Node { _docID } }").await?;
+        assert!(
+            node_rows["data"]["Node"].as_array().unwrap().is_empty(),
+            "{label} must not see shared Node"
+        );
+    }
+
+    // Both co-tenants create identically named EventSource, Task, Trigger,
+    // Callback, and CallbackBinding documents as TenantUser with binding = None.
+    let seed_tenant = |tenant_id: &str, agent_did: &str, access: &ConfigAccess| {
+        let node_did = node_did.clone();
+        let tenant_id = tenant_id.to_owned();
+        let agent_did = agent_did.to_owned();
+        let access = access.clone();
+        async move {
+            let plan = DesiredStateApplyPlan::new(
+                vec![
+                    (
+                        Collection::EventSource,
+                        json!({
+                            "node_did": node_did,
+                            "tenant_id": tenant_id,
+                            "event_source_id": "alerts-src",
+                            "source_collection": "AlertItem",
+                        }),
+                    ),
+                    (
+                        Collection::Task,
+                        json!({
+                            "node_did": node_did,
+                            "tenant_id": tenant_id,
+                            "task_id": "handle-alert",
+                            "agent_did": agent_did,
+                            "prompt_template": "Handle {{ doc.title }}",
+                        }),
+                    ),
+                    (
+                        Collection::Trigger,
+                        json!({
+                            "node_did": node_did,
+                            "tenant_id": tenant_id,
+                            "trigger_id": "on-alert",
+                            "task_id": "handle-alert",
+                            "source": {
+                                "kind": "event",
+                                "event_source_id": "alerts-src",
+                            },
+                        }),
+                    ),
+                    (
+                        Collection::Callback,
+                        json!({
+                            "node_did": node_did,
+                            "tenant_id": tenant_id,
+                            "callback_id": "alert-cb",
+                            "handler": {
+                                "kind": "built_in",
+                                "emitter": "create_workspace",
+                            },
+                        }),
+                    ),
+                    (
+                        Collection::CallbackBinding,
+                        json!({
+                            "node_did": node_did,
+                            "tenant_id": tenant_id,
+                            "binding_id": "on-alert-cb",
+                            "agent_did": agent_did,
+                            "event_source_id": "alerts-src",
+                            "callback_id": "alert-cb",
+                            "input_fields": ["title"],
+                        }),
+                    ),
+                ]
+                .into_iter()
+                .map(|(collection, value)| DesiredStateApplyDocument {
+                    collection,
+                    add: value.clone(),
+                    update: value,
+                })
+                .collect(),
+            )?;
+            access
+                .transact_write("test.tenant.seed_event_cursors", |txn| {
+                    let plan = &plan;
+                    Box::pin(async move {
+                        crate::apply_desired_state_plan(
+                            txn,
+                            plan,
+                            &crate::test_support::AdmitAllProfiles,
+                        )
+                        .await
+                    })
+                })
+                .await
+        }
+    };
+
+    // Provision each tenant's InferenceProfile + Agent first (matching pooled_provisioner).
+    let backend_plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+        collection: Collection::InferenceBackend,
+        add: json!({
+            "node_did": node_did,
+            "backend_id": "shared-b",
+            "name": "Shared",
+            "provider_kind": "OpenAiCompatible",
+            "endpoint": "http://127.0.0.1:1/v1",
+            "auth": { "kind": "unauthenticated" },
+        }),
+        update: json!({
+            "node_did": node_did,
+            "backend_id": "shared-b",
+            "name": "Shared",
+            "provider_kind": "OpenAiCompatible",
+            "endpoint": "http://127.0.0.1:1/v1",
+            "auth": { "kind": "unauthenticated" },
+        }),
+    }])?;
+    operator
+        .transact_write("test.tenant.backend", |txn| {
+            let plan = &backend_plan;
+            Box::pin(async move {
+                crate::apply_desired_state_plan(txn, plan, &crate::test_support::AdmitAllProfiles)
+                    .await
+            })
+        })
+        .await?;
+    for (tenant_id, user_access, agent_key, nonce) in [
+        ("tenant-a", &access_a, &agent_a, "nonce-a"),
+        ("tenant-b", &access_b, &agent_b, "nonce-b"),
+    ] {
+        let base_plan = DesiredStateApplyPlan::new(
+            vec![
+                (
+                    Collection::InferenceSampling,
+                    json!({
+                        "node_did": node_did,
+                        "tenant_id": tenant_id,
+                        "sampling_id": "s1",
+                        "temperature": 0.2,
+                    }),
+                ),
+                (
+                    Collection::InferenceProfile,
+                    json!({
+                        "node_did": node_did,
+                        "tenant_id": tenant_id,
+                        "profile_id": "p1",
+                        "backend_id": "shared-b",
+                        "model_name": "test-model",
+                        "sampling_id": "s1",
+                    }),
+                ),
+                (
+                    Collection::Agent,
+                    json!({
+                        "node_did": node_did,
+                        "tenant_id": tenant_id,
+                        "agent_did": agent_key.did(),
+                        "creation_nonce": nonce,
+                        "inference_profile_id": "p1",
+                    }),
+                ),
+            ]
+            .into_iter()
+            .map(|(collection, value)| DesiredStateApplyDocument {
+                collection,
+                add: value.clone(),
+                update: value,
+            })
+            .collect(),
+        )?;
+        admin
+            .transact_write("test.tenant.agent_base", |txn| {
+                let plan = &base_plan;
+                Box::pin(async move {
+                    crate::apply_desired_state_plan(
+                        txn,
+                        plan,
+                        &crate::test_support::AdmitAllProfiles,
+                    )
+                    .await
+                })
+            })
+            .await?;
+        enroll_tenant_member(
+            &home.store.node,
+            user_access,
+            &admin,
+            &node_did,
+            tenant_id,
+            agent_key.did(),
+            UserEnrollmentRole::Member,
+        )
+        .await?;
+    }
+
+    seed_tenant("tenant-a", agent_a.did(), &access_a)
+        .await
+        .context("tenant-a must seed EventSource + Trigger + CallbackBinding without Node")?;
+    seed_tenant("tenant-b", agent_b.did(), &access_b)
+        .await
+        .context("tenant-b must seed EventSource + Trigger + CallbackBinding without Node")?;
+
+    // Each tenant sees ONLY its own 2 EventSourceCursor docs (Trigger + CallbackBinding),
+    // and ZERO rows from its sibling tenant.
+    for (tenant_id, access) in [("tenant-a", &access_a), ("tenant-b", &access_b)] {
+        let rows = access
+            .execute("{ EventSourceCursor { _docID cursor_key consumer source_collection } }")
+            .await?;
+        let cursors = rows["data"]["EventSourceCursor"]
+            .as_array()
+            .expect("EventSourceCursor rows");
+        assert_eq!(
+            cursors.len(),
+            2,
+            "{tenant_id} must see exactly its own 2 cursors: {cursors:#?}"
+        );
+        for row in cursors {
+            let consumer_str = row["consumer"].to_string();
+            assert!(
+                consumer_str.contains(tenant_id),
+                "{tenant_id} cursor must belong to {tenant_id}, got {row}"
+            );
+        }
+    }
+
+    home.store.node.shutdown().await?;
     Ok(())
 }

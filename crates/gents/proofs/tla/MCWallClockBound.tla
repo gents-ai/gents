@@ -1,4 +1,0 @@
----- MODULE MCWallClockBound ----
-EXTENDS WallClockBound
-
-====

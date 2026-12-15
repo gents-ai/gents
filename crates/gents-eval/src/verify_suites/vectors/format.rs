@@ -40,6 +40,27 @@ impl Kind {
     ];
 }
 
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ViewVector {
+    #[serde(default)]
+    pub(super) materialized: bool,
+    pub(super) source_collection: String,
+    #[serde(default)]
+    pub(super) transform: Option<String>,
+    #[serde(default)]
+    pub(super) policy: Option<schema::PolicyDescription>,
+}
+
+#[derive(Deserialize, Clone, Default)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MigrationVector {
+    #[serde(default)]
+    pub(super) source_collection_id: Option<String>,
+    #[serde(default)]
+    pub(super) transform: Option<String>,
+}
+
 #[derive(Deserialize, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub(super) struct StageVector {
@@ -51,6 +72,10 @@ pub(super) struct StageVector {
     pub(super) schema: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub(super) policies: BTreeMap<String, BTreeMap<String, schema::PolicyDescription>>,
+    #[serde(default)]
+    pub(super) views: BTreeMap<String, BTreeMap<String, ViewVector>>,
+    #[serde(default)]
+    pub(super) migrations: BTreeMap<String, BTreeMap<String, MigrationVector>>,
     #[serde(default)]
     pub(super) absent: BTreeSet<String>,
     #[serde(default)]
@@ -89,6 +114,8 @@ impl StageVector {
             self.schema.remove(name);
             if !over.schema.contains_key(name) {
                 self.policies.remove(name);
+                self.views.remove(name);
+                self.migrations.remove(name);
             }
             self.absent.remove(name);
         }
@@ -96,6 +123,8 @@ impl StageVector {
         self.files.extend(over.files.clone());
         self.schema.extend(over.schema.clone());
         self.policies.extend(over.policies.clone());
+        self.views.extend(over.views.clone());
+        self.migrations.extend(over.migrations.clone());
         self.absent.extend(over.absent.iter().cloned());
         if let Some(message) = &over.final_message {
             self.final_message = Some(message.clone());

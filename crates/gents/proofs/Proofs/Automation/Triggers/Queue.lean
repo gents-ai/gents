@@ -1,4 +1,5 @@
 import Proofs.Automation.Triggers.Types
+import Proofs.Session.Request.State
 
 namespace Triggers.Durable
 
@@ -33,6 +34,20 @@ def observedClaimAllowed (candidate : ClaimObservation) (rows : List ClaimObserv
     !other.terminal && claimConflict candidate other &&
     ((other.receipt && other.arrival.isNone) || other.running ||
       observedPrecedes candidate other))
+
+/-- Two ordinary requests in one session, in durable arrival order.
+The earlier arrival alone blocks its successor until the earlier request
+settles, including when its execution fails. -/
+def sessionFollowupAllowed (earlier : RequestState) : Bool :=
+  let first : ClaimObservation :=
+    { document := "first", owner := "node", session := "session", arrival := some 1
+      terminal := decide (isTerminal earlier) }
+  observedClaimAllowed { first with document := "next", arrival := some 2, terminal := false }
+    [first]
+
+theorem session_followup_after_settlement (earlier : RequestState) :
+    sessionFollowupAllowed earlier = decide (isTerminal earlier) := by
+  cases earlier <;> decide
 
 theorem receipt_without_arrival_cannot_claim (candidate : ClaimObservation)
     (hReceipt : candidate.receipt = true) (hArrival : candidate.arrival = none)

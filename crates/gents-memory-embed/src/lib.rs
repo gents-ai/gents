@@ -11,12 +11,17 @@ use model2vec_rs::model::StaticModel;
 pub const MODEL_ID: &str = "minishlab/blink-multilingual-64M-int8";
 pub const DIMENSIONS: usize = 256;
 
+// Keep `include_bytes!` inside a private non-inlined function rather than a
+// `const` or `static` item so rustc does not serialize the weights into `.rmeta`.
 #[cfg(not(debug_assertions))]
-const CONFIG: &[u8] = include_bytes!("../assets/blink-multilingual-64M-int8/config.json");
-#[cfg(not(debug_assertions))]
-const TOKENIZER: &[u8] = include_bytes!("../assets/blink-multilingual-64M-int8/tokenizer.json");
-#[cfg(not(debug_assertions))]
-const WEIGHTS: &[u8] = include_bytes!("../assets/blink-multilingual-64M-int8/model.safetensors");
+#[inline(never)]
+fn load_bundled_model() -> Result<StaticModel, EmbedError> {
+    let config = include_bytes!("../assets/blink-multilingual-64M-int8/config.json");
+    let tokenizer = include_bytes!("../assets/blink-multilingual-64M-int8/tokenizer.json");
+    let weights = include_bytes!("../assets/blink-multilingual-64M-int8/model.safetensors");
+    StaticModel::from_bytes(tokenizer, weights, config, None)
+        .map_err(|error| EmbedError::Load(format!("{error:#}")))
+}
 
 #[cfg(debug_assertions)]
 struct DebugAssets {
@@ -97,8 +102,7 @@ impl StaticEmbedder {
     pub async fn load() -> Result<Self, EmbedError> {
         nuclei::task::spawn_blocking(|| {
             #[cfg(not(debug_assertions))]
-            let model = StaticModel::from_bytes(TOKENIZER, WEIGHTS, CONFIG, None)
-                .map_err(|error| EmbedError::Load(format!("{error:#}")))?;
+            let model = load_bundled_model()?;
             #[cfg(debug_assertions)]
             let model = {
                 let assets = load_debug_assets()?;

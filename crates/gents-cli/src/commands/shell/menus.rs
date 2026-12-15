@@ -222,7 +222,11 @@ pub(super) async fn act(
         | MenuAct::DismissSubagent { .. }
         | MenuAct::Open(_)
         | MenuAct::ConfirmDelete { .. }
-        | MenuAct::ChooseProfile { .. } => {
+        | MenuAct::ChooseProfile { .. }
+        | MenuAct::EditQueued { .. }
+        | MenuAct::ChangeQueued { .. }
+        | MenuAct::RetrySend { .. }
+        | MenuAct::DiscardSend { .. } => {
             unreachable!("the shell runs these acts itself")
         }
         MenuAct::Pack(

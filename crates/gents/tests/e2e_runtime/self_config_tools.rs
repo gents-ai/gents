@@ -15,8 +15,8 @@ use crate::support::agent_requests::RequestActors;
 use crate::support::trial_store;
 use gents_store::test_support::TestStore;
 
-fn test_plugins() -> Arc<gents_toolcalls::plugin::executor::PluginExecutor> {
-    Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::default())
+fn test_plugins() -> Arc<gents_plugin_exec::executor::PluginExecutor> {
+    Arc::new(gents_plugin_exec::executor::PluginExecutor::default())
 }
 
 const CONTEXT_ID: &str = "self-config-context";
@@ -187,12 +187,16 @@ fn tool_config(
         preview,
         enable_pack_install: false,
         enable_pack_authority: false,
+        enable_schema_tool: false,
+        host_bash_write: false,
         process_ceiling: Default::default(),
         selected_plugins: Vec::new(),
         ceiling_plugins: None,
         registry_url: None,
         plugin_builder: None,
         ux_preview_assets: None,
+        tenant_bounded: false,
+        tenant_catalog_acp: false,
     }
 }
 

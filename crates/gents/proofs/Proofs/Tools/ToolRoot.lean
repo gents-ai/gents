@@ -62,6 +62,10 @@ theorem request_runtime_workspace_overrides_static_base (staticRoot cwd : Path)
     effectiveBase staticRoot staticBase ⟨some cwd, none⟩ = cwd := by
   simp [effectiveBase, effectiveRoot, resolveBase, inside]
 
+theorem root_without_cwd_replaces_even_a_nested_base (configured root : Path)
+    (base : Option Path) : effectiveBase configured base ⟨none, some root⟩ = root := by
+  simp [effectiveBase, effectiveRoot, resolveBase]
+
 theorem request_runtime_workspace_root_replaces_static_root (staticRoot root path : Path)
     (staticBase cwd : Option Path) (outside : within root path = false) :
     resolve staticRoot staticBase ⟨cwd, some root⟩ ⟨true, path⟩ = none := by

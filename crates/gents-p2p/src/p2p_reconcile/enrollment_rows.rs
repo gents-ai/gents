@@ -11,6 +11,7 @@ use gents_protocol::enrollment::{
     EnrollmentDecisionKind, EnrollmentDecisionRecord, EnrollmentRequestRecord,
     EnrollmentRouteReceiptDirection, EnrollmentRouteReceiptRecord, ENROLLMENT_PROTOCOL_VERSION,
 };
+use gents_protocol::network_token::NetworkRecord;
 use serde::Deserialize;
 
 pub const STATUS_ENROLLMENT_QUERY: &str = r#"{
@@ -20,16 +21,16 @@ pub const STATUS_ENROLLMENT_QUERY: &str = r#"{
     client_nonce issued_at expires_at candidate_sig
   }
   NetworkEnrollmentDecision {
-    protocol_version decision_id request_id request_digest network_id admin_did candidate_did
+    _docID protocol_version decision_id request_id request_digest network_id admin_did candidate_did
     candidate_peer owner_node_did decision authorization_sequence authorization_expires_at
     decided_at signer_did sealed_answer admin_sig
   }
   NetworkAuthorizationRevision {
-    protocol_version revision_id request_id request_digest network_id admin_did member_did
+    _docID protocol_version revision_id request_id request_digest network_id admin_did member_did
     member_peer owner_node_did sequence authorization_expires_at kind issued_at signer_did admin_sig
   }
   NetworkEnrollmentRouteReceipt {
-    protocol_version receipt_id request_id request_digest network_id admin_did member_did
+    _docID protocol_version receipt_id request_id request_digest network_id admin_did member_did
     member_peer server_peer owner_node_did authorization_sequence authorization_expires_at
     direction applied_at signer_did
     admin_sig
@@ -104,6 +105,8 @@ impl EnrollmentRequestRow {
 
 #[derive(Deserialize)]
 pub struct EnrollmentDecisionRow {
+    #[serde(rename = "_docID")]
+    pub doc_id: String,
     pub protocol_version: i64,
     pub decision_id: String,
     pub request_id: String,
@@ -153,6 +156,8 @@ impl EnrollmentDecisionRow {
 
 #[derive(Deserialize)]
 pub struct EnrollmentRevisionRow {
+    #[serde(rename = "_docID")]
+    pub doc_id: String,
     pub protocol_version: i64,
     pub revision_id: String,
     pub request_id: String,
@@ -172,6 +177,8 @@ pub struct EnrollmentRevisionRow {
 
 #[derive(Deserialize)]
 pub struct EnrollmentRouteReceiptRow {
+    #[serde(rename = "_docID")]
+    pub doc_id: String,
     pub protocol_version: i64,
     pub receipt_id: String,
     pub request_id: String,
@@ -368,6 +375,29 @@ pub fn to_pure_receipt(receipt: &EnrollmentRouteReceiptRecord, verified: bool) -
         signer_did: receipt.signer_did.clone(),
         admin_signed: verified,
         applied: verified,
+    }
+}
+
+#[derive(Deserialize)]
+pub struct EnrollmentNetworkRow {
+    network_id: String,
+    admin_did: String,
+    display_name: String,
+    default_template: String,
+    created_at: String,
+    admin_sig: String,
+}
+
+impl EnrollmentNetworkRow {
+    pub fn to_record(&self) -> Result<NetworkRecord> {
+        Ok(NetworkRecord {
+            network_id: self.network_id.clone(),
+            admin_did: self.admin_did.clone(),
+            display_name: self.display_name.clone(),
+            default_template: self.default_template.clone(),
+            created_at: self.created_at.clone(),
+            sig: enrollment_signature("network", &self.admin_sig)?,
+        })
     }
 }
 

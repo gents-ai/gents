@@ -1,16 +1,21 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use nuclei::sync::watch;
 use serde_json::Value;
 
 use super::action::{Delivery, DueSchedule};
-use super::install::{bind_fixture_actors, create_document};
+use super::install::{
+    bind_fixture_actors, create_document_with_signing, seed_schema_incompatible_outcome,
+    SeedSigningTarget,
+};
 use super::outcome::{failed_fires, fire_failure_kind, FailedFires, FireFailure};
+use super::scope::{resolve_trial_triggers, TrialScope, TrialScopeHandle};
 use super::settle::{remaining_of, request_counts, Quiet};
-use super::{Reconciled, POLL};
-use crate::runner::embedded::home::{EmbeddedHome, RunningRuntime, RUNTIME_READY_TIMEOUT};
-use crate::runner::executor::{StageSpec, TrialLocator};
+use super::POLL;
+use crate::runner::cluster::NodeHandle;
+use crate::runner::embedded::home::RUNTIME_READY_TIMEOUT;
+use crate::runner::embedded::observe::CollectionChanges;
+use crate::runner::executor::StageSpec;
 use crate::OutcomeKind;
 use gents_automation::goal::{
     load_client_session_goal_observation_state, SessionGoalObservationState,
@@ -18,6 +23,7 @@ use gents_automation::goal::{
 use gents_protocol::operations::request::MessageSendInput;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
+use gents_store::identity::NodeIdentity;
 
 /// How long a seed stage without its own deadline waits for a trigger to fire
 /// a request, or a seed that must be skipped waits for the home to be quiet.
@@ -40,13 +46,6 @@ pub(super) enum StageSubmission {
         kind: OutcomeKind,
         detail: Option<String>,
     },
-}
-
-/// A seed stage's document and how its wait ended.
-#[derive(Debug)]
-pub(super) struct Seeded {
-    pub(super) doc_id: String,
-    pub(super) submission: StageSubmission,
 }
 
 /// Lean `Eval.SeedObservation`.
@@ -97,36 +96,28 @@ pub(crate) fn seed_step(observation: &SeedObservation) -> SeedStep {
 }
 
 pub(super) async fn await_session_goal_observation_ready(
-    home: &EmbeddedHome,
-    evaluator_did: &str,
-    locator: &TrialLocator,
-    runtime: &RunningRuntime,
+    access: &ConfigAccess,
+    identity: &dyn NodeIdentity,
+    node: &NodeHandle,
+    session_id: &str,
     deadline: Option<Duration>,
 ) -> Result<()> {
-    if runtime.handle.is_finished() {
+    if !node.is_running() {
         return Ok(());
     }
-    let identity = home.evaluator(evaluator_did)?;
-    let access = home.client_access(evaluator_did)?;
-    let read = || {
-        load_client_session_goal_observation_state(
-            &access,
-            identity,
-            &locator.trial_node_did,
-            &locator.session_id,
-        )
-    };
+    let node_did = node.did();
+    let read =
+        || load_client_session_goal_observation_state(access, identity, node_did, session_id);
     if !matches!(read().await?, SessionGoalObservationState::Unknown(_)) {
         return Ok(());
     }
-    let mut changes =
-        gents_store::subscription_source::subscribe_collections(&home.node, ["GoalObservation"])?;
+    let mut changes = CollectionChanges::subscribe(access, "GoalObservation").await?;
     let wait_bound = deadline.map_or(RUNTIME_READY_TIMEOUT, |limit| {
         limit.min(RUNTIME_READY_TIMEOUT)
     });
     let timeout_at = nuclei::time::Instant::now() + wait_bound;
     loop {
-        if runtime.handle.is_finished() {
+        if !node.is_running() {
             return Ok(());
         }
         if !matches!(read().await?, SessionGoalObservationState::Unknown(_)) {
@@ -134,9 +125,9 @@ pub(super) async fn await_session_goal_observation_ready(
         }
         nuclei::select! {
             biased;
-            () = super::stage::runtime_exited(runtime) => return Ok(()),
+            () = node.wait_exited() => return Ok(()),
             received = nuclei::time::timeout_at(timeout_at, changes.recv()) => match received {
-                Ok(Some(_)) => {}
+                Ok(Some(())) => {}
                 Ok(None) | Err(_) => return Ok(()),
             }
         }
@@ -144,21 +135,20 @@ pub(super) async fn await_session_goal_observation_ready(
 }
 
 pub(super) async fn submit_stage(
-    home: &EmbeddedHome,
-    evaluator_did: &str,
-    locator: &TrialLocator,
+    access: &ConfigAccess,
+    identity: &dyn NodeIdentity,
+    node_did: &str,
+    session_id: &str,
     agent_did: &str,
     stage: &StageSpec,
     request_id: &str,
 ) -> Result<()> {
-    let identity = home.evaluator(evaluator_did)?;
-    let access = home.client_access(evaluator_did)?;
     gents::operations::request::send(
-        &access,
+        access,
         identity,
         MessageSendInput {
-            node_did: locator.trial_node_did.clone(),
-            session_id: Some(locator.session_id.clone()),
+            node_did: node_did.to_owned(),
+            session_id: Some(session_id.to_owned()),
             agent_did: Some(agent_did.to_string()),
             request_id: Some(request_id.to_string()),
             content: stage.prompt.clone(),
@@ -170,51 +160,79 @@ pub(super) async fn submit_stage(
     Ok(())
 }
 
-pub(super) async fn await_event_sources(ready: &watch::Receiver<Reconciled>) -> Result<()> {
-    let reconciled = nuclei::time::timeout(
-        RUNTIME_READY_TIMEOUT,
-        ready.clone().wait_for(Option::is_some),
-    )
-    .await
-    .context("waiting for the trial runtime's event sources")?
-    .context("the trial runtime stopped before its event sources were reconciled")?
-    .clone();
-    if let Some(Err(error)) = reconciled {
-        anyhow::bail!("the trial runtime's event sources did not reconcile: {error}");
-    }
-    Ok(())
+pub(super) async fn await_event_sources(node: &NodeHandle) -> Result<()> {
+    node.wait_event_sources_ready(RUNTIME_READY_TIMEOUT)
+        .await
+        .map_err(anyhow::Error::from)
 }
 
+#[cfg(test)]
 pub(super) async fn seed_and_await_fire(
-    home: &EmbeddedHome,
+    node: &NodeHandle,
+    access: &ConfigAccess,
     evaluator_did: &str,
-    ready: &watch::Receiver<Reconciled>,
-    runtime: &RunningRuntime,
+    scope: &TrialScopeHandle,
     stage: &StageSpec,
-    trusted_schema: Option<&str>,
-) -> Result<Seeded> {
+    trusted_schema: Option<&SeedSigningTarget>,
+) -> Result<(Option<String>, StageSubmission)> {
+    await_event_sources(node).await?;
+    seed_and_await_fire_ready(
+        node,
+        access,
+        evaluator_did,
+        scope,
+        stage,
+        trusted_schema,
+        true,
+    )
+    .await
+}
+
+pub(super) async fn seed_and_await_fire_ready(
+    node: &NodeHandle,
+    access: &ConfigAccess,
+    evaluator_did: &str,
+    scope: &TrialScopeHandle,
+    stage: &StageSpec,
+    trusted_schema: Option<&SeedSigningTarget>,
+    seen_prompt_stage: bool,
+) -> Result<(Option<String>, StageSubmission)> {
     let seed = stage.seed.as_ref().context("stage has no seed document")?;
     anyhow::ensure!(
         !seed.expired_client_request,
         "expired client requests are trial fixtures, not event seeds"
     );
-    await_event_sources(ready).await?;
-    let access = home.client_access(evaluator_did)?;
     let since = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
-    let doc_id = create_document(
-        &access,
+    let doc_id = match create_document_with_signing(
+        access,
         "eval.trial.seed_document",
         &seed.collection,
-        &bind_fixture_actors(&seed.document, home.did(), evaluator_did),
+        &bind_fixture_actors(&seed.document, node.did(), evaluator_did),
         trusted_schema,
     )
-    .await?;
+    .await
+    {
+        Ok(doc_id) => doc_id,
+        Err(error)
+            if gents_store::config_client::is_permanent_write_rejection_error(error.as_ref()) =>
+        {
+            return Ok((
+                None,
+                StageSubmission::Failed {
+                    kind: seed_schema_incompatible_outcome(seen_prompt_stage),
+                    detail: Some(format!("{error:#}")),
+                },
+            ));
+        }
+        Err(error) => return Err(error),
+    };
+    scope.record_seed_doc(&doc_id);
     tracing::debug!(collection = %seed.collection, doc_id = %doc_id, "eval seed document written");
     let submission = await_fire(
         &FireWait {
-            home,
-            access: &access,
-            runtime,
+            node,
+            access,
+            scope,
             stage,
             since: &since,
         },
@@ -225,14 +243,14 @@ pub(super) async fn seed_and_await_fire(
         },
     )
     .await?;
-    Ok(Seeded { doc_id, submission })
+    Ok((Some(doc_id), submission))
 }
 
 /// The trial a stage waits in for what it caused to fire.
 pub(super) struct FireWait<'a> {
-    pub(super) home: &'a EmbeddedHome,
+    pub(super) node: &'a NodeHandle,
     pub(super) access: &'a ConfigAccess,
-    pub(super) runtime: &'a RunningRuntime,
+    pub(super) scope: &'a TrialScopeHandle,
     pub(super) stage: &'a StageSpec,
     pub(super) since: &'a str,
 }
@@ -252,9 +270,10 @@ impl Watched<'_> {
     async fn observe(&mut self, wait: &FireWait<'_>) -> Result<SeedRead> {
         match self {
             Self::Seed { doc_id, quiet, .. } => {
+                let current = wait.scope.snapshot();
                 observe_seed(
                     wait.access,
-                    wait.home,
+                    &current,
                     wait.since,
                     doc_id,
                     wait.stage.expect_fire,
@@ -309,7 +328,7 @@ pub(super) async fn await_fire(
     loop {
         let window_ended = started.elapsed() >= window;
         let read = watched.observe(wait).await;
-        let observable = read.is_ok() && !wait.runtime.handle.is_finished();
+        let observable = read.is_ok() && wait.node.is_running();
         let seen = read.as_ref().ok();
         let observation = SeedObservation {
             expect_fire,
@@ -331,13 +350,17 @@ pub(super) async fn await_fire(
                     already_quiet: false,
                 }
             }
-            SeedStep::Observe => StageSubmission::Submitted {
-                request_id: seen
+            SeedStep::Observe => {
+                let request_id = seen
                     .and_then(|seen| seen.fired.as_ref())
                     .map(|(request_id, _)| request_id.clone())
-                    .context("an observed seed fired no request")?,
-                remaining: remaining_of(deadline, started),
-            },
+                    .context("an observed seed fired no request")?;
+                wait.scope.record_stage_request(&request_id);
+                StageSubmission::Submitted {
+                    request_id,
+                    remaining: remaining_of(deadline, started),
+                }
+            }
             SeedStep::Pass => StageSubmission::Skipped {
                 already_quiet: true,
             },
@@ -396,15 +419,15 @@ pub(super) struct SeedRead {
 /// is seen and takes precedence.
 async fn observe_seed(
     access: &ConfigAccess,
-    home: &EmbeddedHome,
+    scope: &TrialScope,
     since: &str,
     doc_id: &str,
     expect_fire: bool,
     quiet: &mut Quiet,
 ) -> Result<SeedRead> {
-    let fires = failed_fires(&home.node, home.did(), since, Some(doc_id)).await?;
-    let quiet = !expect_fire && quiet.observe(request_counts(access).await?, Instant::now());
-    let fired = fired_request(access, home.did(), doc_id).await?;
+    let fires = failed_fires(access, scope, since, Some(doc_id)).await?;
+    let quiet = !expect_fire && quiet.observe(request_counts(access, scope).await?, Instant::now());
+    let fired = fired_request(access, scope, doc_id).await?;
     Ok(SeedRead {
         fires,
         quiet,
@@ -412,32 +435,39 @@ async fn observe_seed(
     })
 }
 
-/// The first request the seed caused, and the trigger that fired it.
+/// The first request a trial-owned trigger fired for `doc_id`, and that trigger.
 pub(super) async fn fired_request(
     access: &ConfigAccess,
-    node_did: &str,
+    scope: &TrialScope,
     doc_id: &str,
 ) -> Result<Option<(String, Option<String>)>> {
     let query = format!(
         r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{}" }}, caused_by_source_doc_id: {{ _eq: "{}" }} }}, order: {{ created_at: ASC }}) {{ request_id caused_by_trigger_id }} }}"#,
-        escape_graphql_string(node_did),
+        escape_graphql_string(&scope.node_did),
         escape_graphql_string(doc_id)
     );
     let response = access.execute(&query).await?;
-    Ok(response
+    let rows = response
         .get("data")
         .and_then(|data| data.get("AgentRequest"))
         .and_then(Value::as_array)
-        .context("observing the evaluator-visible triggered requests")?
-        .iter()
-        .find_map(|row| {
-            Some((
-                row.get("request_id")?.as_str()?.to_owned(),
-                row.get("caused_by_trigger_id")
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned),
-            ))
-        }))
+        .context("observing the evaluator-visible triggered requests")?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let owned_triggers = resolve_trial_triggers(access, scope).await?;
+    Ok(rows.iter().find_map(|row| {
+        let request_id = row.get("request_id")?.as_str()?.to_owned();
+        let trigger_id = row
+            .get("caused_by_trigger_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(ToOwned::to_owned);
+        match trigger_id.as_deref() {
+            Some(id) if owned_triggers.contains(id) => Some((request_id, trigger_id)),
+            _ => None,
+        }
+    }))
 }
 
 #[cfg(test)]

@@ -1,4 +1,0 @@
----- MODULE MCScriptFixtureExecDarwin ----
-EXTENDS ScriptFixtureExec
-
-====

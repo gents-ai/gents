@@ -492,7 +492,7 @@ pub(crate) fn plan_set(
         .as_deref()
         .map(str::trim)
         .filter(|reason| !reason.is_empty());
-    let pre = goal.state().ok_or(GoalOperationError::IllegalTransition {
+    let pre = crate::goal::GoalState::of(goal).ok_or(GoalOperationError::IllegalTransition {
         target: target_name(target),
         status: "unknown",
     })?;
@@ -575,7 +575,7 @@ pub async fn apply_set_in_txn(
     let token_budget = plan.token_budget.unwrap_or(current.token_budget);
     if objective == current.objective
         && token_budget == current.token_budget
-        && Some(post) == current.state()
+        && Some(post) == crate::goal::GoalState::of(&current)
         && plan
             .auto_resume
             .is_none_or(|enabled| current.auto_resume_at_reset == Some(enabled))
@@ -678,7 +678,7 @@ pub async fn set_in_txn(
         crate::goal::stop_policy::BlockedOutcome::Continue => Some(GoalOperationError::KeepTrying),
     };
     if refusal.is_some() {
-        if let Some(state) = goal.state() {
+        if let Some(state) = crate::goal::GoalState::of(&goal) {
             plan.post = state;
         }
     }

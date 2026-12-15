@@ -226,10 +226,13 @@ export function ChatTranscriptPanel({
     optimisticPendingTurn?.sessionId === selectedSessionId
       ? optimisticPendingTurn.requestId
       : localSendRequestId;
+  /* read when the session or panel changes, not each time the timeline grows */
+  const timelineLength = useRef(timelineItems.length);
+  timelineLength.current = timelineItems.length;
   useLayoutEffect(() => {
     setTranscriptWindow({
       sessionId: selectedSessionId,
-      timelineLength: timelineItems.length,
+      timelineLength: timelineLength.current,
       visibleCount: TRANSCRIPT_PAGE_SIZE,
     });
     prependScrollHeightRef.current = null;

@@ -10,12 +10,16 @@ use nuclei::sync::CancellationToken;
 use serde_json::json;
 
 use super::*;
+use crate::runner::cluster::in_process::EventSourcesReadyObserver;
+use crate::runner::cluster::{
+    EvalCluster, InProcessNodeControl, NodeControl as _, NodeHandle, Scope, TenantHandle,
+};
+use crate::runner::embedded::executor::close;
 use crate::runner::embedded::executor::install::install;
 use crate::runner::embedded::executor::stage::run_stage;
 use crate::runner::embedded::executor::tests::{
     bind_test_evaluator, configured_trial, frozen_binding, materialized_digest, write_slot_pack,
 };
-use crate::runner::embedded::executor::{close, EventSourcesReady};
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
 use crate::runner::executor::Isolation;
 use crate::runner::executor::{Capture, CaptureResult, FixtureDocument, TrialLocator};
@@ -23,6 +27,7 @@ use crate::runner::harness::server::FixtureServer;
 use crate::runner::harness::{
     Route, ServerFixture, DELIVER_CALLBACK, FIRE_SCHEDULE, REQUESTS_COLLECTION,
 };
+use gents_store::config_client::GraphqlEndpoint;
 
 fn harness_stage(stage_id: &str, collection: &str, document: Value) -> StageSpec {
     StageSpec {
@@ -40,12 +45,14 @@ fn harness_stage(stage_id: &str, collection: &str, document: Value) -> StageSpec
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: vec![
             Capture::Runs {
                 name: "runs".into(),
                 trigger_id: Some("morning-trigger".into()),
                 source_collection: None,
                 of_seed: false,
+                node: None,
             },
             Capture::Documents {
                 name: "fetches".into(),
@@ -54,6 +61,7 @@ fn harness_stage(stage_id: &str, collection: &str, document: Value) -> StageSpec
                 fields: vec!["path".into(), "status".into(), "stage_id".into()],
                 signer: false,
                 signed_by: None,
+                node: None,
             },
         ],
     }
@@ -109,12 +117,13 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
     bind_test_evaluator(&mut spec, &mut home);
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let agent_did = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+    let installed = install(&spec, &home, &workspace, &[], Isolation::Embedded)
         .await
         .unwrap();
+    let agent_did = installed.agent_did.clone();
     let (event_sources_ready, ready) = watch::channel(None);
     let options = DocumentRuntimeOptions {
-        runtime_snapshot_observer: Some(Arc::new(EventSourcesReady(event_sources_ready))),
+        runtime_snapshot_observer: Some(Arc::new(EventSourcesReadyObserver(event_sources_ready))),
         ..Default::default()
     };
     let (runtime, _agent) = boot_runtime(&home, home.node_identity.clone(), options)
@@ -122,9 +131,28 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
         .unwrap();
     let locator = TrialLocator {
         trial_node_did: home.did().to_owned(),
+        peer_node_dids: Vec::new(),
         session_id: "schedule-session".into(),
         home_hint: None,
     };
+    let scope = crate::runner::embedded::executor::scope::TrialScopeHandle::new(
+        TrialScope::from_installed(home.did(), &locator.session_id, &installed),
+    );
+    let evaluator = home.evaluator_identity(&spec.evaluator_did).unwrap();
+    let capability =
+        gents_store::identity::KeyIdentity::load_or_create(home.path().join("evaluator.key"), None)
+            .unwrap()
+            .client_signing_capability()
+            .unwrap();
+    let control = InProcessNodeControl::from_booted(home, runtime, ready, None);
+    let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
+    let cluster = EvalCluster::new(
+        vec![NodeHandle::new(endpoint, Box::new(control))],
+        Scope::Dedicated,
+    )
+    .unwrap();
+    let tenant =
+        TenantHandle::from_cluster(&cluster, evaluator, capability, workspace.clone()).unwrap();
     let fixture = FixtureServer::start(
         ServerFixture {
             routes: vec![Route {
@@ -145,19 +173,21 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
     let cancel = CancellationToken::new();
     let env = StageEnv {
         agent_did: &agent_did,
+        peer_agent_dids: &[],
         cancel: &cancel,
-        home: &home,
-        runtime: &runtime,
+        cluster: &cluster,
+        tenant: &tenant,
         locator: &locator,
-        workspace: &workspace,
-        ready: &ready,
+        scope: &scope,
         fixture: Some(&fixture),
+        bindings: None,
     };
 
     let unnamed = run_stage(
         &spec,
         &env,
         &harness_stage("morning", FIRE_SCHEDULE, json!({"schedule_id": "evening"})),
+        true,
     )
     .await;
     assert_eq!(
@@ -175,12 +205,14 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
             FIRE_SCHEDULE,
             json!({"schedule_id": "morning-status"}),
         ),
+        true,
     )
     .await;
     let second = run_stage(
         &spec,
         &env,
         &harness_stage("next_morning", FIRE_SCHEDULE, json!({})),
+        true,
     )
     .await;
     let unbound = run_stage(
@@ -191,9 +223,10 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
             DELIVER_CALLBACK,
             json!({"binding_id": "returns-intake", "document": {"order_id": "A-17"}}),
         ),
+        true,
     )
     .await;
-    runtime.shutdown().await.unwrap();
+    cluster.shutdown().await;
 
     for (fired, stage) in [(&first, "morning"), (&second, "next_morning")] {
         let fired_request = fired
@@ -216,7 +249,6 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
         unbound.failure_detail.as_deref(),
         Some("no one callback binding is named returns-intake")
     );
-    close(home).await;
 }
 
 #[nuclei::test]
@@ -224,9 +256,10 @@ async fn a_harness_seed_with_nothing_configured_names_what_is_missing() {
     let dir = tempfile::tempdir().unwrap();
     let (home, spec, _agent) = configured_trial(dir.path(), "harness-unconfigured").await;
     let access = home.client_access(&spec.evaluator_did).unwrap();
+    let scope = TrialScope::new(home.did(), "harness-session");
     let unscheduled = DueSchedule::resolve(
         &access,
-        home.did(),
+        &scope,
         &ScheduleSelector {
             schedule_id: Some("morning-status".into()),
             trigger_id: None,
@@ -309,8 +342,11 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
     let home = EmbeddedHome::create_temp("callback-delivery-states")
         .await
         .unwrap();
-    let access =
-        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    let node_did_str = home.did().to_owned();
+    let access = ConfigAccess::local_as(
+        home.node.clone(),
+        ::identity::Did::new(&node_did_str).unwrap(),
+    );
     let delivery = Delivery {
         binding_id: "returns-intake".into(),
         doc_id: "seed-doc-1".into(),
@@ -319,22 +355,31 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
     let runtime = crate::runner::embedded::home::RunningRuntime {
         shutdown: watch::channel(false).0,
         handle: nuclei::spawn(std::future::pending::<anyhow::Result<()>>()),
-        node_did: home.did().to_owned(),
+        node_did: node_did_str.clone(),
     };
     let stage = harness_stage(
         "return_arrives",
         DELIVER_CALLBACK,
         json!({"binding_id": "returns-intake", "document": {"order_id": "A-17"}}),
     );
+    let scope = crate::runner::embedded::executor::scope::TrialScopeHandle::new(TrialScope::new(
+        &node_did_str,
+        "callback-session",
+    ));
+    let control = InProcessNodeControl::from_booted(home, runtime, watch::channel(None).1, None);
+    let node = NodeHandle::new(
+        GraphqlEndpoint::anonymous(control.graphql_url()),
+        Box::new(control),
+    );
     let wait = FireWait {
-        home: &home,
+        node: &node,
         access: &access,
-        runtime: &runtime,
+        scope: &scope,
         stage: &stage,
         since: "2026-06-01T00:00:00.000000000Z",
     };
 
-    let node_did = escape_graphql_string(home.did());
+    let node_did = escape_graphql_string(&node_did_str);
     let create_cb = format!(
         r#"mutation {{ create_Callback(input: {{ callback_id: "cb-1", node_did: "{node_did}", display_name: "Retryable Callback", handler: {{ kind: "plugin", plugin: "test/cb", digest: "sha256:0", max_attempts: 3 }}, enabled: true }}) {{ _docID }} }}"#
     );
@@ -428,6 +473,226 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
         SeedStep::Observe
     );
 
-    runtime.handle.abort();
-    close(home).await;
+    let _ = node.kill().await;
+}
+
+#[nuclei::test]
+async fn callback_delivery_classifies_unauthored_incompatible_constraint_and_operational_errors() {
+    use crate::runner::embedded::executor::install::install_schema;
+    use crate::runner::embedded::executor::tests::EmbeddedTrial;
+    use gents_store::graphql::escape_graphql_string;
+
+    let dir = tempfile::tempdir().unwrap();
+    let incompatible_sdl = "type CallbackBroken { order_id: String status: String }";
+    let unique_sdl = "type CallbackUnique { order_id: String status: String }";
+    let (home, mut spec, _) = EmbeddedTrial::new(dir.path(), "callback-delivery-errors")
+        .install()
+        .await;
+    spec.fixtures.schemas = vec![incompatible_sdl.into(), unique_sdl.into()];
+    let owner = ConfigAccess::local(home.node.clone());
+    let client = home.client_access(&spec.evaluator_did).unwrap();
+    let node_did = escape_graphql_string(home.did());
+
+    install_schema(&owner, "type CallbackUnauthored { order_id: String }")
+        .await
+        .unwrap();
+    install_schema(
+        &owner,
+        "type CallbackBroken { order_id: Int status: String }",
+    )
+    .await
+    .unwrap();
+    install_schema(
+        &owner,
+        "type CallbackUnique { order_id: String @index(unique: true) status: String }",
+    )
+    .await
+    .unwrap();
+
+    for (binding_id, source_id, collection) in [
+        ("bind-unauthored", "src-unauthored", "CallbackUnauthored"),
+        ("bind-broken", "src-broken", "CallbackBroken"),
+        ("bind-unique", "src-unique", "CallbackUnique"),
+    ] {
+        owner
+            .write(
+                "test.callback_source",
+                &format!(
+                    r#"mutation {{ create_EventSource(input: {{ event_source_id: "{source_id}", node_did: "{node_did}", source_collection: "{collection}" }}) {{ _docID }} }}"#
+                ),
+            )
+            .await
+            .unwrap();
+        owner
+            .write(
+                "test.callback_binding",
+                &format!(
+                    r#"mutation {{ create_CallbackBinding(input: {{ binding_id: "{binding_id}", node_did: "{node_did}", callback_id: "cb-1", event_source_id: "{source_id}", enabled: true }}) {{ _docID }} }}"#
+                ),
+            )
+            .await
+            .unwrap();
+    }
+
+    let node_did_str = home.did().to_owned();
+    let runtime = crate::runner::embedded::home::RunningRuntime {
+        shutdown: watch::channel(false).0,
+        handle: nuclei::spawn(async { Ok(()) }),
+        node_did: node_did_str.clone(),
+    };
+    let (_ready_tx, ready) = watch::channel(Some(Ok(())));
+    let locator = TrialLocator {
+        trial_node_did: node_did_str.clone(),
+        peer_node_dids: Vec::new(),
+        session_id: "callback-err-session".into(),
+        home_hint: None,
+    };
+    let scope = crate::runner::embedded::executor::scope::TrialScopeHandle::new(TrialScope::new(
+        &node_did_str,
+        &locator.session_id,
+    ));
+    let evaluator = home.evaluator_identity(&spec.evaluator_did).unwrap();
+    let capability =
+        gents_store::identity::KeyIdentity::load_or_create(home.path().join("evaluator.key"), None)
+            .unwrap()
+            .client_signing_capability()
+            .unwrap();
+    let control = InProcessNodeControl::from_booted(home, runtime, ready, None);
+    let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
+    let cluster = EvalCluster::new(
+        vec![NodeHandle::new(endpoint, Box::new(control))],
+        Scope::Dedicated,
+    )
+    .unwrap();
+    let tenant =
+        TenantHandle::from_cluster(&cluster, evaluator, capability, dir.path().to_path_buf())
+            .unwrap();
+    let cancel = CancellationToken::new();
+    let env = StageEnv {
+        agent_did: "did:test:unselected",
+        peer_agent_dids: &[],
+        cancel: &cancel,
+        cluster: &cluster,
+        tenant: &tenant,
+        locator: &locator,
+        scope: &scope,
+        fixture: None,
+        bindings: None,
+    };
+    let node = cluster.primary();
+
+    // 1. Existing binding targeting an unauthored collection -> Unconfigured (ModelAcceptance).
+    let unauthored = Delivery::send(
+        &spec,
+        node,
+        &client,
+        &CallbackDelivery {
+            binding_id: "bind-unauthored".into(),
+            document: json!({"order_id": "u-1"}),
+        },
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(unauthored, DeliveryOutcome::Unconfigured(_)));
+    let stage_unauthored = super::run(
+        &spec,
+        &env,
+        node,
+        &client,
+        &harness_stage("cb_unauthored", DELIVER_CALLBACK, json!({})),
+        &StageAction::DeliverCallback(CallbackDelivery {
+            binding_id: "bind-unauthored".into(),
+            document: json!({"order_id": "u-1"}),
+        }),
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        stage_unauthored,
+        (
+            None,
+            StageSubmission::Failed {
+                kind: OutcomeKind::ModelAcceptance,
+                ..
+            }
+        )
+    ));
+
+    // 2. Existing binding targeting an incompatible collection -> ModelAcceptance post-prompt,
+    //    Infrastructure pre-prompt.
+    for (seen_prompt, expected_kind) in [
+        (true, OutcomeKind::ModelAcceptance),
+        (false, OutcomeKind::Infrastructure),
+    ] {
+        let stage_broken = super::run(
+            &spec,
+            &env,
+            node,
+            &client,
+            &harness_stage("cb_broken", DELIVER_CALLBACK, json!({})),
+            &StageAction::DeliverCallback(CallbackDelivery {
+                binding_id: "bind-broken".into(),
+                document: json!({"order_id": "b-1", "status": "open"}),
+            }),
+            seen_prompt,
+        )
+        .await
+        .unwrap();
+        assert!(
+            matches!(
+                stage_broken,
+                (None, StageSubmission::Failed { kind, .. }) if kind == expected_kind
+            ),
+            "seen_prompt={seen_prompt} expected {expected_kind:?}, got {stage_broken:?}"
+        );
+    }
+
+    // 3. Unique-index violation on delivery -> IncompatibleSchema (not Infrastructure).
+    let first = Delivery::send(
+        &spec,
+        node,
+        &client,
+        &CallbackDelivery {
+            binding_id: "bind-unique".into(),
+            document: json!({"order_id": "dup-1", "status": "open"}),
+        },
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(first, DeliveryOutcome::Sent(_)));
+    let duplicate = Delivery::send(
+        &spec,
+        node,
+        &client,
+        &CallbackDelivery {
+            binding_id: "bind-unique".into(),
+            document: json!({"order_id": "dup-1", "status": "open"}),
+        },
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(duplicate, DeliveryOutcome::IncompatibleSchema(_)));
+
+    // 4. Transport/operational failure -> Err (Infrastructure).
+    let broken_access = ConfigAccess::Graphql(GraphqlEndpoint::anonymous(
+        "http://127.0.0.1:1/api/v0/graphql",
+    ));
+    let operational = Delivery::send(
+        &spec,
+        node,
+        &broken_access,
+        &CallbackDelivery {
+            binding_id: "bind-unique".into(),
+            document: json!({"order_id": "op-1", "status": "open"}),
+        },
+        true,
+    )
+    .await;
+    assert!(operational.is_err());
+
+    cluster.shutdown().await;
 }

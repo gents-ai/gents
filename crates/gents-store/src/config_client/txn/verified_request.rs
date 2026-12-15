@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use defra_node::QueryRequest;
+use futures::future::BoxFuture;
 use serde_json::Value;
 
 use super::apply_txn::TxnBackend;
@@ -130,90 +131,99 @@ impl ConfigApplyTxn<'_> {
         .await
     }
 
-    async fn execute_verified_client_graph(
-        &self,
-        document: &str,
-        variables: &Value,
+    #[inline(never)]
+    fn execute_verified_client_graph<'a>(
+        &'a self,
+        document: &'a str,
+        variables: &'a Value,
         graph: VerifiedGraph,
-    ) -> Result<Value> {
-        let TxnBackend::Embedded {
-            node,
-            handle,
-            identity,
-            native_operations,
-            ..
-        } = &self.backend
-        else {
-            return Err(ConfigClientError::EmbeddedAccessRequired);
-        };
-        let actor = identity::Did::new(graph.signer_did())
-            .map_err(ConfigClientError::RelationshipTargetIdentity)?;
-        let stored = self.managed_agent_signer().is_some();
-        if identity.as_ref() != Some(&actor) && !stored {
-            return Err(ConfigClientError::TransactionActorMismatch);
-        }
-        let stored_create = match &graph {
-            VerifiedGraph::Create(create) if stored => self.stored_create(create.doc_id()),
-            _ => None,
-        };
-        let credential = match stored_create {
-            Some(create) => user_write::stored_create_credential(node, actor.as_str(), &create)?,
-            None => user_write::signer_credential(
+    ) -> BoxFuture<'a, Result<Value>> {
+        Box::pin(async move {
+            let TxnBackend::Embedded {
                 node,
-                user_write::author_of(node, actor.as_str(), false),
-                if stored {
-                    Carrier::Stored
-                } else {
-                    Carrier::Direct
-                },
-                graph.write(),
-                actor.as_str(),
-                self.presented_delegation.as_ref(),
-            )?,
-        };
-        let node = Arc::clone(node);
-        let handle = handle.clone();
-        let request = QueryRequest::new(document)
-            .with_variables(variables.clone())
-            .with_identity(Some(actor.clone()))
-            .with_context(self.request_context(Some(actor)).with_dac_bypass_denied());
-        self.client_signed_write_dispatched
-            .store(true, Ordering::Release);
-        let started = Instant::now();
-        let response = execute_owned_native(
-            async move {
-                match graph {
-                    VerifiedGraph::Create(graph) => {
-                        node.execute_verified_create_in_txn(request, &handle, &graph, credential)
-                            .await
-                    }
-                    VerifiedGraph::Mutation(graph, _) => {
-                        node.execute_verified_mutation_in_txn(request, &handle, &graph, credential)
-                            .await
-                    }
+                handle,
+                identity,
+                native_operations,
+                ..
+            } = &self.backend
+            else {
+                return Err(ConfigClientError::EmbeddedAccessRequired);
+            };
+            let actor = identity::Did::new(graph.signer_did())
+                .map_err(ConfigClientError::RelationshipTargetIdentity)?;
+            let stored = self.managed_agent_signer().is_some();
+            if identity.as_ref() != Some(&actor) && !stored {
+                return Err(ConfigClientError::TransactionActorMismatch);
+            }
+            let stored_create = match &graph {
+                VerifiedGraph::Create(create) if stored => self.stored_create(create.doc_id()),
+                _ => None,
+            };
+            let credential = match stored_create {
+                Some(create) => {
+                    user_write::stored_create_credential(node, actor.as_str(), &create)?
                 }
-            },
-            Arc::clone(native_operations),
-            self.operation,
-        )
-        .await;
-        record_slow_native_phase(self.operation, "execute", started.elapsed());
-        let response = response?;
-        if response.is_transaction_conflict() {
-            return Err(retry::transaction_conflict(ConflictSource::StructuredCode));
-        }
-        if response.has_errors() {
-            return Err(retry::transaction_storage_failure(
-                ConfigClientError::EmbeddedGraphqlErrors {
-                    errors: response.errors,
+                None => user_write::signer_credential(
+                    node,
+                    user_write::author_of(node, actor.as_str(), false),
+                    if stored {
+                        Carrier::Stored
+                    } else {
+                        Carrier::Direct
+                    },
+                    graph.write(),
+                    actor.as_str(),
+                    self.presented_delegation.as_ref(),
+                )?,
+            };
+            let node = Arc::clone(node);
+            let handle = handle.clone();
+            let request = QueryRequest::new(document)
+                .with_variables(variables.clone())
+                .with_identity(Some(actor.clone()))
+                .with_context(self.request_context(Some(actor)).with_dac_bypass_denied());
+            self.client_signed_write_dispatched
+                .store(true, Ordering::Release);
+            let started = Instant::now();
+            let response = execute_owned_native(
+                async move {
+                    match graph {
+                        VerifiedGraph::Create(graph) => {
+                            node.execute_verified_create_in_txn(
+                                request, &handle, &graph, credential,
+                            )
+                            .await
+                        }
+                        VerifiedGraph::Mutation(graph, _) => {
+                            node.execute_verified_mutation_in_txn(
+                                request, &handle, &graph, credential,
+                            )
+                            .await
+                        }
+                    }
                 },
-            ));
-        }
-        let response = crate::graphql::into_data_envelope(response.data);
-        self.affected_documents
-            .fetch_add(graphql::affected_documents(&response), Ordering::Relaxed);
-        #[cfg(any(test, feature = "test-fixtures"))]
-        after_successful_mutation_for_test(self.operation).await?;
-        Ok(response)
+                Arc::clone(native_operations),
+                self.operation,
+            )
+            .await;
+            record_slow_native_phase(self.operation, "execute", started.elapsed());
+            let response = response?;
+            if response.is_transaction_conflict() {
+                return Err(retry::transaction_conflict(ConflictSource::StructuredCode));
+            }
+            if response.has_errors() {
+                return Err(retry::transaction_storage_failure(
+                    ConfigClientError::EmbeddedGraphqlErrors {
+                        errors: response.errors,
+                    },
+                ));
+            }
+            let response = crate::graphql::into_data_envelope(response.data);
+            self.affected_documents
+                .fetch_add(graphql::affected_documents(&response), Ordering::Relaxed);
+            #[cfg(any(test, feature = "test-fixtures"))]
+            after_successful_mutation_for_test(self.operation).await?;
+            Ok(response)
+        })
     }
 }

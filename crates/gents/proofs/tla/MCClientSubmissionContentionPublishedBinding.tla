@@ -1,4 +1,0 @@
----- MODULE MCClientSubmissionContentionPublishedBinding ----
-EXTENDS ClientSubmissionContention
-
-====

@@ -215,6 +215,7 @@ mod tests {
         DesktopBootstrapSummary, DesktopClientSnapshot, DesktopRuntimeSnapshot, MailboxItemView,
         NodeView, SavedRuntimeView, SessionSummary, SkillView, SyncHealthView,
     };
+    use gents_documents::inference_defaults::ReasoningEffort;
 
     fn sample_snapshot() -> DesktopClientSnapshot {
         DesktopClientSnapshot {
@@ -291,6 +292,7 @@ mod tests {
                         is_default: true,
                         tags: vec![],
                         request_workers: None,
+                        wait_cap: None,
                         created_at: None,
                     }],
                     agent_environments: vec![AgentEnvironmentView {
@@ -299,6 +301,7 @@ mod tests {
                         enabled: true,
                         is_default: true,
                         model_name: Some("gpt".into()),
+                        reasoning_effort: Some(ReasoningEffort::High),
                         inference_profile_name: Some("Long context".into()),
                         workspace_root: Some("/secret/workspace".into()),
                         file_access: "read / write".into(),
@@ -479,6 +482,11 @@ mod tests {
         assert!(dep.agents[0].context_id.is_none());
         assert!(dep.agents[0].inference_profile_id.is_none());
         assert_eq!(dep.agent_environments[0].model_name.as_deref(), Some("gpt"));
+        assert_eq!(
+            dep.agent_environments[0].reasoning_effort,
+            Some(ReasoningEffort::High),
+            "chat clears the profiles, so the effort travels on the environment"
+        );
         assert!(dep.skills[0].instructions.is_none());
         assert_eq!(
             dep.agent_environments[0].skill_names,

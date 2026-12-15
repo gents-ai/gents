@@ -1921,7 +1921,7 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
     )
     .await
     .unwrap();
-    gents_pack::pack::install_prepared_document_pack(
+    gents_pack::pack::install_prepared_document_pack_with_options(
         &gents_pack::pack::InstallTarget {
             access: &home.access,
             owner: &owner,
@@ -1930,11 +1930,15 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
         &archive,
         &[],
         &prepared,
-        false,
-        gents_pack::pack::InstalledVia::Operator,
-        gents_pack::pack::DocumentGraphPolicy {
-            drift: gents_pack::pack::DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        gents_pack::pack::DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: gents_pack::pack::InstalledVia::Operator,
+            policy: gents_pack::pack::DocumentGraphPolicy {
+                drift: gents_pack::pack::DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: Some(identity.as_ref()),
         },
     )
     .await
@@ -2139,6 +2143,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         },
     )
     .unwrap();
@@ -2202,6 +2207,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         },
     )
     .unwrap();
@@ -2252,6 +2258,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         },
     )
     .unwrap();

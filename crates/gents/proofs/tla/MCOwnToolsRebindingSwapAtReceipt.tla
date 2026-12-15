@@ -1,3 +1,0 @@
----- MODULE MCOwnToolsRebindingSwapAtReceipt ----
-EXTENDS OwnToolsRebinding
-====

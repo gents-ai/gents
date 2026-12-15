@@ -717,6 +717,13 @@ pub async fn install_documents_pack_resolved_inner(
         pack.manifest().metadata.namespace,
         pack.manifest().name
     );
+    let pack_identity = crate::pack::install_identity::decide_install_identity(
+        record_home.then_some(home.as_path()),
+        local.map(|local| local.runtime.as_ref()),
+        &root_coordinate,
+        crate::pack::install_identity::PackResources::of(pack.archive()),
+    )
+    .map_err(anyhow::Error::new)?;
     let applied_schemas = crate::pack::apply_pack_graph_schemas_for_prepared(
         schema_access,
         owner,
@@ -791,6 +798,7 @@ pub async fn install_documents_pack_resolved_inner(
                 source: Some(pack.provenance()),
                 source_history: Vec::new(),
                 created_collections,
+                pack_identity,
             },
             crate::pack::InstalledVia::Operator,
             explicit,

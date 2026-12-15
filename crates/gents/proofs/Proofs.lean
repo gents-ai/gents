@@ -12,9 +12,14 @@ import Proofs.Shared.ToolPolicy.CommandVerbs
 import Proofs.Automation.Process
 import Proofs.Store.Persistence
 import Proofs.Store.SchemaInstall
+import Proofs.Store.SchemaView
 import Proofs.Store.StorageObservation
 import Proofs.Store.StorageWriteGate
 import Proofs.Store.TransactionFence
+import Proofs.Store.Scratch
+import Proofs.Store.Identity.SourceWorkspaceAccess
+import Proofs.Store.Identity.SchemaMigrationGate
+import Proofs.Documents.SourceWorkspace
 import Proofs.Store.NativeCompletion
 import Proofs.Store.NativeClaimLifetime
 import Proofs.Store.StoreHandoff
@@ -102,6 +107,7 @@ import Proofs.Automation.GoalAutomation.ReadinessGate
 import Proofs.Automation.Mailbox
 import Proofs.Session.Client
 import Proofs.Clients.ClientShell
+import Proofs.Clients.Voice
 import Proofs.Clients.ClientShell.FreshPromptCompletion
 import Proofs.Clients.ClientShell.RequestPatchPublication
 import Proofs.Session.CommandPolicy
@@ -141,6 +147,8 @@ import Proofs.Tools.SelfConfig.Selection
 import Proofs.Tools.Identity
 import Proofs.Documents.Skills
 import Proofs.Documents.DocumentOperations
+import Proofs.Documents.VoiceDictionary
+import Proofs.Documents.VoiceProfile
 import Proofs.Tools.SelfConfig.ToolsSave
 import Proofs.Tools.EditMatch
 import Proofs.Automation.EventDelivery
@@ -182,11 +190,13 @@ import Proofs.Shared.ToolExecution.Parallel
 import Proofs.Automation.Hooks
 import Proofs.Pack.Operations
 import Proofs.Pack.PinMigration
+import Proofs.Pack.SourceBuild
 import Proofs.Pack.CorePacks
 import Proofs.Pack.HostedRefusal
 import Proofs.Pack.CollectionOwnership
 import Proofs.Pack.CollectionPolicy
 import Proofs.Pack.PluginActor
+import Proofs.Pack.EmbeddedScript
 import Proofs.Pack.SandboxDbBudget
 
 import Proofs.Session.Request.PreclaimBoundary
@@ -198,3 +208,9 @@ import Proofs.Clients.RepairBackups
 import Proofs.Clients.DesktopConnect
 import Proofs.Clients.IdentityMetadata
 import Proofs.Tools.ExternalImport
+import Proofs.Tools.SourceInstall
+import Proofs.Store.Identity.Tenant
+import Proofs.Store.Identity.TenantEnrollment
+import Proofs.Store.Identity.TenantMailbox
+import Proofs.Tools.SelfConfig.TenantToolsCeiling
+import Proofs.Automation.EventDelivery.TenantProbe

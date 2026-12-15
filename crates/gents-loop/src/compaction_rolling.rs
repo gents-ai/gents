@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use gents_protocol::error_chain::ErrorChain;
-use gents_protocol::message::Message;
+use gents_protocol::message::{Message, ToolResultContent, UserContent};
 
 use super::history::{self, pretruncate_tool_results};
 use super::summary::{
@@ -9,8 +9,15 @@ use super::summary::{
     parse_fallback_checkpoint, ContinuationCheckpoint,
 };
 use super::{rolling_step_input, CompactionError, ReductionError, ReductionOptions};
-use crate::provider::ProviderModel;
+use crate::provider::model::DynProviderModel;
 use crate::provider_input::budget::{configured_output_ceiling, rolling_summary_input_budget};
+use crate::provider_input::ProviderInputProfile;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SummaryChunkPrep {
+    Pretruncated,
+    Stripped,
+}
 
 pub(super) struct RollingSummaryWindow<'a> {
     pub(super) summary_config: &'a crate::loop_stream::LoopConfig,
@@ -19,19 +26,27 @@ pub(super) struct RollingSummaryWindow<'a> {
 }
 
 /// The longest pair-safe prefix of `remaining`, at most `max_messages` long,
-/// whose summary request fits the calibrated input budget.
+/// whose summary request fits the calibrated input budget. When even the first
+/// pair-safe unit exceeds the summary budget with pre-truncated tool results,
+/// falls back to stubbing that unit's tool results in the summary copy alone.
 pub(super) async fn largest_fitting_summary_chunk(
     remaining: &[Message],
     max_messages: usize,
     prior_summary: Option<&str>,
     absolute_start: usize,
     window: &RollingSummaryWindow<'_>,
-) -> Result<(usize, usize), CompactionError> {
+    force_stripped: bool,
+) -> Result<(usize, usize, SummaryChunkPrep), CompactionError> {
     let RollingSummaryWindow {
         summary_config,
         options,
         context_window,
     } = *window;
+    let initial_prep = if force_stripped {
+        SummaryChunkPrep::Stripped
+    } else {
+        SummaryChunkPrep::Pretruncated
+    };
     let mut boundaries = history::pair_safe_boundaries(remaining);
     let all_boundaries = boundaries.len();
     boundaries.retain(|boundary| *boundary <= max_messages);
@@ -42,8 +57,14 @@ pub(super) async fn largest_fitting_summary_chunk(
     let configured_output = configured_output_ceiling(summary_config.max_tokens);
     let input_budget = rolling_summary_input_budget(context_window, configured_output);
     let Some(&first_boundary) = boundaries.first() else {
-        let estimated_input_tokens =
-            summary_candidate_tokens(remaining, prior_summary, summary_config, options).await?;
+        let estimated_input_tokens = summary_candidate_tokens(
+            remaining,
+            prior_summary,
+            summary_config,
+            options,
+            initial_prep,
+        )
+        .await?;
         let absolute_end = absolute_start.checked_add(remaining.len()).ok_or(
             ReductionError::ExactCountOverflow {
                 field: "indivisible_unit_end",
@@ -72,6 +93,7 @@ pub(super) async fn largest_fitting_summary_chunk(
             prior_summary,
             summary_config,
             options,
+            initial_prep,
         )
         .await?;
         if estimate <= input_budget
@@ -88,8 +110,47 @@ pub(super) async fn largest_fitting_summary_chunk(
         }
     }
 
-    if let Some(best) = best {
-        return Ok(best);
+    if let Some((boundary, estimate)) = best {
+        return Ok((boundary, estimate, initial_prep));
+    }
+
+    if matches!(initial_prep, SummaryChunkPrep::Pretruncated) {
+        let stripped_estimate = summary_candidate_tokens(
+            &remaining[..first_boundary],
+            prior_summary,
+            summary_config,
+            options,
+            SummaryChunkPrep::Stripped,
+        )
+        .await?;
+        if stripped_estimate <= input_budget
+            && crate::provider_input::budget::can_dispatch(
+                stripped_estimate,
+                context_window,
+                configured_output,
+            )
+        {
+            return Ok((
+                first_boundary,
+                stripped_estimate,
+                SummaryChunkPrep::Stripped,
+            ));
+        }
+        let absolute_end = absolute_start.checked_add(first_boundary).ok_or(
+            ReductionError::ExactCountOverflow {
+                field: "indivisible_unit_end",
+                value: absolute_start,
+            },
+        )?;
+        return Err(ReductionError::IndivisibleUnitCannotFit {
+            start: absolute_start,
+            end: absolute_end,
+            estimated_input_tokens: stripped_estimate,
+            input_budget,
+            reserved_output_tokens: configured_output,
+            context_window,
+        }
+        .into());
     }
 
     let estimated_input_tokens = summary_candidate_tokens(
@@ -97,6 +158,7 @@ pub(super) async fn largest_fitting_summary_chunk(
         prior_summary,
         summary_config,
         options,
+        initial_prep,
     )
     .await?;
     let absolute_end =
@@ -118,16 +180,62 @@ pub(super) async fn largest_fitting_summary_chunk(
 }
 
 /// The messages of `chunk` the summarizer reads.
-pub(super) fn summary_chunk(chunk: &[Message], options: &ReductionOptions) -> Vec<Message> {
-    pretruncate_tool_results(
-        crate::loop_stream::stored_history(
-            crate::loop_stream::HistoryReader::Summarizer,
-            chunk.to_vec(),
-            |message| message,
-            |_| false,
-        ),
-        options.tool_result_max_chars,
-    )
+pub(super) fn summary_chunk(
+    chunk: &[Message],
+    options: &ReductionOptions,
+    summary_profile: ProviderInputProfile,
+    prep: SummaryChunkPrep,
+) -> Vec<Message> {
+    let stored = crate::loop_stream::stored_history(
+        crate::loop_stream::HistoryReader::Summarizer,
+        chunk.to_vec(),
+        crate::loop_stream::is_request_context_message,
+        |_| false,
+        |_| true,
+    );
+    let sized = match prep {
+        SummaryChunkPrep::Pretruncated => {
+            pretruncate_tool_results(stored, options.tool_result_max_chars)
+        }
+        SummaryChunkPrep::Stripped => history::strip_tool_results(stored).0,
+    };
+    omit_unsupported_tool_result_images(sized, summary_profile)
+}
+
+fn omit_unsupported_tool_result_images(
+    messages: Vec<Message>,
+    summary_profile: ProviderInputProfile,
+) -> Vec<Message> {
+    if summary_profile.carries_tool_result_images() {
+        return messages;
+    }
+    messages
+        .into_iter()
+        .map(|message| match message {
+            Message::User { content } => Message::User {
+                content: content
+                    .into_iter()
+                    .map(|item| match item {
+                        UserContent::ToolResult(mut tool_result) => {
+                            tool_result.content = tool_result
+                                .content
+                                .into_iter()
+                                .map(|part| match part {
+                                    ToolResultContent::Image(_) => ToolResultContent::text(
+                                        crate::loop_stream::TOOL_RESULT_IMAGE_OMITTED,
+                                    ),
+                                    other => other,
+                                })
+                                .collect();
+                            UserContent::ToolResult(tool_result)
+                        }
+                        other => other,
+                    })
+                    .collect(),
+            },
+            other => other,
+        })
+        .collect()
 }
 
 async fn summary_candidate_tokens(
@@ -135,8 +243,14 @@ async fn summary_candidate_tokens(
     prior_summary: Option<&str>,
     summary_config: &crate::loop_stream::LoopConfig,
     options: &ReductionOptions,
+    prep: SummaryChunkPrep,
 ) -> Result<usize, CompactionError> {
-    let prepared_chunk = summary_chunk(chunk, options);
+    let prepared_chunk = summary_chunk(
+        chunk,
+        options,
+        summary_config.provider_input_counter.profile(),
+        prep,
+    );
     let prior_checkpoint = prior_summary.and_then(|summary| {
         let summaries = [summary.to_string()];
         crate::prompt::compaction_summary_message(&summaries)
@@ -158,20 +272,18 @@ async fn summary_candidate_tokens(
         .map_err(CompactionError::ProjectSummaryRequest)
 }
 
-pub(super) async fn summarize_checkpoint<M>(
-    model: &M,
+#[inline(never)]
+pub(super) async fn summarize_checkpoint(
+    model: &Arc<dyn DynProviderModel>,
     prepared_history: Vec<Message>,
     summary_config: crate::loop_stream::LoopConfig,
     now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
-) -> Result<ContinuationCheckpoint, CompactionError>
-where
-    M: ProviderModel,
-{
+) -> Result<ContinuationCheckpoint, CompactionError> {
     if deadline_elapsed(summary_config.deadline, now.as_ref()) {
         return Err(ReductionError::DeadlineElapsed.into());
     }
-    let guided_result = crate::loop_stream::run_loop_to_typed(
-        model.clone(),
+    let guided_result = crate::loop_stream::run_loop_to_typed_dyn(
+        Arc::clone(model),
         Message::user(compaction_request_prompt()),
         prepared_history.clone(),
         std::sync::Arc::new(Vec::new()),
@@ -201,8 +313,8 @@ where
             // The system prefix stays byte-identical to the guided attempts so
             // the provider's prompt cache still covers the chunk; the strict
             // JSON instruction rides in the final user message instead.
-            let raw = crate::loop_stream::run_loop_to_text(
-                model.clone(),
+            let raw = crate::loop_stream::run_loop_to_text_dyn(
+                Arc::clone(model),
                 Message::user(format!(
                     "{}\n\n{}",
                     compaction_request_prompt(),
@@ -214,7 +326,11 @@ where
             )
             .await
             .map_err(|fallback_error| {
-                if fallback_error.aggregate_token_budget_exhaustion().is_some() {
+                if crate::loop_stream::ProviderConfigurationGuardError::in_chain(&fallback_error)
+                    .is_some()
+                {
+                    CompactionError::ConfigurationUnavailable(Box::new(fallback_error))
+                } else if fallback_error.aggregate_token_budget_exhaustion().is_some() {
                     CompactionError::FallbackBudgetExhausted(fallback_error)
                 } else {
                     CompactionError::FallbackProviderFailure {
@@ -233,6 +349,9 @@ where
             })
         }
         Err(error) => {
+            if crate::loop_stream::ProviderConfigurationGuardError::in_chain(&error).is_some() {
+                return Err(CompactionError::ConfigurationUnavailable(Box::new(error)));
+            }
             if error.aggregate_token_budget_exhaustion().is_some() {
                 return Err(CompactionError::GuidedBudgetExhausted(error));
             }
@@ -260,6 +379,7 @@ where
             Err(CompactionError::GuidedProviderFailure {
                 deadline_context,
                 diagnostic: bounded_error_diagnostic(&ErrorChain(&error).to_string()),
+                source: Box::new(error),
             })
         }
     }

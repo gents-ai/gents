@@ -16,6 +16,7 @@ pub mod runtime_context;
 pub mod session_index;
 pub mod skill_pointer;
 pub mod surface;
+pub mod task_hooks;
 pub mod task_run;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;

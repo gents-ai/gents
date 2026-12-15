@@ -7,7 +7,7 @@ use super::{BaselineCollection, SchemaError};
 /// verifies these against Vera before accepting an existing collection owner.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct SharedTransportHome {
+pub struct SharedTransportHome {
     pub account: identity::Did,
     pub group: String,
     pub host_node: String,

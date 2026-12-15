@@ -52,7 +52,7 @@ pub use enrollment_operator::{
 };
 pub use enrollment_reconcile::{
     enrollment_authority_channel, run_enrollment_reconciler, EnrollmentAuthorityHandle,
-    EnrollmentAuthorityOwner, EnrollmentAuthorizationFence, PeerAdmissionAuthority,
+    EnrollmentAuthorityOwner, PeerAdmissionAuthority,
 };
 pub use enrollment_store::{
     ActiveEnrollment, DeniedEnrollment, EnrollmentDecisionOutcome, EnrollmentDecisionRefusal,

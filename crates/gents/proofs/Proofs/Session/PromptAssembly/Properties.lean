@@ -706,9 +706,9 @@ theorem assemble_spec (skillCount summaryCount conversationLen : Nat)
     (instructions : Option String := none) :
     assemble skillCount summaryCount conversationLen instructions =
       Slot.preamble instructions ::
-        ((List.range skillCount).map Slot.skillReminder ++
-          ((if summaryCount = 0 then [] else [Slot.summaryReminder]) ++
-            (List.range conversationLen).map Slot.conversation)) ++
+        (((if summaryCount = 0 then [] else [Slot.summaryReminder]) ++
+            (List.range conversationLen).map Slot.conversation) ++
+          (List.range skillCount).map Slot.skillReminder) ++
         [Slot.prompt] := rfl
 
 theorem assemble_head (skillCount summaryCount conversationLen : Nat)

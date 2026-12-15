@@ -1,4 +1,0 @@
----- MODULE MCSandboxDbBudget ----
-EXTENDS SandboxDbBudget
-
-====

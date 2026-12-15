@@ -1,4 +1,0 @@
----- MODULE MCStoreHandoff ----
-EXTENDS StoreHandoff
-
-====

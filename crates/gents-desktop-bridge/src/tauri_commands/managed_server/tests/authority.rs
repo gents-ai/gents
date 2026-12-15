@@ -121,7 +121,13 @@ fn invoke_on_forge_home(cmd: &str) -> (tempfile::TempDir, Vec<u8>, String) {
             cmd: cmd.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "http://tauri.localhost".parse().expect("invoke URL"),
+            url: if cfg!(any(windows, target_os = "android")) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .expect("invoke URL"),
             body: InvokeBody::Json(serde_json::json!({
                 "request": {
                     "nodeName": "Scout",
@@ -230,9 +236,9 @@ async fn reprovisioning_with_another_name_leaves_the_home_and_preference_alone()
         reviewed_for: None,
     };
     save_preference(&state, &forge).await.unwrap();
-    gents_server::server_host::ensure_standard_home(
+    gents_client_ops::server_host::ensure_standard_home(
         &gents_store::test_support::test_edge(),
-        gents_server::server_host::ProvisionOptions {
+        gents_client_ops::server_host::ProvisionOptions {
             home: node_home.clone(),
             desktop_root: state.policy.desktop_paths.root().to_path_buf(),
             node_name: "Scout".to_string(),

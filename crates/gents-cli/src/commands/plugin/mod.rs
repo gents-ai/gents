@@ -1,4 +1,4 @@
-pub(crate) mod bind;
+pub(crate) use gents_client_ops::plugin_bind as bind;
 mod build;
 mod dirs;
 mod install;
@@ -220,7 +220,7 @@ pub(crate) mod testing {
         let local = crate::commands::afterburner_build::load_and_validate(&owner, &root)
             .unwrap_or_else(|error| panic!("loading the {name} package: {error:#}"));
         let out = dir.path().join(format!("{name}.afb"));
-        let _guard = crate::commands::afterburner_build::compile_lock()
+        let _guard = gents_client_ops::test_support::compile_lock()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         crate::commands::afterburner_build::compile(&owner, &root, local, &out)
@@ -251,7 +251,7 @@ pub(crate) mod testing {
             .join("../gents/tests/fixtures/packs/bind_plugin_fixture");
         let dir = tempfile::tempdir().expect("tempdir");
         copy_tree(&source, dir.path()).expect("copying the bind_plugin_fixture pack");
-        let _guard = crate::commands::afterburner_build::compile_lock()
+        let _guard = gents_client_ops::test_support::compile_lock()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         crate::commands::pack::build::build_pack(dir.path(), None)
@@ -350,7 +350,7 @@ mod tests {
         let afb = afterburner_cloud::Afb::from_bytes(&afb_bytes).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let (pack, header) = plugin_pack(dir.path(), &afb, &afb_bytes).unwrap();
-        let (base_url, _) = crate::commands::pack::registry::tests::serve_fake_pack(
+        let (base_url, _) = gents_client_ops::test_support::serve_fake_pack(
             "noop",
             &header.version,
             pack.clone(),
@@ -389,5 +389,59 @@ mod tests {
 
         store::remove_record(home.path(), &namespace, "noop").expect("remove");
         assert!(store::list_records(home.path()).unwrap().is_empty());
+    }
+
+    #[nuclei::test]
+    async fn standalone_plugin_remove_releases_unreferenced_bytes() {
+        let home = tempfile::tempdir().unwrap();
+        let afb = gents_pack::plugin::test_fixtures::build_plugin_afb(
+            &gents_pack::plugin::test_fixtures::constant_output_wat(br#"{"standalone":true}"#),
+        );
+        let digest_hex = {
+            use sha2::Digest;
+            format!("{:x}", sha2::Sha256::digest(&afb))
+        };
+        let (mut plugin, _) = gents_pack::plugin::test_fixtures::build_plugin_pack(
+            "orphan",
+            &gents_pack::plugin::test_fixtures::constant_output_wat(br#"{"standalone":true}"#),
+            None,
+        );
+        plugin.name = "orphan".into();
+        gents_pack::plugin::install::install_from_pack(
+            home.path(),
+            &gents_pack::plugin::install::OwningPack {
+                namespace: "acme",
+                coordinate: "acme/orphan",
+                version: "1.0.0",
+                digest: &format!("sha256:{}", "c".repeat(64)),
+                gents_version: None,
+            },
+            gents_pack::plugin::install::ShippedPlugin {
+                declaration: &plugin,
+                artifact: &afb,
+                instructions: None,
+                data_unique_keys: Default::default(),
+                data_collection_fields: Default::default(),
+                data_collection_schemas: Default::default(),
+            },
+            false,
+        )
+        .unwrap();
+        assert!(gents_pack::plugin::store::read_bytes(home.path(), &digest_hex).is_ok());
+
+        let output = crate::request_helpers::capture_report(dispatch(
+            crate::cli::PluginCommand::Remove(crate::cli::PluginRemoveArgs {
+                name: "acme/orphan".into(),
+                home: Some(home.path().to_path_buf()),
+            }),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(
+            output["plugin_bytes"],
+            json!([format!("sha256:{digest_hex}")])
+        );
+        assert!(gents_pack::plugin::store::read_record(home.path(), "acme", "orphan").is_err());
+        assert!(gents_pack::plugin::store::read_bytes(home.path(), &digest_hex).is_err());
     }
 }

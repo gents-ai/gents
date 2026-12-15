@@ -1,4 +1,0 @@
----- MODULE MCStoreHandoffSuccessorCurrent ----
-EXTENDS StoreHandoff
-
-====

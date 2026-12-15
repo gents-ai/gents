@@ -274,6 +274,8 @@ inductive StoreWrapper where
   | documentDecideErrorAuthorize
   | deferredOperationErrorConfig
   | schemaInstallErrorConfigClient
+  | schemaChangeErrorClient
+  | schemaViewErrorConfigClient
   | agentSelfConfigPermissionErrorAccess
   | receiptWriteErrorWrite
   | runtimeHopCapErrorAccess
@@ -306,11 +308,13 @@ inductive StoreWrapper where
   | accountRecoveryErrorConfiguration
   | ownGrantErrorUnanswered
   | hostAdmissionErrorConfig
+  | tenantErrorStore
+  | backendProtectionErrorToolPermissionReconciliation
   deriving DecidableEq, Repr
 
 def StoreWrapper.holding : StoreWrapper → Holding
   | .packEvidenceErrorConfig | .grantSetErrorGrant | .grantSetErrorRollback
-  | .grantSetErrorRevoke => .boxed
+  | .grantSetErrorRevoke | .backendProtectionErrorToolPermissionReconciliation => .boxed
   | _ => .sourced
 
 def StoreWrapper.wrap (wrapper : StoreWrapper) (failure : Failure) : Error :=
@@ -409,13 +413,26 @@ inductive EvalWrapper where
 
 def EvalWrapper.holding (_ : EvalWrapper) : Holding := .sourced
 
-/-- `gents-toolcalls`. -/
-inductive ToolcallsWrapper where
-  | terminalWriteErrorAccess
+/-- `gents-plugin-exec`. -/
+inductive PluginExecWrapper where
   | writeFailureAccess
   deriving DecidableEq, Repr
 
+def PluginExecWrapper.holding (_ : PluginExecWrapper) : Holding := .sourced
+
+/-- `gents-toolcalls`. -/
+inductive ToolcallsWrapper where
+  | terminalWriteErrorAccess
+  deriving DecidableEq, Repr
+
 def ToolcallsWrapper.holding (_ : ToolcallsWrapper) : Holding := .sourced
+
+/-- `gents-documents`. -/
+inductive DocumentsWrapper where
+  | sourceWorkspaceErrorStore
+  deriving DecidableEq, Repr
+
+def DocumentsWrapper.holding (_ : DocumentsWrapper) : Holding := .sourced
 
 /-- The classification of `failure` held by a store owner variant. -/
 def storeWrapped (wrapper : StoreWrapper) (failure : Failure) (erasure : Erasure) :
@@ -458,12 +475,30 @@ def evalWrapped (wrapper : EvalWrapper) (failure : Failure) (erasure : Erasure) 
     Classification :=
   Error.held wrapper.holding failure erasure
 
+def pluginExecWrapped (wrapper : PluginExecWrapper) (failure : Failure) (erasure : Erasure) :
+    Classification :=
+  Error.held wrapper.holding failure erasure
+
 def toolcallsWrapped (wrapper : ToolcallsWrapper) (failure : Failure) (erasure : Erasure) :
     Classification :=
   Error.held wrapper.holding failure erasure
 
+def documentsWrapped (wrapper : DocumentsWrapper) (failure : Failure) (erasure : Erasure) :
+    Classification :=
+  Error.held wrapper.holding failure erasure
+
+theorem documents_wrapping_preserves_classification (wrapper : DocumentsWrapper)
+    (failure : Failure) (erasure : Erasure) :
+    documentsWrapped wrapper failure erasure = failure.classification :=
+  Error.held_preserves_classification wrapper.holding (by cases wrapper <;> decide) failure erasure
+
 theorem eval_wrapping_preserves_classification (wrapper : EvalWrapper) (failure : Failure)
     (erasure : Erasure) : evalWrapped wrapper failure erasure = failure.classification :=
+  Error.held_preserves_classification wrapper.holding (by cases wrapper <;> decide) failure erasure
+
+theorem pluginExec_wrapping_preserves_classification (wrapper : PluginExecWrapper)
+    (failure : Failure) (erasure : Erasure) :
+    pluginExecWrapped wrapper failure erasure = failure.classification :=
   Error.held_preserves_classification wrapper.holding (by cases wrapper <;> decide) failure erasure
 
 theorem toolcalls_wrapping_preserves_classification (wrapper : ToolcallsWrapper)

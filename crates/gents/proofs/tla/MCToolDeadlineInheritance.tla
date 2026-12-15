@@ -1,4 +1,0 @@
----- MODULE MCToolDeadlineInheritance ----
-EXTENDS ToolDeadlineInheritance
-
-====

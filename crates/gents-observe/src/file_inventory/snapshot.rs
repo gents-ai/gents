@@ -18,8 +18,8 @@ use sha2::{Digest, Sha256};
 #[error("{0}")]
 struct InventoryRejection(&'static str);
 
-#[cfg(test)]
-fn refusal_reason(
+#[cfg(any(test, feature = "test-fixtures"))]
+pub fn refusal_reason(
     error: &anyhow::Error,
 ) -> gents_protocol::file_inventory::FileInventoryRefusalReason {
     use gents_protocol::file_inventory::FileInventoryRefusalReason;
@@ -771,4 +771,104 @@ impl FileInventorySnapshot {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_request_coverage_uses_only_selected_physical_scope() {
+        gents_lean_vocab::families::file_inventory_contracts_request_coverage::replay(|input| {
+            let document = |id: u64| format!("document-{id:020}");
+            let image = |image: &gents_lean_vocab::families::file_inventory_contracts_request_coverage::ImageWire| match (image.kind.as_str(), &image.content_hash) {
+                ("file", Some(content_hash)) => gents_protocol::file_inventory::FileImageMetadata::File {
+                    content_hash: content_hash.clone(),
+                },
+                ("missing", None) => gents_protocol::file_inventory::FileImageMetadata::Missing {},
+                _ => panic!("unmodeled image {image:?}"),
+            };
+            let mut facts = Vec::new();
+            let mut probes = Vec::new();
+            for row in &input.snapshot.tools {
+                let tool = &row.tool;
+                let scope = FileImageScope {
+                    node_did: tool.scope.node.clone(),
+                    session_id: tool.scope.session.clone(),
+                    requester_did: tool.scope.requester.clone(),
+                };
+                let capture = match (row.capture.kind.as_str(), &row.capture.projection) {
+                    ("pending", None) => Capture::Pending,
+                    ("unknown", None) => Capture::Unknown,
+                    ("observed", Some(value)) => Capture::Observed {
+                        projection: Box::new(Projection {
+                            doc_id: document(value.id),
+                            tool_call_doc_id: document(tool.id),
+                            observation_doc_id: value.observation.map(document),
+                            verified_unchanged: Some(value.verified_unchanged)
+                                .filter(|value| *value),
+                            request_doc_id: document(tool.request),
+                            node_did: scope.node_did.clone(),
+                            session_id: scope.session_id.clone(),
+                            requester_did: scope.requester_did.clone(),
+                            changes: value
+                                .changes
+                                .iter()
+                                .map(|change| FileChangeMetadata {
+                                    root: change.root.clone(),
+                                    path: change.path.clone(),
+                                    before: image(&change.before),
+                                    after: image(&change.after),
+                                })
+                                .collect(),
+                        }),
+                        owner: scope.node_did.clone(),
+                    },
+                    other => panic!("unmodeled capture {other:?}"),
+                };
+                probes.push(FileInventoryEntry {
+                    tool_call_doc_id: document(tool.id),
+                    request_doc_id: document(tool.request),
+                    scope: scope.clone(),
+                    projection_doc_id: String::new(),
+                    observation_doc_id: String::new(),
+                    change: FileChangeMetadata {
+                        root: String::new(),
+                        path: String::new(),
+                        before: gents_protocol::file_inventory::FileImageMetadata::Missing {},
+                        after: gents_protocol::file_inventory::FileImageMetadata::Missing {},
+                    },
+                    order: None,
+                    request_coverage: None,
+                });
+                facts.push(ToolFact {
+                    tool_call_doc_id: document(tool.id),
+                    request_doc_id: document(tool.request),
+                    scope,
+                    state: tool.state.clone(),
+                    accepted_header_doc_id: Some("accepted".into()),
+                    execution_generation: Some("generation".into()),
+                    capture,
+                    order: None,
+                });
+            }
+            apply_request_coverage(&facts, &mut probes);
+            probes
+                .into_iter()
+                .map(|probe| {
+                    let coverage = probe.request_coverage.expect("every selected tool has coverage");
+                    gents_lean_vocab::families::file_inventory_contracts_request_coverage::ToolCoverage {
+                        tool: probe
+                            .tool_call_doc_id
+                            .strip_prefix("document-")
+                            .unwrap()
+                            .parse()
+                            .unwrap(),
+                        coverage: gents_lean_vocab::families::file_inventory_contracts_request_coverage::Coverage {
+                            entries: coverage.entries,
+                            pending: coverage.pending,
+                            unknown: coverage.unknown,
+                        },
+                    }
+                })
+                .collect()
+        });
+    }
+}

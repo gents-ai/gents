@@ -19,8 +19,8 @@ pub use gents_protocol::schemas::{
     OAUTH_CREDENTIAL as OAUTH_CREDENTIAL_SCHEMA,
     PEER_PAIRING_APPLIED as PEER_PAIRING_APPLIED_SCHEMA,
     PEER_PAIRING_DESIRED as PEER_PAIRING_DESIRED_SCHEMA,
-    PROJECTION_ACP_BINDING as PROJECTION_ACP_BINDING_SCHEMA, RUNTIME_ALL,
-    SCHEDULE as SCHEDULE_SCHEMA, TASK as TASK_SCHEMA, TOOLS as TOOLS_SCHEMA,
+    PROJECTION_ACP_BINDING as PROJECTION_ACP_BINDING_SCHEMA, PRUNE_ENTRY as PRUNE_ENTRY_SCHEMA,
+    RUNTIME_ALL, SCHEDULE as SCHEDULE_SCHEMA, TASK as TASK_SCHEMA, TOOLS as TOOLS_SCHEMA,
     TOOL_SERVICE_HEALTH_STATE as TOOL_SERVICE_HEALTH_STATE_SCHEMA,
     TOOL_SERVICE_REGISTRY as TOOL_SERVICE_REGISTRY_SCHEMA,
 };
@@ -188,7 +188,7 @@ mod legacy_backend_tests {
                 nuclei::fs::write(data.join("stray"), b"not fresh").await?;
             }
             let key = crate::local::store_key::StoreKey::from_host(&[5; 32])?;
-            let identity_path = home.join("node.key");
+            let identity_path = home.join(crate::local::home::HOME_NODE_KEY_FILE_NAME);
             let runtime = nuclei::task::spawn_blocking(
                 move || -> anyhow::Result<std::sync::Arc<dyn NodeIdentity>> {
                     Ok(std::sync::Arc::new(

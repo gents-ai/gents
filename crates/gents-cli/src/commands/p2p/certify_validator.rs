@@ -1,33 +1,28 @@
 use anyhow::{ensure, Context as _, Result};
-use gents_p2p::device_channel::RemoteDevice;
-use gents_store::{
-    config_client::ConfigAccess,
-    local::document_acp::{
-        device_transport::{enroll_local_validator_transport, enroll_validator_transport},
-        enroll_voter, HomeDesk,
-    },
+use gents_shared_home::{
+    device_channel::RemoteDevice,
+    device_transport::{enroll_local_validator_transport, enroll_validator_transport},
+    enroll_voter, HomeDesk,
 };
+use gents_store::config_client::ConfigAccess;
 
 use crate::cli::args::CertifyValidatorArgs;
 
 pub(super) async fn run(args: CertifyValidatorArgs) -> Result<()> {
-    let resolved =
-        crate::resolve_config_access_inner(args.home.as_deref(), None, true, None).await?;
+    let resolved = gents_client_ops::access::resolve_local_operator_access(
+        args.home.as_deref(),
+        Some(&args.device),
+    )
+    .await?
+    .context("stop the active home's app before certifying a transport key")?;
     let node = resolved
         .access
         .local_node()
         .context("stop the active home's app before certifying a transport key")?;
     let result = async {
-        let data = crate::default_data_dir(&resolved.home);
-        let store_key = resolved
-            .store_key
-            .as_ref()
-            .context("the home key is unavailable")?;
-        let endpoint = resolved
-            .endpoint
-            .clone()
-            .context("the account signer is unavailable")?;
-        let owner = ConfigAccess::Graphql(endpoint);
+        let data = gents_service::home_state::default_data_dir(&resolved.home);
+        let store_key = &resolved.store_key;
+        let owner = ConfigAccess::Graphql(resolved.endpoint);
         let desk = std::sync::Arc::new(
             HomeDesk::open(&data, store_key)?.context("this home has no device desk")?,
         );

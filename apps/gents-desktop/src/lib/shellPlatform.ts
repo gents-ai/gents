@@ -31,6 +31,10 @@ export function isMobileTauriShell(): boolean {
   return inTauri() && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 }
 
+export function isDesktopTauriShell(): boolean {
+  return inTauri() && !isMobileTauriShell();
+}
+
 export function supportsLocalManagedServer(): boolean {
   return !inTauri() || isMacTauriShell() || isLinuxTauriShell();
 }

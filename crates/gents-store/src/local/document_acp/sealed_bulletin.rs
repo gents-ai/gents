@@ -88,6 +88,17 @@ impl BulletinSetup {
             account.is_none() || matches!(&self, Self::EnrollSigningKey),
             "admit shared-home devices through pairing"
         );
+        let account_signer = match &account {
+            Some(account) => {
+                let owner = owner.context("the account signer is unavailable")?;
+                ensure!(
+                    owner.signs_as_account(account),
+                    "the signer does not own this home"
+                );
+                Some((owner, account))
+            }
+            None => None,
+        };
         let expires_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + 300;
         let request = match self {
             Self::AdmitDevice(bytes) => {
@@ -100,26 +111,33 @@ impl BulletinSetup {
             Self::EnrollSigningKey => prepare_node_hybrid_enrollment(node, expires_at).await?,
         };
         let digest = request.signing_digest()?;
-        let signature = match account {
-            Some(account) => {
-                owner
-                    .context("the account signer is unavailable")?
-                    .sign_as_account(&account, &digest)
-                    .await?
-            }
+        let signature = match account_signer {
+            Some((owner, account)) => owner.sign_as_account(account, &digest).await?,
             None => operator.sign(&digest).await?,
         };
-        hosted
-            .administer(&SignedAdministrativeRequest {
-                request,
-                approvals: vec![OperatorApproval {
-                    signer: 0,
-                    signature: hex::encode(signature),
-                    webauthn: None,
-                }],
-            })
-            .await?;
-        Ok(())
+        let signed = SignedAdministrativeRequest {
+            request,
+            approvals: vec![OperatorApproval {
+                signer: 0,
+                signature: hex::encode(signature),
+                webauthn: None,
+            }],
+        };
+        loop {
+            match hosted.administer(&signed).await {
+                Ok(()) => return Ok(()),
+                Err(
+                    error @ vera_embedded::Error::Host(vera_embedded::HostError::Administration(_)),
+                ) => {
+                    // A missing receipt leaves the outcome unknown. Retry only the signed request.
+                    nuclei::time::sleep(std::time::Duration::from_secs(1)).await;
+                    if SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() >= expires_at {
+                        return Err(error.into());
+                    }
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
     }
 }
 

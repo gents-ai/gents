@@ -3,5 +3,5 @@
   "description": "The main view speaks for the app's one menu bar icon.",
   "windows": ["main"],
   "platforms": ["macOS"],
-  "permissions": ["menu-bar-attention"]
+  "permissions": ["menu-bar-status"]
 }

@@ -424,25 +424,24 @@ where
                 .get(agent_did)
                 .cloned()
                 .expect("validated runnable/tool-surface keyset parity");
+            let agent_config = resolved_snapshot
+                .agent_with_tools(agent_did)
+                .expect("validated runnable/tool-configuration keyset parity");
+            let layout = WorkerLayout::for_agent(
+                agent_config.agent.request_workers,
+                agent_config.agent.wait_cap,
+            );
             staged.insert(
                 agent_did.clone(),
                 spawn_slot_with_layout(
                     SlotConfig {
-                        agent_config: resolved_snapshot
-                            .agent_with_tools(agent_did)
-                            .expect("validated runnable/tool-configuration keyset parity"),
+                        agent_config,
                         tool_surface,
                         generation,
                         retry_policy: self.retry_policy.clone(),
                         failure_policy: self.slot_failure_policy.clone(),
                     },
-                    WorkerLayout::for_agent(
-                        resolved_snapshot
-                            .agent_with_tools(agent_did)
-                            .expect("validated runnable/tool-configuration keyset parity")
-                            .agent
-                            .request_workers,
-                    ),
+                    layout,
                     self.runner.clone(),
                     shutdown.clone(),
                 ),

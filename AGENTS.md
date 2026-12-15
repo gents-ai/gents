@@ -15,16 +15,15 @@ owns everything it uses.
 | --- | --- | --- |
 | Vocabulary | `gents-schemas`, `gents-protocol`, `gents-lean-vocab`, `gents-loop`, `gents-claude` | SDL and access policy; wire types, operation contracts, typed queries; Lean case decoders; the provider turn loop and provider input; the Claude wire protocol |
 | Store | `gents-store` | DefraDB access, transactions, identity, ACP |
-| Documents | `gents-documents` | Configuration documents, desired state |
-| Inference, P2P | `gents-inference`, `gents-p2p` | Backends and accounts; peers, enrollment, sync |
+| Documents, P2P, Shared home | `gents-documents`, `gents-p2p`, `gents-shared-home` | Configuration documents, desired state; peers, enrollment, sync; multi-device shared-home switchover, handover, pairing, device channel |
+| Inference | `gents-inference` | Backends and accounts |
 | Packs | `gents-pack` | Packs, the plugin runner |
 | Session | `gents-session` | Requests, sessions, the lifecycle hook seam |
-| Tools | `gents-tools` | The tool surface, the Engineer's self-config |
-| Tool calls | `gents-toolcalls` | Tool-call lifecycle, background jobs |
-| Automation | `gents-automation` | Triggers, tasks, callbacks, Goals |
-| Observe | `gents-observe` | Timelines, trace export |
+| Tools, Observe | `gents-tools`, `gents-observe` | The tool surface, the Engineer's self-config; timelines, trace export, file inventory |
+| Plugin exec | `gents-plugin-exec` | Plugin executor, host call dispatch, plugin data writes |
+| Tool calls, Automation | `gents-toolcalls`, `gents-automation` | Tool-call lifecycle, background jobs; triggers, tasks, callbacks, Goals |
 | Root | `gents` | The runtime and its composition |
-| Host, clients | `gents-host`, `gents-service`, `gents-cli`, `gents-shell`, `gents-eval`, `gents-desktop*`, `gents-client-host`, `gents-media-host`, `apps/`, `packages/` | Serving, service supervision, adapters, presentation |
+| Host, clients | `gents-host`, `gents-service`, `gents-client-ops`, `gents-cli`, `gents-shell`, `gents-eval`, `gents-desktop*`, `gents-client-host`, `gents-media-host`, `apps/`, `packages/` | Serving, service supervision, adapters, presentation |
 | Unlayered leaves | `gents-chatgpt-login`, `gents-claude-login`, `gents-login-ui`, `gents-fs-runner`, `gents-core-packs`, `gents-lean-contract`, `gents-workspace-hack` | Login flows, the filesystem runner, core pack archives, the Lean contract loader, hakari feature unification |
 
 | Embedding leaf | `gents-memory-embed` | The bundled in-process multilingual embedder and its weights |
@@ -148,7 +147,7 @@ an exception names its file, its exact count and its reason.
 | Every Rust file under `src/` or `tests/` is compiled by a target (no dead source). | `every_rust_source_is_compiled` |
 | Tests never touch the host's service manager: whatever reaches `gents-service` or spawns `gents` enables its `test-home-guard` from dev-dependencies. | `service_isolation_stays_test_only`, `tests_reaching_the_service_manager_are_isolated` |
 | One integration binary per crate (`tests/integration.rs` with `#[path]` modules); separate binaries only for process-wide state, listed with the reason. | `integration_tests_share_one_binary_per_crate` |
-| TLS and crypto stay unified on `ring`; duplicate crypto and Wasmtime/Cranelift majors in `Cargo.lock` only shrink. | `single_tls_crypto_provider`, `crypto_major_versions_only_shrink`, `wasmtime_and_cranelift_duplicates_only_shrink` |
+| TLS and crypto stay unified on `aws-lc-rs`; duplicate crypto and Wasmtime/Cranelift majors in `Cargo.lock` only shrink. | `single_tls_crypto_provider`, `crypto_major_versions_only_shrink`, `wasmtime_and_cranelift_duplicates_only_shrink` |
 | Log with `tracing`, never `println!`. | review |
 
 DefraDB's execution boundaries hold: autocommit prepares remote inputs on the

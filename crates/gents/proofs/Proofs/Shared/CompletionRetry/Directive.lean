@@ -1,4 +1,5 @@
 import Proofs.Shared.CompletionRetry.Transition
+import Proofs.Shared.RenderedCapture
 
 /-!
 The directive each native retry entry point returns, projected from the retry
@@ -152,6 +153,26 @@ def run (p : Policy) : State → List Step → List Outcome
       out ++ match next with
         | none => []
         | some t => run p t rest
+
+structure CaptureTimeoutOutcome where
+  issued : Bool
+  retryTransport : Bool
+  retryCount : Nat
+  deriving DecidableEq, Repr
+
+/-- An unconfirmed capture times out before the provider can answer. The
+transport reports a pre-stream failure and each retry spends the same
+completion budget as a network failure. -/
+def captureTimeouts (p : Policy) (attempts : Nat) : List CaptureTimeoutOutcome :=
+  let send := RenderedCapture.transportSend .inference .responses .json true false true
+  if send.refusedAt != some .persist then [] else
+  let timeout : Step := ⟨.preStream, FailureOrigin.retryableTransport.class, "", false⟩
+  (run p (start p 0 none) (List.replicate attempts timeout)).map fun outcome =>
+    ⟨send.issued, outcome.kind == .retryTransport, outcome.retryCount⟩
+
+theorem capture_timeout_never_issues (p : Policy) (attempts : Nat) :
+    ∀ outcome ∈ captureTimeouts p attempts, outcome.issued = false := by
+  simp [captureTimeouts, RenderedCapture.transportSend]
 
 /-- A turn with tool effects is never retried by retraction. -/
 theorem effects_turn_is_never_retracted (p : Policy) (s : State) :

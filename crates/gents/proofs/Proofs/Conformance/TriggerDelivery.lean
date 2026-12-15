@@ -1,6 +1,7 @@
 import Proofs.Automation.Triggers.Durable
 import Proofs.Automation.EventDelivery.Durable
 import Proofs.Conformance.ContractTypes
+import Proofs.Conformance.Functions.Session
 import Proofs.Conformance.Family
 import Proofs.Automation.Triggers.SessionKey
 import Proofs.Automation.Triggers.FireBudget
@@ -770,6 +771,57 @@ def fireBudgetAdmission : Family FireBudgetInput FireBudgetOutput where
     { name := "replay_spends_no_budget", configured := some 1, priorAges := [10], replay := true }]
   model := fireBudgetOutcome
 
+structure ActorFireBudgetInput where
+  name : String
+  budget : Nat
+  steps : List String
+  deriving Lean.ToJson
+
+structure ActorFireBudgetEntry where
+  actor : String
+  sequence : Nat
+  deriving Lean.ToJson
+
+structure ActorFireBudgetOutput where
+  admitted : List ActorFireBudgetEntry
+  exhaustedSteps : Nat
+  deriving Lean.ToJson
+
+/-- Replays sequential distinct-arrival admissions across one or more target
+agents using `Triggers.FireBudget.commitActorBudgeted`, returning each admitted
+receipt's `(actor, fire_sequence)` in admission order and the number of steps
+stopped by per-actor budget exhaustion. -/
+def actorScopedFireBudgetOutcome (scenario : ActorFireBudgetInput) : ActorFireBudgetOutput :=
+  let init : List Triggers.FireBudget.ActorReceipt × List ActorFireBudgetEntry × Nat × Nat :=
+    ([], [], 0, 7200)
+  let (_, entries, exhausted, _) := scenario.steps.foldl
+    (fun (receipts, acc, ex, now) actor =>
+      let seen := Triggers.FireBudget.actorReceipts actor receipts
+      match Triggers.FireBudget.commitActorBudgeted receipts actor (some scenario.budget) now seen with
+      | some (after, false) =>
+          let seq := Triggers.FireBudget.nextMaxSequence actor seen
+          (after, acc ++ [{ actor, sequence := seq }], ex, now + 10)
+      | some (after, true) =>
+          (after, acc, ex + 1, now + 10)
+      | none =>
+          (receipts, acc, ex, now + 10))
+    init
+  { admitted := entries, exhaustedSteps := exhausted }
+
+@[conformance_family]
+def actorScopedFireBudget : Family ActorFireBudgetInput ActorFireBudgetOutput where
+  inputs := [
+    { name := "retarget_a_to_b_starts_b_at_zero"
+      budget := 10
+      steps := ["agent-a", "agent-b", "agent-b"] },
+    { name := "retarget_back_to_a_resumes_a_sequence"
+      budget := 10
+      steps := ["agent-a", "agent-b", "agent-a"] },
+    { name := "retarget_gives_b_its_own_budget_after_a_fills_budget"
+      budget := 1
+      steps := ["agent-a", "agent-b", "agent-b"] }]
+  model := actorScopedFireBudgetOutcome
+
 @[conformance_family]
 def fireBudgetConfig : Family FireBudgetConfigInput Bool where
   inputs := [
@@ -796,6 +848,8 @@ structure ObservedClaimInput where
   candidate : ClaimObservation
   rows : List ClaimObservation
   deriving Lean.ToJson
+
+attribute [conformance_function] Triggers.Durable.sessionFollowupAllowed
 
 def observedClaimCases : List ObservedClaimInput :=
   let old : ClaimObservation := { document := "old", owner := "owner", session := "session" }

@@ -474,7 +474,7 @@ pub(super) fn decide_idle_resume(
             ContinuationRefusal::Illegal("goal session still has unfinished requests").into(),
         );
     }
-    let state = goal.state().context("goal has an unknown status")?;
+    let state = crate::goal::GoalState::of(goal).context("goal has an unknown status")?;
     let post = state
         .step(GoalAction::Resume)
         .ok_or(ContinuationRefusal::Illegal(
@@ -553,7 +553,7 @@ pub(super) fn resume_state_input(
 
 /// A paused Goal resuming the work its session still holds.
 pub(super) fn busy_resume_post(goal: &GoalDocument) -> Result<GoalState> {
-    let state = goal.state().context("goal has an unknown status")?;
+    let state = crate::goal::GoalState::of(goal).context("goal has an unknown status")?;
     anyhow::ensure!(
         state.status == GoalStatus::Paused,
         "only a paused goal can resume current work"

@@ -238,7 +238,7 @@ async fn agent_create_and_clone_text_is_pinned() {
 }
 
 const PINNED: &str = r###"## help ["agent","create","--help"] (ok)
-agent [preview] create  options: display-name, system-prompt, preset (readonly|write), profile; readonly permits shell commands; to forbid shell set host.bash.mode Off; optional description, root, context-id; argv switch --default
+agent [preview] create  options: display-name, system-prompt, profile; preset is for host workspace agents — requires options.root; readonly permits shell commands; to forbid shell set host.bash.mode Off; optional preset (readonly|write), description, root, context-id; argv switch --default
 ID is allocated by the runtime as a fresh agent_did, not from options.display-name; the receipt returns it with the Context ID in agent.context_id. Omit target_id and set/clear. For later changes use agent update or context update with the returned ID.
 options.profile is required (a published profile ID from ["profile","list"]); pass it in options, not set.
 Pass options.context-id to bind an existing AgentContext unchanged instead of allocating a new Context/Tools (omit system-prompt, preset and root).

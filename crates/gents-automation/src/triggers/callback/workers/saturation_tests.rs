@@ -16,12 +16,12 @@ use gents_documents::apply_desired_state_plan;
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_pack::plugin::store;
 use gents_pack::plugin::test_fixtures::{asking_plugin_wat, installed_plugin};
+use gents_plugin_exec::executor::PluginExecutor;
 use gents_store::config_client::ConfigAccess;
 use gents_store::subscription_source::UpdateSubscriptionSource;
 use gents_store::test_support::{
     fixture_agent_access, fixture_agent_did, FIXTURE_AGENT_NONCE, STALL_CEILING,
 };
-use gents_toolcalls::plugin::executor::PluginExecutor;
 
 const CALLBACK: &str = "saturation";
 

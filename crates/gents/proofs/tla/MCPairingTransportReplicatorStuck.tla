@@ -1,4 +1,0 @@
----- MODULE MCPairingTransportReplicatorStuck ----
-EXTENDS PairingTransport
-
-====

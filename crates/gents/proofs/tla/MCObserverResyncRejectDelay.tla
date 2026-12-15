@@ -1,4 +1,0 @@
----- MODULE MCObserverResyncRejectDelay ----
-EXTENDS ObserverResync
-
-====

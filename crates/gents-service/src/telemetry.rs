@@ -112,7 +112,7 @@ pub fn init(
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_log_filter)),
     );
     let native = system_log
-        .then(|| gents::runtime::native_logging::layer("runtime"))
+        .then(|| gents_session::native_logging::layer("runtime"))
         .flatten();
     let console = native.is_none();
 

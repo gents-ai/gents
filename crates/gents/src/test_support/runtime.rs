@@ -9,7 +9,7 @@ use gents_protocol::row::AgentRequest;
 use gents_session::request::watcher::Watcher;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
-use gents_toolcalls::call::task_hooks::{HookAttempt, ManagedTaskHookExec, TaskHookExec};
+use gents_tools::task_hooks::{HookAttempt, ManagedTaskHookExec, TaskHookExec};
 use nuclei::sync::{mpsc, Notify};
 
 use crate::runtime::agent::SlotFailurePolicy;

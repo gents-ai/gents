@@ -12,98 +12,64 @@ mod tests;
 impl ClientRuntime {
     pub async fn delete_skill(&self, skill_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let result = gents::client_operations::delete_skill_on(&access, source_node_did, skill_id)
-            .await
-            .map(|_| ());
-
-        match result {
-            Ok(()) => {
-                let refresh_result = self.refresh_node(source_node_did).await;
-                complete_confirmed_delete(
-                    self.stores.ensure(source_node_did).as_ref(),
-                    &self.last_mutation_error,
-                    refresh_result,
-                    "delete skill",
-                    "config_skill_delete",
-                    skill_id,
-                    |rows| prune_deleted_skill_rows(rows, source_node_did, skill_id),
-                );
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("delete skill", error)),
-        }
+        let deleted =
+            gents::client_operations::delete_skill_on(&access, source_node_did, skill_id).await;
+        self.finish_config_delete(
+            deleted.map(|_| ()),
+            "delete skill",
+            "config_skill_delete",
+            skill_id,
+            source_node_did,
+            |rows| {
+                rows.skills
+                    .retain(|row| !(row.skill_id == skill_id && row.node_did == source_node_did))
+            },
+        )
+        .await
     }
 
     pub async fn delete_task(&self, task_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let result = async {
-            let deleted =
-                gents::client_operations::delete_task_on(&access, source_node_did, task_id).await?;
-            if deleted == 0 {
-                bail!("no Task document with task_id {task_id:?}");
-            }
-            Ok(())
-        }
-        .await;
-        self.finish_automation_delete(
-            result,
+        let deleted =
+            gents::client_operations::delete_task_on(&access, source_node_did, task_id).await;
+        self.finish_config_delete(
+            confirm_deleted(deleted, "Task", "task_id", task_id),
             "delete task",
             "config_task_delete",
             task_id,
             source_node_did,
-            |rows| {
-                rows.tasks.retain(|row| row.task_id != task_id);
-            },
+            |rows| rows.tasks.retain(|row| row.task_id != task_id),
         )
         .await
     }
 
     pub async fn delete_schedule(&self, schedule_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let result = async {
-            let deleted =
-                gents::client_operations::delete_schedule_on(&access, source_node_did, schedule_id)
-                    .await?;
-            if deleted == 0 {
-                bail!("no Schedule document with schedule_id {schedule_id:?}");
-            }
-            Ok(())
-        }
-        .await;
-        self.finish_automation_delete(
-            result,
+        let deleted =
+            gents::client_operations::delete_schedule_on(&access, source_node_did, schedule_id)
+                .await;
+        self.finish_config_delete(
+            confirm_deleted(deleted, "Schedule", "schedule_id", schedule_id),
             "delete schedule",
             "config_schedule_delete",
             schedule_id,
             source_node_did,
-            |rows| {
-                rows.schedules.retain(|row| row.schedule_id != schedule_id);
-            },
+            |rows| rows.schedules.retain(|row| row.schedule_id != schedule_id),
         )
         .await
     }
 
     pub async fn delete_trigger(&self, trigger_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let result = async {
-            let deleted =
-                gents::client_operations::delete_trigger_on(&access, source_node_did, trigger_id)
-                    .await?;
-            if deleted == 0 {
-                bail!("no Trigger document with trigger_id {trigger_id:?}");
-            }
-            Ok(())
-        }
-        .await;
-        self.finish_automation_delete(
-            result,
+        let deleted =
+            gents::client_operations::delete_trigger_on(&access, source_node_did, trigger_id).await;
+        self.finish_config_delete(
+            confirm_deleted(deleted, "Trigger", "trigger_id", trigger_id),
             "delete trigger",
             "config_trigger_delete",
             trigger_id,
             source_node_did,
-            |rows| {
-                rows.triggers.retain(|row| row.trigger_id != trigger_id);
-            },
+            |rows| rows.triggers.retain(|row| row.trigger_id != trigger_id),
         )
         .await
     }
@@ -114,28 +80,21 @@ impl ClientRuntime {
         source_node_did: &str,
     ) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let result = async {
-            let deleted = gents::client_operations::delete_inference_backend_on(
-                &access,
-                source_node_did,
-                backend_id,
-            )
-            .await?;
-            if deleted == 0 {
-                bail!("no InferenceBackend document with backend_id {backend_id:?}");
-            }
-            Ok(())
-        }
+        let deleted = gents::client_operations::delete_inference_backend_on(
+            &access,
+            source_node_did,
+            backend_id,
+        )
         .await;
-        self.finish_automation_delete(
-            result,
+        self.finish_config_delete(
+            confirm_deleted(deleted, "InferenceBackend", "backend_id", backend_id),
             "delete inference backend",
             "config_backend_delete",
             backend_id,
             source_node_did,
             |rows| {
                 rows.inference_backends
-                    .retain(|row| row.backend_id != backend_id);
+                    .retain(|row| row.backend_id != backend_id)
             },
         )
         .await
@@ -147,28 +106,21 @@ impl ClientRuntime {
         source_node_did: &str,
     ) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let result = async {
-            let deleted = gents::client_operations::delete_inference_profile_on(
-                &access,
-                source_node_did,
-                profile_id,
-            )
-            .await?;
-            if deleted == 0 {
-                bail!("no InferenceProfile document with profile_id {profile_id:?}");
-            }
-            Ok(())
-        }
+        let deleted = gents::client_operations::delete_inference_profile_on(
+            &access,
+            source_node_did,
+            profile_id,
+        )
         .await;
-        self.finish_automation_delete(
-            result,
+        self.finish_config_delete(
+            confirm_deleted(deleted, "InferenceProfile", "profile_id", profile_id),
             "delete inference profile",
             "config_profile_delete",
             profile_id,
             source_node_did,
             |rows| {
                 rows.inference_profiles
-                    .retain(|row| row.profile_id != profile_id);
+                    .retain(|row| row.profile_id != profile_id)
             },
         )
         .await
@@ -176,18 +128,17 @@ impl ClientRuntime {
 
     pub async fn delete_tools(&self, tools_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let result = gents::client_operations::delete_tools_on(&access, source_node_did, tools_id)
-            .await
-            .map(|_| ());
-        self.finish_automation_delete(
-            result,
+        let deleted =
+            gents::client_operations::delete_tools_on(&access, source_node_did, tools_id).await;
+        self.finish_config_delete(
+            deleted.map(|_| ()),
             "delete tools",
             "config_tools_delete",
             tools_id,
             source_node_did,
             |rows| {
                 rows.tools
-                    .retain(|row| row.tools_id != tools_id || row.node_did != source_node_did);
+                    .retain(|row| row.tools_id != tools_id || row.node_did != source_node_did)
             },
         )
         .await
@@ -195,22 +146,21 @@ impl ClientRuntime {
 
     pub async fn delete_tool_service(&self, service_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let result = gents::client_operations::delete_tool_service_registry_on(
+        let deleted = gents::client_operations::delete_tool_service_registry_on(
             &access,
             source_node_did,
             service_id,
         )
-        .await
-        .map(|_| ());
-        self.finish_automation_delete(
-            result,
+        .await;
+        self.finish_config_delete(
+            deleted.map(|_| ()),
             "delete tool service",
             "config_tool_service_delete",
             service_id,
             source_node_did,
             |rows| {
                 rows.tool_service_registries
-                    .retain(|row| row.service_id != service_id);
+                    .retain(|row| row.service_id != service_id)
             },
         )
         .await
@@ -218,25 +168,17 @@ impl ClientRuntime {
 
     pub async fn delete_agent(&self, agent_did: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let result = async {
-            let deleted =
-                gents::client_operations::delete_agent_on(&access, source_node_did, agent_did)
-                    .await?;
-            if deleted == 0 {
-                bail!("no Agent document with agent_did {agent_did:?}");
-            }
-            Ok(())
-        }
-        .await;
-        self.finish_automation_delete(
-            result,
+        let deleted =
+            gents::client_operations::delete_agent_on(&access, source_node_did, agent_did).await;
+        self.finish_config_delete(
+            confirm_deleted(deleted, "Agent", "agent_did", agent_did),
             "delete agent",
             "config_agent_delete",
             agent_did,
             source_node_did,
             |rows| {
                 rows.agents
-                    .retain(|row| row.agent_did != agent_did || row.node_did != source_node_did);
+                    .retain(|row| row.agent_did != agent_did || row.node_did != source_node_did)
             },
         )
         .await
@@ -244,33 +186,21 @@ impl ClientRuntime {
 
     pub async fn delete_context(&self, context_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let result = async {
-            let deleted = gents::client_operations::delete_agent_context_on(
-                &access,
-                source_node_did,
-                context_id,
-            )
-            .await?;
-            if deleted == 0 {
-                bail!("no AgentContext document with context_id {context_id:?}");
-            }
-            Ok(())
-        }
-        .await;
-        self.finish_automation_delete(
-            result,
+        let deleted =
+            gents::client_operations::delete_agent_context_on(&access, source_node_did, context_id)
+                .await;
+        self.finish_config_delete(
+            confirm_deleted(deleted, "AgentContext", "context_id", context_id),
             "delete context",
             "config_context_delete",
             context_id,
             source_node_did,
-            |rows| {
-                rows.contexts.retain(|row| row.context_id != context_id);
-            },
+            |rows| rows.contexts.retain(|row| row.context_id != context_id),
         )
         .await
     }
 
-    async fn finish_automation_delete(
+    async fn finish_config_delete(
         &self,
         result: Result<()>,
         action_label: &str,
@@ -298,9 +228,16 @@ impl ClientRuntime {
     }
 }
 
-fn prune_deleted_skill_rows(rows: &mut ClientStoreRows, node_did: &str, skill_id: &str) {
-    rows.skills
-        .retain(|row| !(row.skill_id == skill_id && row.node_did == node_did));
+pub(super) fn confirm_deleted(
+    deleted: Result<usize>,
+    document: &str,
+    key: &str,
+    id: &str,
+) -> Result<()> {
+    if deleted? == 0 {
+        bail!("no {document} document with {key} {id:?}");
+    }
+    Ok(())
 }
 
 fn complete_confirmed_delete(

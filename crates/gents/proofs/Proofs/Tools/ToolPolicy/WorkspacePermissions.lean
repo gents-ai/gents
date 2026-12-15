@@ -288,12 +288,12 @@ def ApprovalKind.wireName : ApprovalKind → String
   | .command => "command"
   | .fileMutation => "fileMutation"
 
-structure Case where
+structure RoutingInput where
   input : Input
   review : Review
   reviewedGrant : Grant
 
-def cases : List Case := Id.run do
+def cases : List RoutingInput := Id.run do
   let current : Scope := { workspace := 1, revision := 2 }
   let same : Grant := { scope := current, action := 3 }
   let stale : Grant := { scope := { current with revision := 1 }, action := 3 }
@@ -571,13 +571,13 @@ def resolutionCases : List ResolutionCase := Id.run do
           rows := rows ++ [(⟨entries, workspace, session, bound⟩ : ResolutionCase)]
   return rows
 
-structure WriteCase where
+structure SelectionInput where
   previous : Option Preference
   expected : Nat
   mode : Mode
   requestedTask : Option Nat
 
-def writeCases : List WriteCase := Id.run do
+def writeCases : List SelectionInput := Id.run do
   let mut rows := []
   let previous : List (Option Preference) := none :: ([0, 1, maxRevision].flatMap fun revision =>
     [Mode.ask, .autoReview, .fullAccess].flatMap fun mode =>

@@ -1,4 +1,0 @@
----- MODULE MCSandboxDbBudgetUnserializedSub ----
-EXTENDS SandboxDbBudget
-
-====

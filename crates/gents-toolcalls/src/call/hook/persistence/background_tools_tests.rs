@@ -556,7 +556,7 @@ async fn timeout_decision_is_owned_before_cleanup_and_later_cancel() {
     for case in
         gents_lean_vocab::families::process_stop_timeout_before_cleanup::cases::<String, String>()
     {
-        let pending_native = crate::test_support::doubles::PendingTool::new(
+        let pending_native = gents_plugin_exec::test_support::doubles::PendingTool::new(
             "pending-native",
             "",
             serde_json::json!({}),

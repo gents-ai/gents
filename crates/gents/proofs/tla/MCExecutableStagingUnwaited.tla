@@ -1,4 +1,0 @@
----- MODULE MCExecutableStagingUnwaited ----
-EXTENDS ExecutableStaging
-
-====

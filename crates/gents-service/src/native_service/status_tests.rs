@@ -3,6 +3,8 @@ use crate::test_support::StatusSupervisor as Fake;
 
 const RUNNING: &str = "state = running\n\tpid = 4242\n";
 const WAITING: &str = "state = waiting\n";
+const EXITED_69: &str = "state = not running\n\truns = 3\n\tlast exit code = 69\n";
+const RUNNING_WITH_PID: &str = "state = running\n\tpid = 7\n\truns = 3\n\tlast exit code = 69\n";
 
 fn config(root: &Path) -> NativeServiceConfig {
     NativeServiceConfig {
@@ -208,4 +210,132 @@ fn the_fake_supervisor_rejects_a_running_job_that_is_not_loaded() {
         failed: false,
         detail: None,
     });
+}
+
+fn launchd_definition(arguments: &[&str]) -> String {
+    let arguments = arguments
+        .iter()
+        .map(|argument| format!("<string>{argument}</string>"))
+        .collect::<String>();
+    format!(
+        "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict>\
+         <key>Label</key><string>{SERVICE_LABEL}</string>\
+         <key>ProgramArguments</key><array>{arguments}</array>\
+         </dict></plist>"
+    )
+}
+
+#[test]
+fn launchd_arguments_accepts_every_ordered_combination_of_the_optional_flags() {
+    let executable = "/opt/gents/bin/gents";
+    let home = "/Users/operator/.gents";
+    let registry = "https://registry.example";
+
+    let accepted: Vec<Vec<&str>> = vec![
+        vec![home],
+        vec![home, SYSTEM_LOG_FLAG],
+        vec![home, NO_KEYCHAIN_PROMPTS_FLAG],
+        vec![home, NO_KEYCHAIN_PROMPTS_FLAG, SYSTEM_LOG_FLAG],
+        vec![home, REGISTRY_FLAG, registry],
+        vec![home, REGISTRY_FLAG, registry, SYSTEM_LOG_FLAG],
+        vec![home, REGISTRY_FLAG, registry, NO_KEYCHAIN_PROMPTS_FLAG],
+        vec![
+            home,
+            REGISTRY_FLAG,
+            registry,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+            SYSTEM_LOG_FLAG,
+        ],
+    ];
+    for tail in &accepted {
+        let mut arguments = vec![executable, "server", "--home"];
+        arguments.extend(tail.iter().copied());
+        let plist = launchd_definition(&arguments);
+        assert_eq!(
+            launchd_arguments(&plist).expect("the definition is a foreground server invocation"),
+            arguments,
+            "tail: {tail:?}"
+        );
+        assert_eq!(
+            launchd_home(&plist).expect("the home is the fourth argument"),
+            home
+        );
+        assert_eq!(
+            launchd_executable(&plist).expect("the executable is the first argument"),
+            executable
+        );
+    }
+
+    let rejected: Vec<Vec<&str>> = vec![
+        vec![
+            executable,
+            "server",
+            "--home",
+            home,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+            REGISTRY_FLAG,
+            registry,
+        ],
+        vec![
+            executable,
+            "server",
+            "--home",
+            home,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+        ],
+        vec![
+            executable,
+            "server",
+            "--home",
+            home,
+            SYSTEM_LOG_FLAG,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+        ],
+        vec![executable, "server", "--home", home, "--verbose"],
+        vec![executable, "server", "--home"],
+        vec![executable, "server", home],
+    ];
+    for arguments in &rejected {
+        assert!(
+            launchd_arguments(&launchd_definition(arguments)).is_err(),
+            "this definition must not parse: {arguments:?}"
+        );
+    }
+}
+
+#[test]
+fn a_launchd_exit_of_69_is_a_key_refusal() {
+    let exit = launchd_exit_failure(EXITED_69).expect("a stopped job reports its last exit");
+    assert_eq!(exit.code, Some(STORE_KEY_UNAVAILABLE_EXIT_CODE));
+    assert_eq!(exit.restarts, 2);
+    assert!(!exit.clean);
+    assert_eq!(exit.reason, "exited with code 69");
+    assert_eq!(exit.refusal(), Some(ServiceRefusal::StoreKeyUnavailable));
+
+    for code in [0, 1] {
+        let print = format!("state = not running\n\truns = 3\n\tlast exit code = {code}\n");
+        let exit = launchd_exit_failure(&print).expect("a stopped job reports its last exit");
+        assert_eq!(exit.code, Some(code));
+        assert_eq!(
+            exit.refusal(),
+            None,
+            "exit code {code} is not a key refusal"
+        );
+    }
+}
+
+#[test]
+fn a_running_job_with_a_pid_is_not_an_exit() {
+    assert!(launchd_is_running(RUNNING_WITH_PID));
+    assert_eq!(launchd_pid(RUNNING_WITH_PID), Some(7));
+    assert!(
+        launchd_exit_failure(RUNNING_WITH_PID).is_none(),
+        "a job that is running has not exited"
+    );
+
+    let without_pid = "state = running\n\truns = 3\n\tlast exit code = 69\n";
+    assert!(!launchd_is_running(without_pid));
+    let exit = launchd_exit_failure(without_pid).expect("a job without a pid is not running");
+    assert_eq!(exit.code, Some(STORE_KEY_UNAVAILABLE_EXIT_CODE));
 }

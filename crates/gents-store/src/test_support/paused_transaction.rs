@@ -9,6 +9,9 @@ use nuclei::sync::Notify;
 use super::STALL_CEILING;
 use crate::config_client::ConfigApplyTxn;
 
+pub const SCHEMA_AFTER_PATCH_STAGE: &str = "schema.after_patch_stage";
+pub const SCHEMA_AFTER_LENS_STAGE: &str = "schema.after_lens_stage";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransactionCheckpoint {
     Begin(&'static str),
@@ -24,6 +27,10 @@ struct Signals {
 
 nuclei::task_local! {
     static ATTEMPTS: (&'static [&'static str], Arc<Signals>);
+}
+
+pub(crate) async fn observe_schema_stage(stage: &'static str) {
+    observe(TransactionCheckpoint::Commit(stage)).await;
 }
 
 pub(crate) async fn observe(checkpoint: TransactionCheckpoint) {
@@ -109,24 +116,71 @@ impl<'a, T> PausedTransaction<'a, T> {
         if self.settled.is_some() {
             return false;
         }
-        if self.held {
-            *self.signals.operation.lock().unwrap() = None;
-            self.signals.release.notify_one();
-            self.held = false;
-        }
-        nuclei::time::timeout(STALL_CEILING, async {
-            nuclei::select! {
-                () = self.signals.reached.notified() => self.held = true,
-                result = &mut self.operation => self.settled = Some(result),
-            }
-        })
-        .await
-        .expect("transaction stalled between checkpoints");
+        self.settled =
+            advance_operation(&self.signals, &mut self.held, self.operation.as_mut()).await;
         self.held
     }
 
     pub async fn finish(mut self) -> T {
         while self.advance().await {}
         self.settled.unwrap()
+    }
+}
+
+async fn advance_operation<T, F>(
+    signals: &Signals,
+    held: &mut bool,
+    operation: Pin<&mut F>,
+) -> Option<T>
+where
+    F: Future<Output = T> + ?Sized,
+{
+    if *held {
+        *signals.operation.lock().unwrap() = None;
+        signals.release.notify_one();
+        *held = false;
+    }
+    let mut settled = None;
+    nuclei::time::timeout(STALL_CEILING, async {
+        nuclei::select! {
+            () = signals.reached.notified() => *held = true,
+            result = operation => settled = Some(result),
+        }
+    })
+    .await
+    .expect("transaction stalled between checkpoints");
+    settled
+}
+
+/// `Send` variant of [`PausedTransaction`] for pause/drop/leak tests inside
+/// `Send` closures such as [`ConfigAccess::transact_schema`].
+pub struct PausedSendTransaction<'a, T> {
+    operation: Pin<Box<dyn Future<Output = T> + Send + 'a>>,
+    signals: Arc<Signals>,
+    held: bool,
+    settled: Option<T>,
+}
+
+impl<'a, T> PausedSendTransaction<'a, T> {
+    pub fn named_attempts<F>(names: &'static [&'static str], future: F) -> Self
+    where
+        F: Future<Output = T> + Send + 'a,
+    {
+        let signals = Arc::new(Signals::default());
+        Self {
+            operation: Box::pin(ATTEMPTS.scope((names, signals.clone()), future)),
+            signals,
+            held: false,
+            settled: None,
+        }
+    }
+
+    pub async fn advance(&mut self) -> bool {
+        if self.settled.is_some() {
+            return false;
+        }
+        self.settled =
+            advance_operation(&self.signals, &mut self.held, self.operation.as_mut()).await;
+        self.held
     }
 }

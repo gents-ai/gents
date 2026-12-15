@@ -3,7 +3,6 @@ use gents_store::config_client::access_classification_fixture::{
 };
 
 use crate::call::lifecycle::delivery::TerminalWriteError;
-use crate::plugin::application_write::WriteFailure;
 
 /// `AccessClassification.toolcallsWrapped`.
 #[test]
@@ -19,7 +18,6 @@ fn every_toolcalls_owner_variant_preserves_the_access_classification() {
             "terminal_write_error_access" => {
                 classify_erased(input.erasure, TerminalWriteError::Access(access))
             }
-            "write_failure_access" => classify_erased(input.erasure, WriteFailure::Access(access)),
             other => panic!(
                 "toolcalls owner variant {other} has no constructor here; add it with its \
                  `AccessClassification.ToolcallsWrapper` constructor"

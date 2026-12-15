@@ -1,4 +1,0 @@
----- MODULE MCAgentWorkersSpareWorkers ----
-EXTENDS AgentWorkers
-
-====

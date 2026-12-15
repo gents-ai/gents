@@ -37,15 +37,7 @@ struct PluginWindowChange<'a> {
     open: bool,
 }
 
-/// Sent to the main view with the place a plugin's page, in its own window,
-/// asked to go to: that window shows the page and nothing else.
-pub const PLUGIN_NAVIGATE_EVENT: &str = "desktop://plugin-navigate";
 const MAX_PLACE: usize = 2048;
-
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
-struct PluginNavigation<'a> {
-    path: &'a str,
-}
 
 /// Whether `label` is a plugin's own window.
 pub(super) fn is_page_window(label: &str) -> bool {
@@ -74,17 +66,7 @@ where
     R: Runtime,
 {
     checked_place(window.label(), &path)?;
-    let app = window.app_handle();
-    if app.get_webview_window("main").is_none() {
-        return Err("the main view is closed".into());
-    }
-    super::show_main_window(app);
-    app.emit_to(
-        "main",
-        PLUGIN_NAVIGATE_EVENT,
-        PluginNavigation { path: &path },
-    )
-    .map_err(|error| error.to_string())
+    super::open_in_main(window.app_handle(), &path)
 }
 
 /// A plugin's question is answered in the main view. While a plugin's own
@@ -329,10 +311,6 @@ mod tests {
         assert!(checked_place(&page, "sessions").is_err());
         assert!(checked_place(&page, "").is_err());
         assert!(checked_place(&page, &format!("/{}", "x".repeat(MAX_PLACE))).is_err());
-        assert_eq!(
-            serde_json::to_value(PluginNavigation { path: "/packs" }).unwrap(),
-            serde_json::json!({ "path": "/packs" })
-        );
     }
 
     #[test]

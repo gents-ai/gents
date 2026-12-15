@@ -52,9 +52,14 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
         .to_string();
 
     let session_id = format!("session-{}", Uuid::new_v4().simple());
-    for mutation in [
-        format!(
-            r#"mutation {{
+    let expected = std::iter::once(session_id.clone())
+        .chain(["b", "c", "d", "e"].map(|suffix| format!("{session_id}-{suffix}")))
+        .collect::<Vec<_>>();
+    for id in &expected {
+        graphql_query(
+            &graphql,
+            &format!(
+                r#"mutation {{
                 create_AgentSession(input: {{
                     session_id: "{}",
                     node_did: "{}",
@@ -62,10 +67,14 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
                     created_at: "2026-06-12T10:00:00Z"
                 }}) {{ _docID }}
             }}"#,
-            escape_graphql_string(&session_id),
-            escape_graphql_string(&node_did),
-            escape_graphql_string(&agent_did),
-        ),
+                escape_graphql_string(id),
+                escape_graphql_string(&node_did),
+                escape_graphql_string(&agent_did),
+            ),
+        )
+        .await?;
+    }
+    for mutation in [
         format!(
             r#"mutation {{
                 create_AgentRequest(input: {{purpose: "normal", 
@@ -102,6 +111,19 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
         graphql_query(&graphql, &mutation).await?;
     }
 
+    let implicit = run_cli_json(&home_dir, &["sessions", "list", "--output", "json"])?;
+    let table = run_cli_text(&home_dir, &["sessions", "list"])?;
+    let items = implicit["items"]
+        .as_array()
+        .context("missing session items")?;
+    assert_eq!(implicit["count"], items.len());
+    for id in expected {
+        assert!(
+            items.iter().any(|row| row["session_id"] == id),
+            "{implicit}"
+        );
+        assert!(table.split_whitespace().any(|cell| cell == id), "{table}");
+    }
     let list = run_cli_json(
         &home_dir,
         &[
@@ -113,6 +135,7 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
             "json",
         ],
     )?;
+    assert_eq!(implicit["count"], list["count"]);
     let list_row = list
         .get("items")
         .and_then(Value::as_array)
@@ -127,10 +150,7 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
         Some(2)
     );
 
-    let show = run_cli_json(
-        &home_dir,
-        &["sessions", "show", "--graphql", &graphql, &session_id],
-    )?;
+    let show = run_cli_json(&home_dir, &["sessions", "show", &session_id])?;
     assert_eq!(
         show.get("session_id").and_then(Value::as_str),
         Some(session_id.as_str())
@@ -255,5 +275,110 @@ async fn session_fork_against_a_ready_server_is_answered_by_that_server() -> Res
         "a fork reaches the serving runtime instead of contending for its store: {stderr}"
     );
 
+    Ok(())
+}
+
+/// The home's sessions as `gents sessions list` reports them.
+fn listed_sessions(home_dir: &std::path::Path) -> Result<Vec<Value>> {
+    let list = run_cli_json(home_dir, &["sessions", "list", "--output", "json"])?;
+    list.get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .with_context(|| format!("session list has no items: {list}"))
+}
+
+fn request_count(sessions: &[Value], id: &str) -> Result<u64> {
+    sessions
+        .iter()
+        .find(|row| row["session_id"] == id)
+        .and_then(|row| row["request_count"].as_u64())
+        .with_context(|| format!("session {id} is not listed: {sessions:?}"))
+}
+
+/// The session the shell and the desktop list first.
+fn listed_first(sessions: &[Value]) -> Result<String> {
+    sessions
+        .iter()
+        .min_by_key(|row| {
+            gents_protocol::operations::session::session_order_key(
+                row["observation"]["last_activity_at"].as_str(),
+                row["created_at"].as_str(),
+                row["session_id"].as_str().unwrap_or_default(),
+                row["requester_did"].as_str(),
+            )
+        })
+        .and_then(|row| row["session_id"].as_str())
+        .map(str::to_owned)
+        .with_context(|| format!("no session is listed: {sessions:?}"))
+}
+
+#[nuclei::test(threads = 2)]
+async fn continue_without_a_session_id_picks_up_the_latest_session() -> Result<()> {
+    let tempdir = tempfile::tempdir().context("creating tempdir")?;
+    let home_dir = tempdir.path().join("home");
+    fs::create_dir_all(&home_dir)?;
+    let model_name = format!("mock-session-continue-{}", Uuid::new_v4().simple());
+    let model =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
+            .replies("CONTINUED")
+            .start()?;
+    let init = run_init_json(
+        &home_dir,
+        &[
+            "--node-name",
+            &format!("cli-session-continue-{}", Uuid::new_v4().simple()),
+            "--model-name",
+            &model_name,
+            "--inference-url",
+            model.endpoint(),
+        ],
+    )?;
+    node_did_from_init(&init)?;
+    let (_serve, port, _) =
+        spawn_server_with_ready_json_recovering(&home_dir, allocate_port()?, &[], &[])?;
+    wait_for_runtime_state_graphql(
+        &home_dir,
+        &graphql_url(port),
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+
+    let refused = run_cli_failure_stderr(&home_dir, &["--continue", "-p", "hello"])?;
+    anyhow::ensure!(
+        refused.contains("`gents sessions list`") && refused.contains("`gents`"),
+        "continuing a home without sessions names how to find or start one: {refused}"
+    );
+
+    run_cli_text(&home_dir, &["-p", "open the first session"])?;
+    run_cli_text(&home_dir, &["-p", "open the second session"])?;
+    let opened = listed_sessions(&home_dir)?;
+    anyhow::ensure!(
+        opened.len() == 2,
+        "two prompts open two sessions: {opened:?}"
+    );
+    let latest = listed_first(&opened)?;
+    let other = opened
+        .iter()
+        .filter_map(|row| row["session_id"].as_str())
+        .find(|id| *id != latest)
+        .context("the other session")?
+        .to_owned();
+
+    run_cli_text(&home_dir, &["--continue", &other, "-p", "continue by id"])?;
+    let by_id = listed_sessions(&home_dir)?;
+    anyhow::ensure!(
+        request_count(&by_id, &other)? == request_count(&opened, &other)? + 1
+            && request_count(&by_id, &latest)? == request_count(&opened, &latest)?,
+        "an explicit id continues that session, not the latest one: {by_id:?}"
+    );
+
+    let latest = listed_first(&by_id)?;
+    run_cli_text(&home_dir, &["--continue", "-p", "continue the latest"])?;
+    let continued = listed_sessions(&home_dir)?;
+    anyhow::ensure!(
+        continued.len() == 2
+            && request_count(&continued, &latest)? == request_count(&by_id, &latest)? + 1,
+        "--continue without an id continues {latest}, the session listed first: {continued:?}"
+    );
     Ok(())
 }

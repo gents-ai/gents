@@ -1,7 +1,8 @@
 use crate::node_scope::ContextCalls as _;
 use serde_json::{json, Value};
 
-use super::{graphql_api_base, ConfigAccess, ConfigClientError};
+use super::schema_view::{SchemaChange, SchemaChangeWindow};
+use super::{graphql_api_base, ConfigAccess, ConfigClientError, GraphqlEndpoint, SchemaViewError};
 
 type Result<T, E = ConfigClientError> = std::result::Result<T, E>;
 
@@ -41,8 +42,53 @@ impl ConfigAccess {
         }
     }
 
-    /// Native DefraDB patch semantics; DefraDB owns version creation, activation, validation and node authorization.
-    pub async fn patch_collection_schema(&self, collection: &str, patch: &Value) -> Result<Value> {
+    /// Patches a collection definition after checking `SchemaView.changeRefusal`.
+    /// Embedded access executes the gate (`SchemaCall::Patch`: `get-collection`
+    /// and `patch-collection`), patch, and view check inside one
+    /// [`ConfigAccess::transact_schema`] transaction; HTTP access routes through
+    /// DefraDB's collections endpoints under `SchemaView` checking.
+    pub async fn patch_collection_schema(
+        &self,
+        collection: &str,
+        patch: &Value,
+    ) -> Result<Value, SchemaViewError> {
+        match self {
+            Self::Local(_) => {
+                let collection = collection.to_owned();
+                let patch = patch.clone();
+                let applied: Result<(), super::schema_gate::SchemaChangeError> = self
+                    .transact_schema(move |schema| {
+                        Box::pin(async move { schema.patch_collection(&patch).await })
+                    })
+                    .await;
+                match applied {
+                    Ok(()) => Ok(json!({
+                        "committed": true, "collection": collection, "VersionID": null,
+                        "note": "Schema publication returns no version ID; inspect collection versions for the resulting definition"
+                    })),
+                    Err(super::schema_gate::SchemaChangeError::View(error)) => Err(error),
+                    Err(super::schema_gate::SchemaChangeError::Client(error)) => {
+                        Err(SchemaViewError::ConfigClient(error))
+                    }
+                    Err(error) => Err(SchemaViewError::Permission(Box::new(error))),
+                }
+            }
+            Self::Graphql(_) => {
+                let window = self.schema_change_window().await;
+                self.check_schema_patch(patch).await?;
+                Ok(self
+                    .publish_collection_patch(collection, patch, window)
+                    .await?)
+            }
+        }
+    }
+
+    pub(super) async fn publish_collection_patch(
+        &self,
+        collection: &str,
+        patch: &Value,
+        window: SchemaChangeWindow,
+    ) -> Result<Value> {
         match self {
             Self::Local(local) => {
                 let collection = collection.to_owned();
@@ -50,7 +96,8 @@ impl ConfigAccess {
                 let context = local.request_context();
                 local
                     .run_owned(move |node| async move {
-                        node.patch_collection_as(&context, &patch, None).await?;
+                        let _window = window;
+                        node.patch_collection_as(&context, &patch).await?;
                         Ok::<_, ConfigClientError>(json!({
                             "committed": true, "collection": collection, "VersionID": null,
                             "note": "Schema publication returns no version ID; inspect collection versions for the resulting definition"
@@ -75,13 +122,33 @@ impl ConfigAccess {
         }
     }
 
-    pub async fn activate_collection_version(&self, version_id: &str) -> Result<()> {
+    /// Activates a collection version, once
+    /// [`Self::check_schema_activation`] admits the views it leaves, holding
+    /// the node's schema-change window from that decision until the
+    /// activation is published.
+    pub async fn activate_collection_version(
+        &self,
+        version_id: &str,
+    ) -> Result<(), SchemaViewError> {
+        let window = self.schema_change_window().await;
+        self.check_schema_activation(version_id).await?;
+        Ok(self
+            .activate_admitted_collection_version(version_id, window)
+            .await?)
+    }
+
+    async fn activate_admitted_collection_version(
+        &self,
+        version_id: &str,
+        window: SchemaChangeWindow,
+    ) -> Result<()> {
         match self {
             Self::Local(local) => {
                 let version_id = version_id.to_owned();
                 let context = local.request_context();
                 local
                     .run_owned(move |node| async move {
+                        let _window = window;
                         node.set_active_collection_version_as(&context, &version_id)
                             .await
                             .map_err(Into::into)
@@ -134,7 +201,23 @@ impl ConfigAccess {
         }
     }
 
-    pub async fn add_schema_view(&self, query: &str, sdl: &str) -> Result<()> {
+    /// Creates the views `sdl` defines over `query`, once
+    /// [`Self::check_schema_view`] admits them, holding the node's
+    /// schema-change window from that decision until DefraDB has created
+    /// them and built what they copy.
+    pub async fn add_schema_view(&self, query: &str, sdl: &str) -> Result<(), SchemaViewError> {
+        let window = self.schema_change_window().await;
+        self.check_schema_view(query, sdl).await?;
+        self.add_admitted_schema_view(query, sdl, window).await?;
+        Ok(())
+    }
+
+    pub(super) async fn add_admitted_schema_view(
+        &self,
+        query: &str,
+        sdl: &str,
+        window: SchemaChangeWindow,
+    ) -> Result<()> {
         match self {
             Self::Local(local) => {
                 let query = query.to_owned();
@@ -142,6 +225,7 @@ impl ConfigAccess {
                 let context = local.request_context();
                 local
                     .run_owned(move |node| async move {
+                        let _window = window;
                         node.add_view_as(&context, &query, &sdl, None)
                             .await
                             .map(drop)
@@ -182,7 +266,8 @@ impl ConfigAccess {
     /// with its heads, block history and index entries, keeping the definition.
     ///
     /// External premise (pinned DefraDB `truncate_collection_as`): the caller
-    /// needs the `truncate-collection` node permission and no document policy
+    /// needs either the `truncate-collection` node permission or `owner` on the
+    /// collection (recorded when the caller created it), and no document policy
     /// is consulted; the removal is local to this node, issues no CRDT delete
     /// and replicates nothing, so peers keep their copies; and it commits in
     /// chunks, not one transaction.
@@ -216,13 +301,13 @@ impl ConfigAccess {
     /// definition blocks from this node.
     ///
     /// External premise (pinned DefraDB `delete_collections_as`): the caller
-    /// needs the `patch-collection` node permission; DefraDB resolves every
-    /// name and refuses, before deleting anything, while one has documents or
-    /// a collection outside the set has a field relating to it. Versions are
-    /// then deleted in separate commits. The embedded node exposes the name
-    /// form only on its database, which does not substitute the node for an
-    /// absent caller as `Node::*_as` does, so node-authority access names the
-    /// node here.
+    /// needs either the `patch-collection` node permission or `owner` on each
+    /// collection; DefraDB resolves every name and refuses, before deleting
+    /// anything, while one has documents or a collection outside the set has a
+    /// field relating to it. Versions are then deleted in separate commits. The
+    /// embedded node exposes the name form only on its database, which does not
+    /// substitute the node for an absent caller as `Node::*_as` does, so
+    /// node-authority access names the node here.
     pub async fn remove_collections(&self, collections: &[String]) -> Result<()> {
         for collection in collections {
             crate::graphql::validate_collection_identifier(collection)?;
@@ -285,19 +370,126 @@ impl ConfigAccess {
                 url: url.clone(),
                 source: Box::new(source),
             })?;
-        let status = response.status();
-        let bytes = response.bytes().await?;
-        if !status.is_success() {
-            return Err(ConfigClientError::SchemaOperationStatus {
-                status,
-                body: String::from_utf8_lossy(&bytes).into_owned(),
-            });
+        schema_response(response).await
+    }
+}
+
+/// The collection versions `change` leaves inside the open embedded
+/// transaction `transaction`.
+pub(super) async fn staged_locally(
+    node: &defra_node::Node,
+    context: &defra_core::RequestContext,
+    transaction: &defra_node::TxnNode<'_>,
+    change: &SchemaChange,
+) -> Result<Vec<Value>> {
+    match change {
+        SchemaChange::Patch(patch) => {
+            let patch = serde_json::to_string(patch)?;
+            transaction.patch_collection(&patch, None).await?
         }
-        if bytes.is_empty() {
-            Ok(Value::Null)
-        } else {
-            Ok(serde_json::from_slice(&bytes)?)
+        SchemaChange::Activate(version_id) => {
+            transaction
+                .set_active_collection_version(version_id)
+                .await?
         }
+    }
+    let selector = schema::CollectionSelector {
+        get_inactive: true,
+        ..Default::default()
+    };
+    let versions = match context.identity() {
+        Some(_) => transaction.get_collections(&selector).await?,
+        None => {
+            node.with_transaction(transaction.id())
+                .get_collections(&selector)
+                .await?
+        }
+    };
+    versions
+        .into_iter()
+        .map(|version| serde_json::to_value(version).map_err(Into::into))
+        .collect()
+}
+
+/// The collection versions `change` leaves inside the open HTTP transaction
+/// `transaction`.
+pub(super) async fn staged_over_http(
+    endpoint: &GraphqlEndpoint,
+    client: &net::http::Client,
+    transaction: &str,
+    change: SchemaChange,
+) -> Result<Vec<Value>> {
+    let (method, route, body) = match change {
+        SchemaChange::Patch(patch) => (
+            net::http::Method::PATCH,
+            "collections",
+            StagedBody::Json(json!({"Patch": patch})),
+        ),
+        SchemaChange::Activate(version_id) => (
+            net::http::Method::POST,
+            "collections/default",
+            StagedBody::Text(version_id),
+        ),
+    };
+    staged_request(endpoint, client, transaction, method, route, body).await?;
+    Ok(serde_json::from_value(
+        staged_request(
+            endpoint,
+            client,
+            transaction,
+            net::http::Method::GET,
+            "collections?get_inactive=true",
+            StagedBody::None,
+        )
+        .await?,
+    )?)
+}
+
+enum StagedBody {
+    None,
+    Json(Value),
+    Text(String),
+}
+
+/// One schema request inside the open transaction `transaction`.
+async fn staged_request(
+    endpoint: &GraphqlEndpoint,
+    client: &net::http::Client,
+    transaction: &str,
+    method: net::http::Method,
+    route: &str,
+    body: StagedBody,
+) -> Result<Value> {
+    let url = format!("{}/{}", graphql_api_base(endpoint.url())?, route);
+    let request = endpoint.authorize_in_transaction(client.request(method, &url), transaction)?;
+    let request = match body {
+        StagedBody::None => request,
+        StagedBody::Json(body) => request.json(&body),
+        StagedBody::Text(body) => request.body(body),
+    };
+    let response = request
+        .send()
+        .await
+        .map_err(|source| ConfigClientError::SchemaOperation {
+            url,
+            source: Box::new(source),
+        })?;
+    schema_response(response).await
+}
+
+async fn schema_response(response: net::http::Response) -> Result<Value> {
+    let status = response.status();
+    let bytes = response.bytes().await?;
+    if !status.is_success() {
+        return Err(ConfigClientError::SchemaOperationStatus {
+            status,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        });
+    }
+    if bytes.is_empty() {
+        Ok(Value::Null)
+    } else {
+        Ok(serde_json::from_slice(&bytes)?)
     }
 }
 
@@ -320,9 +512,10 @@ mod tests {
         let server = crate::test_support::spawn_test_router_on(listener, app);
         let access = ConfigAccess::Graphql(super::super::GraphqlEndpoint::anonymous(endpoint));
         let result = access
-            .patch_collection_schema(
+            .publish_collection_patch(
                 "Example",
                 &json!([{"op":"replace","path":"/Example/IsActive","value":false}]),
+                access.schema_change_window().await,
             )
             .await;
         server.abort();

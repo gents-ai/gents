@@ -24,7 +24,15 @@ install_nonce)`.
   recorded binding whose `pack_did` disagrees with the re-derived DID.
 - Uninstalling forgets the recorded nonce; a subsequent reinstall must allocate
   a fresh random 32-byte `install_nonce`, deriving a new pack DID that inherits
-  none of the uninstalled pack's collection grants or ownership. -/
+  none of the uninstalled pack's collection grants or ownership.
+- An install decides the binding it records with `planInstallationIdentity`
+  before it publishes any collection or commits any document, so a home that
+  cannot derive the pack's identity is refused with nothing written. The
+  resources that make a binding necessary are the ones the manifest declares
+  (config documents and graph schemas), not the collections an install happened
+  to create: a reinstall after a removal that kept its collections still binds.
+  A runtime that holds no exportable root and a home that holds no node are both
+  `refusedDerivationUnavailable`; production names which of the two it met. -/
 
 namespace Identity.PackIdentity
 
@@ -223,6 +231,102 @@ def planVerifiedBinding
     | none =>
       if hasExportableRoot then .provisionedFresh
       else .refusedDerivationUnavailable
+
+/-- What a pack manifest declares that only DefraDB can hold: config documents
+and the graph schemas whose collections an install publishes. A collection the
+pack shares with a node that already had it is still declared here, so a
+schema-only pack binds whether or not its install created the collections. -/
+structure PackResources where
+  hasDocuments : Bool
+  hasCollections : Bool
+  deriving DecidableEq, Repr
+
+/-- Whether an install of this pack acts on DefraDB at all. -/
+def PackResources.actsOnDefraDB (resources : PackResources) : Bool :=
+  resources.hasDocuments || resources.hasCollections
+
+/-- Outcome of the installation identity decision
+(`plan_installation_identity`). -/
+inductive InstallationIdentityOutcome where
+  | keptRecorded
+  | boundFresh
+  | notApplicable
+  | refusedInvalidCoordinate
+  | refusedInvalidBinding
+  | refusedDerivationUnavailable
+  | refusedIdentityMismatch
+  deriving DecidableEq, Repr
+
+def VerifiedBindingOutcome.toInstallation : VerifiedBindingOutcome →
+    InstallationIdentityOutcome
+  | .keptRecorded => .keptRecorded
+  | .provisionedFresh => .boundFresh
+  | .refusedInvalidCoordinate => .refusedInvalidCoordinate
+  | .refusedInvalidBinding => .refusedInvalidBinding
+  | .refusedDerivationUnavailable => .refusedDerivationUnavailable
+  | .refusedIdentityMismatch => .refusedIdentityMismatch
+
+/-- What an install or upgrade records as the pack's own identity, decided
+before it publishes any collection or commits any document:
+1. An invalid coordinate is refused first, as everywhere else.
+2. A recorded binding is kept when `planVerifiedBinding` keeps it, which is
+   also what an upgrade whose new version drops every DefraDB resource does:
+   an identity is never rotated by an upgrade.
+3. With no recorded binding, a pack that declares no DefraDB resource records
+   no binding (`notApplicable`) in any home, including one with no node: there
+   is nothing for an identity to own.
+4. Otherwise a binding is allocated, or the install is refused because the
+   runtime holds no exportable root (a home with no node is that same refusal
+   in production, which names which of the two it met). -/
+def planInstallationIdentity
+    (coordinate : PackCoordinate)
+    (resources : PackResources)
+    (recorded : Option PackBinding)
+    (hasExportableRoot : Bool)
+    (derivedMatchesRecorded : Bool) : InstallationIdentityOutcome :=
+  if !validPackCoordinate coordinate then .refusedInvalidCoordinate
+  else
+    match recorded with
+    | some _ =>
+      (planVerifiedBinding coordinate recorded hasExportableRoot
+        derivedMatchesRecorded).toInstallation
+    | none =>
+      if !resources.actsOnDefraDB then .notApplicable
+      else (planVerifiedBinding coordinate none hasExportableRoot false).toInstallation
+
+theorem pack_without_defradb_resources_never_binds (coordinate : PackCoordinate)
+    (coordValid : validPackCoordinate coordinate = true) :
+    planInstallationIdentity coordinate ⟨false, false⟩ none false false =
+      .notApplicable := by
+  simp [planInstallationIdentity, coordValid, PackResources.actsOnDefraDB]
+
+theorem recorded_binding_survives_a_pack_that_drops_its_resources
+    (coordinate : PackCoordinate) (prior : PackBinding)
+    (coordValid : validPackCoordinate coordinate = true)
+    (priorValid : validBinding coordinate prior = true) :
+    planInstallationIdentity coordinate ⟨false, false⟩ (some prior) true true =
+      .keptRecorded := by
+  simp [planInstallationIdentity, coordValid, priorValid, planVerifiedBinding,
+    VerifiedBindingOutcome.toInstallation]
+
+theorem nonexportable_root_never_binds (coordinate : PackCoordinate)
+    (resources : PackResources) :
+    planInstallationIdentity coordinate resources none false false ≠ .boundFresh := by
+  by_cases hCoord : validPackCoordinate coordinate = true
+  · by_cases hActs : resources.actsOnDefraDB = true
+    · simp [planInstallationIdentity, hCoord, hActs, planVerifiedBinding,
+        VerifiedBindingOutcome.toInstallation]
+    · simp [planInstallationIdentity, hCoord, hActs]
+  · simp [planInstallationIdentity, hCoord]
+
+theorem nonexportable_root_refuses_a_recorded_binding (coordinate : PackCoordinate)
+    (prior : PackBinding) (resources : PackResources)
+    (coordValid : validPackCoordinate coordinate = true)
+    (priorValid : validBinding coordinate prior = true) :
+    planInstallationIdentity coordinate resources (some prior) false false =
+      .refusedDerivationUnavailable := by
+  simp [planInstallationIdentity, coordValid, priorValid, planVerifiedBinding,
+    VerifiedBindingOutcome.toInstallation]
 
 /-- Verified-binding decision parameterized directly by a `PackKeyDerivation`
 and an optional exportable runtime key (`none` models a non-exportable root). -/

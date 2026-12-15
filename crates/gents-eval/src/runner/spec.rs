@@ -46,6 +46,7 @@ pub(super) fn trial_spec(
         }),
         progress: StageProgress::default(),
         review: review::StageReview::new(case),
+        partial_evidence: Default::default(),
     })
 }
 
@@ -67,6 +68,7 @@ pub(super) fn stage_specs(case: &EvalCase, fallback: &[Capture]) -> Vec<StageSpe
             settle: stage.settle,
             continuation: stage.continuation.clone(),
             review_previous: stage.review_previous,
+            node: None,
             captures: stage_captures(stage, fallback),
         })
         .collect()

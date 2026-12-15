@@ -157,7 +157,29 @@ fn tool_surface_includes_lsp_when_policy_allows() {
         bash: gents_documents::BashMode::Unrestricted,
         ..Default::default()
     };
-    let ceiling = ToolCeiling::readwrite(root.path());
+    let default_ceiling = ToolCeiling::readwrite(root.path());
+    assert!(
+        !default_ceiling.lsp(),
+        "lsp must be off by default in ToolCeiling"
+    );
+    let default_config = AgentToolSurfaceConfig::from_selection(
+        "beh",
+        selection.clone(),
+        &default_ceiling,
+        Vec::new(),
+    )
+    .unwrap();
+    let default_surface =
+        default_config.resolve_with_agent_tools_for_mcp_presence(false, Default::default());
+    assert!(
+        !default_surface
+            .tool_names()
+            .iter()
+            .any(|name| name == "lsp"),
+        "lsp must not be exposed unless the host ceiling explicitly opts in"
+    );
+
+    let ceiling = ToolCeiling::readwrite(root.path()).with_lsp(true);
     let config =
         AgentToolSurfaceConfig::from_selection("beh", selection, &ceiling, Vec::new()).unwrap();
     let surface = config.resolve_with_agent_tools_for_mcp_presence(false, Default::default());
@@ -595,7 +617,7 @@ async fn workspace_edit_preflights_every_file_before_writing_any_file() {
         super::edits::PreparedEdit {
             path: std::fs::canonicalize(&first).unwrap(),
             new_bytes: b"fn rewritten() {}\n".to_vec(),
-            expected_hash: Some(gents_session::file_contents::content_hash(
+            expected_hash: Some(gents_protocol::file_changes::content_hash(
                 b"fn first() {}\n",
             )),
             version: None,
@@ -839,7 +861,7 @@ fn read_only_file_surface_uses_file_tool_root_not_cwd() {
         bash: gents_documents::BashMode::Unrestricted,
         ..Default::default()
     };
-    let ceiling = ToolCeiling::readwrite(root.path());
+    let ceiling = ToolCeiling::readwrite(root.path()).with_lsp(true);
     let config =
         AgentToolSurfaceConfig::from_selection("beh", selection, &ceiling, Vec::new()).unwrap();
     let surface = config.resolve_with_agent_tools_for_mcp_presence(false, Default::default());
@@ -2810,6 +2832,18 @@ fn effective_disabled_network_is_not_replaced_by_lsp_default() {
 }
 
 #[test]
+fn lsp_network_overlays_obey_both_ceilings() {
+    use gents_lean_vocab::families::tool_policy_network_meet;
+    tool_policy_network_meet::replay(|i: &tool_policy_network_meet::Input<CommandNetworkMode>| {
+        let mut bash = crate::surface::ToolPolicyBash::unrestricted();
+        bash.network_mode = i.right;
+        constraints_from_effective_bash(&bash, Some(i.left))
+            .unwrap()
+            .network_mode
+    });
+}
+
+#[test]
 fn unrestricted_lsp_defaults_to_inherited_network() {
     let mut bash = crate::surface::ToolPolicyBash::off();
     bash.execution_mode = CommandExecutionMode::Unrestricted;
@@ -3137,7 +3171,7 @@ fn package_surface(root: &std::path::Path, bash: serde_json::Value) -> crate::su
     AgentToolSurfaceConfig::from_tools_document(
         "lsp-package",
         &tools,
-        &ToolCeiling::readwrite(root),
+        &ToolCeiling::readwrite(root).with_lsp(true),
         Vec::new(),
     )
     .unwrap()
@@ -3280,4 +3314,90 @@ async fn read_only_package_refuses_language_servers_that_write_and_unsandboxed_p
             assert_eq!(pool.live_count().await, 1);
         }
     }
+}
+
+#[nuclei::test]
+async fn lsp_advertised_actions_conform_to_lean() {
+    use gents_lean_vocab::families::tool_policy_advertised_surface_lsp_advertised_actions as family;
+    let dir = tempfile::tempdir().unwrap();
+    let pool = LspPool::new();
+    let cases = family::cases::<FileToolMode, super::LspAction>();
+    assert_eq!(cases.len(), 3);
+
+    for case in cases {
+        let envelope = gents_loop::tool::ToolCallEnvelope::default();
+        let tool = LspTool::new(
+            sample_config(
+                dir.path().to_path_buf(),
+                case.input.file_cap,
+                "sess-lean",
+                vec![],
+            ),
+            pool.clone(),
+        )
+        .unwrap();
+        let def = tool.definition_for(String::new(), &envelope).await;
+        let props = def.parameters["properties"].as_object().unwrap();
+        let action_enum: Vec<&str> = props["action"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+
+        let advertised_mode = tool.advertised_mode(&envelope);
+        let advertised = super::lsp_advertised_actions(true, advertised_mode);
+        let expected_enum: Vec<&str> = advertised
+            .iter()
+            .filter_map(|action| action.wire_verb())
+            .collect();
+        assert_eq!(action_enum, expected_enum);
+
+        let can_apply = advertised.contains(&super::LspAction::CodeActionsApply);
+        assert_eq!(props.contains_key("apply"), can_apply);
+        assert_eq!(
+            props.contains_key("new_name"),
+            advertised.contains(&super::LspAction::Rename)
+        );
+        if case.input.file_cap != FileToolMode::ReadWrite {
+            assert!(!def.description.contains("renames"));
+            assert!(!def.description.contains("rename_file"));
+        } else {
+            assert!(def.description.contains("renames"));
+        }
+        case.check(advertised);
+    }
+
+    // Overlays under read-only command authority or artifact scope refuse execution in `call()`
+    // and therefore advertise no actions in `definition_for()`.
+    let ro_overlay = crate::runtime_context::entered_with_workspace_overlay(
+        &gents_loop::tool::ToolCallEnvelope::default(),
+        crate::runtime_context::ToolWorkspaceScope {
+            runtime_home: None,
+            workspace_cwd: None,
+            workspace_root: Some(dir.path().to_path_buf()),
+            workspace_authority: Some(crate::native::WorkspaceAuthority::ReadOnly),
+            workspace_artifact: None,
+        },
+        gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+            None,
+            nuclei::sync::CancellationToken::new(),
+        ),
+    );
+    let rw_tool = LspTool::new(
+        sample_config(
+            dir.path().to_path_buf(),
+            FileToolMode::ReadWrite,
+            "sess-lean",
+            vec![],
+        ),
+        pool,
+    )
+    .unwrap();
+    let overlay_def = rw_tool.definition_for(String::new(), &ro_overlay).await;
+    assert_eq!(
+        overlay_def.parameters["properties"]["action"]["enum"],
+        serde_json::json!([])
+    );
+    assert!(super::lsp_advertised_actions(true, rw_tool.advertised_mode(&ro_overlay)).is_empty());
 }

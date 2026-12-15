@@ -156,10 +156,12 @@ pub fn protect_working_agent(
 }
 
 fn stored_host_root(stored: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
-    serde_json::from_value::<gents_documents::Tools>(serde_json::Value::Object(stored.clone()))
-        .ok()?
-        .host?
-        .root
+    serde_json::from_value::<gents_documents::Tools>(gents_documents::strip_tenant_metadata(
+        &serde_json::Value::Object(stored.clone()),
+    ))
+    .ok()?
+    .host?
+    .root
 }
 
 pub fn tools_request(core: &SelfConfigCore, patch: SelfConfigPatch) -> ApplyRequest<'static> {
@@ -218,10 +220,17 @@ pub fn tools_request(core: &SelfConfigCore, patch: SelfConfigPatch) -> ApplyRequ
                 }
                 return Err(error);
             }
-            let canonical = serde_json::to_value(tools)?
+            let preserved_tenant_id = merged
+                .get("tenant_id")
+                .or_else(|| stored.get("tenant_id"))
+                .cloned();
+            let mut canonical = serde_json::to_value(tools)?
                 .as_object()
                 .context("canonical Tools document must be an object")?
                 .clone();
+            if let Some(tenant_id) = preserved_tenant_id {
+                canonical.insert("tenant_id".to_owned(), tenant_id);
+            }
             *merged = canonical;
             Ok(())
         })
@@ -248,7 +257,10 @@ pub fn tools_request(core: &SelfConfigCore, patch: SelfConfigPatch) -> ApplyRequ
 pub(super) fn refuse_unadmitted_tools_save<F>(
     mut request: ApplyRequest<'static>,
     held: OperatorGrants,
+    holds_catalog: bool,
+    is_node_admin: bool,
     allow_drop: BTreeSet<String>,
+    qualify_tools_get: bool,
     installed: F,
 ) -> ApplyRequest<'static>
 where
@@ -262,11 +274,16 @@ where
         .map(|(field, _)| field.clone())
         .collect::<Vec<_>>();
     request.admit = Box::new(move |stored, merged| {
-        let admitted = tools_operation::admit_tools_save(
+        let is_tenant_doc = merged
+            .get("tenant_id")
+            .and_then(Value::as_str)
+            .is_some_and(|tid| !tid.is_empty());
+        let admitted = tools_operation::admit_tenant_tools_save(
+            is_node_admin && !is_tenant_doc,
             &tools_operation::ToolsActor {
                 actor: OperationActor::Agent,
                 agent_held: held.clone(),
-                holds_catalog: true,
+                holds_catalog,
                 installed: Some(&installed),
             },
             tools_operation::ToolsCandidate {
@@ -281,11 +298,21 @@ where
         )?;
         match admitted {
             Ok(()) => Ok(()),
-            Err(ToolsOperationError::DropsSettings { dropped, groups }) => bail!(
-                "this would drop existing settings from these Tools: {}. Send them back in set (see [\"tools\",\"get\"]), or to drop them on purpose add options.allow-drop = {:?}",
-                dropped.join(", "),
-                groups.join(",")
-            ),
+            Err(ToolsOperationError::DropsSettings { dropped, groups }) => {
+                let read_cmd = match stored
+                    .get("tools_id")
+                    .and_then(Value::as_str)
+                    .filter(|_| qualify_tools_get)
+                {
+                    Some(tools_id) => format!(r#"["tools","get",{tools_id:?}]"#),
+                    None => r#"["tools","get"]"#.to_owned(),
+                };
+                bail!(
+                    "set replaces the whole top-level group, so this would drop existing settings from these Tools: {}. Read current Tools with {read_cmd}, merge every existing field you want to keep back into set, and retry — or to drop those fields intentionally pass options={{\"allow-drop\":{:?}}}",
+                    dropped.join(", "),
+                    groups.join(",")
+                )
+            }
             Err(ToolsOperationError::PluginNotInstalled { plugin, reason }) => {
                 Err(command::CommandGuidance {
                     message: format!(
@@ -428,6 +455,49 @@ pub(super) fn automation_request(
                     merged.get("agent_did").and_then(Value::as_str),
                     core.agent_did()
                 );
+                if merged.get("command").is_some_and(|value| !value.is_null()) {
+                    anyhow::bail!("Task.command cannot be authored or modified via self-config");
+                }
+                let has_hooks = merged
+                    .get("hooks")
+                    .and_then(Value::as_array)
+                    .is_some_and(|hooks| !hooks.is_empty());
+                if has_hooks {
+                    anyhow::ensure!(
+                        core.host_bash_write(),
+                        "Task.hooks require host.bash write access (BashMode::Unrestricted with unrestricted execution mode)"
+                    );
+                    let tools_id = anchor.ref_id("tools_id").ok_or_else(|| {
+                        anyhow!(
+                            "Task.hooks require the task's target Agent ({}) to hold host.bash write access",
+                            core.agent_did()
+                        )
+                    })?;
+                    let (_, tools_doc) = ops::read_owned_doc(
+                        txn,
+                        SelfConfigTarget::Tools,
+                        core.node_did(),
+                        &tools_id,
+                    )
+                    .await?
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "Task.hooks require the task's target Agent ({}) to hold host.bash write access",
+                            core.agent_did()
+                        )
+                    })?;
+                    let tools: gents_documents::Tools = serde_json::from_value(
+                        gents_documents::strip_tenant_metadata(&Value::Object(tools_doc)),
+                    )?;
+                    let target_allows_bash_write =
+                        crate::surface::ResolvedToolSelection::from_document(&tools)
+                            .is_ok_and(|selection| selection.permits_host_bash_write());
+                    anyhow::ensure!(
+                        target_allows_bash_write,
+                        "Task.hooks require the task's target Agent ({}) to hold host.bash write access",
+                        core.agent_did()
+                    );
+                }
             }
             // Packs may publish an event source before installing its schema;
             // a collection missing here is a typo that would never fire.
@@ -451,6 +521,21 @@ pub(super) fn automation_request(
                         "Trigger.task_id {task:?} must reference a Task owned by selected agent {:?}. Inspect it with {{\"argv\":[\"task\",\"get\"],\"target_id\":{task:?}}}. Create a missing Task first with options.agent set to that owner. An existing Trigger cannot switch task owners; create a separate Trigger for a different owner and preserve the current workflow until its replacement is valid",
                         core.agent_did()
                     );
+                    if !core.host_bash_write() {
+                        if let Some((_, task_doc)) =
+                            ops::read_owned_doc(txn, SelfConfigTarget::Task, core.node_did(), task)
+                                .await?
+                        {
+                            if task_doc
+                                .get("command")
+                                .is_some_and(|value| !value.is_null())
+                            {
+                                anyhow::bail!(
+                                    "Trigger.task_id {task:?} references a command Task, which requires host.bash write access"
+                                );
+                            }
+                        }
+                    }
                 }
             }
             Ok(())

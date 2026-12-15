@@ -1,7 +1,10 @@
+use super::plan::document_tenant_id;
+use super::read::read_record_scoped;
 use crate::{
     document_identity, read_desired_state_record_in_txn as read_record, DesiredStateApplyPlan,
 };
 use anyhow::{Context, Result};
+use gents_protocol::trigger_delivery::scoped_automation_key;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigApplyTxn;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,34 +23,51 @@ pub(crate) struct ObservedTrigger {
     selected: Option<Selection>,
 }
 
+type ScopedKey = (String, String, String);
+
 pub(crate) struct Capture {
-    triggers: BTreeMap<(String, String), Option<ObservedTrigger>>,
-    callbacks: BTreeMap<(String, String), Option<Selection>>,
+    triggers: BTreeMap<ScopedKey, Option<ObservedTrigger>>,
+    callbacks: BTreeMap<ScopedKey, Option<Selection>>,
 }
 
 async fn source_collection(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
+    tenant_id: &str,
     id: &str,
 ) -> Result<Option<String>> {
-    Ok(read_record(txn, Collection::EventSource, owner, id)
-        .await?
-        .and_then(|(_, value)| value["source_collection"].as_str().map(str::to_owned)))
+    Ok(
+        read_record_scoped(txn, Collection::EventSource, owner, tenant_id, id)
+            .await?
+            .and_then(|(_, value)| value["source_collection"].as_str().map(str::to_owned)),
+    )
 }
 
 async fn observe_callback(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
+    tenant_id: &str,
     id: &str,
 ) -> Result<Option<Selection>> {
-    let Some((_, value)) = read_record(txn, Collection::CallbackBinding, owner, id).await? else {
+    let Some((_, value)) =
+        read_record_scoped(txn, Collection::CallbackBinding, owner, tenant_id, id).await?
+    else {
         return Ok(None);
     };
-    let binding: crate::CallbackBinding = serde_json::from_value(value)?;
-    let collection = source_collection(txn, owner, &binding.event_source_id).await?;
-    let module = match read_record(txn, Collection::Callback, owner, &binding.callback_id).await? {
+    let binding: crate::CallbackBinding = super::projection::decode_desired_state_document(&value)?;
+    let collection = source_collection(txn, owner, tenant_id, &binding.event_source_id).await?;
+    let module = match read_record_scoped(
+        txn,
+        Collection::Callback,
+        owner,
+        tenant_id,
+        &binding.callback_id,
+    )
+    .await?
+    {
         Some((_, value)) => {
-            let callback: crate::Callback = serde_json::from_value(value)?;
+            let callback: crate::Callback =
+                super::projection::decode_desired_state_document(&value)?;
             match callback.handler {
                 crate::CallbackHandler::Module { module_id, .. } => Some(module_id),
                 _ => None,
@@ -67,13 +87,24 @@ async fn observe_callback(
 async fn observe(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
+    tenant_id: &str,
     id: &str,
 ) -> Result<Option<ObservedTrigger>> {
-    let Some((doc_id, value)) = read_record(txn, Collection::Trigger, owner, id).await? else {
+    let Some((doc_id, value)) =
+        read_record_scoped(txn, Collection::Trigger, owner, tenant_id, id).await?
+    else {
         return Ok(None);
     };
-    let trigger: crate::Trigger = serde_json::from_value(value)?;
-    let selected = match read_record(txn, Collection::Task, owner, &trigger.task_id).await? {
+    let trigger: crate::Trigger = super::projection::decode_desired_state_document(&value)?;
+    let selected = match read_record_scoped(
+        txn,
+        Collection::Task,
+        owner,
+        tenant_id,
+        &trigger.task_id,
+    )
+    .await?
+    {
         // A command Task has no Agent to read an event source as.
         Some((_, task))
             if task
@@ -83,13 +114,13 @@ async fn observe(
             None
         }
         Some((_, task)) => {
-            let task: crate::Task = serde_json::from_value(task)?;
+            let task: crate::Task = super::projection::decode_desired_state_document(&task)?;
             let source = match trigger.source {
                 crate::TriggerSource::Event { event_source_id } => Some(event_source_id),
                 crate::TriggerSource::Schedule { .. } => None,
             };
             let collection = match source.as_deref() {
-                Some(id) => source_collection(txn, owner, id).await?,
+                Some(id) => source_collection(txn, owner, tenant_id, id).await?,
                 None => None,
             };
             Some(Selection {
@@ -105,6 +136,12 @@ async fn observe(
     Ok(Some(ObservedTrigger { doc_id, selected }))
 }
 
+fn row_tenant_id(row: &serde_json::Value) -> &str {
+    row.get("tenant_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+}
+
 pub(crate) async fn capture(
     txn: &ConfigApplyTxn<'_>,
     plan: &DesiredStateApplyPlan,
@@ -113,14 +150,15 @@ pub(crate) async fn capture(
     let mut callbacks = BTreeMap::new();
     for document in plan.documents() {
         let (owner, id) = document_identity(document.collection, &document.add)?;
+        let tenant_id = document_tenant_id(document.collection, &document.add);
         match document.collection {
             Collection::Trigger => {
-                triggers.insert((owner.to_owned(), id.to_owned()));
+                triggers.insert((owner.to_owned(), tenant_id.to_owned(), id.to_owned()));
             }
             Collection::CallbackBinding => {
                 callbacks.insert(
-                    (owner.to_owned(), id.to_owned()),
-                    observe_callback(txn, owner, id).await?,
+                    (owner.to_owned(), tenant_id.to_owned(), id.to_owned()),
+                    observe_callback(txn, owner, tenant_id, id).await?,
                 );
             }
             Collection::Callback => {
@@ -128,27 +166,35 @@ pub(crate) async fn capture(
                     use gents_protocol::document_query::{
                         fields::callback_binding as fields, Filter, Query, Selection,
                     };
-                    Query::select(Selection::new().field(fields::BINDING_ID))
-                        .filter(Filter::eq(fields::NODE_DID, owner))
-                        .filter(Filter::eq(fields::CALLBACK_ID, id))
-                        .render()
+                    Query::select(
+                        Selection::new()
+                            .field(fields::BINDING_ID)
+                            .field(fields::TENANT_ID),
+                    )
+                    .filter(Filter::eq(fields::NODE_DID, owner))
+                    .filter(Filter::eq(fields::CALLBACK_ID, id))
+                    .render()
                 };
                 let response = txn.run(&rendered).await?;
                 for row in response["data"]["CallbackBinding"]
                     .as_array()
                     .context("Callback consumers omitted bindings")?
                 {
+                    if row_tenant_id(row) != tenant_id {
+                        continue;
+                    }
                     let binding = row["binding_id"]
                         .as_str()
                         .context("Callback consumer lacks binding ID")?;
                     callbacks.insert(
-                        (owner.to_owned(), binding.to_owned()),
-                        observe_callback(txn, owner, binding).await?,
+                        (owner.to_owned(), tenant_id.to_owned(), binding.to_owned()),
+                        observe_callback(txn, owner, tenant_id, binding).await?,
                     );
                 }
             }
             Collection::Task => {
-                let before = read_record(txn, Collection::Task, owner, id).await?;
+                let before =
+                    read_record_scoped(txn, Collection::Task, owner, tenant_id, id).await?;
                 let changed = before
                     .as_ref()
                     .is_none_or(|(_, value)| value["agent_did"] != document.update["agent_did"]);
@@ -157,25 +203,37 @@ pub(crate) async fn capture(
                         use gents_protocol::document_query::{
                             fields::trigger as fields, Filter, Query, Selection,
                         };
-                        Query::select(Selection::new().field(fields::TRIGGER_ID))
-                            .filter(Filter::eq(fields::NODE_DID, owner))
-                            .filter(Filter::eq(fields::TASK_ID, id))
-                            .render()
+                        Query::select(
+                            Selection::new()
+                                .field(fields::TRIGGER_ID)
+                                .field(fields::TENANT_ID),
+                        )
+                        .filter(Filter::eq(fields::NODE_DID, owner))
+                        .filter(Filter::eq(fields::TASK_ID, id))
+                        .render()
                     };
                     let response = txn.run(&rendered).await?;
                     for row in response["data"]["Trigger"]
                         .as_array()
                         .context("Task consumers omitted Trigger rows")?
                     {
+                        if row_tenant_id(row) != tenant_id {
+                            continue;
+                        }
                         let trigger_id = row["trigger_id"]
                             .as_str()
                             .context("Task consumer lacks Trigger ID")?;
-                        triggers.insert((owner.to_owned(), trigger_id.to_owned()));
+                        triggers.insert((
+                            owner.to_owned(),
+                            tenant_id.to_owned(),
+                            trigger_id.to_owned(),
+                        ));
                     }
                 }
             }
             Collection::EventSource => {
-                let before = read_record(txn, Collection::EventSource, owner, id).await?;
+                let before =
+                    read_record_scoped(txn, Collection::EventSource, owner, tenant_id, id).await?;
                 let changed = before.as_ref().is_none_or(|(_, value)| {
                     value["source_collection"] != document.update["source_collection"]
                 });
@@ -190,13 +248,16 @@ pub(crate) async fn capture(
                                 &Query::select(
                                     Selection::new()
                                         .field(trigger::TRIGGER_ID)
+                                        .field(trigger::TENANT_ID)
                                         .field(trigger::SOURCE),
                                 )
                                 .filter(Filter::eq(trigger::NODE_DID, owner)),
                             )
                             .plain(
                                 &Query::select(
-                                    Selection::new().field(callback_binding::BINDING_ID),
+                                    Selection::new()
+                                        .field(callback_binding::BINDING_ID)
+                                        .field(callback_binding::TENANT_ID),
                                 )
                                 .filter(Filter::eq(callback_binding::NODE_DID, owner))
                                 .filter(Filter::eq(callback_binding::EVENT_SOURCE_ID, id)),
@@ -208,11 +269,13 @@ pub(crate) async fn capture(
                         .as_array()
                         .context("EventSource Trigger consumers omitted rows")?
                     {
-                        if row["source"]["kind"] == "event"
+                        if row_tenant_id(row) == tenant_id
+                            && row["source"]["kind"] == "event"
                             && row["source"]["event_source_id"] == id
                         {
                             triggers.insert((
                                 owner.to_owned(),
+                                tenant_id.to_owned(),
                                 row["trigger_id"]
                                     .as_str()
                                     .context("source consumer lacks Trigger ID")?
@@ -224,12 +287,15 @@ pub(crate) async fn capture(
                         .as_array()
                         .context("EventSource callback consumers omitted rows")?
                     {
+                        if row_tenant_id(row) != tenant_id {
+                            continue;
+                        }
                         let binding = row["binding_id"]
                             .as_str()
                             .context("source consumer lacks CallbackBinding ID")?;
                         callbacks.insert(
-                            (owner.to_owned(), binding.to_owned()),
-                            observe_callback(txn, owner, binding).await?,
+                            (owner.to_owned(), tenant_id.to_owned(), binding.to_owned()),
+                            observe_callback(txn, owner, tenant_id, binding).await?,
                         );
                     }
                 }
@@ -240,21 +306,27 @@ pub(crate) async fn capture(
     for (collection, owner, id) in plan.removals() {
         match collection {
             Collection::Trigger => {
-                triggers.insert((owner.clone(), id.clone()));
+                let tenant_id = read_record(txn, Collection::Trigger, owner, id)
+                    .await?
+                    .map(|(_, value)| row_tenant_id(&value).to_owned())
+                    .unwrap_or_default();
+                triggers.insert((owner.clone(), tenant_id, id.clone()));
             }
             Collection::CallbackBinding => {
-                callbacks.insert(
-                    (owner.clone(), id.clone()),
-                    observe_callback(txn, owner, id).await?,
-                );
+                let tenant_id = read_record(txn, Collection::CallbackBinding, owner, id)
+                    .await?
+                    .map(|(_, value)| row_tenant_id(&value).to_owned())
+                    .unwrap_or_default();
+                let observed = observe_callback(txn, owner, &tenant_id, id).await?;
+                callbacks.insert((owner.clone(), tenant_id, id.clone()), observed);
             }
             _ => {}
         }
     }
     let mut captured = BTreeMap::new();
-    for (owner, id) in triggers {
-        let prior = observe(txn, &owner, &id).await?;
-        captured.insert((owner, id), prior);
+    for (owner, tenant_id, id) in triggers {
+        let prior = observe(txn, &owner, &tenant_id, &id).await?;
+        captured.insert((owner, tenant_id, id), prior);
     }
     Ok(Capture {
         triggers: captured,
@@ -316,13 +388,16 @@ async fn rebind_cursor(
 }
 
 pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -> Result<()> {
-    for ((owner, id), prior) in captured.triggers {
-        let current = observe(txn, &owner, &id).await?;
+    for ((owner, tenant_id, id), prior) in captured.triggers {
+        let scoped_trigger_id = scoped_automation_key(&tenant_id, &id);
+        let current = observe(txn, &owner, &tenant_id, &id).await?;
         let Some(current) = current else {
             rebind_cursor(
                 txn,
                 &owner,
-                &gents_protocol::event_delivery::EventConsumer::Trigger { trigger_id: id },
+                &gents_protocol::event_delivery::EventConsumer::Trigger {
+                    trigger_id: scoped_trigger_id,
+                },
                 prior.as_ref().and_then(|trigger| trigger.selected.as_ref()),
                 None,
             )
@@ -343,7 +418,7 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
             txn,
             &owner,
             &gents_protocol::event_delivery::EventConsumer::Trigger {
-                trigger_id: id.clone(),
+                trigger_id: scoped_trigger_id,
             },
             prior_selection,
             current.selected.as_ref(),
@@ -386,9 +461,10 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
                     || (before.collection.is_none() && selected.collection.is_some())
             });
             if agent_changed || source_changed {
-                let (source_doc, _) = read_record(txn, Collection::EventSource, &owner, source_id)
-                    .await?
-                    .context("selected EventSource is unavailable")?;
+                let (source_doc, _) =
+                    read_record_scoped(txn, Collection::EventSource, &owner, &tenant_id, source_id)
+                        .await?
+                        .context("selected EventSource is unavailable")?;
                 txn.change_configuration_reader(
                     gents_protocol::owner_staged::SelectedConfiguration::EventSource,
                     &source_doc,
@@ -399,12 +475,15 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
             }
         }
     }
-    for ((owner, id), prior) in captured.callbacks {
-        let Some(selected) = observe_callback(txn, &owner, &id).await? else {
+    for ((owner, tenant_id, id), prior) in captured.callbacks {
+        let scoped_binding_id = scoped_automation_key(&tenant_id, &id);
+        let Some(selected) = observe_callback(txn, &owner, &tenant_id, &id).await? else {
             rebind_cursor(
                 txn,
                 &owner,
-                &gents_protocol::event_delivery::EventConsumer::CallbackBinding { binding_id: id },
+                &gents_protocol::event_delivery::EventConsumer::CallbackBinding {
+                    binding_id: scoped_binding_id,
+                },
                 prior.as_ref(),
                 None,
             )
@@ -415,7 +494,7 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
             txn,
             &owner,
             &gents_protocol::event_delivery::EventConsumer::CallbackBinding {
-                binding_id: id.clone(),
+                binding_id: scoped_binding_id,
             },
             prior.as_ref(),
             Some(&selected),
@@ -431,9 +510,10 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
                 .source
                 .as_deref()
                 .context("callback EventSource is missing")?;
-            let (source_doc, _) = read_record(txn, Collection::EventSource, &owner, source)
-                .await?
-                .context("callback EventSource is unavailable")?;
+            let (source_doc, _) =
+                read_record_scoped(txn, Collection::EventSource, &owner, &tenant_id, source)
+                    .await?
+                    .context("callback EventSource is unavailable")?;
             txn.change_configuration_reader(
                 gents_protocol::owner_staged::SelectedConfiguration::EventSource,
                 &source_doc,
@@ -456,9 +536,10 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
                 })
         };
         if prior.is_some() && actor_changed && bound(Collection::CallbackBinding) {
-            let (binding_doc, _) = read_record(txn, Collection::CallbackBinding, &owner, &id)
-                .await?
-                .context("selected CallbackBinding is unavailable")?;
+            let (binding_doc, _) =
+                read_record_scoped(txn, Collection::CallbackBinding, &owner, &tenant_id, &id)
+                    .await?
+                    .context("selected CallbackBinding is unavailable")?;
             if let Some(before) = prior.as_ref() {
                 txn.change_configuration_reader(
                     gents_protocol::owner_staged::SelectedConfiguration::CallbackBinding,
@@ -481,9 +562,10 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
                 .callback
                 .as_deref()
                 .context("selected Callback is missing")?;
-            let (callback_doc, _) = read_record(txn, Collection::Callback, &owner, callback_id)
-                .await?
-                .context("selected Callback is unavailable")?;
+            let (callback_doc, _) =
+                read_record_scoped(txn, Collection::Callback, &owner, &tenant_id, callback_id)
+                    .await?
+                    .context("selected Callback is unavailable")?;
             txn.change_configuration_reader(
                 gents_protocol::owner_staged::SelectedConfiguration::Callback,
                 &callback_doc,
@@ -499,10 +581,15 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
             && bound(Collection::CallbackModule)
         {
             if let Some(module_id) = selected.module.as_deref() {
-                let (module_doc, _) =
-                    read_record(txn, Collection::CallbackModule, &owner, module_id)
-                        .await?
-                        .context("selected CallbackModule is unavailable")?;
+                let (module_doc, _) = read_record_scoped(
+                    txn,
+                    Collection::CallbackModule,
+                    &owner,
+                    &tenant_id,
+                    module_id,
+                )
+                .await?
+                .context("selected CallbackModule is unavailable")?;
                 txn.change_configuration_reader(
                     gents_protocol::owner_staged::SelectedConfiguration::CallbackModule,
                     &module_doc,

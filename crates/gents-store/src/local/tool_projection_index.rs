@@ -12,6 +12,7 @@ pub(super) struct IndexedAgent {
     pub context_id: Option<String>,
     pub tool_sources: Vec<(String, String)>,
     pub plugin_members: Vec<(String, String)>,
+    pub tenant_scoped: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,12 +58,12 @@ impl Drop for RestoreScanValidation {
 /// document projections resolve prior identities and affected Agents without
 /// scanning untouched rows. Commits and aborts atomically with the document
 /// mutation and its Acpstore tuples.
-pub(super) struct ToolProjectionIndex {
+pub(crate) struct ToolProjectionIndex {
     prefix: String,
 }
 
 impl ToolProjectionIndex {
-    pub(super) fn new(node: &str) -> Self {
+    pub(crate) fn new(node: &str) -> Self {
         let mut prefix = String::from("gents/tool-projection/v1/");
         for byte in Sha256::digest(node.as_bytes()) {
             write!(&mut prefix, "{byte:02x}").expect("writing to a string cannot fail");
@@ -447,6 +448,98 @@ impl ToolProjectionIndex {
 
     fn surface_id_prefix(&self, surface_id: &str) -> String {
         format!("{}surface_id/{}/", self.prefix, hex_encode(surface_id))
+    }
+
+    pub(super) async fn mark_deferred_agent(
+        &self,
+        system: &db::DocumentMutationView,
+        agent_doc: &str,
+    ) -> Result<()> {
+        system
+            .set(self.deferred_agent_key(agent_doc).as_bytes(), b"1")
+            .await
+            .map_err(Into::into)
+    }
+
+    pub(super) async fn clear_deferred_agent(
+        &self,
+        system: &db::DocumentMutationView,
+        agent_doc: &str,
+    ) -> Result<()> {
+        system
+            .delete(self.deferred_agent_key(agent_doc).as_bytes())
+            .await
+            .map_err(Into::into)
+    }
+
+    pub(super) async fn deferred_agents(
+        &self,
+        system: &db::DocumentMutationView,
+    ) -> Result<BTreeSet<String>> {
+        scan_suffixes(system, &self.deferred_agent_prefix()).await
+    }
+
+    pub(super) async fn mark_deferred_full(&self, system: &db::DocumentMutationView) -> Result<()> {
+        system
+            .set(self.deferred_full_key().as_bytes(), b"1")
+            .await
+            .map_err(Into::into)
+    }
+
+    pub(super) async fn has_deferred_full(
+        &self,
+        system: &db::DocumentMutationView,
+    ) -> Result<bool> {
+        system
+            .has(self.deferred_full_key().as_bytes())
+            .await
+            .map_err(Into::into)
+    }
+
+    pub(super) async fn read_plugin_roots(
+        &self,
+        system: &db::DocumentMutationView,
+    ) -> Result<Option<BTreeSet<String>>> {
+        read_json(system, &self.plugin_roots_key()).await
+    }
+
+    pub(super) async fn write_plugin_roots(
+        &self,
+        system: &db::DocumentMutationView,
+        roots: &BTreeSet<String>,
+    ) -> Result<()> {
+        write_json(system, &self.plugin_roots_key(), roots).await
+    }
+
+    fn deferred_prefix(&self) -> String {
+        format!("{}deferred/", self.prefix)
+    }
+
+    fn deferred_agent_prefix(&self) -> String {
+        format!("{}agent/", self.deferred_prefix())
+    }
+
+    fn deferred_agent_key(&self, agent_doc: &str) -> String {
+        format!("{}{agent_doc}", self.deferred_agent_prefix())
+    }
+
+    fn deferred_full_key(&self) -> String {
+        format!("{}full", self.deferred_prefix())
+    }
+
+    fn plugin_roots_key(&self) -> String {
+        format!("{}plugin_roots", self.prefix)
+    }
+
+    pub(crate) async fn has_any_deferred(&self, system: &db::DocumentMutationView) -> Result<bool> {
+        let prefix = self.deferred_prefix();
+        let _guard = RestoreScanValidation::enable(system);
+        let mut iter = system
+            .iterator(IterOptions::new().with_prefix(prefix.into_bytes()))
+            .await?;
+        let has_any = iter.next().await?.is_some();
+        iter.close().await?;
+        Ok(has_any)
     }
 
     fn surface_id_key(&self, surface_id: &str, surface_doc: &str) -> String {

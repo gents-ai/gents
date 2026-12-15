@@ -1,2 +1,7 @@
+mod claimed_publication_contract_tests;
 mod claimed_readiness_tests;
 mod goal_observation_rescan_tests;
+mod goal_tools_tests;
+mod paired_client_session_fire_tests;
+mod request_assignment_history_tests;
+mod session_message;

@@ -1,4 +1,0 @@
----- MODULE MCPluginJobCrashObservationStaleSnapshot ----
-EXTENDS PluginJobCrashObservation
-
-====

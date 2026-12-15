@@ -1,4 +1,0 @@
----- MODULE MCStoreHandoffInitReturnsBeforeRelease ----
-EXTENDS StoreHandoff
-
-====

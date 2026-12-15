@@ -11,11 +11,11 @@ import {
   type NotifyPermission,
   type NotifyPlatform,
 } from "../src/ui/lib/notify/platform";
+import { FOLLOW_WITHIN, PACE, type PaceDeps } from "../src/ui/lib/notify/pace";
+import { createPluginNotifier } from "../src/ui/lib/notify/plugins";
 import {
   BURST_MOST,
   BURST_QUIET,
-  PACE,
-  FOLLOW_WITHIN,
   noticesFor,
   watchNotifications,
 } from "../src/ui/lib/notify/watch";
@@ -176,10 +176,16 @@ describe("the notification owner", () => {
   let visible = false;
   let shown: (Notice & { at: number })[] = [];
   let opened: unknown[] = [];
+  /* the view a click opened in, where the shell chose another */
+  let openedIn: (string | undefined)[] = [];
   let offered: { title: string; action: string; open: () => void }[] = [];
   let focusHandlers: (() => void)[] = [];
   let kinds: Record<NotifyKind, boolean>;
-  let enabled = true;
+  /* this window speaks for the fleet, and whether another one is in front */
+  let speaks = true;
+  let otherInFront = false;
+  /* a plugin's own window is in front, which shows one page */
+  let pageInFront = false;
   let supported = true;
   let permission: NotifyPermission = "granted";
   let requested = 0;
@@ -218,6 +224,27 @@ describe("the notification owner", () => {
   const named = (n: Notice) =>
     /^\d+ /.test(n.title) ? n.title : `${n.title}: ${n.body}`;
 
+  const paceDeps = (reportsClicks: boolean, own: (() => void)[]): PaceDeps => ({
+    platform: platform(reportsClicks),
+    now,
+    focused: () => focused,
+    appInFront: async (pages) => focused || otherInFront || (pages && pageInFront),
+    open: (to, window) => {
+      opened.push(to);
+      openedIn.push(window);
+    },
+    offer: (o, open) => void offered.push({ title: o.title, action: o.action, open }),
+    onFocus: (then) => {
+      focusHandlers.push(then);
+      own.push(then);
+      return () => {};
+    },
+    offered: () => offeredOnce,
+    markOffered: () => void (offeredOnce = true),
+    askOffer: (missed, turnOn) => void asked.push({ missed, turnOn }),
+    failed: (message) => void failures.push(message),
+  });
+
   const start = (initial: SessionSummary[], reportsClicks = false) => {
     const fleet = createStore(() => fleetOf(initial) as FleetState);
     const selection = createStore(() => ({
@@ -225,34 +252,21 @@ describe("the notification owner", () => {
       sessionId: null as string | null,
     }));
     const own: (() => void)[] = [];
+    const pace = paceDeps(reportsClicks, own);
     const stop = watchNotifications(
       { fleet: fleet as never, selection: selection as never },
       {
-        platform: platform(reportsClicks),
-        now,
-        focused: () => focused,
+        ...pace,
         visible: () => visible,
-        enabled: () => enabled,
         kinds: () => kinds,
-        open: (to) => void opened.push(to),
-        offer: (o, open) =>
-          void offered.push({ title: o.title, action: o.action, open }),
-        onFocus: (then) => {
-          focusHandlers.push(then);
-          own.push(then);
-          return () => {};
-        },
-        offered: () => offeredOnce,
-        markOffered: () => void (offeredOnce = true),
-        askOffer: (missed, turnOn) => void asked.push({ missed, turnOn }),
-        failed: (message) => void failures.push(message),
+        speaks: () => speaks,
       },
     );
     const set = (sessions: SessionSummary[], items: MailboxItemView[] = []) =>
       fleet.setState(fleetOf(sessions, items) as FleetState, true);
     /* this window alone comes back to the front */
     const backHere = () => own.forEach((then) => then());
-    return { set, selection, stop, backHere };
+    return { set, selection, stop, backHere, pace };
   };
 
   const pass = async (ms: number) => {
@@ -268,9 +282,12 @@ describe("the notification owner", () => {
     visible = false;
     shown = [];
     opened = [];
+    openedIn = [];
     offered = [];
     focusHandlers = [];
-    enabled = true;
+    speaks = true;
+    otherInFront = false;
+    pageInFront = false;
     supported = true;
     permission = "granted";
     requested = 0;
@@ -574,16 +591,12 @@ describe("the notification owner", () => {
     expect(shown).toEqual([]);
   });
 
-  it("follows each kind's switch, and the experimental feature", async () => {
+  it("follows each kind's switch", async () => {
     kinds.finished = false;
     const { set } = start([session("a", "running"), session("b", "running")]);
     set([session("a", "completed"), session("b", "failed")]);
     await pass(BURST_QUIET);
     expect(shown.map(named)).toEqual(["Session failed: Session b"]);
-    enabled = false;
-    set([session("a", "completed", "r2"), session("b", "failed", "r2")]);
-    await pass(BURST_QUIET);
-    expect(shown).toHaveLength(1);
   });
 
   it("tells a question and a mailbox item that arrived", async () => {
@@ -604,6 +617,29 @@ describe("the notification owner", () => {
     await pass(BURST_QUIET);
     shown[0]!.onClick?.();
     expect(opened).toEqual([{ name: "session", sessionId: "a", nodeDid: NODE }]);
+  });
+
+  it("opens a clicked notice, one session or a summary, in the view the shell brought forward", async () => {
+    const ids = ["a", "b", "c"];
+    const { set } = start(
+      ids.map((id) => session(id, "running")),
+      true,
+    );
+    set([session("a", "completed"), session("b", "running"), session("c", "running")]);
+    await pass(10_000);
+    set(ids.map((id) => session(id, "completed")));
+    await pass(PACE);
+    expect(shown.map((n) => n.title)).toEqual([
+      "Session finished",
+      "2 sessions finished",
+    ]);
+    /* main closed out of sight; the person works in another view */
+    for (const notice of shown) notice.onClick?.("gents-view-1");
+    expect(opened).toEqual([
+      { name: "session", sessionId: "a", nodeDid: NODE },
+      { name: "sessions" },
+    ]);
+    expect(openedIn).toEqual(["gents-view-1", "gents-view-1"]);
   });
 
   it("without click callbacks, offers it when the window comes back soon after, and opens only on Open", async () => {
@@ -730,6 +766,87 @@ describe("the notification owner", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("tells and offers nothing from a window that doesn't speak for the fleet", async () => {
+    speaks = false;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "completed")]);
+    await pass(BURST_QUIET);
+    expect(shown).toEqual([]);
+    permission = "default";
+    set([session("a", "completed", "r2")]);
+    await pass(BURST_QUIET);
+    back();
+    await pass(0);
+    expect({ shown, asked }).toEqual({ shown: [], asked: [] });
+  });
+
+  it("tells nothing while another window of the app is in front", async () => {
+    otherInFront = true;
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(BURST_QUIET);
+    expect(shown).toEqual([]);
+    otherInFront = false;
+    set([session("a", "completed"), session("b", "completed")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["Session finished: Session b"]);
+    set([session("a", "completed", "r2"), session("b", "completed")]);
+    await pass(BURST_QUIET);
+    /* the summary falls due while the person is in another window */
+    otherInFront = true;
+    await pass(PACE);
+    expect(shown.map(named)).toEqual(["Session finished: Session b"]);
+  });
+
+  it("tells a question while a plugin's own window is in front, which shows only its page", async () => {
+    pageInFront = true;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "running")], [question("q", "a")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["A session needs your answer: Session a"]);
+  });
+
+  it("keeps its own pace whatever a plugin tells", async () => {
+    const { set, pace } = start([session("a", "running")]);
+    const notify = createPluginNotifier({
+      ...pace,
+      enabled: () => true,
+      speaks: () => true,
+      switchedOn: () => true,
+      blocked: async () => false,
+      show: () => {},
+      offerKind: () => {},
+    });
+    await notify(
+      {
+        id: "board",
+        name: "Board",
+        key: "acme/kit/board",
+        kinds: [{ kind: "task", label: "Task" }],
+        pack: "acme/kit",
+      },
+      { kind: "task", title: "New task" },
+    );
+    await pass(10_000);
+    set([session("a", "completed")]);
+    await pass(BURST_QUIET);
+    expect(shown.map((n) => [n.title, n.at - START])).toEqual([
+      ["acme/kit: New task", 0],
+      ["Session finished", 10_000 + BURST_QUIET],
+    ]);
+  });
+
+  it("tells nothing it held once it stops", async () => {
+    const { set, stop } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(10_000);
+    set([session("a", "completed"), session("b", "completed")]);
+    await pass(BURST_QUIET);
+    stop();
+    await pass(PACE);
+    expect(shown.map(named)).toEqual(["Session finished: Session a"]);
+  });
+
   it("neither tells nor offers where the device has no system notifications", async () => {
     supported = false;
     permission = "default";
@@ -747,7 +864,7 @@ describe("the notification settings", () => {
   const supported = notifyPlatform.supported;
   beforeEach(() => {
     notifyPlatform.supported = true;
-    resetPreferences({ notifications: "on" });
+    resetPreferences();
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -834,17 +951,14 @@ describe("the notification settings", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("have their own Settings section while the feature is on, and General otherwise", async () => {
+  it("have their own Settings section for everyone", async () => {
     const { SettingsScreen } =
       await import("../src/ui/screens/settings/SettingsScreen");
     const { renderIn, testApp } = await import("./app-fixture");
-    const view = renderIn(testApp(), <SettingsScreen section="notifications" />);
-    expect(screen.getByRole("switch", { name: "Finished" })).toBeInTheDocument();
-    view.unmount();
-    act(() => resetPreferences());
     renderIn(testApp(), <SettingsScreen section="notifications" />);
-    expect(screen.queryByRole("switch", { name: "Finished" })).toBeNull();
-    expect(screen.queryByRole("link", { name: /Notifications/ })).toBeNull();
-    expect(screen.getAllByText("General").length).toBeGreaterThan(0);
+    expect(screen.getByRole("switch", { name: "Finished" })).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("link", { name: /Notifications/ }).length,
+    ).toBeGreaterThan(0);
   });
 });

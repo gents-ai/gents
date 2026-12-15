@@ -60,6 +60,14 @@ pub struct GoalState {
 }
 
 impl GoalState {
+    pub fn of(goal: &GoalDocument) -> Option<Self> {
+        Some(Self {
+            status: goal.parsed_status()?,
+            wrapup_requested: goal.wrapup_requested.unwrap_or(false),
+            wrapup_completed: goal.wrapup_completed.unwrap_or(false),
+        })
+    }
+
     /// Lean `Goals.step?`.
     pub fn step(self, action: GoalAction) -> Option<Self> {
         match action {

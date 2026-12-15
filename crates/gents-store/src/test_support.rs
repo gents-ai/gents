@@ -1,25 +1,35 @@
 pub mod acp_policies;
 pub mod blocking_steps;
 pub mod bounded_process;
-#[cfg(feature = "vera")]
-pub mod device_peers;
 #[cfg(test)]
 pub(crate) mod doubles;
 pub mod embedded_conductor;
+#[cfg(all(test, feature = "vera"))]
+pub(crate) mod embedded_vera;
 #[cfg(unix)]
 mod executable_script;
 pub mod relationships;
-#[cfg(feature = "vera")]
-pub mod shared_home;
 pub mod snapshot_reader;
 pub mod template_pool;
 mod test_store;
+#[cfg(feature = "p2p")]
+pub mod transport;
 pub mod wire_database;
 pub mod writer_counter;
 
 #[cfg(unix)]
 pub use executable_script::{copy_executable, hold_sibling, write_executable_script, HeldSibling};
 pub use test_store::{NoToolSources, TestStore};
+
+/// Minimal valid WASM identity lens (`next` -> pass through unchanged).
+pub const IDENTITY_LENS_WASM: &[u8] = &[
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x0a, 0x02, 0x60, 0x00, 0x01, 0x7f, 0x60,
+    0x01, 0x7f, 0x01, 0x7f, 0x02, 0x0d, 0x01, 0x04, b'l', b'e', b'n', b's', 0x04, b'n', b'e', b'x',
+    b't', 0x00, 0x00, 0x03, 0x03, 0x02, 0x01, 0x00, 0x05, 0x03, 0x01, 0x00, 0x01, 0x07, 0x1e, 0x03,
+    0x06, b'm', b'e', b'm', b'o', b'r', b'y', 0x02, 0x00, 0x05, b'a', b'l', b'l', b'o', b'c', 0x00,
+    0x01, 0x09, b't', b'r', b'a', b'n', b's', b'f', b'o', b'r', b'm', 0x00, 0x02, 0x0a, 0x0c, 0x02,
+    0x05, 0x00, 0x41, 0x80, 0x08, 0x0b, 0x04, 0x00, 0x10, 0x00, 0x0b,
+];
 
 /// Hang detector for every wait without a deadline of its own: the longest a
 /// wait may observe no progress (no change to the documents it watches, no
@@ -641,4 +651,28 @@ pub fn spawn_test_router_on(
     nuclei::spawn(async move {
         let _ = crate::http_server::serve_router_on(listener, router, edge).await;
     })
+}
+
+struct NoEnrollmentAuthority;
+
+#[async_trait::async_trait]
+impl crate::identity::EnrollmentAuthorizationLookup for NoEnrollmentAuthority {
+    async fn fresh_member_authorization(
+        &self,
+        _member_did: &str,
+    ) -> Result<
+        Option<gents_protocol::enrollment::EnrollmentAuthorizationFence>,
+        crate::identity::EnrollmentAuthorityLookupError,
+    > {
+        Err(
+            crate::identity::EnrollmentAuthorityLookupError::Unavailable(
+                "enrollment authority owner stopped".to_owned(),
+            ),
+        )
+    }
+}
+
+pub fn no_enrollment_authority(
+) -> std::sync::Arc<dyn crate::identity::EnrollmentAuthorizationLookup> {
+    std::sync::Arc::new(NoEnrollmentAuthority)
 }

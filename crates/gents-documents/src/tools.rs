@@ -14,7 +14,10 @@ use gents_loop::tool_policy::{CommandExecutionMode, CommandNetworkMode};
 
 mod persistence;
 
-pub use persistence::{write_tools_document, write_tools_document_in_txn, ToolsWriteError};
+pub use persistence::{
+    write_tools_document, write_tools_document_for_tenant_in_txn, write_tools_document_in_txn,
+    ToolsWriteError,
+};
 
 /// Tool capabilities, execution policies, and dependencies referenced by a context.
 /// Groups are embedded in this document and share its ownership. Missing groups
@@ -674,6 +677,52 @@ pub struct SelfConfigTools {
     pub enable_pack_authority: Option<bool>,
 }
 
+/// Canonical pure-DB `TenantEngineer` tool surface
+/// (`SelfConfig.TenantToolsCeiling.tenantEngineerTools`):
+/// zero host files/bash/cli/lsp, zero subagent self-spawning, zero P2P, zero
+/// external import, zero engineer-mailbox, zero workflow/pack_install/authority,
+/// `memory` ON, `schema` OFF (until tenant catalog enforced), and
+/// `self_config_categories` strictly `["agent", "tools", "automation", "policy"]`.
+pub fn tenant_engineer_tools(node_did: &str, tools_id: &str) -> Tools {
+    Tools {
+        tools_id: tools_id.to_owned(),
+        node_did: node_did.to_owned(),
+        display_name: Some("Tenant Engineer".to_owned()),
+        host: None,
+        remote: None,
+        agents: None,
+        built_ins: Some(BuiltInTools {
+            enable_goal_tools: Some(false),
+            enable_goal_creation: Some(false),
+            enable_session_history_tool: Some(true),
+            enable_memory_tool: Some(true),
+            memory_recall: None,
+            enable_external_import_tool: Some(false),
+            enable_schema_tool: Some(false),
+            enable_p2p_tool: Some(false),
+            enable_p2p_mutations: Some(false),
+            enable_context_budget: Some(false),
+        }),
+        datastore: None,
+        integrations: None,
+        self_config: Some(SelfConfigTools {
+            enable_self_config: Some(true),
+            self_config_categories: Some(vec![
+                "agent".to_owned(),
+                "tools".to_owned(),
+                "automation".to_owned(),
+                "policy".to_owned(),
+            ]),
+            self_config_no_lockout: Some(true),
+            self_config_preview: Some(true),
+            enable_pack_install: Some(false),
+            enable_pack_authority: Some(false),
+        }),
+        tags: vec!["tenant-engineer".to_owned()],
+        hidden_tool_names: Vec::new(),
+    }
+}
+
 impl Tools {
     /// Whether any selected tool works on the host filesystem and so needs
     /// `host.root`: file tools, bash, a host CLI tool, or LSP.
@@ -749,7 +798,7 @@ impl Tools {
             .any(|plugin| plugin.tool_name() == name)
     }
 
-    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 9] = [
+    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 8] = [
         "config",
         "grep",
         "glob",
@@ -758,23 +807,26 @@ impl Tools {
         "goal",
         "memory",
         gents_protocol::tool_names::EXTERNAL_IMPORT_TOOL_NAME,
-        "provider_limits",
     ];
 
     fn selects_non_plugin_default_hidden_tool(&self, name: &str) -> bool {
         match name {
-            "config" | "provider_limits" => self.self_config.as_ref().is_some_and(|self_config| {
+            "config" => self.self_config.as_ref().is_some_and(|self_config| {
                 self_config.enable_self_config.unwrap_or(false)
                     && self_config
                         .self_config_categories
                         .as_ref()
                         .is_none_or(|categories| !categories.is_empty())
             }),
-            "grep" | "glob" => self
-                .host
-                .as_ref()
-                .and_then(|host| host.files.as_ref())
-                .is_some_and(|files| files.mode != FileToolMode::Off),
+            "grep" | "glob" => self.host.as_ref().is_some_and(|host| {
+                host.files
+                    .as_ref()
+                    .is_some_and(|files| files.mode != FileToolMode::Off)
+                    && host
+                        .bash
+                        .as_ref()
+                        .is_none_or(|bash| bash.mode == BashMode::Off)
+            }),
             gents_protocol::tool_names::DB_TOOL_NAME => {
                 let built_ins = self.built_ins.as_ref();
                 let enable_schema = built_ins

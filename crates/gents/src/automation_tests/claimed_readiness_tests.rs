@@ -449,7 +449,7 @@ async fn generated_claimed_readiness_cases_drive_goal_source() {
             native_observation,
             settled,
             child_exists,
-            &before.state().unwrap(),
+            &gents_automation::goal::GoalState::of(&before).unwrap(),
         );
         let decision_name = match decision {
             GoalClaimedDecision::Materialize => "materialize",

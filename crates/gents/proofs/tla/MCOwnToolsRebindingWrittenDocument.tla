@@ -1,3 +1,0 @@
----- MODULE MCOwnToolsRebindingWrittenDocument ----
-EXTENDS OwnToolsRebinding
-====

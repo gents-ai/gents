@@ -15,10 +15,10 @@ use nuclei::sync::{mpsc, Notify};
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde_json::{json, Value};
 
-use crate::goal::history::{GoalCompositeCommit, ReuseFacts};
 use crate::triggers::engine::command::CommandHost;
 use crate::triggers::engine::{FireMaterialization, MaterializeError, MaterializerHandle};
 use crate::triggers::snapshot_observer::RuntimeSnapshotObserver;
+use gents_session::goal_history::{GoalCompositeCommit, ReuseFacts};
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -669,6 +669,10 @@ impl SpyCommandHost {
 }
 
 impl CommandHost for SpyCommandHost {
+    fn allows_bash_write(&self) -> bool {
+        true
+    }
+
     fn command_root(&self) -> BoxFuture<'_, anyhow::Result<PathBuf>> {
         let root = self.root.path().to_path_buf();
         Box::pin(async move { Ok(root) })
@@ -713,6 +717,14 @@ impl CommandHost for SpyCommandHost {
             .unwrap()
             .push((trigger_id.to_owned(), reason.to_owned()));
         Box::pin(async { Ok(()) })
+    }
+
+    fn check_task_launch_allowed<'a>(
+        &'a self,
+        _node_did: &'a str,
+        _task_id: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(async { Ok(true) })
     }
 }
 

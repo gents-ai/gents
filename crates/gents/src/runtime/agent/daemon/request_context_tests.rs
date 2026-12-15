@@ -117,6 +117,7 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
                 &tool_config,
                 &request(session_id, doc_id),
                 None,
+                None,
             )
             .await
             .expect("the context renders")

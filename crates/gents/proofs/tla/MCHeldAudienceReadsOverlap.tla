@@ -1,3 +1,0 @@
----- MODULE MCHeldAudienceReadsOverlap ----
-EXTENDS HeldAudienceReads
-====

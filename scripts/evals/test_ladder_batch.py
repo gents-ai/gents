@@ -35,7 +35,6 @@ class LadderBatchTests(unittest.TestCase):
         self.home = self.root / "eval-home"
         self.home.mkdir()
         (self.home / "init.json").write_text(json.dumps({"node_did": "did:test:node"}))
-        (self.home / "runtime.json").write_text(json.dumps({"graphql": "http://127.0.0.1:9507/api/v0/graphql"}))
         self.bin = self.root / "bin"
         self.bin.mkdir()
         git = self.bin / "git"
@@ -48,9 +47,8 @@ args = sys.argv[1:]
 log = pathlib.Path(os.environ["CALL_LOG"])
 with log.open("a") as stream:
     stream.write(json.dumps(args) + "\\n")
-if args[:3] == ["utils", "data", "query"] and args[args.index("--collection") + 1] == "Node":
-    print(json.dumps({"results": [{"node_did": "did:test:node"}]}))
-elif args[:3] == ["utils", "data", "query"]:
+if args[:3] == ["utils", "data", "query"]:
+    assert "--graphql" not in args, args
     assert args[args.index("--collection") + 1] == "DefaultAgentSelection", args
     print(json.dumps({"results": [{"node_did": "did:test:node", "default_agent_did": None if os.getenv("MISSING_DEFAULT_AGENT") else "did:test:provisioned-agent"}]}))
 elif args[:2] == ["runtime", "version"]:
@@ -89,10 +87,11 @@ elif args[:2] != ["config", "apply"]:
         stub.chmod(0o755)
         self.log = self.root / "calls.jsonl"
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"],
-                        GENTS_BIN=str(stub), GENTS_EVAL_HOME=str(self.home), GENTS_EVAL_PORT="9507",
+                        GENTS_BIN=str(stub), GENTS_EVAL_HOME=str(self.home),
                         GENTS_EVAL_WATCH="0", GENTS_EVAL_TARGET="workstation-1",
                         GENTS_EVAL_SPLITS="train validation", GENTS_EVAL_PER_TRIAL="3", CALL_LOG=str(self.log),
                         GENTS_EVAL_SUITES_DIR=str(self.fixtures))
+        self.env.pop("GENTS_EVAL_TRIAL_TIMEOUT", None)
 
     def run_ladder(self, *arguments, **environment):
         return subprocess.run(["bash", str(self.scripts / "run-ladder.sh"), *arguments],
@@ -102,6 +101,8 @@ elif args[:2] != ["config", "apply"]:
         result = self.run_ladder("all", "--backend", "workstation-2", "--trials", "2", "--concurrency", "8")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        self.assertFalse(any(call[:2] == ["runtime", "server"] for call in calls),
+                         "run-ladder.sh must not boot an outer DefraDB runtime server")
         batches = [call for call in calls if call[:3] == ["utils", "eval", "batch"]]
         self.assertEqual(len(batches), 1)
         batch = batches[0]
@@ -376,6 +377,36 @@ elif args[:2] != ["config", "apply"]:
         self.assertIn("contain no runs", result.stderr)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.assertFalse(any(call[:3] == ["utils", "eval", "batch"] for call in calls))
+
+    def test_trial_timeout_defaults_overrides_disables_and_rejects_invalid(self):
+        result = self.run_ladder("all", "--concurrency", "3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        batch = next(call for call in calls if call[:3] == ["utils", "eval", "batch"])
+        self.assertEqual(batch[batch.index("--trial-timeout") + 1], "2400")
+
+        self.log.unlink()
+        result = self.run_ladder("all", "--concurrency", "3", "--trial-timeout", "900")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        batch = next(call for call in calls if call[:3] == ["utils", "eval", "batch"])
+        self.assertEqual(batch[batch.index("--trial-timeout") + 1], "900")
+
+        for disabled in ("0", "00", ""):
+            with self.subTest(disabled=disabled):
+                self.log.unlink()
+                result = self.run_ladder("all", "--concurrency", "3", GENTS_EVAL_TRIAL_TIMEOUT=disabled)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+                batch = next(call for call in calls if call[:3] == ["utils", "eval", "batch"])
+                self.assertNotIn("--trial-timeout", batch)
+                self.assertIn("env -u GENTS_EVAL_TRIAL_TIMEOUT", result.stderr)
+
+        self.log.unlink()
+        result = self.run_ladder("all", "--concurrency", "3", "--trial-timeout", "abc")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--trial-timeout", result.stderr)
+        self.assertFalse(self.log.exists())
 
 
 if __name__ == "__main__":

@@ -346,7 +346,7 @@ impl LspClient {
         language_id: &str,
         text: &str,
     ) -> Result<(), String> {
-        let hash = gents_session::file_contents::content_hash(text.as_bytes());
+        let hash = gents_protocol::file_changes::content_hash(text.as_bytes());
         if self.versions.lock().await.contains_key(uri) {
             if self.document_hashes.lock().await.get(uri) == Some(&hash) {
                 return Ok(());
@@ -407,7 +407,7 @@ impl LspClient {
                 *current
             } else {
                 drop(versions);
-                let hash = gents_session::file_contents::content_hash(text.as_bytes());
+                let hash = gents_protocol::file_changes::content_hash(text.as_bytes());
                 self.open_document(uri, language_id, text, hash).await?;
                 return Ok(1);
             }
@@ -422,7 +422,7 @@ impl LspClient {
         .await?;
         self.document_hashes.lock().await.insert(
             uri.to_string(),
-            gents_session::file_contents::content_hash(text.as_bytes()),
+            gents_protocol::file_changes::content_hash(text.as_bytes()),
         );
         Ok(version)
     }

@@ -35,17 +35,21 @@ pub async fn run_trigger_engine(
     snapshot_rx: watch::Receiver<Arc<ActiveRuntimeSnapshot>>,
     sources: Vec<Box<dyn TriggerSource>>,
     tool_root: Option<std::path::PathBuf>,
+    allow_command_tasks: bool,
     cancel: CancellationToken,
 ) {
     let materializer: Arc<dyn MaterializerHandle> = Arc::new(
         production_materializer::ProductionMaterializer::new(node.clone(), snapshot_rx.clone()),
     );
-    TriggerEngine::new(snapshot_rx, materializer)
-        .with_command_host(Arc::new(command::ProductionCommandHost::new(
-            node, tool_root,
-        )))
-        .run(sources, cancel)
-        .await;
+    let mut engine = TriggerEngine::new(snapshot_rx, materializer);
+    if allow_command_tasks {
+        engine = engine.with_command_host(Arc::new(command::ProductionCommandHost::new(
+            node,
+            tool_root,
+            allow_command_tasks,
+        )));
+    }
+    engine.run(sources, cancel).await;
 }
 
 fn trigger_prompt_header(intent: &FireIntent) -> String {
@@ -59,9 +63,13 @@ fn trigger_prompt_header(intent: &FireIntent) -> String {
         TriggerKind::Event => "event",
         _ => "scheduled",
     };
+    let logical_trigger_id = intent
+        .trigger_id
+        .as_deref()
+        .map(|id| gents_protocol::trigger_delivery::split_scoped_automation_key(id).1)
+        .unwrap_or_default();
     let mut header = format!(
-        "[{kind} trigger:{} · task:{} · at:{}",
-        intent.trigger_id.as_deref().unwrap_or_default(),
+        "[{kind} trigger:{logical_trigger_id} · task:{} · at:{}",
         intent.task.task_id,
         field("fired_at").unwrap_or_default(),
     );
@@ -134,18 +142,18 @@ impl FireIntent {
 
 #[derive(Debug, thiserror::Error)]
 #[error("{reason}")]
-pub(crate) struct MaterializeBudgetExhausted {
+pub struct MaterializeBudgetExhausted {
     pub reason: String,
 }
 
 #[derive(Debug, thiserror::Error)]
 #[error("fire already admitted as {request_id}")]
-pub(crate) struct MaterializeDuplicate {
+pub struct MaterializeDuplicate {
     pub request_id: String,
 }
 
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum MaterializeError {
+pub enum MaterializeError {
     #[error(transparent)]
     BudgetExhausted(#[from] MaterializeBudgetExhausted),
     #[error(transparent)]
@@ -208,22 +216,22 @@ pub trait TriggerSource: Send + Sync {
 /// One fire a materializer turns into a request: the Task and its rendered
 /// prompt, the trigger and source that caused it, and the fire's durable
 /// identity, prepared delivery and reserved request and session ids.
-pub(crate) struct FireMaterialization<'a> {
-    pub(crate) task: &'a gents_documents::automation::ResolvedTask,
-    pub(crate) trigger_id: Option<&'a str>,
-    pub(crate) trigger_kind: TriggerKind,
-    pub(crate) trigger_doc_id: Option<&'a str>,
-    pub(crate) source_doc_id: Option<&'a str>,
-    pub(crate) correlation: Option<&'a str>,
-    pub(crate) trigger_context: Option<&'a str>,
-    pub(crate) rendered_prompt: &'a str,
-    pub(crate) rendered_goal_objective: Option<&'a str>,
-    pub(crate) durable_fire_key: &'a str,
-    pub(crate) delivery: Option<&'a durable::PreparedFire>,
-    pub(crate) prepared_ids: Option<(&'a str, &'a str)>,
+pub struct FireMaterialization<'a> {
+    pub task: &'a gents_documents::automation::ResolvedTask,
+    pub trigger_id: Option<&'a str>,
+    pub trigger_kind: TriggerKind,
+    pub trigger_doc_id: Option<&'a str>,
+    pub source_doc_id: Option<&'a str>,
+    pub correlation: Option<&'a str>,
+    pub trigger_context: Option<&'a str>,
+    pub rendered_prompt: &'a str,
+    pub rendered_goal_objective: Option<&'a str>,
+    pub durable_fire_key: &'a str,
+    pub delivery: Option<&'a durable::PreparedFire>,
+    pub prepared_ids: Option<(&'a str, &'a str)>,
 }
 
-pub(crate) trait MaterializerHandle: Send + Sync {
+pub trait MaterializerHandle: Send + Sync {
     fn materialize(
         &self,
         fire: FireMaterialization<'_>,

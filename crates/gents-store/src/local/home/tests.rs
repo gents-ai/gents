@@ -1343,6 +1343,145 @@ fn engine_lock(data: &std::path::Path) -> std::fs::File {
         .unwrap()
 }
 
+#[cfg(unix)]
+fn compiled_queries_lock(data: &std::path::Path) -> std::fs::File {
+    let cache_dir = db::compiled_queries::cache_dir_in(data);
+    fs::create_dir_all(&cache_dir).unwrap();
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(cache_dir.join(".sgax.lock"))
+        .unwrap()
+}
+
+/// While `<data>/LOCK` is already free, a still-held compiled-query cache lock
+/// (`<data>/compiled-queries/.sgax.lock`) blocks a real `defra_node` open with
+/// "cache directory is locked by another process". `wait_for_engine_release`
+/// must wait until `.sgax.lock` drops as well (`tla/StoreDirectoryLocks.tla`).
+#[cfg(unix)]
+#[nuclei::test]
+async fn engine_release_waiter_blocks_until_compiled_queries_lock_drops() {
+    use std::future::Future as _;
+    use std::task::{Context, Poll};
+
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    fs::create_dir(&data).unwrap();
+    let _store_lock = lock_store(temp.path(), &data).unwrap();
+
+    // Evidences the external premise: holding `.sgax.lock` while `LOCK` is free
+    // makes `defra_node::Node::builder().data_path(&data).build()` fail with the
+    // exact compiled-queries lock error.
+    let cache_lock =
+        crate::local::file_lock::FileLock::exclusive(compiled_queries_lock(&data)).unwrap();
+    let refused = defra_node::Node::builder()
+        .data_path(&data)
+        .with_storage_backend(defra_node::StorageBackend::Regolith)
+        .build()
+        .await
+        .err()
+        .expect("a held compiled-queries lock must refuse a new node build");
+    assert!(
+        refused
+            .to_string()
+            .contains("cache directory is locked by another process"),
+        "{refused}"
+    );
+
+    let mut waiter = Box::pin(wait_for_engine_release(&data));
+    let waker = futures::task::noop_waker();
+    let mut cx = Context::from_waker(&waker);
+    assert!(
+        matches!(waiter.as_mut().poll(&mut cx), Poll::Pending),
+        "wait_for_engine_release must block while compiled-queries/.sgax.lock is held"
+    );
+
+    drop(cache_lock);
+    waiter
+        .await
+        .expect("engine release waiter resolves after compiled-queries lock drops");
+    let node = defra_node::Node::builder()
+        .data_path(&data)
+        .with_storage_backend(defra_node::StorageBackend::Regolith)
+        .build()
+        .await
+        .expect("node opens as soon as wait_for_engine_release resolves");
+    node.shutdown().await.unwrap();
+    drop(node);
+    wait_for_engine_release(&data).await.unwrap();
+}
+
+/// Dropping `StoreLock` while `<data>/LOCK` is free but
+/// `<data>/compiled-queries/.sgax.lock` is still held keeps the store lock
+/// held and declared releasing until the compiled-query cache lock drops
+/// (`StoreHandoff.mayRelease`, `tla/StoreDirectoryLocks.tla`).
+#[cfg(unix)]
+#[nuclei::test]
+async fn store_lock_release_waits_for_compiled_queries_lock() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    let cache_lock =
+        crate::local::file_lock::FileLock::exclusive(compiled_queries_lock(&data)).unwrap();
+    let held = lock_store(temp.path(), &data).unwrap();
+    let released = held.release_notice();
+    drop(held);
+
+    let attempt = try_store(temp.path(), &data).unwrap();
+    assert!(
+        matches!(attempt, StoreAttempt::Wait(_)),
+        "a store held for its compiled-queries cache must stay declared releasing: {attempt:?}"
+    );
+    drop(attempt);
+    drop(cache_lock);
+    released.released().await;
+    drop(lock_store(temp.path(), &data).expect("a released store is free"));
+}
+
+/// An expired build waiting on `.sgax.lock` leaves an abandoned waiter that
+/// both a retry and `StoreLock::drop` join before observing or releasing.
+#[cfg(unix)]
+#[nuclei::test]
+async fn build_retry_and_store_release_join_abandoned_compiled_queries_waiter() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    let held = lock_store(temp.path(), &data).unwrap();
+    let cache_lock =
+        crate::local::file_lock::FileLock::exclusive(compiled_queries_lock(&data)).unwrap();
+    let abandoned =
+        super::lock::wait_for_engine_release_within(&data, std::time::Duration::from_millis(20))
+            .await;
+    assert!(
+        matches!(abandoned, Err(super::HomeError::EngineStillOpen { .. })),
+        "{abandoned:?}"
+    );
+    assert!(super::lock::has_release_waiter(&data));
+    drop(cache_lock);
+    super::lock::wait_for_engine_release_within(&data, std::time::Duration::from_secs(30))
+        .await
+        .expect("the retry joins the abandoned compiled-queries waiter");
+    assert!(!super::lock::has_release_waiter(&data));
+
+    let cache_lock =
+        crate::local::file_lock::FileLock::exclusive(compiled_queries_lock(&data)).unwrap();
+    let abandoned =
+        super::lock::wait_for_engine_release_within(&data, std::time::Duration::from_millis(20))
+            .await;
+    assert!(
+        matches!(abandoned, Err(super::HomeError::EngineStillOpen { .. })),
+        "{abandoned:?}"
+    );
+    let released = held.release_notice();
+    drop(held);
+    drop(cache_lock);
+    released.released().await;
+    assert!(!super::lock::has_release_waiter(&data));
+    drop(lock_store(temp.path(), &data).expect("a released store is free"));
+}
+
 /// An expired build leaves its waiter blocked on the engine's lock. The next
 /// build joins that waiter before it observes the directory, so it never
 /// starts a second waiter and never opens over one that still holds the lock.

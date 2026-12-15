@@ -182,14 +182,14 @@ async fn atomic_permission_replacements_remain_observable_without_queue_activity
     let fixture = Workspace::new();
     let home = fixture.home.clone();
     let key = fixture.settings.workspace.clone();
-    let (subscriptions, subscribed) = watch::channel(true);
+    let subscriptions = subscribed_prompt();
     let (changes, mut observed) = watch::channel(0);
     let observing_home = home.clone();
     let observing_key = key.clone();
     let task = nuclei::spawn(watch_queue(
         home.clone(),
         Duration::from_secs(3_600),
-        subscribed,
+        subscriptions.changes(),
         move |_| {
             let revision = workspace::resolve(&observing_home, &observing_key, None)
                 .unwrap()

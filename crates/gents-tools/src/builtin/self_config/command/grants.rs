@@ -1,17 +1,27 @@
 use super::*;
 
 pub(super) fn model_resources(categories: &BTreeSet<String>, pack: bool) -> Vec<&'static str> {
+    model_resources_with_catalog(categories, pack, categories.contains("node"))
+}
+
+pub(super) fn model_resources_with_catalog(
+    categories: &BTreeSet<String>,
+    pack: bool,
+    has_catalog: bool,
+) -> Vec<&'static str> {
     let mut resources = Vec::new();
     if agent_command_exposed(categories) {
         resources.push("agent");
     }
+    if has_catalog {
+        resources.push("context");
+    }
     for (category, resource) in [
-        ("node", "context"),
         ("tools", "tools"),
         ("tools", "datastore"),
         ("tools", "skill"),
         ("tools", "page"),
-        ("tools", "plugin-source"),
+        ("tools", "source"),
         ("tools", "agent-target"),
         ("profile", "profile"),
         ("profile", "execution"),
@@ -56,6 +66,20 @@ pub(super) fn model_resources(categories: &BTreeSet<String>, pack: bool) -> Vec<
     resources
 }
 
+/// Lean `SelfConfig.TenantToolsCeiling.effectiveAgentCatalogExposure`:
+/// - Node-tier actors require the explicit `"node"` catalog category.
+/// - Tenant-bounded actors (`TenantEngineer`) never hold `"node"`, so they
+///   receive tenant-scoped agent-catalog exposure iff they hold `"agent"` AND
+///   native ACP confirms `tenants#manage_agents`.
+pub(super) fn effective_agent_catalog_exposure(
+    has_node_category: bool,
+    has_agent_category: bool,
+    tenant_bounded: bool,
+    holds_tenant_catalog_acp: bool,
+) -> bool {
+    has_node_category || (tenant_bounded && has_agent_category && holds_tenant_catalog_acp)
+}
+
 pub(super) fn agent_command_exposed(categories: &BTreeSet<String>) -> bool {
     categories.contains("node") || categories.contains("agent")
 }
@@ -90,11 +114,44 @@ fn required_categories(category: &str, scope: ConfigScope) -> Vec<&str> {
     }
 }
 
-/// `SelfConfig.mayEdit`.
-pub(super) fn may_edit(categories: &BTreeSet<String>, category: &str, scope: ConfigScope) -> bool {
-    required_categories(category, scope)
-        .iter()
-        .all(|required| categories.contains(*required))
+/// Single production owner for observing whether native DefraDB ACP confirms
+/// `tenants#manage_agents` for a tenant-bounded agent holding `"agent"` without
+/// `"node"`.
+pub(crate) async fn observe_tenant_catalog_acp(
+    node: &std::sync::Arc<defra_node::Node>,
+    node_did: &str,
+    actor_did: Option<&str>,
+    categories: &BTreeSet<String>,
+    tenant_bounded: bool,
+) -> bool {
+    if !tenant_bounded || categories.contains("node") || !categories.contains("agent") {
+        return false;
+    }
+    let Some(actor) = actor_did.and_then(|did| identity::Did::new(did).ok()) else {
+        return false;
+    };
+    gents_store::identity::observe_agent_admission(node, node_did, &actor, &[])
+        .await
+        .map(|facts| facts.catalog)
+        .unwrap_or(false)
+}
+
+/// `SelfConfig.mayEdit` composed with
+/// `TenantToolsCeiling.effectiveAgentCatalogExposure`: the single production
+/// scope check called by `ensure_config_scope`.
+pub(super) fn may_edit_with_catalog(
+    categories: &BTreeSet<String>,
+    category: &str,
+    scope: ConfigScope,
+    has_catalog: bool,
+) -> bool {
+    required_categories(category, scope).iter().all(|required| {
+        if *required == CATALOG_CATEGORY {
+            has_catalog
+        } else {
+            categories.contains(*required)
+        }
+    })
 }
 
 /// `SelfConfig.mayCreateAgent`.
@@ -112,7 +169,7 @@ impl ConfigCommandTool {
         anyhow::ensure!(
             self.categories.contains(category),
             "{resource} configuration is not granted; enabled resources: {}",
-            model_resources(&self.categories, self.core.held_grants().pack_install).join(", ")
+            self.enabled_resources().join(", ")
         );
         Ok(())
     }
@@ -129,19 +186,21 @@ impl ConfigCommandTool {
         agent_did: &str,
     ) -> Result<()> {
         let scope = config_scope(self.core.agent_did(), agent_did, false);
+        let has_catalog = self.holds_catalog_grant();
         if scope == ConfigScope::Foreign {
             anyhow::ensure!(
-                self.categories.contains(CATALOG_CATEGORY),
+                has_catalog,
                 "configuration of another agent requires the agent catalog grant (category node)"
             );
         }
         let Some(category) = category else {
             return Ok(());
         };
+        let permitted = may_edit_with_catalog(&self.categories, category, scope, has_catalog);
         anyhow::ensure!(
-            may_edit(&self.categories, category, scope),
+            permitted,
             "{category} configuration is not granted; enabled resources: {}",
-            model_resources(&self.categories, self.core.held_grants().pack_install).join(", ")
+            self.enabled_resources().join(", ")
         );
         Ok(())
     }
@@ -217,7 +276,12 @@ mod scope_tests {
         let granted = effective(enabled, preset.self_config_categories);
         PresetOutput {
             enabled,
-            edits_own_tools: may_edit(&granted, "tools", ConfigScope::Own),
+            edits_own_tools: may_edit_with_catalog(
+                &granted,
+                "tools",
+                ConfigScope::Own,
+                granted.contains(CATALOG_CATEGORY),
+            ),
             creates_agents: may_create_agent(&granted),
             effective: granted.into_iter().collect(),
         }
@@ -237,7 +301,13 @@ mod scope_tests {
                         "foreign" => ConfigScope::Foreign,
                         other => panic!("unknown scope {other}"),
                     };
-                    may_edit(&categories(&case.categories), &case.category, scope)
+                    let cats = categories(&case.categories);
+                    may_edit_with_catalog(
+                        &cats,
+                        &case.category,
+                        scope,
+                        cats.contains(CATALOG_CATEGORY),
+                    )
                 })
                 .collect(),
             groups: i
@@ -262,6 +332,18 @@ mod scope_tests {
                 })
                 .collect(),
             engineer: preset(),
+        });
+    }
+
+    #[test]
+    fn effective_agent_catalog_exposure_matches_lean() {
+        gents_lean_vocab::families::self_config_tenant_tools_ceiling_effective_agent_catalog_exposure::replay(|i| {
+            effective_agent_catalog_exposure(
+                i.has_node_category,
+                i.has_agent_category,
+                i.tenant_bounded,
+                i.holds_tenant_catalog_acp,
+            )
         });
     }
 

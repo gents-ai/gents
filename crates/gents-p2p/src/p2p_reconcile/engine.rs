@@ -87,10 +87,8 @@ impl From<&EnrollmentRouteGeneration> for EnrollmentMaterialization {
     }
 }
 
-impl From<&super::enrollment_reconcile::EnrollmentAuthorizationFence>
-    for EnrollmentRouteGeneration
-{
-    fn from(fence: &super::enrollment_reconcile::EnrollmentAuthorizationFence) -> Self {
+impl From<&gents_protocol::enrollment::EnrollmentAuthorizationFence> for EnrollmentRouteGeneration {
+    fn from(fence: &gents_protocol::enrollment::EnrollmentAuthorizationFence) -> Self {
         Self {
             member_did: fence.member_did.clone(),
             member_peer: fence.member_peer.clone(),

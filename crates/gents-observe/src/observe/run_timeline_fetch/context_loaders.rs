@@ -51,14 +51,14 @@ mod tests {
 
         let signed_home = gents_documents::test_support::SignedHome::start(
             "timeline-scope-a",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_session::test_support::no_lifecycle_plugins(),
         )
         .await;
         let binding_a = gents_inference::test_support::default_agent(&signed_home).await;
         let (first, user_a, access_a) = signed_home.into_parts();
         let signed_home = gents_documents::test_support::SignedHome::start(
             "timeline-scope-b",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_session::test_support::no_lifecycle_plugins(),
         )
         .await;
         let binding_b = gents_inference::test_support::default_agent(&signed_home).await;

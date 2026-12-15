@@ -2,14 +2,19 @@ import type { NotifyPermission, NotifyPlatform } from "./platform";
 
 /** What a notification that fell due in the background becomes: told
     through the system, offered in the app once the person is back, or
-    dropped (`ClientShell.NotifyPermission.notifyDue`). */
+    dropped (`ClientShell.NotifyPermission.notifyDue`). Only the window
+    that speaks for it tells or offers, and only while no window of the app
+    is in front. */
 export type Due = "tell" | "offer" | "drop";
 
 export function notifyDue(
   supported: boolean,
   permission: NotifyPermission,
   offered: boolean,
+  speaks: boolean,
+  appInFront: boolean,
 ): Due {
+  if (!speaks || appInFront) return "drop";
   if (!supported) return "drop";
   if (permission === "granted") return "tell";
   if (permission === "denied") return "drop";

@@ -42,7 +42,7 @@ export function MailboxScreen() {
 
   return (
     <ScrollArea className="h-full" data-testid="mailbox-screen">
-      <div className="mx-auto max-w-page px-6 py-6">
+      <div className="mx-auto max-w-page px-page-gutter py-6">
         {items.length > 0 && (
           <>
             <header className="mb-4" data-testid="mailbox-greeting">

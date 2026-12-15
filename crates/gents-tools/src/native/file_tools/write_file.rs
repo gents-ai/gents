@@ -12,7 +12,7 @@ use super::{
 };
 use gents_fs_runner::beneath::{Intent, Located};
 use gents_loop::tool_call_lifecycle::FailureClass;
-use gents_session::file_contents::content_hash;
+use gents_protocol::file_changes::content_hash;
 
 /// Stale-content guard for write, checked under the per-path mutation
 /// lock. No refusal discloses the current hash, so a retry cannot replace

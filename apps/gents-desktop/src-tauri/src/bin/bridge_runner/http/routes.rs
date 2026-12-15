@@ -15,6 +15,7 @@ use crate::diagnostics::{
     build_desktop_client_snapshot, build_desktop_session_snapshot, build_request_diagnostics_bundle,
 };
 use crate::live_fixture::LiveBridgeFixture;
+use gents_client_ops::packs;
 use gents_desktop_bridge::commands::mcp_health::{
     load_mcp_services_with_health, probe_mcp_service,
 };
@@ -48,7 +49,6 @@ use gents_desktop_bridge::types::{
     ToolServiceSaveRequest, ToolServiceTestRequest, ToolsDeleteRequest, ToolsSaveRequest,
     TriggerDeleteRequest, TriggerSaveRequest,
 };
-use gents_server::packs;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,3 +1,0 @@
----- MODULE MCTermApprovalNoAccount ----
-EXTENDS TermApproval
-====

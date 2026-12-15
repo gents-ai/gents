@@ -16,7 +16,7 @@ use gents_documents::task_delivery::{validate_command_delivery, TriggerKind};
 use gents_documents::{
     CommandRun, CommandRunState, ConcurrencyMode, TaskCommand, TaskHook, TaskHookPhase,
 };
-use gents_toolcalls::call::task_hooks::{
+use gents_tools::task_hooks::{
     HookCommandResult, ManagedTaskHookExec, TaskHookCancellation, TaskHookExec,
 };
 
@@ -147,6 +147,9 @@ pub struct ManualCommandRunTarget {
 /// What a command fire needs from the Node: the folder it runs in and the
 /// Trigger or `CommandTaskRun` documents it records on.
 pub trait CommandHost: Send + Sync {
+    /// Whether the host's process tool ceiling permits unrestricted `host.bash` write access.
+    fn allows_bash_write(&self) -> bool;
+
     /// The folder the command runs in, checked against WorkspaceRoot policy
     /// at each launch.
     fn command_root(&self) -> BoxFuture<'_, anyhow::Result<PathBuf>>;
@@ -171,6 +174,18 @@ pub trait CommandHost: Send + Sync {
         trigger_id: &'a str,
         reason: &'a str,
     ) -> BoxFuture<'a, anyhow::Result<()>>;
+
+    /// Verify that `task_id` is authorized to launch a host command (Lean
+    /// `SelfConfig.TenantToolsCeiling.decideTaskLaunch`): refuses any tenant-
+    /// scoped Task or Task authored by a non-Node-admin. Fails closed by
+    /// default so new hosts must explicitly authorize task launches.
+    fn check_task_launch_allowed<'a>(
+        &'a self,
+        _node_did: &'a str,
+        _task_id: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(async { Ok(false) })
+    }
 }
 
 /// Runs commands in the operator's tool root and records on the Node's own
@@ -178,16 +193,34 @@ pub trait CommandHost: Send + Sync {
 pub(crate) struct ProductionCommandHost {
     node: Arc<defra_node::Node>,
     ceiling_root: Option<PathBuf>,
+    allows_bash_write: bool,
 }
 
 impl ProductionCommandHost {
-    pub(crate) fn new(node: Arc<defra_node::Node>, ceiling_root: Option<PathBuf>) -> Self {
-        Self { node, ceiling_root }
+    pub(crate) fn new(
+        node: Arc<defra_node::Node>,
+        ceiling_root: Option<PathBuf>,
+        allows_bash_write: bool,
+    ) -> Self {
+        Self {
+            node,
+            ceiling_root,
+            allows_bash_write,
+        }
     }
 }
 
 impl CommandHost for ProductionCommandHost {
+    fn allows_bash_write(&self) -> bool {
+        self.allows_bash_write
+    }
+
     fn command_root(&self) -> BoxFuture<'_, anyhow::Result<PathBuf>> {
+        if !self.allows_bash_write {
+            return Box::pin(async {
+                anyhow::bail!("command Tasks require host.bash write access")
+            });
+        }
         Box::pin(gents_tools::surface::node_command_root(
             &self.node,
             self.ceiling_root.as_deref(),
@@ -225,6 +258,78 @@ impl CommandHost for ProductionCommandHost {
         Box::pin(gents_documents::stop_trigger_for_budget(
             &self.node, node_did, trigger_id, reason,
         ))
+    }
+
+    fn check_task_launch_allowed<'a>(
+        &'a self,
+        node_did: &'a str,
+        task_id: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<bool>> {
+        let node = Arc::clone(&self.node);
+        let node_did = node_did.to_owned();
+        let task_id = task_id.to_owned();
+        Box::pin(async move {
+            let runtime = identity::Did::new(node_did.as_str())?;
+            let runtime_access = gents_store::config_client::ConfigAccess::local_as(
+                Arc::clone(&node),
+                runtime.clone(),
+            );
+            let query = format!(
+                r#"{{ Task(filter: {{ node_did: {{ _eq: "{}" }}, task_id: {{ _eq: "{}" }} }}) {{ _docID tenant_id }} }}"#,
+                gents_store::graphql::escape_graphql_string(&node_did),
+                gents_store::graphql::escape_graphql_string(&task_id),
+            );
+            let response = runtime_access.execute(&query).await?;
+            let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Task");
+            let mut node_task_doc = None;
+            for row in rows {
+                let tid = row
+                    .get("tenant_id")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                if tid.is_empty() {
+                    node_task_doc = row
+                        .get("_docID")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned);
+                    break;
+                }
+            }
+            let Some(task_doc_id) = node_task_doc else {
+                return Ok(false);
+            };
+            let owner = gents_store::config_client::ConfigAccess::transact_local_readonly(
+                &node,
+                Some(runtime),
+                "command_task.owner_check",
+                |txn| {
+                    let doc_id = task_doc_id.clone();
+                    Box::pin(async move {
+                        let owners = txn
+                            .document_owners("Task", std::slice::from_ref(&doc_id))
+                            .await?;
+                        Ok::<_, gents_store::config_client::ConfigClientError>(
+                            owners
+                                .into_iter()
+                                .find(|observed| observed.doc_id == doc_id && observed.visible)
+                                .and_then(|observed| observed.owner),
+                        )
+                    })
+                },
+            )
+            .await?;
+            let Some(owner_did) = owner else {
+                return Ok(false);
+            };
+            Ok(
+                gents_store::identity::actor_holds_node_update(
+                    &node,
+                    &node_did,
+                    owner_did.as_str(),
+                )
+                .await?,
+            )
+        })
     }
 }
 
@@ -345,15 +450,41 @@ impl TriggerEngine {
                 },
             );
         }
-        let Some(host) = self.command_host.clone() else {
+        let Some(host) = self
+            .command_host
+            .clone()
+            .filter(|host| host.allows_bash_write())
+        else {
             return reject(
                 intent,
-                FireResult::Errored {
-                    error: "this trigger engine runs no command Tasks".into(),
+                FireResult::Rejected {
+                    error: "command Tasks require host.bash write access".into(),
                 },
             );
         };
         let node_did = snapshot.local_did.clone();
+        match host
+            .check_task_launch_allowed(&node_did, &intent.task.task_id)
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => {
+                return reject(
+                    intent,
+                    FireResult::Rejected {
+                        error: "tenant-authored command Task refused by TenantToolsCeiling".into(),
+                    },
+                );
+            }
+            Err(error) => {
+                return reject(
+                    intent,
+                    FireResult::Errored {
+                        error: format!("failed to verify command Task authority: {error}"),
+                    },
+                );
+            }
+        }
         let key = intent
             .trigger_id
             .clone()
@@ -417,8 +548,12 @@ impl TriggerEngine {
             if let Some(schedule) = &schedule {
                 if super::durable::fire_budget_exhausted(schedule.max_fires_per_hour, admitted) {
                     drop(runs);
-                    let reason =
-                        super::durable::budget_stop_reason(&key, schedule.max_fires_per_hour);
+                    let (_, logical_trigger_id) =
+                        gents_protocol::trigger_delivery::split_scoped_automation_key(&key);
+                    let reason = super::durable::budget_stop_reason(
+                        logical_trigger_id,
+                        schedule.max_fires_per_hour,
+                    );
                     if let Err(error) = host.stop_for_budget(&node_did, &key, &reason).await {
                         return reject(
                             intent,
@@ -526,9 +661,10 @@ async fn run_command(
     };
     match record.host.command_root().await {
         Ok(cwd) => {
-            let attempt = ManagedTaskHookExec::new(cwd, cancellation)
-                .attempt(&hook)
-                .await;
+            let attempt =
+                ManagedTaskHookExec::new(cwd, cancellation, record.host.allows_bash_write())
+                    .attempt(&hook)
+                    .await;
             run.state = finished_state(&attempt.result);
             run.exit_code = match attempt.result {
                 HookCommandResult::Exited { code } => code,

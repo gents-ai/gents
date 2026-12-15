@@ -456,7 +456,7 @@ async fn signed_client_claim_uses_transaction_bound_intent_and_native_permission
                 .unwrap()
         };
         let retained = world.request_row(&agent_access, &request_doc).await;
-        let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         let verifier = AgentRequestAdmissionVerifier::new(node.clone(), runtime.clone(), authority);
         let (retained, admission) = verifier
             .verify_fresh_for_claim(&retained, &binding.agent_did)
@@ -878,7 +878,7 @@ async fn active_client_steer_rechecks_its_own_author_at_atomic_consumption() {
         .await
         .unwrap();
     let collaborator_access = home.store.client_access(&collaborator);
-    let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = AgentRequestAdmissionVerifier::new(node.clone(), runtime.clone(), authority);
     let mut steer = AgentRequestCreate::base(
         RequestPurpose::Normal,

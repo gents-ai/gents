@@ -10,9 +10,10 @@
 //! One pass tokenizes the source into two byte-for-byte haystacks: `code`,
 //! where comments, string contents and regex literals are blanked, so a
 //! plugin's help text may mention `eval` and a sanitizer may match
-//! `/<script/`; and `text`, where strings stay, because an import specifier
-//! and the payload of an `innerHTML` write are strings the rule must read.
-//! A template literal's `${…}` is code in both.
+//! `/<script/`; and `text`, where strings stay, because the payload of an
+//! `innerHTML` write is a string the rule must read. A template literal's
+//! `${…}` is code in both. Imports are read from the parsed module instead
+//! (`imports`), because no pattern over text knows where a specifier is.
 //!
 //! Colors are the other half: a page has to read in the light and dark themes,
 //! and the frame re-themes by changing what its custom properties resolve to.
@@ -29,6 +30,8 @@ use std::ops::Range;
 use std::sync::LazyLock;
 
 use super::reference;
+
+mod imports;
 
 /// One rule hit: which rule, on which line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,20 +74,6 @@ const RULES: &[Rule] = &[
         reads_strings: false,
     },
     Rule {
-        // every dynamic import, through its closing paren; the SDK ones are
-        // let through by `is_sdk_import` (the regex crate has no lookahead)
-        name: "non-sdk import",
-        pattern: r"\bimport\s*\([^)]*\)?",
-        reads_strings: true,
-    },
-    Rule {
-        // every static import and re-export with a specifier; the SDK ones
-        // are let through by `is_sdk_import`
-        name: "non-sdk import",
-        pattern: r#"\b(?:import|export)\s+(?:[^;'"`]*?\bfrom\s*)?['"][^'"\n]*['"]"#,
-        reads_strings: true,
-    },
-    Rule {
         name: "script injection",
         pattern: r#"createElement\(\s*['"]script['"]\s*\)|<script\b"#,
         reads_strings: true,
@@ -107,28 +96,7 @@ static COMPILED: LazyLock<Vec<(&'static Rule, Regex)>> = LazyLock::new(|| {
 /// app runs. The same list the desktop loader rewrites to its shims.
 pub const SDK_SPECIFIERS: &[&str] = &["@gents/ux-sdk", "react", "react/jsx-runtime"];
 
-static QUOTED_SPECIFIER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"['"]([^'"\n]*)['"]"#).unwrap());
-
-/* an import match is fine when its one specifier is an SDK name and, for a
-dynamic import, that literal is the whole argument */
-fn is_sdk_import(matched: &str) -> bool {
-    let Some(caps) = QUOTED_SPECIFIER.captures(matched) else {
-        return false;
-    };
-    let specifier = &caps[1];
-    if !SDK_SPECIFIERS.contains(&specifier) {
-        return false;
-    }
-    if !matched.trim_start().starts_with("import") || !matched.contains('(') {
-        return true;
-    }
-    let inside = matched
-        .split_once('(')
-        .map(|(_, rest)| rest.trim_end_matches(')').trim())
-        .unwrap_or("");
-    inside == caps.get(0).map(|m| m.as_str()).unwrap_or("")
-}
+const NON_SDK_IMPORT: &str = "non-sdk import";
 
 /// The source as two haystacks of the same byte length and line breaks.
 struct Masked {
@@ -234,7 +202,7 @@ fn mask(source: &str) -> Masked {
         /* code */
         match b {
             b'/' if i + 1 < n && bytes[i + 1] == b'/' => {
-                while i < n && bytes[i] != b'\n' {
+                while i < n && !ends_line_comment(&bytes[i..]) {
                     blank_both(&mut code, &mut text, bytes[i]);
                     i += 1;
                 }
@@ -352,6 +320,12 @@ fn mask(source: &str) -> Masked {
 
 /* the byte after a regex literal that opens at `slash`, or `None` when the
 line ends first (then the slash divides): one scan, never a rescan */
+/// Whether `rest` starts with a JavaScript line terminator, which ends a `//`
+/// comment: a line feed, a carriage return, or U+2028 or U+2029.
+fn ends_line_comment(rest: &[u8]) -> bool {
+    matches!(rest, [b'\n' | b'\r', ..] | [0xE2, 0x80, 0xA8 | 0xA9, ..])
+}
+
 fn regex_end(bytes: &[u8], slash: usize) -> Option<usize> {
     let mut j = slash + 1;
     let mut in_class = false;
@@ -448,16 +422,22 @@ struct Sink<'a> {
 
 impl Sink<'_> {
     fn push(&mut self, rule: &'static str, offset: usize) {
+        self.push_excerpt(rule, offset, None);
+    }
+
+    /// A finding at `offset`, excerpting its line unless `excerpt` says more.
+    fn push_excerpt(&mut self, rule: &'static str, offset: usize, excerpt: Option<String>) {
         let line = self.source[..offset].matches('\n').count() + 1;
-        let excerpt = self
-            .source
-            .lines()
-            .nth(line - 1)
-            .unwrap_or("")
-            .trim()
-            .chars()
-            .take(120)
-            .collect();
+        let excerpt = excerpt.unwrap_or_else(|| {
+            self.source
+                .lines()
+                .nth(line - 1)
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .take(120)
+                .collect()
+        });
         self.findings.push(Finding {
             rule,
             line,
@@ -486,6 +466,28 @@ impl Sink<'_> {
                     self.push(RAW_COLOR, base + m.start());
                 }
             }
+        }
+    }
+}
+
+/// Every import the module makes that is not an SDK specifier, and a module
+/// that does not parse as an ES module, whose imports cannot be read.
+fn lint_imports(source: &str, findings: &mut Vec<Finding>) {
+    let mut sink = Sink {
+        source,
+        stylesheet: false,
+        findings,
+    };
+    for foreign in imports::foreign_imports(source) {
+        match foreign {
+            imports::Foreign::Specifier { offset } => sink.push(NON_SDK_IMPORT, offset),
+            imports::Foreign::Unparsed { offset, message } => sink.push_excerpt(
+                NON_SDK_IMPORT,
+                offset,
+                Some(format!(
+                    "the module does not parse as an ES module, so its imports cannot be read: {message}"
+                )),
+            ),
         }
     }
 }
@@ -624,9 +626,6 @@ pub fn lint_plugin(source: &str, css: Option<&str>) -> Vec<Finding> {
             &masked.code
         };
         for m in re.find_iter(haystack) {
-            if rule.name == "non-sdk import" && is_sdk_import(m.as_str()) {
-                continue;
-            }
             let line = haystack[..m.start()].matches('\n').count() + 1;
             let excerpt = source
                 .lines()
@@ -644,6 +643,7 @@ pub fn lint_plugin(source: &str, css: Option<&str>) -> Vec<Finding> {
             });
         }
     }
+    lint_imports(source, &mut findings);
     let mut declared: RapidHashSet<String> = RapidHashSet::new();
     let masked_css = css.map(mask_css);
     if let Some(masked_css) = &masked_css {
@@ -806,7 +806,7 @@ export default { id: 'ok', register(ctx) { ctx.register({ id: 'x', area: NAV_ARE
             Vec::<&str>::new()
         );
         assert_eq!(
-            rules("// eval(\nreturn /eval(/.test(x)"),
+            rules("// eval(\nfunction f(x) { return /eval(/.test(x) }"),
             Vec::<&str>::new()
         );
     }
@@ -839,6 +839,70 @@ export default { id: 'ok', register(ctx) { ctx.register({ id: 'x', area: NAV_ARE
         assert_eq!(
             rules("await import('react/jsx-runtime')"),
             Vec::<&str>::new()
+        );
+    }
+
+    /// Compact ES module syntax, where no whitespace follows `import` or
+    /// `export`: every specifier the module loads is read, wherever it sits.
+    #[test]
+    fn compact_imports_are_read() {
+        for source in [
+            "import{x}from\"evil\"",
+            "export*from\"evil\"",
+            "import\"evil\"",
+            "export{a}from'evil'",
+            "import(\"evil\")",
+            "import(name)",
+            "export*as ns from'evil'",
+            "export const load=()=>import('evil')",
+            "import{x}from'react';import'evil'",
+        ] {
+            assert_eq!(rules(source), vec![NON_SDK_IMPORT], "{source}");
+        }
+        for source in [
+            "import x from\"react\"",
+            "import{jsx}from'react/jsx-runtime'",
+            "export*from'@gents/ux-sdk'",
+            "const a = 1; export {a}",
+            "export{a as b}from'react'",
+        ] {
+            assert_eq!(rules(source), Vec::<&str>::new(), "{source}");
+        }
+    }
+
+    /// Text shaped like an import that the module does not make, and an
+    /// import that text cannot hide.
+    #[test]
+    fn strings_comments_and_templates_neither_make_nor_hide_an_import() {
+        for source in [
+            "const s = \"import x from 'evil'\"",
+            "// import x from 'evil'\n",
+            "/* export * from 'evil' */",
+            "const t = `import('evil')`",
+            "const h = 'import(\"evil\")'",
+        ] {
+            assert_eq!(rules(source), Vec::<&str>::new(), "{source}");
+        }
+        for source in [
+            "const t = `${import('evil')}`",
+            "/* 'react' */import x from'evil'",
+            "const s = 'import x from \"react\"'; import y from 'evil'",
+        ] {
+            assert_eq!(rules(source), vec![NON_SDK_IMPORT], "{source}");
+        }
+    }
+
+    #[test]
+    fn a_module_that_does_not_parse_has_no_readable_imports() {
+        let findings = lint("import { x from 'react'\n");
+        assert_eq!(findings.len(), 1, "{}", describe(&findings));
+        assert_eq!(findings[0].rule, NON_SDK_IMPORT);
+        assert!(
+            findings[0]
+                .excerpt
+                .contains("does not parse as an ES module"),
+            "{}",
+            findings[0].excerpt
         );
     }
 

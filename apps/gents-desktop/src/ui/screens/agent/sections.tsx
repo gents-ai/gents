@@ -1,28 +1,13 @@
 import type { NodeView } from "../../../hooks/fleetStore";
 import { useMemo, type ComponentType, type ReactNode } from "react";
-import {
-  FolderOpen,
-  ListChecks,
-  Package,
-  Play,
-  Plug,
-  Puzzle,
-  Radio,
-  Route,
-  Sparkles,
-  Timer,
-  Users,
-  Waypoints,
-  Workflow,
-  Wrench,
-  Zap,
-} from "lucide-react";
+import { Puzzle } from "lucide-react";
 import { ContribBoundary, ContribRender } from "@/contrib/react/boundary";
 import { useContributions } from "@/contrib/react/use-contributions";
 import { AGENT_SECTIONS_AREA, type AgentSectionData } from "@/contrib/types";
 import type { FlagId } from "@/lib/flags";
 import { isOn, usePreferences } from "@/preferences";
 import { SHARING_SECTION } from "@/lib/sharingSection";
+import { SECTION_ICONS } from "./sectionIcons";
 import { AgentPanel } from "./AgentPanel";
 import { AllowedFoldersPanel } from "./AllowedFoldersPanel";
 import { AgentsPanel } from "./BehaviorsPanel";
@@ -68,14 +53,14 @@ export const SECTIONS: AgentSection[] = [
     group: "Configure",
     id: "agent",
     label: "Node",
-    icon: Waypoints,
+    icon: SECTION_ICONS.agent,
     Panel: AgentPanel,
   },
   {
     group: "Configure",
     id: "agents",
     label: "Agents",
-    icon: Workflow,
+    icon: SECTION_ICONS.agents,
     count: (d) => d.agents.length,
     Panel: ({ deployment, item }) => (
       <AgentsPanel deployment={deployment} agentDid={item} />
@@ -86,7 +71,7 @@ export const SECTIONS: AgentSection[] = [
     group: "Configure",
     id: "skills",
     label: "Skills",
-    icon: ListChecks,
+    icon: SECTION_ICONS.skills,
     count: (d) => d.skills.length,
     Panel: SkillsPanel,
   },
@@ -94,7 +79,7 @@ export const SECTIONS: AgentSection[] = [
     group: "Configure",
     id: "profiles",
     label: "Providers",
-    icon: Sparkles,
+    icon: SECTION_ICONS.profiles,
     count: (d) => d.inferenceBackends.length,
     Panel: ProfilesPanel,
   },
@@ -102,7 +87,7 @@ export const SECTIONS: AgentSection[] = [
     group: "Configure",
     id: SHARING_SECTION,
     label: "Sharing",
-    icon: Users,
+    icon: SECTION_ICONS[SHARING_SECTION],
     Panel: SharingPanel,
   },
   {
@@ -119,7 +104,7 @@ export const SECTIONS: AgentSection[] = [
     group: "Automation",
     id: "tasks",
     label: "Tasks",
-    icon: Play,
+    icon: SECTION_ICONS.tasks,
     count: (d) => d.tasks.length,
     Panel: TasksPanel,
   },
@@ -127,7 +112,7 @@ export const SECTIONS: AgentSection[] = [
     group: "Automation",
     id: "triggers",
     label: "Triggers",
-    icon: Zap,
+    icon: SECTION_ICONS.triggers,
     count: (d) => d.triggers.length,
     Panel: TriggersPanel,
   },
@@ -136,7 +121,7 @@ export const SECTIONS: AgentSection[] = [
     group: "Automation",
     id: "schedules",
     label: "Schedules",
-    icon: Timer,
+    icon: SECTION_ICONS.schedules,
     count: (d) => d.schedules.length,
     Panel: SchedulesPanel,
   },
@@ -144,7 +129,7 @@ export const SECTIONS: AgentSection[] = [
     group: "Automation",
     id: "event-sources",
     label: "Event sources",
-    icon: Radio,
+    icon: SECTION_ICONS["event-sources"],
     count: (d) => d.eventSources.length,
     Panel: EventSourcesPanel,
   },
@@ -152,14 +137,14 @@ export const SECTIONS: AgentSection[] = [
     group: "Automation",
     id: "workflows",
     label: "Workflows",
-    icon: Route,
+    icon: SECTION_ICONS.workflows,
     Panel: WorkflowsPanel,
   },
   {
     group: "Tools",
     id: "tools",
     label: "Tools",
-    icon: Wrench,
+    icon: SECTION_ICONS.tools,
     count: (d) => d.tools.length,
     Panel: ToolsPanel,
   },
@@ -167,7 +152,7 @@ export const SECTIONS: AgentSection[] = [
     group: "Tools",
     id: "tool-services",
     label: "Remote Tools",
-    icon: Plug,
+    icon: SECTION_ICONS["tool-services"],
     count: (d) => d.toolServiceRegistries.length,
     Panel: ToolServicesPanel,
   },
@@ -175,15 +160,21 @@ export const SECTIONS: AgentSection[] = [
     group: "Tools",
     id: "folders",
     label: "Allowed folders",
-    icon: FolderOpen,
+    icon: SECTION_ICONS.folders,
     Panel: AllowedFoldersPanel,
   },
-  { group: "Packs", id: "packs", label: "Packs", icon: Package, Panel: PacksPanel },
+  {
+    group: "Packs",
+    id: "packs",
+    label: "Packs",
+    icon: SECTION_ICONS.packs,
+    Panel: PacksPanel,
+  },
   {
     group: "Packs",
     id: "ux-plugins",
     label: "UX Plugins",
-    icon: Puzzle,
+    icon: SECTION_ICONS["ux-plugins"],
     Panel: UxPluginsPanel,
   },
 ];

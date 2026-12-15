@@ -101,6 +101,20 @@ impl<'a, 'txn> TxnCanonicalReader<'a, 'txn> {
         self.cache.sources.clear();
     }
 
+    pub async fn preload_request_output_segments(
+        &mut self,
+        request_doc_ids: &[String],
+    ) -> Result<()> {
+        super::reconstruct::preload_request_output_segments(
+            ReadAccess::Txn(self.txn),
+            request_doc_ids,
+            self.node_did,
+            self.requester_did,
+            &mut self.cache,
+        )
+        .await
+    }
+
     pub(crate) async fn load_cached_request_source_rows(
         &mut self,
         request_doc_id: &str,

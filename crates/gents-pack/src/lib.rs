@@ -6,6 +6,7 @@ pub mod actor;
 pub mod operations;
 pub mod pack;
 pub mod plugin;
+pub mod source;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
 pub mod views;

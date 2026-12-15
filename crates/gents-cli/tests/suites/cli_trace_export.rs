@@ -606,180 +606,6 @@ async fn seed_rendered_request_rows(node: &UserSeededHome) -> Result<()> {
     Ok(())
 }
 
-async fn seed_v2_rendered_request_rows(node: &UserSeededHome) -> Result<()> {
-    let mut first_capture_key = String::new();
-    for turn in 0..2usize {
-        let capture_scope = "inference.1".to_string();
-        let assembly_trace =
-            gents_inference::rendered_request::AssemblyTrace::from_effective_messages(
-                gents_inference::rendered_request::AssemblyBuildPath::Budgeted,
-                Vec::new(),
-            );
-        let mut payload = serde_json::to_value(&assembly_trace)?;
-        payload["threaded_tool_results"] = json!([{
-            "tool_call_id": "native-result",
-            "native_tool_output": {"ok": false, "exit_code": 7},
-            "padding": "p".repeat(4096 + turn * 512)
-        }]);
-        let rendered = RenderedCompletionRequest {
-            capture_key: gents_inference::rendered_request::capture_key(
-                "did:test:amy",
-                "session-cap-v2",
-                "",
-                &capture_scope,
-                turn,
-                0,
-            )?,
-            capture_version: gents_inference::rendered_request::CAPTURE_VERSION,
-            request_doc_id: String::new(),
-            request_commit_cid: String::new(),
-            request_id: "req-cap-v2".into(),
-            capture_scope: capture_scope.clone(),
-            turn_index: turn,
-            attempt: 0,
-            node_did: "did:test:amy".into(),
-            requester_did: String::new(),
-            agent_did: "amy".into(),
-            session_id: "session-cap-v2".into(),
-            model_name: "test-model".into(),
-            source: gents_inference::rendered_request::RenderedRequestSource::OpenAiChatCompletions,
-            request_json: json!({
-                "model":"test-model",
-                "messages":[{"role":"user","content":"x".repeat(8192 + turn * 512)}]
-            }),
-            messages_json: json!([]),
-            tools_json: json!([]),
-            tool_choice_json: Value::Null,
-            sampling_json: Value::Null,
-            provenance_json: serde_json::to_value(
-                gents_inference::rendered_request::ProvenanceManifest::captured_only(
-                    capture_scope,
-                    None,
-                    None,
-                    assembly_trace.clone(),
-                ),
-            )?,
-            provenance_payload_json: payload,
-            assembly_trace,
-        };
-        if turn == 0 {
-            first_capture_key = rendered.capture_key.clone();
-        }
-        let canonical_provenance = gents_inference::rendered_request::canonical_json_string(
-            &rendered.provenance_payload_json,
-        )?;
-        if turn == 0 {
-            let container = json!({
-                "gents_capture_json": 1,
-                "request_body": {"gents_lossless_json": 1, "kind": "full", "value": rendered.request_json},
-                "provenance_payload": {
-                    "gents_lossless_json": 1, "kind": "full", "value": rendered.provenance_payload_json
-                }
-            });
-            exec(
-                node,
-                &format!(
-                    r#"mutation {{ create_RenderedRequest(input: {{
-                        capture_key: "{capture_key}", request_doc_id: "", request_commit_cid: "",
-                        request_id: "{request_id}", session_id: "{session_id}",
-                        node_did: "did:test:amy", requester_did: "", agent_did: "amy",
-                        capture_scope: "inference.1", turn_index: {turn}, attempt: 0,
-                        capture_version: 2, model_name: "test-model", source: "openai_chat_completions",
-                        request_json: "{request_json}", provenance_json: "{provenance}",
-                        created_at: "2026-10-07T00:00:0{turn}Z"
-                    }}) {{ _docID }} }}"#,
-                    capture_key = gents_store::graphql::escape_graphql_string(&rendered.capture_key),
-                    request_id = gents_store::graphql::escape_graphql_string(&rendered.request_id),
-                    session_id = gents_store::graphql::escape_graphql_string(&rendered.session_id),
-                    request_json = gents_store::graphql::escape_graphql_string(&container.to_string()),
-                    provenance = gents_store::graphql::escape_graphql_string(&canonical_provenance),
-                ),
-            )
-            .await?;
-            continue;
-        }
-        let first_row = node
-            .execute(&format!(
-                r#"{{RenderedRequest(filter:{{capture_key:{{_eq:"{}"}}}},limit:1){{_docID}}}}"#,
-                gents_store::graphql::escape_graphql_string(&first_capture_key)
-            ))
-            .await;
-        anyhow::ensure!(!first_row.has_errors(), "{:?}", first_row.errors);
-        let first_doc_id = first_row.data.expect("data")["RenderedRequest"][0]["_docID"]
-            .as_str()
-            .context("first v2 row doc id")?
-            .to_owned();
-        let base_cid = node
-            .execute(&format!(
-                r#"{{_commits(docID:"{}"){{cid fieldName}}}}"#,
-                gents_store::graphql::escape_graphql_string(&first_doc_id)
-            ))
-            .await;
-        anyhow::ensure!(!base_cid.has_errors(), "{:?}", base_cid.errors);
-        let base_cid = base_cid.data.expect("data")["_commits"]
-            .as_array()
-            .context("commits")?
-            .iter()
-            .find(|commit| commit["fieldName"].as_str() == Some("request_json"))
-            .and_then(|commit| commit["cid"].as_str())
-            .context("request_json field commit")?
-            .to_owned();
-        let witness = json!({
-            "doc_id": first_doc_id,
-            "field_commit_cid": base_cid,
-            "depth": 0,
-            "node_did": rendered.node_did,
-            "requester_did": rendered.requester_did,
-            "session_id": rendered.session_id,
-            "source": "openai_chat_completions",
-            "capture_scope": rendered.capture_scope,
-        });
-        let container = json!({
-            "gents_capture_json": 1,
-            "request_body": {
-                "gents_lossless_json": 1,
-                "kind": "object_delta",
-                "base": witness,
-                "changed": {"messages": {"kind": "full", "value": rendered.request_json["messages"]}},
-                "removed": []
-            },
-            "provenance_payload": {
-                "gents_lossless_json": 1,
-                "kind": "object_delta",
-                "base": witness,
-                "changed": {
-                    "threaded_tool_results": {
-                        "kind": "full",
-                        "value": rendered.provenance_payload_json["threaded_tool_results"]
-                    }
-                },
-                "removed": []
-            }
-        });
-        exec(
-            node,
-            &format!(
-                r#"mutation {{ create_RenderedRequest(input: {{
-                    capture_key: "{capture_key}", request_doc_id: "", request_commit_cid: "",
-                    request_id: "{request_id}", session_id: "{session_id}",
-                    node_did: "did:test:amy", requester_did: "", agent_did: "amy",
-                    capture_scope: "inference.1", turn_index: {turn}, attempt: 0,
-                    capture_version: 2, model_name: "test-model", source: "openai_chat_completions",
-                    request_json: "{request_json}", provenance_json: "{provenance}",
-                    created_at: "2026-10-07T00:00:0{turn}Z"
-                }}) {{ _docID }} }}"#,
-                capture_key = gents_store::graphql::escape_graphql_string(&rendered.capture_key),
-                request_id = gents_store::graphql::escape_graphql_string(&rendered.request_id),
-                session_id = gents_store::graphql::escape_graphql_string(&rendered.session_id),
-                request_json = gents_store::graphql::escape_graphql_string(&container.to_string()),
-                provenance = gents_store::graphql::escape_graphql_string(&canonical_provenance),
-            ),
-        )
-        .await?;
-    }
-    Ok(())
-}
-
 /// Captures a manifest request as the runtime's sink does: a managed Agent
 /// signs it into its own session, which the home's User then reads.
 async fn seed_manifest_rendered_request_row(node: &UserSeededHome) -> Result<()> {
@@ -857,7 +683,6 @@ async fn trace_capture_fetches_metadata_with_field_commit_cid() -> Result<()> {
         let node = initialized_trace_node(tempdir.path(), &agent_home).await?;
         ensure_runtime_schemas(node.node()).await?;
         seed_rendered_request_rows(&node).await?;
-        seed_v2_rendered_request_rows(&node).await?;
         seed_manifest_rendered_request_row(&node).await?;
         node.shutdown().await?;
     }
@@ -938,7 +763,7 @@ async fn trace_capture_fetches_metadata_with_field_commit_cid() -> Result<()> {
         "default output must not carry the body: {capture:#}"
     );
 
-    let output = run_cli_text(
+    let stderr = run_cli_failure_stderr(
         tempdir.path(),
         &[
             "utils",
@@ -952,50 +777,7 @@ async fn trace_capture_fetches_metadata_with_field_commit_cid() -> Result<()> {
             "--include-body",
         ],
     )?;
-    let capture = serde_json::from_str::<Value>(&output).context("parsing bodied capture")?;
-    let body = capture
-        .get("request_json")
-        .and_then(Value::as_str)
-        .unwrap_or_else(|| panic!("expected request_json with --include-body: {capture:#}"));
-    assert!(body.contains("capture me"));
-    assert!(capture.get("provenance_json").is_some());
-    let provenance_payload = capture
-        .get("provenance_payload_json")
-        .and_then(Value::as_str)
-        .unwrap_or_else(|| panic!("decoded provenance payload must be JSON text: {capture:#}"));
-    let provenance_payload: Value =
-        serde_json::from_str(provenance_payload).context("parsing decoded provenance payload")?;
-    assert_eq!(provenance_payload["trace_version"], 4);
-
-    let output = run_cli_text(
-        tempdir.path(),
-        &[
-            "utils",
-            "debug",
-            "trace",
-            "capture",
-            "--home",
-            home,
-            "--request-id",
-            "req-cap-v2",
-            "--include-body",
-            "--list",
-        ],
-    )?;
-    let listing: Value = serde_json::from_str(&output)?;
-    let v2 = listing["captures"].as_array().context("v2 captures")?;
-    assert_eq!(v2.len(), 2);
-    for capture in v2 {
-        assert!(capture["request_json"].is_string(), "{capture:#}");
-        let payload = capture["provenance_payload_json"]
-            .as_str()
-            .unwrap_or_else(|| panic!("v2 provenance payload must be JSON text: {capture:#}"));
-        let payload: Value = serde_json::from_str(payload)?;
-        assert_eq!(
-            payload["threaded_tool_results"][0]["native_tool_output"]["exit_code"],
-            7
-        );
-    }
+    assert!(stderr.contains("capture version 1"), "{stderr}");
 
     let output = run_cli_text(
         tempdir.path(),
@@ -1014,10 +796,15 @@ async fn trace_capture_fetches_metadata_with_field_commit_cid() -> Result<()> {
     let capture = serde_json::from_str::<Value>(&output)?;
     let body = capture["request_json"].as_str().context("manifest body")?;
     assert!(body.contains("manifest capture"), "{body}");
+    assert!(capture.get("provenance_json").is_some());
     let payload = capture["provenance_payload_json"]
         .as_str()
         .context("payload")?;
     let payload: Value = serde_json::from_str(payload)?;
+    assert_eq!(
+        payload["trace_version"],
+        gents_inference::rendered_request::ASSEMBLY_TRACE_VERSION
+    );
     assert_eq!(
         payload["threaded_tool_results"][0]["native_tool_output"]["exit_code"],
         3

@@ -1,4 +1,0 @@
----- MODULE MCGoalWrapupWindow ----
-EXTENDS GoalWrapup
-
-====

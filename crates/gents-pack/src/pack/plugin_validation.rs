@@ -323,7 +323,7 @@ impl PackPlugin {
             anyhow::ensure!(
                 !data.collections.is_empty(),
                 "plugin {name:?} data.collections is empty; list the collections it may use or \
-                 drop data — see config {{\"argv\":[\"help\",\"plugin-source\"]}}"
+                 drop data — see config {{\"argv\":[\"help\",\"source\",\"plugin\"]}}"
             );
             let mut seen = BTreeSet::new();
             for collection in &data.collections {
@@ -335,14 +335,14 @@ impl PackPlugin {
             for op in &data.ops {
                 anyhow::ensure!(
                     DATA_OPS.contains(&op.as_str()),
-                    "plugin {name:?} data.ops has unknown op {op:?}; use {} — see config {{\"argv\":[\"help\",\"plugin-source\"]}}",
+                    "plugin {name:?} data.ops has unknown op {op:?}; use {} — see config {{\"argv\":[\"help\",\"source\",\"plugin\"]}}",
                     DATA_OPS.join(", ")
                 );
             }
             for field in data.stamped.keys() {
                 gents_store::graphql::validate_graphql_name(field).with_context(|| {
                     format!(
-                        "plugin {name:?} data.stamped key {field:?} must be a GraphQL field name — see config {{\"argv\":[\"help\",\"plugin-source\"]}}"
+                        "plugin {name:?} data.stamped key {field:?} must be a GraphQL field name — see config {{\"argv\":[\"help\",\"source\",\"plugin\"]}}"
                     )
                 })?;
                 anyhow::ensure!(

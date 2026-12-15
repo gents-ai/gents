@@ -1,4 +1,0 @@
----- MODULE MCShellOptimisticLineTurnAtQueuedReply ----
-EXTENDS ShellOptimisticLine
-
-====

@@ -122,7 +122,10 @@ fn check_datastore_grant(
                 .and_then(|row| {
                     let mut document = row.clone();
                     document.as_object_mut()?.remove("_docID");
-                    serde_json::from_value::<DatastoreToolSurfaceDocument>(document).ok()
+                    gents_documents::decode_desired_state_document::<DatastoreToolSurfaceDocument>(
+                        &document,
+                    )
+                    .ok()
                 });
             if let Some(surface) = surface.filter(|s| s.enabled) {
                 for entry in surface.entries.unwrap_or_default() {

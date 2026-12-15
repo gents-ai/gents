@@ -134,7 +134,7 @@ fn select_request_json_commit(response: &serde_json::Value) -> Result<Option<Req
     select_field_commit(response, "request_json")
 }
 
-pub(super) fn select_field_commit(
+fn select_field_commit(
     response: &serde_json::Value,
     field_name: &str,
 ) -> Result<Option<RequestJsonCommit>> {

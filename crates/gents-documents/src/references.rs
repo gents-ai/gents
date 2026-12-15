@@ -48,6 +48,7 @@ pub struct ApplicationCollectionUsers {
 pub struct ConfigReferences {
     node_did: String,
     documents: BTreeMap<(Collection, String), Value>,
+    scoped_documents: BTreeMap<(Collection, String, String), Value>,
 }
 
 /// One canonical reference edge: `field` of the source document names `id` in
@@ -67,6 +68,23 @@ impl ConfigReferences {
         self.documents.iter()
     }
 
+    /// Returns the non-empty `tenant_id` for `(collection, id)` from the
+    /// scoped document table (before tenant metadata was stripped from the
+    /// canonical document body), or `None` for node-tier / absent records.
+    pub fn tenant_id_for(&self, collection: Collection, id: &str) -> Option<&str> {
+        let mut found: Option<&str> = None;
+        for (col, tenant_id, doc_id) in self.scoped_documents.keys() {
+            if *col == collection && doc_id == id {
+                if !tenant_id.is_empty() {
+                    found = Some(tenant_id.as_str());
+                } else if found.is_none() {
+                    found = Some("");
+                }
+            }
+        }
+        found.filter(|tid| !tid.is_empty())
+    }
+
     pub fn from_documents(
         node_did: &str,
         documents: impl IntoIterator<Item = (Collection, Value)>,
@@ -78,6 +96,7 @@ impl ConfigReferences {
         let mut snapshot = Self {
             node_did: node_did.to_owned(),
             documents: BTreeMap::new(),
+            scoped_documents: BTreeMap::new(),
         };
         for (collection, value) in documents {
             let value = config_projection(collection, Some(&value))?
@@ -93,14 +112,28 @@ impl ConfigReferences {
                 .filter(|id| !id.trim().is_empty())
                 .context("configuration requires logical ID")?
                 .to_owned();
+            let tenant_id =
+                if crate::desired_state::projection::collection_supports_tenant_id(collection) {
+                    value
+                        .get("tenant_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID)
+                        .to_owned()
+                } else {
+                    gents_store::identity::DEFAULT_TENANT_ID.to_owned()
+                };
+            let value = crate::desired_state::projection::strip_tenant_metadata(&value);
             ensure!(
                 snapshot
-                    .documents
-                    .insert((collection, id.clone()), value)
+                    .scoped_documents
+                    .insert((collection, tenant_id.clone(), id.clone()), value.clone())
                     .is_none(),
-                "multiple live {} documents share owner {node_did:?} and ID {id:?}",
+                "multiple live {} documents share owner {node_did:?}, tenant {tenant_id:?}, and ID {id:?}",
                 collection.graphql_type()
             );
+            if tenant_id.is_empty() || !snapshot.documents.contains_key(&(collection, id.clone())) {
+                snapshot.documents.insert((collection, id), value);
+            }
         }
         Ok(snapshot)
     }
@@ -120,8 +153,14 @@ impl ConfigReferences {
                 config_projection(collection, None)?.0
             }
             .join(" ");
+            let tenant_field =
+                if crate::desired_state::projection::collection_supports_tenant_id(collection) {
+                    "tenant_id "
+                } else {
+                    ""
+                };
             selections.push(format!(
-                r#"{name}(filter: {{ node_did: {{ _eq: "{escaped}" }} }}) {{ {fields} }}"#
+                r#"{name}(filter: {{ node_did: {{ _eq: "{escaped}" }} }}) {{ {tenant_field}{fields} }}"#
             ));
         }
         let response = txn
@@ -149,6 +188,38 @@ impl ConfigReferences {
             }
         }
         Self::from_documents(node_did, documents)
+    }
+
+    pub(crate) fn from_scoped_documents(
+        node_did: &str,
+        documents: impl IntoIterator<Item = ((Collection, String, String), Value)>,
+    ) -> Result<Self> {
+        let mut snapshot = Self {
+            node_did: node_did.to_owned(),
+            documents: BTreeMap::new(),
+            scoped_documents: BTreeMap::new(),
+        };
+        for ((collection, tenant_id, id), value) in documents {
+            let value = crate::desired_state::projection::strip_tenant_metadata(&value);
+            ensure!(
+                snapshot
+                    .scoped_documents
+                    .insert((collection, tenant_id.clone(), id.clone()), value.clone())
+                    .is_none(),
+                "multiple live {} documents share owner {node_did:?}, tenant {tenant_id:?}, and ID {id:?}",
+                collection.graphql_type()
+            );
+            if tenant_id.is_empty() || !snapshot.documents.contains_key(&(collection, id.clone())) {
+                snapshot.documents.insert((collection, id), value);
+            }
+        }
+        Ok(snapshot)
+    }
+
+    pub(crate) fn scoped_documents(
+        &self,
+    ) -> impl Iterator<Item = (&(Collection, String, String), &Value)> {
+        self.scoped_documents.iter()
     }
 
     pub fn profile_with_backend(
@@ -310,8 +381,8 @@ impl ConfigReferences {
     }
 
     pub fn validate(&self) -> Result<()> {
-        for ((collection, _), document) in &self.documents {
-            self.validate_document(*collection, document)?;
+        for ((collection, tenant_id, _), document) in &self.scoped_documents {
+            self.validate_document_as_in_tenant(*collection, tenant_id, document, true)?;
         }
         Ok(())
     }
@@ -321,10 +392,10 @@ impl ConfigReferences {
     pub(crate) fn validate_affected(&self, changed: &BTreeSet<(Collection, String)>) -> Result<()> {
         let changed_collections: rapidhash::RapidHashSet<Collection> =
             changed.iter().map(|(collection, _)| *collection).collect();
-        for ((collection, id), document) in &self.documents {
+        for ((collection, tenant_id, id), document) in &self.scoped_documents {
             let is_changed = changed.contains(&(*collection, id.clone()));
             if is_changed {
-                self.validate_document_as(*collection, document, true)?;
+                self.validate_document_as_in_tenant(*collection, tenant_id, document, true)?;
                 continue;
             }
             if !referenced_collections(*collection)
@@ -338,9 +409,46 @@ impl ConfigReferences {
                 .iter()
                 .any(|reference| changed.contains(&(reference.collection, reference.id.clone())))
             {
-                self.validate_document_as(*collection, document, false)?;
+                self.validate_document_as_in_tenant(*collection, tenant_id, document, false)?;
             }
         }
+        Ok(())
+    }
+
+    /// The profile's dictionaries in the order it names them, resolved into
+    /// the script a conversation would run. Every one must be present: a write
+    /// that leaves one out is refused by the reference check first.
+    fn voice_script(&self, profile: &VoiceProfile) -> Result<Option<VoiceScript>> {
+        if profile.dictionary_ids.is_empty() {
+            return Ok(None);
+        }
+        let mut layered = Vec::with_capacity(profile.dictionary_ids.len());
+        for id in &profile.dictionary_ids {
+            let value = self
+                .documents
+                .get(&(Collection::VoiceDictionary, id.clone()))
+                .with_context(|| {
+                    format!(
+                        "voice profile {} names dictionary {id:?}",
+                        profile.voice_profile_id
+                    )
+                })?;
+            layered.push(decode::<VoiceDictionary>(value)?);
+        }
+        Ok(Some(VoiceScript::resolve(&layered)?))
+    }
+
+    /// Refuses a profile whose layered script a conversation could not run.
+    fn validate_layered_voice(&self, profile: &VoiceProfile) -> Result<()> {
+        if let Some(script) = self.voice_script(profile)? {
+            script.compile()?;
+            return Ok(());
+        }
+        ensure!(
+            !profile.dictionary_ids.is_empty(),
+            "voice profile {} names no dictionaries",
+            profile.voice_profile_id
+        );
         Ok(())
     }
 
@@ -386,21 +494,37 @@ impl ConfigReferences {
                 .is_some(),
             "configuration selected for removal does not exist"
         );
-        for ((kind, _), document) in &self.documents {
-            candidate.validate_document_as(*kind, document, false)?;
+        candidate.scoped_documents.remove(&(
+            collection,
+            gents_store::identity::DEFAULT_TENANT_ID.to_owned(),
+            id.to_owned(),
+        ));
+        for ((kind, tenant_id, _), document) in &self.scoped_documents {
+            candidate.validate_document_as_in_tenant(*kind, tenant_id, document, false)?;
         }
         Ok(())
     }
 
     pub fn validate_document(&self, collection: Collection, value: &Value) -> Result<()> {
-        self.validate_document_as(collection, value, true)
+        let doc_tenant =
+            if crate::desired_state::projection::collection_supports_tenant_id(collection) {
+                value
+                    .get("tenant_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID)
+            } else {
+                gents_store::identity::DEFAULT_TENANT_ID
+            };
+        let stripped = crate::desired_state::projection::strip_tenant_metadata(value);
+        self.validate_document_as_in_tenant(collection, doc_tenant, &stripped, true)
     }
 
     /// `written` holds a document to the rules only a create or an edit
     /// meets; a stored consumer re-checked beside it is held to its shape.
-    fn validate_document_as(
+    fn validate_document_as_in_tenant(
         &self,
         collection: Collection,
+        doc_tenant: &str,
         value: &Value,
         written: bool,
     ) -> Result<()> {
@@ -422,7 +546,19 @@ impl ConfigReferences {
                 "{} {id} field {field} has a blank reference ID",
                 collection.graphql_type()
             );
-            if !self.documents.contains_key(&(target, target_id.to_owned())) {
+            let target_present = self.scoped_documents.contains_key(&(
+                target,
+                doc_tenant.to_owned(),
+                target_id.to_owned(),
+            )) || (matches!(
+                target,
+                Collection::InferenceBackend | Collection::ToolServiceRegistry
+            ) && self.scoped_documents.contains_key(&(
+                target,
+                gents_store::identity::DEFAULT_TENANT_ID.to_owned(),
+                target_id.to_owned(),
+            )));
+            if !target_present {
                 return Err(MissingReference {
                     collection,
                     id: id.to_owned(),
@@ -440,8 +576,8 @@ impl ConfigReferences {
                 let doc: DefaultAgentSelection = decode(value)?;
                 if let Some(default) = doc.selected() {
                     let agent: Agent = decode(
-                        self.documents
-                            .get(&(Collection::Agent, default.to_owned()))
+                        self.scoped_documents
+                            .get(&(Collection::Agent, doc_tenant.to_owned(), default.to_owned()))
                             .with_context(|| {
                                 format!("default agent {default:?} of {} missing", self.node_did)
                             })?,
@@ -468,9 +604,11 @@ impl ConfigReferences {
                     doc.validate_stored()?;
                 }
                 let surfaces = self
-                    .documents
+                    .scoped_documents
                     .iter()
-                    .filter(|((collection, _), _)| *collection == Collection::DatastoreToolSurface)
+                    .filter(|((collection, t, _), _)| {
+                        *collection == Collection::DatastoreToolSurface && t == doc_tenant
+                    })
                     .map(|(_, value)| decode::<DatastoreToolSurfaceDocument>(value))
                     .collect::<Result<Vec<_>>>()?;
                 let merged = merge_datastore_tool_surfaces(&doc, &surfaces)?;
@@ -487,9 +625,11 @@ impl ConfigReferences {
                     &[],
                 )?;
                 let targets = self
-                    .documents
+                    .scoped_documents
                     .iter()
-                    .filter(|((collection, _), _)| *collection == Collection::AgentTarget)
+                    .filter(|((collection, t, _), _)| {
+                        *collection == Collection::AgentTarget && t == doc_tenant
+                    })
                     .map(|(_, value)| decode::<AgentTargetDocument>(value))
                     .collect::<Result<Vec<_>>>()?;
                 AgentToolConfig::from_document_with_targets(&doc, &targets)?;
@@ -533,8 +673,8 @@ impl ConfigReferences {
             Collection::Trigger => {
                 let doc: Trigger = decode(value)?;
                 let task: Task = decode(
-                    self.documents
-                        .get(&(Collection::Task, doc.task_id.clone()))
+                    self.scoped_documents
+                        .get(&(Collection::Task, doc_tenant.to_owned(), doc.task_id.clone()))
                         .context("trigger task missing")?,
                 )?;
                 doc.validate_options(task.command.is_some())?;
@@ -576,8 +716,12 @@ impl ConfigReferences {
                     }
                     TriggerSource::Event { event_source_id } => {
                         let source: EventSource = decode(
-                            self.documents
-                                .get(&(Collection::EventSource, event_source_id.clone()))
+                            self.scoped_documents
+                                .get(&(
+                                    Collection::EventSource,
+                                    doc_tenant.to_owned(),
+                                    event_source_id.clone(),
+                                ))
                                 .context("trigger event source missing")?,
                         )?;
                         ensure!(
@@ -658,7 +802,35 @@ impl ConfigReferences {
             Collection::RepositoryPlacement => decode::<RepositoryPlacement>(value)?.validate()?,
             Collection::EvalDefinition => decode::<EvalDefinition>(value)?.validate()?,
             Collection::Page => decode::<PageDocument>(value)?.validate()?,
-            Collection::PluginSource => decode::<PluginSourceDocument>(value)?.validate()?,
+            Collection::VoiceProfile => {
+                let doc: VoiceProfile = decode(value)?;
+                doc.validate()?;
+                // A profile is its dictionaries layered: overlapping yes, no
+                // and rest phrases, a missing key or a stacked cap only shows
+                // once they are resolved, so a write is refused here rather
+                // than the conversation failing to start later.
+                self.validate_layered_voice(&doc)?;
+            }
+            Collection::VoiceDictionary => {
+                let doc: VoiceDictionary = decode(value)?;
+                doc.validate()?;
+                // A dictionary installed into a profile already naming it can
+                // make that profile unusable; each such profile is resolved
+                // again and refused if the layering no longer holds.
+                for ((kind, _), other) in &self.documents {
+                    if *kind != Collection::VoiceProfile {
+                        continue;
+                    }
+                    let profile: VoiceProfile = decode(other)?;
+                    if profile
+                        .dictionary_ids
+                        .iter()
+                        .any(|id| id == &doc.dictionary_id)
+                    {
+                        self.validate_layered_voice(&profile)?;
+                    }
+                }
+            }
             Collection::Skill | Collection::CallbackModule => {}
         }
         Ok(())
@@ -853,7 +1025,17 @@ pub fn references_of(
             )?;
             push(Collection::Callback, &doc.callback_id, "callback_id")?;
         }
-        Collection::Node
+        Collection::VoiceProfile => {
+            let doc: VoiceProfile = decode(value)?;
+            if let Some(id) = doc.agent_did.as_deref() {
+                push(Collection::Agent, id, "agent_did")?;
+            }
+            for dictionary in &doc.dictionary_ids {
+                push(Collection::VoiceDictionary, dictionary, "dictionary_ids")?;
+            }
+        }
+        Collection::VoiceDictionary
+        | Collection::Node
         | Collection::InferenceBackend
         | Collection::InferenceSampling
         | Collection::InferenceRetryPolicy
@@ -864,7 +1046,6 @@ pub fn references_of(
         | Collection::EvalDefinition
         | Collection::Skill
         | Collection::Page
-        | Collection::PluginSource
         | Collection::CallbackModule => {}
     }
     Ok(references)
@@ -902,6 +1083,8 @@ fn referenced_collections(collection: Collection) -> &'static [Collection] {
             Collection::EventSource,
             Collection::Callback,
         ],
+        Collection::VoiceProfile => &[Collection::Agent, Collection::VoiceDictionary],
+        Collection::VoiceDictionary => &[],
         Collection::Node
         | Collection::InferenceBackend
         | Collection::InferenceSampling
@@ -913,7 +1096,6 @@ fn referenced_collections(collection: Collection) -> &'static [Collection] {
         | Collection::EvalDefinition
         | Collection::Skill
         | Collection::Page
-        | Collection::PluginSource
         | Collection::CallbackModule => &[],
     }
 }
@@ -922,7 +1104,7 @@ fn decode<T>(value: &Value) -> Result<T>
 where
     T: DeserializeOwned,
 {
-    Ok(serde_json::from_value(value.clone())?)
+    Ok(crate::decode_desired_state_document(value)?)
 }
 
 #[cfg(test)]

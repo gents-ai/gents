@@ -425,7 +425,6 @@ impl ScriptedBackendBuilder {
                                 net::rt::Executor::new(conn_edge),
                             );
                             builder.http1().timer(net::rt::Timer);
-                            builder.http2().timer(net::rt::Timer);
                             let _ = builder
                                 .serve_connection_with_upgrades(
                                     net::rt::Io::new(stream),

@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use super::read::read_record;
+use super::read::{read_record, read_record_scoped};
 use crate::{references_of, RequiredReference};
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigApplyTxn;
@@ -14,14 +14,22 @@ use gents_store::config_client::ConfigApplyTxn;
 pub(super) async fn grant_selected_inference(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
+    tenant_id: &str,
     agent_doc: &str,
     agent_document: &Value,
 ) -> Result<()> {
+    let is_tenant_scoped = !tenant_id.is_empty();
     let mut pending = selected(Collection::Agent, node_did, agent_document)?
         .filter(|reference| reference.collection == Collection::InferenceProfile)
         .collect::<VecDeque<_>>();
     while let Some(reference) = pending.pop_front() {
         if reference.collection == Collection::InferenceBackend {
+            if is_tenant_scoped {
+                // Tenant agents use shared node-level backends via
+                // `shared_inference_backends#uses` (`grant_shared_backend_to_tenant`);
+                // they do not receive `selection_manager` on node-owned backend metadata.
+                continue;
+            }
             let (backend_doc, _) =
                 read_record(txn, Collection::InferenceBackend, node_did, &reference.id)
                     .await?
@@ -40,6 +48,7 @@ pub(super) async fn grant_selected_inference(
         let document = grant(
             txn,
             node_did,
+            tenant_id,
             agent_doc,
             reference.collection,
             &reference.id,
@@ -66,11 +75,12 @@ fn selected(
 pub(super) async fn grant(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
+    tenant_id: &str,
     agent_doc: &str,
     collection: Collection,
     id: &str,
 ) -> Result<Value> {
-    let (doc_id, value) = read_record(txn, collection, node_did, id)
+    let (doc_id, value) = read_record_scoped(txn, collection, node_did, tenant_id, id)
         .await?
         .with_context(|| format!("selected {} is unavailable", collection.graphql_type()))?;
     txn.add_entity_set_relationship(
@@ -306,6 +316,7 @@ mod tests {
                     super::grant(
                         txn,
                         runtime_did,
+                        gents_store::identity::DEFAULT_TENANT_ID,
                         agent_doc,
                         Collection::InferenceExecution,
                         "new-execution",

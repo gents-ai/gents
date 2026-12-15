@@ -305,7 +305,7 @@ impl ClientHost {
                             "Connect this local runtime before managing its accounts.",
                         )
                     })?;
-                gents_server::accounts::remove_account(
+                gents_client_ops::accounts::remove_account(
                     &access,
                     &request.node_did,
                     &request.credential_id,

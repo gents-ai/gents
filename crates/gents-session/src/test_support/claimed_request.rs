@@ -151,7 +151,7 @@ impl ClaimedRequest {
         origin: ExecutionOrigin,
         backend_id: &str,
     ) -> anyhow::Result<RequestLifecycle> {
-        let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         let verifier = crate::request::admission::AgentRequestAdmissionVerifier::new(
             node.clone(),
             runtime,
@@ -379,8 +379,7 @@ impl<'a> ClaimedRequestBuilder<'a> {
 
     fn verifier(&self) -> crate::request::admission::AgentRequestAdmissionVerifier {
         let store = &self.home.store;
-        let (_authority_owner, authority) =
-            gents_p2p::p2p_reconcile::enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         crate::request::admission::AgentRequestAdmissionVerifier::new(
             store.node.clone(),
             store.node_identity.clone(),

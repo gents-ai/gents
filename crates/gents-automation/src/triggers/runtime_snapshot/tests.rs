@@ -24,7 +24,7 @@ fn fingerprint_tool_surface(lsp_config: Option<String>) -> Arc<ToolSurface> {
                 lsp_config,
                 ..ResolvedToolSelection::default()
             },
-            &ToolCeiling::readwrite(std::env::temp_dir()),
+            &ToolCeiling::readwrite(std::env::temp_dir()).with_lsp(enable_lsp),
             Vec::new(),
         )
         .unwrap()

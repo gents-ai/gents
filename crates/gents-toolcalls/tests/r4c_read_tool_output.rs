@@ -1,7 +1,7 @@
 use gents_inference::llm::ToolCallHookAction;
 use gents_loop::tool::ToolDyn;
+use gents_plugin_exec::test_support::doubles::{PendingTool, StaticTool};
 use gents_toolcalls::call::hook::{BackgroundToolRegistry, DefraSessionHook};
-use gents_toolcalls::test_support::doubles::{PendingTool, StaticTool};
 use serde_json::{json, Value};
 
 use gents_store::test_support::TestStore;

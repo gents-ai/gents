@@ -5,7 +5,7 @@ use super::*;
 use crate::native::file_tools::file_mutation_lock_for;
 use crate::plugin::approval::{self, workspace, Answer, Request};
 use gents_loop::tool::Tool;
-use gents_session::file_contents::content_hash;
+use gents_protocol::file_changes::content_hash;
 
 struct Fixture {
     home: tempfile::TempDir,

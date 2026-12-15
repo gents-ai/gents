@@ -1,3 +1,0 @@
----- MODULE MCDetachedGrantRevocationFenceNoGate ----
-EXTENDS DetachedGrantRevocationFence
-====

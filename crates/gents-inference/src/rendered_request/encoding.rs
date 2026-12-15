@@ -1,87 +1,15 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
-
 use anyhow::{Context, Result};
-use base64::{engine::general_purpose::STANDARD, Engine};
-use flate2::{write::ZlibEncoder, Compression, Decompress, FlushDecompress, Status};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-pub(crate) const LOSSLESS_JSON_VERSION: u32 = 1;
+const LOSSLESS_JSON_VERSION: u32 = 1;
 const CAPTURE_CONTAINER_VERSION: u32 = 1;
-pub(crate) const MAX_DELTA_DEPTH: u8 = 8;
-const MIN_DELTA_SAVINGS: usize = 256;
-const COMPRESSED_JSON_VERSION: u32 = 2;
-const MAX_COMPRESSED_RECORD_BYTES: usize = 64 * 1024 * 1024;
-pub(crate) const MIN_COMPRESSION_BYTES: usize = 4096;
-
-#[derive(Serialize, Deserialize)]
-struct CompressedEnvelope {
-    gents_lossless_json: u32,
-    kind: String,
-    uncompressed_bytes: usize,
-    data: String,
-}
-
-fn compress_record(stored: &str) -> Result<String> {
-    if !(MIN_COMPRESSION_BYTES..=MAX_COMPRESSED_RECORD_BYTES).contains(&stored.len()) {
-        return Ok(stored.to_owned());
-    }
-    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
-    encoder.write_all(stored.as_bytes())?;
-    let compressed = serde_json::to_string(&CompressedEnvelope {
-        gents_lossless_json: COMPRESSED_JSON_VERSION,
-        kind: "zlib".into(),
-        uncompressed_bytes: stored.len(),
-        data: STANDARD.encode(encoder.finish()?),
-    })?;
-    Ok(
-        if compressed.len().saturating_add(MIN_DELTA_SAVINGS) < stored.len() {
-            compressed
-        } else {
-            stored.to_owned()
-        },
-    )
-}
-
-fn decompress_record(stored: &str) -> Result<String> {
-    let envelope: CompressedEnvelope = serde_json::from_str(stored)?;
-    anyhow::ensure!(
-        envelope.gents_lossless_json == COMPRESSED_JSON_VERSION && envelope.kind == "zlib",
-        "unsupported compressed capture encoding"
-    );
-    anyhow::ensure!(
-        envelope.uncompressed_bytes <= MAX_COMPRESSED_RECORD_BYTES,
-        "compressed capture exceeds decoded byte bound"
-    );
-    anyhow::ensure!(
-        envelope.data.len() <= MAX_COMPRESSED_RECORD_BYTES.div_ceil(3) * 4,
-        "compressed capture exceeds encoded byte bound"
-    );
-    let bytes = STANDARD
-        .decode(&envelope.data)
-        .context("decoding compressed capture base64")?;
-    let mut decoder = Decompress::new(true);
-    let mut decoded = Vec::with_capacity(envelope.uncompressed_bytes + 1);
-    let status = decoder
-        .decompress_vec(&bytes, &mut decoded, FlushDecompress::Finish)
-        .context("decompressing capture record")?;
-    anyhow::ensure!(
-        status == Status::StreamEnd,
-        "compressed capture is incomplete or exceeds its byte bound"
-    );
-    anyhow::ensure!(
-        decoded.len() == envelope.uncompressed_bytes,
-        "compressed capture length mismatch"
-    );
-    anyhow::ensure!(
-        decoder.total_in() == bytes.len() as u64,
-        "compressed capture has trailing bytes"
-    );
-    String::from_utf8(decoded).context("compressed capture is not UTF-8")
-}
+const TREE_RECORD_KIND: &str = "tree";
+/// Shared JSON shorter than this is stored inline: below it a block tree
+/// costs more in block rows than it saves.
+pub(crate) const MIN_SHARED_TREE_BYTES: usize = 4096;
 
 const CHUNK_MIN_SIZE: usize = 2 * 1024;
 const CHUNK_MAX_SIZE: usize = 16 * 1024;
@@ -103,31 +31,6 @@ const fn chunk_hash_power(mut base: u64, mut exponent: usize) -> u64 {
     result
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BaseWitness {
-    pub doc_id: String,
-    pub field_commit_cid: String,
-    pub depth: u8,
-    pub node_did: String,
-    pub requester_did: String,
-    pub session_id: String,
-    pub source: String,
-    pub capture_scope: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum FieldDelta {
-    Full {
-        value: Value,
-    },
-    Splice {
-        prefix_bytes: u64,
-        suffix_bytes: u64,
-        middle: String,
-    },
-}
-
 /// Integrity comes from the field commit witness, never the writer-computed key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ManifestEntry {
@@ -137,30 +40,14 @@ pub struct ManifestEntry {
     pub byte_len: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum Payload {
-    Full {
-        value: Value,
-    },
-    ObjectDelta {
-        base: BaseWitness,
-        changed: BTreeMap<String, FieldDelta>,
-        removed: Vec<String>,
-    },
-    Manifest {
-        blocks: Vec<ManifestEntry>,
-    },
-    Tree {
-        tree: ManifestTree,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct Envelope {
+/// A payload's stored record: the manifest tree whose blocks hold its bytes.
+/// `tree` is optional only so a record of another kind is refused by its kind.
+#[derive(Serialize, Deserialize)]
+struct TreeEnvelope {
     gents_lossless_json: u32,
-    #[serde(flatten)]
-    payload: Payload,
+    kind: String,
+    #[serde(default)]
+    tree: Option<ManifestTree>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,117 +72,8 @@ struct BorrowedCaptureContainer<'a> {
     provenance_payload: &'a RawValue,
 }
 
-#[derive(Deserialize)]
-struct BorrowedEnvelope<'a> {
-    gents_lossless_json: u32,
-    kind: String,
-    #[serde(default, borrow, deserialize_with = "deserialize_present_raw")]
-    value: Option<&'a RawValue>,
-    #[serde(default)]
-    base: Option<BaseWitness>,
-    #[serde(default, borrow)]
-    changed: Option<&'a RawValue>,
-    #[serde(default)]
-    removed: Option<Vec<String>>,
-    #[serde(default, borrow)]
-    blocks: Option<&'a RawValue>,
-    #[serde(default)]
-    tree: Option<ManifestTree>,
-}
-
-fn deserialize_present_raw<'de, D>(
-    deserializer: D,
-) -> std::result::Result<Option<&'de RawValue>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    <&RawValue>::deserialize(deserializer).map(Some)
-}
-
-#[derive(Deserialize)]
-struct BorrowedFieldDelta {
-    kind: String,
-    #[serde(default, deserialize_with = "deserialize_present_boxed_raw")]
-    value: Option<Box<RawValue>>,
-    prefix_bytes: Option<u64>,
-    suffix_bytes: Option<u64>,
-    middle: Option<String>,
-}
-
-fn deserialize_present_boxed_raw<'de, D>(
-    deserializer: D,
-) -> std::result::Result<Option<Box<RawValue>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Box::<RawValue>::deserialize(deserializer).map(Some)
-}
-
 pub struct EncodedJson {
     pub(crate) stored: String,
-}
-
-#[cfg(any(test, feature = "test-fixtures"))]
-pub fn encode_full(value: &Value) -> Result<EncodedJson> {
-    let stored = encode_envelope(Payload::Full {
-        value: value.clone(),
-    })?;
-    let DecodedRecord::Full(decoded) = decode_record(&stored)? else {
-        anyhow::bail!("new full capture encoding did not decode as full")
-    };
-    anyhow::ensure!(
-        decoded == *value,
-        "new full capture encoding did not preserve the incoming value"
-    );
-    Ok(EncodedJson { stored })
-}
-
-#[cfg(any(test, feature = "test-fixtures"))]
-pub fn encode_against(value: &Value, base_value: &Value, base: BaseWitness) -> Result<EncodedJson> {
-    let full = encode_full(value)?;
-    if base.depth >= MAX_DELTA_DEPTH {
-        return Ok(full);
-    }
-    let (Some(current), Some(previous)) = (value.as_object(), base_value.as_object()) else {
-        return Ok(full);
-    };
-    let mut changed = BTreeMap::new();
-    for (key, value) in current {
-        if previous.get(key) == Some(value) {
-            continue;
-        }
-        let delta = previous
-            .get(key)
-            .and_then(|prior| splice_delta(prior, value))
-            .unwrap_or_else(|| FieldDelta::Full {
-                value: value.clone(),
-            });
-        changed.insert(key.clone(), delta);
-    }
-    let removed = previous
-        .keys()
-        .filter(|key| !current.contains_key(*key))
-        .cloned()
-        .collect();
-    let delta = encode_envelope(Payload::ObjectDelta {
-        base,
-        changed,
-        removed,
-    })?;
-    if delta.len().saturating_add(MIN_DELTA_SAVINGS) >= full.stored.len() {
-        Ok(full)
-    } else {
-        Ok(EncodedJson { stored: delta })
-    }
-}
-
-fn encode_envelope(payload: Payload) -> Result<String> {
-    Ok(super::canonical_json_string(&serde_json::to_value(
-        Envelope {
-            gents_lossless_json: LOSSLESS_JSON_VERSION,
-            payload,
-        },
-    )?)?)
 }
 
 pub struct ChunkedBlock {
@@ -608,8 +386,13 @@ pub(crate) fn verify_manifest_block(
 
 pub(crate) fn encode_tree(tree: ManifestTree) -> Result<EncodedJson> {
     tree.validate()?;
+    let envelope = TreeEnvelope {
+        gents_lossless_json: LOSSLESS_JSON_VERSION,
+        kind: TREE_RECORD_KIND.into(),
+        tree: Some(tree),
+    };
     Ok(EncodedJson {
-        stored: encode_envelope(Payload::Tree { tree })?,
+        stored: super::canonical_json_string(&serde_json::to_value(envelope)?)?,
     })
 }
 
@@ -650,75 +433,11 @@ where
     serde_json::from_slice(&bytes).context("decoding manifest-reassembled capture JSON")
 }
 
-pub(crate) const MANIFEST_RESOLUTION_FUEL: usize = MAX_MANIFEST_BLOCKS + 2;
-
-#[cfg(any(test, feature = "test-fixtures"))]
-pub fn encode_manifest(blocks: &[ManifestEntry]) -> Result<EncodedJson> {
-    anyhow::ensure!(
-        blocks.len() <= MAX_MANIFEST_BLOCKS,
-        "capture manifest names {} blocks, above the {MAX_MANIFEST_BLOCKS} the reader resolves",
-        blocks.len()
-    );
-    Ok(EncodedJson {
-        stored: encode_envelope(Payload::Manifest {
-            blocks: blocks.to_vec(),
-        })?,
-    })
-}
-
-#[cfg(test)]
-pub(crate) fn resolve_manifest_with_limit<F>(
-    fuel: usize,
-    stored: &str,
-    fetch_block: F,
-) -> Result<Value>
-where
-    F: FnMut(&ManifestEntry) -> Result<(Vec<u8>, String)>,
-{
-    let blocks = match decode_record(stored)? {
-        DecodedRecord::Manifest { blocks } => blocks,
-        _ => anyhow::bail!("capture record is not a block manifest"),
-    };
-    resolve_manifest_blocks(fuel, &blocks, fetch_block)
-}
-
-fn resolve_manifest_blocks<F>(
-    fuel: usize,
-    blocks: &[ManifestEntry],
-    mut fetch_block: F,
-) -> Result<Value>
-where
-    F: FnMut(&ManifestEntry) -> Result<(Vec<u8>, String)>,
-{
-    let mut remaining = fuel;
-    let mut assembled = Vec::new();
-    anyhow::ensure!(remaining > 0, "capture manifest exhausted resolution fuel");
-    remaining -= 1;
-    for entry in blocks {
-        anyhow::ensure!(remaining > 0, "capture manifest exhausted resolution fuel");
-        remaining -= 1;
-        let (bytes, actual_commit) = fetch_block(entry)?;
-        anyhow::ensure!(
-            actual_commit == entry.field_commit_cid,
-            "capture manifest block field commit changed"
-        );
-        let expected_len = usize::try_from(entry.byte_len)
-            .context("capture manifest block length exceeds platform size")?;
-        anyhow::ensure!(
-            bytes.len() == expected_len,
-            "capture manifest block length mismatch"
-        );
-        assembled.extend_from_slice(&bytes);
-    }
-    anyhow::ensure!(remaining > 0, "capture manifest exhausted resolution fuel");
-    serde_json::from_slice(&assembled).context("decoding manifest-reassembled capture JSON")
-}
-
 pub fn encode_container(request: &EncodedJson, provenance: &EncodedJson) -> Result<String> {
-    let request_body = RawValue::from_string(compress_record(&request.stored)?)
-        .context("decoding request envelope")?;
-    let provenance_payload = RawValue::from_string(compress_record(&provenance.stored)?)
-        .context("decoding provenance envelope")?;
+    let request_body =
+        RawValue::from_string(request.stored.clone()).context("decoding request envelope")?;
+    let provenance_payload =
+        RawValue::from_string(provenance.stored.clone()).context("decoding provenance envelope")?;
     serde_json::to_string(&RawCaptureContainer {
         gents_capture_json: CAPTURE_CONTAINER_VERSION,
         request_body: &request_body,
@@ -727,7 +446,28 @@ pub fn encode_container(request: &EncodedJson, provenance: &EncodedJson) -> Resu
     .context("encoding capture container")
 }
 
-fn select_container_record(stored: &str, kind: CapturePayloadKind) -> Result<String> {
+/// A capture record holding `payload` as one block document `doc_id` whose
+/// payload field commit is `field_commit_cid`, for both payloads.
+#[cfg(any(test, feature = "test-fixtures"))]
+pub fn single_block_container(
+    doc_id: &str,
+    field_commit_cid: &str,
+    payload: &str,
+) -> Result<String> {
+    let tree = ManifestTree {
+        root: ManifestEntry {
+            doc_id: doc_id.to_owned(),
+            content_key: block_content_key(payload.as_bytes()),
+            field_commit_cid: field_commit_cid.to_owned(),
+            byte_len: u64::try_from(payload.len())?,
+        },
+        height: 0,
+        leaves: 1,
+    };
+    encode_container(&encode_tree(tree.clone())?, &encode_tree(tree)?)
+}
+
+fn select_container_record(stored: &str, kind: CapturePayloadKind) -> Result<&str> {
     let container: BorrowedCaptureContainer<'_> =
         serde_json::from_str(stored).context("decoding capture container")?;
     anyhow::ensure!(
@@ -735,668 +475,189 @@ fn select_container_record(stored: &str, kind: CapturePayloadKind) -> Result<Str
         "unsupported capture container version {}",
         container.gents_capture_json
     );
-    let envelope = match kind {
+    Ok(match kind {
         CapturePayloadKind::RequestBody => container.request_body,
         CapturePayloadKind::ProvenancePayload => container.provenance_payload,
-    };
-    Ok(envelope.get().to_owned())
+    }
+    .get())
 }
 
+/// Refuses every capture version but the current one, and every record that
+/// is not a manifest tree, without converting it.
 pub fn decode_capture_record(
     capture_version: u32,
     stored: &str,
     kind: CapturePayloadKind,
-) -> Result<DecodedRecord> {
-    match capture_version {
-        1 if kind == CapturePayloadKind::RequestBody => decode_versioned_record(1, stored),
-        1 => anyhow::bail!("legacy provenance payload lives in provenance_json"),
-        2 => decode_record(&select_container_record(stored, kind)?),
-        3 | 4 => {
-            let record = decode_record(&select_container_record(stored, kind)?)?;
-            anyhow::ensure!(
-                matches!(
-                    (&record, capture_version),
-                    (DecodedRecord::Manifest { .. }, 3) | (DecodedRecord::Tree(_), 4)
-                ),
-                "capture version does not match manifest format"
-            );
-            Ok(record)
-        }
-        other => anyhow::bail!("unsupported rendered-request capture version {other}"),
-    }
+) -> Result<ManifestTree> {
+    anyhow::ensure!(
+        capture_version == super::CAPTURE_VERSION,
+        "unsupported rendered-request capture version {capture_version}; the reader admits \
+         only version {}",
+        super::CAPTURE_VERSION
+    );
+    decode_tree_record(select_container_record(stored, kind)?)
 }
 
-pub(crate) fn capture_record_depth(
-    capture_version: u32,
-    stored: &str,
-    kind: CapturePayloadKind,
-) -> Result<u8> {
-    Ok(
-        match decode_capture_record(capture_version, stored, kind)? {
-            DecodedRecord::Legacy(_)
-            | DecodedRecord::Full(_)
-            | DecodedRecord::Manifest { .. }
-            | DecodedRecord::Tree(_) => 0,
-            DecodedRecord::Delta { base, .. } => base
-                .depth
-                .checked_add(1)
-                .context("capture delta depth overflow")?,
-        },
-    )
-}
-
-#[cfg(any(test, feature = "test-fixtures"))]
-fn splice_delta(base: &Value, value: &Value) -> Option<FieldDelta> {
-    let base = super::canonical_json_string(base).ok()?;
-    let value = super::canonical_json_string(value).ok()?;
-    let prefix_bytes = common_prefix_boundary(&base, &value);
-    let suffix_bytes = common_suffix_boundary(&base[prefix_bytes..], &value[prefix_bytes..]);
-    let middle = value[prefix_bytes..value.len() - suffix_bytes].to_owned();
-    let splice = FieldDelta::Splice {
-        prefix_bytes: u64::try_from(prefix_bytes).ok()?,
-        suffix_bytes: u64::try_from(suffix_bytes).ok()?,
-        middle,
-    };
-    (serde_json::to_vec(&splice).ok()?.len() < value.len()).then_some(splice)
-}
-
-#[cfg(any(test, feature = "test-fixtures"))]
-fn common_prefix_boundary(left: &str, right: &str) -> usize {
-    let mut prefix = left
-        .bytes()
-        .zip(right.bytes())
-        .take_while(|(left, right)| left == right)
-        .count();
-    while !left.is_char_boundary(prefix) || !right.is_char_boundary(prefix) {
-        prefix -= 1;
-    }
-    prefix
-}
-
-#[cfg(any(test, feature = "test-fixtures"))]
-fn common_suffix_boundary(left: &str, right: &str) -> usize {
-    let mut suffix = left
-        .bytes()
-        .rev()
-        .zip(right.bytes().rev())
-        .take_while(|(left, right)| left == right)
-        .count();
-    while !left.is_char_boundary(left.len() - suffix)
-        || !right.is_char_boundary(right.len() - suffix)
-    {
-        suffix -= 1;
-    }
-    suffix
-}
-
-pub enum DecodedRecord {
-    Legacy(Value),
-    Full(Value),
-    Delta {
-        base: BaseWitness,
-        changed: BTreeMap<String, FieldDelta>,
-        removed: Vec<String>,
-    },
-    Manifest {
-        blocks: Vec<ManifestEntry>,
-    },
-    Tree(ManifestTree),
-}
-
-pub(crate) fn decode_record(stored: &str) -> Result<DecodedRecord> {
-    let envelope: BorrowedEnvelope<'_> =
+pub(crate) fn decode_tree_record(stored: &str) -> Result<ManifestTree> {
+    let envelope: TreeEnvelope =
         serde_json::from_str(stored).context("decoding lossless envelope")?;
-    if envelope.gents_lossless_json == COMPRESSED_JSON_VERSION {
-        let decoded = decompress_record(stored)?;
-        let inner: BorrowedEnvelope<'_> = serde_json::from_str(&decoded)?;
-        anyhow::ensure!(
-            inner.gents_lossless_json == LOSSLESS_JSON_VERSION,
-            "compressed capture must contain an uncompressed lossless record"
-        );
-        return decode_record(&decoded);
-    }
     anyhow::ensure!(
         envelope.gents_lossless_json == LOSSLESS_JSON_VERSION,
         "unsupported lossless JSON version {}",
         envelope.gents_lossless_json
     );
-    match envelope.kind.as_str() {
-        "full" => Ok(DecodedRecord::Full(
-            serde_json::from_str(
-                envelope
-                    .value
-                    .context("full capture envelope lacks value")?
-                    .get(),
-            )
-            .context("decoding full capture value")?,
-        )),
-        "object_delta" => Ok(DecodedRecord::Delta {
-            base: envelope.base.context("capture delta lacks base witness")?,
-            changed: decode_changed_fields(
-                envelope
-                    .changed
-                    .context("capture delta lacks changed fields")?
-                    .get(),
-            )?,
-            removed: envelope
-                .removed
-                .context("capture delta lacks removed fields")?,
-        }),
-        "tree" => Ok(DecodedRecord::Tree(
-            envelope.tree.context("capture tree lacks root")?,
-        )),
-        "manifest" => Ok(DecodedRecord::Manifest {
-            blocks: serde_json::from_str(
-                envelope
-                    .blocks
-                    .context("capture manifest lacks block references")?
-                    .get(),
-            )
-            .context("decoding capture manifest block references")?,
-        }),
-        other => anyhow::bail!("unsupported lossless JSON payload kind {other}"),
-    }
-}
-
-fn decode_changed_fields(stored: &str) -> Result<BTreeMap<String, FieldDelta>> {
-    let raw: BTreeMap<String, Box<RawValue>> =
-        serde_json::from_str(stored).context("decoding capture delta field map")?;
-    raw.into_iter()
-        .map(|(key, raw)| {
-            let field: BorrowedFieldDelta = serde_json::from_str(raw.get())
-                .with_context(|| format!("decoding capture delta field {key}"))?;
-            let delta = match field.kind.as_str() {
-                "full" => FieldDelta::Full {
-                    value: serde_json::from_str(
-                        field.value.context("full delta field lacks value")?.get(),
-                    )
-                    .with_context(|| format!("decoding full delta field value {key}"))?,
-                },
-                "splice" => FieldDelta::Splice {
-                    prefix_bytes: field
-                        .prefix_bytes
-                        .context("splice delta field lacks prefix_bytes")?,
-                    suffix_bytes: field
-                        .suffix_bytes
-                        .context("splice delta field lacks suffix_bytes")?,
-                    middle: field.middle.context("splice delta field lacks middle")?,
-                },
-                other => anyhow::bail!("unsupported capture field delta kind {other}"),
-            };
-            Ok((key, delta))
-        })
-        .collect()
-}
-
-pub(crate) fn decode_versioned_record(capture_version: u32, stored: &str) -> Result<DecodedRecord> {
-    match capture_version {
-        1 => serde_json::from_str(stored)
-            .map(DecodedRecord::Legacy)
-            .context("decoding legacy capture JSON"),
-        2..=4 => decode_record(stored),
-        other => anyhow::bail!("unsupported rendered-request capture version {other}"),
-    }
-}
-
-pub(crate) fn decode_inline_value(capture_version: u32, stored: &str) -> Result<Value> {
-    match decode_versioned_record(capture_version, stored)? {
-        DecodedRecord::Legacy(value) | DecodedRecord::Full(value) => Ok(value),
-        DecodedRecord::Delta { .. } => anyhow::bail!("capture delta requires base resolution"),
-        DecodedRecord::Manifest { .. } | DecodedRecord::Tree(_) => {
-            anyhow::bail!("capture manifest requires block resolution")
-        }
-    }
-}
-
-pub(crate) fn resolve_with<F>(capture_version: u32, stored: &str, fetch_base: F) -> Result<Value>
-where
-    F: FnMut(&BaseWitness) -> Result<(u32, String, String)>,
-{
-    resolve_with_limit(capture_version, stored, MAX_DELTA_DEPTH, fetch_base)
-}
-
-pub(crate) fn resolve_with_limit<F>(
-    capture_version: u32,
-    stored: &str,
-    max_depth: u8,
-    mut fetch_base: F,
-) -> Result<Value>
-where
-    F: FnMut(&BaseWitness) -> Result<(u32, String, String)>,
-{
-    let mut version = capture_version;
-    let mut encoded = stored.to_owned();
-    let mut pending = Vec::new();
-    let mut visited = BTreeSet::new();
-    let base = loop {
-        match decode_versioned_record(version, &encoded)? {
-            DecodedRecord::Legacy(value) | DecodedRecord::Full(value) => break value,
-            DecodedRecord::Manifest { .. } | DecodedRecord::Tree(_) => {
-                anyhow::bail!("capture manifest resolution requires a block source")
-            }
-            DecodedRecord::Delta {
-                base,
-                changed,
-                removed,
-            } => {
-                anyhow::ensure!(
-                    pending.len() < usize::from(max_depth),
-                    "capture delta chain exceeds maximum depth"
-                );
-                anyhow::ensure!(
-                    visited.insert((base.doc_id.clone(), base.field_commit_cid.clone())),
-                    "capture delta chain contains a cycle"
-                );
-                let (base_version, base_stored, actual_commit) = fetch_base(&base)?;
-                anyhow::ensure!(
-                    actual_commit == base.field_commit_cid,
-                    "capture delta base field commit changed"
-                );
-                pending.push((changed, removed));
-                version = base_version;
-                encoded = base_stored;
-            }
-        }
-    };
-    pending
-        .into_iter()
-        .rev()
-        .try_fold(base, |value, (changed, removed)| {
-            apply_delta(value, changed, removed)
-        })
-}
-
-pub(crate) fn resolve_capture_with<B, F>(
-    capture_version: u32,
-    stored: &str,
-    kind: CapturePayloadKind,
-    mut fetch_base: F,
-    fetch_block: B,
-) -> Result<Value>
-where
-    F: FnMut(&BaseWitness) -> Result<(u32, String, String)>,
-    B: FnMut(&ManifestEntry) -> Result<(Vec<u8>, String)>,
-{
-    match capture_version {
-        1 if kind == CapturePayloadKind::RequestBody => decode_inline_value(1, stored),
-        1 => anyhow::bail!("legacy provenance payload lives in provenance_json"),
-        2 => {
-            let selected = select_container_record(stored, kind)?;
-            resolve_with(2, &selected, |base| {
-                let (version, container, commit) = fetch_base(base)?;
-                anyhow::ensure!(version == 2, "v2 delta base is not a v2 capture");
-                Ok((2, select_container_record(&container, kind)?, commit))
-            })
-        }
-        3 | 4 => match decode_capture_record(capture_version, stored, kind)? {
-            DecodedRecord::Tree(tree) => resolve_tree(tree, fetch_block),
-            DecodedRecord::Manifest { blocks } => {
-                resolve_manifest_blocks(MANIFEST_RESOLUTION_FUEL, &blocks, fetch_block)
-            }
-            _ => anyhow::bail!("capture version does not match manifest format"),
-        },
-        other => anyhow::bail!("unsupported rendered-request capture version {other}"),
-    }
-}
-
-pub(crate) fn apply_delta(
-    base_value: Value,
-    changed: BTreeMap<String, FieldDelta>,
-    removed: Vec<String>,
-) -> Result<Value> {
-    let mut object = base_value
-        .as_object()
-        .cloned()
-        .context("lossless delta base is not an object")?;
-    for key in removed {
-        object.remove(&key);
-    }
-    for (key, delta) in changed {
-        let value = match delta {
-            FieldDelta::Full { value } => value,
-            FieldDelta::Splice {
-                prefix_bytes,
-                suffix_bytes,
-                middle,
-            } => {
-                let prefix_bytes = usize::try_from(prefix_bytes)
-                    .context("lossless splice prefix exceeds platform size")?;
-                let suffix_bytes = usize::try_from(suffix_bytes)
-                    .context("lossless splice suffix exceeds platform size")?;
-                let base = object.get(&key).context("splice base field is missing")?;
-                let base = super::canonical_json_string(base)?;
-                let retained = prefix_bytes
-                    .checked_add(suffix_bytes)
-                    .context("lossless splice bounds overflow")?;
-                anyhow::ensure!(
-                    retained <= base.len()
-                        && base.is_char_boundary(prefix_bytes)
-                        && base.is_char_boundary(base.len() - suffix_bytes),
-                    "invalid lossless splice bounds"
-                );
-                let capacity = prefix_bytes
-                    .checked_add(middle.len())
-                    .and_then(|value| value.checked_add(suffix_bytes))
-                    .context("lossless splice capacity overflow")?;
-                let mut reconstructed = String::with_capacity(capacity);
-                reconstructed.push_str(&base[..prefix_bytes]);
-                reconstructed.push_str(&middle);
-                reconstructed.push_str(&base[base.len() - suffix_bytes..]);
-                serde_json::from_str(&reconstructed).context("decoding spliced JSON field")?
-            }
-        };
-        object.insert(key, value);
-    }
-    Ok(Value::Object(object))
+    anyhow::ensure!(
+        envelope.kind == TREE_RECORD_KIND,
+        "unsupported lossless JSON payload kind {}; only manifest trees are read",
+        envelope.kind
+    );
+    envelope.tree.context("capture tree lacks root")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::collections::BTreeMap;
 
     #[test]
-    fn capture_versions_select_the_manifest_format_before_any_reads() {
-        let entry = ManifestEntry {
-            doc_id: "block".into(),
-            content_key: "hash".into(),
-            field_commit_cid: "commit".into(),
-            byte_len: 2,
-        };
-        let flat = encode_manifest(std::slice::from_ref(&entry)).unwrap();
+    fn only_current_tree_containers_are_admitted() {
         let tree = encode_tree(ManifestTree {
-            root: entry,
+            root: ManifestEntry {
+                doc_id: "block".into(),
+                content_key: "hash".into(),
+                field_commit_cid: "commit".into(),
+                byte_len: 2,
+            },
             height: 0,
             leaves: 1,
         })
         .unwrap();
-        let flat = encode_container(&flat, &flat).unwrap();
-        let tree = encode_container(&tree, &tree).unwrap();
-        gents_lean_vocab::families::contract_cases_rendered_capture_manifest_version::replay::<
-            String,
-        >(|i| {
-            let stored = match i.format.as_str() {
-                "flat" => &flat,
-                "tree" => &tree,
-                other => panic!("unknown manifest format {other}"),
-            };
-            let kind = match i.kind.as_str() {
-                "request_body" => CapturePayloadKind::RequestBody,
-                "provenance_payload" => CapturePayloadKind::ProvenancePayload,
-                other => panic!("unknown payload kind {other}"),
-            };
-            decode_capture_record(u32::try_from(i.capture_version).unwrap(), stored, kind).is_ok()
-        });
-    }
-
-    #[test]
-    fn compressed_records_preserve_full_delta_and_commit_witnesses() {
-        let base = json!({"messages": (0..400).map(|i| format!("message {i}: {}", "payload ".repeat(20))).collect::<Vec<_>>()});
-        let mut next = base.clone();
-        next["messages"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!("new payload ".repeat(1000)));
-        let witness = BaseWitness {
-            doc_id: "base".into(),
-            field_commit_cid: "cid".into(),
-            depth: 0,
-            node_did: "agent".into(),
-            requester_did: String::new(),
-            session_id: "session".into(),
-            source: "source".into(),
-            capture_scope: "inference.1".into(),
-        };
-        let base_full = encode_full(&base).unwrap();
-        let full_container = encode_container(&base_full, &base_full).unwrap();
-        assert!(full_container.len() < base_full.stored.len() / 4);
-        assert_eq!(
-            capture_record_depth(2, &full_container, CapturePayloadKind::RequestBody).unwrap(),
-            0
-        );
-        let delta = encode_against(&next, &base, witness).unwrap();
-        assert!(matches!(
-            decode_record(&delta.stored).unwrap(),
-            DecodedRecord::Delta { .. }
-        ));
-        let container = encode_container(&delta, &base_full).unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(&container).unwrap()["request_body"]
-                ["gents_lossless_json"],
-            COMPRESSED_JSON_VERSION
-        );
-        assert_eq!(
-            capture_record_depth(2, &container, CapturePayloadKind::RequestBody).unwrap(),
-            1
-        );
-        assert_eq!(
-            resolve_capture_with(
-                2,
-                &container,
-                CapturePayloadKind::RequestBody,
-                |_| Ok((2, full_container.clone(), "cid".into())),
-                |_| unreachable!()
-            )
-            .unwrap(),
-            next
-        );
-        assert!(resolve_capture_with(
-            2,
-            &container,
-            CapturePayloadKind::RequestBody,
-            |_| Ok((2, full_container.clone(), "wrong".into())),
-            |_| unreachable!()
-        )
-        .is_err());
-        assert_eq!(
-            resolve_capture_with(
-                2,
-                &container,
-                CapturePayloadKind::ProvenancePayload,
-                |_| unreachable!(),
-                |_| unreachable!()
-            )
-            .unwrap(),
-            base
-        );
-    }
-
-    #[test]
-    fn compression_preserves_unbounded_plain_capture_support() {
-        let large = "x".repeat(MAX_COMPRESSED_RECORD_BYTES + 1);
-        assert_eq!(compress_record(&large).unwrap(), large);
-        let small = encode_full(&json!({"message": "tiny"})).unwrap();
-        assert_eq!(compress_record(&small.stored).unwrap(), small.stored);
-    }
-
-    #[test]
-    fn compressed_records_reject_corruption_expansion_and_nesting() {
-        let full = encode_full(&json!({"unicode": "αβγ🙂".repeat(4096)})).unwrap();
-        let compressed = compress_record(&full.stored).unwrap();
-        assert!(compressed.len() < full.stored.len());
-        assert_eq!(decompress_record(&compressed).unwrap(), full.stored);
-        let valid: Value = serde_json::from_str(&compressed).unwrap();
-        for size in [
-            0,
-            full.stored.len() - 1,
-            full.stored.len() + 1,
-            MAX_COMPRESSED_RECORD_BYTES + 1,
-        ] {
-            let mut invalid = valid.clone();
-            invalid["uncompressed_bytes"] = json!(size);
-            assert!(decode_record(&invalid.to_string()).is_err(), "size {size}");
-        }
-        for bytes in [
-            vec![0, 1, 2],
-            {
-                let mut v = STANDARD.decode(valid["data"].as_str().unwrap()).unwrap();
-                v.pop();
-                v
-            },
-            {
-                let mut v = STANDARD.decode(valid["data"].as_str().unwrap()).unwrap();
-                v.push(0);
-                v
-            },
-            {
-                let mut v = STANDARD.decode(valid["data"].as_str().unwrap()).unwrap();
-                *v.last_mut().unwrap() ^= 1;
-                v
-            },
-        ] {
-            let mut invalid = valid.clone();
-            invalid["data"] = json!(STANDARD.encode(bytes));
-            assert!(decode_record(&invalid.to_string()).is_err());
-        }
-        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
-        encoder.write_all(compressed.as_bytes()).unwrap();
-        let nested = serde_json::to_string(&CompressedEnvelope {
-            gents_lossless_json: COMPRESSED_JSON_VERSION,
-            kind: "zlib".into(),
-            uncompressed_bytes: compressed.len(),
-            data: STANDARD.encode(encoder.finish().unwrap()),
+        let tree_container = encode_container(&tree, &tree).unwrap();
+        let full = json!({"gents_lossless_json": 1, "kind": "full", "value": {"provider": "body"}});
+        let non_tree_container = json!({
+            "gents_capture_json": 1,
+            "request_body": full,
+            "provenance_payload": full,
         })
-        .unwrap();
-        assert!(decode_record(&nested).is_err());
-    }
-
-    fn nested_json(depth: usize) -> String {
-        format!("{}0{}", "{\"n\":".repeat(depth), "}".repeat(depth))
+        .to_string();
+        let bare_json = json!({"provider": "body"}).to_string();
+        gents_lean_vocab::families::contract_cases_rendered_capture_version::replay::<String>(
+            |i| {
+                let stored = match i.record.as_str() {
+                    "tree_container" => &tree_container,
+                    "non_tree_container" => &non_tree_container,
+                    "bare_json" => &bare_json,
+                    other => panic!("unknown stored record {other}"),
+                };
+                let kind = match i.kind.as_str() {
+                    "request_body" => CapturePayloadKind::RequestBody,
+                    "provenance_payload" => CapturePayloadKind::ProvenancePayload,
+                    other => panic!("unknown payload kind {other}"),
+                };
+                decode_capture_record(u32::try_from(i.capture_version).unwrap(), stored, kind)
+                    .is_ok()
+            },
+        );
     }
 
     #[test]
-    fn generated_storage_cases_drive_the_lossless_codec() {
+    fn generated_storage_cases_drive_the_tree_reader() {
         use gents_lean_vocab::families::contract_cases_rendered_capture_storage_resolution as family;
+        type Entry = family::RenderedCaptureStoreEntry<String>;
+
+        fn leaf_depths(store: &BTreeMap<u64, &Entry>, artifact: u64, depth: u8, out: &mut Vec<u8>) {
+            match store.get(&artifact) {
+                Some(entry) if entry.kind == "manifest" => {
+                    for block in &entry.blocks {
+                        leaf_depths(store, block.artifact, depth + 1, out);
+                    }
+                }
+                _ => out.push(depth),
+            }
+        }
+
+        /// The entry a parent pins for `artifact` at `witness`, storing the
+        /// block document the case's store holds for it, if any.
+        fn pinned_entry(
+            store: &BTreeMap<u64, &Entry>,
+            artifact: u64,
+            witness: u64,
+            parts: &mut std::vec::IntoIter<String>,
+            docs: &mut BTreeMap<String, (Vec<u8>, String)>,
+        ) -> ManifestEntry {
+            let stored = store.get(&artifact);
+            let bytes = match stored {
+                Some(entry) if entry.kind == "manifest" => serde_json::to_vec(
+                    &entry
+                        .blocks
+                        .iter()
+                        .map(|block| {
+                            pinned_entry(store, block.artifact, block.witness, parts, docs)
+                        })
+                        .collect::<Vec<_>>(),
+                )
+                .unwrap(),
+                _ => parts.next().expect("one body part per leaf").into_bytes(),
+            };
+            let doc_id = format!("block-{artifact}");
+            let entry = ManifestEntry {
+                doc_id: doc_id.clone(),
+                content_key: block_content_key(&bytes),
+                field_commit_cid: format!("witness-{witness}"),
+                byte_len: u64::try_from(bytes.len()).unwrap(),
+            };
+            if let Some(stored) = stored {
+                docs.insert(doc_id, (bytes, format!("witness-{}", stored.commit)));
+            }
+            entry
+        }
 
         family::replay::<String>(|case| {
-            let request = json!({"request": case.request, "payload": "x".repeat(2048)});
-            let resolved = match case.encoding.as_str() {
-                "legacy_full" => resolve_with_limit(
-                    1,
-                    &request.to_string(),
-                    case.max_depth as u8,
-                    |_| unreachable!(),
-                ),
-                "full" => {
-                    let full = encode_full(&request).unwrap();
-                    resolve_with_limit(2, &full.stored, case.max_depth as u8, |_| unreachable!())
-                }
-                "delta" => {
-                    let base_value = json!({"request": 0, "payload": "x".repeat(2048)});
-                    let base_full = encode_full(&base_value).unwrap();
-                    let expected = case.base_witness.expect("delta witness").to_string();
-                    let delta = encode_against(
-                        &request,
-                        &base_value,
-                        BaseWitness {
-                            doc_id: "base-doc".into(),
-                            field_commit_cid: expected.clone(),
-                            depth: case.base_depth as u8,
-                            node_did: "agent".into(),
-                            requester_did: String::new(),
-                            session_id: "session".into(),
-                            source: "source".into(),
-                            capture_scope: "inference.1".into(),
-                        },
-                    )
-                    .unwrap();
-                    resolve_with_limit(2, &delta.stored, case.max_depth as u8, |_| {
-                        Ok((
-                            2,
-                            base_full.stored.clone(),
-                            if case.base_verified {
-                                expected.clone()
-                            } else {
-                                "changed".into()
-                            },
-                        ))
-                    })
-                }
-                "manifest" | "manifest_tree" => {
-                    assert_eq!(
-                        case.encoding == "manifest_tree",
-                        case.manifest_root.is_some(),
-                        "{}: the tree adapter requires one root child",
-                        case.name
-                    );
-                    let chunks = if case.manifest_blocks.is_empty() {
-                        Vec::new()
-                    } else {
-                        let body = json!({
-                            "request": case.request,
-                            "payload": deterministic_capture_text(6000),
-                        });
-                        chunk_capture_body(&super::super::canonical_json_string(&body).unwrap())
-                    };
-                    assert_eq!(
-                        chunks.len(),
-                        case.manifest_blocks.len(),
-                        "{}: the chunked body must span the modeled references",
-                        case.name
-                    );
-                    let mut entries = Vec::new();
-                    let mut store = BTreeMap::new();
-                    for (block, chunk) in case.manifest_blocks.iter().zip(&chunks) {
-                        let doc_id = format!("block-{}", block.artifact);
-                        entries.push(ManifestEntry {
-                            doc_id: doc_id.clone(),
-                            content_key: chunk.content_key.clone(),
-                            field_commit_cid: format!("witness-{}", block.pinned_witness),
-                            byte_len: u64::try_from(chunk.bytes.len()).unwrap(),
-                        });
-                        if let Some(stored) = block.stored_witness {
-                            store
-                                .insert(doc_id, (chunk.bytes.clone(), format!("witness-{stored}")));
-                        }
-                    }
-                    if let Some(root) = &case.manifest_root {
-                        assert!(
-                            case.max_depth >= case.manifest_blocks.len() as u64 + 2,
-                            "{}: this adapter supports only nonbinding tree fuel",
-                            case.name
-                        );
-                        let bytes = serde_json::to_vec(&entries).unwrap();
-                        let entry = ManifestEntry {
-                            doc_id: format!("block-{}", root.artifact),
-                            content_key: block_content_key(&bytes),
-                            field_commit_cid: format!("witness-{}", root.pinned_witness),
-                            byte_len: bytes.len() as u64,
-                        };
-                        if let Some(witness) = root.stored_witness {
-                            store.insert(
-                                entry.doc_id.clone(),
-                                (bytes, format!("witness-{witness}")),
-                            );
-                        }
-                        resolve_tree(
-                            ManifestTree {
-                                root: entry,
-                                height: 1,
-                                leaves: entries.len(),
-                            },
-                            |entry| {
-                                store
-                                    .get(&entry.doc_id)
-                                    .cloned()
-                                    .context("block document is missing")
-                            },
-                        )
-                    } else {
-                        let manifest = encode_manifest(&entries).unwrap();
-                        resolve_manifest_with_limit(
-                            case.max_depth as usize + 1,
-                            &manifest.stored,
-                            |entry| {
-                                store
-                                    .get(&entry.doc_id)
-                                    .cloned()
-                                    .context("block document is missing")
-                            },
-                        )
-                    }
-                }
-                other => panic!("unknown Lean encoding {other}"),
-            };
+            let store = case
+                .store
+                .iter()
+                .map(|entry| (entry.artifact, entry))
+                .collect::<BTreeMap<_, _>>();
+            let mut depths = Vec::new();
+            leaf_depths(&store, case.root.artifact, 0, &mut depths);
+            let height = depths.first().copied().unwrap_or(1);
+            assert!(
+                depths.iter().all(|depth| *depth == height),
+                "{}: the adapter builds trees whose leaves share one depth",
+                case.name
+            );
+            let body = super::super::canonical_json_string(&json!({
+                "request": case.request,
+                "payload": deterministic_capture_text(6000),
+            }))
+            .unwrap();
+            let parts = (0..depths.len())
+                .map(|index| {
+                    body[index * body.len() / depths.len()..(index + 1) * body.len() / depths.len()]
+                        .to_owned()
+                })
+                .collect::<Vec<_>>();
+            let mut docs = BTreeMap::new();
+            let root = pinned_entry(
+                &store,
+                case.root.artifact,
+                case.root.witness,
+                &mut parts.into_iter(),
+                &mut docs,
+            );
+            let resolved = resolve_tree(
+                ManifestTree {
+                    root,
+                    height,
+                    leaves: depths.len(),
+                },
+                |entry| {
+                    docs.get(&entry.doc_id)
+                        .cloned()
+                        .context("block document is missing")
+                },
+            );
             family::RenderedCaptureStorageOutput {
                 send_permitted: resolved.is_ok(),
                 decoded_request: resolved.ok().and_then(|value| value["request"].as_u64()),
@@ -1454,14 +715,8 @@ mod tests {
                     .iter()
                     .any(|candidate| candidate.content_key == block.content_key));
             }
-            let (entries, store) = manifest_store(blocks);
-            let manifest = encode_manifest(&entries).unwrap();
-            let restored =
-                resolve_manifest_with_limit(entries.len() + 2, &manifest.stored, |entry| {
-                    let (witness, bytes) = &store[&entry.doc_id];
-                    Ok((bytes.clone(), witness.clone()))
-                })
-                .unwrap();
+            let (tree, store) = stored_tree(blocks);
+            let restored = resolve_tree(tree, |entry| Ok(store[&entry.doc_id].clone())).unwrap();
             assert_eq!(restored, values[index]);
         }
     }
@@ -1832,64 +1087,27 @@ mod tests {
         assert_eq!(reassembled, canonical);
     }
 
-    type ChunkStore = BTreeMap<String, (String, Vec<u8>)>;
+    type BlockDocs = BTreeMap<String, (Vec<u8>, String)>;
 
-    fn manifest_store(blocks: &[ChunkedBlock]) -> (Vec<ManifestEntry>, ChunkStore) {
+    /// `blocks` as block documents `block-{n}` committed as `witness-{n}`
+    /// under one root node `root`, and the tree that pins them.
+    fn stored_tree(blocks: &[ChunkedBlock]) -> (ManifestTree, BlockDocs) {
+        assert!((1..=MANIFEST_FANOUT).contains(&blocks.len()));
+        let mut docs = BlockDocs::new();
         let mut entries = Vec::new();
-        let mut store = BTreeMap::new();
         for (index, block) in blocks.iter().enumerate() {
-            let doc_id = format!("block-{index}");
-            let witness = format!("witness-{index}");
-            entries.push(ManifestEntry {
-                doc_id: doc_id.clone(),
+            let entry = ManifestEntry {
+                doc_id: format!("block-{index}"),
                 content_key: block.content_key.clone(),
-                field_commit_cid: witness.clone(),
+                field_commit_cid: format!("witness-{index}"),
                 byte_len: u64::try_from(block.bytes.len()).unwrap(),
-            });
-            store.insert(doc_id, (witness, block.bytes.clone()));
+            };
+            docs.insert(
+                entry.doc_id.clone(),
+                (block.bytes.clone(), entry.field_commit_cid.clone()),
+            );
+            entries.push(entry);
         }
-        (entries, store)
-    }
-
-    #[test]
-    fn compressible_manifest_container_preserves_exact_block_resolution() {
-        let chunks = std::iter::once("[")
-            .chain(std::iter::repeat_n("\"λ\",", 64))
-            .chain(std::iter::once("\"λ\"]"))
-            .map(|text| ChunkedBlock {
-                content_key: format!("{:x}", Sha256::digest(text.as_bytes())),
-                bytes: text.as_bytes().to_vec(),
-            })
-            .collect::<Vec<_>>();
-        let (entries, store) = manifest_store(&chunks);
-        let manifest = encode_manifest(&entries).unwrap();
-        assert!(manifest.stored.len() >= MIN_COMPRESSION_BYTES);
-        let container = encode_container(&manifest, &manifest).unwrap();
-        for kind in [
-            CapturePayloadKind::RequestBody,
-            CapturePayloadKind::ProvenancePayload,
-        ] {
-            let record = select_container_record(&container, kind).unwrap();
-            let envelope: Value = serde_json::from_str(&record).unwrap();
-            assert_eq!(envelope["kind"], "zlib");
-            assert_eq!(decompress_record(&record).unwrap(), manifest.stored);
-            let resolved = resolve_manifest_with_limit(entries.len() + 2, &record, |entry| {
-                let (witness, bytes) = &store[&entry.doc_id];
-                Ok((bytes.clone(), witness.clone()))
-            })
-            .unwrap();
-            assert_eq!(resolved, json!(vec!["λ"; 65]));
-        }
-    }
-
-    #[test]
-    fn shared_manifest_validates_internal_pins_before_following_children() {
-        let chunks = chunk_capture_body(r#"{"message":"snow ☃ and ordered bytes"}"#);
-        let (entries, store) = manifest_store(&chunks);
-        let mut store: BTreeMap<_, _> = store
-            .into_iter()
-            .map(|(id, (witness, bytes))| (id, (bytes, witness)))
-            .collect();
         let bytes = serde_json::to_vec(&entries).unwrap();
         let root = ManifestEntry {
             doc_id: "root".into(),
@@ -1897,12 +1115,20 @@ mod tests {
             field_commit_cid: "root-version".into(),
             byte_len: bytes.len() as u64,
         };
-        store.insert(root.doc_id.clone(), (bytes, root.field_commit_cid.clone()));
+        docs.insert(root.doc_id.clone(), (bytes, root.field_commit_cid.clone()));
         let tree = ManifestTree {
             root,
             height: 1,
             leaves: entries.len(),
         };
+        (tree, docs)
+    }
+
+    #[test]
+    fn shared_manifest_validates_internal_pins_before_following_children() {
+        let (tree, store) = stored_tree(&chunk_capture_body(
+            r#"{"message":"snow ☃ and ordered bytes"}"#,
+        ));
         let value = resolve_tree(tree.clone(), |entry| Ok(store[&entry.doc_id].clone())).unwrap();
         assert_eq!(value["message"], "snow ☃ and ordered bytes");
         let mut reads = 0;
@@ -1925,122 +1151,24 @@ mod tests {
     }
 
     #[test]
-    fn manifest_round_trip_reassembles_the_exact_canonical_bytes() {
-        let body = json!({
-            "request": 7,
-            "payload": deterministic_capture_text(12 * 1024),
-        });
-        let canonical = super::super::canonical_json_string(&body).unwrap();
-        let (entries, store) = manifest_store(&chunk_capture_body(&canonical));
-        assert!(entries.len() > 1, "the body should span several blocks");
-        let manifest = encode_manifest(&entries).unwrap();
-        let resolved = resolve_manifest_with_limit(64, &manifest.stored, |entry| {
-            let (witness, bytes) = &store[&entry.doc_id];
-            Ok((bytes.clone(), witness.clone()))
-        })
+    fn tree_round_trip_reassembles_the_exact_canonical_bytes_and_numbers() {
+        let body: Value = serde_json::from_str(&format!(
+            r#"{{"integer":9007199254740991,"negative":-17,"decimal":1.25,"exponent":1e+20,"subnormal":5e-324,"extreme":1.7976931348623157e308,"awkward":1.2345678901234567,"payload":"{}"}}"#,
+            deterministic_capture_text(12 * 1024)
+        ))
         .unwrap();
+        let canonical = super::super::canonical_json_string(&body).unwrap();
+        let blocks = chunk_capture_body(&canonical);
+        assert!(blocks.len() > 1, "the body should span several blocks");
+        let (tree, store) = stored_tree(&blocks);
+        let resolved = resolve_tree(tree, |entry| Ok(store[&entry.doc_id].clone())).unwrap();
         assert_eq!(
             super::super::canonical_json_string(&resolved).unwrap(),
             canonical
         );
         assert_eq!(resolved, body);
-    }
-
-    #[test]
-    fn manifest_resolution_fails_closed() {
-        let body = json!({"request": 9, "payload": deterministic_capture_text(6000)});
-        let canonical = super::super::canonical_json_string(&body).unwrap();
-        let (entries, store) = manifest_store(&chunk_capture_body(&canonical));
-        let manifest = encode_manifest(&entries).unwrap();
-        let block_count = entries.len();
-
-        assert!(
-            resolve_manifest_with_limit(block_count + 1, &manifest.stored, |entry| {
-                let (witness, bytes) = &store[&entry.doc_id];
-                Ok((bytes.clone(), witness.clone()))
-            })
-            .is_err()
-        );
-        assert!(
-            resolve_manifest_with_limit(block_count + 2, &manifest.stored, |entry| {
-                let (witness, bytes) = &store[&entry.doc_id];
-                Ok((bytes.clone(), witness.clone()))
-            })
-            .is_ok()
-        );
-
-        assert!(
-            resolve_manifest_with_limit(64, &manifest.stored, |_| {
-                anyhow::bail!("block document is missing")
-            })
-            .is_err(),
-            "a missing block document fails closed"
-        );
-        assert!(
-            resolve_manifest_with_limit(64, &manifest.stored, |entry| {
-                let (witness, bytes) = &store[&entry.doc_id];
-                Ok((bytes.clone(), format!("changed-{witness}")))
-            })
-            .is_err(),
-            "a block stored under a different field commit fails closed"
-        );
-        assert!(
-            resolve_manifest_with_limit(64, &manifest.stored, |entry| {
-                let (witness, bytes) = &store[&entry.doc_id];
-                Ok((bytes[..bytes.len() - 1].to_vec(), witness.clone()))
-            })
-            .is_err(),
-            "a short block read fails closed"
-        );
-
-        let empty = encode_manifest(&[]).unwrap();
-        assert!(
-            resolve_manifest_with_limit(64, &empty.stored, |_| unreachable!()).is_err(),
-            "an empty manifest reassembles zero bytes, which is no capture value"
-        );
-    }
-
-    #[test]
-    fn full_delta_and_container_preserve_json_number_spellings() {
-        let base: Value = serde_json::from_str(
-            r#"{"integer":9007199254740991,"negative":-17,"decimal":1.25,"exponent":1e+20,"subnormal":5e-324,"extreme":1.7976931348623157e308,"awkward":1.2345678901234567,"payload":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}"#,
-        )
-        .unwrap();
-        let mut next = base.clone();
-        next["negative"] = json!(-18);
-        next["payload"] = json!(format!("{}tail", "x".repeat(300)));
-        let encoded = encode_against(
-            &next,
-            &base,
-            BaseWitness {
-                doc_id: "base".into(),
-                field_commit_cid: "cid".into(),
-                depth: 0,
-                node_did: "agent".into(),
-                requester_did: String::new(),
-                session_id: "session".into(),
-                source: "source".into(),
-                capture_scope: "inference.1".into(),
-            },
-        )
-        .unwrap();
-        let container = encode_container(&encoded, &encode_full(&next).unwrap()).unwrap();
-        let resolved = resolve_capture_with(
-            2,
-            &container,
-            CapturePayloadKind::RequestBody,
-            |_| {
-                let base_container =
-                    encode_container(&encode_full(&base).unwrap(), &encode_full(&base).unwrap())
-                        .unwrap();
-                Ok((2, base_container, "cid".into()))
-            },
-            |_| unreachable!(),
-        )
-        .unwrap();
-        assert_eq!(resolved, next);
         assert_eq!(resolved["integer"].as_u64(), Some(9_007_199_254_740_991));
-        assert_eq!(resolved["negative"].as_i64(), Some(-18));
+        assert_eq!(resolved["negative"].as_i64(), Some(-17));
         assert_eq!(resolved["decimal"].as_f64(), Some(1.25));
         assert_eq!(resolved["exponent"].as_f64(), Some(1e20));
         assert_eq!(resolved["subnormal"].as_f64(), Some(f64::from_bits(1)));
@@ -2049,312 +1177,39 @@ mod tests {
     }
 
     #[test]
-    fn storage_wrappers_preserve_the_original_json_nesting_budget() {
-        let null = encode_full(&Value::Null).expect("JSON null is a present full value");
-        assert!(matches!(
-            decode_record(&null.stored).unwrap(),
-            DecodedRecord::Full(Value::Null)
-        ));
-        for depth in [126, 127] {
-            let mut base: Value = serde_json::from_str(&nested_json(depth)).unwrap();
-            base.as_object_mut()
-                .unwrap()
-                .insert("padding".into(), json!("x".repeat(2048)));
-            base.as_object_mut()
-                .unwrap()
-                .insert("turn".into(), json!(0));
-            let mut next = base.clone();
-            next["turn"] = json!(1);
-
-            let full = encode_full(&next).expect("baseline-readable full value");
-            let full_container =
-                encode_container(&full, &encode_full(&json!({})).unwrap()).unwrap();
-            assert_eq!(
-                resolve_capture_with(
-                    2,
-                    &full_container,
-                    CapturePayloadKind::RequestBody,
-                    |_| unreachable!(),
-                    |_| unreachable!()
-                )
-                .unwrap(),
-                next
-            );
-
-            let delta = encode_against(
-                &next,
-                &base,
-                BaseWitness {
-                    doc_id: "base".into(),
-                    field_commit_cid: "cid".into(),
-                    depth: 0,
-                    node_did: "agent".into(),
-                    requester_did: String::new(),
-                    session_id: "session".into(),
-                    source: "source".into(),
-                    capture_scope: "inference.1".into(),
-                },
-            )
-            .unwrap();
-            assert!(matches!(
-                decode_record(&delta.stored).unwrap(),
-                DecodedRecord::Delta { .. }
-            ));
-            let delta_container =
-                encode_container(&delta, &encode_full(&json!({})).unwrap()).unwrap();
-            let base_container = encode_container(
-                &encode_full(&base).unwrap(),
-                &encode_full(&json!({})).unwrap(),
-            )
-            .unwrap();
-            assert_eq!(
-                resolve_capture_with(
-                    2,
-                    &delta_container,
-                    CapturePayloadKind::RequestBody,
-                    |_| Ok((2, base_container.clone(), "cid".into())),
-                    |_| unreachable!()
-                )
-                .unwrap(),
-                next
-            );
-        }
-
-        let unsupported = serde_json::from_str::<Value>(&nested_json(128));
-        assert!(
-            unsupported.is_err(),
-            "storage must retain serde_json's bound"
-        );
-
-        let mut deep: Value = serde_json::from_str(&nested_json(126)).unwrap();
-        deep.as_object_mut()
-            .unwrap()
-            .insert("leaf".into(), json!(true));
-        let base = json!({"padding":"x".repeat(16 * 1024)});
-        let next = json!({"padding":"x".repeat(16 * 1024), "deep":deep});
-        let delta = encode_against(
-            &next,
-            &base,
-            BaseWitness {
-                doc_id: "base".into(),
-                field_commit_cid: "cid".into(),
-                depth: 0,
-                node_did: "agent".into(),
-                requester_did: String::new(),
-                session_id: "session".into(),
-                source: "source".into(),
-                capture_scope: "inference.1".into(),
+    fn capture_container_keeps_body_and_provenance_trees_apart() {
+        let tree = |doc_id: &str| ManifestTree {
+            root: ManifestEntry {
+                doc_id: doc_id.into(),
+                content_key: "hash".into(),
+                field_commit_cid: "commit".into(),
+                byte_len: 2,
             },
-        )
-        .unwrap();
-        assert!(matches!(
-            decode_record(&delta.stored).unwrap(),
-            DecodedRecord::Delta { .. }
-        ));
-        assert_eq!(
-            resolve_with(2, &delta.stored, |_| {
-                Ok((2, encode_full(&base).unwrap().stored, "cid".into()))
-            })
-            .unwrap(),
-            next
-        );
-    }
-
-    #[test]
-    fn realistic_growing_fields_are_smaller_than_repeated_full_values() {
-        let messages = (0..120)
-            .map(|index| json!({"role":"user","content":"x".repeat(200),"index":index}))
-            .collect::<Vec<_>>();
-        let tool_results = (0..80)
-            .map(|index| json!({"message_index":index,"content":[{"text":"y".repeat(160)}]}))
-            .collect::<Vec<_>>();
-        let base = json!({"max_tokens":100,"effective_messages":messages,"threaded_tool_results":tool_results});
-        let mut next = base.clone();
-        next["max_tokens"] = json!(200);
-        next["effective_messages"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"role":"assistant","content":"tail"}));
-        next["threaded_tool_results"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"message_index":120,"content":[{"text":"tail"}]}));
-        let full = encode_full(&next).unwrap();
-        let delta = encode_against(
-            &next,
-            &base,
-            BaseWitness {
-                doc_id: "base".into(),
-                field_commit_cid: "cid".into(),
-                depth: 0,
-                node_did: "agent".into(),
-                requester_did: String::new(),
-                session_id: "session".into(),
-                source: "source".into(),
-                capture_scope: "inference.1".into(),
-            },
-        )
-        .unwrap();
-        match decode_record(&delta.stored).unwrap() {
-            DecodedRecord::Delta { changed, .. } => {
-                assert!(matches!(
-                    changed.get("effective_messages"),
-                    Some(FieldDelta::Splice { .. })
-                ));
-                assert!(matches!(
-                    changed.get("threaded_tool_results"),
-                    Some(FieldDelta::Splice { .. })
-                ));
-            }
-            _ => panic!("realistic growth should use field splices"),
-        }
-        assert!(
-            delta.stored.len() * 4 < full.stored.len(),
-            "{} vs {}",
-            delta.stored.len(),
-            full.stored.len()
-        );
-    }
-
-    #[test]
-    fn field_splices_preserve_utf8_and_removals() {
-        let base = json!({"text": format!("{}tail", "λ".repeat(600)), "removed": true});
-        let next = json!({"text": format!("{}new-tail", "λ".repeat(600))});
-        let delta = encode_against(
-            &next,
-            &base,
-            BaseWitness {
-                doc_id: "base".into(),
-                field_commit_cid: "cid".into(),
-                depth: 0,
-                node_did: "agent".into(),
-                requester_did: String::new(),
-                session_id: "session".into(),
-                source: "source".into(),
-                capture_scope: "inference.1".into(),
-            },
-        )
-        .unwrap();
-        let DecodedRecord::Delta {
-            changed, removed, ..
-        } = decode_record(&delta.stored).unwrap()
-        else {
-            panic!("expected delta")
+            height: 0,
+            leaves: 1,
         };
-        assert_eq!(removed, vec!["removed"]);
-        assert_eq!(apply_delta(base, changed, removed).unwrap(), next);
-    }
-
-    #[test]
-    fn inline_capture_versions_keep_or_refuse_unenveloped_values() {
-        gents_lean_vocab::families::contract_cases_rendered_capture_inline_version::replay::<
-            String,
-            String,
-        >(|i| {
-            let stored = match i.value.as_str() {
-                "colliding_legacy" => {
-                    json!({"gents_lossless_json": 1, "kind": "provider_payload"})
-                }
-                "bare_json" => json!({"provider": "body"}),
-                other => panic!("unknown inline value {other}"),
-            };
-            match decode_inline_value(
-                u32::try_from(i.capture_version).unwrap(),
-                &stored.to_string(),
-            ) {
-                Ok(decoded) if decoded == stored => "verbatim",
-                Ok(_) => "altered",
-                Err(_) => "refused",
-            }
-            .to_owned()
-        });
-    }
-
-    #[test]
-    fn capture_container_keeps_body_and_provenance_independently_lossless() {
-        let body = json!({"messages": ["wire body"]});
-        let provenance = json!({"effective_messages": ["native message"]});
         let stored = encode_container(
-            &encode_full(&body).unwrap(),
-            &encode_full(&provenance).unwrap(),
+            &encode_tree(tree("request")).unwrap(),
+            &encode_tree(tree("provenance")).unwrap(),
         )
         .unwrap();
-        assert_eq!(
-            resolve_capture_with(
-                2,
-                &stored,
-                CapturePayloadKind::RequestBody,
-                |_| unreachable!(),
-                |_| unreachable!()
-            )
-            .unwrap(),
-            body
-        );
-        assert_eq!(
-            resolve_capture_with(
-                2,
-                &stored,
-                CapturePayloadKind::ProvenancePayload,
-                |_| unreachable!(),
-                |_| unreachable!()
-            )
-            .unwrap(),
-            provenance
-        );
+        for (kind, expected) in [
+            (CapturePayloadKind::RequestBody, "request"),
+            (CapturePayloadKind::ProvenancePayload, "provenance"),
+        ] {
+            assert_eq!(
+                decode_capture_record(super::super::CAPTURE_VERSION, &stored, kind).unwrap(),
+                tree(expected)
+            );
+        }
 
         let mut malformed: Value = serde_json::from_str(&stored).unwrap();
         malformed["request_body"]["gents_lossless_json"] = json!(99);
-        assert!(resolve_capture_with(
-            2,
+        assert!(decode_capture_record(
+            super::super::CAPTURE_VERSION,
             &malformed.to_string(),
             CapturePayloadKind::RequestBody,
-            |_| unreachable!(),
-            |_| unreachable!()
         )
-        .is_err());
-    }
-
-    #[test]
-    fn malicious_splice_bounds_fail_without_overflow_or_allocation() {
-        let changed = BTreeMap::from([(
-            "body".to_owned(),
-            FieldDelta::Splice {
-                prefix_bytes: u64::MAX,
-                suffix_bytes: u64::MAX,
-                middle: String::new(),
-            },
-        )]);
-        assert!(apply_delta(json!({"body": "small"}), changed, Vec::new()).is_err());
-    }
-
-    #[test]
-    fn witnessed_chain_rejects_missing_changed_and_cyclic_bases() {
-        let witness = BaseWitness {
-            doc_id: "base-doc".into(),
-            field_commit_cid: "expected-cid".into(),
-            depth: 0,
-            node_did: "agent".into(),
-            requester_did: String::new(),
-            session_id: "session".into(),
-            source: "source".into(),
-            capture_scope: "inference.1".into(),
-        };
-        let delta = encode_envelope(Payload::ObjectDelta {
-            base: witness.clone(),
-            changed: BTreeMap::from([("value".into(), FieldDelta::Full { value: json!(2) })]),
-            removed: Vec::new(),
-        })
-        .unwrap();
-
-        assert!(resolve_with(2, &delta, |_| anyhow::bail!("missing base")).is_err());
-        let full = encode_full(&json!({"value": 1})).unwrap();
-        assert!(resolve_with(2, &delta, |_| {
-            Ok((2, full.stored.clone(), "changed-cid".into()))
-        })
-        .is_err());
-        assert!(resolve_with(2, &delta, |_| {
-            Ok((2, delta.clone(), "expected-cid".into()))
-        })
         .is_err());
     }
 }

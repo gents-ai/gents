@@ -4,7 +4,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use gents_pack::plugin::model_binding::AccessModels;
 use gents_pack::plugin::BoundDir;
-use gents_toolcalls::plugin::executor::PluginExecutor;
+use gents_plugin_exec::executor::PluginExecutor;
 
 use crate::cli::args::PluginRunArgs;
 

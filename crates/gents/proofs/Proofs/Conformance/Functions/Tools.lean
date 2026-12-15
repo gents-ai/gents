@@ -7,15 +7,28 @@ import Proofs.Tools.ToolPolicy.OperatorPaths
 import Proofs.Tools.ToolPolicy.PluginCalls
 import Proofs.Tools.ToolPolicy.CallEnvelope
 import Proofs.Tools.ToolPolicy.WorkspacePermissions
+import Proofs.Tools.ToolPolicy.AdvertisedSurface
 import Proofs.Tools.SelfConfig.ToolsSave
 import Proofs.Tools.WorkspaceRootOperations
 import Proofs.Tools.SchemaCollections
+import Proofs.Tools.SourceInstall
 import Proofs.Conformance.Family
 import Proofs.Conformance.Functions.Documents
+import Proofs.Conformance.Functions.Pack
 
 namespace Lsp
 deriving instance Lean.ToJson for LspAction
 end Lsp
+
+namespace ToolPolicy
+deriving instance Lean.ToJson for FileCap
+
+@[conformance_vocabulary]
+def FileCap.wireName : FileCap → String
+  | .off => "Off"
+  | .readOnly => "ReadOnly"
+  | .readWrite => "ReadWrite"
+end ToolPolicy
 
 namespace Proofs.MCPHealth
 deriving instance Lean.ToJson for HealthState
@@ -46,6 +59,11 @@ attribute [conformance_function]
   ToolPolicy.PluginCalls.structuredByDefault
   ToolPolicy.WorkspacePermissions.governingSettings
   ToolPolicy.WorkspacePermissions.approvalGateActive
+  ToolPolicy.AdvertisedSurface.dbAdvertisedVerbs
+  ToolPolicy.AdvertisedSurface.dbP2pAdvertisesMutate
+  ToolPolicy.AdvertisedSurface.lspAdvertisedActions
+  ToolPolicy.AdvertisedSurface.agentAdvertisedVerbs
+  ToolPolicy.AdvertisedSurface.goalAdvertisedVerbs
   Proofs.MCPHealth.healthProjection
   SchemaCollections.listed
 
@@ -90,3 +108,15 @@ def retargetAllowedCases : Conformance.Family RetargetInput Bool where
   model := fun i => retargetAllowed i.selectingContexts
 
 end WorkspaceRootOperations
+
+namespace SourceInstall
+
+deriving instance Lean.ToJson for
+  WorkspaceRead, ReceiptRead, ArtifactRead, PreviewRead, Step, Fix, Grant, Chain
+
+attribute [conformance_function]
+  admission selectStep refusalFix buildGrants installGrants chain publishedAlone
+
+end SourceInstall
+
+attribute [conformance_function] Proofs.MCPHealth.McpCatalog.reusable Proofs.MCPHealth.McpCatalog.publish

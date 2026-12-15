@@ -82,14 +82,13 @@ where
             ..
         } = inputs;
         let prepare::PromptAssembly {
-            skill_reminders,
             request_context_message,
             folded_prompts,
             wake_notifications,
             ..
         } = assembly;
         let request_context_message = request_context_message.as_ref();
-        let config = crate::turn::completion_factory::loop_config_for_request(
+        let mut config = crate::turn::completion_factory::loop_config_for_request(
             &self.agent_config,
             built.preamble.clone(),
             request,
@@ -97,12 +96,8 @@ where
             self.loop_tools.len(),
             self.account_hops,
         )?;
-        let provider_history = skill_reminders
-            .iter()
-            .cloned()
-            .map(TaggedMessage::unassociated)
-            .chain(built.messages.iter().cloned())
-            .collect::<Vec<_>>();
+        config.configuration_guard = inputs.in_flight_selection.configuration_guard();
+        let provider_history = built.messages.clone();
         let has_stored_context = provider_history
             .iter()
             .any(|row| row.current_request_context);
@@ -117,8 +112,9 @@ where
         let mut provider_history = gents_loop::loop_stream::stored_history(
             gents_loop::loop_stream::HistoryReader::AdmissionEstimate,
             provider_history,
-            |row| &row.message,
+            |row| row.is_runtime_context,
             |row| row.current_request_context,
+            |row| row.covered_by_prune_cursor,
         );
         let mut new_messages = gents_loop::loop_stream::assemble_new_messages(
             if resume_from_history {
@@ -158,6 +154,7 @@ where
         mut interrupt_rx: nuclei::sync::watch::Receiver<
             Option<gents_session::request::interrupt::InterruptIntent>,
         >,
+        worker: Option<&std::sync::Arc<crate::runtime::agent::worker_capacity::WorkerLease>>,
     ) -> Result<HandleRequestOutcome> {
         let request_token = nuclei::sync::CancellationToken::new();
         let request = lifecycle.request().clone();
@@ -220,6 +217,18 @@ where
                     request_hop = trace_attrs.request_hop,
                 ))
                 .await?;
+            let in_flight_selection =
+                std::sync::Arc::new(super::in_flight_selection::InFlightSelection::new(
+                    self.agent_config.clone(),
+                    request.clone(),
+                    self.slot_generation,
+                    self.tool_rebinding
+                        .as_ref()
+                        .map(|source| source.active_snapshots.clone()),
+                    lifecycle.claimed_deadline_at(),
+                    request_token.clone(),
+                    shutdown.clone(),
+                ));
             let inputs = prepare::RequestInputs {
                 request: &request,
                 request_commit_cid: &request_commit_cid,
@@ -232,6 +241,8 @@ where
                 resume_same_request,
                 admission: &admission_context,
                 capture: capture_scope.as_ref(),
+                in_flight_selection: &in_flight_selection,
+                worker,
             };
             let preparation = self.prepare_request_input(&*lifecycle, inputs);
             let Some(prepared) = prepare_unless_interrupted(&mut interrupt_rx, preparation).await
@@ -245,7 +256,18 @@ where
                     RequestInterruptionSource::Preparation,
                 ));
             };
-            let prepared = prepared?;
+            let prepared = match prepared {
+                Ok(prepared) => prepared,
+                Err(error)
+                    if gents_loop::loop_stream::ProviderConfigurationGuardError::in_chain(
+                        error.as_ref(),
+                    )
+                    .is_some() =>
+                {
+                    return Ok(HandleRequestOutcome::ConfigurationUnavailable(error));
+                }
+                Err(error) => return Err(error),
+            };
 
             let inference_agent_did = lifecycle.agent_did().to_string();
             let inference_backend_id = lifecycle.backend_id().to_string();

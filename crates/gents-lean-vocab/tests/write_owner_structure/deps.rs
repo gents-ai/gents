@@ -33,26 +33,6 @@ const WATCHED_CRYPTO_CRATES: &[&str] = &[
 
 const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
     (
-        "aead",
-        2,
-        "afterburner-node-compat pulls aead 0.5 via aes-gcm 0.10 while defradb.rs uses aead 0.6",
-    ),
-    (
-        "aes",
-        2,
-        "afterburner-node-compat pulls aes 0.8 while defradb.rs uses aes 0.9",
-    ),
-    (
-        "aes-gcm",
-        2,
-        "afterburner-node-compat pulls aes-gcm 0.10 while defradb.rs uses aes-gcm 0.11",
-    ),
-    (
-        "aes-kw",
-        2,
-        "afterburner-node-compat pulls aes-kw 0.2 while defradb.rs keyring uses aes-kw 0.3",
-    ),
-    (
         "base64",
         4,
         "spm_precompiled (0.13), swift-rs (0.21), async-graphql/hyper-util/oxc/reqwest (0.22), gents/defradb.rs/afterburner (0.23)",
@@ -63,24 +43,9 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
         "digest 0.10 pulls block-buffer 0.10 while digest 0.11 and cipher 0.5 use block-buffer 0.12",
     ),
     (
-        "cipher",
-        2,
-        "afterburner-node-compat pulls cipher 0.4 via aes 0.8 while defradb.rs uses cipher 0.5",
-    ),
-    (
         "crypto-common",
         2,
-        "digest 0.10 / cipher 0.4 pull crypto-common 0.1 while digest 0.11 / cipher 0.5 use 0.2",
-    ),
-    (
-        "ctr",
-        2,
-        "afterburner-node-compat pulls ctr 0.9 while defradb.rs uses ctr 0.10",
-    ),
-    (
-        "curve25519-dalek",
-        2,
-        "afterburner-node-compat pulls curve25519-dalek 4 via ed25519-dalek 2 / x25519-dalek 2 while defradb.rs/vera use 5",
+        "digest 0.10 pulls crypto-common 0.1 while digest 0.11 / cipher 0.5 use 0.2",
     ),
     (
         "digest",
@@ -90,27 +55,12 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
     (
         "ecdsa",
         2,
-        "alloy-primitives / afterburner-node-compat pull ecdsa 0.16 while defradb.rs/vera use ecdsa 0.17",
-    ),
-    (
-        "ed25519",
-        2,
-        "afterburner-node-compat pulls ed25519 2 via ed25519-dalek 2 while defradb.rs/vera use ed25519 3",
-    ),
-    (
-        "ed25519-dalek",
-        2,
-        "afterburner-node-compat pulls ed25519-dalek 2 while defradb.rs/vera use ed25519-dalek 3",
+        "alloy-primitives / k256 0.13 pull ecdsa 0.16 while defradb.rs/vera use ecdsa 0.17",
     ),
     (
         "elliptic-curve",
         2,
-        "alloy-primitives / afterburner-node-compat pull elliptic-curve 0.13 while defradb.rs/vera use 0.14",
-    ),
-    (
-        "ghash",
-        2,
-        "afterburner-node-compat pulls ghash 0.5 via aes-gcm 0.10 while defradb.rs uses ghash 0.6",
+        "alloy-primitives / k256 0.13 pull elliptic-curve 0.13 while defradb.rs/vera use 0.14",
     ),
     (
         "hkdf",
@@ -120,7 +70,7 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
     (
         "hmac",
         2,
-        "gents / defradb.rs / afterburner use hmac 0.12 while hpke / rfc6979 pull hmac 0.13",
+        "gents / defradb.rs use hmac 0.12 while hpke / rfc6979 pull hmac 0.13",
     ),
     (
         "k256",
@@ -128,19 +78,9 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
         "vera-node -> alloy-primitives pulls k256 0.13 while defradb.rs/vera-crypto use k256 0.14",
     ),
     (
-        "p256",
-        2,
-        "afterburner-node-compat pulls p256 0.13 while defradb.rs/vera use p256 0.14",
-    ),
-    (
-        "polyval",
-        2,
-        "afterburner-node-compat pulls polyval 0.6 via ghash 0.5 while defradb.rs uses polyval 0.7",
-    ),
-    (
         "sha1",
         2,
-        "afterburner / soketto / tungstenite 0.26 pull sha1 0.10 while multihash / oxc / tungstenite 0.30 use sha1 0.11",
+        "defra-pinc / soketto / tungstenite 0.26 pull sha1 0.10 while multihash / oxc / tungstenite 0.30 use sha1 0.11",
     ),
     (
         "sha2",
@@ -149,23 +89,13 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
     ),
     (
         "sha3",
-        3,
-        "afterburner-node-compat (0.10), alloy/commonware/multihash (0.11), hpke/ml-kem/x-wing (0.12)",
+        2,
+        "alloy/commonware/multihash (0.11), hpke/ml-kem/x-wing (0.12)",
     ),
     (
         "signature",
         2,
-        "afterburner-node-compat / rsa 0.9 pull signature 2 while defradb.rs/vera use signature 3",
-    ),
-    (
-        "universal-hash",
-        2,
-        "afterburner-node-compat pulls universal-hash 0.5 via polyval 0.6 while defradb.rs uses 0.6",
-    ),
-    (
-        "x25519-dalek",
-        2,
-        "afterburner-node-compat pulls x25519-dalek 2 while defradb.rs/vera use x25519-dalek 3",
+        "ecdsa 0.16 / rsa 0.9 pull signature 2 while defradb.rs/vera use signature 3",
     ),
 ];
 
@@ -177,64 +107,28 @@ const WATCHED_WASMTIME_CRATES: &[&str] = &[
     "wasmprinter",
 ];
 
-const WASMTIME_DUPLICATES: &[(&str, usize, &str)] = &[
-    (
-        "cranelift-codegen",
-        2,
-        "afterburner / gents-pack use wasmtime 49 (cranelift 0.136) while defradb.rs lens uses wasmtime 50 (cranelift 0.137)",
-    ),
-    (
-        "wasm-encoder",
-        3,
-        "wasmtime 49 (0.258), afterburner-wasi -> wast 260 (0.260), wasmtime 50 (0.261)",
-    ),
-    (
-        "wasmparser",
-        3,
-        "wasmtime 49 (0.258), afterburner-wasi (0.260), wasmtime 50 (0.261)",
-    ),
-    (
-        "wasmprinter",
-        2,
-        "wasmtime 49 (0.258) while defradb.rs lens uses wasmtime 50 (0.261)",
-    ),
-    (
-        "wasmtime",
-        2,
-        "afterburner / gents-pack use wasmtime 49 while defradb.rs lens uses wasmtime 50",
-    ),
-];
+const WASMTIME_DUPLICATES: &[(&str, usize, &str)] = &[];
 
-const AWS_LC_LOCK_CALLERS: &[(&str, usize, &str)] = &[
-    (
-        "commonware-cryptography",
-        1,
-        "vera-node -> commonware-cryptography unconditionally depends on aws-lc-rs on x86_64/aarch64",
-    ),
-    (
-        "commonware-cryptography-ml-dsa",
-        1,
-        "Vera uses Commonware's AWS-LC-backed ML-DSA implementation for post-quantum certificates",
-    ),
+const RING_LOCK_CALLERS: &[(&str, usize, &str)] = &[
     (
         "quinn-proto",
         1,
-        "Reqwest records this optional HTTP/3 dependency in Cargo.lock; the Gents Vera CLI does not enable HTTP/3",
+        "reqwest 0.13 lists optional quinn -> quinn-proto whose default features include rustls-ring (uncompiled; http3 is disabled)",
     ),
     (
         "rustls",
         1,
-        "defradb.rs defra-http/server enables net/hybrid-tls -> rustls/prefer-post-quantum -> aws_lc_rs",
+        "defradb.rs net declares rustls/ring and afterburner enables ureq default rustls/_ring",
     ),
     (
         "rustls-webpki",
         1,
-        "defradb.rs defra-http/server enables net/hybrid-tls -> rustls/prefer-post-quantum -> webpki/aws-lc-rs",
+        "rustls/ring enables rustls-webpki/ring via defradb.rs net and afterburner ureq",
     ),
 ];
 
 const RUSTLS_CRATES: &[&str] = &["rustls", "futures-rustls", "tokio-rustls"];
-const FORBIDDEN_RUSTLS_FEATURES: &[&str] = &["aws-lc-rs", "aws_lc_rs", "prefer-post-quantum"];
+const FORBIDDEN_RUSTLS_FEATURES: &[&str] = &["ring"];
 
 fn lock_packages(lock: &toml::Table) -> &[toml::Value] {
     lock.get("package")
@@ -266,12 +160,12 @@ fn duplicate_version_counts(lock: &toml::Table, watched: &[&str]) -> BTreeMap<St
         .collect()
 }
 
-fn aws_lc_lock_callers(lock: &toml::Table) -> BTreeMap<String, usize> {
+fn ring_lock_callers(lock: &toml::Table) -> BTreeMap<String, usize> {
     let packages = lock_packages(lock);
-    let has_ring = packages
+    let has_aws_lc = packages
         .iter()
-        .any(|package| package.get("name").and_then(toml::Value::as_str) == Some("ring"));
-    if !has_ring {
+        .any(|package| package.get("name").and_then(toml::Value::as_str) == Some("aws-lc-rs"));
+    if !has_aws_lc {
         return BTreeMap::new();
     }
     let mut callers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -279,24 +173,21 @@ fn aws_lc_lock_callers(lock: &toml::Table) -> BTreeMap<String, usize> {
         let Some(name) = package.get("name").and_then(toml::Value::as_str) else {
             continue;
         };
-        if name == "aws-lc-rs" {
+        if name == "ring" {
             continue;
         }
         let version = package
             .get("version")
             .and_then(toml::Value::as_str)
             .unwrap_or("");
-        let depends_on_aws_lc = package
+        let depends_on_ring = package
             .get("dependencies")
             .and_then(toml::Value::as_array)
             .into_iter()
             .flatten()
             .filter_map(toml::Value::as_str)
-            .any(|dep| {
-                let dep_name = dep.split_whitespace().next().unwrap_or("");
-                dep_name == "aws-lc-rs" || dep_name == "aws-lc-sys"
-            });
-        if depends_on_aws_lc {
+            .any(|dep| dep.split_whitespace().next().unwrap_or("") == "ring");
+        if depends_on_ring {
             callers
                 .entry(name.to_owned())
                 .or_default()
@@ -309,19 +200,21 @@ fn aws_lc_lock_callers(lock: &toml::Table) -> BTreeMap<String, usize> {
         .collect()
 }
 
-fn workspace_aws_lc_violations(workspace: &Workspace, root_manifest: &toml::Table) -> Vec<String> {
+fn workspace_ring_violations(workspace: &Workspace, root_manifest: &toml::Table) -> Vec<String> {
     let mut violations = Vec::new();
     let check =
         |owner: &str, entries: Vec<(String, String, Vec<String>, bool)>, out: &mut Vec<String>| {
             for (_, package, features, _) in entries {
-                if package == "aws-lc-rs" || package == "aws-lc-sys" {
-                    out.push(format!("{owner}: declares {package}; use ring instead"));
+                if package == "ring" {
+                    out.push(format!(
+                        "{owner}: declares {package}; use aws-lc-rs instead"
+                    ));
                 }
                 if RUSTLS_CRATES.contains(&package.as_str()) {
                     for feature in features {
                         if FORBIDDEN_RUSTLS_FEATURES.contains(&feature.as_str()) {
                             out.push(format!(
-                                "{owner}: enables {package}/{feature}; use ring instead"
+                                "{owner}: enables {package}/{feature}; use aws-lc-rs instead"
                             ));
                         }
                     }
@@ -353,20 +246,20 @@ fn single_tls_crypto_provider() {
     let root = repo_root();
     let root_manifest = toml_file(&root.join("Cargo.toml"));
     let workspace = Workspace::load(&root);
-    let manifest_violations = workspace_aws_lc_violations(&workspace, &root_manifest);
+    let manifest_violations = workspace_ring_violations(&workspace, &root_manifest);
     assert!(
         manifest_violations.is_empty(),
         "single_tls_crypto_provider manifest rule failed:\n{}",
         manifest_violations.join("\n")
     );
     let lock = toml_file(&root.join("Cargo.lock"));
-    let callers = aws_lc_lock_callers(&lock);
+    let callers = ring_lock_callers(&lock);
     named_exceptions(
         "single_tls_crypto_provider",
-        AWS_LC_LOCK_CALLERS,
+        RING_LOCK_CALLERS,
         &callers,
-        "resolved package(s) pulling aws-lc-rs/aws-lc-sys alongside ring",
-        "unify TLS and crypto onto ring instead of pulling aws-lc-rs",
+        "resolved package(s) pulling ring alongside aws-lc-rs",
+        "unify TLS and crypto onto aws-lc-rs instead of pulling ring",
     );
 }
 
@@ -415,7 +308,7 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
         [[package]]
         name = "rogue-client"
         version = "0.1.0"
-        dependencies = ["aws-lc-rs"]
+        dependencies = ["ring"]
 
         [[package]]
         name = "k256"
@@ -433,7 +326,7 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
     .expect("parse synthetic lockfile");
 
     assert_eq!(
-        aws_lc_lock_callers(&dual_lock),
+        ring_lock_callers(&dual_lock),
         BTreeMap::from([("rogue-client".to_owned(), 1)])
     );
     assert_eq!(
@@ -444,7 +337,7 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
 
     let root_manifest: toml::Table = r#"
         [workspace.dependencies]
-        rustls = { version = "0.23", features = ["ring"] }
+        rustls = { version = "0.23", features = ["aws_lc_rs"] }
     "#
     .parse()
     .expect("parse synthetic root manifest");
@@ -452,8 +345,8 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
         [package]
         name = "example"
         [dependencies]
-        aws-lc-rs = "1"
-        futures-rustls = { version = "0.26", features = ["aws_lc_rs"] }
+        ring = "0.17"
+        futures-rustls = { version = "0.26", features = ["ring"] }
     "#
     .parse()
     .expect("parse synthetic member manifest");
@@ -464,6 +357,6 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
             ("crates/example".to_owned(), bad_member),
         )]),
     };
-    let violations = workspace_aws_lc_violations(&workspace, &root_manifest);
+    let violations = workspace_ring_violations(&workspace, &root_manifest);
     assert_eq!(violations.len(), 2, "{violations:?}");
 }

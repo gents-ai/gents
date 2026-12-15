@@ -1,4 +1,5 @@
 use super::*;
+use gents_plugin_exec::tool::PluginToolWrites;
 use gents_store::node_scope::ContextCalls as _;
 
 #[test]
@@ -125,13 +126,13 @@ async fn denied_plugin_write_rolls_back_completed_terminal_and_settles_failed() 
     let pending = fixture.tool.plugin_writes.as_ref().unwrap();
     let grant = pending.grant.clone();
     let actor = pending.actor.clone();
-    let stamps = crate::plugin::data::StampContext::ToolOutput {
+    let stamps = gents_plugin_exec::data::StampContext::ToolOutput {
         caller_did: actor.to_string(),
         session_id: fixture.tool.session_id.clone(),
         request_doc_id: fixture.tool.request_doc_id.clone().unwrap(),
         tool_call_doc_id: fixture.tool.doc_id().unwrap().to_owned(),
     };
-    crate::plugin::data::admit_write(&grant, &stamps, pending.writes.clone())
+    gents_plugin_exec::data::admit_write(&grant, &stamps, pending.writes.clone())
         .expect("both writes pass the plugin grant before ACP is checked");
     let mut baseline = pending.writes[0].clone();
     baseline.fields.insert("body".into(), json!("baseline"));
@@ -144,10 +145,10 @@ async fn denied_plugin_write_rolls_back_completed_terminal_and_settles_failed() 
             let baseline = baseline.clone();
             let grant = grant.clone();
             Box::pin(async move {
-                let stamps = crate::plugin::data::StampContext::Callback {
+                let stamps = gents_plugin_exec::data::StampContext::Callback {
                     caller_did: actor.to_string(),
                 };
-                crate::plugin::application_write::apply_plugin_writes_in_txn(
+                gents_plugin_exec::application_write::apply_plugin_writes_in_txn(
                     txn,
                     &actor,
                     &grant,

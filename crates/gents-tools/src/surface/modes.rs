@@ -112,6 +112,11 @@ impl ToolCeiling {
         self
     }
 
+    pub fn with_lsp(mut self, enabled: bool) -> Self {
+        self.policy.lsp = enabled;
+        self
+    }
+
     pub fn with_policy(mut self, policy: ToolPolicySurface) -> Self {
         self.file_tools = policy.file;
         self.bash = policy.bash.tool;
@@ -138,6 +143,14 @@ impl ToolCeiling {
 
     pub fn bash(&self) -> BashMode {
         self.bash
+    }
+
+    pub fn lsp(&self) -> bool {
+        self.policy.lsp
+    }
+
+    pub fn permits_bash_write(&self) -> bool {
+        self.policy.bash.permits_write()
     }
 
     pub fn cli_tools(&self) -> &[CliToolConfig] {

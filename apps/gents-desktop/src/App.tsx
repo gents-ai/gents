@@ -42,10 +42,11 @@ import { usePlatformSetup, useWindowTitle } from "./ui/app/platform";
 import {
   pluginWindowStart,
   useClosesWhenPluginGone,
-  useNavigationFromPluginWindows,
+  useMainNavigation,
   type PluginWindowStart,
 } from "./ui/app/pluginWindow";
 import { useFirstRun } from "./ui/app/useFirstRun";
+import { useOpenedPlaces } from "./ui/app/useOpenedPlaces";
 import { WindowControls } from "./ui/app/WindowControls";
 import { useDockVisit } from "./ui/app/workspace";
 import { useHomeDid, useStartup } from "./ui/hooks/useClient";
@@ -71,7 +72,7 @@ import { useSwipeNav } from "./ui/lib/swipe-nav";
 import { closeWindow } from "./lib/nativeShell";
 import { AgentScreen } from "./ui/screens/agent/AgentScreen";
 import { SettingsScreen } from "./ui/screens/settings/SettingsScreen";
-import { AgentsScreen } from "./ui/screens/AgentsScreen";
+import { AgentsScreen, LocalNodeSettings } from "./ui/screens/AgentsScreen";
 import { MailboxScreen } from "./ui/screens/MailboxScreen";
 import { AutomationsScreen } from "./ui/screens/AutomationsScreen";
 import { PacksScreen } from "./ui/screens/PacksScreen";
@@ -218,7 +219,8 @@ function AppReactions({ app, bridge }: { app: DesktopApp; bridge: DesktopBridge 
   useEffect(() => markMenuBar(app.stores), [app]);
   /* the UX plugin host and its doors: reads the stores, re-renders nothing */
   useUxHost(app, bridge.listenToUpdates);
-  useNavigationFromPluginWindows();
+  useMainNavigation();
+  useOpenedPlaces(app.actions.selectNode);
   return <NodeNavigationGuard />;
 }
 
@@ -360,6 +362,10 @@ function RouteScreen({ route }: { route: Route }) {
     case "agents":
     case "nodes":
       return <AgentsScreen />;
+    case "localNodeSetup":
+      return <AgentsScreen setUpLocal />;
+    case "localNodeSettings":
+      return <LocalNodeSettings />;
     case "agent":
       return (
         <AgentScreen

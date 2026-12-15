@@ -1,4 +1,0 @@
----- MODULE MCEnrollmentRouteFence ----
-EXTENDS EnrollmentRouteFence
-
-====

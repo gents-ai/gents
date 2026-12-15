@@ -29,8 +29,8 @@ use super::{
 };
 use gents_documents::callback_secret_fields::strip_secret_fields;
 use gents_documents::CallbackModule as CallbackModuleDoc;
+use gents_plugin_exec::executor::PluginExecutor;
 use gents_session::workspace::flush_workspace_docs;
-use gents_toolcalls::plugin::executor::PluginExecutor;
 
 /// Action N+1 must not enter Executing until N is ResultDocsWritten.
 pub fn can_start_executing(journal: &[ActionJournalEntry], index: u32) -> bool {
@@ -1352,21 +1352,20 @@ fn failed_invocation_may_retry(
     ))
 }
 
-/// Whether a `CallbackInvocation` row is final from the callback owner's
-/// perspective: `succeeded` and `denied` are always final, while `failed` is
-/// final only once the owner will not retry it.
-pub async fn invocation_is_final(
-    node: &std::sync::Arc<EmbeddedNode>,
-    owner_node_did: &str,
-    callback_id: &str,
+async fn invocation_is_final_with_loader<F, Fut>(
     lifecycle_state: &str,
     action_journal: Option<&str>,
     attempts: i64,
-) -> Result<bool> {
+    load: F,
+) -> Result<bool>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<Option<gents_documents::Callback>>>,
+{
     match lifecycle_state {
         LIFECYCLE_SUCCEEDED | LIFECYCLE_DENIED => Ok(true),
         LIFECYCLE_FAILED => {
-            let Some(callback) = load_callback(node, callback_id, owner_node_did).await? else {
+            let Some(callback) = load().await? else {
                 return Ok(true);
             };
             Ok(!failed_invocation_may_retry(
@@ -1378,6 +1377,50 @@ pub async fn invocation_is_final(
         }
         _ => Ok(false),
     }
+}
+
+/// Whether a `CallbackInvocation` row is final from the callback owner's
+/// perspective: `succeeded` and `denied` are always final, while `failed` is
+/// final only once the owner will not retry it.
+pub async fn invocation_is_final(
+    node: &std::sync::Arc<EmbeddedNode>,
+    owner_node_did: &str,
+    callback_id: &str,
+    lifecycle_state: &str,
+    action_journal: Option<&str>,
+    attempts: i64,
+) -> Result<bool> {
+    invocation_is_final_with_loader(lifecycle_state, action_journal, attempts, || {
+        load_callback(node, callback_id, owner_node_did)
+    })
+    .await
+}
+
+/// [`invocation_is_final`] over an authenticated [`gents_store::config_client::ConfigAccess`].
+pub async fn invocation_is_final_with_access(
+    access: &gents_store::config_client::ConfigAccess,
+    owner_node_did: &str,
+    callback_id: &str,
+    lifecycle_state: &str,
+    action_journal: Option<&str>,
+    attempts: i64,
+) -> Result<bool> {
+    invocation_is_final_with_loader(lifecycle_state, action_journal, attempts, || async {
+        access
+            .transact_readonly("callback.invocation_is_final", |txn| {
+                Box::pin(async move {
+                    gents_documents::read_desired_state_typed_in_txn(
+                        txn,
+                        gents_store::collection::Collection::Callback,
+                        owner_node_did,
+                        callback_id,
+                    )
+                    .await
+                })
+            })
+            .await
+    })
+    .await
 }
 
 async fn retry_failed_invocation_if_due(

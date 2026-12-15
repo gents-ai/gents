@@ -5,7 +5,7 @@ use super::transcript::{clip, Tab};
 use super::App;
 use crate::layout::{inside, layer_rect};
 use crate::sample::{MenuId, Opens, RunState, Running, Tone, View};
-use crate::source::{MenuAct, MenuRow};
+use crate::source::{MenuAct, MenuRow, QueueChange, Queued};
 use rapidhash::RapidHashSet;
 use ratatui::text::Span;
 
@@ -14,6 +14,10 @@ pub(crate) enum StripRow<'a> {
     Running(&'a Running),
     /// The folded workers, in told order: done ones and settled failures.
     Finished(Vec<&'a Running>),
+    /// A message the runtime holds, and whether it runs next.
+    Queued(&'a Queued, bool),
+    /// A message that was not sent: its request and text.
+    Unsent(&'a str, &'a str),
 }
 
 /// What a strip row is, held across updates.
@@ -21,6 +25,10 @@ pub(crate) enum StripRow<'a> {
 pub(crate) enum StripKey {
     Running(Opens),
     Finished,
+    /// A queued message, by its request's document.
+    Queued(String),
+    /// A message that was not sent, by its request.
+    Unsent(String),
 }
 
 impl StripRow<'_> {
@@ -28,6 +36,8 @@ impl StripRow<'_> {
         match self {
             StripRow::Running(row) => StripKey::Running(row.opens.clone()),
             StripRow::Finished(_) => StripKey::Finished,
+            StripRow::Queued(entry, _) => StripKey::Queued(entry.request_doc_id.clone()),
+            StripRow::Unsent(request, _) => StripKey::Unsent(request.to_string()),
         }
     }
 
@@ -39,7 +49,10 @@ impl StripRow<'_> {
             (StripRow::Finished(rows), StripKey::Running(opens)) => {
                 rows.iter().any(|row| row.opens == *opens)
             }
-            (StripRow::Running(_), StripKey::Finished) => false,
+            (StripRow::Queued(entry, _), StripKey::Queued(doc)) => entry.request_doc_id == *doc,
+            (StripRow::Queued(entry, _), StripKey::Unsent(request)) => entry.request_id == *request,
+            (StripRow::Unsent(shown, _), StripKey::Unsent(request)) => shown == request,
+            _ => false,
         }
     }
 
@@ -49,12 +62,15 @@ impl StripRow<'_> {
             StripRow::Finished(_) => "list",
             StripRow::Running(row) if asks(row) => "open, dismiss",
             StripRow::Running(_) => "open",
+            StripRow::Queued(..) => "edit, steer, remove",
+            StripRow::Unsent(..) => "retry, discard",
         }
     }
 }
 
 impl Tab {
-    /// The told rows with the folded ones taken out, then one Finished row when any folded.
+    /// The told rows with the folded ones taken out, then one Finished row when any folded, then
+    /// the queued messages in the order they run, then those not sent.
     pub(crate) fn strip(&self) -> Vec<StripRow<'_>> {
         let (folded, shown): (Vec<_>, Vec<_>) = self
             .running
@@ -64,6 +80,10 @@ impl Tab {
         if !folded.is_empty() {
             strip.push(StripRow::Finished(folded));
         }
+        let queued = self.queued.iter().enumerate();
+        strip.extend(queued.map(|(at, entry)| StripRow::Queued(entry, at == 0)));
+        let unsent = self.unsent.iter();
+        strip.extend(unsent.map(|(request, text)| StripRow::Unsent(request, text)));
         strip
     }
 
@@ -77,14 +97,15 @@ impl Tab {
     }
 
     /// After the rows or `settled` changed: `key`'s row stays selected; a row that folded hands
-    /// the selection to the Finished row; otherwise the old index is kept in range; with no rows,
-    /// nothing is selected.
+    /// the selection to the Finished row; a message that left selects nothing, so no key acts on
+    /// another; otherwise the old index is kept in range; with no rows, nothing is selected.
     pub(crate) fn reselect(&mut self, key: Option<StripKey>) {
         let strip = self.strip();
+        let message = matches!(key, Some(StripKey::Queued(_) | StripKey::Unsent(_)));
         let kept = key.and_then(|key| strip.iter().position(|row| row.holds(&key)));
         let last = strip.len().checked_sub(1);
         let clamped = self.running_sel.zip(last).map(|(sel, last)| sel.min(last));
-        self.running_sel = kept.or(clamped);
+        self.running_sel = kept.or(clamped.filter(|_| !message));
     }
 
     /// Forgets settled sessions that no longer have a failed row, so one that reruns and fails
@@ -110,6 +131,23 @@ impl App {
             Some(StripRow::Finished(folded)) => {
                 let rows = folded.into_iter().filter_map(|row| folded_row(row, room));
                 return self.ask("Finished".to_string(), rows.collect());
+            }
+            Some(StripRow::Queued(entry, _)) => {
+                return self.ask(clip(first_line(&entry.text), room), queued_rows(entry));
+            }
+            Some(StripRow::Unsent(request, text)) => {
+                let request = request.to_string();
+                let rows = vec![
+                    menu_row(
+                        " retry",
+                        Tone::Plain,
+                        MenuAct::RetrySend {
+                            request: request.clone(),
+                        },
+                    ),
+                    menu_row(" discard", Tone::Plain, MenuAct::DiscardSend { request }),
+                ];
+                return self.ask(clip(first_line(text), room), rows);
             }
             None => return,
         };
@@ -170,6 +208,36 @@ fn menu_row(text: &str, tone: Tone, enter: MenuAct) -> MenuRow {
         d: None,
         more: Vec::new(),
     }
+}
+
+/// A queued message's menu: edit, steer now unless it already steers, and remove.
+fn queued_rows(entry: &Queued) -> Vec<MenuRow> {
+    let request_doc_id = || entry.request_doc_id.clone();
+    let change = |change| MenuAct::ChangeQueued {
+        request_doc_id: request_doc_id(),
+        change,
+    };
+    let edit = MenuAct::EditQueued {
+        request_doc_id: request_doc_id(),
+    };
+    let mut rows = vec![menu_row(" edit", Tone::Plain, edit)];
+    if !entry.steering {
+        rows.push(menu_row(
+            " steer now",
+            Tone::Plain,
+            change(QueueChange::SteerNow),
+        ));
+    }
+    rows.push(menu_row(
+        " remove",
+        Tone::Plain,
+        change(QueueChange::Remove),
+    ));
+    rows
+}
+
+fn first_line(text: &str) -> &str {
+    text.lines().next().unwrap_or_default()
 }
 
 /// A failed subagent's row asks open or dismiss instead of opening.

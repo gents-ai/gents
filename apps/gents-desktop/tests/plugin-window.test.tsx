@@ -36,8 +36,10 @@ import { PLUGIN_PAGE_AREA } from "@/contrib/types";
 import {
   pluginWindowStart,
   useClosesWhenPluginGone,
-  useNavigationFromPluginWindows,
+  useMainNavigation,
 } from "@/app/pluginWindow";
+import { useOpenedPlaces } from "@/app/useOpenedPlaces";
+import { paceDefaults } from "@/lib/notify/pace";
 import { buildUxHost, resetUxDoors } from "@/hooks/useUxHost";
 import { href } from "@/lib/router";
 import { PluginPageScreen } from "@/screens/PluginPageScreen";
@@ -83,6 +85,11 @@ const shell = vi.hoisted(() => {
   };
 });
 vi.mock("@tauri-apps/api/window", () => shell.module);
+const emitTo = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@tauri-apps/api/event", async (original) => ({
+  ...(await original<typeof import("@tauri-apps/api/event")>()),
+  emitTo,
+}));
 
 const disposers: Array<() => void> = [];
 afterEach(() => {
@@ -371,20 +378,86 @@ describe("a place a windowed page asks to go to", () => {
   it("is gone to by the main window, and by no other", async () => {
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     const go = vi.fn();
-    const main = renderHook(() => useNavigationFromPluginWindows(go));
+    const main = renderHook(() => useMainNavigation(go));
     await act(async () => {});
-    act(() => shell.tell("desktop://plugin-navigate", { path: "/packs/acme%2Ftools" }));
+    act(() => shell.tell("desktop://main-navigate", { path: "/packs/acme%2Ftools" }));
     expect(go).toHaveBeenLastCalledWith({ name: "packs", item: "acme/tools" });
-    act(() => shell.tell("desktop://plugin-navigate", { path: 7 }));
+    act(() => shell.tell("desktop://main-navigate", { path: 7 }));
     expect(go).toHaveBeenCalledTimes(1);
     main.unmount();
 
     shell.reset();
     shell.here.label = "gents-view-2";
-    renderHook(() => useNavigationFromPluginWindows(go));
+    renderHook(() => useMainNavigation(go));
     await act(async () => {});
-    act(() => shell.tell("desktop://plugin-navigate", { path: "/packs" }));
+    act(() => shell.tell("desktop://main-navigate", { path: "/packs" }));
     expect(go).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the menu bar menu's places in the main window", async () => {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    const go = vi.fn();
+    renderHook(() => useMainNavigation(go));
+    await act(async () => {});
+    for (const path of [
+      "/settings",
+      "/mailbox",
+      "/sessions/new",
+      "/local-node/setup",
+      "/local-node/settings",
+    ])
+      act(() => shell.tell("desktop://main-navigate", { path }));
+    expect(go.mock.calls).toEqual([
+      [{ name: "settings" }],
+      [{ name: "mailbox" }],
+      [{ name: "session", sessionId: null }],
+      [{ name: "localNodeSetup" }],
+      [{ name: "localNodeSettings" }],
+    ]);
+  });
+});
+
+describe("a place another window sends", () => {
+  it("is gone to by whichever view it is sent to, on the sender's node when it names none", async () => {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    const steps: unknown[] = [];
+    const selectNode = (nodeDid: string) => void steps.push(["node", nodeDid]);
+    const go = (to: unknown) => void steps.push(["go", to]);
+    shell.here.label = "gents-view-2";
+    renderHook(() => useOpenedPlaces(selectNode, go));
+    await act(async () => {});
+    act(() =>
+      shell.tell("desktop://open-place", {
+        path: "/packs/acme%2Ftools",
+        nodeDid: "did:key:a",
+      }),
+    );
+    act(() =>
+      shell.tell("desktop://open-place", {
+        path: href({ name: "session", sessionId: "s1", nodeDid: "did:key:b" }),
+        nodeDid: "did:key:a",
+      }),
+    );
+    act(() => shell.tell("desktop://open-place", { path: 7, nodeDid: "did:key:a" }));
+    expect(steps).toEqual([
+      ["node", "did:key:a"],
+      ["go", { name: "packs", item: "acme/tools" }],
+      ["go", { name: "session", sessionId: "s1", nodeDid: "did:key:b" }],
+    ]);
+  });
+
+  it("is sent by a click heard here to the view the shell brought forward, with this view's node", async () => {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    const { open } = paceDefaults(() => "did:key:a");
+    open({ name: "mailbox" }, "gents-view-2");
+    expect(emitTo).toHaveBeenCalledWith("gents-view-2", "desktop://open-place", {
+      path: href({ name: "mailbox" }),
+      nodeDid: "did:key:a",
+    });
+    emitTo.mockClear();
+    open({ name: "mailbox" }, "main");
+    open({ name: "mailbox" });
+    expect(emitTo).not.toHaveBeenCalled();
   });
 });
 

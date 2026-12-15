@@ -1,3 +1,0 @@
----- MODULE MCPackPinMigrationOldDigest ----
-EXTENDS PackPinMigration
-====

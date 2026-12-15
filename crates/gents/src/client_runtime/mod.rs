@@ -17,38 +17,19 @@ use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_protocol::serve_lifecycle::ObservedServeLifecycle;
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::client_journal::runtime_directory::RuntimeDirectory;
+use gents_store::runtime_status::{
+    fetch_runtime_connection_payload, graphql_endpoint_for_desktop_access, http_get_json,
+    normalize_runtime_connection_payload, runtime_http_client, runtime_status_url,
+};
 
-use self::http::{http_get_json, read_json};
+use self::http::read_json;
 
 const INIT_CONFIG_FILE_NAME: &str = "init.json";
 const RUNTIME_STATE_FILE_NAME: &str = gents_store::local::home::RUNTIME_STATE_FILE_NAME;
-/// The recorded runtime endpoint may be stale or unresponsive.
-const HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 /// Startup reports failure if the runtime never reaches serving readiness.
 const SERVE_READY_TIMEOUT: Duration = Duration::from_secs(60);
 /// Space readiness probes while waiting for an external runtime to start.
 const SERVE_READY_POLL: Duration = Duration::from_millis(500);
-
-async fn runtime_http_client() -> Result<&'static net::http::Client> {
-    static CLIENT: nuclei::sync::OnceCell<net::http::Client> = nuclei::sync::OnceCell::const_new();
-    CLIENT
-        .get_or_try_init(|| async {
-            nuclei::task::spawn_blocking(|| {
-                gents_protocol::graphql::http_client_builder().and_then(|builder| {
-                    builder
-                        .pool_idle_timeout(Some(
-                            gents_protocol::graphql::POOLED_CONNECTION_IDLE_LIMIT,
-                        ))
-                        .timeout(HTTP_TIMEOUT)
-                        .no_redirect()
-                        .build()
-                })
-            })
-            .await
-            .map_err(anyhow::Error::from)
-        })
-        .await
-}
 
 #[derive(Debug, Clone)]
 pub struct DesktopInitOptions {
@@ -130,38 +111,6 @@ pub fn default_node_home() -> Result<PathBuf> {
     Ok(gents_store::local::home::default_home_dir()?)
 }
 
-fn has_http_scheme(endpoint: &str) -> bool {
-    endpoint.split_once("://").is_some_and(|(scheme, _)| {
-        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
-    })
-}
-
-pub fn runtime_status_url(server_address: &str) -> Result<String> {
-    let trimmed = server_address.trim();
-    if trimmed.is_empty() {
-        anyhow::bail!("server_address is required");
-    }
-
-    let with_scheme = if has_http_scheme(trimmed) {
-        trimmed.to_string()
-    } else {
-        format!("http://{trimmed}")
-    };
-    let mut url = url::Url::parse(&with_scheme)
-        .map_err(|error| anyhow::anyhow!("server_address is not a valid URL: {error}"))?;
-    let path = url.path().trim_end_matches('/');
-    if let Some(prefix) = path.strip_suffix("/api/v0/graphql") {
-        url.set_path(&format!("{prefix}/status"));
-    } else if path.is_empty() || path == "/" || path == "/api/v0" {
-        url.set_path("/status");
-    } else if !path.ends_with("/status") {
-        url.set_path(&format!("{path}/status"));
-    }
-    url.set_query(None);
-    url.set_fragment(None);
-    Ok(url.to_string())
-}
-
 /// The runtime `address` serves, as a connection this client can save: bound to the Node its
 /// status reports and labelled with that node's name, else its DID. An address nothing answers
 /// is `BridgeErrorCode::EndpointUnreachable` with the address's origin as `endpoint`.
@@ -193,47 +142,6 @@ pub async fn runtime_connection_at(
         access_request: None,
         access_state: None,
     })
-}
-
-pub fn runtime_graphql_url(endpoint: &str) -> Result<String> {
-    let trimmed = endpoint.trim();
-    if trimmed.is_empty() {
-        anyhow::bail!("graphql endpoint is required");
-    }
-
-    let with_scheme = if has_http_scheme(trimmed) {
-        trimmed.to_string()
-    } else {
-        format!("http://{trimmed}")
-    };
-    let mut url = url::Url::parse(&with_scheme)
-        .map_err(|error| anyhow::anyhow!("graphql endpoint is not a valid URL: {error}"))?;
-    let path = url.path().trim_end_matches('/').to_string();
-    if !path.ends_with("/graphql") {
-        anyhow::bail!("expected GraphQL endpoint ending in /graphql, got {endpoint}");
-    }
-    url.set_path(&path);
-    url.set_query(None);
-    url.set_fragment(None);
-    Ok(url.to_string())
-}
-
-pub fn graphql_endpoint_for_desktop_access(status_url: &str) -> Option<String> {
-    let mut url = url::Url::parse(status_url).ok()?;
-    let base = url.path().strip_suffix("/status")?;
-    url.set_path(&format!("{base}/api/v0/graphql"));
-    url.set_query(None);
-    url.set_fragment(None);
-    Some(url.to_string())
-}
-
-pub fn normalize_runtime_connection_payload(mut payload: Value, status_url: &str) -> Value {
-    if let Some(graphql) = graphql_endpoint_for_desktop_access(status_url) {
-        if let Some(object) = payload.as_object_mut() {
-            object.insert("graphql".into(), Value::String(graphql));
-        }
-    }
-    payload
 }
 
 /// Why the User could not read a co-hosted runtime's private status. The read
@@ -400,22 +308,6 @@ async fn read_runtime_status(
     Ok(RuntimeStatusRead::Payload(
         normalize_runtime_connection_payload(payload, &status_url),
     ))
-}
-
-pub async fn fetch_runtime_connection_payload(endpoint: &str) -> Result<Value> {
-    let client = runtime_http_client()
-        .await
-        .context("building runtime discovery HTTP client")?;
-    fetch_runtime_connection_payload_with_client(client, endpoint).await
-}
-
-pub async fn fetch_runtime_connection_payload_with_client(
-    client: &net::http::Client,
-    endpoint: &str,
-) -> Result<Value> {
-    let status_url = runtime_status_url(endpoint)?;
-    let payload: Value = http_get_json(client, &status_url).await?;
-    Ok(normalize_runtime_connection_payload(payload, &status_url))
 }
 
 pub fn dangerously_overwrite_desktop_home(desktop_root: &Path) -> Result<()> {

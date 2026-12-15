@@ -16,6 +16,28 @@ use gents_pack::plugin::store::InstalledPlugin;
 use gents_pack::plugin::PluginOutcome;
 use gents_store::config_client::ConfigAccess;
 
+/// Caller capabilities passed to the application-write backend so error
+/// guidance never directs a caller to ungranted `db` or `config` actions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DbWriteCapabilities {
+    pub query_scope: crate::builtin::defra_query::CollectionScope,
+    pub has_schema: bool,
+    pub holds_tools: bool,
+}
+
+impl DbWriteCapabilities {
+    pub fn allows_query(&self, collection: &str) -> bool {
+        self.query_scope.ensure_allowed(collection).is_ok()
+    }
+
+    pub fn has_any_query(&self) -> bool {
+        !matches!(
+            self.query_scope,
+            crate::builtin::defra_query::CollectionScope::None
+        )
+    }
+}
+
 /// The agent a plugin run acts for: its node and identities.
 pub struct PluginRunAgent<'a> {
     pub node: Arc<EmbeddedNode>,
@@ -48,6 +70,14 @@ pub trait PluginHost: Send + Sync {
 
     fn resolve(&self, coordinate: &str, pinned: Option<&str>) -> Result<InstalledPlugin>;
 
+    /// One case of a source workspace run against a sealed plugin artifact
+    /// by this host's executor.
+    async fn run_source_case(
+        &self,
+        plugin: gents_pack::source::SealedPlugin<'_>,
+        case: &gents_pack::source::SourceCase,
+    ) -> gents_pack::source::CaseResult;
+
     /// One call of `record` with `input` and no caller-bound services, as
     /// part of the tool call `context` describes.
     async fn call_outcome(
@@ -76,6 +106,7 @@ pub trait PluginHost: Send + Sync {
         access: ConfigAccess,
         collections: BTreeSet<String>,
         actor: Option<identity::Did>,
+        capabilities: DbWriteCapabilities,
     ) -> Result<Box<dyn ToolDyn>>;
 
     /// The tool a plugin tool reference resolves to, bound to the calling
@@ -104,6 +135,19 @@ fn no_runtime() -> anyhow::Error {
 impl PluginHost for NoPluginHost {
     fn home(&self) -> Option<&Path> {
         None
+    }
+
+    async fn run_source_case(
+        &self,
+        _plugin: gents_pack::source::SealedPlugin<'_>,
+        case: &gents_pack::source::SourceCase,
+    ) -> gents_pack::source::CaseResult {
+        gents_pack::source::CaseResult {
+            name: case.name.clone(),
+            outcome: gents_pack::source::CaseOutcome::Errored,
+            detail: Some(no_runtime().to_string()),
+            output: None,
+        }
     }
 
     fn installed(&self) -> Result<Vec<InstalledPlugin>> {
@@ -143,6 +187,7 @@ impl PluginHost for NoPluginHost {
         _access: ConfigAccess,
         _collections: BTreeSet<String>,
         _actor: Option<identity::Did>,
+        _capabilities: DbWriteCapabilities,
     ) -> Result<Box<dyn ToolDyn>> {
         Err(no_runtime())
     }

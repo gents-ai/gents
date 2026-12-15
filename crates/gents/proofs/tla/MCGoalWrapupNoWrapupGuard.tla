@@ -1,4 +1,0 @@
----- MODULE MCGoalWrapupNoWrapupGuard ----
-EXTENDS GoalWrapup
-
-====

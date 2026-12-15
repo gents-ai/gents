@@ -1,4 +1,0 @@
----- MODULE MCDesktopUpdateListenerPendingNoEvent ----
-EXTENDS DesktopUpdateListener
-
-====

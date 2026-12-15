@@ -436,7 +436,17 @@ pub(super) async fn run_control_watcher_with_timing(
                     runtime_status
                         .set_reconcile_phase(ReconcilePhase::Debouncing)
                         .await;
-                    sleep.as_mut().reset(after_wake(&mut pending_since, timing.debounce, timing.debounce));
+                    let resync_delay =
+                        if gents_store::subscription_source::access_changed(&batch)
+                            && !replicated_pending
+                        {
+                            timing.local_debounce
+                        } else {
+                            timing.debounce
+                        };
+                    sleep
+                        .as_mut()
+                        .reset(after_wake(&mut pending_since, resync_delay, timing.debounce));
                     continue;
                 }
 

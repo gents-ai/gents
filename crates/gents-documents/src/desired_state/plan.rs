@@ -129,24 +129,33 @@ impl DesiredStateApplyPlan {
                     .context("missing desired configuration")?;
             }
             let (owner, id) = document_identity(document.collection, &document.add)?;
+            let tenant_id = document_tenant_id(document.collection, &document.add);
             anyhow::ensure!(
-                document_identity(document.collection, &document.update)? == (owner, id),
-                "configuration replacement cannot change owner or logical ID"
+                document_identity(document.collection, &document.update)? == (owner, id)
+                    && document_tenant_id(document.collection, &document.update) == tenant_id,
+                "configuration replacement cannot change owner, tenant, or logical ID"
             );
             anyhow::ensure!(
-                identities.insert((document.collection, owner.to_owned(), id.to_owned())),
-                "duplicate desired configuration {} {owner:?}/{id:?}",
+                identities.insert((
+                    document.collection,
+                    owner.to_owned(),
+                    tenant_id.to_owned(),
+                    id.to_owned()
+                )),
+                "duplicate desired configuration {} {owner:?}/{tenant_id:?}/{id:?}",
                 document.collection.graphql_type()
             );
         }
         documents.sort_by_key(|document| {
             let (owner, id) = document_identity(document.collection, &document.add)
                 .expect("validated plan identity");
+            let tenant_id = document_tenant_id(document.collection, &document.add);
             (
                 DESIRED_STATE_APPLY_ORDER
                     .iter()
                     .position(|c| *c == document.collection),
                 owner.to_owned(),
+                tenant_id.to_owned(),
                 id.to_owned(),
             )
         });
@@ -264,6 +273,17 @@ pub(crate) fn document_identity(collection: Collection, value: &Value) -> Result
         .context("configuration requires logical ID")?;
     Ok((owner, id))
 }
+
+pub(crate) fn document_tenant_id(collection: Collection, value: &Value) -> &str {
+    if super::projection::collection_supports_tenant_id(collection) {
+        value
+            .get("tenant_id")
+            .and_then(Value::as_str)
+            .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID)
+    } else {
+        gents_store::identity::DEFAULT_TENANT_ID
+    }
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct DesiredStateApplyCounts {
     counts: BTreeMap<String, usize>,
@@ -296,6 +316,7 @@ pub(super) async fn ensure_expectations_hold(
             (
                 expectation.collection,
                 expectation.owner.clone(),
+                gents_store::identity::DEFAULT_TENANT_ID.to_owned(),
                 expectation.id.clone(),
             )
         })
@@ -314,6 +335,7 @@ fn ensure_expectations_match(
             .get(&(
                 expectation.collection,
                 expectation.owner.clone(),
+                gents_store::identity::DEFAULT_TENANT_ID.to_owned(),
                 expectation.id.clone(),
             ))
             .map(|(_, live)| live)

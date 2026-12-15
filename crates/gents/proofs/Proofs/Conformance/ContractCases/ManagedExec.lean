@@ -5,7 +5,7 @@ import Proofs.Conformance.ContractCases.Types
 
 namespace Conformance.ContractCases
 
-structure ManagedExecLivenessCase where
+structure ManagedExecLivenessInput where
   name : String
   trigger : ManagedExec.Trigger
   preExecState : String
@@ -13,12 +13,12 @@ structure ManagedExecLivenessCase where
   deriving Repr
 
 def managedExecLivenessCase (name : String) (trigger : ManagedExec.Trigger) :
-    ManagedExecLivenessCase :=
+    ManagedExecLivenessInput :=
   { name, trigger
   , preExecState := ManagedExecState.toDefraDB .running
   , preToolState := ToolExecution.ToolCallState.toDefraDB .running }
 
-def managedExecLivenessCases : List ManagedExecLivenessCase :=
+def managedExecLivenessCases : List ManagedExecLivenessInput :=
   [ managedExecLivenessCase "running_child_expired_deadline_kill_signaled" .deadlineElapsed
   , managedExecLivenessCase "running_child_cancel_kill_signaled" .cancelRequested
   , managedExecLivenessCase "fast_child_exit_completes_without_kill" .observeExitSuccess

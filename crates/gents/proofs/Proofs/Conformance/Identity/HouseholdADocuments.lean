@@ -87,7 +87,7 @@ structure CredentialCheckInput where
 def credentialCheckAllowed (i : CredentialCheckInput) : Bool :=
   let initial := Configuration.backendCredentialFixture
   let state := if i.revoked then Household.apply initial
-    (.revoke ⟨"configuration", "backend", "reader", .actor "agent"⟩) else initial
+    (.revoke ⟨"shared_inference_backends", "backend", "reader", .actor "agent"⟩) else initial
   Household.allowed 5 state i.actor i.resource i.doc i.permission
 
 end Conformance.HouseholdA
@@ -149,7 +149,8 @@ def backendCredentialReferenceVersion : Family BindingInput Bool where
 @[conformance_family]
 def backendCredentialNative : Family CredentialCheckInput Bool where
   inputs := [false, true].flatMap fun revoked =>
-    [("agent", "configuration", "backend", "read"), ("agent", "configuration", "backend", "update"),
+    [("agent", "shared_inference_backends", "backend", "read"),
+     ("agent", "shared_inference_backends", "backend", "update"),
      ("agent", "secret_configuration", "credential", "read"),
      ("runtime", "secret_configuration", "credential", "read"),
      ("user", "secret_configuration", "credential", "update")].map

@@ -30,7 +30,10 @@ External premise: all three are a function of the result itself, its payload
 and its own call, so they are the same on every pass and whatever other rows
 the sanitizer drops. The model states it by taking sizes as a function of the
 key. Rust enforces it in
-`gents-inference` `compaction::tests::stub_sizes_depend_only_on_the_result`. -/
+`gents-inference` `compaction::tests::stub_sizes_depend_only_on_the_result` and
+enforces enriched stub render/parse idempotence (detail placed before
+`, call_id: <id>`, quoted error hints, and recovery call_id forwarding) in
+`gents-loop` `compaction_history` tests. -/
 structure StubSizes where
   originalBytes : Nat
   stubBytes : Nat

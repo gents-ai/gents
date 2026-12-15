@@ -1,9 +1,9 @@
 //! The menu bar icon, marked while something waits on the person. The main
-//! view decides when (`hooks/menuBarMark.ts`, Lean `Attention.lit`).
+//! view counts what waits (`hooks/menuBarMark.ts`, Lean `Attention.count`);
+//! the menu decides from that count (`tray::menu_model`).
 use tauri::image::Image;
-use tauri::{AppHandle, Runtime};
-
-use super::TRAY_ID;
+use tauri::tray::TrayIcon;
+use tauri::Runtime;
 
 /// The menu bar icon's template image, plain or marked with a dot.
 pub(super) fn icon_for(lit: bool) -> &'static [u8] {
@@ -14,21 +14,14 @@ pub(super) fn icon_for(lit: bool) -> &'static [u8] {
     }
 }
 
-// Synchronous, so it runs on the main thread: the image and its template
-// flag change in one pass of the run loop, never drawn in between.
-#[tauri::command]
-pub fn desktop_set_attention<R>(app: AppHandle<R>, lit: bool) -> Result<(), String>
+// On the main thread only: the image and its template flag change in one
+// pass of the run loop, never drawn in between.
+pub(super) fn mark<R>(tray: &TrayIcon<R>, lit: bool) -> tauri::Result<()>
 where
     R: Runtime,
 {
-    let tray = app
-        .tray_by_id(TRAY_ID)
-        .ok_or("the menu bar icon is missing")?;
-    let icon = Image::from_bytes(icon_for(lit)).map_err(|error| error.to_string())?;
-    tray.set_icon(Some(icon))
-        .map_err(|error| error.to_string())?;
+    tray.set_icon(Some(Image::from_bytes(icon_for(lit))?))?;
     tray.set_icon_as_template(true)
-        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

@@ -389,4 +389,4 @@ pub async fn begin_owned_execution(
     Ok(lifecycle.request().doc_id.clone())
 }
 
-use gents_p2p::test_support::transport::{test_p2p_config, TestP2pAdmission};
+use gents_store::test_support::transport::{test_p2p_config, TestP2pAdmission};

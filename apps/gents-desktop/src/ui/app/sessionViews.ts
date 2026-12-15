@@ -1,9 +1,7 @@
-import { createJSONStorage, persist } from "zustand/middleware";
-import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 
-import { browserStorage } from "@/lib/storage";
-import { shareUnchanged, type SessionKey } from "../../hooks/fleetStore";
+import { earliest, sharedStore } from "@/lib/sharedStore";
+import type { SessionKey } from "../../hooks/fleetStore";
 
 /** Where the reader left a session: the row read, its distance below the
     top of the view, and its message number, for reading the page around it
@@ -89,24 +87,16 @@ export function restoreSessionViews(stored: unknown): SessionViews {
   };
 }
 
-const KEY = "gents-session-views";
-
-const store = createStore<SessionViews>()(
-  persist(initial, {
-    name: KEY,
-    version: 1,
-    storage: createJSONStorage(() => browserStorage),
-    /* what another window left unchanged keeps its identity here, so a
-       place it saves never reads as a change to the marks */
-    merge: (stored, current) => shareUnchanged(current, restoreSessionViews(stored)),
-  }),
-);
-
-/* every window keeps its own copy; a session seen in one is seen in all */
-if (typeof window !== "undefined")
-  window.addEventListener("storage", (event) => {
-    if (event.key === KEY) void store.persist.rehydrate();
-  });
+/* every window keeps its own copy; a session seen in one is seen in all.
+   Marks are set and forgotten, so what storage holds stands: joining them
+   would bring a forgotten one back */
+const shared = sharedStore<SessionViews>({
+  key: "gents-session-views",
+  initial,
+  restore: restoreSessionViews,
+  join: (own, stored) => ({ ...stored, since: earliest(own.since, stored.since) }),
+});
+const { store } = shared;
 
 export const sessionViews = {
   placeOf(session: string | null): ReadingPlace | null {
@@ -118,9 +108,14 @@ export const sessionViews = {
   /** a place saved moves its session to the front; none, at the foot,
       forgets it */
   setPlace(session: string, place: ReadingPlace | null) {
-    const others = store.getState().places.filter((entry) => entry.session !== session);
-    store.setState({
-      places: (place ? [{ session, place }, ...others] : others).slice(0, PLACES_KEPT),
+    shared.change(({ places }) => {
+      const others = places.filter((entry) => entry.session !== session);
+      return {
+        places: (place ? [{ session, place }, ...others] : others).slice(
+          0,
+          PLACES_KEPT,
+        ),
+      };
     });
   },
   openedOf(session: string | null): readonly string[] {
@@ -131,12 +126,14 @@ export const sessionViews = {
   },
   /** none open forgets the session */
   setOpened(session: string, rows: readonly string[]) {
-    const others = store.getState().opened.filter((entry) => entry.session !== session);
-    store.setState({
-      opened: (rows.length ? [{ session, rows: [...rows] }, ...others] : others).slice(
-        0,
-        PLACES_KEPT,
-      ),
+    shared.change(({ opened }) => {
+      const others = opened.filter((entry) => entry.session !== session);
+      return {
+        opened: (rows.length
+          ? [{ session, rows: [...rows] }, ...others]
+          : others
+        ).slice(0, PLACES_KEPT),
+      };
     });
   },
 };
@@ -158,21 +155,24 @@ export const seenMarks = {
   since: () => store.getState().since,
   /** a mark saved moves its session to the front; one unchanged writes nothing */
   set(session: SessionKey, mark: SeenMark) {
-    const state = store.getState();
-    const was = seenOf(state, session);
-    if (was && was.request === mark.request && was.done === mark.done) return;
-    const others = state.seen.filter((entry) => entry.session !== session);
-    store.setState({ seen: [{ session, mark }, ...others].slice(0, SEEN_KEPT) });
+    shared.change((state) => {
+      const was = seenOf(state, session);
+      if (was && was.request === mark.request && was.done === mark.done) return null;
+      const others = state.seen.filter((entry) => entry.session !== session);
+      return { seen: [{ session, mark }, ...others].slice(0, SEEN_KEPT) };
+    });
   },
   /** drops a session's mark, as if it was never on screen here */
   forget(session: SessionKey) {
-    const state = store.getState();
-    if (!seenOf(state, session)) return;
-    store.setState({ seen: state.seen.filter((entry) => entry.session !== session) });
+    shared.change((state) =>
+      seenOf(state, session)
+        ? { seen: state.seen.filter((entry) => entry.session !== session) }
+        : null,
+    );
   },
   /** the first call on a device sets when it started keeping marks */
   start(now: string) {
-    if (!store.getState().since) store.setState({ since: now });
+    shared.change(({ since }) => (since ? null : { since: now }));
   },
   /** calls `then` each time a mark, or since when, changes */
   follow: (then: () => void) =>
@@ -181,4 +181,4 @@ export const seenMarks = {
     }),
 };
 
-export const resetSessionViews = () => store.setState(initial(), true);
+export const resetSessionViews = shared.reset;

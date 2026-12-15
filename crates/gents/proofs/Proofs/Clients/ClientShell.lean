@@ -15,7 +15,6 @@ import Proofs.Clients.ClientShell.InferenceObservation
 import Proofs.Clients.ClientShell.RequestCacheIdentity
 import Proofs.Clients.ClientShell.ObservationScope
 import Proofs.Clients.ClientShell.Installation
-import Proofs.Clients.ClientShell.Voice
 import Proofs.Clients.ClientShell.Settings
 import Proofs.Clients.ClientShell.InterruptControl
 import Proofs.Clients.ClientShell.PackWatch
@@ -24,6 +23,7 @@ import Proofs.Clients.ClientShell.ViewRest
 import Proofs.Clients.ClientShell.LineageReread
 import Proofs.Clients.ClientShell.SessionShown
 import Proofs.Clients.ClientShell.Attention
+import Proofs.Clients.ClientShell.SeenMerge
 import Proofs.Clients.ClientShell.SentTurnRecall
 import Proofs.Clients.ClientShell.DeviceAccess
 import Proofs.Clients.ClientShell.NotifyPermission

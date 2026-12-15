@@ -6,7 +6,7 @@ use gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegis
 use gents_toolcalls::call::hook::fixtures::*;
 use gents_toolcalls::call::hook::*;
 
-use gents_toolcalls::test_support::doubles::PanickingTool;
+use gents_plugin_exec::test_support::doubles::PanickingTool;
 
 #[nuclei::test]
 async fn accepted_background_panic_terminalizes_and_notifies_before_release() {

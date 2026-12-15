@@ -1,3 +1,0 @@
----- MODULE MCAuthoredOutboxDeliveryUnboundReceipt ----
-EXTENDS AuthoredOutboxDelivery
-====

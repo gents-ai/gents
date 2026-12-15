@@ -39,8 +39,8 @@ const COMPUTED: &[(&str, usize, &str)] = &[
     ("crates/gents-store/src/config_client/client_pack_evidence.rs", 1, "pack evidence deletes only `clientSignedDeleteCollection`, which excludes the session (Lean `client_delete_excludes_session`)"),
     ("crates/gents-store/src/config_client/transport_sentinel.rs", 1, "revocation deletes only fixed `device_groups` and `nodes` transport relationships, never a session"),
     ("crates/gents-store/src/config_client/txn/configuration_reader.rs", 1, "the collection is a configuration document kind, never a session"),
-    ("crates/gents-toolcalls/src/plugin/application_write/mod.rs", 1, "the write tool refuses every Gents-managed collection before it builds a mutation"),
-    ("crates/gents-toolcalls/src/plugin/application_write/plugin_writes.rs", 2, "plugin data writes refuse every runtime collection (`writable_output_collection`)"),
+    ("crates/gents-plugin-exec/src/application_write/mod.rs", 1, "the write tool refuses every Gents-managed collection before it builds a mutation"),
+    ("crates/gents-plugin-exec/src/application_write/plugin_writes.rs", 2, "plugin data writes refuse every runtime collection (`writable_output_collection`)"),
     ("crates/gents-tools/src/builtin/self_config/command/policy.rs", 1, "the policy tool never removes a relation of a session document (Lean `Tools.SessionCustody.relationChangeOffered`)"),
 ];
 

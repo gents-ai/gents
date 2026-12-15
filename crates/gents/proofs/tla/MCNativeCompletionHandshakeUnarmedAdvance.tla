@@ -1,4 +1,0 @@
----- MODULE MCNativeCompletionHandshakeUnarmedAdvance ----
-EXTENDS NativeCompletionHandshake
-
-====

@@ -99,7 +99,7 @@ describe("PromoteWorkflowDialog", () => {
 
   it("shows a refusal's message in place of the button and no install link", async () => {
     // the bridge folds a facade error into one message, its code first
-    const message = "promote_javy_missing: javy is not on PATH";
+    const message = "promote_not_dynamic: run is not a dynamic workflow";
     mount({
       getDynamicWorkflow: vi.fn().mockResolvedValue(workflow("rome_debate")),
       promoteWorkflow: vi.fn().mockRejectedValue(new Error(message)),

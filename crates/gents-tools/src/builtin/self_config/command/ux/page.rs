@@ -14,7 +14,9 @@ impl ConfigCommandTool {
         &self,
         argv: &[String],
     ) -> Result<String> {
-        self.ensure_resource("tools")?;
+        if !(self.categories.contains("tools") || self.core.held_grants().pack_install) {
+            self.ensure_resource("tools")?;
+        }
         match argv {
             [verb, id] if verb == "lint" => self.page_lint(id).await,
             _ => bail!(
@@ -23,27 +25,43 @@ impl ConfigCommandTool {
         }
     }
 
-    /// The page document `id` on this node, when the calling agent may read
-    /// one by that id.
-    async fn page_document_if_any(&self, id: &str) -> Result<Option<PageDocument>> {
+    /// The stored page document `id` on this node, as the calling agent
+    /// may read it.
+    pub(in crate::builtin::self_config::command) async fn page_stored(
+        &self,
+        id: &str,
+    ) -> Result<Option<serde_json::Map<String, Value>>> {
         let owner = self.node_did.clone();
         let lookup = id.to_owned();
         let target = SelfConfigTarget::Page;
-        gents_store::config_client::ConfigAccess::transact_local_readonly(
-            &self.node,
-            Some(self.core.identity()?),
-            "self_config.page_read",
-            |txn| {
-                let owner = owner.clone();
-                let lookup = lookup.clone();
-                Box::pin(async move { ops::read_owned_doc(txn, target, &owner, &lookup).await })
-            },
+        Ok(
+            gents_store::config_client::ConfigAccess::transact_local_readonly(
+                &self.node,
+                Some(self.core.identity()?),
+                "self_config.page_read",
+                |txn| {
+                    let owner = owner.clone();
+                    let lookup = lookup.clone();
+                    Box::pin(async move { ops::read_owned_doc(txn, target, &owner, &lookup).await })
+                },
+            )
+            .await?
+            .map(|(_, document)| document),
         )
-        .await?
-        .map(|(_, document)| {
-            serde_json::from_value(Value::Object(document)).context("decoding the page document")
-        })
-        .transpose()
+    }
+
+    /// The page document `id` on this node, when the calling agent may read
+    /// one by that id.
+    async fn page_document_if_any(&self, id: &str) -> Result<Option<PageDocument>> {
+        self.page_stored(id)
+            .await?
+            .map(|document| {
+                serde_json::from_value(gents_documents::strip_tenant_metadata(&Value::Object(
+                    document,
+                )))
+                .context("decoding the page document")
+            })
+            .transpose()
     }
 
     /// The page document `id` on this node, as the calling agent may read it.

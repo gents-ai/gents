@@ -38,12 +38,17 @@ const ACCESS_HOLDER_FAMILIES: &[(&str, &str)] = &[
         "access_classification_desktop_bridge_wrapped",
     ),
     ("gents-store", "access_classification_store_wrapped"),
+    ("gents-documents", "access_classification_documents_wrapped"),
     ("gents-inference", "access_classification_inference_wrapped"),
     ("gents-session", "access_classification_session_wrapped"),
     ("gents-p2p", "access_classification_p2p_wrapped"),
     ("gents-service", "access_classification_service_wrapped"),
     ("gents-tools", "access_classification_tools_wrapped"),
     ("gents-eval", "access_classification_eval_wrapped"),
+    (
+        "gents-plugin-exec",
+        "access_classification_plugin_exec_wrapped",
+    ),
     ("gents-toolcalls", "access_classification_toolcalls_wrapped"),
     (
         "gents-desktop-core",

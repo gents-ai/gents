@@ -54,3 +54,40 @@ pub fn blocker_for_exit(exit: &ServiceExit, last_error: Option<String>) -> Block
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE;
+
+    fn exit_with(code: i32) -> ServiceExit {
+        ServiceExit {
+            reason: format!("exited with code {code}"),
+            restarts: 2,
+            clean: code == 0,
+            code: Some(code),
+        }
+    }
+
+    #[test]
+    fn a_key_refusal_exit_blocks_as_keychain_unavailable() {
+        assert_eq!(
+            blocker_for_exit(&exit_with(STORE_KEY_UNAVAILABLE_EXIT_CODE), None),
+            Blocker::KeychainUnavailable
+        );
+        assert_eq!(
+            blocker_for_exit(
+                &exit_with(STORE_KEY_UNAVAILABLE_EXIT_CODE),
+                Some("the Keychain refused the read".into())
+            ),
+            Blocker::KeychainUnavailable
+        );
+        assert_eq!(
+            blocker_for_exit(&exit_with(1), Some("the Keychain refused the read".into())),
+            Blocker::KeepsExiting {
+                code: Some(1),
+                last_error: Some("the Keychain refused the read".into()),
+            }
+        );
+    }
+}

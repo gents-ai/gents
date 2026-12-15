@@ -1,3 +1,0 @@
----- MODULE MCHealthUniquenessUnindexed ----
-EXTENDS ToolServiceHealthUniqueness
-====

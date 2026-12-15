@@ -294,6 +294,36 @@ export async function adjacentDuplicateTranscriptRows(page: Page) {
     });
 }
 
+/** Resolves once the shell is laid out at `viewport`. WebKit reports a resized
+    window's new size before it lays the page out again. */
+export async function expectAppShellAtViewport(
+  page: Page,
+  viewport: { width: number; height: number },
+) {
+  await expect
+    .poll(() =>
+      page.getByTestId("app-shell").evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return {
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+          left: bounds.left,
+          top: bounds.top,
+          right: bounds.right,
+          bottom: bounds.bottom,
+        };
+      }),
+    )
+    .toEqual({
+      viewportWidth: viewport.width,
+      viewportHeight: viewport.height,
+      left: 0,
+      top: 0,
+      right: viewport.width,
+      bottom: viewport.height,
+    });
+}
+
 export async function expectNoPageHorizontalOverflow(page: Page) {
   const overflow = await page.evaluate(() => {
     const documentWidth = Math.max(

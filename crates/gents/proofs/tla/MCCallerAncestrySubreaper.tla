@@ -1,3 +1,0 @@
----- MODULE MCCallerAncestrySubreaper ----
-EXTENDS CallerAncestry
-====

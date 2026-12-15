@@ -1,5 +1,6 @@
 use super::*;
 use crate::goal::operator_resume::support::{Fixture, SESSION};
+use crate::goal::test_helpers::grant_node_permissions;
 use gents_lean_vocab::families::goal_session_observation_contracts_classification as wire;
 use serde_json::{json, Value};
 
@@ -651,17 +652,17 @@ async fn event_for_one_agent_does_not_sweep_other_agents_or_open_write_txns_when
         gents_store::identity::resolve_agent_identity(identity.as_ref(), &other_binding).unwrap();
     let other_did = identity::Did::new(other_agent.did()).unwrap();
     let admin = ConfigAccess::local_as(f.node.clone(), identity::Did::new(identity.did()).unwrap());
-    for permission in [
-        gents_store::config_client::NodePermission::CollectionGet,
-        gents_store::config_client::NodePermission::DocumentRead,
-        gents_store::config_client::NodePermission::DocumentUpdate,
-        gents_store::config_client::NodePermission::DacRelationAdd,
-    ] {
-        admin
-            .grant_node_permission(&other_did, permission)
-            .await
-            .unwrap();
-    }
+    grant_node_permissions(
+        &admin,
+        &other_did,
+        [
+            gents_store::config_client::NodePermission::CollectionGet,
+            gents_store::config_client::NodePermission::DocumentRead,
+            gents_store::config_client::NodePermission::DocumentUpdate,
+            gents_store::config_client::NodePermission::DacRelationAdd,
+        ],
+    )
+    .await;
     let user_access = f.user_access();
     let other_session_doc = user_access
         .transact_write("test.goal_obs.other_agent", |txn| {

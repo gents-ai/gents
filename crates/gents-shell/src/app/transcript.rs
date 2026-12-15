@@ -14,7 +14,7 @@ use super::markdown::{self, Look, Marks};
 use super::sent::NOT_SENT_ROW;
 use super::table::table_rows;
 use crate::sample::{changes, Running, Tone, CHAT};
-use crate::source::{Agent, Change, Context, Prompt};
+use crate::source::{Agent, Change, Context, Prompt, Queued};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatLine {
@@ -188,6 +188,14 @@ pub struct Tab {
     pub running: Vec<Running>,
     /// The selected running row, while those rows have the keys.
     pub running_sel: Option<usize>,
+    /// The person's messages the runtime holds in this session, in the order they run.
+    pub queued: Vec<Queued>,
+    /// The messages that were not sent, as their requests and texts, oldest first
+    /// (`App::settle`).
+    pub unsent: Vec<(String, String)>,
+    /// The queued message the box edits, by its request's document, and the draft set aside
+    /// until the edit is saved or dropped.
+    pub editing: Option<(String, Lines)>,
     /// Failed subagent sessions the person opened or dismissed here.
     pub settled: RapidHashSet<String>,
     /// The session's turn in progress.
@@ -274,6 +282,9 @@ impl Tab {
             welcome: true,
             running: Vec::new(),
             running_sel: None,
+            queued: Vec::new(),
+            unsent: Vec::new(),
+            editing: None,
             settled: RapidHashSet::new(),
             turn: None,
             own_turn: None,
@@ -402,6 +413,19 @@ impl Tab {
     /// rows have neither line nor marks. A line under a closed item shows no rows, nor does the
     /// blank after it; a line that others open under ends in its open or closed mark, and
     /// closed keeps to one row; a run of finished tool rows folds into its first.
+    /// Whether the queue lists the message sent as `request`.
+    pub(crate) fn lists(&self, request: &str) -> bool {
+        self.queued.iter().any(|entry| entry.request_id == request)
+    }
+
+    /// An own line whose message is a strip row (Lean `inStrip`), which draws nothing.
+    fn stripped(&self, line: &ChatLine) -> bool {
+        let request = line.item.as_deref().and_then(|item| item.strip_prefix(OWN));
+        request.is_some_and(|request| {
+            self.lists(request) || self.unsent.iter().any(|(unsent, _)| unsent == request)
+        })
+    }
+
     fn rows_of_lines(&self, width: u16) -> Vec<(String, Tone, Option<usize>, Marks, &'static str)> {
         let mut cards = self.cards(usize::from(width)).into_iter().peekable();
         let mut wrapped = self.wrapped.0.borrow_mut();
@@ -426,8 +450,9 @@ impl Tab {
                 .under
                 .as_deref()
                 .is_some_and(|item| !self.open.contains(item));
-            let hidden = closed || (hid && *line == blank()) || folds[at] == 0;
-            hid = closed;
+            let stripped = self.stripped(line);
+            let hidden = closed || stripped || (hid && *line == blank()) || folds[at] == 0;
+            hid = closed || stripped;
             let mark = self.opener_mark(line, &openers);
             if !matches!(seen.get(at), Some((was, marked, _)) if was == line && *marked == mark) {
                 let shown = line_rows(line, mark.as_deref(), usize::from(width));

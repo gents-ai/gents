@@ -73,7 +73,7 @@ def backendHealthAdmissionCases : List BackendHealthAdmissionCase :=
       .circuitOpen
   ]
 
-def nativeFilesystemBoundaryCase (toolName : String) : NativeFilesystemBoundaryCase :=
+def nativeFilesystemBoundaryCase (toolName : String) : NativeFilesystemBoundaryInput :=
   { name := toolName ++ "_single_poll_blocker_times_out_and_queue_advances"
   , toolName := toolName
   , workClass := "filesystemTraversal"
@@ -83,7 +83,7 @@ def nativeFilesystemBoundaryCase (toolName : String) : NativeFilesystemBoundaryC
   , blockerMs := 200
   }
 
-def nativeFilesystemBoundaryCases : List NativeFilesystemBoundaryCase :=
+def nativeFilesystemBoundaryCases : List NativeFilesystemBoundaryInput :=
   [ nativeFilesystemBoundaryCase "list_files"
   , nativeFilesystemBoundaryCase "glob"
   , nativeFilesystemBoundaryCase "grep"

@@ -1,4 +1,0 @@
----- MODULE MCObserverCollectionReloadDropFailure ----
-EXTENDS ObserverCollectionReload
-
-====

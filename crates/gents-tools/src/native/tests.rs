@@ -674,6 +674,44 @@ async fn native_filesystem_deadline_preempts_single_poll_blocker_and_advances_qu
 }
 
 #[nuclei::test]
+async fn read_file_uses_the_session_root_instead_of_a_nested_configured_base() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let home = root.join("home");
+    std::fs::create_dir(&home).unwrap();
+    std::fs::write(home.join("notes.txt"), "wrong directory").unwrap();
+    std::fs::write(root.join("notes.txt"), "session workspace").unwrap();
+    let context = ToolContext::new_with_base(root.clone(), Some(home), false).unwrap();
+    let call = crate::runtime_context::entered_with_workspace_overlay(
+        &gents_loop::tool::ToolCallEnvelope::default(),
+        crate::runtime_context::ToolWorkspaceScope {
+            workspace_root: Some(root.clone()),
+            workspace_authority: Some(WorkspaceAuthority::ReadWrite),
+            ..Default::default()
+        },
+        gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+            None,
+            nuclei::sync::CancellationToken::new(),
+        ),
+    );
+    let tool = ReadFileTool::new(context, DEFAULT_MAX_FILE_CHARS);
+    let definition = gents_loop::tool::Tool::definition_for(&tool, String::new(), &call).await;
+    assert!(definition.description.contains(root.to_str().unwrap()));
+    let args = |name: &str| serde_json::from_value(serde_json::json!({"path": name})).unwrap();
+    let output = gents_loop::tool::Tool::call(&tool, args("notes.txt"), &call)
+        .await
+        .unwrap();
+    assert!(output.contains("session workspace"), "{output}");
+    let error = gents_loop::tool::Tool::call(&tool, args("missing.txt"), &call)
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains(root.to_str().unwrap()),
+        "{error}"
+    );
+}
+
+#[nuclei::test]
 async fn read_file_returns_compact_numbered_contents() {
     let root = temp_root("gents-read-file");
     let file = root.join("notes.txt");
@@ -2384,7 +2422,7 @@ async fn write_file_guards_existing_content_by_hash_or_explicit_overwrite() {
     let stale = stale.to_string();
     assert!(stale.contains("has changed since it was read"), "{stale}");
     assert!(
-        !stale.contains(&gents_session::file_contents::content_hash(
+        !stale.contains(&gents_protocol::file_changes::content_hash(
             b"changed by operator\n"
         )),
         "the stale refusal must not disclose the current hash: {stale}"
@@ -2395,7 +2433,7 @@ async fn write_file_guards_existing_content_by_hash_or_explicit_overwrite() {
     );
 
     let mut current = write_args("notes.txt", "two\n");
-    current.expected_content_hash = Some(gents_session::file_contents::content_hash(
+    current.expected_content_hash = Some(gents_protocol::file_changes::content_hash(
         b"changed by operator\n",
     ));
     let current = gents_loop::tool::Tool::call(
@@ -2421,7 +2459,7 @@ async fn write_file_guards_existing_content_by_hash_or_explicit_overwrite() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "three\n");
 
     let mut both = write_args("notes.txt", "four\n");
-    both.expected_content_hash = Some(gents_session::file_contents::content_hash(b"three\n"));
+    both.expected_content_hash = Some(gents_protocol::file_changes::content_hash(b"three\n"));
     both.overwrite = true;
     let both = gents_loop::tool::Tool::call(
         &writer,
@@ -2519,7 +2557,7 @@ async fn edit_file_stale_hash_rejects_before_matching_without_disclosing_current
     let text = err.to_string();
     assert!(text.contains("changed since"), "{text}");
     assert!(
-        !text.contains(&gents_session::file_contents::content_hash(b"dup\ndup\n")),
+        !text.contains(&gents_protocol::file_changes::content_hash(b"dup\ndup\n")),
         "the stale refusal must not disclose the current hash: {text}"
     );
     assert!(
@@ -3725,4 +3763,102 @@ async fn native_tool_blocking_calls_register_their_managed_executor() {
         let _ = std::fs::remove_dir_all(&root);
         case.check(gents_lean_vocab::families::managed_exec_tool_route::RouteOutput { work_class });
     }
+}
+
+#[nuclei::test]
+async fn brief_markdown_with_paths_make_commands_and_dids_returns_full_content_via_read_and_bash() {
+    let root = temp_root("gents-issue-4694-brief");
+    let brief_rel = "briefs/task-4694.md";
+    let brief_path = root.join(brief_rel);
+    std::fs::create_dir_all(brief_path.parent().unwrap()).unwrap();
+    let brief_body = "\
+# Task Brief: Issue 4694
+
+## Workspace paths
+- /Users/developer/workspace/crates/gents-loop/src/compaction_engine.rs
+- crates/gents/src/runtime/agent/daemon/inference/prepare.rs
+
+## Commands
+```bash
+git fetch origin && make worktree BRANCH=fix/brief BASE=origin/main
+PROFILE=fast-dev make lean-regen
+make gate-run JOB=test:session
+```
+
+## Public Actor DIDs
+- Operator: did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK
+- Agent: did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH
+- Node: did:key:z6MknGc3ocHs3zdPiJbnaaqDi58NGb4pk1Sp9WxWufuXSdxf
+";
+    std::fs::write(&brief_path, brief_body).unwrap();
+
+    let context = ToolContext::new(root.clone(), false).unwrap();
+    let read_tool = ReadFileTool::new(context.clone(), DEFAULT_MAX_FILE_CHARS);
+    let read_output = gents_loop::tool::Tool::call(
+        &read_tool,
+        ReadFileArgs {
+            path: brief_rel.to_string(),
+            start_line: None,
+            end_line: None,
+            max_chars: Some(DEFAULT_MAX_FILE_CHARS),
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+
+    for expected in [
+        "# Task Brief: Issue 4694",
+        "crates/gents-loop/src/compaction_engine.rs",
+        "PROFILE=fast-dev make lean-regen",
+        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+        "did:key:z6MknGc3ocHs3zdPiJbnaaqDi58NGb4pk1Sp9WxWufuXSdxf",
+    ] {
+        assert!(
+            read_output.contains(expected),
+            "read tool output missing {expected:?}:\n{read_output}"
+        );
+    }
+    assert!(
+        !read_output.contains("pruned for context") && !read_output.contains("[tool: "),
+        "read tool must return full file content, not a stub:\n{read_output}"
+    );
+
+    let bash_tool =
+        UnrestrictedBashTool::new(context, Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS));
+    let bash_output = gents_loop::tool::Tool::call(
+        &bash_tool,
+        BashArgs {
+            command: format!("cat {brief_rel}"),
+            args: Vec::new(),
+            cwd: None,
+            timeout_secs: Some(DEFAULT_COMMAND_TIMEOUT_SECS),
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+
+    for expected in [
+        "# Task Brief: Issue 4694",
+        "crates/gents-loop/src/compaction_engine.rs",
+        "PROFILE=fast-dev make lean-regen",
+        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+        "did:key:z6MknGc3ocHs3zdPiJbnaaqDi58NGb4pk1Sp9WxWufuXSdxf",
+    ] {
+        assert!(
+            bash_output.contains(expected),
+            "bash tool output missing {expected:?}:\n{bash_output}"
+        );
+    }
+    assert!(
+        !bash_output.contains("pruned for context") && !bash_output.contains("[tool: "),
+        "bash tool must return full file content, not a stub:\n{bash_output}"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
 }

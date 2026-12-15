@@ -13,9 +13,9 @@ pub(crate) fn permissions() -> FilePermissions {
 #[test]
 fn hex_round_trips_every_byte() {
     let bytes: Vec<u8> = (0..=255).collect();
-    assert_eq!(decode_hex(&encode_hex(&bytes)).unwrap(), bytes);
-    assert!(decode_hex("abc").is_err());
-    assert!(decode_hex("zz").is_err());
+    assert_eq!(blob_bytes(&blob_hex(&bytes)), Some(bytes));
+    assert_eq!(blob_bytes("abc"), None);
+    assert_eq!(blob_bytes("zz"), None);
 }
 
 #[test]

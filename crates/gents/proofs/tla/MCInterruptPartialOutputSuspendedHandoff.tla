@@ -1,4 +1,0 @@
----- MODULE MCInterruptPartialOutputSuspendedHandoff ----
-EXTENDS InterruptPartialOutput
-
-====

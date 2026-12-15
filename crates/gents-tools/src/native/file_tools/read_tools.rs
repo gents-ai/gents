@@ -12,7 +12,7 @@ use super::super::args::{GlobArgs, GrepArgs, ListFilesArgs, ReadFileArgs};
 use super::super::native_runner::NativeFsRunner;
 use super::super::shared::{cap_output, on_blocking, render_file_contents, ToolContext, ToolError};
 use super::render_tool_output;
-use gents_session::file_contents::content_hash;
+use gents_protocol::file_changes::content_hash;
 
 #[derive(Clone)]
 pub(in crate::native) struct ListFilesTool {
@@ -197,13 +197,12 @@ impl Tool for ReadFileTool {
     async fn definition_for(
         &self,
         _prompt: String,
-        _call: &gents_loop::tool::ToolCallEnvelope,
+        call: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolDefinition {
+        let base = self.context.for_call(call).base();
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description:
-                "Read a UTF-8 file under workspace/root; returns line-numbered text and content_hash."
-                    .to_string(),
+            description: format!("Read a UTF-8 file with line numbers and content_hash. Relative paths start at {} for file tools and bash. A shell cd affects only that command.", base.display()),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -242,7 +241,16 @@ impl Tool for ReadFileTool {
         call: &gents_loop::tool::ToolCallEnvelope,
     ) -> Result<Self::Output, Self::Error> {
         let context = self.context.for_call(call);
-        let located = context.locate_existing_file(&args.path)?;
+        let located = context.locate_existing_file(&args.path).map_err(|error| {
+            if std::path::Path::new(&args.path).is_relative() {
+                error.context(format!(
+                    "relative path base (bash starting directory): {}",
+                    context.base().display()
+                ))
+            } else {
+                error
+            }
+        })?;
         let path = located.path();
         let bytes = on_blocking(move || located.read()).await?;
         let display_path = context.display_path(&path);

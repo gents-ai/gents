@@ -3,7 +3,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use self::finish::OwnedWorkEnd;
-use super::owned_work::OwnedWorkOutcome;
+use super::owned_work::{OwnedWorkOutcome, OwnedWorkScope};
 use super::terminal::request_failure_reason;
 use super::{
     permits_natural_finish, request, verify_request_at_claim_boundary, AgentDaemon,
@@ -210,7 +210,7 @@ where
         lifecycle.allow_natural_finish(permits_natural_finish(&request, task_owned));
 
         let ownership_lost = lifecycle.ownership_lost();
-        let hook_cancellation = gents_toolcalls::call::task_hooks::TaskHookCancellation::default();
+        let hook_cancellation = gents_tools::task_hooks::TaskHookCancellation::default();
         let hook_cancellation_follower = (!hooks.is_empty()).then(|| {
             hook_cancellation.follow(
                 interrupt_rx.clone(),
@@ -218,9 +218,10 @@ where
                 ownership_lost.clone(),
             )
         });
-        let hook_exec = gents_toolcalls::call::task_hooks::ManagedTaskHookExec::new(
+        let hook_exec = gents_tools::task_hooks::ManagedTaskHookExec::new(
             hook_cwd,
             hook_cancellation,
+            self.tool_config.permits_host_bash_write(),
         )
         .with_record(hook_record.clone())
         .with_execution_lease(
@@ -233,8 +234,11 @@ where
             ),
         );
 
+        // Taken before the task-hook closure so the closure only borrows it.
+        let worker_lease = capacity.as_ref().and_then(|guard| guard.lease()).cloned();
+
         let mut owned_work = None;
-        let run = gents_toolcalls::call::task_hooks::run_task_hooks_with_before(
+        let run = gents_tools::task_hooks::run_task_hooks_with_before(
             &hooks,
             &hook_exec,
             recorded_before,
@@ -242,7 +246,7 @@ where
                 if let Some(record) = &hook_record {
                     if let Err(error) = record.work_started().await {
                         let outcome = OwnedWorkOutcome::observed(
-                            gents_toolcalls::call::task_hooks::TaskAgentResult::Failure,
+                            gents_tools::task_hooks::TaskAgentResult::Failure,
                             Some(format!("could not record task hook state: {error}")),
                             true,
                         );
@@ -255,9 +259,12 @@ where
                     &mut lifecycle,
                     &stream_writer,
                     &request,
-                    shutdown,
-                    interrupt_rx,
-                    hook_record.as_ref(),
+                    OwnedWorkScope {
+                        shutdown,
+                        interrupt_rx,
+                        hook_record: hook_record.as_ref(),
+                        worker: worker_lease.as_ref(),
+                    },
                 ))
                 .await;
                 let observation = outcome.observation();
@@ -270,8 +277,7 @@ where
         if let Some(follower) = hook_cancellation_follower {
             follower.abort();
         }
-        let parked =
-            run.final_outcome() == gents_toolcalls::call::task_hooks::TaskHookOutcome::Parked;
+        let parked = run.final_outcome() == gents_tools::task_hooks::TaskHookOutcome::Parked;
         if !parked {
             if let Some(record) = &hook_record {
                 record.release().await;

@@ -66,8 +66,11 @@ echo "Using CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}"
 echo "Using CARGO_TARGET_DIR=${cargo_target_dir}"
 echo "Using CARGO_BUILD_RUSTC_WRAPPER=${CARGO_BUILD_RUSTC_WRAPPER:-unset}"
 echo "Using RUSTC_WRAPPER=${RUSTC_WRAPPER:-unset}"
+echo "Using GENTS_CI_COMPILER_CACHE=${GENTS_CI_COMPILER_CACHE:-sccache}"
 
-if [[ "${RUSTC_WRAPPER:-}" != "sccache" ]]; then
+configure_direct_rustc() {
+  local reason="$1"
+  local workspace_root workspace_wrapper shared_cargo_home runner_cargo_home direct_wrapper cache_entry cache_link
   workspace_root="${GITHUB_WORKSPACE:-$(pwd -P)}"
   workspace_wrapper="${workspace_root}/.github/scripts/rustc-direct.sh"
   if [[ ! -x "${workspace_wrapper}" ]]; then
@@ -104,9 +107,76 @@ if [[ "${RUSTC_WRAPPER:-}" != "sccache" ]]; then
   echo "Installed isolated Cargo configuration at ${runner_cargo_home}/config.toml."
   echo "Installed stable direct rustc wrapper at ${direct_wrapper}."
   echo "Shared dependency caches remain rooted at ${shared_cargo_home}."
-  echo "sccache is disabled for this suite; using the Cargo target tree ${cargo_target_dir}."
+  echo "${reason}"
+}
+
+if [[ "${RUSTC_WRAPPER:-}" != "sccache" && "${RUSTC_WRAPPER:-}" != "kache" ]]; then
+  configure_direct_rustc "sccache is disabled for this suite; using the Cargo target tree ${cargo_target_dir}."
   exit 0
 fi
+
+compiler_cache="${GENTS_CI_COMPILER_CACHE:-sccache}"
+case "${compiler_cache}" in
+  ""|sccache)
+    ;;
+  kache)
+    if [[ "${GENTS_CI_KEEP_TARGET_TREE:-}" != "true" ]]; then
+      echo "::notice title=kache disabled for untrusted ref::kache is enabled only for trusted refs (GENTS_CI_KEEP_TARGET_TREE=true); building with direct rustc in the job-scoped tree."
+      configure_direct_rustc "kache is disabled for this ref; using the job-scoped Cargo target tree ${cargo_target_dir}."
+      echo "KACHE_DISABLED=1" >> "${GITHUB_ENV}"
+      exit 0
+    fi
+    kache_bin="$(command -v kache || true)"
+    if [[ -z "${kache_bin}" ]]; then
+      echo "::warning title=kache unavailable; falling back to sccache::GENTS_CI_COMPILER_CACHE=kache is set on $(hostname -s), but kache is not on PATH; falling back to sccache."
+      if [[ "${RUSTC_WRAPPER:-}" == "kache" ]]; then
+        export RUSTC_WRAPPER=sccache
+        echo "RUSTC_WRAPPER=sccache" >> "${GITHUB_ENV}"
+      fi
+    elif ! kache_version="$("${kache_bin}" --version 2>&1)"; then
+      kache_version="${kache_version//$'\n'/ }"
+      echo "::warning title=kache unavailable; falling back to sccache::GENTS_CI_COMPILER_CACHE=kache is set on $(hostname -s), but '${kache_bin} --version' failed (${kache_version}); check that matching kache and kache-engine binaries are installed. Falling back to sccache."
+      if [[ "${RUSTC_WRAPPER:-}" == "kache" ]]; then
+        export RUSTC_WRAPPER=sccache
+        echo "RUSTC_WRAPPER=sccache" >> "${GITHUB_ENV}"
+      fi
+    else
+      if [[ -n "${KACHE_CACHE_DIR:-}" ]]; then
+        mkdir -p "${KACHE_CACHE_DIR}"
+      fi
+      kache_adaptive_incremental="${KACHE_ADAPTIVE_INCREMENTAL:-0}"
+      kache_prefetch_enabled="${KACHE_PREFETCH_ENABLED:-0}"
+      kache_omit_checkout_mtime="${KACHE_BUILD_SCRIPT_OMIT_CHECKOUT_MTIME:-1}"
+      echo "Using kache compiler cache (${kache_bin}, ${kache_version})."
+      echo "Using KACHE_CACHE_DIR=${KACHE_CACHE_DIR:-kache default}"
+      echo "Using KACHE_RUNTIME_DIR=${KACHE_RUNTIME_DIR:-kache default}"
+      if [[ -n "${KACHE_SOCKET_PATH:-}" ]]; then
+        echo "Using KACHE_SOCKET_PATH=${KACHE_SOCKET_PATH}"
+      fi
+      if [[ -n "${KACHE_TRUST_DOMAIN:-}" ]]; then
+        echo "Using KACHE_TRUST_DOMAIN=${KACHE_TRUST_DOMAIN}"
+      fi
+      echo "Using KACHE_ADAPTIVE_INCREMENTAL=${kache_adaptive_incremental}"
+      echo "Using KACHE_PREFETCH_ENABLED=${kache_prefetch_enabled}"
+      echo "Using KACHE_BUILD_SCRIPT_OMIT_CHECKOUT_MTIME=${kache_omit_checkout_mtime}"
+      {
+        echo "RUSTC_WRAPPER=${kache_bin}"
+        echo "KACHE_ADAPTIVE_INCREMENTAL=${kache_adaptive_incremental}"
+        echo "KACHE_PREFETCH_ENABLED=${kache_prefetch_enabled}"
+        echo "KACHE_BUILD_SCRIPT_OMIT_CHECKOUT_MTIME=${kache_omit_checkout_mtime}"
+        for var in KACHE_CACHE_DIR KACHE_RUNTIME_DIR KACHE_SOCKET_PATH KACHE_TRUST_DOMAIN; do
+          if [[ -n "${!var:-}" ]]; then
+            echo "${var}=${!var}"
+          fi
+        done
+      } >> "${GITHUB_ENV}"
+      exit 0
+    fi
+    ;;
+  *)
+    echo "::warning title=Unknown compiler cache::Unknown GENTS_CI_COMPILER_CACHE='${compiler_cache}' on $(hostname -s); falling back to sccache."
+    ;;
+esac
 
 if [[ -z "${SCCACHE_DIR:-}" ]]; then
   echo "::error::SCCACHE_DIR must be set for disk-backed Studio runner caching."

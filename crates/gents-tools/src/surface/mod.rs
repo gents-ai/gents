@@ -15,6 +15,7 @@ mod runtime_context;
 mod selection;
 mod source_policy;
 pub mod starter_recipes;
+pub mod tenant_ceiling;
 mod timeouts;
 
 pub use agent_with_tools::AgentWithTools;
@@ -39,6 +40,22 @@ pub use policy::{
 pub use publication::{
     publication_guard_until, PLUGIN_PUBLICATION_WAIT_EVENT_TARGET, PUBLICATION_WAIT,
 };
+pub use tenant_ceiling::{
+    clamp_selection_to_tenant_ceiling, clamp_tools_to_tenant_ceiling,
+    validate_tools_against_tenant_ceiling, ALLOWED_TENANT_SELF_CONFIG_CATEGORIES,
+    NODE_ONLY_SELF_CONFIG_CATEGORIES,
+};
+
+/// Capability-layer policy for tool results that stay verbatim even behind the
+/// sticky pruning cursor (Lean `Compaction.PruneCursor.preserveResultGate`'s
+/// `protectedTool` input). Core stays capability-agnostic; plugin gateways such
+/// as `script` inherit protection from host-observed child `AgentToolCall` rows.
+pub fn is_prune_protected_tool(tool_name: &str) -> bool {
+    matches!(
+        tool_name,
+        "load_skill" | gents_protocol::goal_names::GOAL_TOOL_NAME | MEMORY_TOOL_NAME
+    )
+}
 
 pub(crate) fn configured_node_operation_sources(
     tools: &gents_documents::Tools,
@@ -89,8 +106,8 @@ pub use root_admission::{
     ToolRootRefusal,
 };
 pub(crate) use root_admission::{
-    load_workspace_root_policy_in_txn, published_root_covering_in_txn, reader_grant_step,
-    tools_root_reader_in_txn,
+    load_workspace_root_policy_in_txn, published_root_docs_covering_in_txn, reader_grant_step,
+    reader_grant_step_for, tools_root_reader_in_txn, RootAccessVisibility,
 };
 pub(crate) use root_publication::ensure_workspace_root_if_absent_with_readers;
 pub use root_publication::{
@@ -182,6 +199,12 @@ pub struct SelfConfigToolConfig {
     pub preview: bool,
     pub enable_pack_install: bool,
     pub enable_pack_authority: bool,
+    /// Whether the Agent's Tools enable the schema tool, which installing a
+    /// lens or a view source needs.
+    pub enable_schema_tool: bool,
+    /// Whether the Agent's effective tool surface grants `host.bash` write
+    /// access (`BashMode::Unrestricted` with a write-capable execution mode).
+    pub host_bash_write: bool,
     pub process_ceiling: SelfConfigProcessCeiling,
     /// The request's selected plugin tools, which `config plugin run` calls
     /// as the agent's own tool call would.
@@ -197,6 +220,11 @@ pub struct SelfConfigToolConfig {
     /// The built page `ux preview` renders in (`gents server
     /// --ux-preview-assets`); `None` looks beside this build.
     pub ux_preview_assets: Option<PathBuf>,
+    /// True when the agent is bounded by `TenantToolsCeiling` (non-Node-admin).
+    pub tenant_bounded: bool,
+    /// Initial native ACP `tenants#manage_agents` observation for tool
+    /// definition rendering (`Tool::call` re-observes on every invocation).
+    pub tenant_catalog_acp: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
@@ -360,9 +388,6 @@ impl ToolSurface {
 
     pub fn tool_names(&self) -> Vec<String> {
         let mut names = self.host_tools.tool_names();
-        if self.self_config.enabled {
-            names.push("provider_limits".into());
-        }
         if self.include_meta_tools {
             names.extend(crate::mcp::meta::presented_tool_names(
                 self.remote_tools.as_ref().unwrap_or(&Default::default()),
@@ -470,27 +495,6 @@ impl ToolSurface {
                 Vec::new()
             },
         ));
-        if self.self_config.enabled {
-            let agent = runtime
-                .agent_identity
-                .as_deref()
-                .context("provider limits require the selected agent identity")?;
-            let signer = agent
-                .managed_agent_signer()
-                .ok_or(gents_store::config_client::ConfigClientError::ManagedAgentSignerRequired)?;
-            tools.push(Box::new(
-                gents_inference::usage_observation::ProviderLimitsTool {
-                    node: runtime.node.clone(),
-                    node_did: runtime.node_did.clone(),
-                    cache: runtime.usage_cache.clone(),
-                    evidence: gents_store::config_client::ConfigAccess::local_with_agent_signer(
-                        runtime.node.clone(),
-                        identity::Did::new(agent.did())?,
-                        signer,
-                    )?,
-                },
-            ));
-        }
         if self.include_meta_tools {
             tools.extend(
                 build_meta_tools(crate::mcp::meta::MetaToolContext {
@@ -633,13 +637,36 @@ impl ToolSurface {
         } else {
             None
         };
+        let db_caller = runtime
+            .agent_identity
+            .as_ref()
+            .filter(|agent| agent.did() != runtime.node_did)
+            .map(|agent| {
+                Ok::<_, anyhow::Error>((
+                    gents_store::config_client::ConfigAccess::local_managed_agent(
+                        runtime.node.clone(),
+                        identity::Did::new(agent.did())?,
+                        agent.as_ref(),
+                    )?,
+                    runtime.node_did.clone(),
+                    agent.did().to_owned(),
+                ))
+            })
+            .transpose()?;
         let query_delegate = if self.enable_defra_query {
-            Some(build_defra_query_tool(
+            let mut query = build_defra_query_tool(
                 runtime.node.clone(),
                 self.defra_query_scope.clone(),
                 datastore_actor.clone().expect("query actor was validated"),
                 holds_tools,
-            ))
+            )
+            .with_node_did(&runtime.node_did)
+            .with_schema_tool(self.enable_schema_tool)
+            .with_write_collections(self.application_write_collections.clone());
+            if let Some((access, _, _)) = &db_caller {
+                query = query.with_caller_access(access.clone());
+            }
+            Some(query)
         } else {
             None
         };
@@ -658,6 +685,15 @@ impl ToolSurface {
                         )?,
                         self.application_write_collections.iter().cloned().collect(),
                         datastore_actor.clone(),
+                        crate::plugin_host::DbWriteCapabilities {
+                            query_scope: if self.enable_defra_query {
+                                self.defra_query_scope.clone()
+                            } else {
+                                crate::builtin::defra_query::CollectionScope::none()
+                            },
+                            has_schema: self.enable_schema_tool,
+                            holds_tools,
+                        },
                     )?,
                 ))
             } else {
@@ -670,7 +706,11 @@ impl ToolSurface {
         {
             let mut db = crate::builtin::db::DbTool::new()
                 .with_tools_category(holds_tools)
+                .with_tenant_bounded(self.self_config.tenant_bounded)
                 .with_skill_pointers(skill_pointers.clone());
+            if let Some((access, node_did, agent_did)) = db_caller {
+                db = db.with_caller(access, node_did, agent_did);
+            }
             if let Some(schema) = schema_delegate {
                 db = db.with_schema(schema);
             }
@@ -715,6 +755,21 @@ impl ToolSurface {
         } else {
             None
         };
+        let tenant_catalog_acp = if self.self_config.enabled {
+            crate::builtin::self_config::observe_tenant_catalog_acp(
+                &runtime.node,
+                &runtime.node_did,
+                runtime
+                    .agent_identity
+                    .as_deref()
+                    .map(gents_store::identity::NodeIdentity::did),
+                &self.self_config.categories,
+                self.self_config.tenant_bounded,
+            )
+            .await
+        } else {
+            false
+        };
         tools.extend(
             crate::builtin::self_config::build_self_config_tools_with_runtime(
                 crate::builtin::self_config::SelfConfigRuntime {
@@ -732,6 +787,7 @@ impl ToolSurface {
                     registry_url: runtime.registry_url.clone(),
                     plugin_builder: runtime.native_executables.host.clone(),
                     ux_preview_assets: runtime.native_executables.ux_preview_assets.clone(),
+                    tenant_catalog_acp,
                     ..self.self_config.clone()
                 },
                 node_binding,

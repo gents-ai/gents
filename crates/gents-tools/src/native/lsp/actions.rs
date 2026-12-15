@@ -303,7 +303,7 @@ async fn run_file_action(
                 let mut rename =
                     prepare_rename(context, path.clone(), dest_path).map_err(policy)?;
                 rename.expected_hash =
-                    Some(gents_session::file_contents::content_hash(text.as_bytes()));
+                    Some(gents_protocol::file_changes::content_hash(text.as_bytes()));
                 prepared.push(rename);
             }
         }

@@ -12,6 +12,7 @@ use serde_json::json;
 
 use super::fixtures::*;
 use super::*;
+use crate::test_support::recording_worker::RecordingWorker;
 use nuclei::sync::CancellationToken;
 
 #[cfg(unix)]
@@ -2353,6 +2354,160 @@ async fn plugin_child_requires_durable_completion_even_when_hook_is_fail_open() 
     assert!(!hook.effect_lifecycles.lock().await.contains_key(&child));
 }
 
+/// Lean `WorkerCapacity.Marks.finish` / `voided_call_ends_marked`: a parallel batch
+/// whose reservation refuses a member settles that member void, without a
+/// result, so the worker mark the member's call kept must end on that path too.
+#[nuclei::test]
+async fn a_voided_effect_child_ends_the_worker_mark_it_kept() {
+    use gents_loop::SessionHook;
+
+    let node_db = gents_store::test_support::TestStore::start(
+        "voided-effect-child-ends-its-mark",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = node_db.node.clone();
+    let worker = Arc::new(RecordingWorker::default());
+    let hook = signed_hook(&node, FailurePolicy::FailClosed)
+        .await
+        .with_request_worker(Some(
+            worker.clone() as Arc<dyn gents_loop::session_hook::RequestWorker>
+        ));
+    hook.on_completion_call(&user_text_message("compose tools"), &[])
+        .await;
+    let session_id = hook.session_id().await.unwrap();
+    bind_interruptible_request(&hook, "voided-effect-request", &session_id).await;
+    accept_hook_tool_call(&hook, "voider-parent", "plugin", "{}", None).await;
+    assert!(matches!(
+        hook.on_tool_call(
+            "plugin",
+            None,
+            "voider-parent",
+            "{}",
+            &gents_loop::tool::ToolCallEnvelope::default()
+        )
+        .await,
+        ToolCallHookAction::Continue
+    ));
+    let child = hook
+        .admit_tool_effect(
+            "voider-parent",
+            1,
+            "query",
+            "{}",
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        hook.on_tool_call(
+            "query",
+            None,
+            &child,
+            "{}",
+            &gents_loop::tool::ToolCallEnvelope::default()
+        )
+        .await,
+        ToolCallHookAction::Continue
+    ));
+    assert!(
+        worker.kept().contains(&child),
+        "the child's call keeps its worker mark while it works"
+    );
+
+    hook.finish_tool_effect(
+        &child,
+        Some(&gents_loop::tool_call_lifecycle::ToolOutcome::Cancelled),
+    )
+    .await
+    .unwrap();
+    assert!(
+        worker.released().contains(&child),
+        "a voided child ends the worker mark it kept, got {:?}",
+        worker.released()
+    );
+
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn a_hook_answered_process_wait_lends_the_worker() {
+    let node_db = gents_store::test_support::TestStore::start(
+        "hook-answered-process-wait-lends-work",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = node_db.node.clone();
+    let worker = Arc::new(RecordingWorker::default());
+    let hook = signed_hook(&node, FailurePolicy::FailClosed)
+        .await
+        .with_request_worker(Some(
+            worker.clone() as Arc<dyn gents_loop::session_hook::RequestWorker>
+        ));
+    hook.on_completion_call(&user_text_message("wait on a process"), &[])
+        .await;
+    let session_id = hook.session_id().await.unwrap();
+    bind_interruptible_request(&hook, "hook-answered-wait", &session_id).await;
+
+    // The wait is answered inside `on_tool_call` and returns `Skip`, so it never
+    // reaches the loop's foreground path; the route is the only place it can lend.
+    let wait_args = r#"{"argv":["wait","missing"]}"#;
+    accept_hook_tool_call(
+        &hook,
+        "wait-call",
+        gents_protocol::tool_names::PROCESS_TOOL_NAME,
+        wait_args,
+        None,
+    )
+    .await;
+    assert!(matches!(
+        hook.on_tool_call(
+            gents_protocol::tool_names::PROCESS_TOOL_NAME,
+            None,
+            "wait-call",
+            wait_args,
+            &gents_loop::tool::ToolCallEnvelope::default()
+        )
+        .await,
+        ToolCallHookAction::Skip { .. }
+    ));
+    assert_eq!(
+        worker.answered(),
+        vec![(
+            gents_protocol::tool_names::PROCESS_TOOL_NAME.to_owned(),
+            wait_args.to_owned(),
+        )],
+        "the wait lends the worker for the call the hook answers itself"
+    );
+
+    // A process call that does not sit through an observation keeps the worker.
+    let list_args = r#"{"argv":["list"]}"#;
+    accept_hook_tool_call(
+        &hook,
+        "list-call",
+        gents_protocol::tool_names::PROCESS_TOOL_NAME,
+        list_args,
+        None,
+    )
+    .await;
+    hook.on_tool_call(
+        gents_protocol::tool_names::PROCESS_TOOL_NAME,
+        None,
+        "list-call",
+        list_args,
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await;
+    assert_eq!(
+        worker.answered().len(),
+        1,
+        "only the wait lends the worker, got {:?}",
+        worker.answered()
+    );
+
+    node.shutdown().await.expect("shut down test node");
+}
+
 #[nuclei::test]
 async fn plugin_child_timeout_is_child_terminal_and_parent_completes() {
     use gents_loop::SessionHook;
@@ -2651,10 +2806,10 @@ async fn owned_input_handoff_publishes_context_and_prompt_once_before_provider_o
 
 #[nuclei::test]
 async fn deferred_write_doc_id_constraints_surface_tool_failure_without_terminating_hook() {
-    use crate::call::lifecycle::delivery::PluginToolWrites;
     use gents_loop::live_output::DeferredToolWrites;
     use gents_loop::tool_call_lifecycle::{FailureClass, ToolOutcome};
     use gents_loop::SessionHook;
+    use gents_plugin_exec::tool::PluginToolWrites;
     use gents_protocol::job::{DataOp, DataWrite, PluginDataDeclaration};
     use std::collections::BTreeMap;
 

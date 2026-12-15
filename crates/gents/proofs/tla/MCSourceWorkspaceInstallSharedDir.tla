@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallSharedDir ----
+EXTENDS SourceWorkspaceInstall
+====

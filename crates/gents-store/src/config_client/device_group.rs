@@ -29,7 +29,7 @@ fn publisher_schema() -> Result<schema::CollectionVersion, ConfigClientError> {
 
 /// Verify the original Node registration independently of the live publisher
 /// permission, which an account can delegate to several devices.
-pub(crate) fn verified_publisher_node(
+pub fn verified_publisher_node(
     evidence: serde_json::Value,
     device: &Did,
     account: &Did,
@@ -267,8 +267,8 @@ pub(crate) async fn registration_evidence(
 
 /// `account`'s signed registration of `device`'s Node and the Node
 /// document it creates, as `device_registration_evidence` gives them.
-#[cfg(all(test, feature = "vera"))]
-pub(crate) fn signed_registration(
+#[cfg(all(any(test, feature = "test-fixtures"), feature = "vera"))]
+pub fn signed_registration(
     account: &super::ClientSigningCapability,
     device: &Did,
 ) -> (serde_json::Value, String) {

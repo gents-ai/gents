@@ -1,4 +1,0 @@
----- MODULE MCShellSendLandingsWorkFirst ----
-EXTENDS ShellSendLandings
-
-====

@@ -1,4 +1,0 @@
----- MODULE MCUpdateHelperRegistrationStaleRead ----
-EXTENDS UpdateHelperRegistration
-
-====

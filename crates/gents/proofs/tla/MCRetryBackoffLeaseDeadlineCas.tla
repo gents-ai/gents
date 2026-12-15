@@ -1,4 +1,0 @@
----- MODULE MCRetryBackoffLeaseDeadlineCas ----
-EXTENDS RetryBackoffLease
-
-====

@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallWorkspaceParentedReceipt ----
+EXTENDS SourceWorkspaceInstall
+====

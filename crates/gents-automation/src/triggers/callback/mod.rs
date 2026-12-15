@@ -24,7 +24,7 @@ pub(crate) use documents::{
     create_callback_result, create_pending_invocation, update_invocation, CallbackInvocationDoc,
     CallbackResultDoc,
 };
-pub use run::invocation_is_final;
+pub use run::{invocation_is_final, invocation_is_final_with_access};
 pub(crate) use run::{recover_changed_invocations, recover_local_invocations};
 
 pub(crate) const LIFECYCLE_PENDING: &str = "pending";
@@ -43,7 +43,7 @@ pub(crate) struct CallbackEngine {
         >,
     >,
     ceiling: Option<PathBuf>,
-    plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
+    plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
     subscription_source: Arc<dyn UpdateSubscriptionSource>,
     subscription: Option<gents_store::subscription_source::ChangeSubscription>,
     subscribed_collections: RapidHashSet<String>,
@@ -56,6 +56,7 @@ pub(crate) struct CallbackEngine {
     loaded_bindings: Vec<scan::LoadedCallbackConfig>,
     source_schema_cache: scan::SourceSchemaCache,
     seen_docs: RapidHashMap<String, RapidHashMap<String, RapidHashSet<String>>>,
+    suppressed_docs: RapidHashMap<(String, String, String, String), u64>,
     cursor_bindings: RapidHashMap<String, String>,
     settled_cursors: RapidHashMap<String, (String, RapidHashSet<u64>)>,
     #[cfg(test)]
@@ -194,7 +195,7 @@ pub async fn run_callback_engine(
     node: Arc<EmbeddedNode>,
     node_did: String,
     ceiling: Option<PathBuf>,
-    plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
+    plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
     snapshots: nuclei::sync::watch::Receiver<
         Arc<crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot>,
     >,

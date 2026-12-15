@@ -1,3 +1,0 @@
----- MODULE MCAccessWakeNodeStore ----
-EXTENDS AccessWake
-====

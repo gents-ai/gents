@@ -34,11 +34,12 @@ inductive Collection where
   | repositoryPlacement
   | evalDefinition
   | page
-  | pluginSource
+  | voiceProfile
+  | voiceDictionary
   deriving DecidableEq, Repr
 
 def all : List Collection :=
-  [.node, .defaultAgentSelection, .agent, .agentContext, .compaction, .skill, .datastoreToolSurface, .tools, .agentTarget, .inferenceBackend, .inferenceProfile, .inferenceSampling, .inferenceExecution, .inferenceRetryPolicy, .toolServiceRegistry, .projectionAcpBinding, .task, .schedule, .eventSource, .trigger, .callback, .callbackBinding, .callbackModule, .repositoryPlacement, .evalDefinition, .page, .pluginSource]
+  [.node, .defaultAgentSelection, .agent, .agentContext, .compaction, .skill, .datastoreToolSurface, .tools, .agentTarget, .inferenceBackend, .inferenceProfile, .inferenceSampling, .inferenceExecution, .inferenceRetryPolicy, .toolServiceRegistry, .projectionAcpBinding, .task, .schedule, .eventSource, .trigger, .callback, .callbackBinding, .callbackModule, .repositoryPlacement, .evalDefinition, .page, .voiceProfile, .voiceDictionary]
 
 /-- One formal catalog row per canonical document; projections below serve
 existing consumers without parallel name/key/field tables. -/
@@ -52,9 +53,9 @@ structure DocumentSpec where
 def documentSpec : Collection → DocumentSpec
   | .node => ⟨"Node", "node_did", "node", ["node_did", "display_name", "enabled", "created_at", "created_by", "tags", "max_request_hop", "avatar"]⟩
   | .defaultAgentSelection => ⟨"DefaultAgentSelection", "node_did", "node", ["node_did", "default_agent_did", "updated_at"]⟩
-  | .agent => ⟨"Agent", "agent_did", "agent", ["agent_did", "creation_nonce", "node_did", "display_name", "description", "context_id", "inference_profile_id", "enabled", "tags", "request_workers", "created_at"]⟩
+  | .agent => ⟨"Agent", "agent_did", "agent", ["agent_did", "creation_nonce", "node_did", "display_name", "description", "context_id", "inference_profile_id", "enabled", "tags", "request_workers", "wait_cap", "created_at"]⟩
   | .agentContext => ⟨"AgentContext", "context_id", "agent", ["context_id", "node_did", "display_name", "description", "system_prompt", "message_time_mode", "tools_id", "compaction_id", "skill_ids", "tags"]⟩
-  | .compaction => ⟨"CompactionConfig", "compaction_id", "profile", ["compaction_id", "node_did", "display_name", "strategy", "threshold", "keep_recent_tokens", "tool_result_max_chars", "summary_max_output_tokens", "summary_file_list_max", "inference_profile_id", "tags"]⟩
+  | .compaction => ⟨"CompactionConfig", "compaction_id", "profile", ["compaction_id", "node_did", "display_name", "strategy", "threshold", "keep_recent_tokens", "tool_result_max_chars", "summary_max_output_tokens", "summary_file_list_max", "inference_profile_id", "prune_mode", "prune_cache_ttl_seconds", "tags"]⟩
   | .skill => ⟨"Skill", "skill_id", "tools", ["skill_id", "node_did", "name", "description", "instructions", "source_directory", "tool_refs", "covers", "display_name", "interface_json", "enabled", "created_at", "tags"]⟩
   | .datastoreToolSurface => ⟨"DatastoreToolSurface", "surface_id", "tools", ["surface_id", "node_did", "display_name", "enabled", "entries", "created_at", "tags"]⟩
   | .tools => ⟨"Tools", "tools_id", "tools", ["tools_id", "node_did", "display_name", "host", "remote", "agents", "built_ins", "datastore", "integrations", "self_config", "tags", "hidden_tool_names"]⟩
@@ -76,7 +77,8 @@ def documentSpec : Collection → DocumentSpec
   | .repositoryPlacement => ⟨"RepositoryPlacement", "repository_id", "automation", ["repository_id", "node_did", "host_path", "enabled", "tags"]⟩
   | .evalDefinition => ⟨"EvalDefinition", "definition_id", "automation", ["definition_id", "node_did", "comparability_version", "title", "subject", "fixtures", "cases", "updated_at", "tags"]⟩
   | .page => ⟨"Page", "page_id", "tools", ["page_id", "node_did", "display_name", "description", "module", "css", "data", "enabled", "created_at", "tags"]⟩
-  | .pluginSource => ⟨"PluginSource", "plugin_id", "tools", ["plugin_id", "node_did", "description", "language", "source", "input_schema", "data", "tests", "created_at", "tags"]⟩
+  | .voiceProfile => ⟨"VoiceProfile", "voice_profile_id", "tools", ["voice_profile_id", "node_did", "display_name", "description", "agent_did", "language", "transcription", "speech", "turn", "dictionary_ids", "created_at", "tags"]⟩
+  | .voiceDictionary => ⟨"VoiceDictionary", "dictionary_id", "tools", ["dictionary_id", "node_did", "display_name", "description", "say", "yes", "no", "fillers", "rest", "phantoms", "trailing", "sounds", "corrections", "rewrites", "glossary", "numbers", "created_at", "tags"]⟩
 
 abbrev Collection.collectionName (c : Collection) := (documentSpec c).collectionName
 abbrev Collection.uniqueField (c : Collection) := (documentSpec c).uniqueField

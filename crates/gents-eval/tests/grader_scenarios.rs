@@ -243,8 +243,8 @@ const ADMIRALS: &str = "Ernest J. King, Fleet Admiral. King served as Chief of N
 #[nuclei::test]
 async fn admiral_search_grades_native_writes_and_ranked_results() {
     use gents_eval::runner::embedded::observe::ToolCallEvidence;
+    use gents_plugin_exec::application_write::{WriteParams, WriteTool};
     use gents_store::config_client::ConfigAccess;
-    use gents_toolcalls::plugin::application_write::{WriteParams, WriteTool};
     use gents_tools::builtin::defra_query::{execute_command, CollectionScope, QueryParams};
     use serde_json::json;
     use std::collections::BTreeSet;

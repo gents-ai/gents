@@ -2,6 +2,7 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 
 use crate::keys::Action;
+use crate::source::Image;
 
 /// `cursor` is a byte offset. It moves by grapheme cluster, the unit `Buffer` draws, so one
 /// backspace removes what one looks like. Control characters but the tab are refused: they are
@@ -11,8 +12,16 @@ use crate::keys::Action;
 pub struct LineInput {
     text: String,
     cursor: usize,
-    /// Each long paste's badge, as `text` shows it, and the text it stands for.
-    pastes: Vec<(String, String)>,
+    /// Each badge, as `text` shows it, and what it stands for.
+    pastes: Vec<(String, Pasted)>,
+}
+
+/// A long paste's text, which sending puts in its badge's place, or an image and its number,
+/// whose badge the text keeps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Pasted {
+    Text(String),
+    Image(usize, Image),
 }
 
 /// A message-box paste of more lines or characters than these shows as a badge, as Gemini CLI's.
@@ -53,8 +62,9 @@ impl LineInput {
     pub fn sent(&self) -> String {
         self.pastes
             .iter()
-            .fold(self.text.clone(), |text, (badge, pasted)| {
-                text.replacen(badge.as_str(), pasted, 1)
+            .fold(self.text.clone(), |text, (badge, pasted)| match pasted {
+                Pasted::Text(pasted) => text.replacen(badge.as_str(), pasted, 1),
+                Pasted::Image(..) => text,
             })
     }
 
@@ -359,7 +369,9 @@ impl Lines {
         let text = text.trim_end_matches('\n');
         let line = &mut self.lines[self.row];
         let before = &line.text[..line.cursor];
-        let again = |(badge, pasted): &(String, String)| pasted == text && before.ends_with(badge);
+        let again = |(badge, pasted): &(String, Pasted)| {
+            *pasted == Pasted::Text(text.to_string()) && before.ends_with(badge)
+        };
         if line.pastes.iter().any(again) {
             line.backspace();
             return self.paste(text);
@@ -367,22 +379,47 @@ impl Lines {
         if text.lines().count() <= BADGE_LINES && text.chars().count() <= BADGE_CHARS {
             return self.paste(text);
         }
-        let taken = |n: usize| {
-            let mark = format!("[Pasted text #{n} ");
-            self.badges().any(|badge| badge.starts_with(&mark))
-        };
-        let mut n = 1;
-        while taken(n) {
-            n += 1;
-        }
+        let n = self.free(|n| format!("[Pasted text #{n} "));
         let badge = match text.lines().count() {
             1 => format!("[Pasted text #{n} {} chars]", text.chars().count()),
             lines => format!("[Pasted text #{n} +{lines} lines]"),
         };
+        self.put_badge(badge, Pasted::Text(text.to_string()));
+    }
+
+    /// `[Image #N]` at the cursor, with the first number no image badge takes.
+    pub fn attach(&mut self, image: Image) {
+        let n = self.free(|n| format!("[Image #{n}]"));
+        self.put_badge(format!("[Image #{n}]"), Pasted::Image(n, image));
+    }
+
+    /// The images the box holds, in their numbers' order, which a model reads as the marks'.
+    pub fn images(&self) -> Vec<Image> {
+        let mut images: Vec<_> = (self.lines.iter())
+            .flat_map(|line| &line.pastes)
+            .filter_map(|(_, pasted)| match pasted {
+                Pasted::Image(n, image) => Some((*n, image.clone())),
+                Pasted::Text(_) => None,
+            })
+            .collect();
+        images.sort_by_key(|(n, _)| *n);
+        images.into_iter().map(|(_, image)| image).collect()
+    }
+
+    /// The first number from 1 whose `mark` starts no badge.
+    fn free(&self, mark: impl Fn(usize) -> String) -> usize {
+        let mut n = 1;
+        while self.badges().any(|badge| badge.starts_with(&mark(n))) {
+            n += 1;
+        }
+        n
+    }
+
+    fn put_badge(&mut self, badge: String, pasted: Pasted) {
         let line = &mut self.lines[self.row];
         line.text.insert_str(line.cursor, &badge);
         line.cursor += badge.len();
-        line.pastes.push((badge, text.to_string()));
+        line.pastes.push((badge, pasted));
     }
 
     /// `text` in front of the first line, with the cursor at the box's end.
@@ -534,6 +571,41 @@ mod tests {
         l.edit(Action::Delete);
         assert_eq!(l.sent(), format!("a {SIX} b"));
         assert_eq!(l.lines().len(), 1);
+    }
+
+    fn image(name: &str) -> Image {
+        Image {
+            name: name.to_string(),
+            media_type: "image/png".to_string(),
+            data: "iVBORw0KGgo=".to_string(),
+        }
+    }
+
+    #[test]
+    fn an_image_is_a_badge_the_text_keeps_and_backspace_takes_whole() {
+        let mut l = Lines::new("see ");
+        l.attach(image("a"));
+        l.paste(" and ");
+        l.attach(image("b"));
+        assert_eq!(l.text(), "see [Image #1] and [Image #2]");
+        assert_eq!(l.sent(), l.text());
+        assert_eq!(l.images(), [image("a"), image("b")]);
+        l.edit(Action::Backspace);
+        assert_eq!(l.text(), "see [Image #1] and ");
+        assert_eq!(l.images(), [image("a")]);
+    }
+
+    #[test]
+    fn images_go_in_their_numbers_order_and_a_freed_number_is_taken_again() {
+        let mut l = Lines::default();
+        l.attach(image("a"));
+        l.attach(image("b"));
+        l.edit(Action::Home);
+        l.edit(Action::Delete);
+        l.edit(Action::End);
+        l.attach(image("c"));
+        assert_eq!(l.text(), "[Image #2][Image #1]");
+        assert_eq!(l.images(), [image("c"), image("b")]);
     }
 
     #[test]

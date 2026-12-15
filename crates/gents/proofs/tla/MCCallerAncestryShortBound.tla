@@ -1,3 +1,0 @@
----- MODULE MCCallerAncestryShortBound ----
-EXTENDS CallerAncestry
-====

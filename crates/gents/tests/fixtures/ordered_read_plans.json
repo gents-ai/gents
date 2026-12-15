@@ -76,7 +76,7 @@
   },
   {
     "read": {
-      "path": "crates/gents-toolcalls/src/background/diagnostics.rs",
+      "path": "crates/gents-session/src/background_diagnostics.rs",
       "collection": "AgentMessage",
       "arguments": "filter: { node_did: { _eq: \"$GENTS_escaped_node_did$\" }, message_key: { _like: \"background-completion-notification:%\" } }, order: { created_at: DESC }, limit: $GENTS_NOTIFICATION_SCAN_LIMIT$"
     },
@@ -89,7 +89,7 @@
   },
   {
     "read": {
-      "path": "crates/gents-toolcalls/src/background/diagnostics.rs",
+      "path": "crates/gents-session/src/background_diagnostics.rs",
       "collection": "AgentMessage",
       "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, request_doc_id: { _in: [$GENTS_request_doc_ids$] }, message_key: { _like: \"background-completion-notification:%\" } }, order: { created_at: DESC }, limit: $GENTS_NOTIFICATION_SCAN_LIMIT$"
     },
@@ -103,7 +103,7 @@
   },
   {
     "read": {
-      "path": "crates/gents-toolcalls/src/background/diagnostics.rs",
+      "path": "crates/gents-session/src/background_diagnostics.rs",
       "collection": "AgentRequest",
       "arguments": "filter: { node_did: { _eq: \"$GENTS_escaped_node_did$\" }, $GENTS_session_filter$ execution_origin: { _eq: \"scheduled\" } }, order: [{ created_at: DESC }, { request_id: DESC }], limit: $GENTS_WAKE_SCAN_LIMIT$"
     },
@@ -185,16 +185,6 @@
         "0": "probe",
         "1": "1"
       }
-    ]
-  },
-  {
-    "read": {
-      "path": "crates/gents-eval/src/runner/embedded/live.rs",
-      "collection": "AgentToolCall",
-      "arguments": "order: { started_at: DESC }, limit: 1"
-    },
-    "bindings": [
-      {}
     ]
   },
   {
@@ -828,12 +818,13 @@
     "read": {
       "path": "crates/gents-automation/src/triggers/engine/durable.rs",
       "collection": "TriggerFire",
-      "arguments": "filter: { owner_did: { _eq: \"$GENTS_owner$\" }, trigger_id: { _eq: \"$GENTS_trigger$\" } }, order: { fire_sequence: DESC }, limit: 1"
+      "arguments": "filter: { owner_did: { _eq: \"$GENTS_owner$\" }, trigger_id: { _eq: \"$GENTS_trigger$\" }, actor_did: { _eq: \"$GENTS_actor$\" } }, order: { fire_sequence: DESC }, limit: 1"
     },
     "bindings": [
       {
         "owner": "probe",
-        "trigger": "probe"
+        "trigger": "probe",
+        "actor": "probe"
       }
     ]
   },
@@ -1265,6 +1256,29 @@
         "status_filter": "status: { _in: [\"active\", \"wrapping_up\"] }",
         "seek": ", _docID: { _nin: [\"probe\"] }",
         "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents/src/turn/completion_factory.rs",
+      "collection": "InferenceCall",
+      "arguments": "filter: { _and: [ { node_did: { _eq: \"$GENTS_0$\" } }, { agent_did: { _eq: \"$GENTS_1$\" } }, { session_id: { _eq: \"$GENTS_2$\" } }, { model_name: { _eq: \"$GENTS_3$\" } }, { call_kind: { _eq: \"inference\" } }, { started_at: { _neq: null } }$GENTS_backend_filter$ ] }, order: [{ started_at: DESC }, { call_seq: DESC }], limit: 1"
+    },
+    "bindings": [
+      {
+        "0": "probe",
+        "1": "probe",
+        "2": "probe",
+        "3": "probe",
+        "backend_filter": ""
+      },
+      {
+        "0": "probe",
+        "1": "probe",
+        "2": "probe",
+        "3": "probe",
+        "backend_filter": ", { backend_id: { _eq: \"probe\" } }"
       }
     ]
   }

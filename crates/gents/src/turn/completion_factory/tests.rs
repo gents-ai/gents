@@ -233,6 +233,7 @@ fn agent_with_binding(
         repeated_tool_failure_limit: gents_loop::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
         max_request_retries: gents_documents::inference_defaults::DEFAULT_REQUEST_MAX_RETRIES,
         request_workers: None,
+        wait_cap: None,
         stream_batch_ms: gents_inference::resolved::DEFAULT_STREAM_BATCH_MS,
         stream_liveness_timeout: Duration::from_secs(
             gents_documents::inference_defaults::DEFAULT_STREAM_LIVENESS_TIMEOUT_SECS,
@@ -360,8 +361,7 @@ async fn rehydrates_aggregate_budget_from_durable_inference_calls() {
         let row: gents_protocol::row::AgentRequestRow =
             serde_json::from_value(response["data"]["AgentRequest"][0].clone()).unwrap();
         let parent = row.try_into().unwrap();
-        let (_authority_owner, authority) =
-            gents_p2p::p2p_reconcile::enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
             node.clone(),
             db.node_identity.clone(),
@@ -866,6 +866,11 @@ fn generated_request_additional_params_keep_session_cache_affinity() {
             let mut agent = agent_with_retry(Default::default());
             agent.backend_provider_kind =
                 BackendProviderKind::parse_optional(Some(&input.provider)).unwrap();
+            agent.openai_wire_api = if input.responses {
+                OpenAiWireApi::Responses
+            } else {
+                OpenAiWireApi::ChatCompletions
+            };
             let mut request = request();
             request.session_id = input.session.clone();
             request.request_id = input.request.clone();
@@ -882,8 +887,12 @@ fn generated_openai_cache_scope_params_use_the_session_before_the_request() {
             let mut request = request();
             request.session_id = input.session.clone();
             request.request_id = input.request.clone();
-            openai_cache_scope_params(&request)
-                .map(|value| gents_lean_vocab::compact_model_json(&value))
+            if input.responses {
+                prompt_cache_key_params(&request)
+            } else {
+                openai_cache_scope_params(&request)
+            }
+            .map(|value| gents_lean_vocab::compact_model_json(&value))
         },
     );
 }

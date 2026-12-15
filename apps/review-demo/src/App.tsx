@@ -79,8 +79,9 @@ function ReviewApp() {
     };
   }, []);
 
+  const online = health !== "offline";
   useEffect(() => {
-    if (health === "offline") {
+    if (!online) {
       return;
     }
     let cancelled = false;
@@ -115,7 +116,7 @@ function ReviewApp() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [health === "offline"]);
+  }, [online, seenJobIds]);
 
   const graph = useMemo(
     () => projectReviewGraph(snapshot, { pinnedRunId: followedRunId }),

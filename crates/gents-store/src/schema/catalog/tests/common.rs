@@ -56,7 +56,7 @@ pub fn node_context(node: &EmbeddedNode) -> RequestContext {
 }
 
 pub async fn patch_collection(node: &EmbeddedNode, patch: &str) {
-    node.patch_collection_as(&node_context(node), patch, None)
+    node.patch_collection_as(&node_context(node), patch)
         .await
         .expect("patch collection");
 }

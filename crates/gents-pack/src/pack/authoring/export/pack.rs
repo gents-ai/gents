@@ -10,7 +10,7 @@ use super::root::extract_sidecars;
 pub use super::select::PulledByReference;
 use super::select::{built_here, close, pack_part, Closure, ExportSelection, PackPart};
 use crate::pack::authoring::{
-    add_plugin_source, check_dir, pack_name, scaffold, to_snake_case, CheckReport, Names, PackEdit,
+    add_source_plugin, check_dir, pack_name, scaffold, to_snake_case, CheckReport, Names, PackEdit,
     ScaffoldInput, Template,
 };
 use crate::pack::{
@@ -91,17 +91,187 @@ pub async fn export_pack(
         is_valid_pack_name(namespace),
         "pack namespaces are snake_case, not {namespace:?}"
     );
-    let snapshot = access
+    let is_embedded = access.local_node().is_some();
+    let node_identity_did = identity::Did::new(node_did)
+        .map_err(|error| anyhow::anyhow!("the node DID is not ACP-addressable: {error}"))?;
+    let owner_reader = if is_embedded {
+        node_identity_did.clone()
+    } else if let Some(actor) = access.actor_did() {
+        identity::Did::new(actor).map_err(|error| {
+            anyhow::anyhow!("the exporting actor DID is not ACP-addressable: {error}")
+        })?
+    } else {
+        node_identity_did.clone()
+    };
+    let closure = access
         .transact_readonly("pack.export", |txn| {
+            let (node_identity_did, owner_reader) = (&node_identity_did, &owner_reader);
             Box::pin(async move {
-                super::snapshot::read_owned_documents_in_txn(txn, node_did, &|collection| {
-                    pack_part(collection).is_some()
-                })
-                .await
+                let docs =
+                    super::snapshot::read_owned_documents_in_txn(txn, node_did, &|collection| {
+                        pack_part(collection).is_some()
+                    })
+                    .await?;
+                let headers =
+                    gents_documents::source_workspace::list_workspaces(txn, node_did, None, &[])
+                        .await?;
+                let header_map: BTreeMap<String, _> = headers
+                    .into_iter()
+                    .map(|ws| (ws.document.workspace_id.clone(), ws))
+                    .collect();
+                let mut closure = close(node_did, &docs, &header_map, selection)?;
+                let mut refusals = Vec::new();
+                for (id, (ws, spec)) in &closure.workspace_specs {
+                    let Some(tree) =
+                        gents_documents::source_workspace::read_tree(txn, &ws.doc_id).await?
+                    else {
+                        refusals.push(format!(
+                            "SourceWorkspace/{id} disappeared before its files could be read"
+                        ));
+                        continue;
+                    };
+                    let check = tree.tree_check();
+                    if check != gents_documents::source_workspace::TreeCheck::Admitted {
+                        refusals.push(format!(
+                            "SourceWorkspace/{id} files are not admitted ({check:?})"
+                        ));
+                        continue;
+                    }
+                    let budget = tree.budget();
+                    if budget != gents_documents::source_workspace::Budget::Admitted {
+                        refusals.push(format!(
+                            "SourceWorkspace/{id} exceeds workspace budget ({budget:?})"
+                        ));
+                        continue;
+                    }
+                    if !is_embedded
+                        && gents_documents::source_workspace::observed_owner(
+                            txn,
+                            owner_reader,
+                            gents_protocol::schemas::SOURCE_WORKSPACE_NAME,
+                            &ws.doc_id,
+                        )
+                        .await?
+                        .is_none()
+                    {
+                        refusals.push(format!(
+                            "SourceWorkspace/{id} is not owned by the exporting actor and its file writer trust cannot be verified over HTTP; export on the local node"
+                        ));
+                        continue;
+                    }
+                    let mut untrusted = None;
+                    for file in &tree.files {
+                        let trusted = if is_embedded {
+                            gents_documents::source_workspace::file_writer_current(
+                                txn,
+                                node_identity_did,
+                                &ws.doc_id,
+                                &file.doc_id,
+                            )
+                            .await?
+                        } else {
+                            gents_documents::source_workspace::observed_owner(
+                                txn,
+                                owner_reader,
+                                gents_protocol::schemas::SOURCE_FILE_NAME,
+                                &file.doc_id,
+                            )
+                            .await?
+                            .is_some()
+                        };
+                        if !trusted {
+                            untrusted = Some(file.document.path.clone());
+                            break;
+                        }
+                    }
+                    if let Some(path) = untrusted {
+                        if is_embedded {
+                            refusals.push(format!(
+                                "SourceWorkspace/{id} file {path:?} was written by an actor who can no longer update this workspace; delete and rewrite it before exporting"
+                            ));
+                        } else {
+                            refusals.push(format!(
+                                "SourceWorkspace/{id} file {path:?} is not owned by the exporting actor and its writer trust cannot be verified over HTTP; export on the local node or rewrite it as the workspace owner"
+                            ));
+                        }
+                        continue;
+                    }
+                    if closure.wired_plugins.contains(id) {
+                        let latest_install = if is_embedded {
+                            gents_documents::source_workspace::attested_receipts(
+                                txn,
+                                node_identity_did,
+                                &ws.doc_id,
+                                Some("install"),
+                            )
+                            .await?
+                            .own
+                            .pop()
+                        } else {
+                            let node_doc =
+                                gents_documents::configuration_node_doc(txn, node_did, None)
+                                    .await?;
+                            let ids = gents_documents::source_workspace::receipt_ids(
+                                txn,
+                                &ws.doc_id,
+                                Some("install"),
+                            )
+                            .await?;
+                            let mut candidate_ids = Vec::with_capacity(ids.len());
+                            for doc_id in ids {
+                                // A non-node HTTP actor cannot self-attest a Node receipt.
+                                if owner_reader != node_identity_did
+                                    && gents_documents::source_workspace::observed_owner(
+                                        txn,
+                                        owner_reader,
+                                        gents_protocol::schemas::SOURCE_RECEIPT_NAME,
+                                        &doc_id,
+                                    )
+                                    .await?
+                                    .is_some()
+                                {
+                                    continue;
+                                }
+                                candidate_ids.push(doc_id);
+                            }
+                            gents_documents::source_workspace::read_receipts(txn, &candidate_ids)
+                                .await?
+                                .into_iter()
+                                .rfind(|receipt| receipt.document.node_doc_id == node_doc)
+                        };
+                        match latest_install {
+                            None => {
+                                refusals.push(format!(
+                                    "SourceWorkspace/{id} has no installed build receipt for node/{id}; build and install it (or pass --source {id} explicitly) before exporting"
+                                ));
+                                continue;
+                            }
+                            Some(installed)
+                                if installed.document.outcome != "installed"
+                                    || tree.digest().as_deref()
+                                        != Some(installed.document.source_digest.as_str()) =>
+                            {
+                                refusals.push(format!(
+                                    "SourceWorkspace/{id} changed after the installed build of node/{id}; rebuild and install it (or pass --source {id} explicitly) before exporting"
+                                ));
+                                continue;
+                            }
+                            Some(_) => {}
+                        }
+                    }
+                    closure
+                        .source_plugins
+                        .insert(id.clone(), (tree, spec.clone()));
+                }
+                anyhow::ensure!(
+                    refusals.is_empty(),
+                    "this selection cannot be exported as a pack:\n- {}",
+                    refusals.join("\n- ")
+                );
+                Ok::<_, anyhow::Error>(closure)
             })
         })
         .await?;
-    let closure = close(node_did, &snapshot, selection)?;
     let mut schemas = BTreeMap::new();
     for collection in &closure.collections {
         schemas.insert(
@@ -254,11 +424,6 @@ fn write(dir: &Located, node_did: &str, plan: Plan) -> Result<Written> {
 
     let mut config = Map::new();
     for ((collection, id), document) in &closure.documents {
-        if *collection == Collection::PluginSource && closure.plugins.contains(id) {
-            // Shipped as the pack's plugin, whose source directory is the
-            // one copy of this document.
-            continue;
-        }
         let Some(PackPart::Documents(list)) = pack_part(*collection) else {
             anyhow::bail!(
                 "{} {id} is not a kind a pack carries",
@@ -410,9 +575,8 @@ fn write(dir: &Located, node_did: &str, plan: Plan) -> Result<Written> {
         schema_paths.push(path);
     }
     let mut plugins = Vec::new();
-    for id in &closure.plugins {
-        let document = &closure.documents[&(Collection::PluginSource, id.clone())];
-        add_plugin_source(&mut pack, &serde_json::from_value(document.clone())?)?;
+    for (id, (tree, spec)) in &closure.source_plugins {
+        add_source_plugin(&mut pack, tree, spec)?;
         plugins.push(format!("{namespace}/{id}"));
     }
     let inference_slots: Vec<Value> = inference

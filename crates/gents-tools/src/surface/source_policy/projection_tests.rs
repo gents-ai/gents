@@ -1819,6 +1819,7 @@ fn schema_permission(name: &str) -> anyhow::Result<NodePermission> {
         NodePermission::CollectionTruncate,
         NodePermission::MigrationSet,
         NodePermission::ViewAdd,
+        NodePermission::LensCreate,
     ]
     .into_iter()
     .find(|permission| permission.as_str() == name)
@@ -1935,6 +1936,7 @@ async fn tool_source_grants(
         "truncate-collection",
         "set-migration",
         "add-view",
+        "add-lens",
     ] {
         let permission = schema_permission(name)?;
         for root in store
@@ -2675,6 +2677,7 @@ async fn shared_tool_hierarchy_changes_follow_the_modeled_edges() -> anyhow::Res
                 "truncate-collection",
                 "set-migration",
                 "add-view",
+                "add-lens",
             ] {
                 let subjects = store
                     .get_relation_subjects(
@@ -2709,6 +2712,7 @@ async fn shared_tool_hierarchy_changes_follow_the_modeled_edges() -> anyhow::Res
                         "truncate-collection",
                         "set-migration",
                         "add-view",
+                        "add-lens",
                     ] {
                         let source = gents_store::local::tool_permission_projection::tool_source(
                             runtime.did(),

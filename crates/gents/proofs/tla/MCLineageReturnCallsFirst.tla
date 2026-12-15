@@ -1,3 +1,0 @@
----- MODULE MCLineageReturnCallsFirst ----
-EXTENDS LineageReturn
-====

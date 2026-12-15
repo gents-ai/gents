@@ -21,11 +21,11 @@ use gents_p2p::p2p_reconcile::enrollment_rows::EnrollmentDecisionRow;
 use gents_p2p::p2p_reconcile::GraphqlEnrollmentStore;
 use gents_p2p::test_support::enrollment::{signed_enrollment_offer, wait_for_peer_identity};
 use gents_protocol::enrollment::EnrollmentDecisionKind;
-use gents_store::local::document_acp::{
+use gents_shared_home::test_support::shared_home::{self, account_access, account_key, DeviceHome};
+use gents_shared_home::{
     open_pairing, pair_and_seal_device, pair_device, recorded_devices, seal_pairing,
     DocumentAcpError, Pairing, PairingKey,
 };
-use gents_store::test_support::shared_home::{self, account_access, account_key, DeviceHome};
 
 use crate::support::test_p2p_db;
 use gents_store::test_support::{found_on_node, TestStore};
@@ -54,7 +54,7 @@ resources:
         types:
           - actor
 ";
-const DECISION_QUERY: &str = "{ NetworkEnrollmentDecision { protocol_version decision_id \
+const DECISION_QUERY: &str = "{ NetworkEnrollmentDecision { _docID protocol_version decision_id \
      request_id request_digest network_id admin_did candidate_did candidate_peer owner_node_did \
      decision authorization_sequence authorization_expires_at decided_at signer_did \
      sealed_answer admin_sig } }";
@@ -90,7 +90,7 @@ async fn ask_to_join(host: &TestStore, guest: &TestStore) -> Joining {
     let invite = EnrollmentOfferIssuer::new(
         host.node.clone(),
         host.node_identity.clone(),
-        gents_p2p::node_access::operations(&host.node).unwrap(),
+        gents_store::node_access::operations(&host.node).unwrap(),
         NETWORK_ID.to_owned(),
         host.node_identity.did().to_owned(),
         "client".to_owned(),

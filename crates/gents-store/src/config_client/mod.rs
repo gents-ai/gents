@@ -35,9 +35,9 @@ mod device_group;
 pub mod placement_fence;
 #[cfg(feature = "vera")]
 pub(crate) use device_group::registration_evidence;
-#[cfg(all(test, feature = "vera"))]
-pub(crate) use device_group::signed_registration;
-pub(crate) use device_group::verified_publisher_node;
+#[cfg(all(any(test, feature = "test-fixtures"), feature = "vera"))]
+pub use device_group::signed_registration;
+pub use device_group::verified_publisher_node;
 pub(crate) mod transport_replica;
 pub use device_group::DeviceGroupReadError;
 pub mod account_recovery;
@@ -55,7 +55,7 @@ pub use client_signed_agent::prepare_request_evidence;
 pub use client_signed_agent::ClientSigningCapability;
 pub use client_signed_agent::{
     configuration_replacement_patch, prepare_goal_delete_evidence, verify_goal_delete_evidence,
-    verify_request_evidence,
+    verify_request_evidence, AuthoredSchemaIncompatibility, ValidatedSigningVersion,
 };
 pub use pack_difference::{
     PackMutationDifference, PackMutationKind, ValueShape, MAX_REPORTED_DIFFERENCES,
@@ -103,15 +103,17 @@ mod retry;
 
 pub const TRANSACT_CONFLICT_MAX_RETRIES: u32 = 3;
 mod schema_contract;
+pub mod schema_gate;
 mod schema_install;
 pub mod schema_introspection;
 mod schema_management;
+mod schema_view;
 mod self_config_permission;
 pub mod session_children;
 mod stored_create;
 mod subscription;
 pub mod transport_publication;
-pub(crate) mod transport_sentinel;
+pub mod transport_sentinel;
 mod txn;
 pub mod user_write;
 #[cfg(test)]
@@ -120,7 +122,10 @@ pub use acp::nac::NodePermission;
 pub use pack_effect::{PackApprovalError, PackEffectApprover, PackReplayTransport};
 pub use subscription::{GraphqlSubscription, SubscriptionEnd, SUBSCRIPTION_RENEWAL_PERIOD};
 pub use txn::TRACING_TARGET as TXN_TRACING_TARGET;
-pub use txn::{ResourceRelationship, VerifiedPackTransactionError, VerifiedPackTxn};
+pub use txn::{
+    reconcile_tool_permissions_as_node, ResourceRelationship, VerifiedPackTransactionError,
+    VerifiedPackTxn,
+};
 pub mod write_telemetry;
 
 pub fn is_transaction_step_unavailable<E>(error: &E) -> bool
@@ -138,6 +143,13 @@ where
     E: TransactionFailure + ?Sized,
 {
     retry::classified_transaction_conflict(error).is_some()
+}
+
+/// Whether `error` carries a permanent database write rejection (unique-index
+/// violation, invalid GraphQL request, or document constraint failure) rather
+/// than a transport, credential, or storage failure.
+pub fn is_permanent_write_rejection_error(error: &(dyn std::error::Error + 'static)) -> bool {
+    access_error(error).is_some_and(ConfigClientError::is_permanent_write_rejection)
 }
 
 /// The store's account of the race a conflict lost; it names the access and the winning
@@ -198,6 +210,10 @@ pub use schema_install::{
     preview_schema_install, schema_install_decision, schema_install_mismatch,
     schema_install_refusal, schema_request_admitted, SchemaInstallError, SchemaInstallMismatch,
     SchemaInstallPlan,
+};
+pub use schema_view::{
+    view_change_refusal, view_refusal, view_source_refusal, ReachedCollection, SchemaViewError,
+    SchemaViewRefusal, SchemaViewRefused, ViewSource, ViewStorage,
 };
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use txn::NativeOperationObservation;
@@ -334,6 +350,14 @@ impl EndpointMemory {
 
     fn bearer_lifetime(&self) -> std::time::Duration {
         std::time::Duration::from_secs(u64::from(self.0.bearer_lifetime_secs))
+    }
+
+    fn forget_bearer(&self) {
+        self.0
+            .bearer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
     }
 
     fn reuse_or_mint(&self, mint: impl FnOnce() -> Result<String>) -> Result<String> {
@@ -475,6 +499,15 @@ impl GraphqlEndpoint {
     /// **Must end with `/graphql`**: begin/commit/discard derive the REST base by stripping this suffix.
     pub fn url(&self) -> &str {
         &self.url
+    }
+
+    /// The genesis identifier from this endpoint's held delegation audience,
+    /// if one was reported.
+    pub fn held_genesis_id(&self) -> Option<String> {
+        self.delegation_audience
+            .record()
+            .audience
+            .and_then(|audience| audience.genesis_id)
     }
 
     /// Mint this endpoint's bearers with `lifetime`; a subscription is then
@@ -639,6 +672,13 @@ impl GraphqlEndpoint {
     }
 
     pub fn authorization(&self) -> Result<Option<String>> {
+        self.authorization_for(&self.delegation_audience.record())
+    }
+
+    fn authorization_for(
+        &self,
+        record: &gents_protocol::delegation_audience::HeldRecord,
+    ) -> Result<Option<String>> {
         if let Some(value) = &self.delegated_authorization {
             return Ok(Some(value.to_str()?.to_owned()));
         }
@@ -648,7 +688,6 @@ impl GraphqlEndpoint {
         let Some(capability) = &self.client_signing_capability else {
             return Err(ConfigClientError::ClientAgentSignerRequired);
         };
-        let record = self.delegation_audience.record();
         let authorization = match &record.audience {
             Some(node) => format!(
                 "Bearer {}",
@@ -781,14 +820,6 @@ pub trait ConfigRead: Send + Sync {
     ) -> Result<Value> {
         Err(ConfigClientError::ReadVariablesUnsupported)
     }
-
-    /// The hosting node's read-only `runtime_reader` access for `owner` when
-    /// this reader runs on the node that serves `owner` and is acting as a
-    /// different principal. Used only for node-scoped inventory counts that
-    /// never disclose unreadable documents to the caller.
-    fn runtime_reader_access(&self, _owner: &str) -> Option<ConfigAccess> {
-        None
-    }
 }
 
 #[async_trait::async_trait]
@@ -807,16 +838,6 @@ impl ConfigRead for ConfigAccess {
         variables: &Value,
     ) -> Result<Value> {
         self.execute_with_variables(document, variables).await
-    }
-
-    fn runtime_reader_access(&self, owner: &str) -> Option<ConfigAccess> {
-        let node = self.local_node()?;
-        if node.node_identity_did() != Some(owner) || self.actor_did().as_deref() == Some(owner) {
-            return None;
-        }
-        identity::Did::new(owner)
-            .ok()
-            .map(|did| ConfigAccess::local_as(node.clone(), did))
     }
 }
 
@@ -838,16 +859,6 @@ impl ConfigRead for ConfigApplyTxn<'_> {
     ) -> Result<Value> {
         graphql::ensure_query_document(document)?;
         self.execute_with_variables(document, variables).await
-    }
-
-    fn runtime_reader_access(&self, owner: &str) -> Option<ConfigAccess> {
-        let node = self.local_node()?;
-        if node.node_identity_did() != Some(owner) || self.actor_did() == Some(owner) {
-            return None;
-        }
-        identity::Did::new(owner)
-            .ok()
-            .map(|did| ConfigAccess::local_as(node.clone(), did))
     }
 }
 

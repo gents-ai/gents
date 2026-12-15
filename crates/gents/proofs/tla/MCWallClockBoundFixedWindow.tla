@@ -1,4 +1,0 @@
----- MODULE MCWallClockBoundFixedWindow ----
-EXTENDS WallClockBound
-
-====

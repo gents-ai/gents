@@ -1,4 +1,0 @@
----- MODULE MCInterruptLatchContentionStaleRebuild ----
-EXTENDS InterruptLatchContention
-
-====

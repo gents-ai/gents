@@ -163,7 +163,7 @@ function Unavailable({
     <div
       role="alert"
       data-testid="session-unavailable"
-      className="grid h-full place-items-center px-6"
+      className="grid h-full place-items-center px-page-gutter"
     >
       <div className="flex w-fit max-w-prose flex-col items-center gap-4">
         <div className="flex flex-col items-center gap-4 text-center">

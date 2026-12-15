@@ -1,6 +1,13 @@
 import { FileDiff } from "lucide-react";
 import { PanelEmpty } from "./PanelEmpty";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "@gents/ui/lib/utils";
 import type { SurfaceContext } from "@/app/surfaces";
 import { viewedFiles } from "@/app/viewedFiles";
@@ -72,7 +79,8 @@ function TurnDiffs({ shown }: { shown: ShownChanges }) {
   const listOpen = useFileListOpen();
   const home = useHomeDid();
   const remote = home !== null && shown.scope.nodeDid !== home;
-  const readAhead = useRecordedDiffReader(shown.scope);
+  const readRecorded = useRecordedDiffReader(shown.scope);
+  const readAhead = useEffectEvent((file: ChangedFile) => void readRecorded(file));
 
   /* Diffs above the chosen file load after it is scrolled to and push it
      down, so it is held at the top until the reader scrolls. Sections are
@@ -134,7 +142,7 @@ function TurnDiffs({ shown }: { shown: ShownChanges }) {
           .filter((entry) => entry.isIntersecting)
           .map((entry) => byPath.get((entry.target as HTMLElement).dataset.path!)!);
         if (!coming.length) return;
-        for (const file of coming) void readAhead(file);
+        for (const file of coming) readAhead(file);
       },
       { root: viewport, rootMargin: READ_AHEAD },
     );

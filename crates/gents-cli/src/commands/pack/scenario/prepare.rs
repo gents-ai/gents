@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use gents_pack::plugin::authority::{describe_manifold, resolved_manifold};
 use gents_pack::plugin::{BoundDir, PluginBudget, PluginRunner, PluginVerdict};
-use gents_toolcalls::plugin::executor::call_runner;
+use gents_plugin_exec::executor::call_runner;
 
 use super::manifest::ScenarioManifest;
 
@@ -315,7 +315,7 @@ mod tests {
             seed_fields: BTreeMap::from([("files".to_string(), "/files/0".to_string())]),
         };
 
-        let _guard = crate::commands::afterburner_build::compile_lock()
+        let _guard = gents_client_ops::test_support::compile_lock()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let (_, _, bound) = admit_prepare_step(

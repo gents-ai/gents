@@ -6,6 +6,38 @@ fn stage_replays_exact_previous_pin_selection() {
     family::replay::<Pin>(|case| move_pin(case.named, case.replacing, case.pin));
 }
 
+#[test]
+fn pin_handoff_replays_the_model() {
+    use gents_lean_vocab::families::pack_pin_migration_pin_handoff as family;
+    family::replay::<PinOutcome>(|case| {
+        pin_handoff(
+            case.staged,
+            case.pinned,
+            case.before_matches,
+            case.acp_permits,
+        )
+    });
+}
+
+#[test]
+fn the_publication_decision_replays_the_model() {
+    use gents_lean_vocab::families::pack_pin_migration_publication as family;
+    family::replay::<Pin, Publication>(|case| {
+        let pins: Vec<PinObservation> = case
+            .pins
+            .iter()
+            .map(|observed| PinObservation {
+                named: observed.named,
+                replacing: observed.replacing,
+                pin: observed.pin,
+                before_matches: observed.before_matches,
+                acp_permits: observed.acp_permits,
+            })
+            .collect();
+        publication(case.admitted, &pins)
+    });
+}
+
 #[nuclei::test]
 async fn publication_replays_the_model_with_the_signed_tools_owner() -> anyhow::Result<()> {
     use gents_documents::test_support::{AdmitAllProfiles, SignedHome};
@@ -77,9 +109,12 @@ async fn publication_replays_the_model_with_the_signed_tools_owner() -> anyhow::
         .user_access
         .transact_readonly("test.pin_migration.previous", |txn| {
             let coordinate = &next.coordinate;
-            Box::pin(async move { PreviousInstallation::read(txn, owner, coordinate).await })
+            Box::pin(
+                async move { PreviousInstallation::read_optional(txn, owner, coordinate).await },
+            )
         })
-        .await?;
+        .await?
+        .expect("the previous installation is recorded");
     home.user_access
         .add_actor_relationship("PackInstallation", &previous.doc_id, "reader", &reader_did)
         .await?;
@@ -121,8 +156,10 @@ async fn publication_replays_the_model_with_the_signed_tools_owner() -> anyhow::
             };
             let result = signer
                 .transact_signed_conflict_rebuild("test.pin_migration.publish", |txn| {
-                    let migration = migration.as_ref();
-                    Box::pin(async move { apply(migration, txn, owner, &AdmitAllProfiles).await })
+                    let (migration, next) = (migration.as_ref(), &next);
+                    Box::pin(async move {
+                        apply(migration, txn, owner, Some(next), &AdmitAllProfiles).await
+                    })
                 })
                 .await;
             let (_, observed) = home

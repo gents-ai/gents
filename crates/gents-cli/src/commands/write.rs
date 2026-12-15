@@ -3,11 +3,10 @@ use anyhow::Result;
 use gents_loop::tool::Tool;
 
 pub(crate) async fn write(args: WriteArgs) -> Result<()> {
-    let call: gents_toolcalls::plugin::application_write::WriteParams =
-        serde_json::from_str(&args.call)?;
+    let call: gents_plugin_exec::application_write::WriteParams = serde_json::from_str(&args.call)?;
     let (access, _) =
         crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    let tool = gents_toolcalls::plugin::application_write::WriteTool::new(
+    let tool = gents_plugin_exec::application_write::WriteTool::new(
         access,
         args.collections.into_iter().collect(),
         None,

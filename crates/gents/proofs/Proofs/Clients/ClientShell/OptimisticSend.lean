@@ -721,14 +721,15 @@ theorem compose_draws_sending_row {s s' : State} {id : Nat} (h : Reachable s)
 
 /-! ### A client whose reply carries no row: the terminal shell -/
 
-/-- How the runtime ended the request of a message before claiming it: interrupted (by a
-stop, or removed by its author), refused at admission, expired in the queue, or replaced by
-another request. -/
+/-- How the runtime ended the request of a message before claiming it: interrupted by a stop,
+removed by its author, refused at admission, expired in the queue, or replaced by another
+request. -/
 inductive Ending where
   | interrupted
   | failed
   | expired
   | replaced
+  | removed
   deriving DecidableEq, Repr
 
 /-- What the shell's own line shows: its message's view, or how its request ended. -/
@@ -740,11 +741,12 @@ inductive Drawn where
 /-- The line a client draws for its own message when its reply carries no row of the session,
 or none. `published` is whether the transcript holds the session's row for the message's
 identity; `ended` is how the runtime ended the message's request before claiming it, once the
-client has read that.
+client has read that; `listed` is whether the client's last read of the session's queue lists
+it.
 
 Decisions (user, the terminal shell): the line is drawn at compose and looks like a sent line
-until the session's row of the same identity takes its place; a failed one stays, shown not
-sent with Retry and Discard; a discarded one draws nothing. The shell's reply is the request
+until the session's row of the same identity takes its place; a failed one, or one the queue
+lists, shows in the strip instead (`inStrip`); a discarded one draws nothing. The shell's reply is the request
 receipt, which names the request but carries no row, and a queued request's message is
 published only when its turn starts, so a confirmed message keeps its line until its row
 lands (`own_line_outlives_the_reply`). The desktop's reply carries the row, so there
@@ -757,40 +759,77 @@ request it ended before claiming never publishes its message, and a resend under
 returns the ended request (`send_client_request`), which never runs. That line shows the
 message not sent with how it ended and offers neither Retry nor Discard
 (`ended_line_is_never_sent`), as the desktop draws the request's own input not sent with its
-state, and stops being an own line (`endOwn`); a replaced one draws nothing, as the desktop
-hides it. -/
-def ownLine (status : Status) (published : Bool) (ended : Option Ending) : Option Drawn :=
+state, and stops being an own line (`endOwn`); a replaced or removed one draws nothing, as the
+desktop hides it. -/
+def ownLine (status : Status) (published : Bool) (ended : Option Ending) (listed : Bool) :
+    Option Drawn :=
   match published, status, ended with
   | true, _, _ => none
   | false, .discarded, _ => none
   | false, _, some .replaced => none
+  | false, _, some .removed => none
   | false, _, some ending => some (.ended ending)
-  | false, status, none => some (.view (view status false false).shown)
+  | false, .failed, none => none
+  | false, status, none => if listed then none else some (.view (view status false false).shown)
 
-/-- The reply never removes the line: a confirmed message the session has not published
-still draws it. -/
+/-- Whether a message shows as a row of the shell's strip above the composer: while the runtime
+lists it as the person's queued message (`listed`, from the client's read of the session's
+queue), or once it failed, offering Retry and Discard there.
+
+Decisions (user, the terminal shell): a message of the person's is in one place at a time.
+A queued or not-sent message is a strip row, where the person edits, steers, removes, retries
+or discards it, and its own line draws nothing meanwhile (`ownLine`); the line stays the
+client's record of the message, so once the queue no longer lists it, it draws again until the
+session's row takes its place (TLA `ShellOptimisticLine`, RED `DropWhenListed`). A message the
+author removed draws nothing anywhere, as the desktop hides it. A request that ended unclaimed
+for another reason keeps its ended line in the transcript: there is nothing left to act on. -/
+def inStrip (status : Status) (published : Bool) (ended : Option Ending) (listed : Bool) : Bool :=
+  !published && ended.isNone && (listed || status == .failed)
+
+/-- The reply never removes the line: a confirmed message the session has not published and
+the queue does not list still draws it. -/
 theorem own_line_outlives_the_reply (m : Message) (kept : m.status ≠ .discarded) :
-    ownLine (onReply true m).status false none = some (.view .delivered) := by
+    ownLine (onReply true m).status false none false = some (.view .delivered) := by
   simp [onReply, kept, ownLine, view]
 
-theorem own_line_yields_to_the_row (status : Status) (ended : Option Ending) :
-    ownLine status true ended = none := by
+theorem own_line_yields_to_the_row (status : Status) (ended : Option Ending) (listed : Bool) :
+    ownLine status true ended listed = none := by
   simp [ownLine]
 
-/-- The shell's line is the desktop's kept row, except that a confirmed message whose row has
-not landed still draws it. -/
+/-- Off the strip, the shell's line is the desktop's kept row, except that a confirmed message
+whose row has not landed still draws it; a failed message moves to the strip instead. -/
 theorem own_line_is_kept_row_until_confirmed (status : Status) (published : Bool) :
-    ownLine status published none = (keptRow status false published).map Drawn.view ∨
-      (status = .confirmed ∧ published = false) := by
-  cases status <;> cases published <;> simp [ownLine, keptRow, view]
+    ownLine status published none false = (keptRow status false published).map Drawn.view ∨
+      (status = .confirmed ∧ published = false) ∨
+      (status = .failed ∧ published = false ∧ inStrip status published none false = true) := by
+  cases status <;> cases published <;> simp [ownLine, keptRow, view, inStrip]
 
 /-- A message whose request ended unclaimed never looks sent or pending. -/
 theorem ended_line_is_never_sent (status : Status) (published : Bool) (ending : Ending)
-    (token : ViewToken) : ownLine status published (some ending) ≠ some (.view token) := by
+    (listed : Bool) (token : ViewToken) :
+    ownLine status published (some ending) listed ≠ some (.view token) := by
   cases status <;> cases published <;> cases ending <;> simp [ownLine]
 
-/-- How a client reads the end of its message's request from the request's `state` and whether
-it was ever `claimed`: an ending only for a terminal request the runtime never claimed, since a
+/-- A message in the strip draws no own line, so it never shows twice. -/
+theorem a_message_in_the_strip_draws_no_own_line (status : Status) (published : Bool)
+    (ended : Option Ending) (listed : Bool) (strip : inStrip status published ended listed = true) :
+    ownLine status published ended listed = none := by
+  cases status <;> cases published <;> cases listed <;> cases ended <;>
+    simp_all [ownLine, inStrip]
+
+/-- A kept message the session has not published, whose request has not ended, shows: as its
+own line or as a strip row. -/
+theorem a_kept_message_shows (status : Status) (listed : Bool) (kept : status ≠ .discarded) :
+    (ownLine status false none listed).isSome ∨ inStrip status false none listed = true := by
+  cases status <;> cases listed <;> simp_all [ownLine, inStrip]
+
+theorem an_authors_removal_draws_no_own_line (status : Status) (published listed : Bool) :
+    ownLine status published (some .removed) listed = none := by
+  cases status <;> cases published <;> simp [ownLine]
+
+/-- How a client reads the end of its message's request from the request's `state`, whether it
+was ever `claimed`, and whether the runtime recorded that its author `removed` it from the queue
+(`removed_by_author`): an ending only for a terminal request the runtime never claimed, since a
 claimed request publishes its message first (`publish_authored_message` needs the claim).
 
 External premise: an unclaimed end publishes nothing under the request's own identity. A
@@ -798,18 +837,18 @@ request folded into a running turn ends `superseded` unclaimed, and the head's t
 its text as the head's own row, so its line is `replaced`: the own line yields to that row.
 The shell reads the request's end and the session's rows in separate reads, so until both are
 read the text may briefly show nowhere or twice. -/
-def endedUnclaimed (state : RequestState) (claimed : Bool) : Option Ending :=
+def endedUnclaimed (state : RequestState) (claimed removed : Bool) : Option Ending :=
   if claimed then none
   else
     match state with
-    | .interrupted => some .interrupted
+    | .interrupted => some (if removed then .removed else .interrupted)
     | .failed => some .failed
     | .dead => some .expired
     | .superseded => some .replaced
     | _ => none
 
-theorem claimed_request_never_ended_unclaimed (state : RequestState) :
-    endedUnclaimed state true = none := by
+theorem claimed_request_never_ended_unclaimed (state : RequestState) (removed : Bool) :
+    endedUnclaimed state true removed = none := by
   simp [endedUnclaimed]
 
 /-- Whether the shell's tab shows its agent working: while a message it sent is `pending`, or
@@ -1195,13 +1234,16 @@ def endingToken : Ending → String
   | .failed => "failed"
   | .expired => "expired"
   | .replaced => "replaced"
+  | .removed => "removed"
 
 def ownLineCasesJson : Json :=
   toJson (allStatuses.flatMap fun status => [false, true].flatMap fun published =>
-    [none, some Ending.interrupted, some .failed, some .expired, some .replaced].map fun ended =>
+    [none, some Ending.interrupted, some .failed, some .expired, some .replaced,
+      some .removed].flatMap fun ended => [false, true].map fun listed =>
     Json.mkObj [("status", toJson (statusToken status)), ("published", toJson published),
-      ("ended", toJson (ended.map endingToken)),
-      ("line", match ownLine status published ended with
+      ("ended", toJson (ended.map endingToken)), ("listed", toJson listed),
+      ("strip", toJson (inStrip status published ended listed)),
+      ("line", match ownLine status published ended listed with
         | some (.view token) => Json.mkObj [("view", toJson (viewTokenString token))]
         | some (.ended ending) => Json.mkObj [("ended", toJson (endingToken ending))]
         | none => Json.null)])

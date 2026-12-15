@@ -78,7 +78,7 @@ pub async fn recover_outcomes_with_access(
             .map(|fire| {
                 format!(
                     r#""{}""#,
-                    gents_store::graphql::escape_graphql_string(&fire.identity.outcome_id())
+                    gents_store::graphql::escape_graphql_string(&fire.outcome_id())
                 )
             })
             .collect::<rapidhash::RapidHashSet<_>>()
@@ -96,7 +96,7 @@ pub async fn recover_outcomes_with_access(
             .iter()
             .filter_map(|row| row["handoff_id"].as_str().map(str::to_owned))
             .collect::<rapidhash::RapidHashSet<_>>();
-        fires.retain(|fire| !published_outcomes.contains(&fire.identity.outcome_id()));
+        fires.retain(|fire| !published_outcomes.contains(&fire.outcome_id()));
 
         if !fires.is_empty() {
             let request_ids = fires

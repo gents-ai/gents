@@ -1,4 +1,0 @@
----- MODULE MCStoreHandoffHolderOutlivesAck ----
-EXTENDS StoreHandoff
-
-====

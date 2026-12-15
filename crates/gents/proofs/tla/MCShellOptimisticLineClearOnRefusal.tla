@@ -1,4 +1,0 @@
----- MODULE MCShellOptimisticLineClearOnRefusal ----
-EXTENDS ShellOptimisticLine
-
-====

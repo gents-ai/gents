@@ -1,6 +1,7 @@
 import {
   listenToWindow,
   NOTIFICATION_CLICKED_EVENT,
+  type NotificationClick,
   macNotificationPermission,
   notificationsGranted,
   requestMacNotifications,
@@ -21,8 +22,9 @@ export const systemBlocked = () =>
 export type Notice = {
   title: string;
   body?: string;
-  /** called when the notification is clicked, where the platform says so */
-  onClick?: () => void;
+  /** called when the notification is clicked, where the platform says so,
+      with the view the click opens in where the shell chose another */
+  onClick?: (window?: string) => void;
   /** where the platform can, this notice takes the place of the one this
       window showed last under the same key, and only its click is routed */
   replaces?: string;
@@ -52,20 +54,22 @@ export type NotifyPlatform = {
    keeps a notice in Notification Center for as long as the person lets it */
 const CLICKS_KEPT = 64;
 
-export function clickRouter(listen: (heard: (id: string) => void) => Promise<unknown>) {
-  const clicks = new Map<string, () => void>();
+export function clickRouter(
+  listen: (heard: (click: NotificationClick) => void) => Promise<unknown>,
+) {
+  const clicks = new Map<string, (window?: string) => void>();
   let listening: Promise<unknown> | null = null;
   return {
     /** waits on `onClick` under a new id, or under `replaces` in place of
         the click last waited on there, once the view is listening */
     async expect(
-      onClick: (() => void) | undefined,
+      onClick: ((window?: string) => void) | undefined,
       replaces?: string,
     ): Promise<string> {
-      listening ??= listen((id) => {
+      listening ??= listen(({ id, window }) => {
         const clicked = clicks.get(id);
         clicks.delete(id);
-        clicked?.();
+        clicked?.(window);
       });
       await listening;
       const id = replaces ?? crypto.randomUUID();
@@ -86,7 +90,7 @@ export function clickRouter(listen: (heard: (id: string) => void) => Promise<unk
 }
 
 const macClicks = clickRouter((heard) =>
-  listenToWindow<string>(NOTIFICATION_CLICKED_EVENT, heard),
+  listenToWindow<NotificationClick>(NOTIFICATION_CLICKED_EVENT, heard),
 );
 
 const desktop: NotifyPlatform = {

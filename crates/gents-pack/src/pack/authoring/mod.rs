@@ -4,6 +4,7 @@ pub mod edit;
 pub mod export;
 pub mod inspect;
 pub mod names;
+pub mod pages;
 pub mod scaffold;
 pub mod source;
 pub mod template;
@@ -23,8 +24,6 @@ pub use inspect::{preview_config, verify_located_pack, verify_pack_file};
 pub use names::{pack_name, to_snake_case, Names};
 pub use scaffold::{scaffold, tool_markdown, write_plugin_source, ScaffoldInput, ScaffoldReport};
 pub use source::{
-    add_plugin_source, manifest_entry, materialize_plugin_source, open_built_plugin_source,
-    plugin_source_build_root, prepare_plugin_source, remove_plugin_source_build_root,
-    PreparedPluginSource,
+    add_source_plugin, manifest_entry, materialize_plugin_layout, tool_markdown_body, PluginLayout,
 };
 pub use template::Template;

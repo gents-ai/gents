@@ -74,6 +74,212 @@ pub fn cursor_may_advance(all_visible: bool, outcome: SourceProbeOutcome, admitt
     }
 }
 
+/// Lean `EventDelivery.TenantProbe.ProbeMode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProbeMode {
+    BoundedAtAuthRev,
+    LegacyDeferUnreadable,
+}
+
+/// Lean `Conformance.MultiTenantProbe.ProbeOutcomeKind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProbeOutcomeKind {
+    VisibleMatch,
+    VisibleMiss,
+    NotVisibleToActor,
+    TransientError,
+}
+
+impl ProbeOutcomeKind {
+    pub fn from_source_probe(outcome: SourceProbeOutcome) -> Self {
+        match outcome {
+            SourceProbeOutcome::Matched => Self::VisibleMatch,
+            SourceProbeOutcome::FilterMiss => Self::VisibleMiss,
+            SourceProbeOutcome::Unreadable => Self::NotVisibleToActor,
+        }
+    }
+}
+
+/// Lean `EventDelivery.TenantProbe.ActorProbeAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActorProbeAction {
+    Deliver,
+    SettleFilterMiss,
+    SuppressAtCurrentAuthRev,
+    DeferUnreadableSpin,
+    RetryTransient,
+    SkipTenantSuspended,
+    SkipAlreadySeen,
+    SkipSuppressedAtCurrentAuthRev,
+}
+
+/// Lean `EventDelivery.TenantProbe.decideActorProbe`:
+/// pure finite-domain probe decision for one `(collection, trigger_id, actor_did, doc)`
+/// checking BOTH `actor_tenant_active` and `source_tenant_active`, `already_seen`,
+/// `suppressed_at_current_rev`, and `outcome`.
+pub fn decide_actor_probe(
+    mode: ProbeMode,
+    actor_tenant_active: bool,
+    source_tenant_active: bool,
+    already_seen: bool,
+    suppressed_at_current_rev: bool,
+    outcome: ProbeOutcomeKind,
+) -> ActorProbeAction {
+    if !actor_tenant_active || !source_tenant_active {
+        ActorProbeAction::SkipTenantSuspended
+    } else if already_seen {
+        ActorProbeAction::SkipAlreadySeen
+    } else if suppressed_at_current_rev {
+        ActorProbeAction::SkipSuppressedAtCurrentAuthRev
+    } else {
+        match outcome {
+            ProbeOutcomeKind::VisibleMatch => ActorProbeAction::Deliver,
+            ProbeOutcomeKind::VisibleMiss => ActorProbeAction::SettleFilterMiss,
+            ProbeOutcomeKind::NotVisibleToActor => match mode {
+                ProbeMode::BoundedAtAuthRev => ActorProbeAction::SuppressAtCurrentAuthRev,
+                ProbeMode::LegacyDeferUnreadable => ActorProbeAction::DeferUnreadableSpin,
+            },
+            ProbeOutcomeKind::TransientError => ActorProbeAction::RetryTransient,
+        }
+    }
+}
+
+/// Lean `EventDelivery.TenantProbe.DocObservation`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocObservation {
+    pub seen: bool,
+    pub admitted: bool,
+    pub suppressed_at_rev: Option<u64>,
+    pub probe_count: u64,
+    pub defer_count: u64,
+}
+
+impl DocObservation {
+    pub fn is_suppressed_at(&self, auth_rev: u64) -> bool {
+        self.suppressed_at_rev == Some(auth_rev)
+    }
+}
+
+/// Lean `EventDelivery.TenantProbe.stepDoc`.
+pub fn step_doc_observation(
+    mode: ProbeMode,
+    actor_tenant_active: bool,
+    source_tenant_active: bool,
+    obs: DocObservation,
+    auth_rev: u64,
+    outcome: ProbeOutcomeKind,
+    admitted: bool,
+) -> DocObservation {
+    match decide_actor_probe(
+        mode,
+        actor_tenant_active,
+        source_tenant_active,
+        obs.seen,
+        obs.is_suppressed_at(auth_rev),
+        outcome,
+    ) {
+        ActorProbeAction::SkipTenantSuspended
+        | ActorProbeAction::SkipAlreadySeen
+        | ActorProbeAction::SkipSuppressedAtCurrentAuthRev => obs,
+        ActorProbeAction::Deliver => {
+            if admitted {
+                DocObservation {
+                    seen: true,
+                    admitted: true,
+                    suppressed_at_rev: None,
+                    probe_count: obs.probe_count + 1,
+                    defer_count: obs.defer_count,
+                }
+            } else {
+                DocObservation {
+                    probe_count: obs.probe_count + 1,
+                    ..obs
+                }
+            }
+        }
+        ActorProbeAction::SettleFilterMiss => DocObservation {
+            seen: true,
+            suppressed_at_rev: None,
+            probe_count: obs.probe_count + 1,
+            ..obs
+        },
+        ActorProbeAction::SuppressAtCurrentAuthRev => DocObservation {
+            suppressed_at_rev: Some(auth_rev),
+            probe_count: obs.probe_count + 1,
+            ..obs
+        },
+        ActorProbeAction::DeferUnreadableSpin => DocObservation {
+            probe_count: obs.probe_count + 1,
+            defer_count: obs.defer_count + 1,
+            ..obs
+        },
+        ActorProbeAction::RetryTransient => DocObservation {
+            probe_count: obs.probe_count + 1,
+            ..obs
+        },
+    }
+}
+
+/// Lean `EventDelivery.TenantProbe.ArrivalSlot`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArrivalSlot {
+    pub pos: u64,
+    pub doc_id: String,
+}
+
+/// Lean `EventDelivery.TenantProbe.isContiguousFrom`.
+pub fn is_contiguous_from(mut expected: u64, journal: &[ArrivalSlot]) -> bool {
+    for slot in journal {
+        if slot.pos != expected {
+            return false;
+        }
+        expected += 1;
+    }
+    true
+}
+
+/// Advance `cursor` across a contiguous slice starting at `start_pos` where
+/// every slot's observation has `seen == true`; never skips past a suppressed,
+/// unseen, or missing slot (Lean `EventDelivery.TenantProbe.advanceCursorPrefix`).
+pub fn advance_cursor_prefix_from<F>(
+    start_pos: u64,
+    docs: F,
+    mut cursor: u64,
+    journal: &[ArrivalSlot],
+) -> u64
+where
+    F: Fn(&str) -> bool,
+{
+    if !is_contiguous_from(start_pos, journal) {
+        return cursor;
+    }
+    for slot in journal {
+        if slot.pos <= cursor {
+            continue;
+        }
+        if docs(&slot.doc_id) {
+            cursor = slot.pos;
+        } else {
+            break;
+        }
+    }
+    cursor
+}
+
+/// Lean `EventDelivery.TenantProbe.advanceCursorPrefix`: advances `cursor` only
+/// across a contiguous journal starting at `1` where every slot's observation
+/// has `seen == true`; never skips past a suppressed or unseen slot and rejects
+/// partial slices.
+pub fn advance_cursor_prefix<F>(docs: F, cursor: u64, journal: &[ArrivalSlot]) -> u64
+where
+    F: Fn(&str) -> bool,
+{
+    advance_cursor_prefix_from(1, docs, cursor, journal)
+}
+
 /// Outcome of probing a source document inside a read snapshot, carrying the
 /// composite version CID on a match.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,6 +428,15 @@ pub(crate) fn seed_after(head: Option<&str>) -> String {
     head.unwrap_or("0").to_owned()
 }
 
+fn consumer_tenant_id(consumer: &EventConsumer) -> Option<&str> {
+    let key = match consumer {
+        EventConsumer::Trigger { trigger_id } => trigger_id.as_str(),
+        EventConsumer::CallbackBinding { binding_id } => binding_id.as_str(),
+    };
+    let (tenant_id, _) = gents_protocol::trigger_delivery::split_scoped_automation_key(key);
+    (!tenant_id.is_empty()).then_some(tenant_id)
+}
+
 /// The caller has checked that no cursor exists and resolved
 /// `writer_agent_did`, the consumer's selected Agent, in this transaction.
 pub(crate) async fn seed_for_source(
@@ -271,10 +486,23 @@ pub(crate) async fn seed_for_source(
         &json!({"input": cursor}), gents_protocol::schemas::EVENT_SOURCE_CURSOR,
     ).await?;
     let doc_id = gents_store::graphql::created_doc_id(&response, "EventSourceCursor")?;
-    let node_doc = super::configuration_node_doc(txn, owner, node_binding).await?;
-    let agent = identity::Did::new(writer_agent_did)?;
-    txn.add_resource_relationship("EventSourceCursor", &doc_id, "parent", "nodes", &node_doc)
+    let (parent_rel, parent_res, parent_doc) =
+        super::desired_state::resolve_parent_resource_in_txn(
+            txn,
+            owner,
+            consumer_tenant_id(consumer),
+            node_binding,
+        )
         .await?;
+    let agent = identity::Did::new(writer_agent_did)?;
+    txn.add_resource_relationship(
+        "EventSourceCursor",
+        &doc_id,
+        parent_rel,
+        parent_res,
+        &parent_doc,
+    )
+    .await?;
     txn.add_actor_relationship("EventSourceCursor", &doc_id, "writer", &agent)
         .await?;
     Ok(CursorRecord { doc_id, cursor })
@@ -397,7 +625,8 @@ pub(crate) async fn checkpoint_prefix_for_binding(
         let entries = page["entries"]
             .as_array()
             .context("journal omitted entries")?;
-        let mut visible = 0u64;
+        let mut page_slots = Vec::with_capacity(entries.len());
+        let mut settled_docs = rapidhash::RapidHashSet::default();
         for entry in entries {
             let position: u64 = entry["cursor"]
                 .as_str()
@@ -410,11 +639,15 @@ pub(crate) async fn checkpoint_prefix_for_binding(
                 position > after && position <= next,
                 "arrival outside native page"
             );
-            visible += 1;
             let doc_id = entry["docID"]
                 .as_str()
                 .context("arrival omitted document ID")?;
+            page_slots.push(ArrivalSlot {
+                pos: position,
+                doc_id: doc_id.to_owned(),
+            });
             if admitted_arrival(txn, owner, consumer, collection, doc_id).await? {
+                settled_docs.insert(doc_id.to_owned());
                 continue;
             }
             if !enabled {
@@ -423,7 +656,17 @@ pub(crate) async fn checkpoint_prefix_for_binding(
             let outcome = probe_document_in_txn(txn, collection, doc_id, filter.as_deref())
                 .await?
                 .outcome();
-            if cursor_may_advance(true, outcome, false) {
+            let stepped = step_doc_observation(
+                ProbeMode::BoundedAtAuthRev,
+                true,
+                true,
+                DocObservation::default(),
+                0,
+                ProbeOutcomeKind::from_source_probe(outcome),
+                false,
+            );
+            if stepped.seen {
+                settled_docs.insert(doc_id.to_owned());
                 continue;
             }
             if outcome == SourceProbeOutcome::Matched
@@ -432,16 +675,26 @@ pub(crate) async fn checkpoint_prefix_for_binding(
                 && position == through_position
             {
                 excluded_busy = true;
+                settled_docs.insert(doc_id.to_owned());
                 continue;
             }
             return Ok(false);
         }
         let end = next.min(through_position);
-        let all_visible = visible == end - after;
-        if !cursor_may_advance(all_visible, SourceProbeOutcome::FilterMiss, false) {
+        let expected_len = usize::try_from(end.saturating_sub(after)).unwrap_or(usize::MAX);
+        if page_slots.len() != expected_len {
             return Ok(false);
         }
-        after = end;
+        let advanced = advance_cursor_prefix_from(
+            after.saturating_add(1),
+            |doc_id| settled_docs.contains(doc_id),
+            after,
+            &page_slots,
+        );
+        if advanced != end {
+            return Ok(false);
+        }
+        after = advanced;
     }
     persist_checkpoint(txn, owner, consumer, collection, through, agent_did).await?;
     Ok(true)
@@ -478,6 +731,8 @@ async fn admitted_arrival(
             .await;
         }
     };
+    let (_, logical_trigger_id) =
+        gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
     let identity = gents_protocol::trigger_delivery::FireIdentity {
         owner_did: owner.into(),
         trigger_id: trigger_id.into(),
@@ -499,7 +754,7 @@ async fn admitted_arrival(
         receipts.len() == 1
             && receipts[0]["request_id"] == request_id
             && receipts[0]["owner_did"] == owner
-            && receipts[0]["trigger_id"] == trigger_id
+            && receipts[0]["trigger_id"] == logical_trigger_id
             && receipts[0]["source_collection"] == source_collection
             && receipts[0]["source_doc_id"] == source_doc_id,
         "arrival receipt disagrees with canonical identity"

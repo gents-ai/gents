@@ -639,4 +639,31 @@ theorem pending_rejection_requires_the_selected_managed_agent
     pendingRejectionOutcome s = .invalidAgent := by
   simp [pendingRejectionOutcome, h]
 
+namespace WatcherReport
+
+inductive Rejection where
+  | terminalized
+  | notMatched
+  deriving DecidableEq, Repr
+
+/-- The Agent's pending-row mutation can match at most one row. A row
+hidden by revocation and a row removed before the mutation both match zero. -/
+def confirmed (updated : Bool) : Rejection :=
+  if updated then .terminalized else .notMatched
+
+/-- The watcher reports only a terminalization confirmed by the Agent's
+transaction. A revoked or absent row cannot attest to one. -/
+def report (rejection : Rejection) : Bool :=
+  rejection == .terminalized
+
+/-- Invalid identities fail before the transaction. A valid identity with
+no visible row gets the same silent result from the mutation as from selection. -/
+theorem no_report_for_hidden (s : PendingRejectionSelection) :
+    (match pendingRejectionOutcome s with
+      | .invalidAgent => false
+      | .notMatched => report (confirmed false)) = false := by
+  cases pendingRejectionOutcome s <;> rfl
+
+end WatcherReport
+
 end Request.CrossActorAuthorization

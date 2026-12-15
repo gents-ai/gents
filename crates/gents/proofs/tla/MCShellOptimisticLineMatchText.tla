@@ -1,4 +1,0 @@
----- MODULE MCShellOptimisticLineMatchText ----
-EXTENDS ShellOptimisticLine
-
-====

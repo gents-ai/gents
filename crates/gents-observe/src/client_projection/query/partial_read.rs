@@ -4,7 +4,7 @@ use super::collection_roots::{decode_view_root, replace_collection_roots, root, 
 use super::snapshot_loaders::{complete_access_snapshot_requests, selected_node_root};
 use super::*;
 use crate::client_projection::store::request_in_scope;
-use gents_automation::views::GoalRows;
+use gents_documents::views::automation::GoalRows;
 use gents_documents::views::config::NodeList;
 use gents_protocol::document_query::QuerySet;
 use gents_protocol::operations::session::SessionListInput;

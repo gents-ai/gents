@@ -338,7 +338,7 @@ const CLI_DEADLINE: Duration = Duration::from_secs(600);
 
 /// Init stage boundaries stay visible so a timed-out initialization names the
 /// stage it stopped in.
-const CLI_LOG: &str = "error,gents_server::commands::init=info";
+const CLI_LOG: &str = "error,gents_client_ops::init=info";
 
 fn cli_command(home_dir: &Path, args: &[&str], envs: &[(&str, &str)]) -> Command {
     let mut command = Command::new(cli_bin());

@@ -1,4 +1,0 @@
----- MODULE MCSharedOwnerHotCounterRetryAmbiguous ----
-EXTENDS SharedOwnerHotCounter
-
-====

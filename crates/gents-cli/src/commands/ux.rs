@@ -1,5 +1,5 @@
 //! `gents config pack ux`: inspect, lint, and preview DefraDB `Page` documents
-//! on a node (`gents_server::packs::ux_pages`, `gents_pack::plugin::ux::page`).
+//! on a node (`gents_client_ops::packs::ux_pages`, `gents_pack::plugin::ux::page`).
 
 use anyhow::{Context as _, Result};
 
@@ -17,15 +17,15 @@ pub(crate) async fn dispatch(command: UxCommand) -> Result<()> {
 async fn list(args: UxListArgs) -> Result<()> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     let (access, home) = crate::resolve_config_access(Some(&home), None).await?;
-    let node_did = crate::packs::local_home_node_did(&home)?;
-    let plugins = crate::packs::ux_pages(access, node_did).await?;
+    let node_did = gents_client_ops::packs::local_home_node_did(&home)?;
+    let plugins = gents_client_ops::packs::ux_pages(access, node_did).await?;
     crate::print_json(&serde_json::json!({ "home": home, "plugins": plugins }))
 }
 
 async fn module(args: UxModuleArgs) -> Result<()> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     let (access, home) = crate::resolve_config_access(Some(&home), None).await?;
-    let node_did = crate::packs::local_home_node_did(&home)?;
+    let node_did = gents_client_ops::packs::local_home_node_did(&home)?;
     let page = gents_pack::plugin::ux::page::find(&access, &node_did, &args.id).await?;
     crate::print_json(&serde_json::to_value(
         gents_pack::plugin::ux::page::module(&page),
@@ -38,7 +38,7 @@ async fn preview(args: UxPreviewArgs) -> Result<()> {
 
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     let (access, home) = crate::resolve_config_access(Some(&home), None).await?;
-    let node_did = crate::packs::local_home_node_did(&home)?;
+    let node_did = gents_client_ops::packs::local_home_node_did(&home)?;
     let target = preview::resolve_target(&access, &node_did, &args.target).await?;
     let rerun = format!(
         "gents config pack ux preview {} --home {} --out {}",

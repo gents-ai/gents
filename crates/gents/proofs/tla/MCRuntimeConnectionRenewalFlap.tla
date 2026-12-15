@@ -1,4 +1,0 @@
----- MODULE MCRuntimeConnectionRenewalFlap ----
-EXTENDS RuntimeConnectionTransport
-
-====

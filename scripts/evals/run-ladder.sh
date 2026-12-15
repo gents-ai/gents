@@ -2,7 +2,8 @@
 # Run native onboarding evals with a live browser or terminal view.
 #
 #   scripts/evals/run-ladder.sh [SUITE|all|list] [TRIALS] [CONCURRENCY]
-#       [--backend TARGET | --target TARGET] [--trials N] [--concurrency N] [--suites-dir DIR]
+#       [--backend TARGET | --target TARGET] [--trials N] [--concurrency N]
+#       [--scope auto|pooled|dedicated] [--trial-timeout SECS] [--suites-dir DIR]
 #
 # Defaults: 3 trials per case; 4 trials at once (floor(4 / PER_TRIAL) when
 # GENTS_EVAL_PER_TRIAL is set); train + validation.
@@ -13,9 +14,11 @@
 # GENTS_EVAL_TARGET_FILE: target JSON path; overrides scripts/evals/targets/TARGET.json.
 # GENTS_EVAL_SUITES_DIR: the directory that holds the suites when --suites-dir is not given.
 # GENTS_EVAL_SHARD: 1/2 or 2/2 splits the selected suites across two launchers.
-# GENTS_EVAL_HOME / GENTS_EVAL_PORT: isolated home / optional fixed port.
+# GENTS_EVAL_HOME: isolated home directory for the batch.
 # GENTS_EVAL_PER_TRIAL: concurrent calls per trial; unset, each trial's backend
 #   leaves max_concurrent to the shipped default, as `gents init` writes it.
+# GENTS_EVAL_TRIAL_TIMEOUT: per-trial wall-clock timeout in seconds (default 2400;
+#   set to 0 or empty to disable).
 # GENTS_EVAL_REASONING overrides the target profile's reasoning_effort (defaulting to high), and GENTS_EVAL_TEMPERATURE defaults to 1.
 #   Set GENTS_EVAL_TOP_P to override the provider's nucleus sampling default.
 #   An empty temperature or top_p leaves that parameter to the provider.
@@ -44,6 +47,8 @@ set -euo pipefail
 usage() { awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit "${1:-2}"; }
 POSITIONAL=()
 TARGET=${GENTS_EVAL_TARGET:-workstation-1}
+SCOPE=${GENTS_EVAL_SCOPE:-auto}
+TRIAL_TIMEOUT=${GENTS_EVAL_TRIAL_TIMEOUT-2400}
 NAMED_TRIALS=
 NAMED_CONCURRENCY=
 while [ $# -gt 0 ]; do
@@ -51,6 +56,8 @@ while [ $# -gt 0 ]; do
     --backend|--target) [ $# -ge 2 ] || usage; TARGET=$2; shift 2 ;;
     --trials) [ $# -ge 2 ] || usage; NAMED_TRIALS=$2; shift 2 ;;
     --concurrency) [ $# -ge 2 ] || usage; NAMED_CONCURRENCY=$2; shift 2 ;;
+    --scope) [ $# -ge 2 ] || usage; SCOPE=$2; shift 2 ;;
+    --trial-timeout) [ $# -ge 2 ] || usage; TRIAL_TIMEOUT=$2; shift 2 ;;
     --suites-dir) [ $# -ge 2 ] || usage; export GENTS_EVAL_SUITES_DIR=$2; shift 2 ;;
     -h|--help) usage 0 ;;
     --*) usage ;;
@@ -60,8 +67,9 @@ done
 [ ${#POSITIONAL[@]} -le 3 ] || usage
 SELECTION=${POSITIONAL[0]:-all}
 
-ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-SUITES="$ROOT/scripts/evals/suites.py"
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+SUITES="$HERE/suites.py"
 SHA=${GENTS_EVAL_SHA:-$(git -C "$ROOT" rev-parse --short HEAD)}
 TRIALS=${NAMED_TRIALS:-${POSITIONAL[1]:-3}}
 CONCURRENCY=${NAMED_CONCURRENCY:-${POSITIONAL[2]:-4}}
@@ -69,27 +77,6 @@ PER_TRIAL=${GENTS_EVAL_PER_TRIAL:-}
 SPLITS=${GENTS_EVAL_SPLITS:-train validation}
 EVAL_HOME=${GENTS_EVAL_HOME:-$HOME/gents-eval-homes/ladder-$SHA-$TARGET}
 EVAL_HOME=$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$EVAL_HOME")
-PORT_OVERRIDE=${GENTS_EVAL_PORT:-}
-PORT=$(python3 - "$EVAL_HOME/runtime.json" "$PORT_OVERRIDE" "$TARGET" <<'PYPORT'
-import json, pathlib, sys, urllib.parse
-path, override, target = sys.argv[1:]
-port = 9494 if target == "workstation-2" else 9493
-try:
-    url = urllib.parse.urlparse(json.loads(pathlib.Path(path).read_text())["graphql"])
-    if url.hostname == "127.0.0.1" and url.port:
-        port = url.port
-except (OSError, ValueError, KeyError, TypeError):
-    pass
-if override:
-    try:
-        port = int(override)
-    except ValueError:
-        sys.exit("GENTS_EVAL_PORT must be an integer between 1 and 65535")
-if not 1 <= port <= 65535:
-    sys.exit("GENTS_EVAL_PORT must be between 1 and 65535")
-print(port)
-PYPORT
-)
 REASONING=${GENTS_EVAL_REASONING-}
 TEMPERATURE=${GENTS_EVAL_TEMPERATURE-1.0}
 TOP_P=${GENTS_EVAL_TOP_P-}
@@ -108,9 +95,17 @@ for level in "${SELECTED[@]}"; do
   [[ "$level" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "suite id $level is not a plain name" >&2; exit 2; }
 done
 [[ "$TRIALS" =~ ^[1-9][0-9]*$ && "$CONCURRENCY" =~ ^[1-9][0-9]*$ ]] || usage
+[[ "$SCOPE" =~ ^(auto|pooled|dedicated)$ ]] || { echo "--scope must be auto, pooled or dedicated, not $SCOPE" >&2; exit 2; }
+if [[ "$TRIAL_TIMEOUT" =~ ^0+$ ]]; then TRIAL_TIMEOUT=; fi
+[[ -z "$TRIAL_TIMEOUT" || "$TRIAL_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || { echo "--trial-timeout must be a non-negative integer of seconds (0 disables), not $TRIAL_TIMEOUT" >&2; exit 2; }
+BATCH_TIMEOUT_ARGS=()
+RESUME_TIMEOUT_TEXT=""
+if [ -n "$TRIAL_TIMEOUT" ]; then
+  BATCH_TIMEOUT_ARGS=(--trial-timeout "$TRIAL_TIMEOUT")
+  RESUME_TIMEOUT_TEXT=" --trial-timeout $TRIAL_TIMEOUT"
+fi
 [[ -z "$PER_TRIAL" || "$PER_TRIAL" =~ ^[1-9][0-9]*$ ]] || usage
 [ -f "$TARGET_FILE" ] || { echo "no target $TARGET_FILE" >&2; exit 2; }
-[ "$PORT" != 9191 ] || { echo "port 9191 belongs to the desktop node; pick another GENTS_EVAL_PORT" >&2; exit 2; }
 if [ -n "$PER_TRIAL" ]; then
   (( CONCURRENCY >= PER_TRIAL )) || { echo "CONCURRENCY must be at least GENTS_EVAL_PER_TRIAL" >&2; exit 2; }
   TRIAL_CONCURRENCY=$(( CONCURRENCY / PER_TRIAL ))
@@ -160,45 +155,7 @@ if [ ! -f "$EVAL_HOME/init.json" ]; then
 fi
 DID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["node_did"])' "$EVAL_HOME/init.json")
 
-GRAPHQL="http://127.0.0.1:$PORT/api/v0/graphql"
-served() {
-  grep -qF "127.0.0.1:$PORT/" "$EVAL_HOME/runtime.json" 2>/dev/null &&
-    "$GENTS" utils data query --home "$EVAL_HOME" --graphql "$GRAPHQL" --collection Node --field node_did 2>/dev/null |
-      python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if any(r.get("node_did")==sys.argv[1] for r in d.get("results",[])) else 1)' "$DID" 2>/dev/null
-}
-if ! served; then
-  if [ -z "$PORT_OVERRIDE" ]; then
-    PORT=$(python3 - "$PORT" <<'PYFREE'
-import socket, sys
-with socket.socket() as listener:
-    try:
-        listener.bind(("127.0.0.1", int(sys.argv[1])))
-    except OSError:
-        listener.bind(("127.0.0.1", 0))
-    print(listener.getsockname()[1])
-PYFREE
-)
-    GRAPHQL="http://127.0.0.1:$PORT/api/v0/graphql"
-  fi
-  echo "serving $EVAL_HOME on $PORT (log $EVAL_HOME/server.log) ..." >&2
-  (cd "$EVAL_HOME/work" && exec nohup "$GENTS" runtime server --home "$EVAL_HOME" --http-port "$PORT" \
-    </dev/null >"$EVAL_HOME/server.log" 2>&1) &
-  EVAL_SERVER_PID=$!
-  echo "$EVAL_SERVER_PID" >"$EVAL_HOME/server.pid"
-  disown
-  for _ in $(seq 1 90); do
-    served && break
-    if ! kill -0 "$EVAL_SERVER_PID" 2>/dev/null; then
-      echo "the eval server exited during startup:" >&2
-      tail -n 20 "$EVAL_HOME/server.log" >&2
-      exit 1
-    fi
-    sleep 2
-  done
-  served || { echo "the eval home did not become ready; see $EVAL_HOME/server.log" >&2; tail -n 20 "$EVAL_HOME/server.log" >&2; exit 1; }
-fi
-
-DEFAULT_AGENT_DID=$("$GENTS" utils data query --home "$EVAL_HOME" --graphql "$GRAPHQL" --collection DefaultAgentSelection --field node_did --field default_agent_did | python3 -c '
+DEFAULT_AGENT_DID=$("$GENTS" utils data query --home "$EVAL_HOME" --collection DefaultAgentSelection --field node_did --field default_agent_did | python3 -c '
 import json, sys
 rows = [row for row in json.load(sys.stdin).get("results", []) if row.get("node_did") == sys.argv[1]]
 if len(rows) != 1 or not isinstance(rows[0].get("default_agent_did"), str) or not rows[0]["default_agent_did"].strip():
@@ -332,7 +289,7 @@ BATCH_LOG="$EVAL_HOME/batch-$STAMP.log"
 FIRST_RUN_ID=$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["runs"][0]["args"]; print(a[a.index("--run-id")+1])' "$PLAN")
 echo "saved batch plan: $PLAN" >&2
 echo "requested active trial cap: $TRIAL_CONCURRENCY with $PER_TRIAL_TEXT; the eval runner holds embedded trials to its per-process ceiling; provider/background calls are not globally capped" >&2
-(cd "$EVAL_HOME/work" && exec "$GENTS" utils eval batch --plan "$PLAN" --concurrency "$TRIAL_CONCURRENCY" --home "$EVAL_HOME") >"$BATCH_LOG" 2>&1 &
+(cd "$EVAL_HOME/work" && exec env -u GENTS_EVAL_TRIAL_TIMEOUT "$GENTS" utils eval batch --plan "$PLAN" --concurrency "$TRIAL_CONCURRENCY" --scope "$SCOPE" ${BATCH_TIMEOUT_ARGS[@]+"${BATCH_TIMEOUT_ARGS[@]}"} --home "$EVAL_HOME") >"$BATCH_LOG" 2>&1 &
 BATCH_PID=$!
 WATCH_COMMAND="$GENTS utils eval watch $FIRST_RUN_ID --home $EVAL_HOME"
 if [ "$WATCH" = web ]; then WATCH_COMMAND="http://127.0.0.1:$WEB_PORT"; fi
@@ -352,7 +309,6 @@ wait "$BATCH_PID" || status=$?
 trap - INT
 if [ "$status" != 0 ]; then tail -n 20 "$BATCH_LOG" >&2; fi
 python3 "$SUITES" banner "$DIVERGENCES" "${RECEIPTS[@]}" >&2
-echo "resume saved batch: $GENTS utils eval batch --plan $PLAN --concurrency $TRIAL_CONCURRENCY --home $EVAL_HOME" >&2
+echo "resume saved batch: env -u GENTS_EVAL_TRIAL_TIMEOUT $GENTS utils eval batch --plan $PLAN --concurrency $TRIAL_CONCURRENCY --scope $SCOPE$RESUME_TIMEOUT_TEXT --home $EVAL_HOME" >&2
 echo "saved plan: $PLAN; inspect each run with $GENTS utils eval show <run-id> --home $EVAL_HOME" >&2
-echo "the eval home stays served on $PORT; stop it with: kill \$(cat $EVAL_HOME/server.pid)" >&2
 exit "$status"

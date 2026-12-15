@@ -282,7 +282,8 @@ impl GentsBuilder {
             advertised_graphql_url: None,
             retry_policy: self.retry_policy,
             hook_failure_policy: self.hook_failure_policy,
-            background_execution_registry: BackgroundExecutionRegistry::default(),
+            background_execution_registry: BackgroundExecutionRegistry::default()
+                .with_task_hook_bash_write(self.tool_ceiling.permits_bash_write()),
             inference_observations: Default::default(),
             health_checker_options: self.health_checker_options,
             backend_prober_options:
@@ -678,6 +679,8 @@ impl PendingAgent {
             summary_max_output_tokens: None,
             summary_file_list_max: None,
             inference_profile_id: None,
+            prune_mode: Default::default(),
+            prune_cache_ttl_seconds: None,
             tags: Vec::new(),
         };
         compaction.validate()?;
@@ -730,6 +733,7 @@ impl PendingAgent {
                 gents_loop::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
             max_request_retries: gents_documents::inference_defaults::DEFAULT_REQUEST_MAX_RETRIES,
             request_workers: None,
+            wait_cap: None,
             stream_batch_ms: self.stream_batch_ms,
             stream_liveness_timeout: self.stream_liveness_timeout,
             provider_idle_timeout: self.provider_idle_timeout,
@@ -754,6 +758,14 @@ impl PendingAgent {
         self
     }
 
+    pub(crate) fn with_tool_selection_for_test(
+        mut self,
+        tool_selection: ResolvedToolSelection,
+    ) -> Self {
+        self.tool_selection = tool_selection;
+        self
+    }
+
     pub(crate) fn build_with_identity_for_test<I>(self, identity: I) -> AgentWithTools
     where
         I: NodeIdentity + 'static,
@@ -762,8 +774,16 @@ impl PendingAgent {
     }
 
     pub(crate) fn build_with_identity_arc_for_test(
+        self,
+        identity: Arc<dyn NodeIdentity>,
+    ) -> AgentWithTools {
+        self.build_with_identity_and_ceiling_for_test(identity, &ToolCeiling::meta_only())
+    }
+
+    pub(crate) fn build_with_identity_and_ceiling_for_test(
         mut self,
         identity: Arc<dyn NodeIdentity>,
+        tool_ceiling: &ToolCeiling,
     ) -> AgentWithTools {
         let backend_id = self.backend_id.clone();
         let backend_endpoint = self.backend_endpoint.clone();
@@ -792,7 +812,7 @@ impl PendingAgent {
                 claude_platform: None,
                 client_version: None,
             },
-            &ToolCeiling::meta_only(),
+            tool_ceiling,
         )
         .unwrap()
     }

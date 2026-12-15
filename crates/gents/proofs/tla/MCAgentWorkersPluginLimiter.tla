@@ -1,4 +1,0 @@
----- MODULE MCAgentWorkersPluginLimiter ----
-EXTENDS AgentWorkers
-
-====

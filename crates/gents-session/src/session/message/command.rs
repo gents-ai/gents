@@ -46,7 +46,28 @@ pub enum AgentCommand {
     Resume(AgentInterruptArgs),
 }
 
-const KNOWN_VERBS: &str = "list, new, message, sessions, read, interrupt, stop, resume, or help";
+pub fn agent_advertised_verbs(can_new: bool) -> Vec<&'static str> {
+    let mut verbs = vec!["list"];
+    if can_new {
+        verbs.push("new");
+    }
+    verbs.extend([
+        "message",
+        "sessions",
+        "read",
+        "interrupt",
+        "stop",
+        "resume",
+        "help",
+    ]);
+    verbs
+}
+
+fn known_verbs(can_new: bool) -> String {
+    let verbs = agent_advertised_verbs(can_new);
+    let (last, rest) = verbs.split_last().expect("agent verbs include help");
+    format!("{}, or {last}", rest.join(", "))
+}
 
 fn reject_unknown_options(
     options: &Map<String, Value>,
@@ -207,10 +228,14 @@ impl AgentToolParams {
     }
 
     pub fn parse(&self) -> Result<AgentCommand, AgentCommandError> {
+        self.parse_for(true)
+    }
+
+    pub fn parse_for(&self, can_new: bool) -> Result<AgentCommand, AgentCommandError> {
         if self.argv.is_empty() {
             return Err(AgentCommandError::new(
                 "/argv",
-                format!("argv must start with a verb: {KNOWN_VERBS}"),
+                format!("argv must start with a verb: {}", known_verbs(can_new)),
             ));
         }
         if is_help_argv(&self.argv) {
@@ -234,6 +259,15 @@ impl AgentToolParams {
                 Ok(AgentCommand::List(AgentListArgs {}))
             }
             AgentVerb::New => {
+                if !can_new {
+                    return Err(AgentCommandError::new(
+                        "/argv/0",
+                        format!(
+                            "agent new is not enabled for this agent (no configured targets); expected {}. Call agent with {{\"argv\":[\"help\"]}}.",
+                            known_verbs(can_new)
+                        ),
+                    ));
+                }
                 reject_unknown_options(
                     &self.options,
                     &["agent", "prompt", "message", "task", "title"],
@@ -437,7 +471,8 @@ impl AgentToolParams {
                 Err(AgentCommandError::new(
                     "/argv/0",
                     format!(
-                        "unknown agent verb '{verb}'; expected {KNOWN_VERBS}. Call agent with {{\"argv\":[\"help\"]}}."
+                        "unknown agent verb '{verb}'; expected {}. Call agent with {{\"argv\":[\"help\"]}}.",
+                        known_verbs(can_new)
                     ),
                 ))
             }
@@ -446,10 +481,17 @@ impl AgentToolParams {
 }
 
 pub fn parse_agent_command_str(args: &str) -> Result<AgentCommand, AgentCommandError> {
+    parse_agent_command_str_for(args, true)
+}
+
+pub fn parse_agent_command_str_for(
+    args: &str,
+    can_new: bool,
+) -> Result<AgentCommand, AgentCommandError> {
     let params: AgentToolParams = serde_json::from_str(args).map_err(|error| {
         AgentCommandError::new("/", format!("invalid agent arguments: {error}"))
     })?;
-    params.parse()
+    params.parse_for(can_new)
 }
 
 #[cfg(test)]

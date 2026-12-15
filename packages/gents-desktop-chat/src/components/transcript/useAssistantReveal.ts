@@ -10,25 +10,29 @@ export function useAssistantReveal(
     itemKey: string;
     kind: RenderedTimelineItem["kind"];
   } | null>(null);
-  const tail = items[items.length - 1] ?? null;
+  const tail = items[items.length - 1];
+  const tailKey = tail?.itemKey;
+  const tailKind = tail?.kind;
   const [revealAssistantItemKey, setRevealAssistantItemKey] = useState<
     string | null
   >(null);
   useLayoutEffect(() => {
     const previousTail = previousTailRef.current;
     setRevealAssistantItemKey(
-      tail?.kind === "assistantMessage" &&
+      tailKind === "assistantMessage" &&
+        tailKey !== undefined &&
         previousTail != null &&
         previousTail.identity === timelineIdentity &&
-        previousTail.itemKey !== tail.itemKey &&
+        previousTail.itemKey !== tailKey &&
         previousTail.kind !== "liveAssistant"
-        ? tail.itemKey
+        ? tailKey
         : null,
     );
-    previousTailRef.current = tail
-      ? { identity: timelineIdentity, itemKey: tail.itemKey, kind: tail.kind }
-      : null;
-  }, [tail?.itemKey, tail?.kind, timelineIdentity]);
+    previousTailRef.current =
+      tailKey !== undefined && tailKind !== undefined
+        ? { identity: timelineIdentity, itemKey: tailKey, kind: tailKind }
+        : null;
+  }, [tailKey, tailKind, timelineIdentity]);
 
   return revealAssistantItemKey;
 }

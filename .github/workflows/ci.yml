@@ -72,6 +72,11 @@ env:
   CARGO_BUILD_JOBS: ${{ vars.CARGO_BUILD_JOBS || '12' }}
   CARGO_INCREMENTAL: "0"
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  # Pin git metadata for cacheable CI builds so new commits that do not change
+  # gents-cli or gents-client-ops Rust inputs reuse cached units across runs.
+  GENTS_BUILD_GIT_SHA: "ci"
+  GENTS_BUILD_GIT_REF: "ci"
+  GENTS_BUILD_GIT_DIRTY: "false"
   # A runner keeps its Cargo target tree between jobs only for main (a push,
   # its merge queue or its scheduled run) and pull requests from this
   # repository's own branches: all build this repository's code. Fork pull requests and
@@ -79,7 +84,8 @@ env:
   # build-script outputs included, never cross into another trust domain's job.
   # test-rust-build-space.py evaluates this condition per event.
   GENTS_CI_KEEP_TARGET_TREE: >-
-    ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+    ${{ (github.event_name == 'push' &&
+    (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
     (github.event_name == 'merge_group' && startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/')) ||
     (github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
     (github.event_name == 'pull_request' &&
@@ -128,6 +134,7 @@ jobs:
       archives: ${{ steps.plan.outputs.archives }}
       shards: ${{ steps.plan.outputs.shards }}
       desktop_ui: ${{ steps.plan.outputs.desktop_ui }}
+      lint_variants: ${{ steps.plan.outputs.lint_variants }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -262,7 +269,8 @@ jobs:
       - name: Check the live node backstop
         run: |
           shellcheck .github/scripts/host-runtime-service.sh .github/scripts/setup-rust-build-cache.sh \
-            .github/scripts/setup-shellcheck.sh .github/scripts/setup-ruff.sh .github/scripts/install-browser-deps.sh
+            .github/scripts/show-sccache-stats.sh .github/scripts/setup-shellcheck.sh \
+            .github/scripts/setup-ruff.sh .github/scripts/install-browser-deps.sh
           python3 .github/scripts/test-host-runtime-service.py
 
       - name: Check Harbor runner syntax
@@ -302,8 +310,10 @@ jobs:
           echo "::notice title=Self-hosted jobs skipped for a fork::${message}"
           printf '### Self-hosted jobs skipped for a fork\n\n%s\n' "${message}" >> "${GITHUB_STEP_SUMMARY}"
 
-      - name: Check runner build-space reclamation
-        run: python3 .github/scripts/test-rust-build-space.py
+      - name: Check runner build-space reclamation and compiler cache setup
+        run: |
+          python3 .github/scripts/test-rust-build-space.py
+          python3 .github/scripts/test-rust-build-cache.py
 
       - name: Check the runner-local Lean cache link
         run: |
@@ -328,8 +338,8 @@ jobs:
           python3 scripts/evals/test_ladder_batch.py
           python3 scripts/evals/test_live_engineer_eval.py
           python3 scripts/evals/test_release_evidence.py
-          bash -n scripts/evals/run-container.sh scripts/evals/container/entrypoint.sh
-          shellcheck scripts/evals/run-container.sh scripts/evals/container/entrypoint.sh
+          bash -n scripts/evals/run-container.sh
+          shellcheck scripts/evals/run-container.sh
           python3 scripts/evals/container/test_relay.py
           python3 scripts/evals/container/test_orchestrate.py
 
@@ -501,18 +511,22 @@ jobs:
         with:
           unit: lint
 
-  # The builds beside the product's: clippy over the live suites, the CLI's
-  # Vera feature and gents-loop for WASI each in their own incremental tree,
-  # plus the desktop app's native-e2e capability check, for the crates the
-  # change reaches.
+  # The builds beside the product's: clippy over the live suites, the CLI and
+  # desktop-bridge Vera checks, gents-loop for WASI and the desktop app's
+  # native-e2e capability check. Each selected variant runs as its own matrix
+  # job in its own incremental side tree so the heavy checks run in parallel.
   lint-variants:
+    name: lint-variants (${{ matrix.variant }})
     needs: plan
     if: >-
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository) &&
       contains(fromJSON(needs.plan.outputs.jobs), 'lint-variants')
-    runs-on: ${{ fromJSON(needs.plan.outputs.plan).runs_on.portable }}
-    timeout-minutes: 90
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.lint_variants) }}
     env:
       GATE_PLAN: ${{ needs.plan.outputs.plan }}
       CARGO_BUILD_JOBS: ${{ fromJSON(needs.plan.outputs.plan).build_jobs.portable || vars.CARGO_BUILD_JOBS || '12' }}
@@ -525,15 +539,16 @@ jobs:
         if: runner.os == 'macOS' && runner.environment == 'self-hosted'
         run: .github/scripts/host-runtime-service.sh record
 
-      - uses: ./.github/actions/rust-runner
+      - if: matrix.variant != 'desktop-capabilities'
+        uses: ./.github/actions/rust-runner
         with:
           role: portable
 
-      - name: Check the live suites, the Vera and WASI builds and the desktop capabilities
-        run: make gate-run JOB=lint-variants
+      - name: Check ${{ matrix.variant }}
+        run: make gate-run JOB="lint-variants:${{ matrix.variant }}"
 
       - name: Show Rust build cache stats
-        if: always()
+        if: always() && matrix.variant != 'desktop-capabilities'
         run: .github/scripts/show-sccache-stats.sh
 
       # Read-only; fails the job when one of its steps stopped the host's live node.
@@ -545,7 +560,7 @@ jobs:
         if: success()
         uses: ./.github/actions/gate-record
         with:
-          unit: lint-variants
+          unit: ${{ matrix.unit }}
 
   # Proofs, the files generated from them, the one-consumer-per-family scan
   # and, when the foundation group does not run them, the structure ratchets.
@@ -650,11 +665,15 @@ jobs:
 
       - name: Compile native tests directly with the runner's Cargo target cache
         if: matrix.job == 'test:native' && runner.os == 'macOS'
-        run: echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
+        run: |
+          if [[ "${GENTS_CI_COMPILER_CACHE:-sccache}" != "kache" ]] || ! kache --version >/dev/null 2>&1; then
+            echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
+          fi
 
       - uses: ./.github/actions/rust-runner
         with:
           lean: "true"
+          lean-contract: ${{ matrix.group == 'native' && 'deferred' || 'true' }}
           afterburner: ${{ matrix.go }}
           role: ${{ matrix.role }}
 

@@ -506,6 +506,8 @@ export function sourceOf(pack: InstalledPack): string | null {
       return "From this node's pack store";
     case "registry":
       return "From the registry";
+    case "workspace":
+      return "Built from a source workspace";
     default:
       return null;
   }

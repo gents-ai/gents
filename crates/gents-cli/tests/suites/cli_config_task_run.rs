@@ -1,8 +1,5 @@
 use crate::support::*;
 
-use std::fs;
-use std::time::Duration;
-
 use anyhow::{anyhow, Context, Result};
 use serde_json::Value;
 use uuid::Uuid;
@@ -10,33 +7,11 @@ use uuid::Uuid;
 #[nuclei::test(threads = 2)]
 async fn config_task_run_matches_lean_manual_dispatch_contract() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
     let root = tempdir.path().join("infra").join("agents").join("default");
-    fs::create_dir_all(&home_dir)?;
-
-    let model_name = format!("mock-task-run-model-{}", Uuid::new_v4().simple());
-    let mock_endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
-            .start()?;
-    let port = allocate_port()?;
-    let graphql = graphql_url(port);
-    let agent_name = format!("cli-task-run-{}", Uuid::new_v4().simple());
-
-    run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            &agent_name,
-            "--model-name",
-            &model_name,
-            "--inference-url",
-            mock_endpoint.endpoint(),
-        ],
-    )?;
+    let home = CliServedMockHome::builder("cli-task-run").initialize()?;
 
     run_cli_text(
-        &home_dir,
+        home.home_dir(),
         &["config", "export", "--root", &root.to_string_lossy()],
     )?;
     let config_path = root.join("pack_config.json");
@@ -67,9 +42,9 @@ async fn config_task_run_matches_lean_manual_dispatch_contract() -> Result<()> {
         .to_str()
         .ok_or_else(|| anyhow!("manifest root path is not UTF-8"))?;
 
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+    let served = home.serve().await?;
+    let graphql = served.graphql().to_owned();
+    let home_dir = served.home_dir().to_path_buf();
 
     let applied = run_cli_json(
         &home_dir,
@@ -246,33 +221,11 @@ async fn config_task_run_matches_lean_manual_dispatch_contract() -> Result<()> {
 #[nuclei::test(threads = 2)]
 async fn config_task_run_rejects_disabled_task() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
     let root = tempdir.path().join("infra").join("agents").join("default");
-    fs::create_dir_all(&home_dir)?;
-
-    let model_name = format!("mock-task-run-disabled-model-{}", Uuid::new_v4().simple());
-    let mock_endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
-            .start()?;
-    let port = allocate_port()?;
-    let graphql = graphql_url(port);
-    let agent_name = format!("cli-task-run-disabled-{}", Uuid::new_v4().simple());
-
-    run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            &agent_name,
-            "--model-name",
-            &model_name,
-            "--inference-url",
-            mock_endpoint.endpoint(),
-        ],
-    )?;
+    let home = CliServedMockHome::builder("cli-task-run-disabled").initialize()?;
 
     run_cli_text(
-        &home_dir,
+        home.home_dir(),
         &["config", "export", "--root", &root.to_string_lossy()],
     )?;
     let config_path = root.join("pack_config.json");
@@ -281,11 +234,6 @@ async fn config_task_run_rejects_disabled_task() -> Result<()> {
         .get("default_agent_did")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("exported bundle missing default_agent_did"))?
-        .to_string();
-    let node_did = config["node"]
-        .get("node_did")
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("exported bundle missing node_did"))?
         .to_string();
 
     let task_id = format!("disabled-{}", Uuid::new_v4().simple());
@@ -302,9 +250,9 @@ async fn config_task_run_rejects_disabled_task() -> Result<()> {
         .to_str()
         .ok_or_else(|| anyhow!("manifest root path is not UTF-8"))?;
 
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+    let served = home.serve().await?;
+    let graphql = served.graphql().to_owned();
+    let home_dir = served.home_dir().to_path_buf();
 
     run_cli_json(
         &home_dir,

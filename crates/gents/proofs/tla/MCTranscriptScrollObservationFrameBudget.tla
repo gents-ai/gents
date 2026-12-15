@@ -1,4 +1,0 @@
----- MODULE MCTranscriptScrollObservationFrameBudget ----
-EXTENDS TranscriptScrollObservation
-
-====

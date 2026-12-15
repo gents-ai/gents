@@ -1,4 +1,0 @@
----- MODULE MCPackUxWatchNoDestroyCancel ----
-EXTENDS PackUxWatch
-
-====

@@ -11,9 +11,6 @@ use crate::request_lifecycle::RequestLifecycleControl;
 use crate::session_hook::CanonicalSessionHook;
 use crate::stream_writer::CanonicalStreamWriter;
 
-mod progress;
-pub use progress::flush_while_polling;
-
 type Result<T, E = StreamProcessorError> = std::result::Result<T, E>;
 
 #[derive(Debug, thiserror::Error)]

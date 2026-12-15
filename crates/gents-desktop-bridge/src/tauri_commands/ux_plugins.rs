@@ -1,7 +1,7 @@
 //! Page documents from the desktop: the document door the webview loader
 //! reads (`Page` documents on the selected node), one module at a time, and
 //! a page's calls into the datastore tools its `data` grants declare. All
-//! through `gents_server::packs`, as the operator.
+//! through `gents_client_ops::packs`, as the operator.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -11,8 +11,8 @@ use ts_rs::TS;
 use crate::runtime_pack_watch::{WatchAcquireError, WatchDelivery, WatchNotice};
 use crate::state::{current_core, DesktopAppState};
 use crate::ux_watch::can_start;
+use gents_client_ops::packs;
 use gents_pack::plugin::ux::page::page_id;
-use gents_server::packs;
 use gents_store::client_error::{BridgeError, BridgeErrorCode};
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 

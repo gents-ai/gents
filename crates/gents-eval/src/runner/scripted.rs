@@ -77,6 +77,7 @@ impl ScriptedExecutor {
                 failure_kind: None,
                 failure_detail: None,
                 seed_drifted: false,
+                cancelled: false,
                 provider_reason: None,
                 messages: Vec::new(),
                 tool_calls: Vec::new(),
@@ -107,6 +108,7 @@ impl ScriptedExecutor {
                 failure_kind: Some(kind),
                 failure_detail: None,
                 seed_drifted: false,
+                cancelled: false,
                 provider_reason: reason,
                 messages: Vec::new(),
                 tool_calls: Vec::new(),
@@ -180,6 +182,7 @@ impl TrialExecutor for ScriptedExecutor {
 fn locator(did: &str) -> TrialLocator {
     TrialLocator {
         trial_node_did: did.to_string(),
+        peer_node_dids: Vec::new(),
         session_id: String::new(),
         home_hint: None,
     }

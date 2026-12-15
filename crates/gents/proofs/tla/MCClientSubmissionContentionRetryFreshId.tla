@@ -1,4 +1,0 @@
----- MODULE MCClientSubmissionContentionRetryFreshId ----
-EXTENDS ClientSubmissionContention
-
-====

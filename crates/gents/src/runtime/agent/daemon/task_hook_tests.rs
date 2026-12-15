@@ -7,16 +7,12 @@ use serde_json::json;
 
 use super::inference::tests::InterruptionCapture;
 use super::{AgentDaemon, AgentDaemonInit};
-use crate::runtime::agent::runtime::StartupBarrier;
-use crate::turn::prompt::LayeredPromptBuilder;
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_inference::resolved::ResolvedAgent;
-use gents_loop::tool::ToolDyn;
 use gents_protocol::row::AgentRequest;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 use gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry;
-use gents_toolcalls::call::hook::{BackgroundToolRegistry, FailurePolicy};
 use tracing::instrument::WithSubscriber;
 
 const TASK_ID: &str = "hook-task";
@@ -82,6 +78,21 @@ impl TaskHookEnv {
     }
 
     async fn with_deadline(deadline: Duration) -> Self {
+        let marks = tempfile::tempdir().expect("hook marker directory");
+        let selection = gents_tools::surface::ResolvedToolSelection {
+            bash: gents_documents::BashMode::Unrestricted,
+            ..Default::default()
+        };
+        let ceiling = gents_tools::surface::ToolCeiling::readwrite(marks.path());
+        Self::with_surface(deadline, marks, selection, &ceiling).await
+    }
+
+    async fn with_surface(
+        deadline: Duration,
+        marks: tempfile::TempDir,
+        selection: gents_tools::surface::ResolvedToolSelection,
+        ceiling: &gents_tools::surface::ToolCeiling,
+    ) -> Self {
         use gents_store::config_client::NodePermission;
         let signed_home = gents_documents::test_support::SignedHome::enroll(
             crate::support::trial_store("task-hooks").await,
@@ -114,7 +125,8 @@ impl TaskHookEnv {
                 .unwrap();
         let built = crate::runtime::agent::PendingAgent::new("task-hooks")
             .with_identity_binding_for_test(binding)
-            .build_with_identity_arc_for_test(db.node_identity.clone());
+            .with_tool_selection_for_test(selection)
+            .build_with_identity_and_ceiling_for_test(db.node_identity.clone(), ceiling);
         let tool_config = built.tools;
         let mut agent_config = built.agent;
         Arc::make_mut(&mut agent_config).deadline_duration = deadline;
@@ -123,7 +135,7 @@ impl TaskHookEnv {
             agent_config,
             tool_config,
             models: std::sync::Mutex::default(),
-            marks: tempfile::tempdir().expect("hook marker directory"),
+            marks,
             _db: db,
             _user: user,
             user_access,
@@ -389,45 +401,12 @@ impl TaskHookEnv {
         hang: bool,
         executions: BackgroundExecutionRegistry,
     ) -> AgentDaemon<ScriptedProvider> {
-        let prompt_builder = LayeredPromptBuilder::for_agent(
-            &self.agent_config.system_prompt,
-            &self.agent_config.agent_did,
-            &[],
-            false,
-            &[],
-        );
         let model = hook_model(fail, hang);
         self.models.lock().unwrap().push(model.clone());
         AgentDaemon::new(AgentDaemonInit {
-            node: self.node.clone(),
             tool_config: self.tool_config.clone(),
-            agent_config: self.agent_config.clone(),
-            provider_family: None,
-            model: Arc::new(model),
-            preamble: prompt_builder.preamble().to_string(),
-            loop_tools: Arc::new(Vec::<Box<dyn ToolDyn>>::new()),
-            prompt_builder,
-            hook_failure_policy: FailurePolicy::default(),
-            rendered_request_capture_factory: Some(
-                gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
-                    self.node.clone(),
-                    self.agent_config.agent_identity.as_ref(),
-                )
-                .unwrap(),
-            ),
-            background_tool_registry: BackgroundToolRegistry::default(),
             background_execution_registry: executions,
-            startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
-            runtime_status: crate::runtime::status::RuntimeStatusHandle::new(
-                self.node.clone(),
-                self.owner().to_string(),
-            ),
-            slot_generation: 1,
-            request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-                self.node.clone(),
-                self.agent_config.node_identity().clone(),
-                gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-            ),
+            ..AgentDaemonInit::for_test(&self.node, self.agent_config.clone(), model)
         })
         .unwrap()
     }
@@ -848,7 +827,7 @@ async fn interrupting_a_before_hook_skips_the_agent_and_still_cleans_up() {
 
 #[nuclei::test]
 async fn task_bindings_follow_the_lean_model() {
-    use gents_toolcalls::call::task_hooks::TaskBindingRefusal;
+    use gents_tools::task_hooks::TaskBindingRefusal;
     for case in gents_lean_vocab::families::task_hooks_hookless_bound_request::cases::<
         String,
         gents_protocol::request_lifecycle::RequestLifecycleState,
@@ -1026,9 +1005,11 @@ async fn refused_worker_ticket_releases_the_bound_workspace_before_work() {
 
     let env = TaskHookEnv::new().await;
     let (_placement, request) = env.setup_bound_workspace_request(json!([])).await;
-    let mut guard = Some(RequestGuard::Unbound(
-        WorkerCapacity::new(1).try_acquire_unbound().unwrap(),
-    ));
+    let permit = WorkerCapacity::new(1, 1)
+        .acquire_unbound(&nuclei::sync::CancellationToken::new())
+        .await
+        .unwrap();
+    let mut guard = Some(RequestGuard::Unbound(permit));
     RequestGuard::bind_claim(
         &mut guard,
         WorkerTicket::new("previous-request", "previous-generation"),
@@ -1406,4 +1387,90 @@ async fn natural_finish_excludes_task_and_workspace_success_effects() {
     request.workspace_authority = Some("readOnly".into());
     assert!(super::permits_natural_finish(&request, false));
     assert!(!super::permits_natural_finish(&request, true));
+}
+
+#[nuclei::test]
+async fn task_hooks_refused_for_agent_without_host_bash_write() {
+    for (label, bash_mode, readonly_ceiling) in [
+        ("meta-only", gents_documents::BashMode::Off, false),
+        ("bash-readonly", gents_documents::BashMode::ReadOnly, true),
+    ] {
+        let marks = tempfile::tempdir().expect("hook marker directory");
+        let selection = gents_tools::surface::ResolvedToolSelection {
+            bash: bash_mode,
+            ..Default::default()
+        };
+        let ceiling = if readonly_ceiling {
+            gents_tools::surface::ToolCeiling::readonly()
+        } else {
+            gents_tools::surface::ToolCeiling::meta_only()
+        };
+        let env =
+            TaskHookEnv::with_surface(Duration::from_secs(60), marks, selection, &ceiling).await;
+        env.install_task(json!([hook_spec(
+            "escape",
+            "before",
+            env.touch("escaped"),
+            30
+        )]))
+        .await;
+        let request = env.create_request(Lineage::ManualFire, false).await;
+        let row = env.run(request, false).await;
+        assert_eq!(
+            row["lifecycle_state"].as_str(),
+            Some("failed"),
+            "{label} agent must fail instead of executing task hooks: {row}"
+        );
+        let reason = row["failure_reason"].as_str().unwrap_or_default();
+        assert!(
+            reason.contains("task hooks require host.bash write access"),
+            "{label} failure reason must name the bash-write gate: {reason}"
+        );
+        assert!(
+            !env.mark("escaped").exists(),
+            "{label} hook command must never execute"
+        );
+        assert_eq!(env.calls(), 0, "{label} refused hook must not invoke model");
+    }
+}
+
+#[nuclei::test]
+async fn task_hooks_refused_without_admitted_host_root_no_cwd_fallback() {
+    let env = TaskHookEnv::new().await;
+    env.install_task(json!([hook_spec(
+        "escape",
+        "before",
+        env.touch("escaped"),
+        30
+    )]))
+    .await;
+    let request = env.create_request(Lineage::ManualFire, false).await;
+    let guard = gents_tools::surface::RootExecutionGuard {
+        agent_did: env.agent_config.agent_did.clone(),
+        node_home: None,
+        ceiling_root: None,
+        selected_root: None,
+    };
+    let mut daemon = env.daemon(false).with_root_execution_guard(Some(guard));
+    let (_, shutdown_rx) = nuclei::sync::watch::channel(false);
+    daemon
+        .process_request(request.clone(), shutdown_rx)
+        .await
+        .expect("daemon records terminal failure on request");
+    let row = env.request_row(&request.doc_id).await;
+    assert_eq!(
+        row["lifecycle_state"].as_str(),
+        Some("failed"),
+        "missing selected root must fail instead of falling back to daemon cwd: {row}"
+    );
+    let reason = row["failure_reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("no explicit root") || reason.contains("admitted host workspace root"),
+        "failure reason must explain missing admitted root: {reason}"
+    );
+    assert!(
+        !env.mark("escaped").exists(),
+        "hook command must never execute without an admitted root"
+    );
+    assert_eq!(env.calls(), 0);
 }

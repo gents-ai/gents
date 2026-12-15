@@ -145,6 +145,7 @@ pub(super) async fn render_request_context_message(
     tool_config: &gents_tools::surface::AgentToolSurfaceConfig,
     request: &AgentRequest,
     frozen_instruction_manifest: Option<&str>,
+    skill_reminders: Option<String>,
 ) -> Result<Option<Message>> {
     let creation =
         gents_session::request::context::request_creation_context(access, request).await?;
@@ -159,6 +160,7 @@ pub(super) async fn render_request_context_message(
         instructions,
         creation.cause,
         creation.opening,
+        skill_reminders,
         Some(&current_time),
     )
     .map(|body| Message::user(format!("<context>\n{body}\n</context>"))))
@@ -226,6 +228,8 @@ where
             resume_from_history,
             admission,
             capture,
+            in_flight_selection,
+            worker,
             ..
         } = inputs;
         let PreparedRequestInput {
@@ -233,6 +237,7 @@ where
             request_context_message,
             built,
             replay,
+            prior_file_activity,
             consumed_prompts,
             folded_prompts,
             wake_notifications,
@@ -307,6 +312,7 @@ where
                 self.slot_generation,
                 self.loop_tools.as_slice(),
                 lifecycle.claimed_tool_context()?,
+                in_flight_selection.clone(),
             ))),
             None => None,
         };
@@ -361,7 +367,10 @@ where
                         consumed_prompts: &consumed_prompts,
                         folded_prompts: &folded_prompts,
                         history: &built.messages,
+                        prior_file_activity: &prior_file_activity,
                         wake_notifications: &wake_notifications,
+                        in_flight_selection,
+                        worker,
                     },
                     replay,
                     aggregate_token_budget.clone(),
@@ -379,9 +388,10 @@ where
                     loop_config,
                     loop_history,
                     loop_prompt,
-                    max_turns_provenance,
                 } = prepared?;
                 let mut loop_config = loop_config;
+                loop_config.configuration_guard = in_flight_selection.configuration_guard();
+                loop_config.turn_selection_refresh = in_flight_selection.turn_selection_refresh();
                 loop_config.tool_context = tool_context.clone();
                 loop_config.tool_rebinding = rebinding
                     .as_ref()
@@ -445,7 +455,7 @@ where
                             request_deadline,
                             driven_deadline: self.driven_deadline(),
                             terminal_failure_reason: &terminal_failure_reason,
-                            max_turns_provenance,
+                            in_flight_selection,
                             capture,
                         },
                         stream,
@@ -494,22 +504,14 @@ fn compactor_failure(
 pub(super) mod tests {
     use super::{stream_failure_reason, AgentDaemon};
     use crate::runtime::agent::daemon::AgentDaemonInit;
-    use crate::runtime::agent::runtime::StartupBarrier;
-    use crate::turn::prompt::LayeredPromptBuilder;
     use anyhow::Context;
-    use gents_inference::backends::provider::BackendProviderKind;
     use gents_inference::resolved::MaxTurnsProvenance;
-    use gents_inference::resolved::{ResolvedAgent, SamplingConfig};
-    use gents_loop::completion_retry::CompletionRetryProfileFields;
+    use gents_inference::resolved::ResolvedAgent;
     use gents_loop::error::LoopFailureCause;
     use gents_loop::provider::completion::CompletionRequest;
     use gents_loop::test_support::scripted_provider::{Reply, ScriptedProvider, Step};
-    use gents_loop::tool::ToolDyn;
     use gents_protocol::row::AgentRequest;
-    use gents_store::identity::{NodeIdentity, RuntimeNode};
-    use gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry;
-    use gents_toolcalls::call::hook::{BackgroundToolRegistry, FailurePolicy};
-    use gents_tools::surface::AgentToolSurfaceConfig;
+    use gents_store::identity::NodeIdentity;
     use std::sync::{atomic::Ordering, Arc};
     use std::time::Duration;
     /// `PromptError`'s turn-exhaustion `Display`. Its `PromptError: MaxTurnError: `
@@ -692,63 +694,19 @@ pub(super) mod tests {
         identity: Arc<dyn NodeIdentity>,
         binding: gents_protocol::agent_identity::AgentIdentityBinding,
     ) -> Arc<ResolvedAgent> {
-        let principal = Arc::new(RuntimeNode {
-            node_did: identity.did().to_string(),
-            identity,
-            default_agent_did: binding.agent_did.clone(),
-            display_name: None,
-            enabled: true,
-        });
-        let agent_identity =
-            gents_store::identity::resolve_agent_identity(principal.identity.as_ref(), &binding)
-                .unwrap();
         let backend_id = format!("{}:backend", binding.agent_did);
-        let agent_did = binding.agent_did;
         Arc::new(ResolvedAgent {
-            configuration: gents_inference::resolved::ResolvedConfiguration::Static,
-            profile_id: None,
-            agent_did,
-            display_name: None,
-            agent_identity,
-            node: principal,
             backend_id: Some(backend_id),
-            backend_provider_kind: BackendProviderKind::OpenAiCompatible,
-            openai_wire_api: gents_loop::openai_wire::OpenAiWireApi::ChatCompletions,
             backend_endpoint: "http://127.0.0.1:8999/v1".to_string(),
-            claude_platform: None,
-            client_version: None,
-            backend_auth: gents_documents::BackendAuth::Unauthenticated,
             model_name: "scripted".to_string(),
-            service_tier: None,
-            replay_plaintext_reasoning: false,
-            resolved_reasoning_efforts: None,
             context_window: 8_192,
             max_output_tokens: 1_024,
             max_turns: 2,
-            max_turns_provenance: gents_inference::resolved::MaxTurnsProvenance::Default,
             system_prompt: "system".to_string(),
-            message_time_mode: Default::default(),
-            compaction: None,
-            compaction_inference: None,
-            max_total_tokens: None,
-            max_invalid_tool_calls: gents_loop::loop_stream::DEFAULT_MAX_INVALID_TOOL_CALLS,
-            repeated_tool_failure_limit:
-                gents_loop::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
-            max_request_retries: gents_documents::inference_defaults::DEFAULT_REQUEST_MAX_RETRIES,
-            request_workers: None,
             stream_batch_ms: 0,
             stream_liveness_timeout: Duration::from_secs(5),
             deadline_duration: Duration::from_secs(30),
-            title_timeout: Duration::from_secs(
-                gents_inference::resolved::DEFAULT_TITLE_TIMEOUT_SECS,
-            ),
-            provider_idle_timeout: Duration::from_secs(
-                gents_inference::resolved::DEFAULT_PROVIDER_IDLE_TIMEOUT_SECS,
-            ),
-            completion_retry: CompletionRetryProfileFields::default(),
-            sampling: SamplingConfig::default(),
-            skills: Vec::new(),
-            oauth_pool: Vec::new(),
+            ..gents_inference::test_support::resolved_agent(identity, Some(binding))
         })
     }
 
@@ -877,7 +835,7 @@ pub(super) mod tests {
         member_access: &gents_store::config_client::ConfigAccess,
         agent_config: &ResolvedAgent,
         member: &dyn NodeIdentity,
-        fence: &gents_p2p::p2p_reconcile::enrollment_reconcile::EnrollmentAuthorizationFence,
+        fence: &gents_protocol::enrollment::EnrollmentAuthorizationFence,
         suffix: &str,
     ) -> AgentRequest {
         let mut create = gents_protocol::request_admission::AgentRequestCreate::base(
@@ -1111,52 +1069,12 @@ pub(super) mod tests {
         let node_did = db.node_identity.did().to_owned();
         let requester_did = user.did().to_owned();
         let request = create_held_routed_request(&db, &user, &access, &agent_config, None).await;
-        let prompt_builder = LayeredPromptBuilder::for_agent(
-            &agent_config.system_prompt,
-            &agent_config.agent_did,
-            &[],
-            false,
-            &[],
-        );
-        let preamble = prompt_builder.preamble().to_string();
-        let loop_tools: Arc<Vec<Box<dyn ToolDyn>>> = Arc::new(Vec::new());
-        let runtime_status = crate::runtime::status::RuntimeStatusHandle::new(
-            node.clone(),
-            agent_config.node_did().to_string(),
-        );
-        let request_identity = agent_config.node_identity().clone();
-        let rendered_request_capture_factory =
-            gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
-                node.clone(),
-                agent_config.agent_identity.as_ref(),
-            )
-            .unwrap();
-        let mut daemon = AgentDaemon::new(AgentDaemonInit {
-            node: node.clone(),
-            tool_config: Arc::new(AgentToolSurfaceConfig::meta_only()),
+        let mut daemon = AgentDaemon::new(AgentDaemonInit::for_test(
+            &node,
             agent_config,
-            provider_family: None,
-            model: Arc::new(
-                ScriptedProvider::responding(|_| Reply::text("routed reply"))
-                    .capturing_openai("scripted"),
-            ),
-            preamble,
-            loop_tools,
-            prompt_builder,
-            hook_failure_policy: FailurePolicy::default(),
-            rendered_request_capture_factory: Some(rendered_request_capture_factory),
-            background_tool_registry: BackgroundToolRegistry::default(),
-            background_execution_registry: BackgroundExecutionRegistry::default(),
-            startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
-            runtime_status,
-            slot_generation: 1,
-            request_admission:
-                gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-                    node.clone(),
-                    request_identity,
-                    gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-                ),
-        })
+            ScriptedProvider::responding(|_| Reply::text("routed reply"))
+                .capturing_openai("scripted"),
+        ))
         .unwrap();
         let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
 
@@ -1299,14 +1217,6 @@ pub(super) mod tests {
             "fixture starts with a placeholder title so title work is created"
         );
 
-        let prompt_builder = LayeredPromptBuilder::for_agent(
-            &agent_config.system_prompt,
-            &agent_config.agent_did,
-            &[],
-            false,
-            &[],
-        );
-        let preamble = prompt_builder.preamble().to_string();
         let model = wake_input_model(
             successor.map(|request_id| WakeSuccessor {
                 node: node.clone(),
@@ -1317,36 +1227,11 @@ pub(super) mod tests {
             }),
             None,
         );
-        let request_identity = agent_config.node_identity().clone();
-        let mut daemon = AgentDaemon::new(AgentDaemonInit {
-            node: node.clone(),
-            tool_config: Arc::new(AgentToolSurfaceConfig::meta_only()),
-            agent_config: agent_config.clone(),
-            provider_family: None,
-            model: Arc::new(model.clone()),
-            preamble,
-            loop_tools: Arc::new(Vec::<Box<dyn ToolDyn>>::new()),
-            prompt_builder,
-            hook_failure_policy: FailurePolicy::default(),
-            rendered_request_capture_factory: Some(
-                gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
-                    node.clone(), agent_config.agent_identity.as_ref(),
-                ).unwrap(),
-            ),
-            background_tool_registry: BackgroundToolRegistry::default(),
-            background_execution_registry: BackgroundExecutionRegistry::default(),
-            startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
-            runtime_status: crate::runtime::status::RuntimeStatusHandle::new(
-                node.clone(),
-                admission.node_did.clone(),
-            ),
-            slot_generation: 1,
-            request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-                node.clone(),
-                request_identity,
-                gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-            ),
-        })
+        let mut daemon = AgentDaemon::new(AgentDaemonInit::for_test(
+            &node,
+            agent_config.clone(),
+            model.clone(),
+        ))
         .unwrap();
         let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
         daemon
@@ -1553,47 +1438,12 @@ pub(super) mod tests {
         .await
         .unwrap();
         let first = create_held_routed_request(&db, &user, &user_access, &agent_config, None).await;
-        let prompt_builder = LayeredPromptBuilder::for_agent(
-            &agent_config.system_prompt,
-            &agent_config.agent_did,
-            &[],
-            false,
-            &[],
-        );
         let calls = counting_reply_model();
-        let runtime_status = crate::runtime::status::RuntimeStatusHandle::new(
-            node.clone(),
-            agent_config.node_did().to_string(),
-        );
-        let request_identity = agent_config.node_identity().clone();
-        let mut daemon = AgentDaemon::new(AgentDaemonInit {
-            node: node.clone(),
-            tool_config: Arc::new(AgentToolSurfaceConfig::meta_only()),
-            agent_config: agent_config.clone(),
-            provider_family: None,
-            model: Arc::new(calls.clone()),
-            preamble: prompt_builder.preamble().to_string(),
-            loop_tools: Arc::new(Vec::<Box<dyn ToolDyn>>::new()),
-            prompt_builder,
-            hook_failure_policy: FailurePolicy::default(),
-            rendered_request_capture_factory: Some(
-                gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
-                    node.clone(),
-                    agent_config.agent_identity.as_ref(),
-                )
-                .unwrap(),
-            ),
-            background_tool_registry: BackgroundToolRegistry::default(),
-            background_execution_registry: BackgroundExecutionRegistry::default(),
-            startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
-            runtime_status,
-            slot_generation: 1,
-            request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-                node.clone(),
-                request_identity,
-                gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-            ),
-        })
+        let mut daemon = AgentDaemon::new(AgentDaemonInit::for_test(
+            &node,
+            agent_config.clone(),
+            calls.clone(),
+        ))
         .unwrap()
         .with_root_execution_guard(Some(gents_tools::surface::RootExecutionGuard {
             agent_did: agent_config.agent_did.clone(),
@@ -1673,7 +1523,7 @@ pub(super) mod tests {
             held_daemon_fixture("daemon-enrollment-final-claim").await;
         let node = db.node.clone();
         let fence = |sequence: u64, request_id: &str| {
-            gents_p2p::p2p_reconcile::enrollment_reconcile::EnrollmentAuthorizationFence {
+            gents_protocol::enrollment::EnrollmentAuthorizationFence {
                 network_id: "network-1".into(),
                 request_id: request_id.into(),
                 admin_did: agent_config.node_did().to_string(),
@@ -1702,46 +1552,15 @@ pub(super) mod tests {
                 generation_one,
             ));
 
-        let prompt_builder = LayeredPromptBuilder::for_agent(
-            &agent_config.system_prompt,
-            &agent_config.agent_did,
-            &[],
-            false,
-            &[],
-        );
         let calls = counting_reply_model();
-        let runtime_status = crate::runtime::status::RuntimeStatusHandle::new(
-            node.clone(),
-            agent_config.node_did().to_string(),
-        );
-        let request_identity = agent_config.node_identity().clone();
         let mut daemon = AgentDaemon::new(AgentDaemonInit {
-            node: node.clone(),
-            tool_config: Arc::new(AgentToolSurfaceConfig::meta_only()),
-            agent_config: agent_config.clone(),
-            provider_family: None,
-            model: Arc::new(calls.clone()),
-            preamble: prompt_builder.preamble().to_string(),
-            loop_tools: Arc::new(Vec::<Box<dyn ToolDyn>>::new()),
-            prompt_builder,
-            hook_failure_policy: FailurePolicy::default(),
-            rendered_request_capture_factory: Some(
-                gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
+            request_admission:
+                gents_session::request::admission::AgentRequestAdmissionVerifier::new(
                     node.clone(),
-                    agent_config.agent_identity.as_ref(),
-                )
-                .unwrap(),
-            ),
-            background_tool_registry: BackgroundToolRegistry::default(),
-            background_execution_registry: BackgroundExecutionRegistry::default(),
-            startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
-            runtime_status,
-            slot_generation: 1,
-            request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-                node.clone(),
-                request_identity,
-                authority_handle,
-            ),
+                    agent_config.node_identity().clone(),
+                    std::sync::Arc::new(authority_handle),
+                ),
+            ..AgentDaemonInit::for_test(&node, agent_config.clone(), calls.clone())
         })
         .unwrap();
         let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);

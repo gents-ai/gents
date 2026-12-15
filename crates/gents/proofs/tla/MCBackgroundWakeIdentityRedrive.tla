@@ -1,4 +1,0 @@
----- MODULE MCBackgroundWakeIdentityRedrive ----
-EXTENDS BackgroundWakeIdentity
-
-====

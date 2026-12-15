@@ -1,0 +1,3 @@
+---- MODULE MCStickyPruneCursorRedWarmPrune ----
+EXTENDS StickyPruneCursor
+====

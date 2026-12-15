@@ -124,7 +124,7 @@ async fn job_rows_project_progress_paused_non_job_and_omitted_step_state() {
         code: "engine_boom".into(),
         message: "boom".into(),
     };
-    let next = gents_server::jobs::next_calls(JobState::Failed, "sess-job:call-failed");
+    let next = gents_client_ops::jobs::next_calls(JobState::Failed, "sess-job:call-failed");
     let wire = rendered(&snapshot, "call-failed");
     let flat_row = flat(&snapshot, "call-failed");
     assert_eq!(wire.job_progress.as_ref(), Some(&failed));
@@ -169,7 +169,8 @@ async fn job_rows_project_progress_paused_non_job_and_omitted_step_state() {
     )
     .await;
     let paused_snapshot = snapshot_of(&served, "sess-pause", &["req-call-paused"]).await;
-    let paused_next = gents_server::jobs::next_calls(JobState::Paused, "sess-pause:call-paused");
+    let paused_next =
+        gents_client_ops::jobs::next_calls(JobState::Paused, "sess-pause:call-paused");
     let paused_wire = rendered(&paused_snapshot, "call-paused");
     assert_eq!(paused_wire.job_state, Some(JobState::Paused));
     assert_eq!(paused_wire.job_origin, Some(JobOrigin::Installed));

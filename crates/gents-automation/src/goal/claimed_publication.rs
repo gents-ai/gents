@@ -55,7 +55,7 @@ pub async fn publish_claimed_continuation_with_identity(
     Ok(publication.receipt())
 }
 
-pub(crate) async fn publish_claimed_continuation(
+pub async fn publish_claimed_continuation(
     node: &std::sync::Arc<EmbeddedNode>,
     identity: &dyn NodeIdentity,
     observed: &GoalDocument,
@@ -110,7 +110,7 @@ pub async fn stop_claimed_continuation_for_unavailable_agent_from_access(
                         GoalAgentObservation::Unavailable,
                         true,
                         false,
-                        &goal.state().context("goal has an unknown status")?,
+                        &crate::goal::GoalState::of(&goal).context("goal has an unknown status")?,
                     ) != GoalClaimedDecision::Stop
                 {
                     return Ok(false);
@@ -164,7 +164,7 @@ pub async fn stop_claimed_continuation_for_unavailable_agent_from_access(
         .await
 }
 
-async fn stage_claimed_continuation(
+pub async fn stage_claimed_continuation(
     txn: &ConfigApplyTxn<'_>,
     identity: &dyn NodeIdentity,
     observed: &GoalDocument,
@@ -421,7 +421,7 @@ async fn stop_claimed_continuation_in_txn(
     record_failure: bool,
     now: DateTime<Utc>,
 ) -> Result<Option<String>> {
-    let state = goal.state().context("goal has an unknown status")?;
+    let state = crate::goal::GoalState::of(goal).context("goal has an unknown status")?;
     let action = if state.status == GoalStatus::Active {
         GoalAction::Pause
     } else {
@@ -467,6 +467,3 @@ async fn stop_claimed_continuation_in_txn(
         .is_some_and(mutation_returned_rows)
         .then(|| reason.to_owned()))
 }
-
-#[cfg(test)]
-mod contract_tests;

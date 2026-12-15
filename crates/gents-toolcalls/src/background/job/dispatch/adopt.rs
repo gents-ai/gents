@@ -235,7 +235,7 @@ async fn record_in_txn(
         let grant = grant
             .as_ref()
             .context("a plugin without data cannot write")?;
-        let stamps = crate::plugin::data::StampContext::JobStep {
+        let stamps = gents_plugin_exec::data::StampContext::JobStep {
             caller_did: caller.agent_did.clone(),
             session_id: caller.session_id.clone(),
             request_doc_id: caller.request_doc_id.clone(),
@@ -245,7 +245,7 @@ async fn record_in_txn(
         };
         let agent_identity = runtime.agent_identity(&caller.node_did, &caller.agent_did)?;
         let actor = ::identity::Did::new(agent_identity.did().to_owned())?;
-        crate::plugin::application_write::apply_plugin_writes_in_txn(
+        gents_plugin_exec::application_write::apply_plugin_writes_in_txn(
             txn,
             &actor,
             grant,

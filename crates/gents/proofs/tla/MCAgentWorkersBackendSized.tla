@@ -1,4 +1,0 @@
----- MODULE MCAgentWorkersBackendSized ----
-EXTENDS AgentWorkers
-
-====

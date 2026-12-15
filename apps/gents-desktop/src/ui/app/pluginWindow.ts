@@ -4,12 +4,12 @@ import { uxScanSettled } from "@/contrib/runtime-door";
 import {
   inNativeShell,
   listenToWindow,
-  PLUGIN_NAVIGATE_EVENT,
+  MAIN_NAVIGATE_EVENT,
   PLUGIN_WINDOW_EVENT,
   pluginWindowLabel,
   windowLabel,
   windowOpen,
-  type PluginNavigation,
+  type MainNavigation,
   type PluginWindowChange,
 } from "../../lib/nativeShell";
 import { navigate, parseRoute, type Route } from "../lib/router";
@@ -88,14 +88,15 @@ export function usePluginWindowOpen(pluginId: string, follow: boolean): boolean 
   return follow && open;
 }
 
-/** The main window goes where a plugin's page, in a window of its own, asked
-    to go: that window shows the page and nothing else, so the shell hands
-    the place over and brings the main window forward. The path is read as
-    any of the app's own; one that names nothing opens the default place. */
-export function useNavigationFromPluginWindows(go: (to: Route) => void = navigate) {
+/** The main window goes where a plugin's page, in a window of its own, or
+    the menu bar menu asked it to go: neither shows the app's places, so the
+    shell hands the place over and brings the main window forward. The path
+    is read as any of the app's own; one that names nothing opens the default
+    place. */
+export function useMainNavigation(go: (to: Route) => void = navigate) {
   useEffect(() => {
     if (!inNativeShell() || windowLabel() !== "main") return;
-    const stop = listenToWindow<PluginNavigation>(PLUGIN_NAVIGATE_EVENT, (asked) => {
+    const stop = listenToWindow<MainNavigation>(MAIN_NAVIGATE_EVENT, (asked) => {
       if (typeof asked?.path === "string") go(parseRoute(asked.path));
     });
     return () =>

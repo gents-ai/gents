@@ -75,7 +75,6 @@ pub fn default_hidden(name: &str) -> bool {
             | "browser_exec"
             | "charts"
             | "data_tables"
-            | "provider_limits"
     )
 }
 

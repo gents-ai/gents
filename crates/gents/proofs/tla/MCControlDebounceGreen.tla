@@ -1,3 +1,0 @@
----- MODULE MCControlDebounceGreen ----
-EXTENDS ControlDebounce
-====

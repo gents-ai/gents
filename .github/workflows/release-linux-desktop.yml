@@ -80,6 +80,15 @@ jobs:
           GENTS_REQUIRE_CORE_PACKS: "1"
         run: |
           (cd target/core-packs && sha256sum -c SHA256SUMS-core-packs.txt)
+          cargo_home="${CARGO_HOME:-${HOME}/.cargo}"
+          workspace_root="$(pwd -P)"
+          remap_flags="--remap-path-prefix=${cargo_home}=/cargo --remap-path-prefix=${workspace_root}=/gents"
+          if [[ -n "${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS:-}" ]]; then
+            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS} ${remap_flags}"
+          else
+            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="${remap_flags}"
+          fi
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS}" >> "${GITHUB_ENV}"
           cargo build --release --locked -p gents-cli --features vera
           bash scripts/stage-tauri-sidecar.sh --source target/release/gents
       - name: Build desktop installers with embedded managed runtime
@@ -87,7 +96,7 @@ jobs:
         env:
           GENTS_UMAMI_ENDPOINT: ${{ vars.GENTS_UMAMI_ENDPOINT }}
           GENTS_UMAMI_WEBSITE_ID: ${{ vars.GENTS_UMAMI_WEBSITE_ID }}
-        run: npm run tauri -- build --config src-tauri/tauri.bundle.conf.json --ci --bundles deb,appimage --features vera -- --locked
+        run: npm run tauri -- build --config src-tauri/tauri.bundle.conf.json --ci --bundles deb,appimage -- --locked
       - name: Verify and smoke-test installed package
         run: bash scripts/verify-linux-desktop.sh
       - name: Retain installers and checksums

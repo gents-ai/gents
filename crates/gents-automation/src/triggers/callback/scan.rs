@@ -15,7 +15,8 @@ use gents_store::subscription_source::UpdateSubscriptionSource;
 use super::claim::invocation_is_claimable;
 use super::{
     documents::create_pending_invocation, documents::load_config_record,
-    documents::load_enabled_binding_records, documents::CallbackInvocationDoc,
+    documents::load_config_record_scoped, documents::load_enabled_binding_records,
+    documents::CallbackInvocationDoc,
 };
 use super::{CallbackEngine, LIFECYCLE_PENDING};
 use gents_documents::callback::validate_callback_binding;
@@ -48,10 +49,12 @@ pub(super) enum MaterializeOutcome {
     FilterMiss,
     Unreadable,
     Inactive,
+    Suspended,
 }
 
 #[derive(Clone)]
 pub(super) struct LoadedCallbackConfig {
+    pub(super) tenant_id: String,
     pub(super) binding_doc: String,
     pub(super) binding: CallbackBindingDoc,
     pub(super) source_doc: String,
@@ -59,8 +62,18 @@ pub(super) struct LoadedCallbackConfig {
     pub(super) callback: Option<(String, gents_documents::Callback)>,
 }
 
+impl LoadedCallbackConfig {
+    fn scoped_binding_id(&self) -> String {
+        gents_protocol::trigger_delivery::scoped_automation_key(
+            &self.tenant_id,
+            &self.binding.binding_id,
+        )
+    }
+}
+
 fn callback_settled_fingerprint(entry: &LoadedCallbackConfig) -> String {
     serde_json::json!([
+        entry.tenant_id,
         entry.binding.agent_did,
         entry.binding.event_source_id,
         entry.binding.callback_id,
@@ -111,6 +124,7 @@ impl CallbackEngine {
             loaded_bindings: Vec::new(),
             source_schema_cache: SourceSchemaCache::default(),
             seen_docs: RapidHashMap::new(),
+            suppressed_docs: RapidHashMap::new(),
             cursor_bindings: RapidHashMap::new(),
             settled_cursors: RapidHashMap::new(),
             #[cfg(test)]
@@ -279,36 +293,46 @@ impl CallbackEngine {
         let mut group_collections = RapidHashSet::new();
         let mut group_actors: RapidHashMap<String, RapidHashSet<String>> = RapidHashMap::new();
         let mut loaded_bindings = Vec::with_capacity(bindings.len());
-        let mut cached_sources: RapidHashMap<String, (String, gents_documents::EventSource)> =
-            RapidHashMap::new();
-        let mut cached_callbacks: RapidHashMap<String, (String, gents_documents::Callback)> =
-            RapidHashMap::new();
-        for (binding_doc, binding) in bindings {
+        let mut cached_sources: RapidHashMap<
+            (String, String),
+            (String, gents_documents::EventSource),
+        > = RapidHashMap::new();
+        let mut cached_callbacks: RapidHashMap<
+            (String, String),
+            (String, gents_documents::Callback),
+        > = RapidHashMap::new();
+        for (binding_doc, tenant_id, binding) in bindings {
             active_binding_agents.insert(binding.agent_did.clone());
-            let source_entry = if let Some(cached) = cached_sources.get(&binding.event_source_id) {
+            let scoped_binding_id = gents_protocol::trigger_delivery::scoped_automation_key(
+                &tenant_id,
+                &binding.binding_id,
+            );
+            let source_key = (tenant_id.clone(), binding.event_source_id.clone());
+            let source_entry = if let Some(cached) = cached_sources.get(&source_key) {
                 Ok(Some(cached.clone()))
             } else {
-                load_config_record::<gents_documents::EventSource>(
+                load_config_record_scoped::<gents_documents::EventSource>(
                     &self.node,
                     gents_store::collection::Collection::EventSource,
                     &binding.node_did,
+                    &tenant_id,
                     &binding.event_source_id,
                 )
                 .await
                 .inspect(|loaded| {
                     if let Some(entry) = loaded {
-                        cached_sources.insert(binding.event_source_id.clone(), entry.clone());
+                        cached_sources.insert(source_key, entry.clone());
                     }
                 })
             };
             match source_entry {
                 Ok(Some((source_doc, source))) => {
                     if source.group.is_none() {
-                        if !self.cursor_bindings.contains_key(&binding.binding_id) {
-                            let _ = self.load_cursor(&binding, &source).await;
+                        if !self.cursor_bindings.contains_key(&scoped_binding_id) {
+                            let _ = self.load_cursor_scoped(&tenant_id, &binding, &source).await;
                         }
                         cursor_bindings
-                            .insert(binding.binding_id.clone(), source.source_collection.clone());
+                            .insert(scoped_binding_id.clone(), source.source_collection.clone());
                     } else {
                         group_collections.insert(source.source_collection.clone());
                         group_actors
@@ -317,20 +341,21 @@ impl CallbackEngine {
                             .insert(binding.agent_did.clone());
                     }
                     desired.insert(source.source_collection.clone());
-                    let callback = if let Some(cached) = cached_callbacks.get(&binding.callback_id)
-                    {
+                    let callback_key = (tenant_id.clone(), binding.callback_id.clone());
+                    let callback = if let Some(cached) = cached_callbacks.get(&callback_key) {
                         Some(cached.clone())
                     } else {
-                        match load_config_record::<gents_documents::Callback>(
+                        match load_config_record_scoped::<gents_documents::Callback>(
                             &self.node,
                             gents_store::collection::Collection::Callback,
                             &binding.node_did,
+                            &tenant_id,
                             &binding.callback_id,
                         )
                         .await
                         {
                             Ok(Some(entry)) => {
-                                cached_callbacks.insert(binding.callback_id.clone(), entry.clone());
+                                cached_callbacks.insert(callback_key, entry.clone());
                                 Some(entry)
                             }
                             Ok(None) => None,
@@ -341,6 +366,7 @@ impl CallbackEngine {
                         }
                     };
                     loaded_bindings.push(LoadedCallbackConfig {
+                        tenant_id,
                         binding_doc,
                         binding,
                         source_doc,
@@ -386,7 +412,7 @@ impl CallbackEngine {
             .filter(|entry| entry.source.group.is_none())
             .map(|entry| {
                 (
-                    entry.binding.binding_id.clone(),
+                    entry.scoped_binding_id(),
                     callback_settled_fingerprint(entry),
                 )
             })
@@ -396,6 +422,8 @@ impl CallbackEngine {
                 .get(binding_id)
                 .is_some_and(|current| current == fingerprint)
         });
+        self.suppressed_docs
+            .retain(|(binding_id, _, _, _), _| active_fingerprints.contains_key(binding_id));
         self.loaded_bindings = loaded_bindings;
         self.seen_docs
             .retain(|collection, _| group_collections.contains(collection));
@@ -572,13 +600,27 @@ impl CallbackEngine {
         }
     }
 
+    #[cfg(test)]
     pub(super) async fn load_cursor(
         &self,
         binding: &CallbackBindingDoc,
         source: &gents_documents::EventSource,
     ) -> Result<String> {
+        self.load_cursor_scoped(gents_store::identity::DEFAULT_TENANT_ID, binding, source)
+            .await
+    }
+
+    pub(super) async fn load_cursor_scoped(
+        &self,
+        tenant_id: &str,
+        binding: &CallbackBindingDoc,
+        source: &gents_documents::EventSource,
+    ) -> Result<String> {
         let consumer = EventConsumer::CallbackBinding {
-            binding_id: binding.binding_id.clone(),
+            binding_id: gents_protocol::trigger_delivery::scoped_automation_key(
+                tenant_id,
+                &binding.binding_id,
+            ),
         };
         let access = self.access_for_agent(&binding.agent_did)?;
         let record = access
@@ -632,6 +674,7 @@ impl CallbackEngine {
     /// excluded by the cursor owner.
     async fn checkpoint(
         &mut self,
+        tenant_id: &str,
         binding: &CallbackBindingDoc,
         collection: &str,
         position: &str,
@@ -641,7 +684,10 @@ impl CallbackEngine {
             self.arrival_checkpoint_txns += 1;
         }
         let consumer = EventConsumer::CallbackBinding {
-            binding_id: binding.binding_id.clone(),
+            binding_id: gents_protocol::trigger_delivery::scoped_automation_key(
+                tenant_id,
+                &binding.binding_id,
+            ),
         };
         let access = self.access_for_agent(&binding.agent_did)?;
         access
@@ -672,7 +718,7 @@ impl CallbackEngine {
         let fingerprint = callback_settled_fingerprint(entry);
         let slot = self
             .settled_cursors
-            .entry(entry.binding.binding_id.clone())
+            .entry(entry.scoped_binding_id())
             .or_insert_with(|| (fingerprint.clone(), RapidHashSet::new()));
         if slot.0 != fingerprint {
             slot.0 = fingerprint;
@@ -693,8 +739,9 @@ impl CallbackEngine {
             if self.cancel.is_cancelled() {
                 return;
             }
+            let scoped_id = entry.scoped_binding_id();
             if entry.source.group.is_some()
-                || !self.cursor_bindings.contains_key(&entry.binding.binding_id)
+                || !self.cursor_bindings.contains_key(&scoped_id)
                 || collection.is_some_and(|collection| collection != entry.source.source_collection)
             {
                 continue;
@@ -711,18 +758,34 @@ impl CallbackEngine {
     }
 
     async fn deliver_binding_arrivals(&mut self, entry: &LoadedCallbackConfig) -> Result<()> {
+        use gents_documents::event_source_cursor::{
+            decide_actor_probe, ActorProbeAction, ProbeMode, ProbeOutcomeKind,
+        };
         let binding = &entry.binding;
         let source = &entry.source;
+        let scoped_binding_id = entry.scoped_binding_id();
         let collection = source.source_collection.as_str();
+        if !gents_store::identity::agent_dispatch_tenant_active(
+            &self.node,
+            &binding.node_did,
+            &binding.agent_did,
+        )
+        .await
+        .unwrap_or(false)
+        {
+            return Ok(());
+        }
         let access = self.access_for_agent(&binding.agent_did)?;
         let consumer = EventConsumer::CallbackBinding {
-            binding_id: binding.binding_id.clone(),
+            binding_id: scoped_binding_id.clone(),
         };
-        let mut checkpointed_after = self.load_cursor(binding, source).await?;
+        let mut checkpointed_after = self
+            .load_cursor_scoped(&entry.tenant_id, binding, source)
+            .await?;
         let mut checkpointed_u64: u64 = checkpointed_after
             .parse()
             .context("callback arrival cursor is not a numeric position")?;
-        self.prune_settled_cursors(&binding.binding_id, checkpointed_u64);
+        self.prune_settled_cursors(&scoped_binding_id, checkpointed_u64);
         let mut scan_after = checkpointed_after.clone();
         let mut unadmitted = false;
         loop {
@@ -756,7 +819,7 @@ impl CallbackEngine {
                 let position = item["cursor"].as_str().context("arrival lacks cursor")?;
                 let pos_u64: u64 = position.parse().context("arrival cursor is not numeric")?;
                 parsed_entries.push((pos_u64, position, doc_id));
-                if !self.is_cursor_settled(&binding.binding_id, pos_u64) {
+                if !self.is_cursor_settled(&scoped_binding_id, pos_u64) {
                     to_check.push((pos_u64, doc_id));
                 }
             }
@@ -793,16 +856,45 @@ impl CallbackEngine {
                     unadmitted = true;
                 }
                 expected_cursor = pos_u64.saturating_add(1);
-                if self.is_cursor_settled(&binding.binding_id, pos_u64) {
+                if self.is_cursor_settled(&scoped_binding_id, pos_u64) {
                     if !unadmitted {
-                        if self.checkpoint(binding, collection, position).await? {
+                        if self
+                            .checkpoint(&entry.tenant_id, binding, collection, position)
+                            .await?
+                        {
                             checkpointed_after = position.to_owned();
                             checkpointed_u64 = pos_u64;
-                            self.prune_settled_cursors(&binding.binding_id, checkpointed_u64);
+                            self.prune_settled_cursors(&scoped_binding_id, checkpointed_u64);
                         } else {
                             unadmitted = true;
                         }
                     }
+                    continue;
+                }
+                let observed_auth_rev =
+                    gents_store::subscription_source::current_auth_rev(&self.node);
+                let suppression_key = (
+                    scoped_binding_id.clone(),
+                    binding.agent_did.clone(),
+                    collection.to_owned(),
+                    doc_id.to_owned(),
+                );
+                let suppressed =
+                    self.suppressed_docs.get(&suppression_key) == Some(&observed_auth_rev);
+                if matches!(
+                    decide_actor_probe(
+                        ProbeMode::BoundedAtAuthRev,
+                        true,
+                        true,
+                        false,
+                        suppressed,
+                        ProbeOutcomeKind::VisibleMatch,
+                    ),
+                    ActorProbeAction::SkipSuppressedAtCurrentAuthRev
+                        | ActorProbeAction::SkipAlreadySeen
+                        | ActorProbeAction::SkipTenantSuspended
+                ) {
+                    unadmitted = true;
                     continue;
                 }
                 let outcome = self
@@ -815,22 +907,44 @@ impl CallbackEngine {
                     )
                     .await?;
                 match outcome {
-                    MaterializeOutcome::Unreadable | MaterializeOutcome::Inactive => {
+                    MaterializeOutcome::Unreadable => {
+                        if decide_actor_probe(
+                            ProbeMode::BoundedAtAuthRev,
+                            true,
+                            true,
+                            false,
+                            false,
+                            ProbeOutcomeKind::NotVisibleToActor,
+                        ) == ActorProbeAction::SuppressAtCurrentAuthRev
+                        {
+                            self.suppressed_docs
+                                .insert(suppression_key, observed_auth_rev);
+                        }
+                        unadmitted = true;
+                        continue;
+                    }
+                    MaterializeOutcome::Inactive | MaterializeOutcome::Suspended => {
                         unadmitted = true;
                         continue;
                     }
                     MaterializeOutcome::FilterMiss => {
+                        self.suppressed_docs.remove(&suppression_key);
                         self.record_settled_cursor(entry, pos_u64);
                     }
-                    MaterializeOutcome::Materialized => {}
+                    MaterializeOutcome::Materialized => {
+                        self.suppressed_docs.remove(&suppression_key);
+                    }
                 }
                 if unadmitted {
                     continue;
                 }
-                if self.checkpoint(binding, collection, position).await? {
+                if self
+                    .checkpoint(&entry.tenant_id, binding, collection, position)
+                    .await?
+                {
                     checkpointed_after = position.to_owned();
                     checkpointed_u64 = pos_u64;
-                    self.prune_settled_cursors(&binding.binding_id, checkpointed_u64);
+                    self.prune_settled_cursors(&scoped_binding_id, checkpointed_u64);
                 } else {
                     unadmitted = true;
                 }
@@ -840,10 +954,13 @@ impl CallbackEngine {
             }
             // The journal is drained only when a page makes no progress.
             if !unadmitted && next != checkpointed_after {
-                if self.checkpoint(binding, collection, next).await? {
+                if self
+                    .checkpoint(&entry.tenant_id, binding, collection, next)
+                    .await?
+                {
                     checkpointed_after = next.to_owned();
                     checkpointed_u64 = next_u64;
-                    self.prune_settled_cursors(&binding.binding_id, checkpointed_u64);
+                    self.prune_settled_cursors(&scoped_binding_id, checkpointed_u64);
                 } else {
                     unadmitted = true;
                 }
@@ -865,6 +982,17 @@ impl CallbackEngine {
             if self.has_seen_as(collection, doc_id, &entry.binding.agent_did) {
                 continue;
             }
+            if !gents_store::identity::agent_dispatch_tenant_active(
+                &self.node,
+                &entry.binding.node_did,
+                &entry.binding.agent_did,
+            )
+            .await
+            .unwrap_or(false)
+            {
+                unsettled.insert(entry.binding.agent_did.clone());
+                continue;
+            }
             match self
                 .materialize_for_binding_with_config(
                     Some(&entry),
@@ -875,7 +1003,7 @@ impl CallbackEngine {
                 )
                 .await
             {
-                Ok(MaterializeOutcome::Unreadable) => {
+                Ok(MaterializeOutcome::Unreadable | MaterializeOutcome::Suspended) => {
                     unsettled.insert(entry.binding.agent_did.clone());
                 }
                 Ok(
@@ -929,6 +1057,9 @@ impl CallbackEngine {
         doc_id: &str,
         grouped: bool,
     ) -> Result<MaterializeOutcome> {
+        let tenant_id = preloaded.map_or(gents_store::identity::DEFAULT_TENANT_ID, |loaded| {
+            loaded.tenant_id.as_str()
+        });
         let (binding_doc, binding, source_doc, event, preloaded_callback) =
             if let Some(loaded) = preloaded {
                 (
@@ -991,10 +1122,11 @@ impl CallbackEngine {
         reject_secret_bearing_callback_fields(&binding.binding_id, event.filter.as_deref(), None)?;
         let (callback_doc, callback) = match preloaded_callback {
             Some(entry) => entry,
-            None => load_config_record::<gents_documents::Callback>(
+            None => load_config_record_scoped::<gents_documents::Callback>(
                 &self.node,
                 gents_store::collection::Collection::Callback,
                 &binding.node_did,
+                tenant_id,
                 &binding.callback_id,
             )
             .await?
@@ -1004,21 +1136,59 @@ impl CallbackEngine {
             return Ok(MaterializeOutcome::Inactive);
         }
         let probe = probe_filter(&access, collection, doc_id, event.filter.as_deref()).await?;
+        let probe_outcome =
+            gents_documents::event_source_cursor::ProbeOutcomeKind::from_source_probe(
+                probe.outcome(),
+            );
+        let source_tenant_active = if matches!(
+            probe_outcome,
+            gents_documents::event_source_cursor::ProbeOutcomeKind::VisibleMatch
+                | gents_documents::event_source_cursor::ProbeOutcomeKind::VisibleMiss
+        ) {
+            crate::triggers::engine::event_source::source_doc_tenant_active(
+                &self.source_schema_cache,
+                &self.node,
+                &access,
+                &binding.node_did,
+                collection,
+                doc_id,
+            )
+            .await
+        } else {
+            true
+        };
         let source_version = match (
-            gents_documents::event_source_cursor::probe_action(probe.outcome()),
+            gents_documents::event_source_cursor::decide_actor_probe(
+                gents_documents::event_source_cursor::ProbeMode::BoundedAtAuthRev,
+                true,
+                source_tenant_active,
+                false,
+                false,
+                probe_outcome,
+            ),
             probe,
         ) {
             (
-                gents_documents::event_source_cursor::ProbeAction::Deliver,
+                gents_documents::event_source_cursor::ActorProbeAction::Deliver,
                 gents_documents::event_source_cursor::SourceProbeResult::Matched(version),
             ) => version,
-            (gents_documents::event_source_cursor::ProbeAction::SettleFilterMiss, _) => {
+            (gents_documents::event_source_cursor::ActorProbeAction::SettleFilterMiss, _) => {
                 return Ok(MaterializeOutcome::FilterMiss);
             }
-            (gents_documents::event_source_cursor::ProbeAction::DeferUnreadable, _) => {
+            (gents_documents::event_source_cursor::ActorProbeAction::SkipTenantSuspended, _) => {
+                return Ok(MaterializeOutcome::Suspended);
+            }
+            (
+                gents_documents::event_source_cursor::ActorProbeAction::SuppressAtCurrentAuthRev
+                | gents_documents::event_source_cursor::ActorProbeAction::DeferUnreadableSpin
+                | gents_documents::event_source_cursor::ActorProbeAction::RetryTransient
+                | gents_documents::event_source_cursor::ActorProbeAction::SkipAlreadySeen
+                | gents_documents::event_source_cursor::ActorProbeAction::SkipSuppressedAtCurrentAuthRev,
+                _,
+            ) => {
                 return Ok(MaterializeOutcome::Unreadable);
             }
-            _ => unreachable!("probe_action agrees with SourceProbeResult"),
+            _ => unreachable!("decide_actor_probe agrees with SourceProbeResult"),
         };
         let delivery = Delivery::Callback {
             binding,
@@ -1037,6 +1207,7 @@ impl CallbackEngine {
                 correlation.ok_or_else(|| anyhow::anyhow!("callback group correlation missing"))?;
             let materialized = self
                 .materialize_group(
+                    tenant_id,
                     binding,
                     &event,
                     &correlation,
@@ -1049,6 +1220,10 @@ impl CallbackEngine {
                 MaterializeOutcome::Inactive
             });
         } else {
+            let scoped_binding_id = preloaded.map_or_else(
+                || binding.binding_id.clone(),
+                LoadedCallbackConfig::scoped_binding_id,
+            );
             let input = fetch_source_doc(
                 &self.node,
                 &access,
@@ -1061,7 +1236,7 @@ impl CallbackEngine {
             .await?;
             (
                 gents_protocol::trigger_delivery::idempotency_key(
-                    &binding.binding_id,
+                    &scoped_binding_id,
                     collection,
                     doc_id,
                 ),
@@ -1153,6 +1328,7 @@ impl CallbackEngine {
 
     async fn materialize_group(
         &self,
+        tenant_id: &str,
         binding: &CallbackBindingDoc,
         source: &gents_documents::EventSource,
         correlation: &str,
@@ -1169,19 +1345,22 @@ impl CallbackEngine {
                     callback.clone(),
                 )
             } else {
-                let (binding_doc, current_binding) = load_config_record::<CallbackBindingDoc>(
-                    &self.node,
-                    gents_store::collection::Collection::CallbackBinding,
-                    &binding.node_did,
-                    &binding.binding_id,
-                )
-                .await?
-                .context("callback binding missing for owner")?;
+                let (binding_doc, current_binding) =
+                    load_config_record_scoped::<CallbackBindingDoc>(
+                        &self.node,
+                        gents_store::collection::Collection::CallbackBinding,
+                        &binding.node_did,
+                        tenant_id,
+                        &binding.binding_id,
+                    )
+                    .await?
+                    .context("callback binding missing for owner")?;
                 let (source_doc, current_source) =
-                    load_config_record::<gents_documents::EventSource>(
+                    load_config_record_scoped::<gents_documents::EventSource>(
                         &self.node,
                         gents_store::collection::Collection::EventSource,
                         &binding.node_did,
+                        tenant_id,
                         &binding.event_source_id,
                     )
                     .await?
@@ -1190,14 +1369,16 @@ impl CallbackEngine {
                     &current_binding == binding && &current_source == source,
                     "callback group configuration changed before materialization"
                 );
-                let (callback_doc, callback) = load_config_record::<gents_documents::Callback>(
-                    &self.node,
-                    gents_store::collection::Collection::Callback,
-                    &binding.node_did,
-                    &binding.callback_id,
-                )
-                .await?
-                .ok_or_else(|| anyhow::anyhow!("callback missing for owner"))?;
+                let (callback_doc, callback) =
+                    load_config_record_scoped::<gents_documents::Callback>(
+                        &self.node,
+                        gents_store::collection::Collection::Callback,
+                        &binding.node_did,
+                        tenant_id,
+                        &binding.callback_id,
+                    )
+                    .await?
+                    .ok_or_else(|| anyhow::anyhow!("callback missing for owner"))?;
                 (binding_doc, source_doc, callback_doc, callback)
             };
         if !binding.enabled || !callback.enabled {
@@ -1344,7 +1525,13 @@ impl CallbackEngine {
                         )
                     });
                     if let Err(error) = self
-                        .materialize_group(binding, source, &correlation, preloaded)
+                        .materialize_group(
+                            &entry.tenant_id,
+                            binding,
+                            source,
+                            &correlation,
+                            preloaded,
+                        )
                         .await
                     {
                         tracing::warn!(%error,binding_id=%binding.binding_id,"callback group recovery failed");
@@ -1536,7 +1723,13 @@ mod grouped_tests {
                     .unwrap();
             }
             engine
-                .materialize_group(&binding, &source, "batch", None)
+                .materialize_group(
+                    gents_store::identity::DEFAULT_TENANT_ID,
+                    &binding,
+                    &source,
+                    "batch",
+                    None,
+                )
                 .await
                 .unwrap();
             let response = node
@@ -1604,7 +1797,13 @@ mod grouped_tests {
         );
         engine.snapshots = Some(crate::triggers::callback::test_snapshot());
         assert!(engine
-            .materialize_group(&binding, &source, "batch", None)
+            .materialize_group(
+                gents_store::identity::DEFAULT_TENANT_ID,
+                &binding,
+                &source,
+                "batch",
+                None,
+            )
             .await
             .unwrap());
         let query = "{CallbackInvocation {input origin idempotency_key lifecycle_state error}}";
@@ -1636,7 +1835,13 @@ mod grouped_tests {
         assert!(!response.has_errors(), "{:?}", response.errors);
         engine.snapshots = Some(crate::triggers::callback::test_snapshot());
         assert!(engine
-            .materialize_group(&binding, &source, "batch", None)
+            .materialize_group(
+                gents_store::identity::DEFAULT_TENANT_ID,
+                &binding,
+                &source,
+                "batch",
+                None,
+            )
             .await
             .unwrap());
         let response = node.execute(query).await;

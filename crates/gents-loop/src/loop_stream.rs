@@ -11,6 +11,7 @@ use crate::completion_retry::{
 use crate::error::{InferenceError, LoopStreamError};
 use crate::provider::completion::CompletionRequest;
 use crate::provider::error::{loop_verdict_error, CompletionError, PromptError, StreamingError};
+use crate::provider::model::DynProviderModel;
 use crate::provider::streaming::{ingested_tool_call, StreamedAssistantContent};
 use crate::provider::usage::contract_usage_input_tokens;
 use crate::provider::ProviderModel;
@@ -32,7 +33,7 @@ use crate::ToolChoice;
 
 use crate::output_obligation::OutputObligationCheck;
 use crate::provider_audit::ClaudeAuditEvent;
-use crate::session_hook::SessionHook;
+use crate::session_hook::{DynSessionHook, SessionHook};
 use crate::stream_processor::{AssistantTurnAccumulator, StreamProcessorError};
 use crate::tool_call_lifecycle::runtime::{deadline_remaining, ToolOutcome};
 use crate::truncation::{tool_result_truncation_mode, truncate_text, TruncationLimits};
@@ -50,24 +51,27 @@ mod tool_dispatch;
 mod turn_threading;
 
 pub use contract::{
-    AuthoredInput, AuthoredInputPublication, EstimateSeedGuard, FinishOrIntake, FoldedPrompt,
-    LoopConfig, LoopReplayInput, LoopStreamItem, ProviderConfigurationGuard,
-    ProviderConfigurationGuardError, ReboundTools, RenderedRequestSink, ReplayEstimateSeed,
-    ReplayEvidenceResolveError, ReplayEvidenceResolver, ReplayEvidenceRow, ReplayEvidenceViolation,
-    SteeringSnapshot, StructuredOutputConfig, TaggedMessage, ToolRebinding, TurnCompactionError,
-    TurnCompactionOutcome, TurnCompactionRequest, TurnReductionCommit,
+    AdoptedTurnSettings, AuthoredInput, AuthoredInputPublication, EstimateSeedGuard,
+    FinishOrIntake, FoldedPrompt, LoopConfig, LoopReplayInput, LoopStreamItem,
+    ProviderConfigurationGuard, ProviderConfigurationGuardError, ReboundTools, RenderedRequestSink,
+    ReplayEstimateSeed, ReplayEvidenceResolveError, ReplayEvidenceResolver, ReplayEvidenceRow,
+    ReplayEvidenceViolation, SteeringSnapshot, StructuredOutputConfig, TaggedMessage,
+    ToolRebinding, TurnCompactionError, TurnCompactionOutcome, TurnCompactionRequest,
+    TurnReductionCommit, TurnSelectionRefresh,
 };
 pub use invalid_tool_progress::DEFAULT_MAX_INVALID_TOOL_CALLS;
 pub use one_shot::{
     run_loop_to_text, run_loop_to_typed, AuxiliaryPersistenceFailure, OneShotError,
     OneShotNoVisibleOutput, OneShotProviderFailure,
 };
+pub(crate) use one_shot::{run_loop_to_text_dyn, run_loop_to_typed_dyn};
 pub use repeated_tool_failure::{
     DEFAULT_REPEATED_TOOL_FAILURE_LIMIT, REPEATED_TOOL_FAILURE_PREFIX, REPEATED_TOOL_SUCCESS_PREFIX,
 };
 pub use request_assembly::dispatch::{
     clamp_request_output_budget, completion_request_input_components, ensure_context_can_dispatch,
 };
+pub use request_assembly::plaintext_replay::retain as retain_plaintext_reasoning;
 pub use request_assembly::repair::repair_provider_input;
 pub use request_assembly::resolve_replay_evidence;
 pub use request_assembly::tagged_history::{
@@ -123,12 +127,27 @@ pub fn run_loop_stream<M, H>(
     prompt: TaggedMessage,
     history: Vec<TaggedMessage>,
     tools: Arc<Vec<Box<dyn ToolDyn>>>,
-    mut config: LoopConfig,
+    config: LoopConfig,
 ) -> impl Stream<Item = Result<LoopStreamItem, LoopStreamError>>
 where
     M: ProviderModel,
     H: SessionHook + 'static,
 {
+    let model: Arc<dyn DynProviderModel> = Arc::new(model);
+    let hook: Option<Arc<dyn DynSessionHook>> =
+        hook.map(|hook| Arc::new(hook) as Arc<dyn DynSessionHook>);
+    run_loop_stream_dyn(model, hook, prompt, history, tools, config)
+}
+
+#[inline(never)]
+pub(crate) fn run_loop_stream_dyn(
+    model: Arc<dyn DynProviderModel>,
+    hook: Option<Arc<dyn DynSessionHook>>,
+    prompt: TaggedMessage,
+    history: Vec<TaggedMessage>,
+    tools: Arc<Vec<Box<dyn ToolDyn>>>,
+    mut config: LoopConfig,
+) -> impl Stream<Item = Result<LoopStreamItem, LoopStreamError>> {
     let (sender, receiver) = crate::rt::sync::mpsc::unbounded_channel();
     if let Some(compactor) = config.turn_compactor.take() {
         config.turn_compactor = Some(Arc::new(move |request| {
@@ -174,8 +193,8 @@ enum OwnedLoopItem {
     ForegroundWork(crate::tool::BoxFuture<'static, ()>),
 }
 
-fn admission_work<H>(
-    hook: Arc<H>,
+fn admission_work(
+    hook: Arc<dyn DynSessionHook>,
     name: String,
     call_id: Option<String>,
     internal_id: String,
@@ -184,10 +203,7 @@ fn admission_work<H>(
 ) -> (
     AdmissionWork,
     crate::rt::sync::oneshot::Receiver<ToolCallHookAction>,
-)
-where
-    H: SessionHook + 'static,
-{
+) {
     let (reply, receiver) = crate::rt::sync::oneshot::channel();
     let future = Box::pin(async move {
         hook.on_tool_call(&name, call_id, &internal_id, &arguments, &context)
@@ -263,34 +279,18 @@ where
 #[cfg(test)]
 mod admission_tests;
 
-// Provider futures can be large; construct them outside the stream poll frame
-// so the idle monitor does not embed the provider's entire state machine.
 #[inline(never)]
-fn box_provider_call<F, Fut>(call: F) -> Pin<Box<Fut>>
-where
-    F: FnOnce() -> Fut,
-    Fut: Future,
-{
-    Box::pin(call())
-}
-
-fn owned_loop_stream<M, H>(
-    model: M,
-    hook: Option<H>,
+fn owned_loop_stream(
+    model: Arc<dyn DynProviderModel>,
+    hook: Option<Arc<dyn DynSessionHook>>,
     prompt: TaggedMessage,
     history: Vec<TaggedMessage>,
     tools: Arc<Vec<Box<dyn ToolDyn>>>,
     config: LoopConfig,
-) -> impl Stream<Item = Result<OwnedLoopItem, LoopStreamError>>
-where
-    M: ProviderModel,
-    H: SessionHook + 'static,
-{
+) -> impl Stream<Item = Result<OwnedLoopItem, LoopStreamError>> {
     try_stream! {
         let mut config = config;
         let mut tools = tools;
-        let model = Arc::new(model);
-        let hook = hook.map(Arc::new);
         if let Some(hook) = &hook { hook.bind_tool_surface(tools.clone()).await; }
         let provider_profile = config.provider_input_counter.profile();
         let routing_affinity = crate::provider_input::routing_affinity::RoutingAffinity::start(
@@ -315,8 +315,9 @@ where
         let mut history: Vec<TaggedMessage> = stored_history(
             HistoryReader::Dispatch,
             history,
-            |row| &row.message,
+            |row| row.is_runtime_context || is_request_context_message(&row.message),
             |row| row.current_request_context,
+            |row| row.covered_by_prune_cursor,
         );
         let mut new_messages: Vec<TaggedMessage> =
             assemble_new_messages(config.context_message.clone(), prompt);
@@ -340,6 +341,7 @@ where
         let mut reduction_chain_keys = config.reduction_chain_keys.clone();
 
         'turns: loop {
+            refresh_turn_selection(&mut config).await?;
             if current_turn >= config.max_turns {
                 Err(StreamingError::Prompt(Box::new(PromptError::MaxTurnsError {
                     max_turns: config.max_turns,
@@ -526,9 +528,8 @@ where
                     let dispatch_idle_timeout = config.provider_idle_timeout;
                     let (reply, result) = crate::rt::sync::oneshot::channel();
                     yield OwnedLoopItem::ProviderWork(Box::pin(async move {
-                        let dispatch = box_provider_call(move || async move {
-                            dispatch_model.completion_stream(&dispatch_request, &dispatch_call).await
-                        });
+                        let dispatch =
+                            dispatch_model.completion_stream(&dispatch_request, &dispatch_call);
                         let outcome = within_provider_idle(
                             dispatch,
                             dispatch_idle_timeout,
@@ -561,6 +562,7 @@ where
                             let crate::error::ClassifiedFailure {
                                 error: classified,
                                 text: error_text,
+                                report,
                                 ..
                             } = failure;
                             match directive {
@@ -584,6 +586,10 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: crate::session_hook::RetryReason::of(
+                                                &report,
+                                                config.provider_input_counter.model(),
+                                            ),
                                         });
                                     }
                                     sleep_retry_delay(delay, config.deadline).await?;
@@ -595,6 +601,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     retry.mark_repair_used();
@@ -622,6 +629,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     yield OwnedLoopItem::Output(LoopStreamItem::AttemptFailed {
@@ -841,6 +849,7 @@ where
                         let crate::error::ClassifiedFailure {
                             error: classified,
                             text: error_text,
+                            report,
                             ..
                         } = failure;
                         if let Some(directive) = directive {
@@ -865,6 +874,10 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: crate::session_hook::RetryReason::of(
+                                                &report,
+                                                config.provider_input_counter.model(),
+                                            ),
                                         });
                                     }
                                     sleep_retry_delay(delay, config.deadline).await?;
@@ -877,6 +890,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     retry.mark_repair_used();
@@ -905,6 +919,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     yield OwnedLoopItem::Output(LoopStreamItem::AttemptFailed {
@@ -1005,6 +1020,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     sleep_retry_delay(delay, config.deadline).await?;
@@ -1245,6 +1261,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     sleep_retry_delay(delay, config.deadline).await?;
@@ -1307,6 +1324,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     sleep_retry_delay(delay, config.deadline).await?;
@@ -1577,10 +1595,11 @@ where
                             let execution_name = tool_name.clone();
                             let execution_id = internal_call_id.clone();
                             let execution_context = tool_context.clone();
+                            let execution_args = tool_args.clone();
                             let (reply, result) = crate::rt::sync::oneshot::channel();
                             yield OwnedLoopItem::ForegroundWork(Box::pin(async move {
                                 let execution = match execution_hook {
-                                    Some(hook) => hook.run_foreground_tool(&execution_name, &execution_id, call, &execution_context).await,
+                                    Some(hook) => hook.run_foreground_tool(&execution_name, &execution_id, &execution_args, call, &execution_context).await,
                                     None => crate::session_hook::ForegroundResult::Settled(call(crate::tool::ToolCallEnvelope::default().with_extensions(execution_context.extensions().clone()), None).await),
                                 };
                                 let _ = reply.send(execution);
@@ -1680,6 +1699,8 @@ where
                                 physical_header: None, block_indices: Vec::new(),
                                 stub_receipts: Vec::new(),
                                 current_request_context: false,
+                                is_runtime_context: false,
+                                covered_by_prune_cursor: false,
                             });
                         }
                         new_messages.extend(committed);
@@ -1703,6 +1724,8 @@ where
                                 block_indices: Vec::new(),
                                 stub_receipts: Vec::new(),
                                 current_request_context: false,
+                                is_runtime_context: false,
+                                covered_by_prune_cursor: false,
                             });
                         }
                         let reminder = Message::user(
@@ -1733,6 +1756,8 @@ where
                                     block_indices: Vec::new(),
                                     stub_receipts: Vec::new(),
                                     current_request_context: false,
+                                is_runtime_context: false,
+                                covered_by_prune_cursor: false,
                                 });
                             }
                             new_messages.extend(inputs);
@@ -1760,6 +1785,28 @@ where
     }
 }
 
+/// Refreshes an in-flight request's configuration selection at a turn boundary
+/// and applies compatible turn settings when the request moves to a newer
+/// generation (Lean `RuntimeReconcile.InFlightSelection.decide`).
+async fn refresh_turn_selection(config: &mut LoopConfig) -> Result<(), StreamingError> {
+    let Some(refresh) = &config.turn_selection_refresh else {
+        return Ok(());
+    };
+    let adopted = refresh().await.map_err(|error| {
+        StreamingError::Completion(CompletionError::RequestError(Box::new(error)))
+    })?;
+    if let Some(settings) = adopted {
+        config.temperature = settings.temperature;
+        config.max_tokens = settings.max_tokens;
+        config.additional_params = settings.additional_params;
+        config.context_window = settings.context_window;
+        config.compaction_threshold = settings.compaction_threshold;
+        config.provider_idle_timeout = settings.provider_idle_timeout;
+        config.max_turns = settings.max_turns;
+    }
+    Ok(())
+}
+
 /// The toolset staged since the last turn boundary, installed in `config`:
 /// its preamble, configuration check and tool choice. The anchored call was
 /// sent another toolset, so it no longer describes a prefix of the next
@@ -1767,7 +1814,9 @@ where
 async fn take_rebound_tools(config: &mut LoopConfig) -> Option<Arc<Vec<Box<dyn ToolDyn>>>> {
     let rebound = (config.tool_rebinding.as_ref()?)().await?;
     config.preamble = rebound.preamble;
-    config.configuration_guard = rebound.configuration_guard;
+    if rebound.configuration_guard.is_some() {
+        config.configuration_guard = rebound.configuration_guard;
+    }
     config.tool_choice = (!rebound.tools.is_empty()).then_some(ToolChoice::Auto);
     config.context_calibration.invalidate_anchor();
     Some(rebound.tools)
@@ -1871,6 +1920,19 @@ fn ensure_rendered_request_was_captured(
     Ok(())
 }
 
+pub async fn tool_definitions(
+    tools: &[Box<dyn ToolDyn>],
+    prompt: &str,
+    context: &crate::tool::ToolCallEnvelope,
+) -> Vec<crate::tool::ToolDefinition> {
+    let context = context.for_definitions();
+    let mut definitions = Vec::with_capacity(tools.len());
+    for tool in tools.iter().filter(|tool| !tool.hidden()) {
+        definitions.push(tool.definition_for(prompt.to_owned(), &context).await);
+    }
+    definitions
+}
+
 pub async fn build_request(
     prompt: Message,
     history: &[Message],
@@ -1879,13 +1941,7 @@ pub async fn build_request(
     config: &LoopConfig,
 ) -> Result<CompletionRequest, StreamingError> {
     let rag_text = current_rag_text(&prompt, history, prior);
-    let mut tool_defs = Vec::with_capacity(tools.len());
-    for tool in tools.iter().filter(|tool| !tool.hidden()) {
-        tool_defs.push(
-            tool.definition_for(rag_text.clone(), &config.tool_context)
-                .await,
-        );
-    }
+    let tool_defs = tool_definitions(tools, &rag_text, &config.tool_context).await;
 
     Ok(CompletionRequest {
         chat_history: assemble_chat_history(config, &prompt, history, prior)?,

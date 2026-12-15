@@ -7,6 +7,7 @@ use crate::cli::PackExportArgs;
 
 pub(crate) async fn export(args: PackExportArgs) -> Result<()> {
     let mut selection = ExportSelection {
+        sources: args.source.into_iter().collect(),
         collections: args.collection.into_iter().collect(),
         tags: args.tag.into_iter().collect(),
         ..ExportSelection::default()

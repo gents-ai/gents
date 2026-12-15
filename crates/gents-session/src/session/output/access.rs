@@ -199,7 +199,7 @@ impl ReadAccess<'_, '_> {
 }
 
 #[async_trait::async_trait]
-impl gents_inference::rendered_request::CaptureBaseReader for ReadAccess<'_, '_> {
+impl gents_inference::rendered_request::CaptureBlockReader for ReadAccess<'_, '_> {
     async fn execute_capture_query(&self, query: &str) -> Result<serde_json::Value> {
         self.query(query, "read rendered-request capture dependency")
             .await

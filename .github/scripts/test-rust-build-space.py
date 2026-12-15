@@ -284,7 +284,7 @@ def loosely_equal(left, right):
 def evaluate(expression, context):
     """Evaluate the subset of GitHub expression syntax the trust condition and
     the gate's job conditions use: comparisons, &&, ||, contains, startsWith and fromJSON."""
-    tokens = re.findall(r"\(|\)|,|&&|\|\||==|!=|'[^']*'|\.?[A-Za-z_][A-Za-z0-9_.*-]*", expression)
+    tokens = re.findall(r"\(|\)|,|&&|\|\||==|!=|!|'[^']*'|\.?[A-Za-z_][A-Za-z0-9_.*-]*", expression)
     if "".join(tokens) != re.sub(r"\s+", "", expression):
         raise ValueError(f"unsupported expression syntax: {expression}")
     position = 0
@@ -299,6 +299,8 @@ def evaluate(expression, context):
 
     def operand():
         token = take()
+        if token == "!":
+            return not bool(operand())
         if token == "(":
             value = disjunction()
             if take() != ")":
@@ -497,6 +499,8 @@ def pull_request_context(head_repository, repository="gents-ai/gents", labels=("
                      "test:runtime", "build:portable", "shard:portable"]}
     matrix = [{"group": group.name, "runs_on": GATE.runner(group.runner, fork=fork, fallback=False, event="pull_request")}
               for group in GATE.GROUPS]
+    matrix.append({"variant": "desktop-capabilities",
+                   "runs_on": GATE.runner("linux", fork=fork, fallback=False, event="pull_request")})
     outputs = {"plan": json.dumps(plan), "jobs": json.dumps(plan["jobs"]), "tests": "true"}
     return {"github": {"event_name": "pull_request", "ref": "refs/pull/1/merge",
                        "repository": repository,
@@ -599,6 +603,10 @@ class KeptTreeTrustTests(unittest.TestCase):
     def test_push_to_main_keeps_the_tree(self):
         self.assertTrue(self.keeps("push"))
 
+    def test_release_tag_push_keeps_the_tree(self):
+        self.assertTrue(self.keeps("push", "refs/tags/v1.0.0"))
+        self.assertTrue(self.keeps("push", "refs/tags/v1.0.0-rc6"))
+
     def test_main_merge_queue_keeps_the_tree(self):
         self.assertTrue(self.keeps("merge_group", "refs/heads/gh-readonly-queue/main/pr-1-abc"))
 
@@ -618,7 +626,7 @@ class KeptTreeTrustTests(unittest.TestCase):
 
     def test_other_events_and_refs_build_in_a_job_tree(self):
         self.assertFalse(self.keeps("push", "refs/heads/feature"))
-        self.assertFalse(self.keeps("push", "refs/tags/v1.0.0"))
+        self.assertFalse(self.keeps("push", "refs/tags/other"))
         self.assertFalse(self.keeps("merge_group", "refs/heads/gh-readonly-queue/release/pr-1"))
         self.assertFalse(self.keeps("schedule", "refs/heads/feature"))
         self.assertFalse(self.keeps("workflow_dispatch"))
@@ -635,6 +643,155 @@ class KeptTreeTrustTests(unittest.TestCase):
                 self.assertEqual(text.count("GENTS_CI_KEEP_TARGET_TREE"), 1,
                                  "no job or step may override the workflow-level condition")
                 self.assertEqual(keep_condition(path), keep_condition())
+
+
+class CorePacksWorkflowPolicyTests(unittest.TestCase):
+    CORE_PACKS = WORKFLOW.with_name("core-packs.yml")
+
+    def test_active_pr_runs_finish_without_cancellation(self):
+        text = self.CORE_PACKS.read_text()
+        block = re.search(r"(?m)^concurrency:\n((?:  .*\n)+)", text)
+        self.assertIsNotNone(block)
+        self.assertIn("cancel-in-progress: false", block.group(1))
+
+    def test_cacheable_cli_build_pins_git_metadata_only_when_not_fresh(self):
+        text = self.CORE_PACKS.read_text()
+        match = re.search(r"GENTS_BUILD_GIT_SHA:\s*\$\{\{([^\n}]+)\}\}", text)
+        self.assertIsNotNone(match)
+        expr = match.group(1).strip()
+        self.assertEqual(evaluate(expr, {"inputs": {"fresh": False}}), "core-packs-tool")
+        self.assertEqual(evaluate(expr, {"inputs": {"fresh": True}}), "")
+
+    def test_trigger_paths_point_at_existing_files_or_directories(self):
+        repo_root = WORKFLOW.parents[2]
+        text = self.CORE_PACKS.read_text()
+        paths_block = re.search(r"(?m)^    paths:\n((?:      - .*\n)+)", text)
+        self.assertIsNotNone(paths_block)
+        for line in paths_block.group(1).splitlines():
+            entry = line.strip().removeprefix("- ").strip('"')
+            target = entry.removesuffix("/**").removesuffix("/*")
+            self.assertTrue((repo_root / target).exists(), entry)
+
+
+class RunCorePacksTests(unittest.TestCase):
+    MAKEFILE = WORKFLOW.parents[2] / "Makefile"
+
+    @classmethod
+    def extract_runner(cls):
+        text = cls.MAKEFILE.read_text()
+        start = text.index("define RUN_CORE_PACKS\n") + len("define RUN_CORE_PACKS\n")
+        end = text.index("\nendef\nexport RUN_CORE_PACKS", start)
+        return text[start:end]
+
+    def test_caps_workers_at_cargo_build_jobs_budget(self):
+        script = self.extract_runner()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            packs_dir = root / "packs"
+            out_dir = root / "out"
+            active_dir = root / "active"
+            out_dir.mkdir()
+            active_dir.mkdir()
+            ready = root / "ready.fifo"
+            os.mkfifo(ready)
+            for name in ("a", "b", "c"):
+                (packs_dir / name).mkdir(parents=True)
+            tool = root / "fake-gents"
+            tool.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "if [[ \"$3\" == \"build\" ]]; then\n"
+                f"  marker=\"{active_dir}/$4\"\n"
+                "  : > \"$marker\"\n"
+                f"  if [[ \"$4\" == \"a\" ]]; then read -r _ < \"{ready}\"; fi\n"
+                f"  if [[ \"$4\" == \"b\" ]]; then printf 'go\\n' > \"{ready}\"; fi\n"
+                f"  count=$(ls -1 \"{active_dir}\" | wc -l | tr -d ' ')\n"
+                "  echo \"PACK=$4 ACTIVE=$count JOBS=${CARGO_BUILD_JOBS:-unset}\"\n"
+                "  rm -f \"$marker\"\n"
+                "fi\n"
+            )
+            tool.chmod(0o755)
+            stdin = "".join(f"{name}\t{packs_dir / name}\n" for name in ("a", "b", "c"))
+            env = {**os.environ, "CARGO_BUILD_JOBS": "2"}
+            result = subprocess.run(
+                [sys.executable, "-c", script, "build", "3", str(tool), str(out_dir)],
+                input=stdin, text=True, capture_output=True, env=env, check=True, timeout=15,
+            )
+            lines = [line for line in result.stdout.splitlines() if line.startswith("PACK=")]
+            self.assertEqual(len(lines), 3, result.stdout)
+            for line in lines:
+                fields = dict(item.split("=", 1) for item in line.split())
+                self.assertEqual(fields["JOBS"], "1", line)
+                self.assertLessEqual(int(fields["ACTIVE"]), 2, line)
+
+            # With CARGO_BUILD_JOBS=1, workers collapse to 1 (strictly serial).
+            lock_marker = root / "serial.active"
+            serial_tool = root / "serial-gents"
+            serial_tool.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "if [[ \"$3\" == \"build\" ]]; then\n"
+                f"  (set -C; : > \"{lock_marker}\")\n"
+                "  echo \"PACK=$4 JOBS=${CARGO_BUILD_JOBS:-unset}\"\n"
+                f"  rm -f \"{lock_marker}\"\n"
+                "fi\n"
+            )
+            serial_tool.chmod(0o755)
+            serial = subprocess.run(
+                [sys.executable, "-c", script, "build", "3", str(serial_tool), str(out_dir)],
+                input=stdin, text=True, capture_output=True,
+                env={**os.environ, "CARGO_BUILD_JOBS": "1"}, check=True, timeout=15,
+            )
+            self.assertEqual(serial.stdout.count("JOBS=1"), 3, serial.stdout)
+
+    def test_serializes_test_suites_with_overlapping_dependencies(self):
+        script = self.extract_runner()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "packs-repo"
+            (repo / "scripts").mkdir(parents=True)
+            manifests = {
+                "shared": {"name": "shared", "dependencies": []},
+                "alpha": {"name": "alpha", "dependencies": ["gents/shared"]},
+                "beta": {"name": "beta", "dependencies": ["gents/shared"]},
+                "gamma": {"name": "gamma", "dependencies": []},
+            }
+            for name, manifest in manifests.items():
+                pack_dir = repo / "packs" / name
+                pack_dir.mkdir(parents=True)
+                (pack_dir / "manifest.json").write_text(json.dumps(manifest))
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            lock_marker = root / "shared.active"
+            ready = root / "gamma.fifo"
+            os.mkfifo(ready)
+            test_script = repo / "scripts" / "test-pack.sh"
+            test_script.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "name=$(basename \"$1\")\n"
+                "if [[ \"$name\" == \"alpha\" || \"$name\" == \"beta\" || \"$name\" == \"shared\" ]]; then\n"
+                f"  if ! (set -C; : > \"{lock_marker}\") 2>/dev/null; then\n"
+                "    echo \"OVERLAP $name\" >&2\n"
+                "    exit 1\n"
+                "  fi\n"
+                f"  if [[ \"$name\" == \"alpha\" ]]; then read -r _ < \"{ready}\"; fi\n"
+                f"  rm -f \"{lock_marker}\"\n"
+                "fi\n"
+                f"if [[ \"$name\" == \"gamma\" ]]; then printf 'go\\n' > \"{ready}\"; fi\n"
+                "echo \"OK $name\"\n"
+            )
+            test_script.chmod(0o755)
+            stdin = "".join(
+                f"{name}\t{repo / 'packs' / name}\n"
+                for name in ("alpha", "beta", "gamma", "shared")
+            )
+            env = {**os.environ, "CARGO_BUILD_JOBS": "6"}
+            result = subprocess.run(
+                [sys.executable, "-c", script, "test", "3", "/usr/bin/true", "alpha beta gamma"],
+                input=stdin, text=True, capture_output=True, env=env, check=True, timeout=15,
+            )
+            passed = {line for line in result.stdout.splitlines() if line.startswith("OK ")}
+            self.assertEqual(passed, {"OK alpha", "OK beta", "OK gamma"}, result.stdout)
 
 
 if __name__ == "__main__":

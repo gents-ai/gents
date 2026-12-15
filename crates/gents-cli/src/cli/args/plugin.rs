@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::ScopeArgs;
+pub(crate) use gents_client_ops::args::{PluginBindArgs, PluginUnbindArgs};
 
 #[derive(clap::Subcommand)]
 pub(crate) enum PluginCommand {
@@ -208,29 +208,6 @@ pub(crate) struct PluginRunArgs {
         help = "Bind DIR read-only for this call; only a plugin that declares bind_dir may use it"
     )]
     pub(crate) bind_dir: Option<PathBuf>,
-}
-
-#[derive(clap::Args)]
-pub(crate) struct PluginBindArgs {
-    #[arg(help = "Installed plugin, as `name` or `namespace/name`")]
-    pub(crate) name: String,
-    #[arg(
-        help = "Existing inference profile (see `gents config profile list`) the plugin calls through"
-    )]
-    pub(crate) profile: String,
-    #[command(flatten)]
-    pub(crate) scope: ScopeArgs,
-}
-
-#[derive(clap::Args)]
-pub(crate) struct PluginUnbindArgs {
-    #[arg(help = "Installed plugin, as `name` or `namespace/name`")]
-    pub(crate) name: String,
-    #[arg(
-        long,
-        help = "Home the plugin is installed under; defaults to ~/.gents"
-    )]
-    pub(crate) home: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]

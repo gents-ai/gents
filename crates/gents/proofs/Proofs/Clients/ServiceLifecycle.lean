@@ -1,3 +1,5 @@
+import Proofs.Clients.InstallRepair
+
 /-! The native service lifecycle every client calls: install, start, stop,
 restart, the start-at-login switch, status and uninstall of a home's runtime
 service. The CLI, the desktop and the interactive start used to call the
@@ -30,6 +32,44 @@ how an operator gets out of an update that cannot finish. -/
 def Action.contendsWithUpdate : Action → Bool
   | .install | .start | .restart => true
   | _ => false
+
+/-- Refuse a launch before opening the store. An installed job checks its own home.
+Stop and uninstall themselves never need the store. -/
+def Action.requiresCompatibleHome (action : Action) : Bool :=
+  action.contendsWithUpdate || action == .enable
+
+theorem refused_home_can_be_stopped : Action.stop.requiresCompatibleHome = false := rfl
+
+/-- The command can judge only the executable it is about to launch.
+Start and enable leave a live job alone. A replacement or restart checks
+before disrupting it, while the server always checks on entry. -/
+def Action.checkLaunch (action : Action) (sameExecutable running : Bool) : Bool :=
+  action.requiresCompatibleHome && sameExecutable && (action.disrupts || !running)
+
+theorem running_start_preserved (same : Bool) : Action.start.checkLaunch same true = false := by
+  cases same <;> rfl
+
+/-- Only an installed definition for the refused home may be unloaded.
+The manager's independently observed holder must also permit a change.
+A blocked repair still makes no changes to the installation. -/
+def unloadRefused (installedHere sameExecutable mayChange otherRunning : Bool) : Bool :=
+  installedHere && sameExecutable && mayChange && !otherRunning
+
+theorem another_process_is_preserved (here same allowed : Bool) :
+    unloadRefused here same allowed true = false := by simp [unloadRefused]
+
+theorem a_different_executable_cannot_unload (here allowed running : Bool) :
+    unloadRefused here false allowed running = false := by simp [unloadRefused]
+
+theorem another_home_survives_refusal (r : InstallRepair.ManagerRecord)
+    (other : InstallRepair.holder r = .another) (installedHere sameExecutable running : Bool) :
+    unloadRefused installedHere sameExecutable (InstallRepair.mayChange r) running = false := by
+  simp [unloadRefused, InstallRepair.mayChange, other]
+
+theorem own_refused_job_is_unloaded (r : InstallRepair.ManagerRecord)
+    (own : InstallRepair.holder r = .chosen) :
+    unloadRefused true true (InstallRepair.mayChange r) false = true := by
+  simp [unloadRefused, InstallRepair.mayChange, own]
 
 /-- Once the disk observation shows that the refused store is absent, a settled
 desktop drops diagnostics belonging to that refusal. A pending start owns its
@@ -172,5 +212,9 @@ theorem every_refusal_names_a_call (action : Action) (caller pending : Bool) :
     admission action caller pending = .admitted ∨
     (admission action caller pending).recovery.isSome = true := by
   cases action <;> cases caller <;> cases pending <;> decide
+
+theorem operator_can_unload_a_refused_home (update : Bool) :
+    Action.stop.requiresCompatibleHome = false ∧ admission .stop false update = .admitted := by
+  cases update <;> decide
 
 end ServiceLifecycle

@@ -1,3 +1,4 @@
+use futures::future::BoxFuture;
 use gents_protocol::delegation_audience::HeldRecord;
 use gents_protocol::graphql::GraphqlRequestOptions;
 use serde_json::Value;
@@ -32,29 +33,32 @@ pub(super) async fn http_client() -> Result<&'static net::http::Client> {
         .await
 }
 
-pub(super) async fn auto_commit(
-    endpoint: &GraphqlEndpoint,
-    mutation: &str,
-    variables: Option<&Value>,
-) -> Result<Value> {
-    if !super::client_signed_agent::ordinary_mutation_allowed(
-        endpoint.client_signed_agent_creates,
-        true,
-    ) {
-        return Err(ConfigClientError::ClientUnsignedMutationUnsupported);
-    }
-    let body = match variables {
-        Some(variables) => serde_json::json!({"query": mutation, "variables": variables}),
-        None => serde_json::json!({"query": mutation}),
-    };
-    match auto_commit_once(endpoint, &body).await? {
-        (Err(refused), false, presented)
-            if recovers_window(endpoint, &refused, &presented).await? =>
-        {
-            auto_commit_once(endpoint, &body).await?.0
+#[inline(never)]
+pub(super) fn auto_commit<'a>(
+    endpoint: &'a GraphqlEndpoint,
+    mutation: &'a str,
+    variables: Option<&'a Value>,
+) -> BoxFuture<'a, Result<Value>> {
+    Box::pin(async move {
+        if !super::client_signed_agent::ordinary_mutation_allowed(
+            endpoint.client_signed_agent_creates,
+            true,
+        ) {
+            return Err(ConfigClientError::ClientUnsignedMutationUnsupported);
         }
-        (answered, _, _) => answered,
-    }
+        let body = match variables {
+            Some(variables) => serde_json::json!({"query": mutation, "variables": variables}),
+            None => serde_json::json!({"query": mutation}),
+        };
+        match auto_commit_once(endpoint, &body).await? {
+            (Err(refused), false, presented)
+                if recovers_window(endpoint, &refused, &presented).await? =>
+            {
+                auto_commit_once(endpoint, &body).await?.0
+            }
+            (answered, _, _) => answered,
+        }
+    })
 }
 
 /// Whether `error` is a delegation DefraDB refused for its window, which the
@@ -133,16 +137,17 @@ pub(super) async fn query_with_options(
 ) -> Result<Value> {
     ensure_query_document(query)?;
     let (answered, presented) = query_once(endpoint, query, variables, options).await;
-    let refused = match &answered {
-        Err(ConfigClientError::Protocol(error)) => {
-            error.transport_error().and_then(net::Error::status)
-        }
-        _ => None,
+    let Err(error @ ConfigClientError::Protocol(_)) = &answered else {
+        return answered;
     };
-    let recovered = match (refused, &answered) {
-        (Some(status), _) => endpoint.recovers_refusal(status, &presented).await?,
-        (None, Err(error)) => recovers_window(endpoint, error, &presented).await?,
-        (None, Ok(_)) => false,
+    let Some(answer) = error.credential_answer() else {
+        return answered;
+    };
+    let recovered = if answer.remint_query(endpoint.presented_credential(&presented)) {
+        endpoint.memory.forget_bearer();
+        true
+    } else {
+        endpoint.recovers(answer, &presented).await?
     };
     if recovered {
         query_once(endpoint, query, variables, options).await.0
@@ -163,18 +168,19 @@ async fn query_once(
     }
     let presented = endpoint.delegation_audience.record();
     (
-        send_query(endpoint, query, variables, options).await,
+        send_query(endpoint, &presented, query, variables, options).await,
         presented,
     )
 }
 
 async fn send_query(
     endpoint: &GraphqlEndpoint,
+    presented: &HeldRecord,
     query: &str,
     variables: Option<&Value>,
     options: GraphqlRequestOptions,
 ) -> Result<Value> {
-    let authorization = endpoint.authorization()?;
+    let authorization = endpoint.authorization_for(presented)?;
     Ok(gents_protocol::graphql::execute_graphql_encoded(
         endpoint.memory.request_encoding(),
         endpoint.url(),
@@ -471,6 +477,74 @@ mod tests {
         assert!(!is_confirmed_commit_conflict(
             br#"{"error":"unrelated error","outcome":"aborted"}"#
         ));
+    }
+
+    #[nuclei::test]
+    async fn an_expired_query_bearer_is_renewed_at_the_real_endpoint() {
+        use crate::config_client::ConfigAccess;
+        use crate::test_support::TestStore;
+
+        let store = TestStore::start("query-bearer", Default::default()).await;
+        let access = store.client_access(store.node_identity.as_ref());
+        let ConfigAccess::Graphql(endpoint) = &access else {
+            unreachable!()
+        };
+        let capability = endpoint.held_client_signing_capability().unwrap();
+        let expired = endpoint
+            .memory
+            .reuse_or_mint(|| {
+                Ok(crate::identity::mint_defradb_bearer(
+                    capability.did(),
+                    &endpoint.audience()?,
+                    &capability.config,
+                    std::time::Duration::ZERO,
+                )?)
+            })
+            .unwrap();
+        let document = "{ NodeRuntime(limit: 1) { _docID } }";
+        let (answer, _) = query_once(endpoint, document, None, Default::default()).await;
+        assert_eq!(
+            answer.unwrap_err().credential_answer(),
+            Some(gents_protocol::delegation_audience::CredentialAnswer::ExpiredBeforeDispatch)
+        );
+        access.execute(document).await.unwrap();
+        assert!(endpoint.authorization().unwrap().unwrap() != expired);
+        store.node.shutdown().await.unwrap();
+    }
+
+    #[nuclei::test]
+    async fn repeated_expiry_stops_after_one_query_resend() {
+        use axum::{routing::post, Json, Router};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+
+        let requests = Arc::new(AtomicUsize::new(0));
+        let seen = requests.clone();
+        let app = Router::new().route("/graphql", post(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+            async { Json(serde_json::json!({"errors": [{
+                "message": "permission denied: request authorization expired before dispatch",
+                "extensions": {"code": "PERMISSION_DENIED"}
+            }]})) }
+        }));
+        let (address, server) = crate::test_support::spawn_test_router(app).await;
+        let identity =
+            nuclei::task::spawn_blocking(|| crate::test_support::test_identity("query-retry"))
+                .join()
+                .await
+                .unwrap();
+        let capability = identity.client_signing_capability().unwrap();
+        let endpoint =
+            GraphqlEndpoint::as_principal(format!("http://{address}/graphql"), capability.did())
+                .with_client_signing_capability(capability)
+                .unwrap();
+        let result =
+            query_with_options(&endpoint, "{ Node { _docID } }", None, Default::default()).await;
+        server.abort();
+        assert!(result.is_err());
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
     }
 
     #[nuclei::test]

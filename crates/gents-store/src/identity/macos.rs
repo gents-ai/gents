@@ -40,6 +40,19 @@ pub fn load_macos_keychain_identity(
     register_macos_keychain_identity(label, false, service_account)
 }
 
+/// Reads the item [`load_macos_keychain_identity`] reads and stops there: it
+/// never creates, writes or registers a key, so a caller may ask whether the
+/// item is readable before anything holds a lock or a port.
+#[cfg(target_os = "macos")]
+pub fn probe_macos_keychain_identity(label: &str) -> Result<()> {
+    load_or_create_macos_keychain_raw_identity(label, false).map(|_| ())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn probe_macos_keychain_identity(_label: &str) -> Result<()> {
+    Err(IdentityError::KeychainUnavailable)
+}
+
 /// The only Keychain status that proves an item is absent; every other
 /// failure leaves the item possibly intact.
 pub(crate) const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;

@@ -68,9 +68,7 @@ async fn set_goal_in_txn(
     let now = Utc::now();
     let now_string = now.to_rfc3339();
     if let Some(existing) = existing {
-        let pre = existing
-            .state()
-            .context("existing Goal has an unknown status")?;
+        let pre = GoalState::of(&existing).context("existing Goal has an unknown status")?;
         anyhow::ensure!(
             pre.status == GoalStatus::Active || status != GoalStatus::Active,
             "reactivating an existing goal requires goal resume-request --from REQUEST_ID"

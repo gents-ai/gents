@@ -74,15 +74,13 @@ pub(crate) async fn revalidate_visible_datastore_tool_in_txn(
         txn.actor_did().is_some(),
         "datastore tool actor is required"
     );
-    let surface = crate::read_desired_state_document_in_txn(
+    let surface = crate::read_desired_state_typed_in_txn::<DatastoreToolSurfaceDocument>(
         txn,
         gents_store::collection::Collection::DatastoreToolSurface,
         owner,
         surface_id,
     )
-    .await?
-    .map(serde_json::from_value::<DatastoreToolSurfaceDocument>)
-    .transpose()?;
+    .await?;
     confirm_visible_datastore_tool(surface.as_ref(), expected)
 }
 
@@ -205,7 +203,7 @@ pub async fn revalidate_datastore_tool_in_txn(
         .and_then(|datastore| datastore.datastore_tool_surface_ids.as_deref())
         .unwrap_or(&[]);
     let borrowed = ids.iter().map(String::as_str).collect::<Vec<_>>();
-    let rows = crate::read_desired_state_records_in_txn(
+    let rows = crate::read_desired_state_typed_records_in_txn::<DatastoreToolSurfaceDocument>(
         txn,
         gents_store::collection::Collection::DatastoreToolSurface,
         owner,
@@ -214,8 +212,8 @@ pub async fn revalidate_datastore_tool_in_txn(
     .await?;
     let surfaces = rows
         .into_values()
-        .map(|(_, value)| serde_json::from_value(value))
-        .collect::<std::result::Result<Vec<DatastoreToolSurfaceDocument>, _>>()?;
+        .map(|(_, surface)| surface)
+        .collect::<Vec<_>>();
     confirm_cached_datastore_tool(&tools, &surfaces, surface_id, expected)
 }
 
@@ -523,11 +521,25 @@ impl<'de> Deserialize<'de> for SurfaceToolDecl {
             .to_owned();
         match kind.as_str() {
             "query" => Ok(Self::Query(
-                serde_json::from_value(value).map_err(serde::de::Error::custom)?,
+                serde_path_to_error::deserialize(value).map_err(serde::de::Error::custom)?,
             )),
             kind @ ("create" | "write" | "upsert") => {
-                let decl: WriteToolDecl =
-                    serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+                let decl: WriteToolDecl = serde_path_to_error::deserialize(value).map_err(|error| {
+                    let path = error.path().to_string();
+                    let detail = error.into_inner().to_string();
+                    let rendered = if path.is_empty() || path == "." {
+                        detail
+                    } else {
+                        format!("{path}: {detail}")
+                    };
+                    if path.contains("key_fields") {
+                        serde::de::Error::custom(format!(
+                            "{rendered}; key_fields must be an array of field name strings like [\"id\"], not objects"
+                        ))
+                    } else {
+                        serde::de::Error::custom(rendered)
+                    }
+                })?;
                 match (kind, decl.key_fields.is_some()) {
                     ("upsert", false) => Err(serde::de::Error::custom(
                         "an upsert entry needs key_fields: the fields that find its document",

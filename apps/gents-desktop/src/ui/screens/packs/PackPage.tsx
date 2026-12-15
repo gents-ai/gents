@@ -18,7 +18,7 @@ import { UxPluginSwitch } from "../agent/UxPluginsPanel";
 import type { PackActions } from "../PacksScreen";
 import { Hint } from "../Hint";
 import { AgentInitials } from "../parts";
-import { isListed, SECTIONS } from "../agent/sections";
+import { SECTION_ICONS } from "../agent/sectionIcons";
 import { canOpenPageWindows, openPageWindow } from "../PluginPageScreen";
 import { IS_MAC } from "../shortcutKeys";
 import { CARD, PackMenu, PackMeta, Section, ErrorDetail } from "./PackCard";
@@ -82,8 +82,9 @@ const day = (at: string) =>
 export function ItemIcon({ section, name }: { section: string; name: string }) {
   if (section === "agents")
     return <AgentInitials name={name} className="size-6 text-[10px]" />;
-  const found = SECTIONS.find((s) => s.id === section);
-  const Icon = found && isListed(found) ? found.icon : null;
+  const Icon = Object.prototype.hasOwnProperty.call(SECTION_ICONS, section)
+    ? SECTION_ICONS[section as keyof typeof SECTION_ICONS]
+    : null;
   /* a kind with no section keeps the column, so names line up */
   return (
     <span className="grid size-6 shrink-0 place-items-center">

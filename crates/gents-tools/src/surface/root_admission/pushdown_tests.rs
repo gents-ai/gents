@@ -51,12 +51,14 @@ fn generated_root_admission_cases_drive_production_root_policy() {
         let mut documents = enabled
             .iter()
             .map(|root| crate::surface::WorkspaceRootDocument {
+                doc_id: None,
                 root_path: Some(root.to_string_lossy().into_owned()),
                 enabled: Some(true),
             })
             .collect::<Vec<_>>();
         if input.configured && documents.is_empty() && input.observation != "invalid_ceiling" {
             documents.push(crate::surface::WorkspaceRootDocument {
+                doc_id: None,
                 root_path: ceiling
                     .as_ref()
                     .map(|root| root.to_string_lossy().into_owned()),

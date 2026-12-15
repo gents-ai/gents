@@ -229,7 +229,7 @@ impl StoreKey {
     /// The same key with the same custody, for an owner that outlives the
     /// borrow it was given.
     #[cfg(feature = "vera")]
-    pub(crate) fn duplicate(&self) -> Self {
+    pub fn duplicate(&self) -> Self {
         Self(self.0.clone(), self.1.clone())
     }
 

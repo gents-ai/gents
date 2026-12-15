@@ -1,4 +1,0 @@
----- MODULE MCSharedOwnerHotCounterUnbounded ----
-EXTENDS SharedOwnerHotCounter
-
-====

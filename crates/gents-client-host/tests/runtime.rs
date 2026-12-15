@@ -525,7 +525,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
     let mut init = Command::new(&cli);
     init.current_dir(root)
         .envs(homes.env())
-        .env("RUST_LOG", "warn,gents_server::commands::init=info")
+        .env("RUST_LOG", "warn,gents_client_ops::init=info")
         .args(["init", "--store-key-custody", "file", "--home"])
         .arg(&node_home)
         .arg("--desktop-home")

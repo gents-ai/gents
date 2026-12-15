@@ -114,17 +114,16 @@ async fn generated_absent_requester_process_control_uses_accepted_hook_calls() {
             AgentRequestAdmissionRecord::client(user.did()),
         )
     };
-    let mut origin =
-        gents_toolcalls::call::lifecycle::admission_fixture::pending_client_fixture_request(
-            &node,
-            &client,
-            runtime.clone(),
-            &user,
-            agent.as_ref(),
-            make_request("scope-origin"),
-        )
-        .await
-        .unwrap();
+    let mut origin = gents_session::test_support::pending_client_fixture_request(
+        &node,
+        &client,
+        runtime.clone(),
+        &user,
+        agent.as_ref(),
+        make_request("scope-origin"),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         origin.claim_with_identity().await.unwrap(),
         ClaimOutcome::Claimed
@@ -211,17 +210,16 @@ async fn generated_absent_requester_process_control_uses_accepted_hook_calls() {
         TerminalizeResult::Won
     );
 
-    let mut next =
-        gents_toolcalls::call::lifecycle::admission_fixture::pending_client_fixture_request(
-            &node,
-            &client,
-            runtime.clone(),
-            &user,
-            agent.as_ref(),
-            make_request("scope-next"),
-        )
-        .await
-        .unwrap();
+    let mut next = gents_session::test_support::pending_client_fixture_request(
+        &node,
+        &client,
+        runtime.clone(),
+        &user,
+        agent.as_ref(),
+        make_request("scope-next"),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         next.claim_with_identity().await.unwrap(),
         ClaimOutcome::Claimed
@@ -290,7 +288,7 @@ async fn generated_absent_requester_process_control_uses_accepted_hook_calls() {
         serde_json::from_value(response["data"]["AgentRequest"][0].clone()).unwrap();
     let request: gents_protocol::row::AgentRequest = row.try_into().unwrap();
     assert!(request.requester_did.is_none());
-    let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         node.clone(),
         runtime.clone(),

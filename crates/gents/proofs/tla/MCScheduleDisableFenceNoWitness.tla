@@ -1,4 +1,0 @@
----- MODULE MCScheduleDisableFenceNoWitness ----
-EXTENDS ScheduleDisableFence
-
-====

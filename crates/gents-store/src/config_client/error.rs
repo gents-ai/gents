@@ -212,6 +212,8 @@ pub enum ConfigClientError {
     },
     #[error("native node permission could not be observed")]
     NativePermissionObservation(#[source] Box<db::Error>),
+    #[error("reconciling native tool permission projections")]
+    ToolPermissionReconciliation(#[source] Box<db::Error>),
     #[error("node permission grant failed ({status}): {body}")]
     NodePermissionStatus {
         status: net::http::StatusCode,
@@ -658,13 +660,30 @@ impl ConfigClientError {
         }
     }
 
+    pub fn is_query_timeout(&self) -> bool {
+        match self.access() {
+            Self::HttpQuery { source, .. } | Self::StorageFailure(source) => {
+                source.is_query_timeout()
+            }
+            error => error
+                .database_failure()
+                .is_some_and(gents_protocol::database_error::GraphqlFailure::is_query_timeout),
+        }
+    }
+
     /// What a node answered this request with that may refuse the
     /// credential it presented (`Identity.HeldAudience.refusalOf`): a 401 or
-    /// 403, or DefraDB refusing its delegation for its window.
+    /// 403, a bearer expired before dispatch, or a delegation outside its window.
     pub(crate) fn credential_answer(
         &self,
     ) -> Option<gents_protocol::delegation_audience::CredentialAnswer> {
         use gents_protocol::delegation_audience::CredentialAnswer;
+        if self
+            .database_failure()
+            .is_some_and(gents_protocol::database_error::GraphqlFailure::expired_before_dispatch)
+        {
+            return Some(CredentialAnswer::ExpiredBeforeDispatch);
+        }
         if self.delegation_outside_window() {
             return Some(CredentialAnswer::OutsideWindow);
         }

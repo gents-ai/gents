@@ -1,5 +1,5 @@
 use super::*;
-use gents_toolcalls::test_support::self_config::{config, SelfConfigFixture};
+use gents_plugin_exec::test_support::self_config::{config, SelfConfigFixture};
 use std::sync::Arc;
 
 /// A config tool for an agent with no shell and read-write file tools scoped
@@ -26,9 +26,9 @@ async fn authoring_tool(
     tool_config.process_ceiling.root = Some(root.clone());
     let tools = fixture.tools_with_plugins(
         &tool_config,
-        Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-            Some(home.to_owned()),
-        )),
+        Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            home.to_owned(),
+        ))),
     );
     tools
         .iter()

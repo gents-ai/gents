@@ -4,99 +4,11 @@
 //! the plugin's answerer to the hook.
 
 use super::after_effect;
-use std::sync::Arc;
-
-use anyhow::anyhow;
-use async_trait::async_trait;
-use defra_node::Node as EmbeddedNode;
 use gents_inference::llm::ToolCallHookAction;
-use gents_loop::output_obligation::OutputObligationCheck;
-use gents_loop::tool_call_lifecycle::FailureClass;
 use gents_protocol::goal_names::GOAL_TOOL_NAME;
-use gents_store::config_client::ConfigAccess;
+use gents_session::goal_tools::{GoalToolCall, GoalToolReply};
 
 use crate::call::hook::DefraSessionHook;
-use crate::call::lifecycle::ToolCallLifecycle;
-
-/// One running Goal tool call, as the Goals plugin answers it.
-pub struct GoalToolCall<'a> {
-    node: &'a Arc<EmbeddedNode>,
-    node_did: &'a str,
-    session_id: &'a str,
-    request_id: &'a str,
-    args: &'a str,
-    can_create: bool,
-    lifecycle: &'a ToolCallLifecycle,
-    output_obligation_gate: Option<&'a dyn OutputObligationCheck>,
-}
-
-impl<'a> GoalToolCall<'a> {
-    pub fn node(&self) -> &'a Arc<EmbeddedNode> {
-        self.node
-    }
-
-    pub fn node_did(&self) -> &'a str {
-        self.node_did
-    }
-
-    pub fn session_id(&self) -> &'a str {
-        self.session_id
-    }
-
-    pub fn request_id(&self) -> &'a str {
-        self.request_id
-    }
-
-    pub fn args(&self) -> &'a str {
-        self.args
-    }
-
-    pub fn can_create(&self) -> bool {
-        self.can_create
-    }
-
-    pub fn request_doc_id(&self) -> Option<&'a str> {
-        self.lifecycle.request_doc_id()
-    }
-
-    /// The call's actor reading through ACP, without its signer.
-    pub fn actor_access(&self) -> ConfigAccess {
-        ConfigAccess::local_as(self.node.clone(), self.lifecycle.actor().clone())
-    }
-
-    /// The call's actor with its signer, for writes.
-    pub fn access(&self) -> anyhow::Result<ConfigAccess> {
-        self.lifecycle.access()
-    }
-
-    pub fn output_obligation_gate(&self) -> Option<&'a dyn OutputObligationCheck> {
-        self.output_obligation_gate
-    }
-}
-
-/// The result a Goal tool call terminates with.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GoalToolReply {
-    Complete(String),
-    Fail(String, FailureClass),
-}
-
-#[async_trait]
-pub trait GoalTools: Send + Sync {
-    async fn answer(&self, call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply>;
-}
-
-/// The Goal tools of a hook that has no Goals plugin attached: every call
-/// fails.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct NoGoalTools;
-
-#[async_trait]
-impl GoalTools for NoGoalTools {
-    async fn answer(&self, _call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
-        Err(anyhow!("no Goals plugin is attached"))
-    }
-}
 
 impl DefraSessionHook {
     pub(super) async fn persist_goal_tool_call(
@@ -131,7 +43,9 @@ impl DefraSessionHook {
                 request_id: &request_id,
                 args,
                 can_create: self.tool_bindings().goal_creation_enabled,
-                lifecycle: &lifecycle,
+                request_doc_id: lifecycle.request_doc_id(),
+                actor: lifecycle.actor(),
+                agent_signer: lifecycle.agent_signer(),
                 output_obligation_gate: self.output_obligation_gate.as_deref(),
             })
             .await?;

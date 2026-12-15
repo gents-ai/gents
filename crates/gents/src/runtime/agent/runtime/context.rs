@@ -237,7 +237,7 @@ impl RuntimeContext {
             gents_session::request::admission::AgentRequestAdmissionVerifier::new(
                 self.node.clone(),
                 agent_config.node_identity().clone(),
-                self.enrollment_authority.clone(),
+                Arc::new(self.enrollment_authority.clone()),
             );
         let summary_compactor = crate::turn::completion_factory::build_compaction_engine(
             self.tool_runtime.usage_cache.clone(),

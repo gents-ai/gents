@@ -1,4 +1,0 @@
----- MODULE MCScriptFixtureExecAlone ----
-EXTENDS ScriptFixtureExec
-
-====

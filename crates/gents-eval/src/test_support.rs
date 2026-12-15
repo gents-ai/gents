@@ -1,12 +1,20 @@
+#[cfg(test)]
 pub(crate) mod doubles;
+pub mod pooled_double;
+pub use pooled_double::PooledScriptedExecutor;
+
+#[cfg(test)]
 pub(crate) use gents::eval::test_support::{completion, draft, identity, origin, HeldEvalFixture};
+#[cfg(test)]
 pub(crate) use gents_documents::test_support::bootstrap_signed_test_node;
 
+#[cfg(test)]
 pub(crate) struct SubscribedObservationHook {
     pub(crate) ready: nuclei::sync::Notify,
     notified: std::sync::atomic::AtomicBool,
 }
 
+#[cfg(test)]
 impl SubscribedObservationHook {
     pub(crate) fn new() -> Self {
         Self {
@@ -16,6 +24,7 @@ impl SubscribedObservationHook {
     }
 }
 
+#[cfg(test)]
 #[async_trait::async_trait]
 impl crate::runner::embedded::ObservationHook for SubscribedObservationHook {
     async fn on_state(&self, _state: &str, _session_id: Option<&str>) {

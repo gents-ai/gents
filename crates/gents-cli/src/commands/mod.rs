@@ -1,5 +1,5 @@
 pub(crate) mod accounts;
-pub(crate) mod afterburner_build;
+pub(crate) use gents_client_ops::afterburner_build;
 pub(crate) mod background;
 #[cfg(feature = "vera")]
 pub(crate) mod bulletin;
@@ -33,7 +33,6 @@ pub(crate) mod optimization;
 pub(crate) mod p2p;
 pub(crate) mod pack;
 pub(crate) mod plugin;
-pub(crate) mod prepare_runtime;
 pub(crate) mod provision;
 pub(crate) mod query;
 pub(crate) mod refusal;
@@ -46,7 +45,7 @@ pub(crate) mod service;
 pub(crate) mod session;
 pub(crate) mod shell;
 pub(crate) mod start;
-pub(crate) mod status;
+pub(crate) use gents_client_ops::status;
 pub(crate) mod task;
 pub(crate) mod tools;
 pub(crate) mod trace;

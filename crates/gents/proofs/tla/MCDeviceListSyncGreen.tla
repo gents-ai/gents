@@ -1,3 +1,0 @@
----- MODULE MCDeviceListSyncGreen ----
-EXTENDS DeviceListSync
-====

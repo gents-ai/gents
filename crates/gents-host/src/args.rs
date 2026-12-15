@@ -73,6 +73,14 @@ pub enum StoreKeyCustodyArg {
     Keychain,
 }
 
+/// Optional bash ceiling clamp for `gents runtime server`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum BashModeArg {
+    Off,
+    WorkspaceWrite,
+    Unrestricted,
+}
+
 /// The store memory preset a host opens its store with
 /// (`gents_store::local::storage_backend::StoreMemory`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -115,7 +123,7 @@ pub struct ServeArgs {
     pub home: Option<PathBuf>,
     #[arg(
         long,
-        help = "Fail instead of displaying macOS Keychain access dialogs"
+        help = "Never display macOS Keychain access dialogs. A server the service manager starts waits for the Keychain instead; a server run by hand fails"
     )]
     pub no_keychain_prompts: bool,
     #[arg(
@@ -167,6 +175,24 @@ pub struct ServeArgs {
         help = "Operator safety cap that clamps the selected Tools document at runtime"
     )]
     pub tool_ceiling: Option<ToolCeilingArg>,
+    #[arg(
+        long,
+        value_enum,
+        help = "Clamp host bash execution below the selected --tool-ceiling (cannot enable bash when --tool-ceiling disables it)"
+    )]
+    pub bash_mode: Option<BashModeArg>,
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Opt into the LSP tool under the runtime tool ceiling (off by default)"
+    )]
+    pub enable_lsp: bool,
+    #[arg(
+        long = "deny-read-path",
+        value_name = "PATH",
+        help = "Path the runtime's sandboxed child processes must never read (repeatable)"
+    )]
+    pub deny_read_paths: Vec<PathBuf>,
     #[arg(
         long,
         default_value_t = 120,

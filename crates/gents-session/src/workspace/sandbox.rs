@@ -69,7 +69,7 @@ pub enum SandboxBackend {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinuxSandboxConfig {
     pub writable_root: Option<PathBuf>,
-    pub allow_network: bool,
+    pub network: gents_loop::tool_policy::CommandNetworkMode,
     pub deny_hard_links: bool,
     pub denied_paths: Vec<PathBuf>,
     /// True only for Unrestricted commands guarded solely against operator

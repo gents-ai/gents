@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallForgedReceipt ----
+EXTENDS SourceWorkspaceInstall
+====

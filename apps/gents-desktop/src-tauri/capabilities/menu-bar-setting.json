@@ -1,0 +1,7 @@
+{
+  "identifier": "menu-bar-setting",
+  "description": "The app's views read and set whether the Gents icon shows in the menu bar, from Settings.",
+  "windows": ["main", "gents-view-*"],
+  "platforms": ["macOS"],
+  "permissions": ["menu-bar-setting"]
+}

@@ -1,4 +1,5 @@
 import Proofs.Conformance.Contracts.Json.Vocabularies
+import Proofs.Conformance.Voice
 import Proofs.Conformance.AuthoringFileMode
 import Proofs.Conformance.ClaudePromptAssembly
 import Proofs.Conformance.ClientShell.Contracts.Json
@@ -19,6 +20,7 @@ import Proofs.Conformance.RepeatedToolFailure
 import Proofs.Conformance.RequestAssembly
 import Proofs.Conformance.SelfConfigStructured
 import Proofs.Conformance.ToolRebinding
+import Proofs.Conformance.InFlightSelection
 import Proofs.Session.Identity.SessionInputEdit
 
 namespace Conformance.Contracts.Shards.S24

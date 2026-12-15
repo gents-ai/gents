@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { FoundPack } from "@source-inc/gents-desktop-client";
 import { useApp } from "@/app/AppContext";
@@ -62,13 +62,13 @@ export function useRegistrySearch(
   }
 
   const typed = useRef(false);
+  const searchTyped = useEffectEvent((q: string) => void search(1, q));
   useEffect(() => {
     if (answered.current === query.trim()) return;
     const wait = typed.current ? 300 : 0;
     typed.current = true;
-    const timer = setTimeout(() => void search(1, query), wait);
+    const timer = setTimeout(() => searchTyped(query), wait);
     return () => clearTimeout(timer);
-    /* only a change of query searches again; search reads the rest fresh */
   }, [query]);
 
   return { query, setQuery, found, page, hasMore, searched, search };

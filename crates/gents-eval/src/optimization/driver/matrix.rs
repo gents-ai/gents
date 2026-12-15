@@ -261,6 +261,7 @@ pub(crate) fn findings_capture() -> Capture {
         fields: vec!["finding_id".into()],
         signer: false,
         signed_by: None,
+        node: None,
     }
 }
 

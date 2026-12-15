@@ -1,4 +1,0 @@
----- MODULE MCInterruptCoverageRivalInterrupts ----
-EXTENDS InterruptCoverage
-
-====

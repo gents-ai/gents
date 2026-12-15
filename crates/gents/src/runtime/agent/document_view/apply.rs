@@ -76,7 +76,7 @@ pub(crate) async fn trigger_config_changed(
                 .collect::<Vec<_>>()
                 .join(", ");
             format!(
-                r#"{{ Trigger(filter: {{ _docID: {{ _in: [{ids_list}] }}, node_did: {{ _eq: "{owner_escaped}" }} }}) {{ _docID _version {{ cid height fieldName }} {fields} }} }}"#
+                r#"{{ Trigger(filter: {{ _docID: {{ _in: [{ids_list}] }}, node_did: {{ _eq: "{owner_escaped}" }} }}) {{ _docID _version {{ cid height fieldName }} tenant_id {fields} }} }}"#
             )
         })
         .collect::<Vec<_>>();
@@ -100,8 +100,11 @@ pub(crate) async fn trigger_config_changed(
                         Collection::Trigger,
                         &mut ignored_unknown_kinds,
                     )?;
-                    for (trigger_id, record) in decoded {
-                        rows_by_doc_id.insert(record.doc_id.clone(), (trigger_id, record.value));
+                    for ((_, trigger_id), record) in decoded.iter() {
+                        rows_by_doc_id.insert(
+                            record.doc_id.clone(),
+                            (trigger_id.clone(), record.value.clone()),
+                        );
                     }
                 }
                 Ok::<_, anyhow::Error>(rows_by_doc_id)

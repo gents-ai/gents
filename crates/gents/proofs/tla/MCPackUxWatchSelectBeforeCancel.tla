@@ -1,4 +1,0 @@
----- MODULE MCPackUxWatchSelectBeforeCancel ----
-EXTENDS PackUxWatch
-
-====

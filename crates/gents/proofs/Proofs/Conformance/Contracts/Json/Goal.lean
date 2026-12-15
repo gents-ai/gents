@@ -43,130 +43,85 @@ def decisionName : Goals.Decision → String
   | .wrapup => "wrapup"
   | .abandonWrapup => "abandon_wrapup"
 
+private def baseGoalDecisionCase : GoalDecisionCase :=
+  { name := "", status := .active, terminal := .completed, sessionIdle := true,
+    childExists := false, budgetReached := false, hasActivity := true,
+    requestIsWrapup := false, infrastructureRetries := 0, wrapupRequested := false,
+    wrapupCompleted := false }
+
 def goalDecisionCases : List GoalDecisionCase :=
-  [ { name := "completed_active_continues", status := .active, terminal := .completed,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "busy_session_suppresses", status := .active, terminal := .completed,
-      sessionIdle := false, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "existing_child_is_exactly_once", status := .active, terminal := .completed,
-      sessionIdle := true, childExists := true, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "interrupt_pauses", status := .active, terminal := .interrupted,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "supersede_pauses", status := .active, terminal := .superseded,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "first_infrastructure_failure_retries", status := .active, terminal := .failed,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "second_infrastructure_failure_retries", status := .active, terminal := .failed,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 1,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "infrastructure_failure_pauses_at_bound", status := .active, terminal := .dead,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 2,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "dead_below_budget_retries", status := .active, terminal := .dead,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "failed_exhausted_requests_wrapup", status := .active, terminal := .failed,
-      sessionIdle := true, childExists := false, budgetReached := true, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "dead_exhausted_requests_wrapup", status := .active, terminal := .dead,
-      sessionIdle := true, childExists := false, budgetReached := true, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "exhausted_failure_at_retry_bound_requests_wrapup", status := .active, terminal := .failed,
-      sessionIdle := true, childExists := false, budgetReached := true, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 2,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "exhausted_interrupt_still_pauses", status := .active, terminal := .interrupted,
-      sessionIdle := true, childExists := false, budgetReached := true, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "exhausted_supersede_still_pauses", status := .active, terminal := .superseded,
-      sessionIdle := true, childExists := false, budgetReached := true, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "no_activity_pauses", status := .active, terminal := .completed,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := false,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "budget_requests_wrapup", status := .active, terminal := .completed,
-      sessionIdle := true, childExists := false, budgetReached := true, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "latched_wrapup_resumes_after_crash", status := .budgetLimited, terminal := .completed,
-      sessionIdle := true, childExists := false, budgetReached := true, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := true, wrapupCompleted := false }
-  , { name := "completed_wrapup_does_not_repeat", status := .budgetLimited, terminal := .completed,
-      sessionIdle := true, childExists := false, budgetReached := true, hasActivity := true,
-      requestIsWrapup := true, infrastructureRetries := 0,
-      wrapupRequested := true, wrapupCompleted := false }
-  , { name := "failed_wrapup_retries", status := .budgetLimited, terminal := .failed,
-      sessionIdle := true, childExists := false, budgetReached := true, hasActivity := true,
-      requestIsWrapup := true, infrastructureRetries := 0,
-      wrapupRequested := true, wrapupCompleted := false }
-  , { name := "interrupted_wrapup_pauses_without_retry", status := .budgetLimited,
-      terminal := .interrupted, sessionIdle := true, childExists := false,
-      budgetReached := true, hasActivity := true, requestIsWrapup := true,
-      infrastructureRetries := 0, wrapupRequested := true, wrapupCompleted := false }
-  , { name := "failed_wrapup_abandons_at_bound", status := .budgetLimited, terminal := .dead,
-      sessionIdle := true, childExists := false, budgetReached := true, hasActivity := true,
-      requestIsWrapup := true, infrastructureRetries := 2,
-      wrapupRequested := true, wrapupCompleted := false }
-  , { name := "configured_retry_limit_retries_past_default", status := .active, terminal := .failed,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 2,
-      wrapupRequested := false, wrapupCompleted := false, maxInfrastructureRetries := 3 }
-  , { name := "configured_retry_limit_pauses_at_bound", status := .active, terminal := .dead,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 3,
-      wrapupRequested := false, wrapupCompleted := false, maxInfrastructureRetries := 3 }
-  , { name := "zero_retry_limit_pauses_first_failure", status := .active, terminal := .failed,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false, maxInfrastructureRetries := 0 }
-  , { name := "zero_retry_limit_abandons_failed_wrapup", status := .budgetLimited, terminal := .failed,
-      sessionIdle := true, childExists := false, budgetReached := true, hasActivity := true,
-      requestIsWrapup := true, infrastructureRetries := 0,
-      wrapupRequested := true, wrapupCompleted := false, maxInfrastructureRetries := 0 }
-  , { name := "paused_is_inactive", status := .paused, terminal := .completed,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "blocked_is_inactive", status := .blocked, terminal := .completed,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "usage_limited_is_inactive", status := .usageLimited, terminal := .completed,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  , { name := "complete_is_inactive", status := .complete, terminal := .completed,
-      sessionIdle := true, childExists := false, budgetReached := false, hasActivity := true,
-      requestIsWrapup := false, infrastructureRetries := 0,
-      wrapupRequested := false, wrapupCompleted := false }
-  ] ++ ([Goals.RequestTerminal.completed, .failed, .dead, .interrupted, .superseded].map fun terminal =>
-    { name := "stopped_" ++ terminalName terminal ++ "_cannot_continue"
-      status := .stopped, terminal
-      sessionIdle := true, childExists := false
-      budgetReached := decide (terminal = .completed), hasActivity := true
-      requestIsWrapup := true, infrastructureRetries := 0
-      wrapupRequested := true, wrapupCompleted := false })
+  [ { baseGoalDecisionCase with name := "completed_active_continues" }
+  , { baseGoalDecisionCase with name := "busy_session_suppresses", sessionIdle := false }
+  , { baseGoalDecisionCase with
+      name := "existing_child_is_exactly_once", childExists := true }
+  , { baseGoalDecisionCase with name := "interrupt_pauses", terminal := .interrupted }
+  , { baseGoalDecisionCase with name := "supersede_pauses", terminal := .superseded }
+  , { baseGoalDecisionCase with
+      name := "first_infrastructure_failure_retries", terminal := .failed }
+  , { baseGoalDecisionCase with
+      name := "second_infrastructure_failure_retries"
+      terminal := .failed, infrastructureRetries := 1 }
+  , { baseGoalDecisionCase with
+      name := "infrastructure_failure_pauses_at_bound"
+      terminal := .dead, infrastructureRetries := 2 }
+  , { baseGoalDecisionCase with name := "dead_below_budget_retries", terminal := .dead }
+  , { baseGoalDecisionCase with
+      name := "failed_exhausted_requests_wrapup", terminal := .failed, budgetReached := true }
+  , { baseGoalDecisionCase with
+      name := "dead_exhausted_requests_wrapup", terminal := .dead, budgetReached := true }
+  , { baseGoalDecisionCase with
+      name := "exhausted_failure_at_retry_bound_requests_wrapup"
+      terminal := .failed, budgetReached := true, infrastructureRetries := 2 }
+  , { baseGoalDecisionCase with
+      name := "exhausted_interrupt_still_pauses", terminal := .interrupted, budgetReached := true }
+  , { baseGoalDecisionCase with
+      name := "exhausted_supersede_still_pauses", terminal := .superseded, budgetReached := true }
+  , { baseGoalDecisionCase with name := "no_activity_pauses", hasActivity := false }
+  , { baseGoalDecisionCase with name := "budget_requests_wrapup", budgetReached := true }
+  , { baseGoalDecisionCase with
+      name := "latched_wrapup_resumes_after_crash"
+      status := .budgetLimited, budgetReached := true, wrapupRequested := true }
+  , { baseGoalDecisionCase with
+      name := "completed_wrapup_does_not_repeat"
+      status := .budgetLimited, budgetReached := true, requestIsWrapup := true,
+      wrapupRequested := true }
+  , { baseGoalDecisionCase with
+      name := "failed_wrapup_retries"
+      status := .budgetLimited, terminal := .failed, budgetReached := true,
+      requestIsWrapup := true, wrapupRequested := true }
+  , { baseGoalDecisionCase with
+      name := "interrupted_wrapup_pauses_without_retry"
+      status := .budgetLimited, terminal := .interrupted, budgetReached := true,
+      requestIsWrapup := true, wrapupRequested := true }
+  , { baseGoalDecisionCase with
+      name := "failed_wrapup_abandons_at_bound"
+      status := .budgetLimited, terminal := .dead, budgetReached := true,
+      requestIsWrapup := true, infrastructureRetries := 2, wrapupRequested := true }
+  , { baseGoalDecisionCase with
+      name := "configured_retry_limit_retries_past_default"
+      terminal := .failed, infrastructureRetries := 2, maxInfrastructureRetries := 3 }
+  , { baseGoalDecisionCase with
+      name := "configured_retry_limit_pauses_at_bound"
+      terminal := .dead, infrastructureRetries := 3, maxInfrastructureRetries := 3 }
+  , { baseGoalDecisionCase with
+      name := "zero_retry_limit_pauses_first_failure"
+      terminal := .failed, maxInfrastructureRetries := 0 }
+  , { baseGoalDecisionCase with
+      name := "zero_retry_limit_abandons_failed_wrapup"
+      status := .budgetLimited, terminal := .failed, budgetReached := true,
+      requestIsWrapup := true, wrapupRequested := true, maxInfrastructureRetries := 0 }
+  , { baseGoalDecisionCase with name := "paused_is_inactive", status := .paused }
+  , { baseGoalDecisionCase with name := "blocked_is_inactive", status := .blocked }
+  , { baseGoalDecisionCase with
+      name := "usage_limited_is_inactive", status := .usageLimited }
+  , { baseGoalDecisionCase with name := "complete_is_inactive", status := .complete }
+  ] ++ ([Goals.RequestTerminal.completed, .failed, .dead, .interrupted, .superseded].map
+    fun terminal =>
+      { baseGoalDecisionCase with
+        name := "stopped_" ++ terminalName terminal ++ "_cannot_continue",
+        status := .stopped, terminal
+        budgetReached := decide (terminal = .completed), requestIsWrapup := true,
+        wrapupRequested := true })
 
 deriving instance Lean.ToJson for Goals.RequestTerminal, GoalDecisionCase
 
@@ -432,30 +387,35 @@ structure GoalProgressOutput where
 
 private def call (tool arguments result : String) : CallPrintWire := ⟨tool, arguments, result⟩
 
+private def baseGoalProgressInput : GoalProgressInput :=
+  { name := "", streak := 0, previous := [], calls := [], goal_state_changed := false,
+    live_deadline := none, now := 10 }
+
 @[conformance_family]
 def goalProgress : Family GoalProgressInput GoalProgressOutput where
   inputs :=
     let read := call "read" "{\"path\":\"a\"}" "d1"
     let reread := call "read" "{\"path\":\"a\"}" "d2"
     let other := call "read" "{\"path\":\"b\"}" "d1"
-    [ { name := "first_turn_with_a_call", streak := 0, previous := [], calls := [read],
-        goal_state_changed := false, live_deadline := none, now := 10 }
-    , { name := "repeated_call", streak := 0, previous := [read], calls := [read],
-        goal_state_changed := false, live_deadline := none, now := 10 }
-    , { name := "third_repeat_pauses", streak := 2, previous := [read], calls := [read],
-        goal_state_changed := false, live_deadline := none, now := 10 }
-    , { name := "no_calls", streak := 1, previous := [read], calls := [],
-        goal_state_changed := false, live_deadline := none, now := 10 }
-    , { name := "same_call_new_result", streak := 2, previous := [read], calls := [reread],
-        goal_state_changed := false, live_deadline := none, now := 10 }
-    , { name := "new_arguments", streak := 2, previous := [read], calls := [read, other],
-        goal_state_changed := false, live_deadline := none, now := 10 }
-    , { name := "goal_state_changed", streak := 2, previous := [read], calls := [read],
-        goal_state_changed := true, live_deadline := none, now := 10 }
-    , { name := "verified_wait", streak := 2, previous := [read], calls := [read],
-        goal_state_changed := false, live_deadline := some 20, now := 10 }
-    , { name := "expired_wait", streak := 2, previous := [read], calls := [read],
-        goal_state_changed := false, live_deadline := some 10, now := 10 } ]
+    [ { baseGoalProgressInput with name := "first_turn_with_a_call", calls := [read] }
+    , { baseGoalProgressInput with
+        name := "repeated_call", previous := [read], calls := [read] }
+    , { baseGoalProgressInput with
+        name := "third_repeat_pauses", streak := 2, previous := [read], calls := [read] }
+    , { baseGoalProgressInput with name := "no_calls", streak := 1, previous := [read] }
+    , { baseGoalProgressInput with
+        name := "same_call_new_result", streak := 2, previous := [read], calls := [reread] }
+    , { baseGoalProgressInput with
+        name := "new_arguments", streak := 2, previous := [read], calls := [read, other] }
+    , { baseGoalProgressInput with
+        name := "goal_state_changed", streak := 2,
+        previous := [read], calls := [read], goal_state_changed := true }
+    , { baseGoalProgressInput with
+        name := "verified_wait", streak := 2,
+        previous := [read], calls := [read], live_deadline := some 20 }
+    , { baseGoalProgressInput with
+        name := "expired_wait", streak := 2,
+        previous := [read], calls := [read], live_deadline := some 10 } ]
   model := fun i =>
     let (record, pause) := GoalProgress.step ⟨i.streak, i.previous.map (·.model)⟩
       ⟨i.calls.map (·.model), i.goal_state_changed⟩ i.live_deadline i.now
@@ -846,42 +806,58 @@ structure TaskGoalPublicationCase where
   fireKey : String
   declaration : GoalAutomation.TaskGoalDeclaration
 
+private def baseTaskGoalPublicationCase : TaskGoalPublicationCase :=
+  { name := "", nodeDid := "did:key:z-feature-owner"
+    taskId := "feature-implementation"
+    fireKey := "schedule:2026-09-02T12:00:00Z"
+    declaration := ⟨none, none, none⟩ }
+
 def taskGoalPublicationCases : List TaskGoalPublicationCase :=
-  let nodeDid := "did:key:z-feature-owner"
-  let taskId := "feature-implementation"
-  let fireKey := "schedule:2026-09-02T12:00:00Z"
-  [ { name := "absent_goal_uses_ordinary_publication", nodeDid, taskId, fireKey
-      declaration := ⟨none, none, none⟩ }
-  , { name := "objective_uses_atomic_goal_publication", nodeDid, taskId, fireKey
+  [ { baseTaskGoalPublicationCase with name := "absent_goal_uses_ordinary_publication" }
+  , { baseTaskGoalPublicationCase with
+      name := "objective_uses_atomic_goal_publication"
       declaration := ⟨some "implement feature", none, none⟩ }
-  , { name := "positive_budget_uses_atomic_goal_publication", nodeDid, taskId, fireKey
+  , { baseTaskGoalPublicationCase with
+      name := "positive_budget_uses_atomic_goal_publication"
       declaration := ⟨some "implement feature", some 1000, none⟩ }
-  , { name := "maximum_budget_uses_atomic_goal_publication", nodeDid, taskId, fireKey
+  , { baseTaskGoalPublicationCase with
+      name := "maximum_budget_uses_atomic_goal_publication"
       declaration := ⟨some "implement feature", some GoalAutomation.maxTokenBudget, none⟩ }
-  , { name := "same_task_fire_is_scoped_to_other_node",
-      nodeDid := "did:key:z-other-feature-owner", taskId, fireKey
+  , { baseTaskGoalPublicationCase with
+      name := "same_task_fire_is_scoped_to_other_node"
+      nodeDid := "did:key:z-other-feature-owner"
       declaration := ⟨some "implement feature", none, none⟩ }
-  , { name := "blank_objective_cannot_publish", nodeDid, taskId, fireKey
+  , { baseTaskGoalPublicationCase with
+      name := "blank_objective_cannot_publish"
       declaration := ⟨some "", none, none⟩ }
-  , { name := "whitespace_objective_cannot_publish", nodeDid, taskId, fireKey
+  , { baseTaskGoalPublicationCase with
+      name := "whitespace_objective_cannot_publish"
       declaration := ⟨some "   ", none, none⟩ }
-  , { name := "budget_without_objective_cannot_publish", nodeDid, taskId, fireKey
+  , { baseTaskGoalPublicationCase with
+      name := "budget_without_objective_cannot_publish"
       declaration := ⟨none, some 1000, none⟩ }
-  , { name := "zero_budget_cannot_publish", nodeDid, taskId, fireKey
+  , { baseTaskGoalPublicationCase with
+      name := "zero_budget_cannot_publish"
       declaration := ⟨some "implement feature", some 0, none⟩ }
-  , { name := "negative_budget_cannot_publish", nodeDid, taskId, fireKey
+  , { baseTaskGoalPublicationCase with
+      name := "negative_budget_cannot_publish"
       declaration := ⟨some "implement feature", some (-1), none⟩ }
-  , { name := "overflow_budget_cannot_publish", nodeDid, taskId, fireKey
+  , { baseTaskGoalPublicationCase with
+      name := "overflow_budget_cannot_publish"
       declaration := ⟨some "implement feature",
         some (GoalAutomation.maxTokenBudget + 1), none⟩ }
-  , { name := "goal_limits_use_atomic_goal_publication", nodeDid, taskId,
+  , { baseTaskGoalPublicationCase with
+      name := "goal_limits_use_atomic_goal_publication"
       fireKey := "schedule:2026-09-03T12:00:00Z"
       declaration := ⟨some "implement feature", none, some 4⟩ }
-  , { name := "zero_retry_limit_uses_atomic_goal_publication", nodeDid, taskId, fireKey
+  , { baseTaskGoalPublicationCase with
+      name := "zero_retry_limit_uses_atomic_goal_publication"
       declaration := ⟨some "implement feature", none, some 0⟩ }
-  , { name := "retry_limit_without_objective_cannot_publish", nodeDid, taskId, fireKey
+  , { baseTaskGoalPublicationCase with
+      name := "retry_limit_without_objective_cannot_publish"
       declaration := ⟨none, none, some 4⟩ }
-  , { name := "negative_retry_limit_cannot_publish", nodeDid, taskId, fireKey
+  , { baseTaskGoalPublicationCase with
+      name := "negative_retry_limit_cannot_publish"
       declaration := ⟨some "implement feature", none, some (-1)⟩ }
   ]
 
@@ -1061,40 +1037,45 @@ structure TaskGoalRecoveryCase where
   durableGoalPresent : Bool
   creationClaimPresent : Bool
 
+private def baseTaskGoalRecoveryCase : TaskGoalRecoveryCase :=
+  { name := "", nodeDid := "did:key:z-feature-owner"
+    agentDid := "feature-engineer"
+    taskId := "feature-implementation"
+    fireKey := "schedule:2026-09-02T12:00:00Z"
+    request := none, durableGoalPresent := false, creationClaimPresent := false }
+
 def taskGoalRecoveryCases : List TaskGoalRecoveryCase :=
-  let nodeDid := "did:key:z-feature-owner"
-  let agentDid := "feature-engineer"
-  let taskId := "feature-implementation"
-  let fireKey := "schedule:2026-09-02T12:00:00Z"
   let expected := GoalAutomation.expectedTaskGoalRequestBinding
-    nodeDid agentDid taskId fireKey
-  [ { name := "request_absent_has_nothing_to_checkpoint", nodeDid, agentDid, taskId, fireKey
-      request := none, durableGoalPresent := false, creationClaimPresent := false }
-  , { name := "matching_request_with_metadata_recovers", nodeDid, agentDid, taskId, fireKey
+    baseTaskGoalRecoveryCase.nodeDid baseTaskGoalRecoveryCase.agentDid
+    baseTaskGoalRecoveryCase.taskId baseTaskGoalRecoveryCase.fireKey
+  [ { baseTaskGoalRecoveryCase with name := "request_absent_has_nothing_to_checkpoint" }
+  , { baseTaskGoalRecoveryCase with
+      name := "matching_request_with_metadata_recovers"
       request := some expected, durableGoalPresent := true, creationClaimPresent := true }
-  , { name := "matching_request_without_goal_recovers", nodeDid, agentDid, taskId, fireKey
-      request := some expected, durableGoalPresent := false, creationClaimPresent := true }
-  , { name := "matching_request_without_claim_recovers", nodeDid, agentDid, taskId, fireKey
-      request := some expected, durableGoalPresent := true, creationClaimPresent := false }
-  , { name := "matching_request_without_goal_or_claim_recovers",
-      nodeDid, agentDid, taskId, fireKey
-      request := some expected, durableGoalPresent := false, creationClaimPresent := false }
-  , { name := "mismatched_node_conflicts",
-      nodeDid, agentDid, taskId, fireKey
-      request := some { expected with nodeDid := "did:key:z-other-owner" }
-      durableGoalPresent := false, creationClaimPresent := false }
-  , { name := "mismatched_agent_conflicts", nodeDid, agentDid, taskId, fireKey
-      request := some { expected with agentDid := "other-agent" }
-      durableGoalPresent := false, creationClaimPresent := false }
-  , { name := "mismatched_session_conflicts", nodeDid, agentDid, taskId, fireKey
-      request := some { expected with sessionId := "other-session" }
-      durableGoalPresent := false, creationClaimPresent := false }
-  , { name := "mismatched_request_id_conflicts", nodeDid, agentDid, taskId, fireKey
-      request := some { expected with requestId := "other-request" }
-      durableGoalPresent := false, creationClaimPresent := false }
-  , { name := "mismatched_retry_key_conflicts", nodeDid, agentDid, taskId, fireKey
-      request := some { expected with retryKey := "other-retry" }
-      durableGoalPresent := false, creationClaimPresent := false }
+  , { baseTaskGoalRecoveryCase with
+      name := "matching_request_without_goal_recovers"
+      request := some expected, creationClaimPresent := true }
+  , { baseTaskGoalRecoveryCase with
+      name := "matching_request_without_claim_recovers"
+      request := some expected, durableGoalPresent := true }
+  , { baseTaskGoalRecoveryCase with
+      name := "matching_request_without_goal_or_claim_recovers"
+      request := some expected }
+  , { baseTaskGoalRecoveryCase with
+      name := "mismatched_node_conflicts"
+      request := some { expected with nodeDid := "did:key:z-other-owner" } }
+  , { baseTaskGoalRecoveryCase with
+      name := "mismatched_agent_conflicts"
+      request := some { expected with agentDid := "other-agent" } }
+  , { baseTaskGoalRecoveryCase with
+      name := "mismatched_session_conflicts"
+      request := some { expected with sessionId := "other-session" } }
+  , { baseTaskGoalRecoveryCase with
+      name := "mismatched_request_id_conflicts"
+      request := some { expected with requestId := "other-request" } }
+  , { baseTaskGoalRecoveryCase with
+      name := "mismatched_retry_key_conflicts"
+      request := some { expected with retryKey := "other-retry" } }
   ]
 
 structure TaskGoalRecoveryInput where

@@ -88,6 +88,17 @@ def claimPrecheck (ttl : TtlObservation) : ClaimPrecheck :=
   | .malformed => .failClosed
   | .notSet | .live => .claim
 
+/-- A watcher can refuse a pending request whose immutable TTL will
+always fail the claim precheck. Leaving it at the head would prevent
+every subsequent arrival in its session from being claimed. -/
+def watcherRefuses (ttl : TtlObservation) : Bool :=
+  claimPrecheck ttl == .failClosed
+
+theorem watcher_refusal_settles (ttl : TtlObservation) (h : watcherRefuses ttl = true) :
+    (pendingDisposition ttl).refusalState = .failed := by
+  cases ttl <;> simp_all [watcherRefuses, claimPrecheck, pendingDisposition,
+    PendingDisposition.refusalState]
+
 def ClaimPrecheck.terminal? : ClaimPrecheck → Option RequestState
   | .expire => some .dead
   | .failClosed | .claim => none

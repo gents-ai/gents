@@ -60,10 +60,10 @@ ASSUME /\ Order \in {"lean", "requestId", "noLive", "noTerminal"}
 
 Requests == {"A", "B"}
 Live == {"pending", "claimed"}
-Terminal == {"completed", "refused"}
+Terminal == {"completed", "refused", "failed"}
 
 VARIABLES
-  state,     \* request -> "none" | "pending" | "claimed" | "completed" | "refused"
+  state,     \* request -> "none", a live state or a terminal state
   second,    \* request -> created second
   term,      \* request -> runtime terminalization time (0 while live)
   clock,     \* runtime clock for terminalization times
@@ -138,14 +138,17 @@ ClaimA ==
   /\ UNCHANGED <<second, term, clock, aHigher, refusedWhileLive, online, phase,
                  q1State, q1Head, proj>>
 
-Complete(r) ==
-  /\ state[r] = "claimed"
-  /\ state' = [state EXCEPT ![r] = "completed"]
+Settle(r, outcome) ==
+  /\ state' = [state EXCEPT ![r] = outcome]
   /\ clock' = clock + 1
   /\ term' = [term EXCEPT ![r] = clock + 1]
   /\ Event
   /\ UNCHANGED <<second, aHigher, head, refusedWhileLive, online, phase, q1State,
                  q1Head, proj>>
+
+Complete(r) ==
+  /\ state[r] = "claimed"
+  /\ Settle(r, "completed")
 
 \* B is admitted once A has been claimed, in A's second or a later one; it is
 \* either queued or refused at admission.
@@ -228,14 +231,14 @@ Spec ==
   /\ WF_vars(LoadEnd)
 
 TypeOK ==
-  /\ state \in [Requests -> {"none", "pending", "claimed", "completed", "refused"}]
+  /\ state \in [Requests -> ({"none"} \cup Live \cup Terminal)]
   /\ second \in [Requests -> {0, 1}]
   /\ term \in [Requests -> 0..2]
   /\ head \in Requests \cup {"none"}
   /\ phase \in {"idle", "mid"}
-  /\ proj \in [Requests -> {"absent", "pending", "claimed", "completed", "refused"}]
+  /\ proj \in [Requests -> ({"absent"} \cup Live \cup Terminal)]
 
-Claimed(r) == state[r] \in {"claimed", "completed"}
+Claimed(r) == state[r] \in {"claimed", "completed", "failed"}
 BoundaryNamesB == Claimed("B") \/ (state["B"] = "refused" /\ ~refusedWhileLive)
 
 \* Once B is claimed, or refused while no other request is live, the

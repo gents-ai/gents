@@ -53,16 +53,8 @@ structure RenderedCaptureKeyCase where
   sameFact : Bool
   deriving Repr
 
-structure RenderedCaptureManifestBlock where
-  artifact : ArtifactRef
-  pinnedWitness : FieldCommitWitness
-  storedWitness : Option FieldCommitWitness
-  deriving Lean.ToJson
-
 inductive RenderedCaptureStoredKind where
-  | legacyFull
   | full
-  | delta
   | manifest
   deriving Lean.ToJson
 
@@ -76,25 +68,15 @@ structure RenderedCaptureStoreEntry where
   commit : FieldCommitWitness
   kind : RenderedCaptureStoredKind
   bytes : List Nat
-  baseRef : ArtifactRef
-  baseWitness : FieldCommitWitness
-  prefixLen : Nat
-  suffixLen : Nat
   blocks : List RenderedCaptureBlockRef
   deriving Lean.ToJson
 
+/-- A capture's manifest tree as its block documents: `root` is the entry the
+capture record pins, and `store` every block document the reader can find. -/
 structure RenderedCaptureStorageInput where
   name : String
-  encoding : String
   request : Nat
-  baseWitness : Option Nat
-  baseDepth : Nat
-  maxDepth : Nat
-  baseVerified : Bool
-  /-- The block references the row's manifest document (ref 1 / witness 10)
-  names, read out of the row's store; empty for the other encodings. -/
-  manifestBlocks : List RenderedCaptureManifestBlock
-  manifestRoot : Option RenderedCaptureManifestBlock
+  root : RenderedCaptureBlockRef
   store : List RenderedCaptureStoreEntry
   deriving Lean.ToJson
 
@@ -103,37 +85,20 @@ structure RenderedCaptureStorageOutput where
   sendPermitted : Bool
   deriving Lean.ToJson
 
-private def storedEntry (artifact commit : Nat) (kind : RenderedCaptureStoredKind)
-    (bytes : List Nat) : RenderedCaptureStoreEntry :=
-  { artifact, commit, kind, bytes, baseRef := 0, baseWitness := 0, prefixLen := 0
-  , suffixLen := 0, blocks := [] }
-
-private def legacyEntry (artifact commit : Nat) (bytes : List Nat) :
-    RenderedCaptureStoreEntry :=
-  storedEntry artifact commit .legacyFull bytes
-
 private def fullEntry (artifact commit : Nat) (bytes : List Nat) :
     RenderedCaptureStoreEntry :=
-  storedEntry artifact commit .full bytes
-
-private def deltaEntry (artifact commit baseRef baseWitness prefixLen suffixLen : Nat)
-    (middle : List Nat) : RenderedCaptureStoreEntry :=
-  { storedEntry artifact commit .delta middle with
-    baseRef, baseWitness, prefixLen, suffixLen }
+  { artifact, commit, kind := .full, bytes, blocks := [] }
 
 private def manifestEntry (artifact commit : Nat) (blocks : List (Nat × Nat)) :
     RenderedCaptureStoreEntry :=
-  { storedEntry artifact commit .manifest [] with
-    blocks := blocks.map fun (artifact, witness) => { artifact, witness } }
+  { artifact, commit, kind := .manifest, bytes := []
+  , blocks := blocks.map fun (artifact, witness) => { artifact, witness } }
 
 private def storedVersion (entry : RenderedCaptureStoreEntry) : StoredVersion :=
   { commit := entry.commit
   , encoded :=
       match entry.kind with
-      | .legacyFull => .legacyFull entry.bytes
       | .full => .full entry.bytes
-      | .delta =>
-          .delta entry.baseRef entry.baseWitness entry.prefixLen entry.suffixLen entry.bytes
       | .manifest => .manifest (entry.blocks.map fun block => (block.artifact, block.witness))
   }
 
@@ -141,80 +106,43 @@ private def storeOf (entries : List RenderedCaptureStoreEntry) : ArtifactStore :
   fun artifact =>
     (entries.find? fun entry => entry.artifact == artifact).map storedVersion
 
-private def manifestBlocks (store : ArtifactStore) : List RenderedCaptureManifestBlock :=
-  match store 1 with
-  | some { encoded := .manifest blocks, .. } =>
-      blocks.map fun (artifact, pinnedWitness) =>
-        { artifact, pinnedWitness, storedWitness := (store artifact).map (·.commit) }
-  | _ => []
+/-- Resolution fuel no tree below binds: the reader's own bound is a constant
+far above these trees (`TREE_RESOLUTION_FUEL`); fuel exhaustion stays the
+theorems `no_fuel_fails_closed` and `manifest_no_fuel_fails_closed`. -/
+private def storageFuel : Nat := 16
 
-private def storageInput (name encoding : String) (entries : List RenderedCaptureStoreEntry)
-    (request : Nat) (baseWitness : Option Nat) (baseDepth maxDepth : Nat)
-    (baseVerified : Bool) : RenderedCaptureStorageInput :=
-  let store := storeOf entries
-  let root := if encoding == "manifest_tree" then
-    match manifestBlocks store with
-    | [root] => some root
-    | _ => none
-    else none
-  let children := match root with
-    | some block => manifestBlocks (fun ref => if ref = 1 then store block.artifact else store ref)
-    | none => manifestBlocks store
-  { name, encoding, request, baseWitness, baseDepth, maxDepth, baseVerified
-  , manifestBlocks := children
-  , manifestRoot := root
-  , store := entries
-  }
+private def storageInput (name : String) (entries : List RenderedCaptureStoreEntry)
+    (request : Nat) : RenderedCaptureStorageInput :=
+  { name, request, root := { artifact := 1, witness := 10 }, store := entries }
 
 @[conformance_family]
 def renderedCaptureStorageResolution :
     Conformance.Family RenderedCaptureStorageInput RenderedCaptureStorageOutput where
   inputs :=
-    [ storageInput "legacy_full_remains_readable" "legacy_full"
-        [legacyEntry 1 10 [100]]
-        100 none 0 8 false
-    , storageInput "versioned_full_is_lossless" "full"
-        [fullEntry 1 10 [101]]
-        101 none 0 8 false
-    , storageInput "verified_delta_is_lossless" "delta"
-        [deltaEntry 1 10 2 41 0 0 [102], fullEntry 2 41 [99]]
-        102 (some 41) 0 8 true
-    , storageInput "missing_or_changed_base_blocks_send" "delta"
-        [deltaEntry 1 10 2 42 0 0 [103], fullEntry 2 999 [99]]
-        103 (some 42) 0 8 false
-    , storageInput "over_depth_delta_blocks_send" "delta"
-        [deltaEntry 1 10 2 43 0 0 [104], fullEntry 2 43 [99]]
-        104 (some 43) 0 0 true
-    , storageInput "manifest_of_full_blocks_is_lossless" "manifest"
-        [manifestEntry 1 10 [(2, 41), (3, 42)], fullEntry 2 41 [105], fullEntry 3 42 []]
-        105 none 0 3 false
-    , storageInput "manifest_missing_block_blocks_send" "manifest"
-        [manifestEntry 1 10 [(2, 41), (3, 42)], fullEntry 2 41 [106]]
-        106 none 0 3 false
-    , storageInput "manifest_block_witness_mismatch_blocks_send" "manifest"
-        [manifestEntry 1 10 [(2, 41), (3, 42)], fullEntry 2 41 [107], fullEntry 3 999 []]
-        107 none 0 3 false
-    , storageInput "empty_manifest_decode_fails_blocks_send" "manifest"
-        [manifestEntry 1 10 []]
-        108 none 0 3 false
-    , storageInput "manifest_over_fuel_blocks_send" "manifest"
-        [manifestEntry 1 10 [(2, 43), (3, 44)], fullEntry 2 43 [109], fullEntry 3 44 []]
-        109 none 0 2 false
-    , storageInput "shared_manifest_tree_is_lossless" "manifest_tree"
+    [ storageInput "single_block_tree_is_lossless"
+        [fullEntry 1 10 [101]] 101
+    , storageInput "changed_root_block_blocks_send"
+        [fullEntry 1 999 [102]] 102
+    , storageInput "tree_of_full_blocks_is_lossless"
+        [manifestEntry 1 10 [(2, 41), (3, 42)], fullEntry 2 41 [105], fullEntry 3 42 []] 105
+    , storageInput "tree_missing_block_blocks_send"
+        [manifestEntry 1 10 [(2, 41), (3, 42)], fullEntry 2 41 [106]] 106
+    , storageInput "tree_block_witness_mismatch_blocks_send"
+        [manifestEntry 1 10 [(2, 41), (3, 42)], fullEntry 2 41 [107], fullEntry 3 999 []] 107
+    , storageInput "empty_manifest_node_blocks_send"
+        [manifestEntry 1 10 []] 108
+    , storageInput "nested_tree_is_lossless"
         [ manifestEntry 1 10 [(4, 44)], manifestEntry 4 44 [(2, 41), (3, 42)]
-        , fullEntry 2 41 [110], fullEntry 3 42 [] ]
-        110 none 0 8 false
-    , storageInput "shared_manifest_changed_node_blocks_send" "manifest_tree"
+        , fullEntry 2 41 [110], fullEntry 3 42 [] ] 110
+    , storageInput "nested_tree_changed_node_blocks_send"
         [ manifestEntry 1 10 [(4, 44)], manifestEntry 4 999 [(2, 41), (3, 42)]
-        , fullEntry 2 41 [111], fullEntry 3 42 [] ]
-        111 none 0 8 false
-    , storageInput "shared_manifest_missing_leaf_blocks_send" "manifest_tree"
+        , fullEntry 2 41 [111], fullEntry 3 42 [] ] 111
+    , storageInput "nested_tree_missing_leaf_blocks_send"
         [ manifestEntry 1 10 [(4, 44)], manifestEntry 4 44 [(2, 41), (3, 42)]
-        , fullEntry 2 41 [112] ]
-        112 none 0 8 false
+        , fullEntry 2 41 [112] ] 112
     ]
   model := fun i =>
-    let decoded := resolveRequest (storeOf i.store) (i.maxDepth + 1) 1 10
+    let decoded := resolveRequest (storeOf i.store) storageFuel i.root.artifact i.root.witness
     { decodedRequest := decoded.map CanonicalRequest.value
     , sendPermitted := decoded == some { value := i.request }
     }
@@ -223,19 +151,15 @@ theorem renderedCaptureStorageResolution_pinned :
     renderedCaptureStorageResolution.inputs.map
       (fun i => (i.name, (renderedCaptureStorageResolution.model i).decodedRequest,
         (renderedCaptureStorageResolution.model i).sendPermitted)) =
-      [ ("legacy_full_remains_readable", some 100, true)
-      , ("versioned_full_is_lossless", some 101, true)
-      , ("verified_delta_is_lossless", some 102, true)
-      , ("missing_or_changed_base_blocks_send", none, false)
-      , ("over_depth_delta_blocks_send", none, false)
-      , ("manifest_of_full_blocks_is_lossless", some 105, true)
-      , ("manifest_missing_block_blocks_send", none, false)
-      , ("manifest_block_witness_mismatch_blocks_send", none, false)
-      , ("empty_manifest_decode_fails_blocks_send", none, false)
-      , ("manifest_over_fuel_blocks_send", none, false)
-      , ("shared_manifest_tree_is_lossless", some 110, true)
-      , ("shared_manifest_changed_node_blocks_send", none, false)
-      , ("shared_manifest_missing_leaf_blocks_send", none, false)
+      [ ("single_block_tree_is_lossless", some 101, true)
+      , ("changed_root_block_blocks_send", none, false)
+      , ("tree_of_full_blocks_is_lossless", some 105, true)
+      , ("tree_missing_block_blocks_send", none, false)
+      , ("tree_block_witness_mismatch_blocks_send", none, false)
+      , ("empty_manifest_node_blocks_send", none, false)
+      , ("nested_tree_is_lossless", some 110, true)
+      , ("nested_tree_changed_node_blocks_send", none, false)
+      , ("nested_tree_missing_leaf_blocks_send", none, false)
       ] := by
   rfl
 
@@ -507,38 +431,23 @@ theorem captureOrderCases_pinned :
       ] := by
   rfl
 
-deriving instance Lean.ToJson for RenderedCapture.ManifestFormat, RenderedCapture.InlineValue,
-  RenderedCapture.InlineDecode
+deriving instance Lean.ToJson for RenderedCapture.StoredRecord
 
-structure CaptureManifestInput where
+structure CaptureRecordInput where
   captureVersion : Nat
-  format : RenderedCapture.ManifestFormat
+  record : RenderedCapture.StoredRecord
   kind : String
   deriving Lean.ToJson
 
-/-- Whether `decode_capture_record` accepts a container of each manifest
-format under each manifest-bearing capture version, for either payload. -/
+/-- Whether `decode_capture_record` admits each stored record shape under each
+capture version, for either payload: only the current version's tree container. -/
 @[conformance_family]
-def renderedCaptureManifestVersion : Family CaptureManifestInput Bool where
-  inputs := [3, 4].flatMap fun captureVersion =>
-    [RenderedCapture.ManifestFormat.flat, .tree].flatMap fun format =>
-      ["request_body", "provenance_payload"].map fun kind => { captureVersion, format, kind }
-  model := fun i => RenderedCapture.admitsManifest i.captureVersion i.format
-
-structure CaptureInlineInput where
-  captureVersion : Nat
-  value : RenderedCapture.InlineValue
-  deriving Lean.ToJson
-
-/-- What `decode_inline_value` yields for an inline value stored under each
-capture version. -/
-@[conformance_family]
-def renderedCaptureInlineVersion : Family CaptureInlineInput RenderedCapture.InlineDecode where
-  inputs :=
-    [ { captureVersion := 1, value := .collidingLegacy }
-    , { captureVersion := 2, value := .bareJson }
-    , { captureVersion := 3, value := .bareJson } ]
-  model := fun i => RenderedCapture.inlineDecode i.captureVersion i.value
+def renderedCaptureVersion : Family CaptureRecordInput Bool where
+  inputs := [1, 2, 3, 4, 5].flatMap fun captureVersion =>
+    [RenderedCapture.StoredRecord.treeContainer, .nonTreeContainer, .bareJson].flatMap
+      fun record =>
+        ["request_body", "provenance_payload"].map fun kind => { captureVersion, record, kind }
+  model := fun i => RenderedCapture.admitsRecord i.captureVersion i.record
 
 deriving instance Lean.ToJson for RenderedCapture.ScopeKind, RenderedCapture.Route,
   RenderedCapture.Body, RenderedCapture.Source, RenderedCapture.RecordedFamily,
@@ -605,27 +514,17 @@ def renderedCaptureSinkDelivery : Family SinkInput RenderedCapture.SinkDelivery 
       ++ [{ prior := .unbound, blockDeleted := true }]
   model := fun i => RenderedCapture.sinkDeliver RenderedCapture.sinkKey i.prior i.blockDeleted
 
-inductive StoredShape where
-  | delta
-  | manifest
-  deriving Lean.ToJson
-
-/-- How the store answers the reads a stored capture needs. `repinned`: the
-stored record pins another commit than the base carries; `foreignSession`: the
-base row belongs to another session, so it is not this capture's base; `short`:
-a block read returns fewer bytes under its pinned commit. -/
+/-- How the store answers the reads a stored capture needs. `short`: a block
+read returns fewer bytes under its pinned commit. -/
 inductive ReadFault where
   | intact
   | storeUnavailable
   | absent
   | rewritten
-  | repinned
-  | foreignSession
   | short
   deriving Lean.ToJson
 
 structure StoredDecodeInput where
-  shape : StoredShape
   fault : ReadFault
   deriving Lean.ToJson
 
@@ -634,35 +533,24 @@ structure StoredDecodeOutput where
   failure : Option RenderedCapture.DecodeFailure
   deriving Lean.ToJson
 
-private def storedDecodeStore : StoredShape → ReadFault → List RenderedCaptureStoreEntry
-  | .delta, fault =>
-      let pinned := if let .repinned := fault then 998 else 41
-      let base := match fault with
-        | .absent | .foreignSession => []
-        | .rewritten => [fullEntry 2 999 [99]]
-        | _ => [fullEntry 2 41 [99]]
-      deltaEntry 1 10 2 pinned 0 0 [7] :: base
-  | .manifest, fault =>
-      let first := match fault with
-        | .absent => []
-        | .rewritten => [fullEntry 2 999 [7]]
-        | .short => [fullEntry 2 41 []]
-        | _ => [fullEntry 2 41 [7]]
-      manifestEntry 1 10 [(2, 41), (3, 42)] :: first ++ [fullEntry 3 42 []]
+private def storedDecodeStore (fault : ReadFault) : List RenderedCaptureStoreEntry :=
+  let first := match fault with
+    | .absent => []
+    | .rewritten => [fullEntry 2 999 [7]]
+    | .short => [fullEntry 2 41 []]
+    | _ => [fullEntry 2 41 [7]]
+  manifestEntry 1 10 [(2, 41), (3, 42)] :: first ++ [fullEntry 3 42 []]
 
 /-- What reading a stored capture back through the capture store yields. -/
 @[conformance_family]
 def renderedCaptureStoredDecode : Family StoredDecodeInput StoredDecodeOutput where
   inputs :=
-    ([ReadFault.intact, .storeUnavailable, .absent, .rewritten, .repinned, .foreignSession].map
-        fun fault => { shape := .delta, fault })
-      ++ ([ReadFault.intact, .storeUnavailable, .absent, .rewritten, .short].map
-        fun fault => { shape := .manifest, fault })
+    [ReadFault.intact, .storeUnavailable, .absent, .rewritten, .short].map fun fault => { fault }
   model := fun i =>
     let readable := match i.fault with
       | .storeUnavailable => false
       | _ => true
-    match RenderedCapture.decodeStored readable (storeOf (storedDecodeStore i.shape i.fault)) 9 1 10 with
+    match RenderedCapture.decodeStored readable (storeOf (storedDecodeStore i.fault)) 9 1 10 with
     | .ok request => { decodedRequest := some request.value, failure := none }
     | .error failure => { decodedRequest := none, failure := some failure }
 

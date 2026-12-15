@@ -2,11 +2,12 @@ use base64::Engine as _;
 use gents_loop::live_output::DeferredToolWrites;
 use gents_loop::live_output::LiveToolOutputRegistry;
 use gents_loop::tool::Tool;
+use gents_protocol::file_changes::content_hash;
 use gents_protocol::file_changes::{
     FileChangeImages as FileChange, FileImage, ToolFileChanges as ChangeBatch,
     MAX_FILE_IMAGE_BYTES as MAX_IMAGE_BYTES,
 };
-use gents_session::file_contents::{content_hash, FileChanges};
+use gents_session::file_contents::FileChanges;
 use gents_store::graphql::escape_graphql_string;
 use gents_toolcalls::call::lifecycle::admission_fixture::{
     published_admission, PublishedAdmissionOptions,

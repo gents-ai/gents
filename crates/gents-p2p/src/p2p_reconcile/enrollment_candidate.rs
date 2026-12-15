@@ -23,7 +23,7 @@ use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ConfigClientError
 use gents_store::graphql::{escape_graphql_string, rows};
 use gents_store::identity::NodeIdentity;
 
-use super::enrollment_store::RequestRow;
+use super::enrollment_rows::EnrollmentRequestRow;
 
 /// Bounds each transport operation during enrollment so an unavailable peer
 /// cannot keep the request or its replicator cleanup waiting indefinitely.
@@ -47,7 +47,8 @@ pub async fn request_renewal_offer(
         admin_pinned(node, network_id, admin_did).await?,
         "renewal owner is not pinned"
     );
-    let p2p = crate::node_access::operations(node).context("this node has no P2P transport")?;
+    let p2p =
+        gents_store::node_access::operations(node).context("this node has no P2P transport")?;
     let (ticket_peer, _) = parse_public_peer_addr(server_ticket)?;
     anyhow::ensure!(
         ticket_peer.to_string() == server_peer,
@@ -155,7 +156,8 @@ pub async fn request_enrollment_sealed_to(
     listen: Option<std::net::SocketAddr>,
 ) -> Result<EnrollmentRequestRecord> {
     let listen = listen.map(|address| address.to_string());
-    let p2p = crate::node_access::operations(node).context("this node has no P2P transport")?;
+    let p2p =
+        gents_store::node_access::operations(node).context("this node has no P2P transport")?;
     let offer = decode_offer(offer_token).context("decoding server enrollment offer")?;
     verify_enrollment_offer(&p2p, identity, &offer).await?;
     // A sealed pairing request bootstraps a joining device that has not yet
@@ -679,7 +681,7 @@ async fn persisted_request(
     let response =
         gents_store::graphql::read_rendered(node, &query, "loading retryable enrollment request")
             .await?;
-    let found = rows::<RequestRow>(&response, "NetworkEnrollmentRequest")?;
+    let found = rows::<EnrollmentRequestRow>(&response, "NetworkEnrollmentRequest")?;
     let row = match found.as_slice() {
         [] => return Ok(None),
         [row] => row,

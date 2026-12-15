@@ -1,4 +1,0 @@
----- MODULE MCSessionPatchFenceResync ----
-EXTENDS SessionPatchFence
-
-====

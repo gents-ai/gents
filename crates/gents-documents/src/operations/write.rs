@@ -255,14 +255,13 @@ where
                         }
                     }
                 }
-                serde_json::from_value::<T>(Value::Object(candidate.merged.clone())).map_err(
-                    |error| {
+                crate::decode_desired_state_document::<T>(&Value::Object(candidate.merged.clone()))
+                    .map_err(|error| {
                         OperationFailure::Operation(DocumentOperationError::Invalid {
                             collection: target.collection_name(),
                             source: error.into(),
                         })
-                    },
-                )?;
+                    })?;
                 publish_in_txn(txn, write, &candidate, policy, true).await
             })
         })

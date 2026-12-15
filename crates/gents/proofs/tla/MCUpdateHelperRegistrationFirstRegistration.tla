@@ -1,4 +1,0 @@
----- MODULE MCUpdateHelperRegistrationFirstRegistration ----
-EXTENDS UpdateHelperRegistration
-
-====

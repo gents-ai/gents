@@ -23,25 +23,33 @@ mod host_roots;
 pub use host_roots::listed_root_agents;
 mod hosted;
 mod pin_migration;
+mod publication_fence;
 pub use documents::declared_collections;
 pub(crate) use documents::{
     policy_paths, prepare_document_pack_archive_with_provisioner, sdl_paths, StageRecord,
 };
+pub use pin_migration::{
+    move_pin, pin_handoff, plan_archive_pins, plan_pins, publication, publish_pin, FoundPin, Pin,
+    PinMigrationError, PinObservation, PinOutcome, PinPlan, PinRefusal, PinsToMove, Publication,
+};
+pub use publication_fence::PublicationFence;
 mod refusal;
 mod removal;
-pub use catalog::{installed_catalog, InstalledCatalogEntry};
+pub use catalog::{
+    installed_catalog, readable_pack_installations, InstalledCatalogEntry, ReadablePackInstallation,
+};
 pub use declared_access::declared_readers;
 pub use documents::{
     apply_hosted_document_graph, apply_pack_graph_schemas_for_prepared,
     assemble_document_graph_report, document_pack_schema_paths, hosted_document_graph,
     install_prepared_document_graph, install_prepared_document_graph_with_finality,
-    install_prepared_document_pack, install_prepared_document_pack_with_options,
-    installer_tool_root, plugin_data_unique_keys, prepare_document_pack_archive,
-    prepare_document_pack_archive_with_runtime, prepare_document_pack_install,
-    prepare_hosted_document_pack_archive, tools_taking_installer_root, DependencyVariableOverrides,
-    DocumentGraphGuard, DocumentGraphPolicy, DocumentPackInstallOptions, HostedDocumentGraph,
-    HostedPackPreparation, InstallTarget, InstallerRootAgent, PackGraphInputs,
-    PluginReferenceUnresolved, PreparedDependency, PreparedDocumentPackInstall,
+    install_prepared_document_pack_with_options, installer_tool_root, plugin_data_unique_keys,
+    prepare_document_pack_archive, prepare_document_pack_archive_with_runtime,
+    prepare_document_pack_install, prepare_hosted_document_pack_archive,
+    tools_taking_installer_root, DependencyVariableOverrides, DocumentGraphGuard,
+    DocumentGraphPolicy, DocumentPackInstallOptions, HostedDocumentGraph, HostedPackPreparation,
+    InstallTarget, InstallerRootAgent, PackGraphInputs, PluginReferenceUnresolved,
+    PreparedDependency, PreparedDocumentPackInstall,
 };
 pub use hosted::{
     stage_hosted_pack, HostedHomePublication, HostedPackApproval, HostedPackStage,
@@ -72,6 +80,15 @@ pub enum PackSource {
         name: String,
         version: String,
         artifact_digest: String,
+    },
+    /// A build of a source workspace, published by the install attempt its
+    /// Node's install receipt names. The attempt is named before the
+    /// publication and committed with it, so the receipt is written from this
+    /// record (Lean `SourceInstall.Target`).
+    Workspace {
+        workspace: String,
+        build_receipt: String,
+        attempt: String,
     },
 }
 
@@ -122,6 +139,7 @@ impl PackSource {
             Self::Installed => "installed",
             Self::Store => "store",
             Self::Registry { .. } => "registry",
+            Self::Workspace { .. } => "workspace",
         }
     }
 
@@ -160,6 +178,19 @@ impl PackSource {
                 artifact_digest.len() == 64
                     && artifact_digest.bytes().all(|b| b.is_ascii_hexdigit()),
                 "invalid registry artifact digest"
+            );
+        }
+        if let Self::Workspace {
+            workspace,
+            build_receipt,
+            attempt,
+        } = self
+        {
+            anyhow::ensure!(
+                [workspace, build_receipt, attempt].iter().all(|field| {
+                    !field.is_empty() && field.len() <= 255 && !field.chars().any(char::is_control)
+                }),
+                "invalid workspace pack source"
             );
         }
         Ok(())
@@ -244,31 +275,12 @@ impl DriftPolicy {
     }
 }
 
-fn format_hidden_plugin_selections(counts: &BTreeMap<String, usize>) -> String {
-    counts
-        .iter()
-        .map(|(plugin, count)| {
-            let noun = if *count == 1 {
-                "Tools document"
-            } else {
-                "Tools documents"
-            };
-            format!(
-                "cannot remove plugin {plugin}: {count} {noun} you cannot read on this node still select it; ask a node administrator to unwire {plugin} before removing it"
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum PackRemovalError {
     #[error("pack-owned {collection} {id:?} is unavailable to the removing actor")]
     OwnedDocumentUnavailable { collection: String, id: String },
-    #[error("plugin retirement reads the node's Tools for selections, and this home's node configuration could not be observed; initialize or repair the home, then remove the plugin")]
+    #[error("plugin retirement reads the node's Tools for selections, and this home's node configuration could not be observed; initialize or repair the home, or run as a node operator who can read the Node, then remove the plugin")]
     NodeUnobserved,
-    #[error("{}", format_hidden_plugin_selections(.counts))]
-    HiddenPluginSelections { counts: BTreeMap<String, usize> },
 }
 
 pub(super) fn removed_agent_and_tools_ids<'a>(
@@ -401,7 +413,7 @@ impl InstalledDependencySnapshot {
                 .or_insert_with(|| json!([]))
                 .as_array_mut()
                 .context("dependency configuration collection is not an array")?
-                .push(value.clone());
+                .push(gents_documents::strip_tenant_metadata(value));
         }
         serde_json::from_value(Value::Object(bundle))
             .context("decode installed dependency configuration")
@@ -457,6 +469,26 @@ fn collection_named(name: &str) -> Result<Collection> {
 
 fn is_reserved(document: &RecordedDocument) -> bool {
     gents_protocol::canonical::is_retired_reserved_id(&document.id)
+}
+
+/// The sources the node's record of `coordinate` names, newest first: the
+/// installed one and each replaced one its history kept.
+pub async fn recorded_sources(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    coordinate: &str,
+) -> Result<Vec<PackSource>> {
+    let record = read_record(txn, owner, coordinate).await?;
+    Ok(record
+        .source
+        .into_iter()
+        .chain(
+            record
+                .source_history
+                .into_iter()
+                .filter_map(|entry| entry.source),
+        )
+        .collect())
 }
 
 async fn read_record(txn: &ConfigApplyTxn<'_>, owner: &str, coordinate: &str) -> Result<Record> {
@@ -809,6 +841,7 @@ async fn write_record_in_txn(
     }
     let input = json!({
         "node_did": owner,
+        "tenant_id": gents_store::identity::DEFAULT_TENANT_ID,
         "coordinate": pack.coordinate,
         "version": pack.version,
         "digest": pack.digest,
@@ -837,6 +870,7 @@ async fn write_record_in_txn(
             let mut update = input;
             if let Some(object) = update.as_object_mut() {
                 object.remove("node_did");
+                object.remove("tenant_id");
                 object.remove("coordinate");
             }
             txn.execute_client_signed_update(
@@ -1427,6 +1461,7 @@ pub async fn record_plugin_retirement_as(
             node_binding: None,
             changes: None,
             pin_migration: None,
+            fence: None,
             retired: true,
         },
         profile_policy,
@@ -1453,6 +1488,7 @@ pub async fn record_plugin_store_change_as_with_node_binding(
             node_binding,
             changes: None,
             pin_migration: None,
+            fence: None,
             retired: false,
         },
         profile_policy,
@@ -1493,6 +1529,7 @@ pub async fn record_staged_plugin_store_change(
             node_binding: None,
             changes: Some(changes),
             pin_migration: migration.as_ref(),
+            fence: None,
             retired: false,
         },
         profile_policy,
@@ -1530,7 +1567,10 @@ pub struct PluginStoreLocation<'a> {
 pub(crate) struct PluginStageContext<'a> {
     pub(crate) node_binding: Option<&'a gents_documents::ConfigurationNodeBinding>,
     pub(crate) changes: Option<&'a crate::pack::plugin_lifecycle::PluginStageChanges>,
-    pub(super) pin_migration: Option<&'a pin_migration::PreparedPinMigration>,
+    pub(crate) pin_migration: Option<&'a PinPlan>,
+    /// Read again inside the publishing transaction before anything is
+    /// written.
+    pub(crate) fence: Option<&'a dyn PublicationFence>,
     /// The plugins were retired, so the node's record of them is released
     /// rather than kept as evidence (Lean `Configuration.retainPluginStoreRecord`).
     pub(crate) retired: bool,
@@ -1559,6 +1599,12 @@ async fn record_plugin_store_change_with_stage(
         |txn| {
             let stage = &stage;
             Box::pin(async move {
+                if let Some(fence) = stage.fence {
+                    fence
+                        .holds(txn)
+                        .await
+                        .map_err(|broken| PluginStoreChangeError::Rejected(broken.into()))?;
+                }
                 if let Some(changes) = stage.changes {
                     txn.stage_plugin_delete_roots(
                         &changes
@@ -1574,7 +1620,7 @@ async fn record_plugin_store_change_with_stage(
                     )
                     .await?;
                 }
-                pin_migration::apply(stage.pin_migration, txn, owner, profile_policy)
+                pin_migration::apply(stage.pin_migration, txn, owner, installed, profile_policy)
                     .await
                     .map_err(|error| PluginStoreChangeError::Rejected(error.into()))?;
                 write_plugin_record(txn, owner, location, installed, stage, profile_policy).await

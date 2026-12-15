@@ -1,6 +1,7 @@
 use super::*;
 use gents_protocol::serve_lifecycle::ObservedServeLifecycle;
 use gents_store::client_journal::paths::DesktopPaths;
+use gents_store::runtime_status::runtime_graphql_url;
 use serde_json::json;
 
 fn sample_summary() -> DesktopInitSummary {

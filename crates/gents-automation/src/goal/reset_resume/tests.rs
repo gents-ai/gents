@@ -1,6 +1,7 @@
 use super::contract_tests::{at, connect_accounts_at, usage_limit};
 use super::support::*;
 use super::*;
+use crate::goal::test_helpers::grant_node_permissions;
 use serde_json::json;
 
 const T: i64 = 3600;
@@ -172,13 +173,12 @@ async fn account_removal_follows_the_lean_reset_model() {
                 reset.f.node.clone(),
                 ::identity::Did::new(reset.f.identity.did()).unwrap(),
             );
-            admin
-                .grant_node_permission(
-                    &::identity::Did::new(reset.f.user.did()).unwrap(),
-                    gents_store::config_client::NodePermission::DocumentDelete,
-                )
-                .await
-                .unwrap();
+            grant_node_permissions(
+                &admin,
+                &::identity::Did::new(reset.f.user.did()).unwrap(),
+                [gents_store::config_client::NodePermission::DocumentDelete],
+            )
+            .await;
             let (did, credential) = (reset.f.identity.did(), reset.accounts.a_credential.as_str());
             reset
                 .accounts

@@ -3,6 +3,7 @@ pub mod graphql;
 pub mod pack_preview;
 pub mod process;
 pub mod provider_requests;
+pub mod server;
 pub mod waits;
 
 pub use fs::{
@@ -25,6 +26,7 @@ pub use provider_requests::{
     request_has_tool_result_message, request_system_message, request_tool_names,
     request_tool_result_text,
 };
+pub use server::{CliServedHome, CliServedMockHome};
 pub use waits::{
     canonical_tool_result_text, wait_for_request, wait_for_request_lifecycle_state,
     wait_for_runtime_quiescence, wait_for_runtime_ready, wait_for_runtime_state_graphql,

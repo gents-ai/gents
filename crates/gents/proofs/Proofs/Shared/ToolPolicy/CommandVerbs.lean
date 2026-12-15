@@ -216,6 +216,7 @@ def schemaSubcommandIsRead (rest : List String) : Bool :=
   | "version" :: "get" :: _ => true
   | "collection" :: "preview" :: _ => true
   | "version" :: "preview" :: _ => true
+  | "view" :: "list" :: _ => true
   | "view" :: "preview" :: _ => true
   | "migration" :: "preview" :: _ => true
   | _ => false

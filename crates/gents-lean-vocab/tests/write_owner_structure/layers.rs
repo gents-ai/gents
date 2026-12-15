@@ -12,16 +12,13 @@ const CRATE_LAYERS: &[&[&str]] = &[
     &["gents-schemas"],
     &["gents-protocol"],
     &["gents-lean-vocab"],
-    &["gents-loop"],
-    &["gents-store"],
-    &["gents-documents"],
-    &["gents-inference", "gents-p2p"],
-    &["gents-pack"],
-    &["gents-session"],
-    &["gents-tools"],
-    &["gents-toolcalls"],
-    &["gents-automation"],
-    &["gents-observe"],
+    &["gents-loop", "gents-store"],
+    &["gents-documents", "gents-p2p", "gents-shared-home"],
+    &["gents-inference"],
+    &["gents-pack", "gents-session"],
+    &["gents-tools", "gents-observe"],
+    &["gents-plugin-exec"],
+    &["gents-toolcalls", "gents-automation"],
     &["gents"],
 ];
 
@@ -30,12 +27,14 @@ const TEST_ONLY_DECODERS: &[&str] = &["gents-lean-vocab", "gents-lean-contract"]
 /// Crates that operate or expose the runtime; no layered crate may name them.
 const CLIENT_CRATES: &[&str] = &[
     "gents-cli",
+    "gents-client-ops",
     "gents-eval",
     "gents-desktop-core",
     "gents-desktop",
     "gents-desktop-bridge",
     "gents-client-host",
     "gents-media-host",
+    "gents-voice",
 ];
 
 fn crate_layer(name: &str) -> Option<usize> {
@@ -146,7 +145,11 @@ fn crate_layer_fence_flags_upward_peer_and_client_references() {
         1
     );
     assert_eq!(
-        check("gents-inference", "[dependencies]\ngents-p2p = \"1\"\n"),
+        check("gents-store", "[dependencies]\ngents-loop = \"1\"\n"),
+        1
+    );
+    assert_eq!(
+        check("gents-documents", "[dependencies]\ngents-p2p = \"1\"\n"),
         1
     );
     assert_eq!(

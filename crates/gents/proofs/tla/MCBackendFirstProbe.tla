@@ -1,3 +1,0 @@
----- MODULE MCBackendFirstProbe ----
-EXTENDS BackendFirstProbe
-====

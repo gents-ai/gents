@@ -1,4 +1,0 @@
----- MODULE MCDroppedPermitCleanupNoTerminalCas ----
-EXTENDS DroppedPermitCleanup
-
-====

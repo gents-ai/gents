@@ -160,7 +160,7 @@ pub(super) async fn ensure_problem_in_txn(
         .set(agent_memory_problem::EMBEDDING, problem.vector)
         .set(
             agent_memory_problem::EMBED_MODEL_ID,
-            gents_memory_embed::MODEL_ID,
+            super::embedder::MODEL_ID,
         )
         .set_optional(agent_memory_problem::OPENED_REQUEST_ID, problem.request_id)
         .set_optional(agent_memory_problem::OPENED_SESSION_ID, problem.session_id)

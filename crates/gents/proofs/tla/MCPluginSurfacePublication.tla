@@ -1,3 +1,0 @@
----- MODULE MCPluginSurfacePublication ----
-EXTENDS PluginSurfacePublication
-====

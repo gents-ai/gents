@@ -1,3 +1,0 @@
----- MODULE MCAccountPoolRedNoCapClear ----
-EXTENDS AccountPool
-====

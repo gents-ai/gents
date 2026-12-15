@@ -18,7 +18,7 @@ use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 
 use crate::support::test_p2p_db;
-use gents_p2p::test_support::transport::wait_for_connected_peer;
+use gents_store::test_support::transport::wait_for_connected_peer;
 use gents_store::test_support::TestStore;
 
 /// The owner Node with its enrolled User and Agent; the User submits over the
@@ -293,7 +293,7 @@ async fn discovery_replicates_while_request_documents_remain_runtime_local() {
         )
         .await
         .unwrap();
-    gents_p2p::node_access::operations(&fixture.peer.node)
+    gents_store::node_access::operations(&fixture.peer.node)
         .unwrap()
         .sync_documents("PeerRegistry", vec![public_doc.clone()], None)
         .await
@@ -328,7 +328,7 @@ async fn discovery_replicates_while_request_documents_remain_runtime_local() {
         r#"{{ _commits(docID: "{escaped_doc}", filter: {{ fieldName: {{ _eq: "_C" }} }}, order: {{ height: ASC }}, limit: 1) {{ cid }} }}"#,
     )).await.unwrap();
     let cid = commits["data"]["_commits"][0]["cid"].as_str().unwrap();
-    let pull = gents_p2p::node_access::operations(&fixture.peer.node)
+    let pull = gents_store::node_access::operations(&fixture.peer.node)
         .unwrap()
         .sync_documents("AgentRequest", vec![doc], Some(Duration::from_secs(5)))
         .await;

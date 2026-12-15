@@ -71,13 +71,20 @@ pub struct CorePackSource {
     requested: Value,
 }
 
+impl CorePackSource {
+    /// The resolved pack archive loaded from the release or home store.
+    pub fn resolved_pack(&self) -> &gents_pack::pack::resolved_pack::ResolvedPack {
+        &self.source
+    }
+}
+
 pub async fn resolve(
     home: &Path,
     coordinate: &str,
     archives: Archives<'_>,
     registry: Option<&str>,
 ) -> Result<CorePackSource> {
-    let installed = gents_pack::pack::read_home_install(home, coordinate)?;
+    let installed = gents_pack::pack::read_home_install_record(home, coordinate)?;
     let (digest, origin) = match &installed {
         Some(record) => (record.digest.clone(), Origin::Other),
         None => {
@@ -451,7 +458,7 @@ pub async fn engineer_config(
         },
         {
             let mut executor =
-                gents_toolcalls::plugin::executor::PluginExecutor::new(Some(home.to_owned()));
+                gents_plugin_exec::executor::PluginExecutor::new(Some(home.to_owned()));
             if let Some(edge) = target
                 .access
                 .local_node()

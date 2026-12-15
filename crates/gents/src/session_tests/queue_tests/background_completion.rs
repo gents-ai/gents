@@ -144,7 +144,7 @@ async fn successor_acknowledges_input_left_by_a_failed_active_wake() {
         .await
         .unwrap();
     let diagnostics =
-        gents_toolcalls::background::diagnostics::load_background_completion_diagnostics(
+        gents_session::background_diagnostics::load_background_completion_diagnostics(
             &access, &did,
         )
         .await

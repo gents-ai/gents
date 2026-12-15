@@ -1,0 +1,140 @@
+use anyhow::{Context, Result};
+use serde_json::json;
+
+use gents_pack::pack::materialize::{lock_exclusive, prune_stale_asset_cache};
+
+use crate::args::PackPruneArgs;
+
+pub fn asset_cache_root(
+    home: &std::path::Path,
+    pack: &gents_pack::pack::resolved_pack::ResolvedPack,
+) -> Result<std::path::PathBuf> {
+    gents_pack::pack::materialize::cache_root(
+        home,
+        &pack.manifest().metadata.namespace,
+        &pack.manifest().name,
+        pack.digest(),
+    )
+}
+
+pub async fn prune(args: PackPruneArgs) -> Result<()> {
+    let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
+    let pack = gents_pack::pack::resolved_pack::resolve_pack_source(
+        &args.package,
+        args.registry.as_deref(),
+        &home,
+    )
+    .await?;
+    anyhow::ensure!(
+        !pack.manifest().has_documents()
+            || pack
+                .manifest()
+                .metadata
+                .assets
+                .iter()
+                .any(|asset| asset == "experiment.json"),
+        "pack {} has no materialized asset cache",
+        pack.manifest().name
+    );
+    let current = super::asset_cache_root(&home, &pack)?;
+    let parent = current.parent().context("pack cache parent")?;
+    if !parent.is_dir() {
+        return crate::report::print_json(&json!({
+            "pack": pack.manifest().name,
+            "current_digest": pack.digest(),
+            "removed_digests": [],
+        }));
+    }
+    let _lock = lock_exclusive(parent)?;
+    let removed = prune_stale_asset_cache(parent, &current)?;
+    crate::report::print_json(&json!({
+        "pack": pack.manifest().name,
+        "current_digest": pack.digest(),
+        "removed_digests": removed,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::{assets_pack_dir, local_pack_source};
+    use super::*;
+    use gents_pack::pack::materialize::{cache_lock, write_cache_marker};
+    use gents_store::local::file_lock::FileLock;
+
+    #[nuclei::test]
+    async fn pruning_keeps_other_namespaces_and_recorded_unscoped_assets() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sources = Vec::new();
+        for (namespace, version) in [("acme", "1.0.0"), ("acme", "2.0.0"), ("zeta", "1.0.0")] {
+            let dir = assets_pack_dir(namespace, "tools", version);
+            let pack = local_pack_source(dir.path(), home.path());
+            let (root, _lease) =
+                gents_pack::pack::resolved_pack::materialize_cached_pack(home.path(), &pack)
+                    .unwrap();
+            sources.push((pack, root));
+        }
+        let unscoped = home.path().join("packs/tools").join("a".repeat(64));
+        std::fs::create_dir_all(&unscoped).unwrap();
+        write_cache_marker(&unscoped).unwrap();
+        let _other_lease =
+            FileLock::shared(cache_lock(sources[2].1.parent().unwrap()).unwrap()).unwrap();
+
+        let report = crate::report::capture_report(prune(PackPruneArgs {
+            package: "acme/tools".to_owned(),
+            home: Some(home.path().to_owned()),
+            registry: None,
+        }))
+        .await
+        .unwrap();
+
+        assert_eq!(
+            report["removed_digests"],
+            json!([gents_pack::pack::archive::digest_hex(sources[0].0.digest()).unwrap()])
+        );
+        assert!(!sources[0].1.exists());
+        assert!(sources[1].1.exists());
+        assert!(sources[2].1.exists());
+        assert!(unscoped.exists());
+    }
+
+    #[test]
+    fn infrastructure_names_materialize_outside_store_and_unpack_directories() {
+        let home = tempfile::tempdir().unwrap();
+        assert!(!gents_documents::pack_spec::is_valid_pack_name(
+            ".materialized"
+        ));
+        for name in ["store", "unpacked", "materialized"] {
+            let dir = assets_pack_dir("acme", name, "1.0.0");
+            let pack = local_pack_source(dir.path(), home.path());
+            let (root, _lease) =
+                gents_pack::pack::resolved_pack::materialize_cached_pack(home.path(), &pack)
+                    .unwrap();
+            assert_eq!(
+                root.parent().unwrap(),
+                home.path().join("packs/.materialized/acme").join(name)
+            );
+            assert!(gents_pack::pack::store::PackStore::new(home.path())
+                .open(pack.digest())
+                .is_ok());
+        }
+    }
+
+    #[nuclei::test]
+    async fn pack_prune_rejects_without_creating_a_cache_tree() {
+        let home = tempfile::tempdir().unwrap();
+        let _ = super::super::test_support::fixture_pack_source("slot_fixture", home.path());
+        let error = prune(PackPruneArgs {
+            package: "fixture/slot_fixture".to_owned(),
+            home: Some(home.path().to_path_buf()),
+            registry: None,
+        })
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("no materialized asset cache"));
+        assert!(!home
+            .path()
+            .join(gents_store::local::home::PACKS_DIR_NAME)
+            .join(".materialized")
+            .exists());
+    }
+}

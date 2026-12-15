@@ -27,6 +27,7 @@ use crate::http::router::{
     ServeLifecycleHandle, ToolSurface,
 };
 use crate::http::runtime_contract_router;
+use crate::keychain_startup;
 use crate::tool_ceiling::{format_tool_ceiling, host_tool_ceiling, parse_cli_tool_arg};
 use gents_protocol::row::{
     project_node_readiness_summary, AgentReadinessState, NodeReadinessSummary,
@@ -38,6 +39,7 @@ use gents_service::home_state::display_host;
 use gents_service::home_state::read_init_config;
 use gents_service::home_state::resolve_home_dir;
 use gents_service::home_state::write_runtime_state;
+use gents_service::keychain_wait::WaitEnd;
 use gents_service::state::P2pAdmissionState;
 
 mod home_watch;
@@ -390,6 +392,18 @@ async fn serve_with_startup(
     let _keychain_prompt_guard =
         gents_service::process_resources::prevent_keychain_prompts(args.no_keychain_prompts)?;
     gents_service::process_resources::prepare()?;
+    if startup.is_none() && args.system_log && args.data_dir.is_none() {
+        gents_service::lifecycle::check_launch(
+            &resolve_home_dir(args.home.as_deref()),
+            gents_protocol::operations::service::ServiceLifecycleAction::Start,
+        )
+        .await?;
+    }
+    if keychain_startup::should_wait(startup.is_none(), args.no_keychain_prompts) {
+        if let WaitEnd::Shutdown = keychain_startup::wait(&args).await? {
+            return Ok(());
+        }
+    }
     gents_store::service::executable_build_id().await?;
     let mut store_lifetime = None;
     let outcome = serve_foreground(args, edge, startup, &mut store_lifetime, client).await;
@@ -397,7 +411,7 @@ async fn serve_with_startup(
     outcome
 }
 
-async fn wait_for_shutdown_signal() {
+pub(crate) async fn wait_for_shutdown_signal() {
     #[cfg(unix)]
     {
         use nuclei::signal::unix::{signal, SignalKind};
@@ -533,7 +547,7 @@ async fn serve_foreground(
         .as_deref()
         .map(read_metrics_auth_token)
         .transpose()?;
-    let stderr = gents::runtime::native_logging::Stderr::new(args.system_log);
+    let stderr = gents_session::native_logging::Stderr::new(args.system_log);
     let home_dir = resolve_home_dir(args.home.as_deref());
     if !nuclei::fs::try_exists(&home_dir).await? {
         stderr.write(&format!("Error: {} does not exist", home_dir.display()));
@@ -584,7 +598,8 @@ async fn serve_foreground(
         &backend_store_key,
         &store_lock,
     )
-    .await?;
+    .await?
+    .with_shared_home(gents_shared_home::lifecycle());
     args.fill_unset_network(&gents_service::network_settings::NetworkSettings::read(
         &home_dir,
     )?);
@@ -644,7 +659,7 @@ async fn serve_foreground(
         let own_node = identity.did().to_owned();
         let reach = stated_reach(&args);
         nuclei::task::spawn_blocking(move || {
-            gents_store::local::document_acp::state_reach(&reach_data_dir, &own_node, reach)
+            gents_shared_home::state_reach(&reach_data_dir, &own_node, reach)
         })
         .await?;
     }
@@ -680,6 +695,15 @@ async fn serve_foreground(
     };
     let mut tool_ceiling =
         host_tool_ceiling(effective_tool_ceiling, effective_tool_root.as_deref())?;
+    if args.enable_lsp {
+        tool_ceiling = tool_ceiling.with_lsp(true);
+    }
+    if let Some(bash_mode) = args.bash_mode {
+        tool_ceiling = clamp_tool_ceiling_bash(tool_ceiling, bash_mode);
+    }
+    if !args.deny_read_paths.is_empty() {
+        tool_ceiling = tool_ceiling.with_denied_read_paths(args.deny_read_paths.iter().cloned());
+    }
     tool_ceiling = tool_ceiling.with_command_timeout_secs(args.command_timeout_secs);
     if let Some(max_secs) = args.command_timeout_max_secs {
         tool_ceiling = tool_ceiling.with_command_timeout_max_secs(max_secs);
@@ -703,9 +727,10 @@ async fn serve_foreground(
             let mut members = Vec::new();
             if args.p2p_transport != P2pTransportArg::None {
                 let path = server_p2p_key_path(&home_dir, &args)?;
-                members.push(gents_p2p::device_hub::device_peer_id(&executor, &path).await?);
+                members
+                    .push(gents_shared_home::device_hub::device_peer_id(&executor, &path).await?);
             }
-            let devices = gents_store::local::document_acp::recorded_devices(&data_dir)?;
+            let devices = gents_shared_home::recorded_devices(&data_dir)?;
             for address in devices
                 .iter()
                 .filter_map(|device| device.peer_address.as_deref())
@@ -717,7 +742,7 @@ async fn serve_foreground(
                 members.push(peer.as_str().to_owned());
             }
             Some(
-                gents_p2p::device_hub::run_device_hub(
+                gents_shared_home::device_hub::run_device_hub(
                     &executor,
                     &home_dir.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
                     bind,
@@ -762,6 +787,7 @@ async fn serve_foreground(
             write_collections: args.mcp_write_collections.iter().cloned().collect(),
         });
     let (activation_tx, activation_rx) = watch::channel(RuntimeActivationObservation::default());
+    let mut event_sources_rx = activation_rx.clone();
     let replicated_schema = Arc::new(nuclei::sync::OnceCell::new());
     let serve_lifecycle = ServeLifecycleHandle::default();
     let runtime_graphql = gents_store::config_client::GraphqlEndpoint::as_principal(
@@ -941,9 +967,8 @@ async fn serve_foreground(
             }
         }
         #[cfg(feature = "vera")]
-        let backup_desk = gents_store::node_extension::attached::<
-            gents_store::local::document_acp::HomeDesk,
-        >(&node);
+        let backup_desk =
+            gents_store::node_extension::attached::<gents_shared_home::HomeDesk>(&node);
         #[cfg(feature = "vera")]
         let mut started_as_backup = match &backup_desk {
             Some(desk) => {
@@ -1159,7 +1184,7 @@ async fn serve_foreground(
                 None => enrollment_network_once_active(&node, identity.as_ref(), &node_name).await?,
             };
             if let (Some(p2p), Some(network)) =
-                (gents_p2p::node_access::operations(&node), enrollment_network)
+                (gents_store::node_access::operations(&node), enrollment_network)
             {
                 *enrollment_offer_issuer.write().await =
                     Some(gents_p2p::p2p_reconcile::EnrollmentOfferIssuer::new(
@@ -1331,10 +1356,31 @@ async fn serve_foreground(
             if let Some((expected, updated)) = startup.as_ref().and_then(|startup| startup.pending_config.as_ref()) {
                 crate::prepare_runtime::commit_root_change(&home_dir, expected, updated)?;
             }
+            let event_sources_error = match await_startup_readiness(
+                &mut runtime,
+                &mut ready_rx,
+                async {
+                    let obs = event_sources_rx
+                        .wait_for(|observation| observation.event.is_some())
+                        .await
+                        .map_err(|_| anyhow::anyhow!("event source observer channel closed"))?;
+                    Ok(obs
+                        .event
+                        .as_ref()
+                        .and_then(|(_, _, outcome)| outcome.as_ref().err().cloned()))
+                },
+            )
+            .await
+            {
+                Ok(error) => error,
+                Err(error) => return Err(error),
+            };
             serve_lifecycle.mark_ready();
 
             let output = json!({
                 "status": "serving",
+                "event_sources_reconciled": event_sources_error.is_none(),
+                "event_sources_error": event_sources_error,
                 "node_readiness": node_readiness,
                 "readiness_status": readiness_status,
                 "home": home_dir,
@@ -1498,7 +1544,7 @@ impl ServeRuntime {
     ) -> Self {
         #[cfg(feature = "vera")]
         {
-            self.device_watch = gents::runtime::shared_home::watch_device_switches(
+            self.device_watch = gents_shared_home::watch_device_switches(
                 &self.executor,
                 &node,
                 self.shutdown_tx.subscribe(),
@@ -1592,7 +1638,7 @@ async fn shutdown_claimed_node(
         #[cfg(feature = "vera")]
         if graceful {
             const SHUTDOWN_HANDOVER_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
-            if let Err(error) = gents::runtime::shared_home::hand_over_on_leave_bounded(
+            if let Err(error) = gents_shared_home::hand_over_on_leave_bounded(
                 &node,
                 SHUTDOWN_HANDOVER_BUDGET,
             )
@@ -1738,7 +1784,7 @@ fn default_p2p_secret_key_path(home_dir: &Path) -> PathBuf {
 #[cfg(feature = "vera")]
 struct BackupStandby<'a> {
     node: &'a Arc<gents::defra_node::Node>,
-    desk: &'a Arc<gents_store::local::document_acp::HomeDesk>,
+    desk: &'a Arc<gents_shared_home::HomeDesk>,
     home_dir: &'a Path,
     graphql_url: &'a str,
     node_name: &'a str,
@@ -1800,7 +1846,7 @@ async fn enrollment_network_once_active(
 /// stopped to follow it, so a startup write that failed meanwhile is not a
 /// failure of the home, and the device goes on as a backup.
 #[cfg(feature = "vera")]
-async fn demoted_during_startup(desk: Option<&gents_store::local::document_acp::HomeDesk>) -> bool {
+async fn demoted_during_startup(desk: Option<&gents_shared_home::HomeDesk>) -> bool {
     let Some(desk) = desk else {
         return false;
     };
@@ -1988,8 +2034,8 @@ async fn serve_backup_until_active(standby: &mut BackupStandby<'_>) -> Result<bo
 /// How the account's other devices reach this device's shared home: its
 /// node listens on the interface the peer transport binds, when that is not
 /// loopback, and is dialed at the address `--reach-me-at` states instead.
-fn stated_reach(args: &ServeArgs) -> gents_store::local::document_acp::StatedReach {
-    gents_store::local::document_acp::StatedReach {
+fn stated_reach(args: &ServeArgs) -> gents_shared_home::StatedReach {
+    gents_shared_home::StatedReach {
         interface: args.p2p_bind_addr.filter(|interface| {
             args.p2p_transport != P2pTransportArg::None && !interface.is_loopback()
         }),
@@ -2003,9 +2049,9 @@ fn stated_reach(args: &ServeArgs) -> gents_store::local::document_acp::StatedRea
 async fn shared_home_hubs(
     data_dir: &Path,
     own_node: &str,
-    hub: Option<&gents_p2p::device_hub::DeviceHub>,
+    hub: Option<&gents_shared_home::device_hub::DeviceHub>,
 ) -> Result<Vec<String>> {
-    use gents_store::local::document_acp::{list_own_hub, listed_hubs, recorded_devices};
+    use gents_shared_home::{list_own_hub, listed_hubs, recorded_devices};
     let data_dir = data_dir.to_path_buf();
     let own_node = own_node.to_owned();
     let ticket = hub.map(|hub| hub.ticket().to_owned());
@@ -2069,20 +2115,7 @@ fn resolve_server_p2p_config(
     )?;
 
     let secret_key_path = server_p2p_key_path(home_dir, args)?;
-    let bind = SocketAddr::new(
-        args.p2p_bind_addr
-            .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
-        args.p2p_port.unwrap_or(0),
-    );
     Ok(Some(defra_node::PincConfig {
-        bind,
-        public_addrs: args.p2p_public_addrs.clone(),
-        allowlist: defra_node::defra_pinc::PincAllowlistConfig::AcceptAll,
-        hubs: gents_p2p::device_hub::node_hubs(&args.p2p_hubs, listed_hubs),
-        secret_key_path: Some(secret_key_path),
-        peer_key: defra_node::PeerKeySource::File,
-        load_persisted_collections: true,
-        rebroadcast_on_merge: false,
         sync: defra_node::SyncTuning {
             max_concurrent_dag_fetches,
             max_concurrent_push_tasks,
@@ -2093,8 +2126,61 @@ fn resolve_server_p2p_config(
             replicator_retry_intervals: None,
             ..Default::default()
         },
-        ..Default::default()
+        ..home_pinc_config(
+            secret_key_path,
+            args.p2p_bind_addr,
+            args.p2p_port,
+            args.p2p_public_addrs.clone(),
+            gents_shared_home::device_hub::node_hubs(&args.p2p_hubs, listed_hubs),
+        )
     }))
+}
+
+#[cfg(feature = "vera")]
+pub fn offline_device_channel_config(
+    home: &Path,
+    data: &Path,
+    node_did: &str,
+    device: &str,
+) -> Result<Option<defra_node::PincConfig>> {
+    if !gents_shared_home::recorded_devices(data)?
+        .iter()
+        .any(|recorded| recorded.key == device && recorded.node != node_did)
+    {
+        return Ok(None);
+    }
+    let settings = gents_service::network_settings::NetworkSettings::read(home)?;
+    let listed = gents_shared_home::listed_hubs(data)?;
+    Ok(Some(home_pinc_config(
+        default_p2p_secret_key_path(home),
+        settings.p2p_bind_addr,
+        settings.p2p_port,
+        settings.p2p_public_addrs,
+        gents_shared_home::device_hub::node_hubs(&settings.p2p_hubs, &listed),
+    )))
+}
+
+fn home_pinc_config(
+    secret_key_path: PathBuf,
+    bind_addr: Option<IpAddr>,
+    port: Option<u16>,
+    public_addrs: Vec<SocketAddr>,
+    hubs: Vec<String>,
+) -> defra_node::PincConfig {
+    defra_node::PincConfig {
+        bind: SocketAddr::new(
+            bind_addr.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+            port.unwrap_or(0),
+        ),
+        public_addrs,
+        allowlist: defra_node::defra_pinc::PincAllowlistConfig::AcceptAll,
+        hubs,
+        secret_key_path: Some(secret_key_path),
+        peer_key: defra_node::PeerKeySource::File,
+        load_persisted_collections: true,
+        rebroadcast_on_merge: false,
+        ..Default::default()
+    }
 }
 
 /// Upper bound matching `nuclei::sync::Semaphore::MAX_PERMITS` (`usize::MAX >> 3`).
@@ -2182,7 +2268,7 @@ async fn load_local_server_p2p_status(
             "p2p_admission": admission,
         })),
         P2pTransportArg::Pinc => {
-            let p2p = gents_p2p::node_access::operations(node).ok_or_else(|| {
+            let p2p = gents_store::node_access::operations(node).ok_or_else(|| {
                 anyhow::anyhow!(
                     "P2P transport was requested but is not available on the embedded node"
                 )
@@ -2319,7 +2405,7 @@ mod server_key_tests {
 
     #[test]
     fn a_device_states_where_its_other_devices_reach_it() {
-        use gents_store::local::document_acp::StatedReach;
+        use gents_shared_home::StatedReach;
 
         assert_eq!(stated_reach(&parse_server(&[])), StatedReach::default());
         assert_eq!(
@@ -2472,6 +2558,35 @@ mod server_key_tests {
             fs::metadata(&key).unwrap().permissions().mode() & 0o777,
             0o644
         );
+    }
+}
+
+fn clamp_tool_ceiling_bash(
+    ceiling: gents_tools::surface::ToolCeiling,
+    bash_mode: crate::args::BashModeArg,
+) -> gents_tools::surface::ToolCeiling {
+    let lsp = ceiling.lsp();
+    match (ceiling.bash(), bash_mode) {
+        (gents_documents::BashMode::Off, _)
+        | (gents_documents::BashMode::ReadOnly, crate::args::BashModeArg::WorkspaceWrite)
+        | (_, crate::args::BashModeArg::Unrestricted) => ceiling,
+        (_, crate::args::BashModeArg::Off) => {
+            let mut policy = gents_tools::surface::ToolPolicySurface::ceiling_with_host_modes(
+                ceiling.file_tools(),
+                gents_documents::BashMode::Off,
+            );
+            policy.lsp = lsp;
+            ceiling.with_policy(policy)
+        }
+        (gents_documents::BashMode::Unrestricted, crate::args::BashModeArg::WorkspaceWrite) => {
+            let mut policy = gents_tools::surface::ToolPolicySurface::ceiling_with_host_modes(
+                ceiling.file_tools(),
+                gents_documents::BashMode::Unrestricted,
+            );
+            policy.lsp = lsp;
+            policy.bash.execution_mode = gents_tools::native::CommandExecutionMode::WorkspaceWrite;
+            ceiling.with_policy(policy)
+        }
     }
 }
 
@@ -2644,5 +2759,47 @@ mod shim_host_tests {
 
         server.abort();
         let _ = server.join().await;
+    }
+
+    #[test]
+    fn clamp_tool_ceiling_bash_never_widens_meta_only_or_readonly() {
+        let root = std::path::Path::new("/tmp/workspace");
+        let meta = gents_tools::surface::ToolCeiling::meta_only();
+        for mode in [
+            crate::args::BashModeArg::Off,
+            crate::args::BashModeArg::WorkspaceWrite,
+            crate::args::BashModeArg::Unrestricted,
+        ] {
+            assert_eq!(
+                clamp_tool_ceiling_bash(meta.clone(), mode).bash(),
+                gents_documents::BashMode::Off
+            );
+        }
+
+        let readonly = gents_tools::surface::ToolCeiling::readonly();
+        assert_eq!(
+            clamp_tool_ceiling_bash(readonly.clone(), crate::args::BashModeArg::WorkspaceWrite)
+                .bash(),
+            gents_documents::BashMode::ReadOnly
+        );
+        assert_eq!(
+            clamp_tool_ceiling_bash(readonly.clone(), crate::args::BashModeArg::Unrestricted)
+                .bash(),
+            gents_documents::BashMode::ReadOnly
+        );
+        assert_eq!(
+            clamp_tool_ceiling_bash(readonly, crate::args::BashModeArg::Off).bash(),
+            gents_documents::BashMode::Off
+        );
+
+        let readwrite = gents_tools::surface::ToolCeiling::readwrite(root);
+        assert_eq!(
+            clamp_tool_ceiling_bash(readwrite.clone(), crate::args::BashModeArg::Off).bash(),
+            gents_documents::BashMode::Off
+        );
+        assert_eq!(
+            clamp_tool_ceiling_bash(readwrite, crate::args::BashModeArg::WorkspaceWrite).bash(),
+            gents_documents::BashMode::Unrestricted
+        );
     }
 }

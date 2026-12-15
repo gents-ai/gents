@@ -1,4 +1,0 @@
----- MODULE MCClientIdentityMetadataSharedStaging ----
-EXTENDS ClientIdentityMetadata
-
-====

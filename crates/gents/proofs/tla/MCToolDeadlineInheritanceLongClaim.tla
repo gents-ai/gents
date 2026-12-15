@@ -1,4 +1,0 @@
----- MODULE MCToolDeadlineInheritanceLongClaim ----
-EXTENDS ToolDeadlineInheritance
-
-====

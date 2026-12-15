@@ -55,39 +55,123 @@ pub async fn grant_selected_self_configuration(
     let (agent_doc, agent) = read::read_record(txn, Collection::Agent, node_did, agent_did)
         .await?
         .context("selected Agent is unavailable")?;
+    let agent_tenant = agent
+        .get("tenant_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID);
     txn.add_actor_relationship("Agent", &agent_doc, "config_writer", &target)
         .await?;
     if let Some(context_id) = agent["context_id"].as_str() {
         let context = self_config_inference::grant(
             txn,
             node_did,
+            agent_tenant,
             &agent_doc,
             Collection::AgentContext,
             context_id,
         )
         .await?;
         if let Some(tools_id) = context["tools_id"].as_str() {
-            self_config_inference::grant(txn, node_did, &agent_doc, Collection::Tools, tools_id)
-                .await?;
+            self_config_inference::grant(
+                txn,
+                node_did,
+                agent_tenant,
+                &agent_doc,
+                Collection::Tools,
+                tools_id,
+            )
+            .await?;
         }
     }
-    self_config_inference::grant_selected_inference(txn, node_did, &agent_doc, &agent).await?;
+    self_config_inference::grant_selected_inference(
+        txn,
+        node_did,
+        agent_tenant,
+        &agent_doc,
+        &agent,
+    )
+    .await?;
     Ok(())
 }
 
-/// Lean `SelfConfig.provisionEngineer`: what every path that makes a node's
-/// Engineer (`gents init`, the eval runner's trial node, fixtures standing in
-/// for an initialised node) grants it in document ACP, self-configuration of
-/// its selected documents and administration of the Node. The transaction's
-/// actor must manage `administrator` on the Node (its owner or an
-/// `administrator`) and the relations on the Engineer's selected documents.
-pub async fn provision_engineer(
+/// Tier-1 `AdminEngineer` (`sudo`) provisioning: grants selected self-config,
+/// `nodes#administrator`, and default-tenant `tenants#administrator` if present.
+pub async fn provision_admin_engineer(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
     agent_did: &str,
 ) -> Result<()> {
     grant_selected_self_configuration(txn, node_did, agent_did).await?;
-    grant_node_administration(txn, node_did, agent_did).await
+    grant_node_administration(txn, node_did, agent_did).await?;
+    if let Some(default_tenant_doc) = find_tenant_doc_id_in_txn(txn, node_did, "default").await? {
+        let target = identity::Did::new(agent_did)?;
+        txn.add_actor_relationship("Tenant", &default_tenant_doc, "administrator", &target)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Pure-DB `TenantEngineer` provisioning (`Identity.TenantEnrollment` &
+/// `SelfConfig.TenantToolsCeiling`): grants selected self-configuration AND
+/// `tenants#administrator` ONLY on `tenant_id` — ZERO `nodes#*`, ZERO
+/// `bypass-dac`.
+pub async fn provision_tenant_engineer(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    tenant_id: &str,
+    agent_did: &str,
+) -> Result<()> {
+    anyhow::ensure!(
+        !tenant_id.trim().is_empty(),
+        "provision_tenant_engineer requires a non-empty tenant_id"
+    );
+    let tenant_doc = find_tenant_doc_id_in_txn(txn, node_did, tenant_id)
+        .await?
+        .with_context(|| {
+            format!("Tenant {tenant_id:?} on node {node_did:?} is unavailable to provision_tenant_engineer")
+        })?;
+    grant_selected_self_configuration(txn, node_did, agent_did).await?;
+    let target = identity::Did::new(agent_did)?;
+    txn.add_actor_relationship("Tenant", &tenant_doc, "administrator", &target)
+        .await?;
+    Ok(())
+}
+
+async fn find_tenant_doc_id_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    tenant_id: &str,
+) -> Result<Option<String>> {
+    let query = format!(
+        r#"{{ Tenant(filter: {{ node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+        escape_graphql_string(node_did),
+        escape_graphql_string(tenant_id),
+    );
+    let response = txn.execute(&query).await?;
+    Ok(
+        gents_protocol::graphql::graphql_rows_from_response(&response, "Tenant")
+            .first()
+            .and_then(|row| row.get("_docID"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+    )
+}
+
+pub(crate) async fn resolve_parent_resource_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    tenant_id: Option<&str>,
+    binding: Option<&ConfigurationNodeBinding>,
+) -> Result<(&'static str, &'static str, String)> {
+    if let Some(tid) = tenant_id.filter(|s| !s.is_empty()) {
+        let tenant_doc = find_tenant_doc_id_in_txn(txn, node_did, tid)
+            .await?
+            .with_context(|| format!("Tenant {tid:?} on node {node_did:?} is unavailable"))?;
+        Ok(("tenant_parent", "tenants", tenant_doc))
+    } else {
+        let node_doc = configuration_node_doc(txn, node_did, binding).await?;
+        Ok(("parent", "nodes", node_doc))
+    }
 }
 
 /// Lean `SelfConfig.engineerInitRelations`: `nodes#administrator` carries the
@@ -129,6 +213,11 @@ async fn node_doc_id(txn: &ConfigApplyTxn<'_>, node_did: &str) -> Result<String>
         .await?
         .with_context(|| format!("Node {node_did:?} is unavailable to the Node relation grant"))
 }
+
+/// What a Node's owner grants the Node's own key when it publishes the Node:
+/// reading the Node's documents, and attesting for it (Lean
+/// `Identity.SourceWorkspaceAccess`, `an_attestor_grants_only_attest`).
+const NODE_KEY_RELATIONS: [&str; 2] = ["runtime_reader", "attestor"];
 
 pub(crate) async fn find_node_doc_id(
     txn: &ConfigApplyTxn<'_>,
@@ -218,7 +307,13 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
         .iter()
         .map(|document| {
             let (owner, id) = document_identity(document.collection, &document.add)?;
-            Ok((document.collection, owner.to_owned(), id.to_owned()))
+            let tenant_id = super::plan::document_tenant_id(document.collection, &document.add);
+            Ok((
+                document.collection,
+                owner.to_owned(),
+                tenant_id.to_owned(),
+                id.to_owned(),
+            ))
         })
         .collect::<Result<Vec<_>>>()?;
     let mut existing_documents = read_identity_records(txn, &document_identities).await?;
@@ -230,8 +325,13 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
     let mut created_callback_bindings = Vec::new();
     for document in plan.documents() {
         let (owner, id) = document_identity(document.collection, &document.add)?;
-        let existing =
-            existing_documents.remove(&(document.collection, owner.to_owned(), id.to_owned()));
+        let tenant_id = super::plan::document_tenant_id(document.collection, &document.add);
+        let existing = existing_documents.remove(&(
+            document.collection,
+            owner.to_owned(),
+            tenant_id.to_owned(),
+            id.to_owned(),
+        ));
         let changed = existing
             .as_ref()
             .is_none_or(|(_, current)| current != &document.update);
@@ -282,8 +382,59 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
                 ),
                 {
                     let mut add = document.add.clone();
+                    if document.collection == Collection::Agent {
+                        let requested_admin = add
+                            .get("provisioned_as_node_admin")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false);
+                        let is_tenant_bound = !tenant_id.is_empty();
+                        if requested_admin {
+                            anyhow::ensure!(
+                                !is_tenant_bound,
+                                "tenant-scoped Agent cannot set provisioned_as_node_admin = true"
+                            );
+                            let can_update = txn.caller_holds_node_update(owner).await?;
+                            anyhow::ensure!(
+                                can_update,
+                                "provisioned_as_node_admin requires ACP nodes#update standing"
+                            );
+                        }
+                        if is_tenant_bound {
+                            if let Some(object) = add.as_object_mut() {
+                                object.insert(
+                                    "provisioned_as_node_admin".to_owned(),
+                                    serde_json::Value::Bool(false),
+                                );
+                            }
+                        }
+                    }
+                    if super::projection::collection_supports_tenant_id(document.collection)
+                        && tenant_id.is_empty()
+                        && txn.actor_did().is_some()
+                    {
+                        let allow_node_tier_agent =
+                            !matches!(document.collection, Collection::DefaultAgentSelection);
+                        let allowed = txn
+                            .caller_may_create_node_tier_config(owner, allow_node_tier_agent)
+                            .await?;
+                        anyhow::ensure!(
+                            allowed,
+                            "creating node-tier (empty tenant_id) {} requires ACP nodes#update standing",
+                            document.collection.graphql_type()
+                        );
+                    }
                     if let Some(object) = add.as_object_mut() {
                         object.insert("updated_at".to_owned(), txn.pack_timestamp("document").await?.into());
+                        if super::projection::collection_supports_tenant_id(document.collection)
+                            && !object.contains_key("tenant_id")
+                        {
+                            object.insert(
+                                "tenant_id".to_owned(),
+                                serde_json::Value::String(
+                                    gents_store::identity::DEFAULT_TENANT_ID.to_owned(),
+                                ),
+                            );
+                        }
                     }
                     add
                 },
@@ -357,42 +508,65 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
             if created {
                 match document.collection {
                     Collection::Node => {
-                        if txn.has_pack_interpreter() {
-                            txn.add_actor_relationship(
-                                name,
-                                &doc_id,
-                                "runtime_reader",
-                                &identity::Did::new(owner)?,
-                            )
-                            .await?;
-                        } else {
-                            txn.queue_relationship_grant(ConfigRelationshipGrant::Actor {
-                                collection: name.to_owned(),
-                                doc_id,
-                                relation: "runtime_reader".to_owned(),
-                                target: owner.to_owned(),
-                            })?;
+                        for relation in NODE_KEY_RELATIONS {
+                            if txn.has_pack_interpreter() {
+                                txn.add_actor_relationship(
+                                    name,
+                                    &doc_id,
+                                    relation,
+                                    &identity::Did::new(owner)?,
+                                )
+                                .await?;
+                            } else {
+                                txn.queue_relationship_grant(ConfigRelationshipGrant::Actor {
+                                    collection: name.to_owned(),
+                                    doc_id: doc_id.clone(),
+                                    relation: relation.to_owned(),
+                                    target: owner.to_owned(),
+                                })?;
+                            }
                         }
                     }
                     Collection::Agent => {
-                        created_agents.push((owner.to_owned(), id.to_owned(), doc_id))
+                        let tenant_id = document
+                            .update
+                            .get("tenant_id")
+                            .and_then(serde_json::Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
+                        created_agents.push((owner.to_owned(), id.to_owned(), doc_id, tenant_id))
                     }
                     Collection::DefaultAgentSelection => {
-                        created_selections.push((owner.to_owned(), doc_id))
+                        let tenant_id = document
+                            .update
+                            .get("tenant_id")
+                            .and_then(serde_json::Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
+                        created_selections.push((owner.to_owned(), doc_id, tenant_id))
                     }
-                    _ if gents_protocol::schemas::identity_policy_resource(name)
-                        == Some("configuration") =>
+                    _ if matches!(
+                        gents_protocol::schemas::identity_policy_resource(name),
+                        Some("configuration" | "shared_inference_backends")
+                    ) =>
                     {
+                        let tenant_id = document
+                            .update
+                            .get("tenant_id")
+                            .and_then(serde_json::Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
                         if document.collection == Collection::CallbackBinding {
                             let binding: crate::CallbackBinding =
-                                serde_json::from_value(document.update.clone())?;
+                                super::projection::decode_desired_state_document(&document.update)?;
                             created_callback_bindings.push((
                                 owner.to_owned(),
+                                tenant_id.clone(),
                                 doc_id.clone(),
                                 binding,
                             ));
                         }
-                        created_configuration.push((owner.to_owned(), name, doc_id));
+                        created_configuration.push((owner.to_owned(), name, doc_id, tenant_id));
                     }
                     _ => {}
                 }
@@ -400,30 +574,59 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
         }
         counts.increment(document.collection);
     }
-    for (node_did, collection, doc_id) in created_configuration {
-        let node_doc = configuration_node_doc(txn, &node_did, binding).await?;
-        txn.add_resource_relationship(collection, &doc_id, "parent", "nodes", &node_doc)
+    for (node_did, collection, doc_id, tenant_id) in created_configuration {
+        let (parent_rel, parent_res, parent_doc) =
+            resolve_parent_resource_in_txn(txn, &node_did, tenant_id.as_deref(), binding).await?;
+        txn.add_resource_relationship(collection, &doc_id, parent_rel, parent_res, &parent_doc)
             .await?;
-        publish_node_managers_in_txn(txn, collection, &doc_id, "selection_manager", &node_doc)
+        if parent_res == "tenants" {
+            for rel in ["tenant_owner", "administrator"] {
+                txn.add_entity_set_relationship(
+                    collection,
+                    &doc_id,
+                    "selection_manager",
+                    "tenants",
+                    &parent_doc,
+                    rel,
+                )
+                .await?;
+            }
+        } else {
+            publish_node_managers_in_txn(
+                txn,
+                collection,
+                &doc_id,
+                "selection_manager",
+                &parent_doc,
+            )
             .await?;
+        }
     }
-    for (node_did, doc_id) in created_selections {
-        let node_doc = configuration_node_doc(txn, &node_did, binding).await?;
+    for (node_did, doc_id, tenant_id) in created_selections {
+        let (parent_rel, parent_res, parent_doc) =
+            resolve_parent_resource_in_txn(txn, &node_did, tenant_id.as_deref(), binding).await?;
         txn.add_resource_relationship(
             Collection::DefaultAgentSelection.graphql_type(),
             &doc_id,
-            "parent",
-            "nodes",
-            &node_doc,
+            parent_rel,
+            parent_res,
+            &parent_doc,
         )
         .await?;
     }
-    for (node_did, binding_doc, binding) in created_callback_bindings {
+    for (node_did, tenant_id, binding_doc, binding) in created_callback_bindings {
         let agent = identity::Did::new(&binding.agent_did)?;
-        let (callback_doc, _) =
-            read::read_record(txn, Collection::Callback, &node_did, &binding.callback_id)
-                .await?
-                .context("selected Callback is unavailable")?;
+        let (callback_doc, _) = read::read_record_scoped(
+            txn,
+            Collection::Callback,
+            &node_did,
+            tenant_id
+                .as_deref()
+                .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID),
+            &binding.callback_id,
+        )
+        .await?
+        .context("selected Callback is unavailable")?;
         txn.add_actor_relationship("CallbackBinding", &binding_doc, "reader", &agent)
             .await?;
         txn.change_configuration_reader(
@@ -435,11 +638,27 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
         .await?;
     }
     let mut queued_agents = BTreeSet::new();
-    for (node_did, agent_did, agent_doc) in created_agents {
-        let node_doc = configuration_node_doc(txn, &node_did, binding).await?;
-        publish_node_managers_in_txn(txn, "Agent", &agent_doc, "administrator", &node_doc).await?;
+    for (node_did, agent_did, agent_doc, tenant_id) in created_agents {
+        let (parent_rel, parent_res, parent_doc) =
+            resolve_parent_resource_in_txn(txn, &node_did, tenant_id.as_deref(), binding).await?;
+        if parent_res == "tenants" {
+            // Only `tenants#tenant_owner` administers tenant agents (NOT
+            // `tenants#administrator`, preserving private session/memory isolation!).
+            txn.add_entity_set_relationship(
+                "Agent",
+                &agent_doc,
+                "administrator",
+                "tenants",
+                &parent_doc,
+                "tenant_owner",
+            )
+            .await?;
+        } else {
+            publish_node_managers_in_txn(txn, "Agent", &agent_doc, "administrator", &parent_doc)
+                .await?;
+        }
         if txn.managed_agent_signer().is_some() || txn.has_pack_interpreter() {
-            txn.add_resource_relationship("Agent", &agent_doc, "parent", "nodes", &node_doc)
+            txn.add_resource_relationship("Agent", &agent_doc, parent_rel, parent_res, &parent_doc)
                 .await?;
             txn.add_actor_relationship(
                 "Agent",
@@ -460,9 +679,9 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
             txn.queue_relationship_grant(ConfigRelationshipGrant::Resource {
                 collection: "Agent".to_owned(),
                 doc_id: agent_doc.clone(),
-                relation: "parent".to_owned(),
-                target_resource: "nodes".to_owned(),
-                target_doc_id: node_doc,
+                relation: parent_rel.to_owned(),
+                target_resource: parent_res.to_owned(),
+                target_doc_id: parent_doc,
             })?;
             txn.queue_relationship_grant(ConfigRelationshipGrant::Actor {
                 collection: "Agent".to_owned(),
@@ -481,17 +700,32 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
             gents_protocol::schemas::IDENTITY_POLICY_BINDINGS
                 .iter()
                 .any(|(name, resource)| {
-                    *name == collection.graphql_type() && *resource == "configuration"
+                    *name == collection.graphql_type()
+                        && matches!(*resource, "configuration" | "shared_inference_backends")
                 })
         };
-        let (_, agent) = read::read_record(txn, Collection::Agent, &node_did, &agent_did)
-            .await?
-            .context("created Agent disappeared during configuration publication")?;
+        let effective_tenant = tenant_id
+            .as_deref()
+            .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID);
+        let (_, agent) = read::read_record_scoped(
+            txn,
+            Collection::Agent,
+            &node_did,
+            effective_tenant,
+            &agent_did,
+        )
+        .await?
+        .context("created Agent disappeared during configuration publication")?;
         if let Some(context_id) = agent["context_id"].as_str() {
-            let (context_doc, context) =
-                read::read_record(txn, Collection::AgentContext, &node_did, context_id)
-                    .await?
-                    .context("selected AgentContext is unavailable")?;
+            let (context_doc, context) = read::read_record_scoped(
+                txn,
+                Collection::AgentContext,
+                &node_did,
+                effective_tenant,
+                context_id,
+            )
+            .await?
+            .context("selected AgentContext is unavailable")?;
             if bound(Collection::AgentContext) && !selection::context_hierarchy_enabled(bound) {
                 txn.add_actor_relationship(
                     Collection::AgentContext.graphql_type(),
@@ -502,9 +736,15 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
                 .await?;
             }
             if let Some(tools_id) = context["tools_id"].as_str() {
-                let (tools_doc, _) = read::read_record(txn, Collection::Tools, &node_did, tools_id)
-                    .await?
-                    .context("selected Tools is unavailable")?;
+                let (tools_doc, _) = read::read_record_scoped(
+                    txn,
+                    Collection::Tools,
+                    &node_did,
+                    effective_tenant,
+                    tools_id,
+                )
+                .await?
+                .context("selected Tools is unavailable")?;
                 if bound(Collection::Tools) && !selection::context_hierarchy_enabled(bound) {
                     txn.add_actor_relationship(
                         Collection::Tools.graphql_type(),
@@ -524,7 +764,8 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
             gents_protocol::schemas::IDENTITY_POLICY_BINDINGS
                 .iter()
                 .any(|(name, resource)| {
-                    *name == collection.graphql_type() && *resource == "configuration"
+                    *name == collection.graphql_type()
+                        && matches!(*resource, "configuration" | "shared_inference_backends")
                 })
         },
         plan.repairs_dangling_selections(),
@@ -536,13 +777,32 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
     let removal_identities = plan
         .removals()
         .iter()
-        .map(|(collection, owner, id)| (*collection, owner.clone(), id.clone()))
+        .map(|(collection, owner, id)| {
+            (
+                *collection,
+                owner.clone(),
+                gents_store::identity::DEFAULT_TENANT_ID.to_owned(),
+                id.clone(),
+            )
+        })
         .collect::<Vec<_>>();
     let mut existing_removals = read_identity_records(txn, &removal_identities).await?;
     for (collection, owner, id) in plan.removals() {
-        if let Some((doc_id, _)) =
-            existing_removals.remove(&(*collection, owner.clone(), id.clone()))
-        {
+        let removed = existing_removals
+            .remove(&(
+                *collection,
+                owner.clone(),
+                gents_store::identity::DEFAULT_TENANT_ID.to_owned(),
+                id.clone(),
+            ))
+            .or_else(|| {
+                let matching_key = existing_removals
+                    .keys()
+                    .find(|(c, o, _, i)| c == collection && o == owner && i == id)
+                    .cloned();
+                matching_key.and_then(|key| existing_removals.remove(&key))
+            });
+        if let Some((doc_id, _)) = removed {
             if *collection == Collection::InferenceBackend {
                 semantics
                     .remove_inference_backend(txn, &doc_id, owner, id)

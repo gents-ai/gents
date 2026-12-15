@@ -1932,7 +1932,7 @@ impl Backlog {
             nuclei::sync::CancellationToken::new(),
         );
         engine.snapshots = Some(super::test_snapshot());
-        engine.plugins = Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(None));
+        engine.plugins = Arc::new(gents_plugin_exec::executor::PluginExecutor::new(None));
         engine
     }
 
@@ -3188,7 +3188,7 @@ async fn callback_recovery_skips_disabled_agents_and_caches_non_retryable_failur
             .unwrap()
     );
 
-    let plugins = Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::default());
+    let plugins = Arc::new(gents_plugin_exec::executor::PluginExecutor::default());
     let outcome = super::recover_local_invocations(&node, owner, None, &plugins, &mut engine)
         .await
         .unwrap();
@@ -3392,7 +3392,7 @@ async fn repair_unlinked_children_paginates_keyset_load_cursor_readonly_and_scop
     let cancel = nuclei::sync::CancellationToken::new();
     let mut engine = super::CallbackEngine::new(node.clone(), owner.to_owned(), None, cancel);
     engine.snapshots = Some(super::test_snapshot());
-    let plugins = Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::default());
+    let plugins = Arc::new(gents_plugin_exec::executor::PluginExecutor::default());
     let changed_ids = vec![target_doc_id];
     let outcome = super::run::recover_changed_invocations(
         &node,

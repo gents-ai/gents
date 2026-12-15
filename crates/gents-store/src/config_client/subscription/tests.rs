@@ -277,3 +277,127 @@ async fn native_subscription_uses_caller_and_observes_nonbranchable_deletion() {
     drop(subscription);
     node.shutdown().await.expect("node shutdown");
 }
+
+#[nuclei::test]
+async fn http_sse_subscriptions_strictly_filter_events_by_subscriber_acp_identity() {
+    let directory = tempfile::tempdir().unwrap();
+    let owner_path = directory.path().join("owner.key");
+    let tenant_a_path = directory.path().join("tenant-a.key");
+    let tenant_b_path = directory.path().join("tenant-b.key");
+    let (owner, tenant_a, tenant_b) = nuclei::task::spawn_blocking(move || {
+        (
+            KeyIdentity::load_or_create(owner_path, None).unwrap(),
+            KeyIdentity::load_or_create(tenant_a_path, None).unwrap(),
+            KeyIdentity::load_or_create(tenant_b_path, None).unwrap(),
+        )
+    })
+    .join()
+    .await
+    .unwrap();
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
+    let node = Arc::new(
+        defra_node::Node::builder()
+            .with_node_identity_did(owner.did())
+            .with_http(defra_node::HttpConfig::with_listener(listener.into_inner()).unwrap())
+            .build()
+            .await
+            .unwrap(),
+    );
+    let policy = node
+        .add_dac_policy_as(
+            &defra_core::RequestContext::default().with_identity(Some(owner.did().to_owned())),
+            "name: Tenant SSE isolation\nresources:\n  - name: parcels\n    relations:\n      - name: reader\n    permissions:\n      - name: read\n        expr: reader\n      - name: update\n      - name: delete\n",
+        )
+        .await
+        .unwrap();
+    let owner_access = ConfigAccess::local_as(node.clone(), owner.did().parse().unwrap());
+    owner_access
+        .add_collection(
+            &gents_protocol::schemas::HomePolicyIds::node_store().render(&format!(
+                "type TenantParcel @policy(id: \"{}\", resource: \"parcels\") {{ tenant: String value: String }}",
+                crate::graphql::escape_graphql_string(&policy),
+            )),
+        )
+        .await
+        .unwrap();
+
+    let access_a = ConfigAccess::Graphql(
+        GraphqlEndpoint::as_principal(endpoint.clone(), tenant_a.did())
+            .with_client_signing_capability(tenant_a.client_signing_capability().unwrap())
+            .unwrap(),
+    );
+    let access_b = ConfigAccess::Graphql(
+        GraphqlEndpoint::as_principal(endpoint, tenant_b.did())
+            .with_client_signing_capability(tenant_b.client_signing_capability().unwrap())
+            .unwrap(),
+    );
+
+    let mut sub_a = access_a
+        .subscribe("subscription { TenantParcel { _docID tenant value } }")
+        .await
+        .unwrap();
+    let mut sub_b = access_b
+        .subscribe("subscription { TenantParcel { _docID tenant value } }")
+        .await
+        .unwrap();
+
+    // Commit order: A1 -> B1 -> A2. Because SSE delivers in commit order,
+    // observing B1 as Tenant B's first event proves A1 was filtered by ACP,
+    // and observing A1 then A2 on Tenant A's stream proves B1 was filtered.
+    let create_a1 = access_a
+        .write(
+            "test.sub.create_a1",
+            r#"mutation { create_TenantParcel(input: {tenant: "A", value: "a-secret-1"}) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+    let a1_doc = crate::graphql::created_doc_id(&create_a1, "TenantParcel").unwrap();
+
+    let create_b1 = access_b
+        .write(
+            "test.sub.create_b1",
+            r#"mutation { create_TenantParcel(input: {tenant: "B", value: "b-secret-1"}) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+    let b1_doc = crate::graphql::created_doc_id(&create_b1, "TenantParcel").unwrap();
+
+    let create_a2 = access_a
+        .write(
+            "test.sub.create_a2",
+            r#"mutation { create_TenantParcel(input: {tenant: "A", value: "a-secret-2"}) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+    let a2_doc = crate::graphql::created_doc_id(&create_a2, "TenantParcel").unwrap();
+
+    let b_first = nuclei::time::timeout(crate::test_support::STALL_CEILING, sub_b.recv())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(b_first["data"]["TenantParcel"][0]["_docID"], b1_doc);
+    assert_eq!(b_first["data"]["TenantParcel"][0]["tenant"], "B");
+    assert_eq!(b_first["data"]["TenantParcel"][0]["value"], "b-secret-1");
+
+    let a_first = nuclei::time::timeout(crate::test_support::STALL_CEILING, sub_a.recv())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(a_first["data"]["TenantParcel"][0]["_docID"], a1_doc);
+    assert_eq!(a_first["data"]["TenantParcel"][0]["value"], "a-secret-1");
+
+    let a_second = nuclei::time::timeout(crate::test_support::STALL_CEILING, sub_a.recv())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(a_second["data"]["TenantParcel"][0]["_docID"], a2_doc);
+    assert_eq!(a_second["data"]["TenantParcel"][0]["value"], "a-secret-2");
+
+    drop(sub_a);
+    drop(sub_b);
+    node.shutdown().await.expect("node shutdown");
+}

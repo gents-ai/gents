@@ -42,6 +42,13 @@ function useWidth() {
   return [ref, width] as const;
 }
 
+/** `y` is often a fresh array each render, so the keys keep their identity while
+    their content holds. */
+function useSeriesKeys(y: string | string[]) {
+  const id = JSON.stringify(seriesKeys(y));
+  return useMemo(() => JSON.parse(id) as string[], [id]);
+}
+
 function ChartCard({
   title,
   empty,
@@ -230,10 +237,10 @@ export function LineChart({
 }: LineChartProps) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
-  const keys = seriesKeys(y);
+  const keys = useSeriesKeys(y);
   const model = useMemo(
     () => lineModel(data, x, keys, width, height),
-    [data, x, keys.join("\u0000"), width, height],
+    [data, x, keys, width, height],
   );
   const name = plain(title, "Line chart");
   return (
@@ -356,10 +363,10 @@ export function BarChart({
 }: BarChartProps) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
-  const keys = seriesKeys(y);
+  const keys = useSeriesKeys(y);
   const model = useMemo(
     () => barModel(data, x, keys, width, height),
-    [data, x, keys.join("\u0000"), width, height],
+    [data, x, keys, width, height],
   );
   const name = plain(title, "Bar chart");
   return (

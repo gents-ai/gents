@@ -451,7 +451,7 @@ async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapsho
         )
         .await
         .unwrap();
-        assert_eq!(activity.as_deref(), expected);
+        assert_eq!(activity.activity.as_deref(), expected);
         server.verify().await;
         server.reset().await;
         crate::client_test_support::runtime_metadata(&server, &runtime_key).await;

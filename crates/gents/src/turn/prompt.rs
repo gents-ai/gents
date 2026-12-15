@@ -92,6 +92,22 @@ impl LayeredPromptBuilder {
     }
 
     pub fn selected_skill_reminders(&self, selected_ids: &[String]) -> Vec<Message> {
+        self.selected_skill_reminder_texts(selected_ids)
+            .into_iter()
+            .map(|body| Self::system_reminder(&body))
+            .collect()
+    }
+
+    pub fn selected_skill_reminder_section(&self, selected_ids: &[String]) -> Option<String> {
+        let parts = self
+            .selected_skill_reminder_texts(selected_ids)
+            .into_iter()
+            .map(|body| format!("<system-reminder>\n{body}\n</system-reminder>"))
+            .collect::<Vec<_>>();
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
+    }
+
+    fn selected_skill_reminder_texts(&self, selected_ids: &[String]) -> Vec<String> {
         let mut seen = rapidhash::RapidHashSet::default();
         let mut reminders = Vec::new();
         for id in selected_ids {
@@ -100,9 +116,10 @@ impl LayeredPromptBuilder {
                 continue;
             }
             if let Some(skill) = gents_documents::skills::find_skill(&self.skills, id) {
-                let body =
-                    gents_documents::skills::render_activated_skill(skill, &self.skill_ceiling);
-                reminders.push(Self::system_reminder(&body));
+                reminders.push(gents_documents::skills::render_activated_skill(
+                    skill,
+                    &self.skill_ceiling,
+                ));
             }
         }
         reminders

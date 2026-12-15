@@ -183,7 +183,7 @@ async fn recovery_winner_preserves_terminal_stamp_and_rehydrates_late_usage() {
     .unwrap();
     // A client request is claimable only with the native claim admission its
     // verifier issues for this Agent; without it the claim is withheld as Queued.
-    let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         node.clone(),
         identity.clone(),

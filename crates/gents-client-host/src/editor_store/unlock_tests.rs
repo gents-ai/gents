@@ -97,7 +97,7 @@ fn explicit_unlock_preserves_history_when_the_editor_cannot_cache_its_key() {
         );
         return;
     }
-    gents_server::without_keychain_prompts(|| {
+    gents_client_ops::without_keychain_prompts(|| {
         let runtime = nuclei::runtime::Builder::new().build()?;
         runtime.block_on(async {
             let home = tempfile::tempdir()?;

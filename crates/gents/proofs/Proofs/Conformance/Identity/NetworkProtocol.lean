@@ -59,7 +59,7 @@ def resource : Family ResourceInput (Option String) where
     "Tools",
     "DatastoreToolSurface",
     "Page",
-    "PluginSource",
+    "VoiceProfile",
     "PackInstallation",
     "Schedule",
     "FileInventoryRequest",
@@ -95,6 +95,7 @@ def resource : Family ResourceInput (Option String) where
     "RenderedRequestBlock",
     "ProviderContextReduction",
     "CompactionEntry",
+    "PruneEntry",
     "InferenceCall",
     "GoalObservation",
     "CallbackInvocation",
@@ -109,6 +110,9 @@ def resource : Family ResourceInput (Option String) where
     "TriggerFire",
     "FireOutcome",
     "CommandTaskRun",
+    "SourceWorkspace",
+    "SourceFile",
+    "SourceReceipt",
     "UnboundCollection"].map fun collection => { collection }
   model := fun i => networkProtocolResource i.collection
 

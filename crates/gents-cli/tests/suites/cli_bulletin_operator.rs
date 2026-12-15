@@ -106,6 +106,25 @@ fn local_operator_round_trips_a_hybrid_signed_bulletin_across_processes() -> Res
         output,
     ])?;
     assert_eq!(fs::read(output)?, plaintext);
+    let ungranted_key = DeviceKey::generate()?;
+    let ungranted_device = hex::encode(ungranted_key.public_key().as_ref());
+    let ungranted_key_path = temp.path().join("ungranted.key");
+    fs::write(
+        &ungranted_key_path,
+        hex::encode(ungranted_key.encode().as_slice()),
+    )?;
+    call(&["admit-device", "--device", &ungranted_device])?;
+    call(&[
+        "stage-reader",
+        "inbox",
+        "--device-key",
+        ungranted_key_path
+            .to_str()
+            .context("ungranted device key path")?,
+        "--version",
+        "1",
+    ])?;
+    let denied_output = temp.path().join("denied");
     let denied = run_cli_failure_stderr(
         temp.path(),
         &[
@@ -117,14 +136,20 @@ fn local_operator_round_trips_a_hybrid_signed_bulletin_across_processes() -> Res
             "inbox",
             id,
             "--device",
-            &device,
+            &ungranted_device,
             "--version",
             "1",
+            "--after",
+            &published_fence,
             "--output",
-            output,
+            denied_output.to_str().context("denied output path")?,
         ],
     )?;
-    assert!(denied.contains(&format!("write {output}:")), "{denied}");
+    assert!(
+        denied.contains("invalid sealed bulletin recipient keys"),
+        "{denied}"
+    );
+    assert!(!denied_output.exists());
     assert_eq!(fs::read(output)?, plaintext);
     Ok(())
 }

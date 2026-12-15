@@ -214,6 +214,24 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
         }))), 403)
         self.assertEqual(len(self.upstream.requests), 2)
 
+    async def test_bridge_forwards_unix_socket_to_loopback_tcp(self):
+        bridge_path = self.root / "graphql.sock"
+        bridge_sock = str(bridge_path)
+        model_port = self.model.sockets[0].getsockname()[1]
+        bridger = asyncio.ensure_future(relay.bridge(bridge_sock, model_port))
+        self.addCleanup(bridger.cancel)
+        for _ in range(50):
+            if bridge_path.exists():
+                break
+            await asyncio.sleep(0.05)
+        reader, writer = await asyncio.open_unix_connection(bridge_sock)
+        writer.write(b"GET /v1/models HTTP/1.1\r\nhost: 127.0.0.1\r\nconnection: close\r\n\r\n")
+        await writer.drain()
+        response = await asyncio.wait_for(reader.read(), 5)
+        writer.close()
+        await writer.wait_closed()
+        self.assertEqual(self.status(response), 200)
+
 
 if __name__ == "__main__":
     unittest.main()

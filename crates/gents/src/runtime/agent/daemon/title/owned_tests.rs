@@ -22,11 +22,9 @@ use tracing_subscriber::{Layer, Registry};
 use super::{AgentDaemon, AuxiliaryTask};
 use crate::runtime::agent::daemon::AgentDaemonInit;
 use crate::runtime::agent::runtime::{
-    run_router_with_watcher, RouterInputs, RuntimeAdmissionGate, StartupBarrier,
-    UNRESOLVED_SESSION_ATTEMPT_BOUND,
+    run_router_with_watcher, RouterInputs, RuntimeAdmissionGate, UNRESOLVED_SESSION_ATTEMPT_BOUND,
 };
 use crate::runtime::status::{RuntimeStatusHandle, RuntimeStatusOwner};
-use crate::turn::prompt::LayeredPromptBuilder;
 use gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
 use gents_inference::backends::provider::BackendProviderKind;
 use gents_inference::resolved::ResolvedAgent;
@@ -38,8 +36,6 @@ use gents_session::request::watcher::DefraWatcher;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
 use gents_store::test_support::read_when_changed;
-use gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry;
-use gents_toolcalls::call::hook::{BackgroundToolRegistry, FailurePolicy};
 use gents_tools::plugin::approval::workspace;
 use gents_tools::surface::AgentToolSurfaceConfig;
 
@@ -605,9 +601,9 @@ async fn selected_review_policy_survives_configuration_edits(launch: bool) {
             categories: std::collections::BTreeSet::from(["automation".into()]),
             ..Default::default()
         },
-        Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-            Some(rw.home.path().to_owned()),
-        )),
+        Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            rw.home.path().to_owned(),
+        ))),
         Arc::new(gents_automation::triggers::task_run::TaskRuns),
     );
     let config = tools
@@ -1320,7 +1316,7 @@ impl TitleFixture {
             verifier: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
                 self.node.clone(),
                 self.identity.clone(),
-                gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
+                gents_store::test_support::no_enrollment_authority(),
             ),
             capture_factory: capture.then(|| {
                 gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
@@ -1345,14 +1341,6 @@ impl TitleFixture {
         RuntimeStatusHandle,
         RuntimeStatusOwner,
     ) {
-        let prompt_builder = LayeredPromptBuilder::for_agent(
-            &self.agent_config.system_prompt,
-            &self.agent_config.agent_did,
-            &[],
-            false,
-            &[],
-        );
-        let preamble = prompt_builder.preamble().to_string();
         let (status_owner, status) = RuntimeStatusHandle::start_with_unbounded_test_clock(
             self.node.clone(),
             self.identity.did().to_owned(),
@@ -1416,32 +1404,15 @@ impl TitleFixture {
             .await
             .unwrap();
         let daemon = AgentDaemon::new(AgentDaemonInit {
-            node: self.node.clone(),
             tool_config: self.tool_config.clone(),
-            agent_config: self.agent_config.clone(),
-            provider_family: None,
-            model: Arc::new(provider),
-            preamble,
-            loop_tools: Arc::new(Vec::new()),
-            prompt_builder,
-            hook_failure_policy: FailurePolicy::default(),
-            rendered_request_capture_factory: Some(
-                gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
-                    self.node.clone(),
-                    self.agent_config.agent_identity.as_ref(),
-                )
-                .unwrap(),
-            ),
-            background_tool_registry: BackgroundToolRegistry::default(),
-            background_execution_registry: BackgroundExecutionRegistry::default(),
-            startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
             runtime_status: status.clone(),
-            slot_generation: 1,
-            request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-                self.node.clone(),
-                self.identity.clone(),
-                gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-            ),
+            request_admission:
+                gents_session::request::admission::AgentRequestAdmissionVerifier::new(
+                    self.node.clone(),
+                    self.identity.clone(),
+                    gents_store::test_support::no_enrollment_authority(),
+                ),
+            ..AgentDaemonInit::for_test(&self.node, self.agent_config.clone(), provider)
         })
         .unwrap();
         (daemon, dispatch, receiver, snapshot, status, status_owner)
@@ -2255,7 +2226,7 @@ async fn title_audit_is_dispatched_once_by_watcher_router_and_daemon() {
                 daemon
                     .run(
                         daemon_rx,
-                        crate::runtime::agent::worker_capacity::WorkerCapacity::new(1),
+                        crate::runtime::agent::worker_capacity::WorkerCapacity::new(1, 1),
                         daemon_shutdown,
                     )
                     .await
@@ -2314,7 +2285,7 @@ async fn start_owned_title_daemon(
         daemon
             .run(
                 Arc::new(nuclei::sync::Mutex::new(receiver)),
-                crate::runtime::agent::worker_capacity::WorkerCapacity::new(1),
+                crate::runtime::agent::worker_capacity::WorkerCapacity::new(1, 1),
                 shutdown_rx,
             )
             .await

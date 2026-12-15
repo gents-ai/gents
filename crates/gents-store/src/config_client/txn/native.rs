@@ -2,6 +2,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Instant;
 
+use futures::future::BoxFuture;
 use tracing::{instrument::WithSubscriber, Instrument};
 
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -27,12 +28,20 @@ pub(super) struct NativeOperationState {
 
 #[derive(Default)]
 pub(super) struct NativeOperationTracker {
+    statement_timeout: Option<std::time::Duration>,
     pub(super) state: StdMutex<NativeOperationState>,
     idle: nuclei::sync::Notify,
     abandoned: nuclei::sync::Notify,
 }
 
 impl NativeOperationTracker {
+    pub(super) fn for_renewal() -> Self {
+        Self {
+            statement_timeout: Some(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn start(self: &Arc<Self>) -> Result<NativeOperationPermit> {
         let mut state = self
             .state
@@ -163,8 +172,36 @@ where
     T: Send + 'static,
     F: Future<Output = T> + Send + 'static,
 {
+    let slot = Arc::new(StdMutex::new(None::<T>));
+    let slot_for_task = Arc::clone(&slot);
+    let statement_timeout = tracker.statement_timeout;
+    let (caller, receive) = spawn_owned_native_erased(
+        Box::pin(async move {
+            let result = native.await;
+            *slot_for_task
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(result);
+        }),
+        tracker,
+        operation,
+    )?;
+    await_owned_native_erased(caller, receive, statement_timeout).await?;
+    let result = slot
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+        .expect("owned native operation stores its result before completion");
+    Ok(result)
+}
+
+#[inline(never)]
+fn spawn_owned_native_erased(
+    native: BoxFuture<'static, ()>,
+    tracker: Arc<NativeOperationTracker>,
+    operation: Option<&'static str>,
+) -> Result<(CallerOperationGuard, nuclei::sync::oneshot::Receiver<()>)> {
     let permit = tracker.start()?;
-    let mut caller = CallerOperationGuard::new(Arc::clone(&tracker));
+    let caller = CallerOperationGuard::new(Arc::clone(&tracker));
     let dispatcher = tracing::dispatcher::get_default(Clone::clone);
     let span = tracing::Span::current();
     let (send, receive) = nuclei::sync::oneshot::channel();
@@ -190,24 +227,38 @@ where
                 pause.release.notified().await;
             }
             let native_started = Instant::now();
-            let result = match operation {
+            match operation {
                 Some(operation) => ACTIVE_EMBEDDED_TRANSACTION.scope(operation, native).await,
                 None => native.await,
             };
             record_slow_native_phase(operation, "execute-native-await", native_started.elapsed());
             drop(permit);
-            let _ = send.send(result);
+            let _ = send.send(());
         }
         .with_subscriber(dispatcher)
         .instrument(span),
     )
     .detach();
-    let result = nuclei::time::timeout(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT, receive)
-        .await
-        .map_err(|_| native_operation_abandoned(ConfigClientError::ExecuteCallerTimeout))?
+    Ok((caller, receive))
+}
+
+#[inline(never)]
+fn await_owned_native_erased(
+    mut caller: CallerOperationGuard,
+    receive: nuclei::sync::oneshot::Receiver<()>,
+    statement_timeout: Option<std::time::Duration>,
+) -> BoxFuture<'static, Result<()>> {
+    Box::pin(async move {
+        match statement_timeout {
+            Some(limit) => nuclei::time::timeout(limit, receive)
+                .await
+                .map_err(|_| native_operation_abandoned(ConfigClientError::ExecuteCallerTimeout))?,
+            None => receive.await,
+        }
         .map_err(|_| native_operation_abandoned(ConfigClientError::ExecutionTaskEnded))?;
-    caller.complete();
-    Ok(result)
+        caller.complete();
+        Ok(())
+    })
 }
 
 #[derive(Debug, thiserror::Error)]

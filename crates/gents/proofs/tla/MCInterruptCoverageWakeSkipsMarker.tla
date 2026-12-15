@@ -1,4 +1,0 @@
----- MODULE MCInterruptCoverageWakeSkipsMarker ----
-EXTENDS InterruptCoverage
-
-====

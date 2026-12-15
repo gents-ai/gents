@@ -1,6 +1,6 @@
 ---- MODULE TermApproval ----
 \* lean: TermApproval.approvers, TermApproval.afterRefusal
-\* crates: gents-store
+\* crates: gents-shared-home
 EXTENDS LeanDecision_TermApproval, Naturals
 
 \* A host switches a shared home's active device to the successor `in`.

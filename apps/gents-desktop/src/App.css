@@ -25,6 +25,15 @@
   }
 }
 
+/* the side padding of a page's max-w-page column: narrower on a phone, so
+   the page and its composer keep the width */
+@utility px-page-gutter {
+  padding-inline: --spacing(4);
+  @variant sm {
+    padding-inline: --spacing(6);
+  }
+}
+
 @layer base {
   /* Animations and transitions end at once, in 1ms rather than none so
      their end events still fire, and scrolling jumps. Spinners and loading

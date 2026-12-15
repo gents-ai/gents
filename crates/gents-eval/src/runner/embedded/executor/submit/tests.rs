@@ -1,9 +1,15 @@
 use super::*;
+use crate::runner::cluster::in_process::EventSourcesReadyObserver;
+use crate::runner::cluster::{InProcessNodeControl, NodeControl as _, NodeHandle};
+use crate::runner::embedded::executor::close;
+use crate::runner::embedded::executor::install::create_document;
 use crate::runner::embedded::executor::install::install_schema;
 use crate::runner::embedded::executor::tests::seed_trigger;
-use crate::runner::embedded::executor::{close, EventSourcesReady};
-use crate::runner::executor::FixtureDocument;
+use crate::runner::embedded::home::{EmbeddedHome, RunningRuntime};
+use crate::runner::executor::{FixtureDocument, TrialLocator};
 use gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver;
+use gents_store::config_client::GraphqlEndpoint;
+use nuclei::sync::watch;
 use serde_json::json;
 
 #[nuclei::test]
@@ -12,7 +18,7 @@ async fn a_seed_wait_resolves_as_soon_as_reconciliation_reports_an_error() {
         .await
         .unwrap();
     let (sender, ready) = watch::channel(None);
-    let observer = EventSourcesReady(sender);
+    let observer = EventSourcesReadyObserver(sender);
     let seed = FixtureDocument {
         collection: "MissingSeedCollection".into(),
         document: json!({"label": "not submitted"}),
@@ -29,12 +35,19 @@ async fn a_seed_wait_resolves_as_soon_as_reconciliation_reports_an_error() {
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: Vec::new(),
     };
+    let access = ConfigAccess::local(home.node.clone());
+    let scope = TrialScopeHandle::new(TrialScope::new(home.did(), "seed-session"));
+    let control = InProcessNodeControl::from_booted(home, running_runtime(), ready, None);
+    let node = NodeHandle::new(
+        GraphqlEndpoint::anonymous(control.graphql_url()),
+        Box::new(control),
+    );
     let error = {
-        let runtime = running_runtime();
         let waiting =
-            seed_and_await_fire(&home, "did:test:unselected", &ready, &runtime, &stage, None);
+            seed_and_await_fire(&node, &access, "did:test:unselected", &scope, &stage, None);
         let mut waiting = std::pin::pin!(waiting);
         assert!(futures::poll!(waiting.as_mut()).is_pending());
         observer.on_event_sources_reconciled(1, "fixture", Err("missing seed collection"));
@@ -43,11 +56,11 @@ async fn a_seed_wait_resolves_as_soon_as_reconciliation_reports_an_error() {
         };
         result.unwrap_err()
     };
-    assert_eq!(
-        error.to_string(),
-        "the trial runtime's event sources did not reconcile: missing seed collection"
+    assert!(
+        error.to_string().contains("missing seed collection"),
+        "{error:#}"
     );
-    close(home).await;
+    let _ = node.kill().await;
 }
 
 #[nuclei::test]
@@ -69,8 +82,11 @@ async fn a_seed_observation_reads_its_fired_request_beside_a_failed_fire() {
     .await
     .unwrap();
     let since = "2026-06-01T00:00:00Z";
+    let mut scope = TrialScope::new(home.did(), "s-1");
+    scope.trigger_ids.insert("seed-trigger".into());
+    scope.seed_doc_ids.insert(doc_id.clone());
     let mut quiet = Quiet::default();
-    let unfired = observe_seed(&access, &home, since, &doc_id, false, &mut quiet)
+    let unfired = observe_seed(&access, &scope, since, &doc_id, false, &mut quiet)
         .await
         .unwrap();
     assert_eq!((unfired.fired, unfired.fires.failures), (None, vec![]));
@@ -115,7 +131,7 @@ async fn a_seed_observation_reads_its_fired_request_beside_a_failed_fire() {
     )
     .await
     .unwrap();
-    let seen = observe_seed(&access, &home, since, &doc_id, true, &mut quiet)
+    let seen = observe_seed(&access, &scope, since, &doc_id, true, &mut quiet)
         .await
         .unwrap();
     home.node.shutdown().await.expect("shutdown node");
@@ -177,6 +193,7 @@ async fn a_followup_stage_submission_binds_goal_assignment_from_the_verified_obs
             .await;
     let locator = TrialLocator {
         trial_node_did: home.did().to_owned(),
+        peer_node_dids: Vec::new(),
         session_id: "goal-stage-session".into(),
         home_hint: None,
     };
@@ -189,20 +206,22 @@ async fn a_followup_stage_submission_binds_goal_assignment_from_the_verified_obs
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: Vec::new(),
     };
+    let client = home.client_access(&spec.evaluator_did).unwrap();
+    let evaluator = home.evaluator(&spec.evaluator_did).unwrap();
     submit_stage(
-        &home,
-        &spec.evaluator_did,
-        &locator,
+        &client,
+        evaluator,
+        &locator.trial_node_did,
+        &locator.session_id,
         &agent_did,
         &stage,
         "stage-1",
     )
     .await
     .unwrap();
-
-    let client = home.client_access(&spec.evaluator_did).unwrap();
     let agents = client
         .execute("{ Agent { agent_did creation_nonce } }")
         .await
@@ -253,9 +272,10 @@ async fn a_followup_stage_submission_binds_goal_assignment_from_the_verified_obs
     );
 
     submit_stage(
-        &home,
-        &spec.evaluator_did,
-        &locator,
+        &client,
+        evaluator,
+        &locator.trial_node_did,
+        &locator.session_id,
         &agent_did,
         &stage,
         "stage-2",

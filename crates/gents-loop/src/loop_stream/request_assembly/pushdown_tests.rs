@@ -50,6 +50,8 @@ fn tagged_provider_view_uses_emitted_source_index_for_equal_assistant_rows() {
             block_indices: Vec::new(),
             stub_receipts: Vec::new(),
             current_request_context: false,
+            is_runtime_context: false,
+            covered_by_prune_cursor: false,
         },
         TaggedMessage::unassociated(Message::user("between")),
         TaggedMessage {
@@ -60,6 +62,8 @@ fn tagged_provider_view_uses_emitted_source_index_for_equal_assistant_rows() {
             block_indices: Vec::new(),
             stub_receipts: Vec::new(),
             current_request_context: false,
+            is_runtime_context: false,
+            covered_by_prune_cursor: false,
         },
     ])
     .expect("source-indexed projection");
@@ -84,24 +88,31 @@ fn is_request_context_message_only_matches_context_user_text() {
 #[test]
 fn stored_context_readers_match_lean() {
     gents_lean_vocab::families::prompt_assembly_request_context_keeps_stored_context::replay(|i| {
-        super::keeps_stored_context(i.reader, i.current_request)
+        super::keeps_stored_context(i.reader, i.current_request, i.covered_by_prune_cursor)
     });
 }
 
 #[test]
-fn readers_keep_only_current_request_stored_context_rows() {
-    let prior_context = Message::user(
-        "<context>\n# Live workspace instructions\n\n<memory>\n- [fact] prior\n</memory>\n</context>",
+fn readers_keep_uncovered_prior_context_and_drop_pruned_prior_context() {
+    let pruned_context = Message::user(
+        "<context>\n# Live workspace instructions\n\n<memory>\n- [fact] pruned\n</memory>\n</context>",
+    );
+    let warm_prior_context = Message::user(
+        "<context>\n# Live workspace instructions\n\n<memory>\n- [fact] warm prior\n</memory>\n</context>",
     );
     let current_context = Message::user(
         "<context>\n# Live workspace instructions\n\n<memory>\n- [fact] current\n</memory>\n</context>",
     );
+    // (message, is_current, covered_by_prune_cursor)
     let rows = vec![
-        (prior_context, false),
-        (Message::user("first prompt"), false),
-        (Message::assistant("first answer"), false),
-        (current_context.clone(), true),
-        (Message::user("second prompt"), true),
+        (pruned_context, false, true),
+        (Message::user("first prompt"), false, true),
+        (Message::assistant("first answer"), false, true),
+        (warm_prior_context.clone(), false, false),
+        (Message::user("second prompt"), false, false),
+        (Message::assistant("second answer"), false, false),
+        (current_context.clone(), true, false),
+        (Message::user("third prompt"), true, false),
     ];
     for reader in [
         super::HistoryReader::Dispatch,
@@ -110,19 +121,23 @@ fn readers_keep_only_current_request_stored_context_rows() {
         let kept: Vec<Message> = super::stored_history(
             reader,
             rows.clone(),
-            |(message, _)| message,
-            |(_, current)| *current,
+            |(message, _, _)| super::is_request_context_message(message),
+            |(_, current, _)| *current,
+            |(_, _, covered)| *covered,
         )
         .into_iter()
-        .map(|(message, _)| message)
+        .map(|(message, _, _)| message)
         .collect();
         assert_eq!(
             kept,
             vec![
                 Message::user("first prompt"),
                 Message::assistant("first answer"),
-                current_context.clone(),
+                warm_prior_context.clone(),
                 Message::user("second prompt"),
+                Message::assistant("second answer"),
+                current_context.clone(),
+                Message::user("third prompt"),
             ],
             "{reader:?}"
         );
@@ -130,11 +145,12 @@ fn readers_keep_only_current_request_stored_context_rows() {
     let summarized: Vec<Message> = super::stored_history(
         super::HistoryReader::Summarizer,
         rows,
-        |(message, _)| message,
-        |(_, current)| *current,
+        |(message, _, _)| super::is_request_context_message(message),
+        |(_, current, _)| *current,
+        |(_, _, covered)| *covered,
     )
     .into_iter()
-    .map(|(message, _)| message)
+    .map(|(message, _, _)| message)
     .collect();
     assert_eq!(
         summarized,
@@ -142,6 +158,8 @@ fn readers_keep_only_current_request_stored_context_rows() {
             Message::user("first prompt"),
             Message::assistant("first answer"),
             Message::user("second prompt"),
+            Message::assistant("second answer"),
+            Message::user("third prompt"),
         ],
     );
 }

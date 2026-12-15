@@ -105,12 +105,18 @@ async fn the_trial_engineer_is_the_engineer_init_makes() {
             .unwrap();
         trial.home.node.shutdown().await.unwrap();
 
-        let expected: Vec<&str> = default
+        let mut expected: Vec<&str> = default
             .tool_names
             .iter()
             .map(String::as_str)
             .filter(|name| host_bash || !command_tools.contains(name))
             .collect();
+        if !host_bash {
+            if let Some(read_idx) = expected.iter().position(|name| *name == "read") {
+                expected.insert(read_idx + 1, "grep");
+                expected.insert(read_idx + 1, "glob");
+            }
+        }
         assert_eq!(
             explained
                 .tool_names
@@ -120,8 +126,13 @@ async fn the_trial_engineer_is_the_engineer_init_makes() {
             expected,
             "{mode:?}: the trial Engineer's tools"
         );
+        let mut expected_hidden = default.hidden_tool_names.clone();
+        if !host_bash {
+            expected_hidden.insert(0, "grep".to_owned());
+            expected_hidden.insert(0, "glob".to_owned());
+        }
         assert_eq!(
-            explained.hidden_tool_names, default.hidden_tool_names,
+            explained.hidden_tool_names, expected_hidden,
             "{mode:?}: the tools the trial Engineer's Tools hide"
         );
         let mut expected_tools = default_tools.clone();
@@ -132,6 +143,18 @@ async fn the_trial_engineer_is_the_engineer_init_makes() {
                 .and_then(|host| host.bash.as_mut())
             {
                 bash.mode = gents_documents::BashMode::Off;
+            }
+            if let Some(cfg_idx) = expected_tools
+                .hidden_tool_names
+                .iter()
+                .position(|name| name == "config")
+            {
+                expected_tools
+                    .hidden_tool_names
+                    .insert(cfg_idx + 1, "glob".to_owned());
+                expected_tools
+                    .hidden_tool_names
+                    .insert(cfg_idx + 1, "grep".to_owned());
             }
         }
         let expected_tools = bound(&expected_tools);

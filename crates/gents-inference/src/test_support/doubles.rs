@@ -18,7 +18,7 @@ use crate::admission::permit::AdmissionPermit;
 use crate::admission::stream_guard::StreamGuardLifecycle;
 use crate::admission::{AdmissionError, ProviderCallUsage};
 use crate::auth::credential::BearerSource;
-use crate::rendered_request::{encoding, CaptureBaseReader};
+use crate::rendered_request::CaptureBlockReader;
 use gents_loop::provider::http::{
     self as http_client, BoxedStream, HeaderMap, Request, Response, StreamingResponse, Transport,
 };
@@ -117,7 +117,7 @@ impl ManifestStore {
 }
 
 #[async_trait::async_trait]
-impl CaptureBaseReader for ManifestStore {
+impl CaptureBlockReader for ManifestStore {
     async fn execute_capture_query(&self, query: &str) -> Result<Value> {
         if self.fail_queries {
             anyhow::bail!("store unavailable");
@@ -162,40 +162,12 @@ impl CaptureBaseReader for ManifestStore {
     }
 }
 
-pub(crate) struct DeltaBaseStore {
-    pub(crate) readable: bool,
-    pub(crate) base: Option<(&'static str, &'static str)>,
-}
-
-pub(crate) fn delta_base_value() -> Value {
-    serde_json::json!({"model": "m", "stream": false, "request": 7, "padding": "x".repeat(4096)})
-}
-
-#[async_trait::async_trait]
-impl CaptureBaseReader for DeltaBaseStore {
-    async fn execute_capture_query(&self, _query: &str) -> Result<Value> {
-        anyhow::ensure!(self.readable, "store unavailable");
-        let Some((cid, session)) = self.base else {
-            return Ok(serde_json::json!({"data": {"RenderedRequest": []}}));
-        };
-        let encoded = encoding::encode_container(
-            &encoding::encode_full(&delta_base_value())?,
-            &encoding::encode_full(&serde_json::json!({}))?,
-        )?;
-        Ok(serde_json::json!({"data":{"RenderedRequest":[{
-            "capture_version":2, "node_did":"did:test", "requester_did":"",
-            "session_id":session, "source":"openai_responses", "capture_scope":"inference.1",
-            "request_json":encoded
-        }], "_commits":[{"cid":cid, "height":1, "fieldName":"request_json"}]}}))
-    }
-}
-
 pub(crate) struct MisreferencingBlockStore {
     pub(crate) docs: Vec<(String, String, String)>,
 }
 
 #[async_trait::async_trait]
-impl CaptureBaseReader for MisreferencingBlockStore {
+impl CaptureBlockReader for MisreferencingBlockStore {
     async fn execute_capture_query(&self, query: &str) -> Result<Value> {
         let aliases = commit_query_aliases(query);
         if !aliases.is_empty() {

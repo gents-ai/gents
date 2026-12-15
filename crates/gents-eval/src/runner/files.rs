@@ -24,6 +24,28 @@ pub(super) fn write_json_atomically(path: &Path, value: &impl Serialize) -> Resu
     Ok(())
 }
 
+/// Streams compact JSON into a staged file before atomically replacing `path`,
+/// avoiding an intermediate multi-megabyte buffer for large transcript sidecars.
+pub(super) fn write_compact_json_atomically(path: &Path, value: &impl Serialize) -> Result<()> {
+    let dir = path
+        .parent()
+        .with_context(|| format!("{} has no parent directory", path.display()))?;
+    let mut staged = tempfile::NamedTempFile::new_in(dir)
+        .with_context(|| format!("staging {}", path.display()))?;
+    {
+        let mut writer = std::io::BufWriter::new(&mut staged);
+        serde_json::to_writer(&mut writer, value)
+            .with_context(|| format!("encoding {}", path.display()))?;
+        writer
+            .flush()
+            .with_context(|| format!("writing {}", path.display()))?;
+    }
+    staged
+        .persist(path)
+        .with_context(|| format!("replacing {}", path.display()))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

@@ -1,4 +1,0 @@
----- MODULE MCDroppedPermitCleanupUnawaitedFlush ----
-EXTENDS DroppedPermitCleanup
-
-====

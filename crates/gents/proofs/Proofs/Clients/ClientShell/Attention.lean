@@ -8,7 +8,9 @@ person, a question among them, arrived after this device started keeping
 what it opened and has not been opened here. Looking clears it: a session
 on screen is seen (`SessionShown.keepsSeen`), and so are the questions it
 asked and the notices that it failed or finished; an item opened is
-opened. -/
+opened. The menu bar menu counts the same things (`count`), a session with its
+own notices once, and the mark is lit exactly while that count is above
+zero. -/
 
 namespace Attention
 
@@ -137,5 +139,80 @@ theorem lit_is_monotone (sessions more : List Session) (items extra : List Item)
     (on : lit sessions items = true) : lit (sessions ++ more) (items ++ extra) = true := by
   simp only [lit, Bool.or_eq_true, List.any_append] at *
   rcases on with h | h <;> simp [h]
+
+/-- A session together with the mailbox items it shows while on screen
+(`shownWithSession`): the questions it asked and the notices that it failed
+or finished. Looking at the session clears them all at once. -/
+structure Thread where
+  session : Session
+  notices : List Item
+
+/-- A thread waits while its session or any of its own notices does. -/
+def Thread.waits (t : Thread) : Bool := t.session.waits || t.notices.any Item.waits
+
+/-- How many things wait on the person, the number the menu bar menu shows
+(`attentionCount`): each waiting thread is one, however many of its notices
+wait, since one look clears it, and each other waiting item (`loose`) is
+one. -/
+def count (threads : List Thread) (loose : List Item) : Nat :=
+  threads.countP Thread.waits + loose.countP Item.waits
+
+/-- The sessions and items the threads and loose items hold, as the mark
+sees them. -/
+def sessionsOf (threads : List Thread) : List Session := threads.map Thread.session
+
+def itemsOf (threads : List Thread) (loose : List Item) : List Item :=
+  threads.flatMap Thread.notices ++ loose
+
+private theorem lit_of_threads (threads : List Thread) (loose : List Item) :
+    lit (sessionsOf threads) (itemsOf threads loose) =
+      (threads.any Thread.waits || loose.any Item.waits) := by
+  rw [Bool.eq_iff_iff]
+  simp only [lit, sessionsOf, itemsOf, Thread.waits, Bool.or_eq_true, List.any_eq_true,
+    List.mem_map, List.mem_append, List.mem_flatMap]
+  constructor
+  · rintro (⟨s, ⟨t, mem, rfl⟩, w⟩ | ⟨i, (⟨t, mem, own⟩ | loose), w⟩)
+    · exact Or.inl ⟨t, mem, Or.inl w⟩
+    · exact Or.inl ⟨t, mem, Or.inr ⟨i, own, w⟩⟩
+    · exact Or.inr ⟨i, loose, w⟩
+  · rintro (⟨t, mem, w | ⟨i, own, w⟩⟩ | ⟨i, loose, w⟩)
+    · exact Or.inl ⟨t.session, ⟨t, mem, rfl⟩, w⟩
+    · exact Or.inr ⟨i, Or.inl ⟨t, mem, own⟩, w⟩
+    · exact Or.inr ⟨i, Or.inr loose, w⟩
+
+/-- The menu's row and the icon's mark never disagree: the mark over every
+session and item the threads and loose items hold is lit exactly while the
+count is above zero, so the native side derives both from the count
+alone. -/
+theorem lit_iff_count_pos (threads : List Thread) (loose : List Item) :
+    lit (sessionsOf threads) (itemsOf threads loose) = decide (count threads loose > 0) := by
+  rw [lit_of_threads, Bool.eq_iff_iff]
+  simp only [count, Bool.or_eq_true, List.any_eq_true, decide_eq_true_eq, gt_iff_lt]
+  rw [← List.countP_pos_iff, ← List.countP_pos_iff]
+  omega
+
+/-- A waiting thread is one more thing on the count, however many of its
+notices wait with its session. -/
+theorem a_waiting_thread_adds_one (threads : List Thread) (loose : List Item) (t : Thread)
+    (waits : t.waits = true) :
+    count (t :: threads) loose = count threads loose + 1 := by
+  simp [count, List.countP_cons, waits]
+  omega
+
+/-- A failed session and its own failure notice are one thing. -/
+theorem a_failure_and_its_notice_are_one (s : Session) (notice : Item)
+    (failed : s.waits = true) :
+    count [⟨s, [notice]⟩] [] = 1 := by
+  simp [count, Thread.waits, failed]
+
+/-- Everything that does not wait leaves the count where it was. -/
+theorem quiet_rows_leave_the_count (threads more : List Thread) (loose extra : List Item)
+    (quietThreads : ∀ t ∈ more, t.waits = false) (quietItems : ∀ i ∈ extra, i.waits = false) :
+    count (threads ++ more) (loose ++ extra) = count threads loose := by
+  have : more.countP Thread.waits = 0 := List.countP_eq_zero.mpr fun t mem => by
+    simp [quietThreads t mem]
+  have : extra.countP Item.waits = 0 := List.countP_eq_zero.mpr fun i mem => by
+    simp [quietItems i mem]
+  simp [count, List.countP_append, *]
 
 end Attention

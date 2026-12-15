@@ -437,7 +437,20 @@ impl EventSource {
         snapshot: &ActiveRuntimeSnapshot,
         trigger: &gents_documents::automation::ResolvedEventTrigger,
     ) -> anyhow::Result<Option<FireIntent>> {
+        use gents_documents::event_source_cursor::{
+            decide_actor_probe, ActorProbeAction, ProbeMode, ProbeOutcomeKind,
+        };
         let owner = Self::delivery(snapshot, trigger)?.owner().to_owned();
+        if !gents_store::identity::agent_dispatch_tenant_active(
+            &self.node,
+            &owner,
+            &trigger.task.agent_did,
+        )
+        .await
+        .unwrap_or(false)
+        {
+            return Ok(None);
+        }
         let access = self.agent_access(snapshot, &trigger.task.agent_did)?;
         let record = ensure_trigger_arrival_cursor(
             &access,
@@ -535,9 +548,64 @@ impl EventSource {
                     blocked_checkpoint = true;
                     continue;
                 }
+                let observed_auth_rev =
+                    gents_store::subscription_source::current_auth_rev(&self.node);
+                let suppressed = self.is_suppressed_at_rev(
+                    &trigger.source_collection,
+                    &trigger.trigger_id,
+                    &trigger.task.agent_did,
+                    doc_id,
+                    observed_auth_rev,
+                );
+                if matches!(
+                    decide_actor_probe(
+                        ProbeMode::BoundedAtAuthRev,
+                        true,
+                        true,
+                        false,
+                        suppressed,
+                        ProbeOutcomeKind::VisibleMatch,
+                    ),
+                    ActorProbeAction::SkipSuppressedAtCurrentAuthRev
+                        | ActorProbeAction::SkipAlreadySeen
+                        | ActorProbeAction::SkipTenantSuspended
+                ) {
+                    blocked_checkpoint = true;
+                    continue;
+                }
                 let probe = self.probe_filter(&access, doc_id, trigger).await?;
-                match gents_documents::event_source_cursor::probe_action(probe.outcome()) {
-                    gents_documents::event_source_cursor::ProbeAction::SettleFilterMiss => {
+                let probe_outcome = ProbeOutcomeKind::from_source_probe(probe.outcome());
+                let source_tenant_active = if matches!(
+                    probe_outcome,
+                    ProbeOutcomeKind::VisibleMatch | ProbeOutcomeKind::VisibleMiss
+                ) {
+                    super::source_doc_tenant_active(
+                        &self.source_schema_cache,
+                        &self.node,
+                        &access,
+                        &owner,
+                        &trigger.source_collection,
+                        doc_id,
+                    )
+                    .await
+                } else {
+                    true
+                };
+                match decide_actor_probe(
+                    ProbeMode::BoundedAtAuthRev,
+                    true,
+                    source_tenant_active,
+                    false,
+                    false,
+                    probe_outcome,
+                ) {
+                    ActorProbeAction::SettleFilterMiss => {
+                        self.clear_suppressed(
+                            &trigger.source_collection,
+                            &trigger.trigger_id,
+                            &trigger.task.agent_did,
+                            doc_id,
+                        );
                         self.record_settled_trigger_cursor(trigger, pos_u64);
                         if !blocked_checkpoint {
                             if self
@@ -556,11 +624,33 @@ impl EventSource {
                         }
                         continue;
                     }
-                    gents_documents::event_source_cursor::ProbeAction::DeferUnreadable => {
+                    ActorProbeAction::SuppressAtCurrentAuthRev => {
+                        self.mark_suppressed_at_rev(
+                            &trigger.source_collection,
+                            &trigger.trigger_id,
+                            &trigger.task.agent_did,
+                            doc_id,
+                            observed_auth_rev,
+                        );
                         blocked_checkpoint = true;
                         continue;
                     }
-                    gents_documents::event_source_cursor::ProbeAction::Deliver => {}
+                    ActorProbeAction::Deliver => {
+                        self.clear_suppressed(
+                            &trigger.source_collection,
+                            &trigger.trigger_id,
+                            &trigger.task.agent_did,
+                            doc_id,
+                        );
+                    }
+                    ActorProbeAction::DeferUnreadableSpin
+                    | ActorProbeAction::RetryTransient
+                    | ActorProbeAction::SkipTenantSuspended
+                    | ActorProbeAction::SkipAlreadySeen
+                    | ActorProbeAction::SkipSuppressedAtCurrentAuthRev => {
+                        blocked_checkpoint = true;
+                        continue;
+                    }
                 }
                 let mut build = self
                     .build_intents_for_candidates(

@@ -1,4 +1,0 @@
----- MODULE MCSessionHeadObservation ----
-EXTENDS SessionHeadObservation
-
-====

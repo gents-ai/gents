@@ -1,4 +1,0 @@
----- MODULE MCClientSubmissionContentionShortBudget ----
-EXTENDS ClientSubmissionContention
-
-====

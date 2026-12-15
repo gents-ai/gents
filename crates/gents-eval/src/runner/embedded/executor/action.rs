@@ -2,21 +2,24 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
-use gents_documents::event_trigger::{
-    load_trigger_next_run_at_batch, update_trigger_runtime_fields, TriggerRuntimeUpdate,
-};
 use gents_documents::TriggerSource;
 use gents_protocol::document_query::{fields, rows, Filter, Query, Selection};
 use gents_store::config_client::ConfigAccess;
-use serde_json::Value;
+use gents_store::graphql::escape_graphql_string;
+use serde_json::{json, Value};
 
 use super::capture::runs::{fired_since, prior_runs};
-use super::install::{bind_fixture_actors, create_document, resolve_seed_signing_schema};
+use super::install::{
+    bind_fixture_actors, create_document_with_signing, resolve_seed_signing_schema,
+    seed_schema_incompatible_outcome, SeedSigningSchema,
+};
 use super::outcome::{failed_fires_of_trigger, FailedFires, FireFailure};
+use super::scope::{resolve_trial_triggers, TrialScope};
 use super::stage::StageEnv;
 use super::submit::{
     await_event_sources, await_fire, FireWait, SeedRead, StageSubmission, Watched,
 };
+use crate::runner::cluster::NodeHandle;
 use crate::runner::executor::{StageSpec, TrialSpec};
 use crate::runner::harness::{CallbackDelivery, ScheduleSelector, StageAction};
 use crate::OutcomeKind;
@@ -25,34 +28,49 @@ use crate::OutcomeKind;
 pub(super) async fn run(
     spec: &TrialSpec,
     env: &StageEnv<'_>,
+    node: &NodeHandle,
+    access: &ConfigAccess,
     stage: &StageSpec,
     action: &StageAction,
+    seen_prompt_stage: bool,
 ) -> Result<(Option<String>, StageSubmission)> {
-    await_event_sources(env.ready).await?;
-    let access = env.home.client_access(&spec.evaluator_did)?;
+    await_event_sources(node).await?;
     let since = Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true);
     let wait = FireWait {
-        home: env.home,
-        access: &access,
-        runtime: env.runtime,
+        node,
+        access,
+        scope: env.scope,
         stage,
         since: &since,
     };
     match action {
         StageAction::FireSchedule(selector) => {
-            let due = match DueSchedule::resolve(&access, env.home.did(), selector).await? {
+            let current = env.scope.snapshot();
+            let due = match DueSchedule::resolve(access, &current, selector).await? {
                 Ok(due) => due,
                 Err(detail) => return Ok((None, unconfigured(detail))),
             };
+            env.scope.record_trigger(&due.trigger_id);
             let submission = await_fire(&wait, &mut Watched::Schedule(due)).await?;
             Ok((None, submission))
         }
         StageAction::DeliverCallback(delivery) => {
-            let sent = match Delivery::send(spec, env, &access, delivery).await? {
-                Ok(sent) => sent,
-                Err(detail) => return Ok((None, unconfigured(detail))),
+            let sent = match Delivery::send(spec, node, access, delivery, seen_prompt_stage).await?
+            {
+                DeliveryOutcome::Sent(sent) => sent,
+                DeliveryOutcome::Unconfigured(detail) => return Ok((None, unconfigured(detail))),
+                DeliveryOutcome::IncompatibleSchema(detail) => {
+                    return Ok((
+                        None,
+                        StageSubmission::Failed {
+                            kind: seed_schema_incompatible_outcome(seen_prompt_stage),
+                            detail: Some(detail),
+                        },
+                    ));
+                }
             };
             let doc_id = sent.doc_id.clone();
+            env.scope.record_seed_doc(&doc_id);
             let submission = await_fire(&wait, &mut Watched::Delivery(sent)).await?;
             Ok((Some(doc_id), submission))
         }
@@ -79,7 +97,7 @@ impl DueSchedule {
     /// not exactly one.
     pub(super) async fn resolve(
         access: &ConfigAccess,
-        node_did: &str,
+        scope: &TrialScope,
         selector: &ScheduleSelector,
     ) -> Result<Result<Self, String>> {
         use fields::trigger;
@@ -90,13 +108,15 @@ impl DueSchedule {
                 .field(trigger::SOURCE)
                 .field(trigger::ENABLED),
         )
-        .filter(Filter::eq(trigger::NODE_DID, node_did))
+        .filter(Filter::eq(trigger::NODE_DID, &scope.node_did))
         .render();
         let response = access.read(&query).await?;
+        let owned = resolve_trial_triggers(access, scope).await?;
         let matching: Vec<&str> = rows(&response, "Trigger")
             .iter()
             .filter(|row| selected(row, selector))
             .filter_map(|row| row["trigger_id"].as_str())
+            .filter(|trigger_id| owned.contains(*trigger_id))
             .collect();
         let [trigger_id] = matching.as_slice() else {
             return Ok(Err(format!(
@@ -114,30 +134,70 @@ impl DueSchedule {
     /// The fire is looked for after the cursor is read: a fire writes its
     /// request before it advances the cursor, so a cursor seen advanced with
     /// no request seen was not advanced by this stage's fire.
+    ///
+    /// Runs strictly over the trial User's authenticated `ConfigAccess::Graphql`
+    /// (`update_Trigger`), which obeys `Tenant.lean` `tenant_configuration#update`
+    /// so a tenant User can only make its own Triggers due.
     pub(super) async fn observe(&self, wait: &FireWait<'_>) -> Result<SeedRead> {
-        let node_did = wait.home.did();
-        let scope = [(node_did.to_owned(), self.trigger_id.clone())];
-        let cursor = load_trigger_next_run_at_batch(&wait.home.node, &scope)
+        let node_did = wait.node.did();
+        let filter = Filter::eq(fields::trigger::NODE_DID, node_did).and(Filter::eq(
+            fields::trigger::TRIGGER_ID,
+            self.trigger_id.as_str(),
+        ));
+        let cursor_query = Query::select(Selection::doc_id().field(fields::trigger::NEXT_RUN_AT))
+            .filter(filter)
+            .limit(2)
+            .render();
+        let response = wait
+            .access
+            .read(&cursor_query)
             .await
-            .pop()
-            .context("the schedule cursor read returned nothing")??;
+            .context("reading the schedule trigger cursor")?;
+        let cursor_rows = rows(&response, gents_protocol::schemas::TRIGGER_NAME);
+        anyhow::ensure!(cursor_rows.len() <= 1, "ambiguous scoped schedule trigger");
+        let doc_id = cursor_rows
+            .first()
+            .and_then(|row| row.get("_docID"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let cursor = cursor_rows
+            .first()
+            .and_then(|row| row.get("next_run_at"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let current = wait.scope.snapshot();
         let fires =
-            failed_fires_of_trigger(&wait.home.node, node_did, wait.since, &self.trigger_id)
-                .await?;
+            failed_fires_of_trigger(wait.access, &current, wait.since, &self.trigger_id).await?;
         let fired = fired_since(wait.access, &self.trigger_id, &self.prior).await?;
         let now = Utc::now();
         if fired.is_none() && fires.failures.is_empty() && !due(cursor.as_deref(), now) {
-            update_trigger_runtime_fields(
-                &wait.home.node,
-                node_did,
-                &self.trigger_id,
-                TriggerRuntimeUpdate {
-                    next_run_at: Some(now.to_rfc3339_opts(SecondsFormat::Secs, true)),
-                    ..Default::default()
-                },
-            )
-            .await
-            .context("making the schedule trigger due")?;
+            if let Some(doc_id) = doc_id {
+                let mutation = format!(
+                    r#"mutation($input: TriggerMutationInputArg!) {{ update_Trigger(docID: "{}", input: $input) {{ _docID }} }}"#,
+                    escape_graphql_string(&doc_id)
+                );
+                let variables = json!({
+                    "input": {
+                        "next_run_at": now.to_rfc3339_opts(SecondsFormat::Secs, true)
+                    }
+                });
+                wait.access
+                    .transact_signed_conflict_rebuild("eval.schedule.make_due", |txn| {
+                        let mutation = &mutation;
+                        let variables = &variables;
+                        Box::pin(async move {
+                            txn.execute_client_signed_update(
+                                mutation,
+                                variables,
+                                gents_protocol::schemas::TRIGGER,
+                            )
+                            .await
+                            .map(|_| ())
+                        })
+                    })
+                    .await
+                    .context("making the schedule trigger due")?;
+            }
         }
         Ok(SeedRead {
             fires,
@@ -176,46 +236,77 @@ pub(super) struct Delivery {
     idempotency_key: String,
 }
 
+pub(super) enum DeliveryOutcome {
+    Sent(Delivery),
+    Unconfigured(String),
+    IncompatibleSchema(String),
+}
+
 impl Delivery {
     /// Writes the document where `delivery`'s binding listens, or says why
-    /// the binding cannot be delivered to.
+    /// the binding cannot be delivered to. Operational/transport errors
+    /// propagate via the outer `Result` (`Infrastructure` / `not_evidence`).
     pub(super) async fn send(
         spec: &TrialSpec,
-        env: &StageEnv<'_>,
+        node: &NodeHandle,
         access: &ConfigAccess,
         delivery: &CallbackDelivery,
-    ) -> Result<Result<Self, String>> {
-        let node_did = env.home.did();
+        seen_prompt_stage: bool,
+    ) -> Result<DeliveryOutcome> {
+        let node_did = node.did();
         let binding_id = &delivery.binding_id;
         let collection = match source_collection(access, node_did, binding_id).await? {
             Ok(collection) => collection,
-            Err(detail) => return Ok(Err(detail)),
+            Err(detail) => return Ok(DeliveryOutcome::Unconfigured(detail)),
         };
-        let schema = match resolve_seed_signing_schema(spec, env.home, &collection).await {
-            Ok(schema) => schema,
-            Err(error) => {
-                return Ok(Err(format!(
-                    "callback binding {binding_id} targets collection {collection}: {error}"
+        let bound_document = bind_fixture_actors(&delivery.document, node_did, &spec.evaluator_did);
+        let schema = match resolve_seed_signing_schema(
+            spec,
+            access,
+            &collection,
+            &bound_document,
+            seen_prompt_stage,
+        )
+        .await?
+        {
+            SeedSigningSchema::Target(schema) => schema,
+            SeedSigningSchema::Incompatible(detail) => {
+                return Ok(DeliveryOutcome::IncompatibleSchema(format!(
+                    "callback binding {binding_id} targets collection {collection}: {detail}"
+                )));
+            }
+            SeedSigningSchema::Unauthored(detail) => {
+                return Ok(DeliveryOutcome::Unconfigured(format!(
+                    "callback binding {binding_id} targets collection {collection}: {detail}"
                 )));
             }
         };
-        let doc_id = match create_document(
+        let doc_id = match create_document_with_signing(
             access,
             "eval.trial.deliver_callback",
             &collection,
-            &bind_fixture_actors(&delivery.document, node_did, &spec.evaluator_did),
+            &bound_document,
             Some(&schema),
         )
         .await
         {
             Ok(doc_id) => doc_id,
+            Err(error)
+                if gents_store::config_client::is_permanent_write_rejection_error(
+                    error.as_ref(),
+                ) =>
+            {
+                return Ok(DeliveryOutcome::IncompatibleSchema(format!(
+                    "delivering to callback binding {binding_id} collection {collection}: {error:#}"
+                )));
+            }
             Err(error) => {
-                return Ok(Err(format!(
-                    "delivering to callback binding {binding_id} collection {collection} failed: {error}"
+                return Err(error.context(format!(
+                    "delivering to callback binding {binding_id} collection {collection}"
                 )));
             }
         };
-        Ok(Ok(Self {
+        Ok(DeliveryOutcome::Sent(Self {
             idempotency_key: gents_protocol::trigger_delivery::idempotency_key(
                 binding_id,
                 &collection,
@@ -238,7 +329,7 @@ impl Delivery {
                 .field(invocation::ERROR),
         )
         .filter(
-            Filter::eq(invocation::OWNER_NODE_DID, wait.home.did()).and(Filter::eq(
+            Filter::eq(invocation::OWNER_NODE_DID, wait.node.did()).and(Filter::eq(
                 invocation::IDEMPOTENCY_KEY,
                 self.idempotency_key.as_str(),
             )),
@@ -252,9 +343,9 @@ impl Delivery {
             let callback_id = row["callback_id"].as_str().unwrap_or_default();
             let action_journal = row["action_journal"].as_str();
             let attempts = row["attempts"].as_i64().unwrap_or(0);
-            if !gents_automation::triggers::callback::invocation_is_final(
-                &wait.home.node,
-                wait.home.did(),
+            if !gents_automation::triggers::callback::invocation_is_final_with_access(
+                wait.access,
+                wait.node.did(),
                 callback_id,
                 state,
                 action_journal,

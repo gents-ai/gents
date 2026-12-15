@@ -41,7 +41,7 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-automation/src/triggers/engine/durable.rs::stage_fire_receipt",
         1,
-        "UniqueIndex(TriggerFire(owner_did, trigger_id, fire_sequence)): each receipt takes the sequence one past the receipts its admission counted",
+        "UniqueIndex(TriggerFire(owner_did, trigger_id, actor_did, fire_sequence)): each receipt takes the sequence one past the admitting actor's receipts its admission counted",
     ),
     (
         "crates/gents-automation/src/triggers/engine/durable.rs::supersede_trigger_requests_in_txn",
@@ -51,7 +51,32 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-documents/src/desired_state/apply.rs::apply_desired_state_plan_with_semantics",
         1,
-        "UniqueIndex(configuration documents(node_did, id)): every document the plan creates is created under its collection's unique key and every existing one is updated by document id",
+        "UniqueIndex(configuration documents(node_did, tenant_id, id)): every document the plan creates is created under its collection's unique key and every existing one is updated by document id",
+    ),
+    (
+        "crates/gents-documents/src/desired_state/apply.rs::grant_selected_self_configuration",
+        1,
+        "PointRead(Agent(node_did, agent_did)): reads the unique Agent document and adds idempotent ACP config_writer and selected configuration relationships",
+    ),
+    (
+        "crates/gents-documents/src/desired_state/self_config_inference.rs::grant_selected_inference",
+        1,
+        "Idempotent(walks the selected inference configuration graph and adds ACP selection_manager relationships by document id)",
+    ),
+    (
+        "crates/gents-documents/src/event_trigger.rs::update_trigger_runtime_fields::transact_local_write",
+        1,
+        "CommonWrite(Trigger): reads the Trigger document under (node_did, trigger_id) and writes its runtime observation fields by document id",
+    ),
+    (
+        "crates/gents-documents/src/node_document_publication.rs::publish_node_child_in_txn",
+        1,
+        "PointRead(Node(node_did)): reads the unique Node document and adds the idempotent parent and selection_manager relationships by document id",
+    ),
+    (
+        "crates/gents-documents/src/source_workspace/store.rs::delete_in",
+        1,
+        "CommonWrite(SourceWorkspace): the delete writes the header's membership_rev, which every put of a new file, removal of a file and change of the readers of the workspace also writes",
     ),
     (
         "crates/gents-eval/src/optimization/job.rs::append_in_txn",
@@ -127,6 +152,11 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "crates/gents-session/src/session/compaction_entries.rs::save_compaction_entry_with_access::transact_idempotent",
         1,
         "UniqueIndex(CompactionEntry(compaction_key)): the entry is created under its unique key; the ordered message read only bounds the range it summarizes",
+    ),
+    (
+        "crates/gents-session/src/session/prune_entries.rs::save_prune_entry_with_access::transact_idempotent",
+        1,
+        "UniqueIndex(PruneEntry(prune_key)): the entry is created under its unique key; the ordered message and compaction reads only bound and validate the range it covers",
     ),
     (
         "crates/gents-session/src/session/fork.rs::copy_fork_inventory",

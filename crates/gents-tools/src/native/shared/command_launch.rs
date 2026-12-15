@@ -63,11 +63,13 @@ pub(crate) fn kernel_network(
     mode: CommandExecutionMode,
     network_mode: CommandNetworkMode,
     reaches_network: bool,
-) -> bool {
-    let allows = network_mode.for_execution(mode).allows_network();
-    match mode {
-        CommandExecutionMode::ReadOnly => reaches_network && allows,
-        _ => allows,
+) -> CommandNetworkMode {
+    if mode == CommandExecutionMode::ReadOnly && !reaches_network {
+        return CommandNetworkMode::Disabled;
+    }
+    match network_mode.for_execution(mode) {
+        CommandNetworkMode::Inherit => CommandNetworkMode::Enabled,
+        scope => scope,
     }
 }
 
@@ -91,12 +93,12 @@ pub(crate) enum SeatbeltProcessInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SeatbeltProfile {
     pub(crate) writes: SeatbeltWrites,
-    pub(crate) network: bool,
+    pub(crate) network: CommandNetworkMode,
     pub(crate) process_info: SeatbeltProcessInfo,
 }
 
 #[cfg(any(test, target_os = "macos", target_os = "linux"))]
-fn write_capable_profile(network: bool) -> SeatbeltProfile {
+fn write_capable_profile(network: CommandNetworkMode) -> SeatbeltProfile {
     SeatbeltProfile {
         writes: SeatbeltWrites::WritableRoot,
         network,
@@ -105,7 +107,10 @@ fn write_capable_profile(network: bool) -> SeatbeltProfile {
 }
 
 #[cfg(any(test, target_os = "macos", target_os = "linux"))]
-pub(crate) fn seatbelt_profile(sandbox: &str, network: bool) -> Option<SeatbeltProfile> {
+pub(crate) fn seatbelt_profile(
+    sandbox: &str,
+    network: CommandNetworkMode,
+) -> Option<SeatbeltProfile> {
     match sandbox {
         "macos_seatbelt" | "linux_landlock" => Some(write_capable_profile(network)),
         READ_ONLY_SEATBELT | READ_ONLY_LANDLOCK => Some(SeatbeltProfile {
@@ -118,7 +123,7 @@ pub(crate) fn seatbelt_profile(sandbox: &str, network: bool) -> Option<SeatbeltP
 }
 
 #[cfg(target_os = "macos")]
-fn rendered_profile(sandbox: &str, network: bool) -> Result<String> {
+fn rendered_profile(sandbox: &str, network: CommandNetworkMode) -> Result<String> {
     seatbelt_profile(sandbox, network)
         .map(|profile| render_seatbelt_profile(&profile))
         .with_context(|| format!("sandbox {sandbox} has no seatbelt profile"))
@@ -129,7 +134,7 @@ struct ReadOnlyLaunch {
     args: Vec<String>,
     sandbox: &'static str,
     #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
-    network: bool,
+    network: CommandNetworkMode,
 }
 
 fn read_only_launch(
@@ -252,6 +257,7 @@ pub(super) async fn prepare_command_launch(
         .as_ref()
         .map(|grant| grant.root())
         .unwrap_or(&workspace_root);
+    let launch_root = LaunchRoot::admit(writable_root).map_err(root_admission_error)?;
     if policy.mode == CommandExecutionMode::WorkspaceWrite {
         command_temp::prepare(writable_root, &mut environment).map_err(command_guard_error)?;
     }
@@ -269,43 +275,45 @@ pub(super) async fn prepare_command_launch(
     .map_err(command_guard_error)?;
     let (mut program, mut argv, sandbox, mut linux_sandbox) = match &protection {
         Some(protection) => {
-            protected_command_for_policy(writable_root, command, args, policy, protection)
+            protected_command_for_policy(&launch_root, command, args, policy, protection)
                 .map_err(command_guard_error)?
         }
-        None => sandboxed_command_for_policy(writable_root, command, args, policy)?,
+        None => sandboxed_command_for_policy(&launch_root, command, args, policy)?,
     };
     let extra_denied_paths = crate::runtime_context::host(call).sandbox_denied_paths;
     #[cfg(target_os = "macos")]
-    let credentials =
-        if policy.mode.protects_credentials() && seatbelt_profile(sandbox, false).is_some() {
-            let credentials = command_credentials::capture(call)
-                .await
-                .map_err(command_guard_error)?;
-            credentials
-                .protect_launch(&mut argv)
-                .map_err(command_guard_error)?;
-            Some(credentials)
-        } else {
-            None
-        };
+    let credentials = if policy.mode.protects_credentials()
+        && seatbelt_profile(sandbox, policy.effective_network_mode()).is_some()
+    {
+        let credentials = command_credentials::capture(call)
+            .await
+            .map_err(command_guard_error)?;
+        credentials
+            .protect_launch(&mut argv)
+            .map_err(command_guard_error)?;
+        Some(credentials)
+    } else {
+        None
+    };
     #[cfg(target_os = "macos")]
     if !extra_denied_paths.is_empty() {
         apply_macos_denied_paths(&mut program, &mut argv, &extra_denied_paths)
             .map_err(command_guard_error)?;
     }
     #[cfg(target_os = "linux")]
-    let credentials =
-        if policy.mode.protects_credentials() && seatbelt_profile(sandbox, false).is_some() {
-            let credentials = command_credentials::capture(call)
-                .await
-                .map_err(command_guard_error)?;
-            if let Some(config) = linux_sandbox.as_mut() {
-                config.denied_paths.extend(credentials.snapshot());
-            }
-            Some(credentials)
-        } else {
-            None
-        };
+    let credentials = if policy.mode.protects_credentials()
+        && seatbelt_profile(sandbox, policy.effective_network_mode()).is_some()
+    {
+        let credentials = command_credentials::capture(call)
+            .await
+            .map_err(command_guard_error)?;
+        if let Some(config) = linux_sandbox.as_mut() {
+            config.denied_paths.extend(credentials.snapshot());
+        }
+        Some(credentials)
+    } else {
+        None
+    };
     #[cfg(target_os = "linux")]
     apply_linux_denied_paths(&mut linux_sandbox, extra_denied_paths);
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -346,7 +354,7 @@ fn apply_linux_denied_paths(
     } else if host_sandbox_backend() == SandboxBackend::LinuxLandlock {
         *linux_sandbox = Some(LinuxSandboxConfig {
             writable_root: None,
-            allow_network: true,
+            network: CommandNetworkMode::Enabled,
             deny_hard_links: needs_hard_link_seccomp,
             denied_paths: extra_denied_paths,
             allow_writes_outside_denied: true,
@@ -418,6 +426,10 @@ pub(super) fn command_guard_error(error: anyhow::Error) -> ToolError {
     ToolError::reported_failure(FailureClass::PolicyDenied, format!("{error:#}"))
 }
 
+fn root_admission_error(error: RootAdmissionError) -> ToolError {
+    command_guard_error(error.into())
+}
+
 pub(crate) struct PreparedDeclaredCli {
     pub(crate) argv: Vec<String>,
     pub(crate) linux_sandbox: Option<LinuxSandboxConfig>,
@@ -454,6 +466,7 @@ pub(crate) async fn prepare_declared_cli_command(
     })
     .transpose()
     .map_err(command_guard_error)?;
+    let launch_root = LaunchRoot::admit(cwd).map_err(root_admission_error)?;
     let argv: Vec<_> = std::iter::once(command.to_owned())
         .chain(args.iter().cloned())
         .collect();
@@ -465,7 +478,7 @@ pub(crate) async fn prepare_declared_cli_command(
         Some(protection) => {
             protection.revalidate().map_err(command_guard_error)?;
             let (program, args, _, linux_sandbox) =
-                protected_command_for_policy(cwd, command, args, &policy, &protection)
+                protected_command_for_policy(&launch_root, command, args, &policy, &protection)
                     .map_err(command_guard_error)?;
             (program, args, linux_sandbox)
         }
@@ -497,9 +510,77 @@ type BuiltCommand = (
     Option<LinuxSandboxConfig>,
 );
 
+#[derive(Debug, thiserror::Error)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+enum RootAdmissionError {
+    #[error("command root {} does not resolve", .path.display())]
+    Unresolved {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("command root {} is not a directory", .0.display())]
+    NotDirectory(PathBuf),
+    #[error("command root {} changed after admission", .0.display())]
+    Changed(PathBuf),
+    #[error("command root {} is not valid UTF-8", .0.display())]
+    NotUtf8(PathBuf),
+}
+
+/// The root a command launch is built for, fixed when the root is admitted.
+/// Seatbelt matches `subpath` against the resolved path a process writes, so
+/// on macOS the root is held as its canonical path (`/tmp` is `/private/tmp`)
+/// with an open handle on the directory it named; `WRITABLE_ROOT` is rendered
+/// only while that path still resolves to that directory.
+#[derive(Debug, PartialEq)]
+struct LaunchRoot {
+    path: PathBuf,
+    #[cfg(target_os = "macos")]
+    directory: same_file::Handle,
+}
+
+impl LaunchRoot {
+    #[cfg(target_os = "macos")]
+    fn admit(root: &Path) -> std::result::Result<Self, RootAdmissionError> {
+        let unresolved = |source: std::io::Error| RootAdmissionError::Unresolved {
+            path: root.to_owned(),
+            source,
+        };
+        let path = std::fs::canonicalize(root).map_err(unresolved)?;
+        let directory = same_file::Handle::from_path(&path).map_err(unresolved)?;
+        if !directory.as_file().metadata().map_err(unresolved)?.is_dir() {
+            return Err(RootAdmissionError::NotDirectory(path));
+        }
+        Ok(Self { path, directory })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn admit(root: &Path) -> std::result::Result<Self, RootAdmissionError> {
+        Ok(Self {
+            path: root.to_owned(),
+        })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    #[cfg(target_os = "macos")]
+    fn seatbelt_writable_root(&self) -> std::result::Result<String, RootAdmissionError> {
+        if Self::admit(&self.path)? != *self {
+            return Err(RootAdmissionError::Changed(self.path.clone()));
+        }
+        let path = self
+            .path
+            .to_str()
+            .ok_or_else(|| RootAdmissionError::NotUtf8(self.path.clone()))?;
+        Ok(format!("-DWRITABLE_ROOT={path}"))
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn protected_command_for_policy(
-    root: &Path,
+    root: &LaunchRoot,
     command: &str,
     args: &[String],
     policy: &CommandExecutionPolicy,
@@ -510,7 +591,7 @@ fn protected_command_for_policy(
         CommandExecutionMode::WorkspaceWrite | CommandExecutionMode::ArtifactWrite
     );
     let read_only = (policy.mode == CommandExecutionMode::ReadOnly)
-        .then(|| read_only_launch(root, command, args, policy))
+        .then(|| read_only_launch(root.path(), command, args, policy))
         .transpose()
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let (mut profile, sandbox, command, args) = match &read_only {
@@ -542,10 +623,7 @@ fn protected_command_for_policy(
     if policy.mode == CommandExecutionMode::ArtifactWrite {
         profile.push_str("\n(deny file-link)\n");
     }
-    let mut parameters = vec![format!(
-        "-DWRITABLE_ROOT={}",
-        root.to_str().context("command root is not valid UTF-8")?
-    )];
+    let mut parameters = vec![root.seatbelt_writable_root()?];
     for (index, path) in protection.paths().iter().enumerate() {
         profile.push_str(&format!(
             "\n(deny file-read* file-write* (subpath (param \"OPERATOR_{index}\")))\n"
@@ -577,7 +655,7 @@ fn protected_command_for_policy(
 
 #[cfg(target_os = "linux")]
 fn protected_command_for_policy(
-    root: &Path,
+    root: &LaunchRoot,
     command: &str,
     args: &[String],
     policy: &CommandExecutionPolicy,
@@ -588,10 +666,10 @@ fn protected_command_for_policy(
         CommandExecutionMode::WorkspaceWrite | CommandExecutionMode::ArtifactWrite
     );
     let read_only = (policy.mode == CommandExecutionMode::ReadOnly)
-        .then(|| read_only_launch(root, command, args, policy))
+        .then(|| read_only_launch(root.path(), command, args, policy))
         .transpose()
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-    let (sandbox, program, argv, writable_root, allow_network, allow_writes_outside_denied) =
+    let (sandbox, program, argv, writable_root, network, allow_writes_outside_denied) =
         match read_only {
             Some(launch) if launch.sandbox == READ_ONLY_LANDLOCK => (
                 READ_ONLY_LANDLOCK,
@@ -606,15 +684,15 @@ fn protected_command_for_policy(
                 launch.program,
                 launch.args,
                 None,
-                true,
+                CommandNetworkMode::Enabled,
                 true,
             ),
             None if bounded => (
                 "linux_landlock",
                 command.to_owned(),
                 args.to_vec(),
-                Some(root.to_path_buf()),
-                policy.effective_network_mode().allows_network(),
+                Some(root.path().to_path_buf()),
+                policy.effective_network_mode(),
                 false,
             ),
             None => (
@@ -622,7 +700,7 @@ fn protected_command_for_policy(
                 command.to_owned(),
                 args.to_vec(),
                 None,
-                true,
+                CommandNetworkMode::Enabled,
                 true,
             ),
         };
@@ -632,7 +710,7 @@ fn protected_command_for_policy(
         sandbox,
         Some(LinuxSandboxConfig {
             writable_root,
-            allow_network,
+            network,
             deny_hard_links: policy.mode == CommandExecutionMode::ArtifactWrite,
             denied_paths: protection.paths().to_vec(),
             allow_writes_outside_denied,
@@ -642,7 +720,7 @@ fn protected_command_for_policy(
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn protected_command_for_policy(
-    _root: &Path,
+    _root: &LaunchRoot,
     _command: &str,
     _args: &[String],
     _policy: &CommandExecutionPolicy,
@@ -652,13 +730,13 @@ fn protected_command_for_policy(
 }
 
 fn sandboxed_command_for_policy(
-    root: &Path,
+    root: &LaunchRoot,
     command_name: &str,
     args: &[String],
     policy: &CommandExecutionPolicy,
 ) -> std::result::Result<BuiltCommand, ToolError> {
     if policy.mode == CommandExecutionMode::ReadOnly {
-        let launch = read_only_launch(root, command_name, args, policy)?;
+        let launch = read_only_launch(root.path(), command_name, args, policy)?;
         if is_read_only_kernel_sandbox(launch.sandbox) {
             return read_only_kernel_command(launch).map_err(Into::into);
         }
@@ -692,7 +770,7 @@ fn select_sandbox_for_execution(
 
 #[cfg(target_os = "macos")]
 fn sandboxed_workspace_write_command(
-    root: &Path,
+    root: &LaunchRoot,
     command_name: &str,
     args: &[String],
     network_mode: CommandNetworkMode,
@@ -706,7 +784,7 @@ fn sandboxed_workspace_write_command(
     let mut sandbox_args = vec![
         "-p".to_string(),
         policy,
-        format!("-DWRITABLE_ROOT={}", root.display()),
+        root.seatbelt_writable_root()?,
         "--".to_string(),
         command_name.to_string(),
     ];
@@ -716,7 +794,7 @@ fn sandboxed_workspace_write_command(
 
 #[cfg(target_os = "linux")]
 fn sandboxed_workspace_write_command(
-    root: &Path,
+    root: &LaunchRoot,
     command_name: &str,
     args: &[String],
     network_mode: CommandNetworkMode,
@@ -728,8 +806,8 @@ fn sandboxed_workspace_write_command(
         args.to_vec(),
         sandbox,
         Some(LinuxSandboxConfig {
-            writable_root: Some(root.to_path_buf()),
-            allow_network: network_mode.allows_network(),
+            writable_root: Some(root.path().to_path_buf()),
+            network: network_mode,
             deny_hard_links: artifact_only,
             denied_paths: Vec::new(),
             allow_writes_outside_denied: false,
@@ -739,7 +817,7 @@ fn sandboxed_workspace_write_command(
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn sandboxed_workspace_write_command(
-    _root: &Path,
+    _root: &LaunchRoot,
     _command_name: &str,
     _args: &[String],
     _network_mode: CommandNetworkMode,
@@ -767,7 +845,7 @@ fn read_only_kernel_command(launch: ReadOnlyLaunch) -> Result<BuiltCommand> {
         launch.sandbox,
         Some(LinuxSandboxConfig {
             writable_root: None,
-            allow_network: launch.network,
+            network: launch.network,
             deny_hard_links: false,
             denied_paths: Vec::new(),
             allow_writes_outside_denied: false,
@@ -782,7 +860,7 @@ fn read_only_kernel_command(_launch: ReadOnlyLaunch) -> Result<BuiltCommand> {
 
 #[cfg(target_os = "macos")]
 pub(super) fn macos_workspace_write_policy(network_mode: CommandNetworkMode) -> String {
-    render_seatbelt_profile(&write_capable_profile(network_mode.allows_network()))
+    render_seatbelt_profile(&write_capable_profile(network_mode))
 }
 
 /// A read-only profile opens no file for writing except `/dev/null`, so it
@@ -812,9 +890,17 @@ pub(super) fn render_seatbelt_profile(profile: &SeatbeltProfile) -> String {
         ""
     };
     let network_rules = match (profile.network, writable) {
-        (false, _) => "",
-        (true, true) => "(allow network-outbound)\n(allow network-inbound)\n",
-        (true, false) => "(allow network-outbound)\n",
+        (CommandNetworkMode::Disabled | CommandNetworkMode::Inherit, _) => "",
+        (CommandNetworkMode::Loopback, _) => {
+            r#"(allow network-bind (local ip "localhost:*"))
+(allow network-inbound (local ip "localhost:*"))
+(allow network-outbound (remote ip "localhost:*"))
+"#
+        }
+        (CommandNetworkMode::Enabled, true) => {
+            "(allow network-outbound)\n(allow network-inbound)\n"
+        }
+        (CommandNetworkMode::Enabled, false) => "(allow network-outbound)\n",
     };
     format!(
         r#"(version 1)
@@ -831,4 +917,72 @@ pub(super) fn render_seatbelt_profile(profile: &SeatbeltProfile) -> String {
 (allow file-write-data (literal "/dev/null"))
 {writable_rules}{network_rules}"#
     )
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod launch_root_tests {
+    use super::*;
+
+    fn workspace_write_argv(root: &LaunchRoot) -> Result<Vec<String>> {
+        sandboxed_workspace_write_command(
+            root,
+            "/usr/bin/true",
+            &[],
+            CommandNetworkMode::Disabled,
+            "macos_seatbelt",
+            false,
+        )
+        .map(|(_, argv, _, _)| argv)
+    }
+
+    #[test]
+    fn symlinked_root_is_admitted_as_its_canonical_directory() {
+        let folder = tempfile::tempdir().unwrap();
+        let real = folder.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let alias = folder.path().join("alias");
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        let canonical = real.canonicalize().unwrap();
+        assert_ne!(alias, canonical);
+
+        let root = LaunchRoot::admit(&alias).unwrap();
+        assert_eq!(root.path(), canonical.as_path());
+        let parameter = format!("-DWRITABLE_ROOT={}", canonical.display());
+        assert!(workspace_write_argv(&root).unwrap().contains(&parameter));
+    }
+
+    #[test]
+    fn root_replaced_after_admission_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("root");
+        std::fs::create_dir(&path).unwrap();
+        let root = LaunchRoot::admit(&path).unwrap();
+        std::fs::rename(&path, folder.path().join("admitted")).unwrap();
+        std::fs::create_dir(&path).unwrap();
+
+        assert!(matches!(
+            root.seatbelt_writable_root(),
+            Err(RootAdmissionError::Changed(_))
+        ));
+        assert!(workspace_write_argv(&root).is_err());
+    }
+
+    #[test]
+    fn root_that_no_longer_resolves_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("root");
+        std::fs::create_dir(&path).unwrap();
+        let root = LaunchRoot::admit(&path).unwrap();
+        std::fs::rename(&path, folder.path().join("admitted")).unwrap();
+
+        assert!(matches!(
+            root.seatbelt_writable_root(),
+            Err(RootAdmissionError::Unresolved { .. })
+        ));
+        assert!(workspace_write_argv(&root).is_err());
+        assert!(matches!(
+            LaunchRoot::admit(&path),
+            Err(RootAdmissionError::Unresolved { .. })
+        ));
+    }
 }

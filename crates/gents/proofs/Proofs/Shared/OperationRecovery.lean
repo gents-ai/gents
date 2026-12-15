@@ -575,6 +575,8 @@ inductive RequestError where
   | waitTimedOut
   | outputUnavailable
   | successorInvalid
+  /-- The send is confirmed but its receipt query failed. Inspect the existing request. -/
+  | receiptUnavailable
   | receiptMismatch
   | interruptRefused
   | unconfirmed
@@ -604,6 +606,7 @@ def requestErrorCode (error : RequestError) : String :=
   | .waitTimedOut => "wait_timed_out"
   | .outputUnavailable => "output_unavailable"
   | .successorInvalid => "successor_invalid"
+  | .receiptUnavailable => "receipt_unavailable"
   | .receiptMismatch => "receipt_mismatch"
   | .interruptRefused => "interrupt_refused"
   | .unconfirmed => "submission_unconfirmed"
@@ -621,7 +624,7 @@ def requestNextCall (error : RequestError) : NextCall :=
   | .conflictingActiveRequests | .reissueNotLatest | .notFound | .ambiguous =>
       NextCall.list "session"
   | .reissueParentState | .reissueNotInteractive | .waitTimedOut
-  | .outputUnavailable | .successorInvalid | .interruptRefused =>
+  | .outputUnavailable | .successorInvalid | .receiptUnavailable | .interruptRefused =>
       NextCall.inspect "request"
 
 /-! ## Schema install decisions (`operations/schema.rs`) -/

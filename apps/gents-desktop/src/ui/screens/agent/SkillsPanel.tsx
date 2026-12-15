@@ -1,7 +1,6 @@
 import type { NodeView } from "../../../hooks/fleetStore";
 import { deleteBlocker } from "./dependents";
 import type { SkillView } from "@source-inc/gents-desktop-client";
-import { navigate } from "@/lib/router";
 import {
   AreaRow,
   DraftActions,
@@ -11,10 +10,9 @@ import {
   TagsRow,
   PathRow,
 } from "./editors";
-import { DeleteButton, ListDetail, packOrigin } from "./ListDetail";
+import { DeleteButton, packOrigin } from "./ListDetail";
 import { newId, problemOf, useDraft } from "./draft";
-import { NEW_ITEM } from "./draftItems";
-import { NewItemPage, type ItemDraft } from "./NewItemPage";
+import { CrudPanel, sectionRoute, type ItemDraft } from "./CrudPanel";
 import { Group, Unfold } from "./rows";
 import { RowMenu } from "./RowMenu";
 import { usersOf } from "./behaviorDraft";
@@ -42,11 +40,6 @@ export function SkillEditor({
   preview?: { pack: string; agentHref: (agentDid: string) => string };
 }) {
   const { changeConfig } = useApp().actions;
-  const base = {
-    name: "agent" as const,
-    nodeDid: deployment.nodeDid,
-    section: "skills",
-  };
   const saved = {
     name: skill.name ?? "",
     enabled: skill.enabled ?? true,
@@ -254,7 +247,7 @@ export function SkillEditor({
         <DeleteButton
           label={skill.name ?? skill.skillId}
           blocked={deleteBlocker(deployment, "skill", skill.skillId)}
-          base={base}
+          base={sectionRoute(deployment.nodeDid, "skills")}
           onDelete={() =>
             changeConfig("deleteSkillConfig", {
               skillId: skill.skillId,
@@ -299,21 +292,14 @@ export function SkillsPanel({
   item?: string;
 }) {
   const { changeConfig } = useApp().actions;
-  const base = {
-    name: "agent" as const,
-    nodeDid: deployment.nodeDid,
-    section: "skills",
-  };
-  if (item === NEW_ITEM && !deployment.skills.some((s) => s.skillId === NEW_ITEM))
-    return (
-      <NewSkillPage key={deployment.nodeDid} deployment={deployment} base={base} />
-    );
   return (
-    <ListDetail
-      base={base}
+    <CrudPanel
+      deployment={deployment}
+      section="skills"
       item={item}
-      rows={deployment.skills.map((s) => ({
-        id: s.skillId,
+      entries={deployment.skills}
+      idOf={(s) => s.skillId}
+      row={(s, base) => ({
         title: s.displayName ?? s.name ?? s.skillId,
         meta: `${s.toolRefs.length} ${s.toolRefs.length === 1 ? "tool" : "tools"}${s.enabled === false ? " · disabled" : ""}`,
         tags: s.tags,
@@ -355,44 +341,27 @@ export function SkillsPanel({
             blocked={deleteBlocker(deployment, "skill", s.skillId)}
           />
         ),
-      }))}
+      })}
       createLabel="New skill"
       empty="No skills yet. A skill is instructions and tool references an agent can load by name."
-      onCreate={() => navigate({ ...base, item: NEW_ITEM })}
-      detail={(id) => {
-        const skill = deployment.skills.find((s) => s.skillId === id)!;
-        return (
-          <SkillEditor key={skill.skillId} deployment={deployment} skill={skill} />
-        );
-      }}
+      back="Skills"
+      fresh={() => ({
+        skillId: newId("skill"),
+        nodeDid: deployment.nodeDid,
+        name: null,
+        description: null,
+        instructions: "",
+        sourceDirectory: null,
+        toolRefs: [],
+        displayName: null,
+        interfaceJson: null,
+        enabled: false,
+        createdAt: null,
+        tags: [],
+      })}
+      editor={(skill, draft) => (
+        <SkillEditor deployment={deployment} skill={skill} draft={draft} />
+      )}
     />
-  );
-}
-
-function NewSkillPage({
-  deployment,
-  base,
-}: {
-  deployment: NodeView;
-  base: { name: "agent"; nodeDid: string; section: string };
-}) {
-  const [skill] = useState<SkillView>(() => ({
-    skillId: newId("skill"),
-    nodeDid: deployment.nodeDid,
-    name: null,
-    description: null,
-    instructions: "",
-    sourceDirectory: null,
-    toolRefs: [],
-    displayName: null,
-    interfaceJson: null,
-    enabled: false,
-    createdAt: null,
-    tags: [],
-  }));
-  return (
-    <NewItemPage base={base} back="Skills">
-      {(draft) => <SkillEditor deployment={deployment} skill={skill} draft={draft} />}
-    </NewItemPage>
   );
 }

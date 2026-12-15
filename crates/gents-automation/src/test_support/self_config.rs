@@ -1,7 +1,7 @@
 use gents_loop::tool::{BoxFuture, ToolCallEnvelope, ToolDefinition, ToolDyn};
 use gents_loop::tool_call_lifecycle::ToolOutcome;
 use gents_loop::tool_effects::{ToolEffectDispatcher, ToolEffectError};
-use gents_toolcalls::test_support::self_config::{config, SelfConfigFixture};
+use gents_plugin_exec::test_support::self_config::{config, SelfConfigFixture};
 use gents_tools::builtin::self_config::ops::ApplyRequest;
 use gents_tools::builtin::self_config::*;
 use serde_json::json;
@@ -280,7 +280,7 @@ pub async fn grok_accounts_core(
 
 pub async fn signed_pack_tool(
     label: &str,
-    plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
+    plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
 ) -> (SelfConfigFixture, Vec<Box<dyn ToolDyn>>) {
     let fixture = crate::test_support::self_config_fixture(label).await;
     fixture
@@ -288,7 +288,9 @@ pub async fn signed_pack_tool(
         .transact_write("test.self_config.engineer_init_grants", |txn| {
             let node = fixture.node_did();
             let agent = fixture.agent_did();
-            Box::pin(async move { gents_documents::provision_engineer(txn, node, agent).await })
+            Box::pin(
+                async move { gents_documents::provision_admin_engineer(txn, node, agent).await },
+            )
         })
         .await
         .expect("User grants the default Agent what init grants the Engineer");

@@ -1,4 +1,0 @@
----- MODULE MCShellSendLandingsTaskTells ----
-EXTENDS ShellSendLandings
-
-====

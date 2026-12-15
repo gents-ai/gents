@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallUnboundPreview ----
+EXTENDS SourceWorkspaceInstall
+====

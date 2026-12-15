@@ -1,3 +1,0 @@
----- MODULE MCDeviceRoleNoSettleServed ----
-EXTENDS DeviceRole
-====

@@ -1,4 +1,0 @@
----- MODULE MCPairingGrantRevocationPushChecksGrant ----
-EXTENDS PairingGrantRevocation
-
-====

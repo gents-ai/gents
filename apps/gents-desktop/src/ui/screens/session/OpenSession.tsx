@@ -100,7 +100,7 @@ export function OpenSession() {
       : undefined;
   const openCompaction = useCallback(
     (compaction: DesktopSessionSnapshot["context"]["compactions"][number]) => {
-      if (!session || compaction.messageSequence == null) return;
+      if (!session?.sessionId || compaction.messageSequence == null) return;
       openAt({
         sessionId: session.sessionId,
         nodeDid: session.nodeDid,
@@ -212,7 +212,7 @@ export function OpenSession() {
             <div
               data-transcript-content
               className={cn(
-                "mx-auto flex min-h-full w-full max-w-page flex-col px-6 pt-4",
+                "mx-auto flex min-h-full w-full max-w-page flex-col px-page-gutter pt-4",
                 parentWork.hasSenders && "sm:pr-14",
               )}
             >

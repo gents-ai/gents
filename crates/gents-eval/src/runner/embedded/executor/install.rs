@@ -1,6 +1,6 @@
 mod expired_request;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -21,13 +21,41 @@ use gents_pack::plugin::store::StoreWriter;
 use gents_store::graphql::validate_collection_identifier;
 use gents_store::{collection::Collection, config_client::ConfigAccess};
 
+#[derive(Clone, Debug, Default)]
+pub(in crate::runner::embedded) struct InstalledTrial {
+    pub(in crate::runner::embedded) agent_did: String,
+    pub(in crate::runner::embedded) agent_dids: BTreeSet<String>,
+    pub(in crate::runner::embedded) trigger_ids: BTreeSet<String>,
+    pub(in crate::runner::embedded) session_ids: BTreeSet<String>,
+    pub(in crate::runner::embedded) request_ids: BTreeSet<String>,
+}
+
 pub(super) async fn install(
     spec: &TrialSpec,
     home: &EmbeddedHome,
     workspace: &Path,
     core_pack_archives: gents::core_packs::Archives<'_>,
     isolation: Isolation,
-) -> Result<String> {
+) -> Result<InstalledTrial> {
+    install_with_runtime_workspace(
+        spec,
+        home,
+        workspace,
+        workspace,
+        core_pack_archives,
+        isolation,
+    )
+    .await
+}
+
+pub(super) async fn install_with_runtime_workspace(
+    spec: &TrialSpec,
+    home: &EmbeddedHome,
+    host_workspace: &Path,
+    runtime_workspace: &Path,
+    core_pack_archives: gents::core_packs::Archives<'_>,
+    isolation: Isolation,
+) -> Result<InstalledTrial> {
     let (manifest, assets) = read_pack(&spec.pack_dir)?;
     let digest = digest_declared_assets(&manifest, |path| {
         assets
@@ -42,6 +70,17 @@ pub(super) async fn install(
         spec.pack_digest
     );
     crate::runner::freeze::pack::refuse_plugin_host_reach(&manifest, isolation)?;
+    if gents_pack::pack::validate_manifest(&manifest.name, &manifest).is_ok() {
+        let pack_store = gents_pack::pack::store::PackStore::new(home.path());
+        if !pack_store.contains(&digest)? {
+            let mut packed = Vec::new();
+            gents_pack::pack::archive::write_pack_files(&assets, &mut packed)
+                .context("packing trial subject pack into the node store")?;
+            pack_store
+                .import(packed.as_slice(), Some(&digest))
+                .context("importing trial subject pack into the node store")?;
+        }
+    }
 
     let node_did = home.did().to_string();
     let evaluator = home.evaluator(&spec.evaluator_did)?;
@@ -109,7 +148,7 @@ pub(super) async fn install(
     let config = config
         .bind_inference(&manifest, &slots)
         .context(BINDING_SLOTS)?;
-    let config = root_host_tools(config, workspace)?;
+    let config = root_host_tools(config, runtime_workspace)?;
     for path in &manifest.schemas {
         let bytes = assets
             .get(path)
@@ -218,7 +257,7 @@ pub(super) async fn install(
             let agent_did = &agent_did;
             Box::pin(async move {
                 if engineer {
-                    gents_documents::provision_engineer(txn, node_did, agent_did).await
+                    gents_documents::provision_admin_engineer(txn, node_did, agent_did).await
                 } else {
                     gents_documents::grant_selected_self_configuration(txn, node_did, agent_did)
                         .await
@@ -257,7 +296,7 @@ pub(super) async fn install(
         })
         .map(|agent| agent.agent_did.clone())
         .collect::<Vec<_>>();
-    install_workspace_root(&access, &node_did, workspace, &root_readers).await?;
+    install_workspace_root(&access, &node_did, runtime_workspace, &root_readers).await?;
     install_core_packs(spec, home, &node_did, &agent_did, core_pack_archives).await?;
     let mut fixtures = spec.fixtures.clone();
     for fixture in &mut fixtures.documents {
@@ -274,6 +313,7 @@ pub(super) async fn install(
                 .clone();
         }
     }
+    let workspace = host_workspace;
     let mut owners = std::collections::BTreeSet::new();
     for fixture in &fixtures.documents {
         if fixture.session_agent_owned {
@@ -295,7 +335,51 @@ pub(super) async fn install(
         Some((&manifest, &assets)),
     )
     .await?;
-    Ok(agent_did)
+    let mut agent_dids: BTreeSet<String> = identity
+        .agent_bindings
+        .values()
+        .map(|binding| binding.agent_did.clone())
+        .collect();
+    agent_dids.insert(agent_did.clone());
+    let mut trigger_ids: BTreeSet<String> = config
+        .triggers
+        .iter()
+        .map(|trigger| trigger.trigger_id.clone())
+        .collect();
+    let mut session_ids = BTreeSet::new();
+    let mut request_ids = BTreeSet::new();
+    for fixture in &fixtures.documents {
+        match fixture.collection.as_str() {
+            "Agent" => {
+                if let Some(id) = fixture.document["agent_did"].as_str() {
+                    agent_dids.insert(id.to_owned());
+                }
+            }
+            "Trigger" => {
+                if let Some(id) = fixture.document["trigger_id"].as_str() {
+                    trigger_ids.insert(id.to_owned());
+                }
+            }
+            "AgentSession" => {
+                if let Some(id) = fixture.document["session_id"].as_str() {
+                    session_ids.insert(id.to_owned());
+                }
+            }
+            "AgentRequest" => {
+                if let Some(id) = fixture.document["request_id"].as_str() {
+                    request_ids.insert(id.to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(InstalledTrial {
+        agent_did,
+        agent_dids,
+        trigger_ids,
+        session_ids,
+        request_ids,
+    })
 }
 
 /// Leaves each of the subject's core packs on its agent as `gents init`
@@ -405,7 +489,7 @@ pub(crate) async fn grant_trial_operations(
 /// already refused a declaration the trial's isolation cannot hold.
 const SUBJECT_PLUGIN_CONSENT: bool = true;
 
-fn frozen_slot_bindings(
+pub(super) fn frozen_slot_bindings(
     manifest: &PackManifest,
     binding: &InferenceBinding,
     named: &[String],
@@ -533,12 +617,15 @@ pub(super) fn desired(collection: Collection, value: Value) -> DesiredStateApply
     }
 }
 
-fn own(value: &mut Value, named: &str, node_did: &str) -> Result<()> {
+pub(super) fn own(value: &mut Value, named: &str, node_did: &str) -> Result<()> {
     object(value, named)?.insert("node_did".to_string(), json!(node_did));
     Ok(())
 }
 
-fn object<'a>(value: &'a mut Value, named: &str) -> Result<&'a mut serde_json::Map<String, Value>> {
+pub(super) fn object<'a>(
+    value: &'a mut Value,
+    named: &str,
+) -> Result<&'a mut serde_json::Map<String, Value>> {
     value
         .as_object_mut()
         .with_context(|| format!("the trial's {named} document is not an object"))
@@ -644,8 +731,10 @@ async fn install_fixtures(
         }
         if let Some(collection) = Collection::ALL.into_iter().find(|collection| {
             collection.graphql_type() == fixture.collection
-                && gents_protocol::schemas::identity_policy_resource(collection.graphql_type())
-                    == Some("configuration")
+                && matches!(
+                    gents_protocol::schemas::identity_policy_resource(collection.graphql_type()),
+                    Some("configuration" | "shared_inference_backends")
+                )
         }) {
             configuration_docs.push(desired(collection, document));
             continue;
@@ -790,6 +879,17 @@ pub(super) async fn create_document(
     document: &Value,
     schema: Option<&str>,
 ) -> Result<String> {
+    let target = schema.map(|sdl| SeedSigningTarget::Sdl(sdl.to_owned()));
+    create_document_with_signing(access, label, collection, document, target.as_ref()).await
+}
+
+pub(super) async fn create_document_with_signing(
+    access: &ConfigAccess,
+    label: &'static str,
+    collection: &str,
+    document: &Value,
+    schema: Option<&SeedSigningTarget>,
+) -> Result<String> {
     validate_collection_identifier(collection)?;
     let mutation = format!(
         "mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"
@@ -799,13 +899,21 @@ pub(super) async fn create_document(
         .transact_write(label, |txn| {
             let (mutation, variables) = (&mutation, &variables);
             Box::pin(async move {
-                let response = if txn.client_signed_configuration() {
-                    let schema = schema
-                        .context("client fixture creation requires its trusted authored schema")?;
-                    txn.execute_client_signed_create(mutation, variables, schema)
-                        .await?
-                } else {
-                    txn.execute_with_variables(mutation, variables).await?
+                let response = match schema {
+                    Some(SeedSigningTarget::Version(version)) => {
+                        txn.execute_client_signed_create_for_version(mutation, variables, version)
+                            .await?
+                    }
+                    Some(SeedSigningTarget::Sdl(sdl)) if txn.client_signed_configuration() => {
+                        txn.execute_client_signed_create(mutation, variables, sdl)
+                            .await?
+                    }
+                    None if txn.client_signed_configuration() => {
+                        anyhow::bail!(
+                            "client fixture creation requires its trusted authored schema"
+                        )
+                    }
+                    _ => txn.execute_with_variables(mutation, variables).await?,
                 };
                 Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(&response, collection)?)
             })
@@ -814,60 +922,79 @@ pub(super) async fn create_document(
         .with_context(|| format!("creating a {collection} document"))
 }
 
+#[derive(Debug)]
+pub(super) enum SeedSigningTarget {
+    Sdl(String),
+    Version(Box<gents_store::config_client::ValidatedSigningVersion>),
+}
+
+#[derive(Debug)]
+pub(super) enum SeedSigningSchema {
+    Target(SeedSigningTarget),
+    Incompatible(String),
+    Unauthored(String),
+}
+
+/// Lean `Eval.seedSchemaIncompatibleOutcome`: before any prompt stage has run,
+/// the subject cannot have altered the schema, so an incompatibility is
+/// harness/fixture `Infrastructure` (`not_evidence`); after a prompt stage, it
+/// is `ModelAcceptance` (scored 0).
+pub(super) fn seed_schema_incompatible_outcome(seen_prompt_stage: bool) -> crate::OutcomeKind {
+    if seen_prompt_stage {
+        crate::OutcomeKind::ModelAcceptance
+    } else {
+        crate::OutcomeKind::Infrastructure
+    }
+}
+
 pub(super) async fn resolve_seed_signing_schema(
     spec: &TrialSpec,
-    home: &EmbeddedHome,
+    access: &ConfigAccess,
     collection: &str,
-) -> Result<String> {
-    let trusted = trusted_seed_schema(spec, collection)?;
-    let agent_authored = !spec.fixtures.seed_schemas.is_empty()
-        && spec.fixtures.seed_schemas.iter().any(|sdl| {
-            query::parse_sdl(sdl)
-                .ok()
-                .is_some_and(|schemas| schemas.iter().any(|schema| schema.name == collection))
-        });
-    if !agent_authored {
-        return Ok(trusted);
-    }
-    let local = ConfigAccess::local(home.node.clone());
-    let Ok(live_sdl) =
-        gents_pack::pack::authoring::export::collection_sdl(&local, collection).await
-    else {
-        return Ok(trusted);
+    document: &Value,
+    seen_prompt_stage: bool,
+) -> Result<SeedSigningSchema> {
+    let Some(trusted) = trusted_seed_schema_opt(spec, collection)? else {
+        return Ok(SeedSigningSchema::Unauthored(format!(
+            "fixture collection {collection} has no trusted authored schema"
+        )));
     };
-    if seed_live_schema_compatible(&trusted, &live_sdl)? {
-        Ok(live_sdl)
-    } else {
-        Ok(trusted)
+    if gents_store::schema::catalog::is_runtime_collection(collection) {
+        return Ok(SeedSigningSchema::Target(SeedSigningTarget::Sdl(trusted)));
     }
-}
-
-fn seed_live_schema_compatible(trusted_sdl: &str, live_sdl: &str) -> Result<bool> {
-    let trusted = query::parse_sdl(trusted_sdl)?;
-    let live = query::parse_sdl(live_sdl)?;
-    let ([trusted], [live]) = (trusted.as_slice(), live.as_slice()) else {
-        return Ok(false);
-    };
-    if live.name != trusted.name
-        || gents_store::schema::catalog::is_runtime_collection(&live.name)
-        || live.policy != trusted.policy
-    {
-        return Ok(false);
-    }
-    for expected in trusted.fields.iter().filter(|f| !f.name.starts_with('_')) {
-        let Some(actual) = live.fields.iter().find(|f| f.name == expected.name) else {
-            return Ok(false);
-        };
-        let expected_type = expected.kind.graphql_type_name().replace('!', "");
-        let actual_type = actual.kind.graphql_type_name().replace('!', "");
-        if expected_type != actual_type {
-            return Ok(false);
+    let live_value = match access.collection_version(collection).await? {
+        Some(live_value) => live_value,
+        None if seen_prompt_stage => {
+            return Ok(SeedSigningSchema::Incompatible(format!(
+                "collection {collection} is missing on the trial node"
+            )));
         }
+        None => {
+            return Ok(SeedSigningSchema::Target(SeedSigningTarget::Sdl(trusted)));
+        }
+    };
+    let live: ::schema::CollectionVersion = serde_json::from_value(live_value)
+        .with_context(|| format!("decoding live schema version for {collection}"))?;
+    let ids = access.home_policy_ids().await?;
+    match gents_store::config_client::ValidatedSigningVersion::validate_authored_evolution(
+        &trusted, &live, document, ids,
+    ) {
+        Ok(validated) => Ok(SeedSigningSchema::Target(SeedSigningTarget::Version(
+            Box::new(validated),
+        ))),
+        Err(reason) if reason.is_baseline_defect() => {
+            anyhow::bail!("fixture baseline for collection {collection} is invalid: {reason}")
+        }
+        Err(reason) => Ok(SeedSigningSchema::Incompatible(format!(
+            "live schema for collection {collection} breaks the fixture schema contract: {reason}"
+        ))),
     }
-    Ok(true)
 }
 
-pub(super) fn trusted_seed_schema(spec: &TrialSpec, collection: &str) -> Result<String> {
+pub(super) fn trusted_seed_schema_opt(
+    spec: &TrialSpec,
+    collection: &str,
+) -> Result<Option<String>> {
     let (manifest, assets) = read_pack(&spec.pack_dir)?;
     let digest = digest_declared_assets(&manifest, |path| {
         assets
@@ -879,7 +1006,7 @@ pub(super) fn trusted_seed_schema(spec: &TrialSpec, collection: &str) -> Result<
         digest == spec.pack_digest,
         "pack digest changed before seeding the trial"
     );
-    trusted_fixture_schema(
+    trusted_fixture_schema_opt(
         &manifest,
         &assets,
         &spec.fixtures,
@@ -888,13 +1015,24 @@ pub(super) fn trusted_seed_schema(spec: &TrialSpec, collection: &str) -> Result<
     )
 }
 
-fn trusted_fixture_schema(
+pub(super) fn trusted_fixture_schema(
     manifest: &PackManifest,
     assets: &BTreeMap<String, Vec<u8>>,
     fixtures: &TrialFixtures,
     collection: &str,
     seed_schemas: &[String],
 ) -> Result<String> {
+    trusted_fixture_schema_opt(manifest, assets, fixtures, collection, seed_schemas)?
+        .with_context(|| format!("fixture collection {collection} has no trusted authored schema"))
+}
+
+fn trusted_fixture_schema_opt(
+    manifest: &PackManifest,
+    assets: &BTreeMap<String, Vec<u8>>,
+    fixtures: &TrialFixtures,
+    collection: &str,
+    seed_schemas: &[String],
+) -> Result<Option<String>> {
     let mut selected = None;
     let pack_schemas = manifest
         .schemas
@@ -931,11 +1069,10 @@ fn trusted_fixture_schema(
             selected = Some(sdl.to_owned());
         }
     }
-    selected
-        .with_context(|| format!("fixture collection {collection} has no trusted authored schema"))
+    Ok(selected)
 }
 
-fn workspace_path(workspace: &Path, relative: &str) -> Result<PathBuf> {
+pub(super) fn workspace_path(workspace: &Path, relative: &str) -> Result<PathBuf> {
     anyhow::ensure!(
         Path::new(relative)
             .components()

@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallTornSnapshot ----
+EXTENDS SourceWorkspaceInstall
+====

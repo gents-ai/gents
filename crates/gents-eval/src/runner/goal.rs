@@ -154,6 +154,7 @@ mod tests {
             fields: Vec::new(),
             signer: false,
             signed_by: None,
+            node: None,
         }];
         let goal = case_goal(&case(BTreeMap::new()), &fallback);
         assert_eq!(

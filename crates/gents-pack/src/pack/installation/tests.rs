@@ -484,6 +484,177 @@ async fn install_then_remove_leaves_no_pack_documents_and_keeps_adopted_ones() {
     .is_err());
 }
 
+/// A pack ships its voice profile as an ordinary configuration document: the
+/// install stamps its origin tag and a removal takes it away.
+#[nuclei::test]
+async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
+    let access = access().await;
+    let manifest: crate::pack::PackManifest = serde_json::from_value(json!({
+        "manifest_version": 1,
+        "name": "demo",
+        "namespace": "acme",
+        "version": "1",
+        "description": "Demo voice pack",
+        "authors": ["Demo"],
+        "assets": ["README.md", "pack_config.json"],
+        "config": "pack_config.json",
+    }))
+    .unwrap();
+    let authored = json!({
+        "tools": [{"tools_id": "voice-tools", "display_name": "Voice tools"}],
+        "voice_profiles": [{
+            "voice_profile_id": "desk",
+            "language": "en",
+            "transcription": {"url": "http://127.0.0.1:8080/v1/audio/transcriptions", "model": "whisper-1"},
+            "speech": {"url": "http://127.0.0.1:8081/v1/audio/speech", "model": "tts-1", "sample_rate": 24000},
+            "dictionary_ids": ["gents-voice", "fred-voice"]
+        }],
+        "voice_dictionaries": [
+            {
+                "dictionary_id": "gents-voice",
+                "say": {
+                    "approval": "{question} Say yes or no.",
+                    "approval_again": "Yes or no?",
+                    "approved": "Okay.",
+                    "denied": "Okay, I won't.",
+                    "no_answer": "No answer.",
+                    "more": "Want the rest?",
+                    "note_cut_off": "[voice-note] cut off at {heard}",
+                    "note_cut_off_early": "[voice-note] cut off early",
+                    "note_voice": "[voice-note] spoken",
+                    "note_glossary": "Names: {terms}."
+                },
+                "yes": ["yes"],
+                "no": ["no"],
+                "rest": ["the rest"],
+                "phantoms": ["thank you"]
+            },
+            {
+                "dictionary_id": "fred-voice",
+                "say": {"approved": "Right."},
+                "phantoms": [],
+                "corrections": [{"pattern": r"\bherder\b", "replacement": "herdr"}],
+                "glossary": [{"term": "sagax", "heard_as": ["Saga X"]}]
+            }
+        ]
+    });
+    let loaded = crate::pack::load_pack_config(
+        &manifest,
+        &crate::pack::PackInstallOptions {
+            node_did: OWNER.into(),
+        },
+        &|_| Ok(serde_json::to_vec(&authored)?),
+        &|_| None,
+    )
+    .unwrap();
+    assert!(
+        loaded.voice_profiles[0].tags.is_empty(),
+        "authored profile starts without an origin tag"
+    );
+    let bound =
+        crate::pack::bind_pack_install_config(&manifest, &loaded, &BTreeMap::new()).unwrap();
+
+    let report = install(&access, "1", &bound, DriftPolicy::Refuse)
+        .await
+        .unwrap();
+    assert_eq!(
+        report.created,
+        vec![
+            "Tools/voice-tools",
+            "VoiceProfile/desk",
+            "VoiceDictionary/fred-voice",
+            "VoiceDictionary/gents-voice"
+        ]
+    );
+    let live = access
+        .execute("{ VoiceProfile { voice_profile_id language dictionary_ids tags } }")
+        .await
+        .unwrap();
+    assert_eq!(
+        live["data"]["VoiceProfile"],
+        json!([{
+            "voice_profile_id": "desk",
+            "language": "en",
+            "dictionary_ids": ["gents-voice", "fred-voice"],
+            "tags": ["gents:pack:acme/demo"]
+        }])
+    );
+    let stored_dicts = access
+        .read_view(&gents_documents::views::config::VoiceDictionaryList::new(
+            OWNER,
+        ))
+        .await
+        .unwrap();
+    let ordered: Vec<_> = ["gents-voice", "fred-voice"]
+        .into_iter()
+        .map(|id| {
+            stored_dicts
+                .iter()
+                .find(|row| row.document.dictionary_id == id)
+                .map(|row| row.document.clone())
+                .expect("installed dictionary must be readable")
+        })
+        .collect();
+    let layered = gents_documents::VoiceScript::resolve(&ordered)
+        .expect("the shipped dictionary_ids layer into one script");
+    assert_eq!(
+        layered.say.approved, "Right.",
+        "the later dictionary wins per key"
+    );
+    assert_eq!(layered.yes, ["yes"], "an earlier list stays whole");
+    assert!(
+        layered.phantoms.is_empty(),
+        "an explicit empty overlay list survives storage and clears inherited entries"
+    );
+    assert_eq!(layered.corrections.len(), 1, "corrections append");
+    assert_eq!(
+        layered.opening_note().unwrap(),
+        "[voice-note] spoken Names: \"Saga X\" = sagax."
+    );
+    let live = access
+        .execute("{ VoiceDictionary(filter: {dictionary_id: {_eq: \"fred-voice\"}}) { glossary } }")
+        .await
+        .unwrap();
+    assert_eq!(
+        live["data"]["VoiceDictionary"],
+        json!([{"glossary": [{"term": "sagax", "heard_as": ["Saga X"]}]}]),
+        "the glossary installs with its dictionary"
+    );
+
+    let removed = remove_pack(
+        &access,
+        OWNER,
+        "acme/demo",
+        DriftPolicy::Refuse,
+        &gents_inference::resolved::ProviderProfilePolicy,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        removed.documents.removed,
+        vec![
+            "Tools/voice-tools",
+            "VoiceDictionary/fred-voice",
+            "VoiceDictionary/gents-voice",
+            "VoiceProfile/desk"
+        ]
+    );
+    assert_eq!(
+        access
+            .execute("{ VoiceProfile { voice_profile_id } }")
+            .await
+            .unwrap()["data"]["VoiceProfile"],
+        json!([])
+    );
+    assert_eq!(
+        access
+            .execute("{ VoiceDictionary { dictionary_id } }")
+            .await
+            .unwrap()["data"]["VoiceDictionary"],
+        json!([])
+    );
+}
+
 #[nuclei::test]
 async fn an_edited_document_stops_an_upgrade_by_name() {
     let access = access().await;
@@ -1585,6 +1756,7 @@ async fn a_delayed_plugin_notification_projects_the_current_home_pin() {
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         },
     )
     .unwrap();
@@ -1832,11 +2004,12 @@ fn operator_record(archive: &crate::pack::archive::PackArchive) -> crate::pack::
         source: None,
         source_history: Vec::new(),
         created_collections: Vec::new(),
+        pack_identity: Default::default(),
     }
 }
 
 async fn self_config_install(archive: &crate::pack::archive::PackArchive, home: Option<&Path>) {
-    install_prepared_document_pack(
+    install_prepared_document_pack_with_options(
         &crate::pack::InstallTarget {
             access: &access().await,
             owner: OWNER,
@@ -1847,11 +2020,15 @@ async fn self_config_install(archive: &crate::pack::archive::PackArchive, home: 
         archive,
         &[],
         &prepared(),
-        false,
-        crate::pack::InstalledVia::SelfConfig,
-        crate::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: crate::pack::InstalledVia::SelfConfig,
+            policy: crate::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: None,
         },
     )
     .await
@@ -1883,8 +2060,8 @@ async fn operator_installs_document_pack_with_its_data_plugin() {
     let (_guard, root) = crate::test_support::fixture_pack_copy("job_plugin_fixture", &json!({}));
     let (bytes, _) = crate::pack::archive::pack_dir(&root).unwrap();
     let archive = crate::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
-    let home = tempfile::tempdir().unwrap();
-    install_prepared_document_pack(
+    let home = crate::test_support::initialized_home("node");
+    install_prepared_document_pack_with_options(
         &crate::pack::InstallTarget {
             access: &access().await,
             owner: OWNER,
@@ -1895,11 +2072,15 @@ async fn operator_installs_document_pack_with_its_data_plugin() {
         &archive,
         &[],
         &prepared(),
-        true,
-        InstalledVia::Operator,
-        crate::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: true,
+            installed_via: InstalledVia::Operator,
+            policy: crate::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: None,
         },
     )
     .await
@@ -1926,7 +2107,7 @@ fn recorded(
 
 #[nuclei::test]
 async fn documents_pack_shipping_workflows_is_materialized_with_no_plugin_installed() {
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::test_support::initialized_home("node");
     let archive = documents_archive_shipping(&[("workflows/hello.rhai", "1")]);
     assert!(archive.manifest().metadata.plugins.is_empty());
     self_config_install(&archive, Some(home.path())).await;
@@ -1963,16 +2144,20 @@ async fn a_prepared_install_ships_a_command_task_only_under_the_grant() {
         plugin_home: None,
     };
     let install = |grant_authority: bool| {
-        install_prepared_document_pack(
+        install_prepared_document_pack_with_options(
             &target,
             &archive,
             &[],
             &prepared,
-            grant_authority,
-            InstalledVia::SelfConfig,
-            crate::pack::DocumentGraphPolicy {
-                drift: DriftPolicy::Refuse,
-                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            DocumentPackInstallOptions {
+                grant_authority,
+                installed_via: InstalledVia::SelfConfig,
+                policy: crate::pack::DocumentGraphPolicy {
+                    drift: DriftPolicy::Refuse,
+                    profiles: &gents_inference::resolved::ProviderProfilePolicy,
+                },
+                guard: None,
+                held: None,
             },
         )
     };
@@ -2003,16 +2188,20 @@ async fn a_prepared_install_ships_a_command_task_only_under_the_grant() {
     prepared.config.tasks[0].command = serde_json::from_value(json!({"argv": ["false"]})).unwrap();
     let refusal = format!(
         "{:#}",
-        install_prepared_document_pack(
+        install_prepared_document_pack_with_options(
             &target,
             &archive,
             &[],
             &prepared,
-            false,
-            InstalledVia::SelfConfig,
-            crate::pack::DocumentGraphPolicy {
-                drift: DriftPolicy::Refuse,
-                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            DocumentPackInstallOptions {
+                grant_authority: false,
+                installed_via: InstalledVia::SelfConfig,
+                policy: crate::pack::DocumentGraphPolicy {
+                    drift: DriftPolicy::Refuse,
+                    profiles: &gents_inference::resolved::ProviderProfilePolicy,
+                },
+                guard: None,
+                held: None,
             },
         )
         .await
@@ -2028,7 +2217,7 @@ async fn a_prepared_install_ships_a_command_task_only_under_the_grant() {
 
 #[nuclei::test]
 async fn pack_with_no_asset_class_is_not_materialized() {
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::test_support::initialized_home("node");
     let archive = documents_archive_shipping(&[]);
     self_config_install(&archive, Some(home.path())).await;
     let stored = recorded(home.path(), &archive);
@@ -3148,7 +3337,7 @@ async fn remote_install_refuses_unverifiable_plugin_before_writes_and_installs_p
     let prepared = prepare_remote(&access, identity.did(), &archive, &config(None))
         .await
         .unwrap();
-    install_prepared_document_pack(
+    install_prepared_document_pack_with_options(
         &crate::pack::InstallTarget {
             access: &access,
             owner: identity.did(),
@@ -3157,11 +3346,15 @@ async fn remote_install_refuses_unverifiable_plugin_before_writes_and_installs_p
         &archive,
         &[],
         &prepared,
-        false,
-        crate::pack::InstalledVia::Operator,
-        crate::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: crate::pack::InstalledVia::Operator,
+            policy: crate::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: None,
         },
     )
     .await
@@ -4821,6 +5014,7 @@ async fn a_retirement_the_node_did_not_record_keeps_the_plugin_bytes() {
         registry_url: crate::pack::registry::DEFAULT_REGISTRY_URL,
         store: Some(&writer),
         grants_authority: false,
+        runtime: None,
     };
     // An actor that is not the node's cannot write its record.
     let stranger =
@@ -5058,3 +5252,69 @@ mod root_preservation;
 
 #[path = "tests/plugin_retirement.rs"]
 mod plugin_retirement;
+
+/// A runtime whose key cannot be exported (a Secure Enclave or keychain home)
+/// derives no pack identity, so the install is refused before it publishes a
+/// collection or commits a document: the node gains nothing and the home
+/// records nothing.
+#[nuclei::test]
+async fn a_nonexportable_runtime_is_refused_before_the_install_writes() {
+    use gents_store::identity::{NodeIdentity as _, RegisteredIdentity};
+
+    let (_guard, root) = crate::test_support::fixture_pack_copy("job_plugin_fixture", &json!({}));
+    let (bytes, _) = crate::pack::archive::pack_dir(&root).unwrap();
+    let archive = crate::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
+    let home = crate::test_support::initialized_home("node");
+    let key_path = gents_store::local::home::default_key_path(home.path(), "node");
+    let registered = RegisteredIdentity::from_registered_did(
+        gents_store::identity::KeyIdentity::load_existing(&key_path, None)
+            .unwrap()
+            .did(),
+        None,
+    )
+    .unwrap();
+    let access = access().await;
+    let before = access.collection_names().await.unwrap();
+    let failure = install_prepared_document_pack_with_options(
+        &crate::pack::InstallTarget {
+            access: &access,
+            owner: OWNER,
+            plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
+                home.path().to_owned(),
+            )),
+        },
+        &archive,
+        &[],
+        &prepared(),
+        DocumentPackInstallOptions {
+            grant_authority: true,
+            installed_via: InstalledVia::Operator,
+            policy: crate::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: Some(&registered),
+        },
+    )
+    .await
+    .expect_err("an exportable root is required to bind a pack identity");
+    assert!(
+        matches!(
+            failure.downcast_ref::<crate::pack::install_identity::InstallIdentityError>(),
+            Some(
+                crate::pack::install_identity::InstallIdentityError::Identity(
+                    gents_store::identity::PackIdentityError::DerivationUnavailable { .. }
+                )
+            )
+        ),
+        "the install must be refused for want of an exportable root: {failure:#}"
+    );
+    assert_eq!(access.collection_names().await.unwrap(), before);
+    assert!(
+        crate::pack::read_home_install_record(home.path(), "fixture/job_plugin_fixture")
+            .unwrap()
+            .is_none(),
+        "a refused install wrote a home record"
+    );
+}

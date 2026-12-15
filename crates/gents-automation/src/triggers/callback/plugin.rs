@@ -28,10 +28,10 @@ use gents_documents::callback_plugin_handler::writable_output_collection;
 use gents_documents::{PortCardinality, PortSpec};
 use gents_pack::plugin::store::PluginData;
 use gents_pack::plugin::PluginVerdict;
+use gents_plugin_exec::data::{DataCaller, StampContext};
+use gents_plugin_exec::executor::PluginExecutor;
 use gents_session::workspace::journal::advance;
 use gents_session::workspace::{ActionJournalEntry, ActionJournalState};
-use gents_toolcalls::plugin::data::{DataCaller, StampContext};
-use gents_toolcalls::plugin::executor::PluginExecutor;
 
 /// The documents `output` writes, as `(collection, document)` pairs; several
 /// outputs take an object keyed by output name, and each document gets
@@ -157,7 +157,7 @@ pub(super) async fn execute(
         .bind_input(
             &record,
             &input,
-            &gents_toolcalls::plugin::executor::BindContext::headless(None),
+            &gents_plugin_exec::executor::BindContext::headless(None),
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await
@@ -344,7 +344,7 @@ async fn commit_success(
                     txn.execute(create).await?;
                 }
                 if let Some((grant, writes)) = writes {
-                    gents_toolcalls::plugin::application_write::apply_plugin_writes_in_txn(
+                    gents_plugin_exec::application_write::apply_plugin_writes_in_txn(
                         txn,
                         &identity::Did::new(data_actor.clone())?,
                         grant,

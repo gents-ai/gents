@@ -6,7 +6,7 @@ use gents_documents::{TaskHook, TaskHookPhase};
 use gents_session::request::lifecycle::{ExecutionOrigin, RequestLifecycle, TriggerLineage};
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 use gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry;
-use gents_toolcalls::call::task_hooks::{
+use gents_tools::task_hooks::{
     recover_task_hook_records, HookCommandResult, RecordedHookAttempt, TaskHookRecord,
     TaskHookRecordStore,
 };
@@ -303,6 +303,7 @@ fn record(
         node_did: did.to_owned(),
         agent_did: agent_did.to_owned(),
         cwd: cwd.to_path_buf(),
+        host_bash_write: true,
         root_guard: None,
         hooks,
         attempts,

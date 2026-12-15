@@ -1,9 +1,9 @@
-use gents_automation::test_support::loop_stream::capture::*;
-use gents_automation::test_support::loop_stream::invalid_tool_progress::*;
-use gents_automation::test_support::loop_stream::repeated_tool_failure::*;
-use gents_automation::test_support::loop_stream::request_assembly::*;
-use gents_automation::test_support::loop_stream::schema_argument_repair::*;
-use gents_automation::test_support::loop_stream::tool_execution::*;
+use crate::test_support::loop_stream::capture::*;
+use crate::test_support::loop_stream::invalid_tool_progress::*;
+use crate::test_support::loop_stream::repeated_tool_failure::*;
+use crate::test_support::loop_stream::request_assembly::*;
+use crate::test_support::loop_stream::schema_argument_repair::*;
+use crate::test_support::loop_stream::tool_execution::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,7 +23,7 @@ use nuclei::sync::Mutex;
 use super::*;
 use gents_toolcalls::call::hook::FailurePolicy;
 
-use gents_automation::test_support::loop_stream::*;
+use crate::test_support::loop_stream::*;
 
 include!("budgeting.rs");
 include!("capture.rs");

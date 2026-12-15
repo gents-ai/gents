@@ -437,7 +437,7 @@ async fn failed_background_wake_waits_for_persisted_backoff() {
         "a sweep inside the persisted backoff window must not create a retry successor"
     );
     let diagnostics =
-        gents_toolcalls::background::diagnostics::load_background_completion_diagnostics(
+        gents_session::background_diagnostics::load_background_completion_diagnostics(
             access,
             db.node_identity.did(),
         )

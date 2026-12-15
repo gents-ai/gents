@@ -197,10 +197,10 @@ collection_roots! { 'n;
         |node| NodeRuntimeList::new(node), |row| Ok(row);
     NodeReadiness(NODE_READINESS_NAME) => node_readiness: NodeReadinessList<'n> =
         |node| NodeReadinessList::new(node), |row| Ok(row);
-    MailboxItems(MAILBOX_ITEM_NAME) => mailbox_items: gents_automation::views::MailboxRows =
-        |node| gents_automation::views::MailboxRows::new(node).open().for_reader(), |row| Ok(row);
-    Goals(GOAL_NAME) => goals: gents_automation::views::GoalRows =
-        |node| gents_automation::views::GoalRows::new(node), |row| Ok(row);
+    MailboxItems(MAILBOX_ITEM_NAME) => mailbox_items: gents_documents::views::automation::MailboxRows =
+        |node| gents_documents::views::automation::MailboxRows::new(node).open().for_reader(), |row| Ok(row);
+    Goals(GOAL_NAME) => goals: gents_documents::views::automation::GoalRows =
+        |node| gents_documents::views::automation::GoalRows::new(node), |row| Ok(row);
     Tasks(TASK_NAME) => tasks: TaskList = |node| TaskList::new(node), |row| Ok(row.task);
     Schedules(SCHEDULE_NAME) => schedules: ScheduleList =
         |node| ScheduleList::new(node), |row| Ok(row.schedule);
@@ -222,7 +222,7 @@ collection_roots! { 'n;
     InferenceExecution("InferenceExecution") => inference_execution: ExecutionList =
         |node| ExecutionList::new(node), |row| Ok(row.settings);
     ToolServiceRegistries(TOOL_SERVICE_REGISTRY_NAME) => tool_service_registries:
-        gents_tools::mcp::views::Services<'n> = |node| gents_tools::mcp::views::Services {
+        gents_documents::views::mcp::Services<'n> = |node| gents_documents::views::mcp::Services {
             node_did: node,
             service_id: None,
             enabled_only: false,

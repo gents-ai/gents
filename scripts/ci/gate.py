@@ -2,7 +2,7 @@
 """The pull request gate, shared by CI and `make gate`.
 
   gate.py plan [--base REF | --files FILE]   select jobs for a change
-  gate.py run JOB                            run one job (fmt, lint, lint-variants, contract, ts-*,
+  gate.py run JOB                            run one job (fmt, lint, lint-variants[:<variant>], contract, ts-*,
                                              test:<group>, build:<archive>, shard:<archive>[:<index>])
   gate.py all [--base REF]                   plan, then run every selected job
   gate.py packages GROUP...                  list the crates of test groups
@@ -106,21 +106,21 @@ GROUPS = [
         "gents-core-packs", "gents-workspace-hack",
     ], timeout=60),
     Group("store", "portable", [
-        "gents-store", "gents-documents", "gents-inference", "gents-p2p", "gents-pack",
+        "gents-store", "gents-documents", "gents-inference", "gents-p2p", "gents-shared-home", "gents-pack",
     ], timeout=90),
     Group("session", "portable", [
-        "gents-session", "gents-tools", "gents-toolcalls", "gents-automation", "gents-observe",
+        "gents-session", "gents-tools", "gents-plugin-exec", "gents-toolcalls", "gents-automation", "gents-observe",
     ], timeout=120),
     Group("runtime", "portable", ["gents", "gents-eval"], timeout=150, macos="runtime"),
     # CLI tests spawn Cargo for plugin builds, which must not inherit the
     # job's target directory. They run at the default thread count (#3778).
-    Group("cli", "portable", ["gents-cli", "gents-host"],
+    Group("cli", "portable", ["gents-cli", "gents-host", "gents-client-ops"],
           nocapture=True, isolate_target=True, timeout=180, macos="cli"),
     Group("desktop", "portable", [
-        "gents-desktop-core", "gents-desktop", "gents-client-host", "gents-media-host", "fixture-domain-plugin",
+        "gents-desktop-core", "gents-desktop", "gents-client-host", "gents-media-host", "gents-voice",
     ], timeout=150, macos="desktop"),
     Group("native", "desktop", [
-        "gents-service", "gents-desktop-bridge", "gents-fixture-host", "gents-desktop-tauri",
+        "gents-service", "gents-desktop-bridge", "gents-fixture-host", "gents-desktop-tauri", "fixture-domain-plugin",
     ], nocapture=True, isolate_target=True, timeout=150),
 ]
 NATIVE = "native"
@@ -128,13 +128,13 @@ NATIVE = "native"
 # the native client journey, beside the job that tests the `native` crates.
 MACOS_ONLY = "macos-only"
 # Crates whose change selects the native client journey, which runs in `native`.
-JOURNEY = {"gents-cli", "gents-client-host", "gents-media-host"}
+JOURNEY = {"gents-cli", "gents-client-ops", "gents-client-host", "gents-media-host"}
 # Portable crates whose tests need the Afterburner compilers (Go, Javy, Binaryen).
-AFTERBURNER = {"gents-cli"}
+AFTERBURNER = {"gents-cli", "gents-client-ops"}
 
 # The system libraries a Linux build of the portable crates links, by the
 # pkg-config module that finds each (module -> Ubuntu package): Tauri's GTK and
-# WebKitGTK (gents-client-host, fixture-domain-plugin), ALSA (gents-media-host)
+# WebKitGTK (lint checks the full workspace, including Tauri crates), ALSA (gents-media-host)
 # and the rest of the portable hosts' provisioning list (amygdala
 # infra/services/github-runners/provision-ghrunner-root.sh). `system_preflight`
 # names any that is missing before a build, instead of a -sys crate's build
@@ -168,7 +168,6 @@ VERA_TESTS = {
         ("--lib",),
         (
             "local::document_acp::",
-            "config_client::account_recovery::",
             "config_client::client_authentication::conformance::",
             "config_client::document_policy::",
             "identity::client_access::native::",
@@ -176,7 +175,22 @@ VERA_TESTS = {
             "schema::catalog::vera_seed::",
         ),
     ),
-    "gents-p2p": (("--lib",), "device_channel::"),
+    "gents-shared-home": (
+        ("--lib",),
+        (
+            "account_recovery::",
+            "autoswitch::",
+            "device_channel::",
+            "device_desk::",
+            "device_state::",
+            "device_sync::",
+            "devices::",
+            "pairing::",
+            "reach::",
+            "role::",
+            "terms::",
+        ),
+    ),
     "gents-tools": (("--lib",), "surface::source_policy::embedded_vera_tests::"),
     "gents-toolcalls": (("--lib",), "call::lifecycle::recovery::vera_tests::"),
     "gents": (("--test", "e2e_triggers"), "sealed_pairing_p2p_e2e::"),
@@ -306,10 +320,10 @@ TS_JOBS = {
         "npm --prefix apps/gents-desktop run test:ui:fuzz -- --time-limit 30s",
     ],
 }
-# The browser journeys run as this many shards of the desktop-ui job: on two
-# Playwright workers they take 24 to 37 minutes on a hosted four-core runner
-# (#3786); each third takes about 9 to 12.
-BROWSER_SHARDS = 3
+# The browser journeys run as this many shards of the desktop-ui job on hosted
+# ubuntu-latest runners: at 3 shards each ran 11 to 17 minutes (runs
+# 48849008783, 48856096266, 48867130878); 6 shards roughly halves wall-clock.
+BROWSER_SHARDS = 6
 TS_LEAN = [
     "npm run build --workspace @source-inc/gents-desktop-client",
     "npm run build --workspace @source-inc/gents-desktop-ui",
@@ -808,44 +822,91 @@ def scope(tags, members, everything=False, tier="full"):
             "ts_packages": ts or "ts-packages" in tags, "proofs": everything or "proofs" in tags}
 
 
-# Relative weights for LPT bin-packing of disjoint portable crate partitions.
-# Any unlisted tested crate defaults to DEFAULT_PARTITION_WEIGHT so adding a
-# crate balances automatically without manual edits.
+# Measured test CPU-seconds per crate (averaged across main CI runs 48836978827
+# and 48858135050) for LPT bin-packing of disjoint portable crate partitions.
+# Any unlisted tested crate (under ~10 CPU-s) defaults to
+# DEFAULT_PARTITION_WEIGHT so adding a crate balances automatically.
 PORTABLE_PARTITION_WEIGHTS = {
-    "gents-cli": 100,
-    "gents": 85,
-    "gents-tools": 80,
-    "gents-toolcalls": 70,
-    "gents-store": 65,
-    "gents-session": 60,
-    "gents-automation": 55,
-    "gents-pack": 45,
-    "gents-eval": 45,
-    "gents-shell": 40,
-    "gents-inference": 35,
-    "gents-client-host": 30,
-    "gents-desktop-core": 25,
-    "gents-documents": 25,
-    "gents-p2p": 25,
-    "gents-observe": 20,
-    "gents-host": 20,
-    "gents-loop": 15,
-    "gents-claude": 15,
-    "gents-protocol": 15,
-    "gents-lean-vocab": 15,
+    "gents-toolcalls": 2360,
+    "gents": 2350,
+    "gents-cli": 1800,
+    "gents-session": 1670,
+    "gents-automation": 1490,
+    "gents-eval": 1290,
+    "gents-tools": 890,
+    "gents-inference": 540,
+    "gents-store": 415,
+    "gents-pack": 410,
+    "gents-documents": 265,
+    "gents-observe": 220,
+    "gents-plugin-exec": 220,
+    "gents-lean-vocab": 205,
+    "gents-loop": 130,
+    "gents-protocol": 125,
+    "gents-host": 90,
+    "gents-client-ops": 90,
+    "gents-p2p": 85,
+    "gents-shared-home": 80,
+    "gents-claude": 60,
+    "gents-lean-contract": 25,
+    "gents-client-host": 25,
+    "gents-shell": 15,
 }
 DEFAULT_PARTITION_WEIGHT = 5
+# Test-CPU-second equivalent penalty per extra serial workspace dependency
+# layer added to a bucket: keeps lightweight upper-layer crates (e.g.
+# gents-client-host, gents-host, gents-desktop) in buckets that already compile
+# deep dependency chains instead of dragging lower-layer buckets up the DAG.
+PARTITION_DEPTH_PENALTY = 150
 
 
-def partition_crates(packages, count):
+def parse_depths(metadata):
+    """Longest non-dev workspace dependency chain length per crate."""
+    names = {package["name"] for package in metadata["packages"]}
+    deps = {
+        package["name"]: {
+            dep["name"] for dep in package["dependencies"]
+            if dep.get("path") and dep["name"] in names and dep["name"] != package["name"]
+            and dep.get("kind") != "dev"
+        }
+        for package in metadata["packages"]
+    }
+    depths = {}
+
+    def depth(name, visiting):
+        if name in depths:
+            return depths[name]
+        if name in visiting:
+            return 0
+        visiting.add(name)
+        value = 0 if not deps[name] else 1 + max(depth(child, visiting) for child in deps[name])
+        visiting.remove(name)
+        depths[name] = value
+        return value
+
+    for name in names:
+        depth(name, set())
+    return depths
+
+
+@functools.cache
+def workspace_depths():
+    """Cached non-dev workspace dependency depths for compile-depth-aware packing."""
+    return parse_depths(workspace_metadata())
+
+
+def partition_crates(packages, count, depths=None):
     """Split `packages` into `count` disjoint, load-balanced crate buckets.
 
     Each tested crate (not in NO_TESTS) is placed by Longest-Processing-Time
-    bin-packing; helper crates from TEST_HELPER_PACKAGES stay with their owner
-    when both are selected so helper binaries and tests are not built twice;
-    NO_TESTS crates are assigned to the lightest bucket so `check_listing`
-    still verifies every package once. Original package order is preserved
-    inside each bucket.
+    bin-packing; when `depths` (crate -> non-dev workspace dependency depth) is
+    provided, placing a crate into a shallower bucket incurs
+    PARTITION_DEPTH_PENALTY per extra compile layer so lightweight upper-layer
+    crates stay with buckets already compiling deep chains. Helper crates from
+    TEST_HELPER_PACKAGES stay with their owner when both are selected so helper
+    binaries and tests are not built twice; NO_TESTS crates are assigned to the
+    lightest compatible bucket so `check_listing` still verifies every package
+    once. Original package order is preserved inside each bucket.
     """
     if count <= 1:
         return [list(packages)]
@@ -881,19 +942,39 @@ def partition_crates(packages, count):
             continue
         members = [package, *co_located.get(package, ())]
         weight = sum(PORTABLE_PARTITION_WEIGHTS.get(member, DEFAULT_PARTITION_WEIGHT) for member in members)
-        units.append((weight, order[package], members))
+        depth = max((depths.get(member, 0) for member in members), default=0) if depths else 0
+        units.append((weight, depth, order[package], members))
     bucket_count = min(count, len(units))
     if bucket_count <= 1:
         return [list(packages)]
     buckets = [[] for _ in range(bucket_count)]
     loads = [0] * bucket_count
-    for weight, _, members in sorted(units, key=lambda item: (-item[0], item[1])):
-        target = min(range(bucket_count), key=lambda idx: (loads[idx], idx))
+    max_depths = [-1] * bucket_count
+    for weight, depth, _, members in sorted(units, key=lambda item: (-item[0], -item[1], item[2])):
+        _, _, _, target = min(
+            (0, 0, 0, idx) if loads[idx] == 0 else (
+                loads[idx] + (extra := max(0, depth - max_depths[idx]) if depths else 0) * PARTITION_DEPTH_PENALTY,
+                extra,
+                loads[idx],
+                idx,
+            )
+            for idx in range(bucket_count)
+        )
         buckets[target].extend(members)
         loads[target] += weight
+        max_depths[target] = max(max_depths[target], depth)
     for package in no_tests:
-        target = min(range(bucket_count), key=lambda idx: (loads[idx], len(buckets[idx]), idx))
+        depth = depths.get(package, 0) if depths else 0
+        _, _, target = min(
+            (
+                loads[idx] + (max(0, depth - max_depths[idx]) * PARTITION_DEPTH_PENALTY if depths else 0),
+                len(buckets[idx]),
+                idx,
+            )
+            for idx in range(bucket_count)
+        )
         buckets[target].append(package)
+        max_depths[target] = max(max_depths[target], depth)
     return [sorted(bucket, key=order.__getitem__) for bucket in buckets]
 
 
@@ -914,15 +995,30 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
     # The live suites (`live-e2e`) run after merge; lint them when they or a
     # crate they use changed, or when clippy.toml changed.
     live_e2e_lint = [package for package in ("gents", "gents-cli") if package in built or lint_config]
-    # The `vera` feature checks of the CLI, wherever the Vera tests run, and of
-    # the desktop bridge, whose shared-home recovery only that feature builds.
-    lint_vera = bool({"gents-cli", "gents-desktop-bridge"} & built)
+    # The `vera` feature check of the CLI, wherever the Vera tests run.
+    lint_vera = "gents-cli" in built
+    # The builds beside the product's: each variant runs as its own matrix job
+    # so the heavy checks (live-e2e clippy, CLI vera) run in parallel rather
+    # than serially on one runner. `desktop-capabilities` runs a lightweight
+    # JSON/shell check and uses the `linux` role instead of occupying a
+    # `portable` Rust build runner.
+    portable_runs_on = placement("portable")["runs_on"]
+    linux_runs_on = placement("linux")["runs_on"]
+    lint_variants = []
+    if live_e2e_lint:
+        lint_variants.append({"variant": "live-e2e", "packages": live_e2e_lint, "unit": "lint-variants:live-e2e",
+                              "runs_on": portable_runs_on})
+    if lint_vera:
+        lint_variants.append({"variant": "vera-cli", "unit": "lint-variants:vera-cli", "runs_on": portable_runs_on})
+    if "gents-loop" in built:
+        lint_variants.append({"variant": "wasi", "unit": "lint-variants:wasi", "runs_on": portable_runs_on})
+    if "gents-desktop-tauri" in built:
+        lint_variants.append({"variant": "desktop-capabilities", "unit": "lint-variants:desktop-capabilities",
+                              "runs_on": linux_runs_on})
     jobs = {
         "fmt": rust or "fmt" in tags,
         "lint": rust or lint_config,
-        # The builds beside the product's: the live suites, the Vera feature,
-        # gents-loop for WASI and the desktop app's capability check.
-        "lint-variants": bool(live_e2e_lint) or lint_vera or bool({"gents-loop", "gents-desktop-tauri"} & built),
+        "lint-variants": bool(lint_variants),
         "contract": rust or ts or proofs or "contract" in tags or bool(tla),
         "notary-control": everything or "notary" in tags,
         "ts-packages": reach["ts_packages"],
@@ -987,7 +1083,7 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
             # partition against the runner's shared target tree and compiler
             # cache instead of adding a serial tail onto partition 1.
             count_partitions = min(partitions("portable"), tested_crates) if single else 0
-            buckets = partition_crates(archived, count_partitions) if count_partitions > 1 else []
+            buckets = partition_crates(archived, count_partitions, workspace_depths()) if count_partitions > 1 else []
             if len(buckets) > 1:
                 archives += [{**entry, **placement("portable"),
                               "packages": " ".join(bucket),
@@ -1009,7 +1105,11 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
                 for index in range(1, count + 1)]
     balance([entry for entry in matrix if entry["role"] == "portable"])
     if only:
+        if "lint-variants" not in only:
+            lint_variants = [entry for entry in lint_variants if entry["unit"] in only]
         jobs = {job: wanted and job in only for job, wanted in jobs.items()}
+        if lint_variants:
+            jobs["lint-variants"] = True
         matrix = [entry for entry in matrix if entry["job"] in only]
     if archives:
         jobs[f"build:{ARCHIVE}"] = True
@@ -1037,6 +1137,7 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
         "archives": archives,
         "shards": shards,
         "desktop_ui": desktop_ui,
+        "lint_variants": lint_variants,
         "contract": {
             # write_owner_structure scans every crate's sources from
             # gents-lean-vocab, which the foundation group runs when selected.
@@ -1308,40 +1409,52 @@ def run_lint(selection):
     # "none" setup, so the check is that the generated hack is current.
     sh(["cargo", "hakari", "generate", "--diff"])
     # The product build: no test targets, so no dev-dependency features.
-    # Running clippy (without -D warnings, matching the old cargo check pass)
-    # warms clippy-driver artifacts for the immediately following --all-targets
-    # pass instead of compiling twice, without failing on test-only helpers.
-    sh(["cargo", "clippy", *packages, *profile])
+    # Dev-dependencies (gents-workspace-hack, test-fixtures) flip features for
+    # --all-targets, so the two passes share no workspace clippy artifacts;
+    # keep Pass 1 as plain cargo check to verify production compilation without
+    # paying clippy-driver's lint overhead twice.
+    sh(["cargo", "check", *packages, *profile])
     sh(["cargo", "clippy", *packages, "--all-targets", *profile, "--", "-D", "warnings"])
 
 
-def run_lint_variants(selection):
-    if not system_preflight():
+LINT_VARIANTS = ("live-e2e", "vera-cli", "wasi", "desktop-capabilities")
+
+
+def run_lint_variants(selection, variant=None):
+    if variant is not None and variant not in LINT_VARIANTS:
+        fail(f"unknown lint variant {variant}")
+    entries = selection.get("lint_variants", [])
+    if variant is not None:
+        entries = [entry for entry in entries if entry["variant"] == variant]
+        if not entries:
+            print(f"gate: lint-variants:{variant} is not selected by this plan; nothing to do")
+            return
+    if any(entry["variant"] != "desktop-capabilities" for entry in entries) and not system_preflight():
         return
-    built, profile = set(selection["built"]), profile_flags()
-    # Live suites run after merge; they must still compile and lint clean.
-    # Combine selected packages into one Cargo invocation so the shared runtime
-    # chain is checked once under a unified feature set instead of twice.
-    live_e2e = selection.get("live_e2e_lint", [])
-    if live_e2e:
-        packages = [flag for package in live_e2e for flag in ("-p", package)]
-        features = ",".join(f"{package}/live-e2e" for package in live_e2e)
-        sh(["cargo", "clippy", *packages, "--tests", "--features", features, *profile, "--", "-D", "warnings"],
-           env={**os.environ, **side_tree_env("live-e2e")})
-    if selection.get("lint_vera"):
-        if "gents-cli" in built:
+    profile = profile_flags()
+    for entry in entries:
+        kind = entry["variant"]
+        if kind == "live-e2e":
+            # Live suites run after merge; they must still compile and lint clean.
+            # Combine selected packages into one Cargo invocation so the shared runtime
+            # chain is checked once under a unified feature set instead of twice.
+            live_e2e = entry.get("packages") or selection.get("live_e2e_lint", [])
+            packages = [flag for package in live_e2e for flag in ("-p", package)]
+            features = ",".join(f"{package}/live-e2e" for package in live_e2e)
+            sh(["cargo", "clippy", *packages, "--tests", "--features", features, *profile, "--", "-D", "warnings"],
+               env={**os.environ, **side_tree_env("live-e2e")})
+        elif kind == "vera-cli":
             sh(["cargo", "check", "-p", "gents-cli", "--tests", "--features", "vera", *profile],
                env={**os.environ, **side_tree_env("vera")})
-        if "gents-desktop-bridge" in built:
-            sh(["cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
-                *profile], env={**os.environ, **side_tree_env("vera-bridge")})
-    if "gents-loop" in built:
-        if not rust_target_installed("wasm32-wasip1"):
-            sh(["rustup", "target", "add", "wasm32-wasip1"])
-        sh(["cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", *profile],
-           env={**os.environ, **side_tree_env("wasm32-wasip1")})
-    if "gents-desktop-tauri" in built:
-        sh(["./scripts/check-desktop-capabilities.sh"])
+        elif kind == "wasi":
+            if not rust_target_installed("wasm32-wasip1"):
+                sh(["rustup", "target", "add", "wasm32-wasip1"])
+            sh(["cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", *profile],
+               env={**os.environ, **side_tree_env("wasm32-wasip1")})
+        elif kind == "desktop-capabilities":
+            sh(["./scripts/check-desktop-capabilities.sh"])
+        else:
+            fail(f"unknown lint variant {kind}")
 
 
 def run_notary_control():
@@ -1784,37 +1897,49 @@ def run_vera_tests(packages):
                  filterset, expected, profile=os.environ.get("PROFILE") or ARCHIVE_PROFILE)
 
 
-def native_tests(label, packages, flags, filterset, expected, profile=None, extra_features=()):
+def native_tests(label, packages, flags, filterset, expected, profile=None, extra_features=(), lean=None):
     """One `cargo nextest run`: one build, one parallel pool across its crates and binaries.
 
     Its JUnit report then fails a crate, or a macOS-only target, that ran no
     test, as `cargo_test` did. `expected` holds binary ids, or packages for
-    every binary of one.
+    every binary of one. When `lean` is a cold deferred `LeanContract`, builds
+    with `nextest run --no-run` beside `lake build` and waits for the contract
+    before running tests.
     """
-    arguments = [*[flag for package in packages for flag in ("-p", package)], *flags]
+    build_args = [*[flag for package in packages for flag in ("-p", package)], *flags]
     features = sorted({
         *(feature for package in packages for feature in feature_flags(package)[1:]),
         *extra_features,
     })
     if features:
-        arguments += ["--features", ",".join(features)]
+        build_args += ["--features", ",".join(features)]
     profile = profile or os.environ.get("PROFILE")
     if profile:
-        arguments += ["--cargo-profile", profile]
+        build_args += ["--cargo-profile", profile]
     # Tests that spawn Cargo for plugin builds must not inherit the job's target directory.
     target_dir = os.environ.get("CARGO_TARGET_DIR")
     drop = ()
     if target_dir:
-        arguments += ["--target-dir", target_dir]
+        build_args += ["--target-dir", target_dir]
         drop = ("CARGO_TARGET_DIR",)
+    run_args = list(build_args)
     if filterset:
-        arguments += ["-E", filterset]
-    arguments += ["--profile", "ci", "--no-tests", "fail"]
+        run_args += ["-E", filterset]
+    run_args += ["--profile", "ci", "--no-tests", "fail"]
     if os.environ.get("RUST_TEST_THREADS"):
-        arguments += ["--test-threads", os.environ["RUST_TEST_THREADS"]]
+        run_args += ["--test-threads", os.environ["RUST_TEST_THREADS"]]
+    if lean is not None:
+        if lean.cached:
+            if not lean.wait():
+                return
+        else:
+            if not nextest(["run", "--no-run", *build_args], label=f"build {label}", drop_env=drop):
+                return
+            if not lean.wait():
+                return
     junit = ROOT / "target" / "nextest" / "ci" / "junit.xml"
     junit.unlink(missing_ok=True)
-    nextest(["run", *arguments], label=label, drop_env=drop)
+    nextest(["run", *run_args], label=label, drop_env=drop)
     if not junit.exists():
         return
     ran = junit_outcomes(junit)
@@ -1833,50 +1958,45 @@ def native_tests(label, packages, flags, filterset, expected, profile=None, extr
 def run_native(entry, packages):
     if sys.platform != "darwin":
         fail(f"test:{entry['job']} runs tests that compile only on macOS; this host is {sys.platform}")
-    if packages:
-        native_tests(" ".join(packages), packages, [], None, set(packages))
-    macos_packages = list(entry.get("macos_tests", []))
-    journey = bool(entry.get("journey"))
-    if not macos_packages and not journey:
-        return
-    # Combine macOS-only tests and the native client runtime journey into one
-    # package/feature graph so Cargo compiles the shared runtime stack once
-    # rather than three times back-to-back.
-    unified_packages = list(dict.fromkeys([
-        *macos_packages,
-        *(["gents-cli", "gents-client-host", "gents-media-host"] if journey else []),
-    ]))
-    target_pairs = sorted({
-        *(target for package in macos_packages for target in macos_only_tests(package)),
-        *({("--test", "integration")} if journey else set()),
-    })
-    target_flags = [flag for pair in target_pairs for flag in pair]
-    extra_features = ("gents-client-host/runtime-e2e",) if journey else ()
-    terms = []
-    expected = {binary_id(package, target) for package in macos_packages for target in macos_only_tests(package)}
-    if macos_packages:
-        terms.append(f"({macos_filterset(macos_packages)})")
-    if journey:
-        terms.append("(binary_id(=gents-client-host::integration) & test(/^runtime::/))")
-        expected.add("gents-client-host::integration")
-        if os.environ.get("GITHUB_ACTIONS") and os.environ.get("CARGO_TARGET_DIR"):
-            sh(["python3", ".github/scripts/ensure-rust-build-space.py", os.environ["CARGO_TARGET_DIR"]])
-        features = sorted({
-            *(feature for package in unified_packages for feature in feature_flags(package)[1:]),
-            *extra_features,
-        })
-        non_bin_flags = [flag for pair in target_pairs if pair[0] != "--bin" for flag in pair]
-        build_cmd = [
-            "cargo", "build", *profile_flags(),
-            *[flag for package in unified_packages for flag in ("-p", package)],
-            *non_bin_flags, "--bins",
-        ]
-        if features:
-            build_cmd += ["--features", ",".join(features)]
-        if not sh(build_cmd):
+    lean = LeanContract.start()
+    try:
+        if packages:
+            native_tests(" ".join(packages), packages, [], None, set(packages), lean=lean)
+        macos_packages = list(entry.get("macos_tests", []))
+        journey = bool(entry.get("journey"))
+        if not macos_packages and not journey:
             return
-    label = " ".join(unified_packages) + (" (macOS only + runtime journey)" if journey else " (macOS only)")
-    native_tests(label, unified_packages, target_flags, " | ".join(terms), expected, extra_features=extra_features)
+        # Combine macOS-only tests and the native client runtime journey into one
+        # package/feature graph so Cargo compiles the shared runtime stack, all
+        # test harnesses and the runtime binaries (`gents` and `gents-client-host`
+        # via `--test integration`, `gents-media-host` via `--test protocol`) in
+        # one nextest build instead of a separate `cargo build` that leaves
+        # `lib (test)` targets unbuilt.
+        unified_packages = list(dict.fromkeys([
+            *macos_packages,
+            *(["gents-cli", "gents-client-host", "gents-media-host"] if journey else []),
+        ]))
+        target_pairs = sorted({
+            *(target for package in macos_packages for target in macos_only_tests(package)),
+            *({("--test", "integration"), ("--test", "protocol")} if journey else set()),
+        })
+        target_flags = [flag for pair in target_pairs for flag in pair]
+        extra_features = ("gents-client-host/runtime-e2e",) if journey else ()
+        terms = []
+        expected = {binary_id(package, target) for package in macos_packages for target in macos_only_tests(package)}
+        if macos_packages:
+            terms.append(f"({macos_filterset(macos_packages)})")
+        if journey:
+            terms.append("(binary_id(=gents-client-host::integration) & test(/^runtime::/))")
+            expected.add("gents-client-host::integration")
+            if os.environ.get("GITHUB_ACTIONS") and os.environ.get("CARGO_TARGET_DIR"):
+                sh(["python3", ".github/scripts/ensure-rust-build-space.py", os.environ["CARGO_TARGET_DIR"]])
+        label = " ".join(unified_packages) + (" (macOS only + runtime journey)" if journey else " (macOS only)")
+        native_tests(label, unified_packages, target_flags, " | ".join(terms), expected,
+                     extra_features=extra_features, lean=None if packages else lean)
+    finally:
+        if lean:
+            lean.stop()
 
 
 SUMMARY = re.compile(r"^\s*Summary \[\s*([\d.]+)s\] (\d+) tests? run: (.*)$")
@@ -2308,21 +2428,29 @@ def run_shard(selection, name, index=None):
     nextest(arguments, label=label)
 
 
+def using_kache():
+    """True when RUSTC_WRAPPER points to kache (rather than sccache or direct rustc)."""
+    wrapper = os.environ.get("RUSTC_WRAPPER", "").strip()
+    return bool(wrapper) and Path(wrapper).name == "kache"
+
+
 def side_tree_env(name):
-    """A lint variant's own target tree inside the kept one, built incrementally.
+    """A lint variant's own target tree inside the kept one.
 
     The live-e2e, vera and wasm32-wasip1 builds each compile under a feature
     set or target no other build shares (11 min from scratch on a Studio,
-    #3926), which sccache does not serve well under host contention. They get
-    their own incremental tree: incremental units in the shared tree would
-    replace the non-incremental ones the other builds reuse. Inside the kept
-    tree, it survives the checkout's `git clean` and counts toward the runner's
-    reclamation.
+    #3926). Under sccache (which does not serve these well under host
+    contention) they drop RUSTC_WRAPPER and build incrementally in their own
+    tree so incremental units do not clobber the main tree. Under kache they
+    keep RUSTC_WRAPPER with CARGO_INCREMENTAL=0 so they hit the warm shared
+    kache cache across runners. Inside the kept tree, the side tree survives
+    `git clean` and counts toward the runner's reclamation.
     """
     target = os.environ.get("CARGO_TARGET_DIR")
-    if not target:
-        return {"CARGO_INCREMENTAL": "1", "RUSTC_WRAPPER": ""}
-    return {"CARGO_TARGET_DIR": str(Path(target) / name), "CARGO_INCREMENTAL": "1", "RUSTC_WRAPPER": ""}
+    env = {"CARGO_TARGET_DIR": str(Path(target) / name)} if target else {}
+    if using_kache():
+        return {**env, "CARGO_INCREMENTAL": "0"}
+    return {**env, "CARGO_INCREMENTAL": "1", "RUSTC_WRAPPER": ""}
 
 
 def keep_core_packs_fresh():
@@ -2354,6 +2482,15 @@ def run(selection, job):
             return
         index = int(raw_index) if raw_index.isdigit() else raw_index
         (run_shard if prefix == "shard" else run_build)(selection, name, index)
+        return
+    if job.startswith("lint-variants:"):
+        variant = job.split(":", 1)[1]
+        if variant not in LINT_VARIANTS:
+            fail(f"unknown lint variant {variant}")
+        if "lint-variants" not in selection["jobs"]:
+            print(f"gate: {job} is not selected by this plan; nothing to do")
+            return
+        run_lint_variants(selection, variant)
         return
     if job not in selection["jobs"]:
         print(f"gate: {job} is not selected by this plan; nothing to do")
@@ -2432,10 +2569,10 @@ def reuse_units(selection):
         lint_all = bool(selection.get("everything") or selection.get("lint_workspace"))
         lint = {"workspace": True} if lint_all else {"built": selection.get("built")}
         units.append({"unit": "lint", "job": "lint", "slice": lint, "closure": "lint", "runs_on": routed("lint")})
-    if "lint-variants" in jobs:
-        variants = {key: selection.get(key) for key in ("built", "live_e2e_lint", "lint_vera")}
-        units.append({"unit": "lint-variants", "job": "lint-variants", "slice": variants, "closure": "lint",
-                      "runs_on": routed("lint-variants")})
+    for entry in selection.get("lint_variants", []):
+        closure = "lint" if entry["variant"] == "live-e2e" else "gated"
+        units.append({"unit": entry["unit"], "job": "lint-variants", "slice": placed(entry),
+                      "closure": closure, "runs_on": entry["runs_on"]})
     if "contract" in jobs:
         units.append({"unit": "contract", "job": "contract", "slice": selection["contract"], "closure": "gated",
                       "runs_on": routed("contract")})
@@ -2514,7 +2651,7 @@ def apply_reuse(selection, members, lookup, repository=None, entries=None):
         info["run"] = found.get(info["key"])
     reused = {unit for unit, info in keys.items() if info["run"]}
     selection["reuse"] = keys
-    for name in ("matrix", "archives", "desktop_ui"):
+    for name in ("matrix", "archives", "desktop_ui", "lint_variants"):
         selection[name] = [entry for entry in selection[name] if entry["unit"] not in reused]
     selection["run"] = sorted(job for job in selection["jobs"] if job not in reused_jobs(selection))
     return selection
@@ -2589,6 +2726,7 @@ def emit(selection):
             handle.write(f"archives={json.dumps({'include': selection['archives']})}\n")
             handle.write(f"shards={json.dumps({'include': selection['shards']})}\n")
             handle.write(f"desktop_ui={json.dumps({'include': selection['desktop_ui']})}\n")
+            handle.write(f"lint_variants={json.dumps({'include': selection['lint_variants']})}\n")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as handle:
@@ -2597,6 +2735,9 @@ def emit(selection):
             if selection["tier"] == "draft":
                 scope += "; draft: tests cover the changed crates, dependents are tested when ready for review"
             handle.write(f"### Gate plan\n\nScope: {scope}\n\nJobs: {', '.join(selection['jobs']) or 'none'}\n\n")
+            for entry in selection.get("lint_variants", []):
+                detail = f": {' '.join(entry['packages'])}" if entry.get("packages") else ""
+                handle.write(f"- `{entry['unit']}`{detail}\n")
             for entry in selection["matrix"]:
                 extra = f"; macOS-only tests of {' '.join(entry['macos_tests'])}" if entry.get("macos_tests") else ""
                 extra += "; the native client journey" if entry.get("journey") else ""

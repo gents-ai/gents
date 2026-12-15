@@ -244,6 +244,7 @@ pub(super) async fn trial(
                 &ctx.runs_dir(),
                 &gents_eval::runner::TrialLocator {
                     trial_node_did: latest.trial_node_did.clone(),
+                    peer_node_dids: Vec::new(),
                     session_id: latest.session_id.clone(),
                     home_hint: latest.home_hint.clone(),
                 },

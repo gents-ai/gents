@@ -211,15 +211,32 @@ fn validate(title: &str, body: Option<&str>, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A click on a notice: the view where it opens comes forward, and the
+/// window that posted it, which knows what it was about, hears the id and
+/// that view.
+#[derive(Clone, Serialize)]
+struct Clicked<'a> {
+    id: &'a str,
+    window: &'a str,
+}
+
 fn show_posting_window(app: &AppHandle, label: &str, id: &str) {
-    if label == "main" {
+    let windows = app.webview_windows();
+    let open: Vec<&str> = windows.keys().map(String::as_str).collect();
+    let last = super::focus::last_view(app);
+    let main_hidden = windows
+        .get("main")
+        .is_some_and(|main| super::main_closed_out_of_sight(app, main));
+    let target = super::focus::click_target(label, last.as_deref(), &open, main_hidden);
+    if target == "main" {
         super::show_main_window(app);
-    } else if let Some(window) = app.get_webview_window(label) {
+    } else if let Some(window) = windows.get(target) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
     }
-    if let Err(error) = app.emit_to(label, CLICKED, id) {
+    let clicked = Clicked { id, window: target };
+    if let Err(error) = app.emit_to(label, CLICKED, clicked) {
         tracing::warn!(%error, "could not tell a view its notification was clicked");
     }
 }

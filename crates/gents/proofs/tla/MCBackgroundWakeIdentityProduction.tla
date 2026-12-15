@@ -1,4 +1,0 @@
----- MODULE MCBackgroundWakeIdentityProduction ----
-EXTENDS BackgroundWakeIdentity
-
-====

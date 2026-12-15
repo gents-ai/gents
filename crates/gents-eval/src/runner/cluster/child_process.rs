@@ -1,0 +1,921 @@
+use std::net::{TcpListener, UdpSocket};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use gents_store::local::document_acp::DocumentAcp;
+use gents_store::local::home::{write_init_config, StoredInitConfig, EVAL_DIR_NAME};
+use gents_store::local::store_key::{home_key_file, StoreEncryption};
+use nuclei::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use nuclei::process::Command;
+use nuclei::sync::{oneshot, watch};
+use serde_json::Value;
+
+use super::{ClusterError, NodeControl};
+use crate::runner::embedded::home::RUNTIME_READY_TIMEOUT;
+
+const MAX_SPAWN_ATTEMPTS: usize = 3;
+const GRACEFUL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
+const STDERR_TAIL_LIMIT: usize = 8192;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChildBashMode {
+    Off,
+    WorkspaceWrite,
+    Unrestricted,
+}
+
+impl ChildBashMode {
+    fn as_cli_arg(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::WorkspaceWrite => "workspace-write",
+            Self::Unrestricted => "unrestricted",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ContainerSpec {
+    pub image_id: String,
+    pub relay_dir: PathBuf,
+    pub relay_script: PathBuf,
+    pub model_port: u16,
+    pub cpus: String,
+    pub memory: String,
+    pub pids: u32,
+    pub disk: String,
+    pub run_name: String,
+    pub slot_id: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct ChildProcessConfig {
+    pub binary: PathBuf,
+    pub home_dir: PathBuf,
+    pub workspace: PathBuf,
+    pub node_did: String,
+    pub bash_mode: ChildBashMode,
+    pub denied_read_paths: Vec<PathBuf>,
+    pub p2p_enabled: bool,
+    pub ready_timeout: Duration,
+    pub container: Option<ContainerSpec>,
+}
+
+impl ChildProcessConfig {
+    pub fn new(
+        binary: PathBuf,
+        home_dir: PathBuf,
+        workspace: PathBuf,
+        node_did: String,
+        bash_mode: ChildBashMode,
+    ) -> Self {
+        Self {
+            binary,
+            home_dir,
+            workspace,
+            node_did,
+            bash_mode,
+            denied_read_paths: Vec::new(),
+            p2p_enabled: false,
+            ready_timeout: RUNTIME_READY_TIMEOUT,
+            container: None,
+        }
+    }
+}
+
+/// Bridges an `EmbeddedHome`-created directory (which keeps `node.key`,
+/// `store.key`, and `store-custody.json`) so `gents runtime server --home`
+/// opens the exact same encrypted store and DID identity while leaving the
+/// retained layout readable by `EmbeddedHome::open_retained`.
+pub fn prepare_home_for_server(
+    home_dir: &Path,
+    node_did: &str,
+    workspace: &Path,
+) -> Result<(), ClusterError> {
+    prepare_home_for_server_with_mount_paths(home_dir, node_did, home_dir, workspace)
+}
+
+fn embedded_home_node_key(root: &Path) -> PathBuf {
+    root.join("node.key")
+}
+
+/// Variant of [`prepare_home_for_server`] allowing the paths recorded inside
+/// `init.json` to match container mount points (`/eval/home`, `/workspace`).
+pub fn prepare_home_for_server_with_mount_paths(
+    host_home_dir: &Path,
+    node_did: &str,
+    runtime_home_dir: &Path,
+    runtime_workspace: &Path,
+) -> Result<(), ClusterError> {
+    let store_key_src = host_home_dir.join("store.key");
+    let store_custody_path = host_home_dir.join("store-custody.json");
+    let custody_bytes = std::fs::read(&store_custody_path)?;
+    let encryption: StoreEncryption =
+        serde_json::from_slice(&custody_bytes).map_err(|error| ClusterError::Control {
+            node_did: node_did.to_owned(),
+            detail: format!("decoding store-custody.json: {error}"),
+        })?;
+    let key_dst = home_key_file(host_home_dir);
+    if let Some(parent) = key_dst.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::copy(&store_key_src, &key_dst)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&key_dst, std::fs::Permissions::from_mode(0o600))?;
+    }
+    let key_path = embedded_home_node_key(runtime_home_dir);
+    let init = StoredInitConfig::<String, String> {
+        home: runtime_home_dir.to_string_lossy().into_owned(),
+        node_name: "eval-node".to_owned(),
+        node_did: node_did.to_owned(),
+        key_path: Some(key_path.to_string_lossy().into_owned()),
+        identity_backend: Some("file".to_owned()),
+        keychain_label: None,
+        secure_enclave_label: None,
+        tool_package: None,
+        tool_ceiling: "Readwrite".to_owned(),
+        tool_root: Some(runtime_workspace.to_string_lossy().into_owned()),
+        store_encryption: Some(encryption),
+        document_acp: DocumentAcp::Local,
+        client_identity: None,
+        registry: None,
+    };
+    write_init_config(host_home_dir, &init).map_err(|error| ClusterError::Control {
+        node_did: node_did.to_owned(),
+        detail: format!("writing init.json: {error}"),
+    })?;
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum KillMode {
+    Graceful,
+    SigKill,
+}
+
+#[derive(Clone, Debug)]
+struct ReadinessInfo {
+    graphql_url: String,
+    node_did: String,
+    p2p_peer_id: Option<String>,
+    p2p_listen_addresses: Vec<String>,
+    event_sources_reconciled: bool,
+    event_sources_error: Option<String>,
+}
+
+struct SharedChildState {
+    graphql_url: String,
+    p2p_peer_id: Option<String>,
+    p2p_listen_addresses: Vec<String>,
+    event_sources_reconciled: bool,
+    event_sources_error: Option<String>,
+    exited_rx: watch::Receiver<bool>,
+}
+
+struct LiveChild {
+    kill_tx: Option<oneshot::Sender<KillMode>>,
+    supervisor: nuclei::Task<()>,
+    bridge: Option<nuclei::Task<()>>,
+    container_name: Option<String>,
+    _control_dir: Option<tempfile::TempDir>,
+}
+
+struct ContainerLaunch {
+    cmd: Command,
+    container_name: String,
+    bridge_url: String,
+    bridge_task: nuclei::Task<()>,
+    control_dir: tempfile::TempDir,
+}
+
+/// Default [`NodeControl`] backed by a served `gents runtime server` child OS process.
+/// Supports `SIGKILL` crash injection, clean restarts on the retained home, and
+/// drop-time cleanup guaranteeing zero orphan child processes.
+pub struct ChildProcessNodeControl {
+    config: ChildProcessConfig,
+    pinned_p2p_port: Option<u16>,
+    pid: Arc<AtomicU32>,
+    active_container: Arc<Mutex<Option<String>>>,
+    running: Arc<AtomicBool>,
+    shared: Mutex<SharedChildState>,
+    live: nuclei::sync::Mutex<Option<LiveChild>>,
+}
+
+impl ChildProcessNodeControl {
+    pub async fn spawn(config: ChildProcessConfig) -> Result<Self, ClusterError> {
+        let pinned_p2p_port = if config.p2p_enabled {
+            Some(allocate_udp_port()?)
+        } else {
+            None
+        };
+        let (_, exited_rx) = watch::channel(false);
+        let control = Self {
+            config,
+            pinned_p2p_port,
+            pid: Arc::new(AtomicU32::new(0)),
+            active_container: Arc::new(Mutex::new(None)),
+            running: Arc::new(AtomicBool::new(false)),
+            shared: Mutex::new(SharedChildState {
+                graphql_url: String::new(),
+                p2p_peer_id: None,
+                p2p_listen_addresses: Vec::new(),
+                event_sources_reconciled: false,
+                event_sources_error: None,
+                exited_rx,
+            }),
+            live: nuclei::sync::Mutex::new(None),
+        };
+        control.spawn_inner().await?;
+        Ok(control)
+    }
+
+    async fn spawn_inner(&self) -> Result<String, ClusterError> {
+        let mut last_error = None;
+        for attempt in 0..MAX_SPAWN_ATTEMPTS {
+            let http_port = allocate_tcp_port()?;
+            match self.spawn_once(http_port).await {
+                Ok(info) => {
+                    if !info.node_did.is_empty() && info.node_did != self.config.node_did {
+                        self.force_terminate_live().await;
+                        return Err(ClusterError::Readiness {
+                            home: self.config.home_dir.clone(),
+                            detail: format!(
+                                "server booted with node_did {}, expected {}",
+                                info.node_did, self.config.node_did
+                            ),
+                        });
+                    }
+                    let url = info.graphql_url.clone();
+                    let mut shared = self.shared();
+                    shared.graphql_url = info.graphql_url;
+                    shared.p2p_peer_id = info.p2p_peer_id;
+                    shared.p2p_listen_addresses = info.p2p_listen_addresses;
+                    shared.event_sources_reconciled = info.event_sources_reconciled;
+                    shared.event_sources_error = info.event_sources_error;
+                    return Ok(url);
+                }
+                Err(error) => {
+                    // Retry port allocation on premature startup exit without
+                    // inspecting third-party error text outside an adapter classifier.
+                    let retryable = attempt + 1 < MAX_SPAWN_ATTEMPTS
+                        && matches!(&error, ClusterError::PrematureExit { .. });
+                    last_error = Some(error);
+                    if !retryable {
+                        break;
+                    }
+                }
+            }
+        }
+        Err(last_error.unwrap_or_else(|| ClusterError::Readiness {
+            home: self.config.home_dir.clone(),
+            detail: "runtime server failed to start".to_owned(),
+        }))
+    }
+
+    async fn spawn_once(&self, http_port: u16) -> Result<ReadinessInfo, ClusterError> {
+        let (mut cmd, container_name, host_bridge, control_dir) = match &self.config.container {
+            Some(container) => {
+                let launch = self.build_container_command(container).await?;
+                (
+                    launch.cmd,
+                    Some(launch.container_name),
+                    Some((launch.bridge_url, launch.bridge_task)),
+                    Some(launch.control_dir),
+                )
+            }
+            None => (self.build_direct_command(http_port), None, None, None),
+        };
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+
+        if let Some(name) = &container_name {
+            *self
+                .active_container
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(name.clone());
+        }
+
+        let mut child = cmd.spawn().map_err(|source| ClusterError::Spawn {
+            home: self.config.home_dir.clone(),
+            source,
+        })?;
+        let child_pid = child.id();
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+
+        let eval_dir = self.config.home_dir.join(EVAL_DIR_NAME);
+        let stderr_tail = Arc::new(Mutex::new(String::new()));
+        let stderr_log = eval_dir.join("server.stderr.log");
+        if let Some(stderr) = stderr {
+            let tail = stderr_tail.clone();
+            let eval_dir = eval_dir.clone();
+            nuclei::spawn(async move {
+                let mut reader = BufReader::new(stderr).lines();
+                let _ = nuclei::fs::create_dir_all(&eval_dir).await;
+                let mut file = nuclei::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&stderr_log)
+                    .await
+                    .ok();
+                while let Ok(Some(line)) = reader.next_line().await {
+                    if let Some(f) = file.as_mut() {
+                        let _ = f.write_all(line.as_bytes()).await;
+                        let _ = f.write_all(b"\n").await;
+                    }
+                    let mut buf = tail
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    buf.push_str(&line);
+                    buf.push('\n');
+                    if buf.len() > STDERR_TAIL_LIMIT {
+                        let drop_to = buf.len() - STDERR_TAIL_LIMIT;
+                        let boundary = buf
+                            .char_indices()
+                            .find(|(idx, _)| *idx >= drop_to)
+                            .map_or(buf.len(), |(idx, _)| idx);
+                        buf.drain(..boundary);
+                    }
+                }
+            })
+            .detach();
+        }
+
+        let (ready_tx, ready_rx) = oneshot::channel::<ReadinessInfo>();
+        let stdout_tail = Arc::new(Mutex::new(String::new()));
+        let stdout_log = eval_dir.join("server.stdout.log");
+        if let Some(stdout) = stdout {
+            let tail = stdout_tail.clone();
+            nuclei::spawn(async move {
+                let mut ready_tx = Some(ready_tx);
+                let mut reader = BufReader::new(stdout).lines();
+                let _ = nuclei::fs::create_dir_all(&eval_dir).await;
+                let mut file = nuclei::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&stdout_log)
+                    .await
+                    .ok();
+                let mut accumulated = String::new();
+                while let Ok(Some(line)) = reader.next_line().await {
+                    if let Some(f) = file.as_mut() {
+                        let _ = f.write_all(line.as_bytes()).await;
+                        let _ = f.write_all(b"\n").await;
+                    }
+                    {
+                        let mut buf = tail
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        buf.push_str(&line);
+                        buf.push('\n');
+                        if buf.len() > STDERR_TAIL_LIMIT {
+                            let drop_to = buf.len() - STDERR_TAIL_LIMIT;
+                            let boundary = buf
+                                .char_indices()
+                                .find(|(idx, _)| *idx >= drop_to)
+                                .map_or(buf.len(), |(idx, _)| idx);
+                            buf.drain(..boundary);
+                        }
+                    }
+                    if ready_tx.is_some() {
+                        accumulated.push_str(&line);
+                        accumulated.push('\n');
+                        if let Some(info) = parse_readiness_json(&accumulated) {
+                            if let Some(tx) = ready_tx.take() {
+                                let _ = tx.send(info);
+                            }
+                        }
+                    }
+                }
+            })
+            .detach();
+        }
+
+        let (exited_tx, exited_rx) = watch::channel(false);
+        let (kill_tx, mut kill_rx) = oneshot::channel::<KillMode>();
+        self.pid.store(child_pid, Ordering::Release);
+        self.running.store(true, Ordering::Release);
+        {
+            self.shared().exited_rx = exited_rx.clone();
+        }
+
+        let pid_cell = self.pid.clone();
+        let running_cell = self.running.clone();
+        let supervisor = nuclei::spawn(async move {
+            nuclei::select! {
+                _ = child.wait() => {}
+                mode = &mut kill_rx => {
+                    match mode {
+                        Ok(KillMode::Graceful) => {
+                            #[cfg(unix)]
+                            {
+                                let pid = child.id();
+                                if pid != 0 {
+                                    // SAFETY: pid is our direct child process not yet reaped.
+                                    unsafe {
+                                        libc::kill(pid as libc::pid_t, libc::SIGTERM);
+                                    }
+                                }
+                            }
+                            if nuclei::time::timeout(GRACEFUL_SHUTDOWN_TIMEOUT, child.wait())
+                                .await
+                                .is_err()
+                            {
+                                let _ = child.kill().await;
+                                let _ = child.wait().await;
+                            }
+                        }
+                        Ok(KillMode::SigKill) | Err(_) => {
+                            let _ = child.kill().await;
+                            let _ = child.wait().await;
+                        }
+                    }
+                }
+            }
+            pid_cell.store(0, Ordering::Release);
+            running_cell.store(false, Ordering::Release);
+            let _ = exited_tx.send(true);
+        });
+
+        let (bridge_url, bridge_task) = match host_bridge {
+            Some((url, task)) => (Some(url), Some(task)),
+            None => (None, None),
+        };
+        *self.live.lock().await = Some(LiveChild {
+            kill_tx: Some(kill_tx),
+            supervisor,
+            bridge: bridge_task,
+            container_name,
+            _control_dir: control_dir,
+        });
+
+        let mut exited_watch = exited_rx;
+        let ready = match nuclei::time::timeout(self.config.ready_timeout, async {
+            nuclei::select! {
+                biased;
+                info = ready_rx => match info {
+                    Ok(mut info) => {
+                        if let Some(url) = bridge_url {
+                            info.graphql_url = url;
+                        }
+                        Ok(info)
+                    }
+                    Err(_) => Err(ClusterError::PrematureExit {
+                        home: self.config.home_dir.clone(),
+                        detail: read_tail(&stderr_tail),
+                    }),
+                },
+                _ = exited_watch.wait_for(|exited| *exited) => Err(ClusterError::PrematureExit {
+                    home: self.config.home_dir.clone(),
+                    detail: read_tail(&stderr_tail),
+                }),
+            }
+        })
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => Err(ClusterError::Readiness {
+                home: self.config.home_dir.clone(),
+                detail: format!(
+                    "timed out after {:?}; stdout:\n{}\nstderr:\n{}",
+                    self.config.ready_timeout,
+                    read_tail(&stdout_tail),
+                    read_tail(&stderr_tail)
+                ),
+            }),
+        };
+        if ready.is_err() {
+            self.force_terminate_live().await;
+        }
+        ready
+    }
+
+    fn build_direct_command(&self, http_port: u16) -> Command {
+        let key_path = embedded_home_node_key(&self.config.home_dir);
+        let mut cmd = Command::new(&self.config.binary);
+        cmd.arg("runtime")
+            .arg("server")
+            .arg("--home")
+            .arg(&self.config.home_dir)
+            .arg("--key-path")
+            .arg(&key_path)
+            .arg("--http-port")
+            .arg(http_port.to_string())
+            .arg("--no-keychain-prompts")
+            .arg("--tool-ceiling")
+            .arg("readwrite")
+            .arg("--tool-root")
+            .arg(&self.config.workspace)
+            .arg("--bash-mode")
+            .arg(self.config.bash_mode.as_cli_arg())
+            .arg("--store-memory")
+            .arg("desktop");
+        for denied in &self.config.denied_read_paths {
+            cmd.arg("--deny-read-path").arg(denied);
+        }
+        if let Some(p2p_port) = self.pinned_p2p_port {
+            cmd.args([
+                "--p2p-transport",
+                "pinc",
+                "--p2p-bind-addr",
+                "127.0.0.1",
+                "--p2p-port",
+            ])
+            .arg(p2p_port.to_string());
+        } else {
+            cmd.args(["--p2p-transport", "none"]);
+        }
+        cmd.current_dir(&self.config.workspace);
+        cmd
+    }
+
+    async fn build_container_command(
+        &self,
+        container: &ContainerSpec,
+    ) -> Result<ContainerLaunch, ClusterError> {
+        // Use a short host-only tempdir under /tmp so the Unix socket path stays
+        // well below Linux's 107-byte sun_path limit and outside `/eval/home`.
+        let control_dir = tempfile::Builder::new().prefix("ge-").tempdir_in("/tmp")?;
+        let control_sock = control_dir.path().join("g.sock");
+        let (bridge_url, bridge_task) = spawn_tcp_to_unix_bridge(control_sock).await?;
+        let container_name = format!(
+            "gents-eval-{}",
+            &uuid::Uuid::new_v4().simple().to_string()[..12]
+        );
+        #[cfg(unix)]
+        let (uid, gid) = {
+            // SAFETY: getuid/getgid are pure POSIX queries with no invariants.
+            unsafe { (libc::getuid(), libc::getgid()) }
+        };
+        #[cfg(not(unix))]
+        let (uid, gid) = (1000u32, 1000u32);
+        let container_port = 9494u16;
+        let p2p_flag = if let Some(p2p_port) = self.pinned_p2p_port {
+            format!("--p2p-transport pinc --p2p-bind-addr 127.0.0.1 --p2p-port {p2p_port}")
+        } else {
+            "--p2p-transport none".to_owned()
+        };
+        let script = format!(
+            "python3 -B /launcher/relay.py forward --port {model_port} --socket /relay/model.sock & \
+             python3 -B /launcher/relay.py bridge --socket /control/g.sock --port {container_port} & \
+             exec /opt/gents/bin/gents runtime server \
+               --home /eval/home --key-path /eval/home/node.key --http-port {container_port} \
+               --no-keychain-prompts --tool-ceiling readwrite --tool-root /workspace \
+               --bash-mode {bash_mode} --store-memory desktop {p2p_flag}",
+            model_port = container.model_port,
+            bash_mode = self.config.bash_mode.as_cli_arg(),
+        );
+        let mut cmd = Command::new("docker");
+        cmd.args([
+            "run",
+            "--rm",
+            "--pull=never",
+            "--name",
+            &container_name,
+            "--label",
+            &format!("gents-eval-run={}", container.run_name),
+            "--label",
+            &format!("gents-eval-slot={}", container.slot_id),
+            "--runtime",
+            "runc",
+            "--network",
+            "none",
+            "--hostname",
+            "workstation",
+            "--user",
+            &format!("{uid}:{gid}"),
+            "--read-only",
+            "--tmpfs",
+            &format!("/home/user:rw,nosuid,nodev,size=256m,uid={uid},gid={gid},mode=0700"),
+            "--tmpfs",
+            "/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--cpus",
+            &container.cpus,
+            "--memory",
+            &container.memory,
+            "--memory-swap",
+            &container.memory,
+            "--pids-limit",
+            &container.pids.to_string(),
+            "--ulimit",
+            "nofile=65536:65536",
+            "--env",
+            "HOME=/home/user",
+            "--env",
+            "NVIDIA_VISIBLE_DEVICES=void",
+            "--mount",
+            &format!(
+                "type=bind,src={},dst=/eval/home",
+                self.config.home_dir.display()
+            ),
+            "--mount",
+            &format!(
+                "type=bind,src={},dst=/workspace",
+                self.config.workspace.display()
+            ),
+            "--mount",
+            &format!(
+                "type=bind,src={},dst=/relay,readonly",
+                container.relay_dir.display()
+            ),
+            "--mount",
+            &format!(
+                "type=bind,src={},dst=/launcher/relay.py,readonly",
+                container.relay_script.display()
+            ),
+            "--mount",
+            &format!(
+                "type=bind,src={},dst=/control",
+                control_dir.path().display()
+            ),
+            &container.image_id,
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            &script,
+        ]);
+        Ok(ContainerLaunch {
+            cmd,
+            container_name,
+            bridge_url,
+            bridge_task,
+            control_dir,
+        })
+    }
+
+    async fn terminate_live(&self, mode: KillMode) {
+        let live = self.live.lock().await.take();
+        if let Some(mut live) = live {
+            if let Some(container_name) = live.container_name.take() {
+                if matches!(mode, KillMode::Graceful) {
+                    let _ = Command::new("docker")
+                        .args(["kill", "--signal=SIGTERM", &container_name])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status()
+                        .await;
+                    if let Some(tx) = live.kill_tx.take() {
+                        let _ = tx.send(KillMode::Graceful);
+                    }
+                    let _ = nuclei::time::timeout(GRACEFUL_SHUTDOWN_TIMEOUT, &mut live.supervisor)
+                        .await;
+                }
+                let _ = Command::new("docker")
+                    .args(["rm", "-f", &container_name])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .await;
+                *self
+                    .active_container
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            }
+            if let Some(tx) = live.kill_tx.take() {
+                let _ = tx.send(mode);
+            }
+            let _ = live.supervisor.join().await;
+            if let Some(bridge) = live.bridge.take() {
+                bridge.abort();
+                let _ = bridge.join().await;
+            }
+        }
+        self.pid.store(0, Ordering::Release);
+        self.running.store(false, Ordering::Release);
+    }
+
+    async fn force_terminate_live(&self) {
+        self.terminate_live(KillMode::SigKill).await;
+    }
+
+    fn shared(&self) -> std::sync::MutexGuard<'_, SharedChildState> {
+        self.shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl Drop for ChildProcessNodeControl {
+    fn drop(&mut self) {
+        let container_name = self
+            .active_container
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(name) = container_name {
+            let _ = std::process::Command::new("docker")
+                .args(["rm", "-f", &name])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+        }
+        let pid = self.pid.swap(0, Ordering::AcqRel);
+        let was_running = self.running.swap(false, Ordering::AcqRel);
+        if was_running && pid != 0 {
+            #[cfg(unix)]
+            // SAFETY: pid belongs to our direct child process while running is true.
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl NodeControl for ChildProcessNodeControl {
+    fn graphql_url(&self) -> String {
+        self.shared().graphql_url.clone()
+    }
+
+    fn node_did(&self) -> &str {
+        &self.config.node_did
+    }
+
+    fn p2p_peer_id(&self) -> Option<String> {
+        self.shared().p2p_peer_id.clone()
+    }
+
+    fn p2p_listen_addresses(&self) -> Vec<String> {
+        self.shared().p2p_listen_addresses.clone()
+    }
+
+    fn pid(&self) -> Option<u32> {
+        let pid = self.pid.load(Ordering::Acquire);
+        (pid != 0).then_some(pid)
+    }
+
+    fn is_running(&self) -> bool {
+        self.running.load(Ordering::Acquire)
+    }
+
+    async fn wait_exited(&self) {
+        let mut rx = self.shared().exited_rx.clone();
+        let _ = rx.wait_for(|exited| *exited).await;
+    }
+
+    async fn wait_event_sources_ready(&self, _timeout: Duration) -> Result<(), ClusterError> {
+        if !self.is_running() {
+            return Err(ClusterError::EventSources {
+                node_did: self.config.node_did.clone(),
+                detail: "child runtime server is not running".to_owned(),
+            });
+        }
+        let shared = self.shared();
+        if let Some(error) = &shared.event_sources_error {
+            return Err(ClusterError::EventSources {
+                node_did: self.config.node_did.clone(),
+                detail: error.clone(),
+            });
+        }
+        if !shared.event_sources_reconciled {
+            return Err(ClusterError::EventSources {
+                node_did: self.config.node_did.clone(),
+                detail: "child runtime server did not report event sources reconciled".to_owned(),
+            });
+        }
+        Ok(())
+    }
+
+    async fn kill(&self) -> Result<(), ClusterError> {
+        self.force_terminate_live().await;
+        Ok(())
+    }
+
+    async fn restart(&self) -> Result<String, ClusterError> {
+        self.force_terminate_live().await;
+        self.spawn_inner().await
+    }
+
+    async fn shutdown(&self) -> Result<(), ClusterError> {
+        self.terminate_live(KillMode::Graceful).await;
+        Ok(())
+    }
+}
+
+fn read_tail(tail: &Arc<Mutex<String>>) -> String {
+    tail.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+#[cfg(unix)]
+async fn spawn_tcp_to_unix_bridge(
+    socket_path: PathBuf,
+) -> Result<(String, nuclei::Task<()>), ClusterError> {
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let url = format!("http://127.0.0.1:{port}/api/v0/graphql");
+    let task = nuclei::spawn(async move {
+        while let Ok((mut tcp, _)) = listener.accept().await {
+            let path = socket_path.clone();
+            nuclei::spawn(async move {
+                if let Ok(mut unix) = nuclei::net::UnixStream::connect(&path).await {
+                    let _ = nuclei::io::copy_bidirectional(&mut tcp, &mut unix).await;
+                }
+            })
+            .detach();
+        }
+    });
+    Ok((url, task))
+}
+
+#[cfg(not(unix))]
+async fn spawn_tcp_to_unix_bridge(
+    _socket_path: PathBuf,
+) -> Result<(String, nuclei::Task<()>), ClusterError> {
+    Err(ClusterError::Control {
+        node_did: String::new(),
+        detail: "containerized runtime server bridge is only supported on Unix".to_owned(),
+    })
+}
+
+fn allocate_tcp_port() -> Result<u16, ClusterError> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    Ok(listener.local_addr()?.port())
+}
+
+fn allocate_udp_port() -> Result<u16, ClusterError> {
+    let socket = UdpSocket::bind(("127.0.0.1", 0))?;
+    Ok(socket.local_addr()?.port())
+}
+
+fn parse_readiness_json(stdout: &str) -> Option<ReadinessInfo> {
+    let mut offset = 0;
+    while let Some(brace) = stdout[offset..].find('{') {
+        let start = offset + brace;
+        let mut stream = serde_json::Deserializer::from_str(&stdout[start..]).into_iter::<Value>();
+        if let Some(Ok(value)) = stream.next() {
+            if value.get("status").and_then(Value::as_str) == Some("serving") {
+                let graphql_url = value.get("graphql")?.as_str()?.to_owned();
+                let node_did = value
+                    .get("node_did")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                let p2p_peer_id = value
+                    .get("p2p_peer_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let p2p_listen_addresses = value
+                    .get("p2p_listen_addresses")
+                    .and_then(Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let event_sources_reconciled = value
+                    .get("event_sources_reconciled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let event_sources_error = value
+                    .get("event_sources_error")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                return Some(ReadinessInfo {
+                    graphql_url,
+                    node_did,
+                    p2p_peer_id,
+                    p2p_listen_addresses,
+                    event_sources_reconciled,
+                    event_sources_error,
+                });
+            }
+        }
+        offset = start + 1;
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_readiness_json_extracts_graphql_and_pinc_metadata() {
+        let output = "booting...\n{\n  \"status\": \"serving\",\n  \"node_did\": \"did:key:z123\",\n  \"graphql\": \"http://127.0.0.1:41234/api/v0/graphql\",\n  \"p2p_peer_id\": \"peer-1\",\n  \"p2p_listen_addresses\": [\"peer-1@127.0.0.1:50001\"]\n}\n";
+        let info = parse_readiness_json(output).expect("parsed readiness");
+        assert_eq!(info.node_did, "did:key:z123");
+        assert_eq!(info.graphql_url, "http://127.0.0.1:41234/api/v0/graphql");
+        assert_eq!(info.p2p_peer_id.as_deref(), Some("peer-1"));
+        assert_eq!(info.p2p_listen_addresses, vec!["peer-1@127.0.0.1:50001"]);
+    }
+}

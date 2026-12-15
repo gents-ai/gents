@@ -25,6 +25,7 @@ gents-pack = { workspace = true }
 gents-core-packs = { workspace = true }
 gents-session = { workspace = true }
 gents-tools = { workspace = true }
+gents-plugin-exec = { workspace = true }
 gents-toolcalls = { workspace = true }
 gents-automation = { workspace = true }
 gents-observe = { workspace = true }

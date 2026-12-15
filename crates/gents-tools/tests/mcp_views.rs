@@ -1,3 +1,4 @@
+use gents_documents::views::mcp::{Health, ServiceInventory, ServicePage, Services};
 use gents_protocol::document_query::{
     fields::{
         node as node_fields, tool_service_health_state as health, tool_service_registry as service,
@@ -6,7 +7,6 @@ use gents_protocol::document_query::{
 };
 use gents_store::config_client::NodePermission;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
-use gents_tools::mcp::views::{Health, ServiceInventory, ServicePage, Services};
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

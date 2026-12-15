@@ -1,8 +1,6 @@
-import { useState } from "react";
 import type { NodeView } from "../../../hooks/fleetStore";
 import type { EventSource } from "@source-inc/gents-desktop-client";
 import { deleteBlocker } from "./dependents";
-import { navigate } from "@/lib/router";
 import {
   ChoiceRow,
   DraftActions,
@@ -22,9 +20,8 @@ import {
   problemOf,
   type Problems,
 } from "./draft";
-import { NEW_ITEM } from "./draftItems";
-import { NewItemPage, type ItemDraft } from "./NewItemPage";
-import { DeleteButton, ListDetail } from "./ListDetail";
+import { CrudPanel, sectionRoute, type ItemDraft } from "./CrudPanel";
+import { DeleteButton } from "./ListDetail";
 import { Group } from "./rows";
 import { RowMenu } from "./RowMenu";
 import { useApp } from "@/app/AppContext";
@@ -113,11 +110,6 @@ export function EventSourceEditor({
   draft?: ItemDraft;
 }) {
   const { changeConfig } = useApp().actions;
-  const base = {
-    name: "agent" as const,
-    nodeDid: deployment.nodeDid,
-    section: "event-sources",
-  };
   const saved = {
     displayName: source.display_name ?? "",
     sourceCollection: source.source_collection,
@@ -304,7 +296,7 @@ export function EventSourceEditor({
         <DeleteButton
           label={source.display_name ?? source.event_source_id}
           blocked={deleteBlocker(deployment, "event-source", source.event_source_id)}
-          base={base}
+          base={sectionRoute(deployment.nodeDid, "event-sources")}
           onDelete={() =>
             changeConfig("deleteEventSourceConfig", {
               eventSourceId: source.event_source_id,
@@ -325,28 +317,14 @@ export function EventSourcesPanel({
   item?: string;
 }) {
   const { changeConfig } = useApp().actions;
-  const base = {
-    name: "agent" as const,
-    nodeDid: deployment.nodeDid,
-    section: "event-sources",
-  };
-  if (
-    item === NEW_ITEM &&
-    !deployment.eventSources.some((s) => s.event_source_id === NEW_ITEM)
-  )
-    return (
-      <NewEventSourcePage
-        key={deployment.nodeDid}
-        deployment={deployment}
-        base={base}
-      />
-    );
   return (
-    <ListDetail
-      base={base}
+    <CrudPanel
+      deployment={deployment}
+      section="event-sources"
       item={item}
-      rows={deployment.eventSources.map((s) => ({
-        id: s.event_source_id,
+      entries={deployment.eventSources}
+      idOf={(s) => s.event_source_id}
+      row={(s, base) => ({
         title: s.display_name ?? s.event_source_id,
         meta: s.source_collection,
         tags: s.tags,
@@ -377,43 +355,20 @@ export function EventSourcesPanel({
             blocked={deleteBlocker(deployment, "event-source", s.event_source_id)}
           />
         ),
-      }))}
+      })}
       createLabel="New event source"
       empty="No event sources. A trigger binds a task to a reusable source."
-      onCreate={() => navigate({ ...base, item: NEW_ITEM })}
-      detail={(id) => {
-        const source = deployment.eventSources.find((s) => s.event_source_id === id)!;
-        return (
-          <EventSourceEditor
-            key={source.event_source_id}
-            deployment={deployment}
-            source={source}
-          />
-        );
-      }}
-    />
-  );
-}
-
-function NewEventSourcePage({
-  deployment,
-  base,
-}: {
-  deployment: NodeView;
-  base: { name: "agent"; nodeDid: string; section: string };
-}) {
-  const [source] = useState<EventSource>(() => ({
-    node_did: deployment.nodeDid,
-    event_source_id: newId("evsrc"),
-    display_name: "New event source",
-    source_collection: "AgentRequest",
-    event_kind: "created",
-  }));
-  return (
-    <NewItemPage base={base} back="Event sources">
-      {(draft) => (
+      back="Event sources"
+      fresh={() => ({
+        node_did: deployment.nodeDid,
+        event_source_id: newId("evsrc"),
+        display_name: "New event source",
+        source_collection: "AgentRequest",
+        event_kind: "created",
+      })}
+      editor={(source, draft) => (
         <EventSourceEditor deployment={deployment} source={source} draft={draft} />
       )}
-    </NewItemPage>
+    />
   );
 }

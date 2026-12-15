@@ -10,8 +10,18 @@ struct QueueReceipt {
     #[serde(rename = "_docID")]
     doc_id: String,
     request_id: String,
+    #[serde(default)]
+    fire_key: String,
     trigger_id: String,
     queued_serial: bool,
+}
+
+impl QueueReceipt {
+    fn queue_trigger_key(&self) -> String {
+        gents_protocol::trigger_delivery::FireIdentity::parse_fire_key(&self.fire_key)
+            .map(|identity| identity.trigger_id)
+            .unwrap_or_else(|| self.trigger_id.clone())
+    }
 }
 
 fn doc_id_seek_filter(seen: &[String]) -> String {
@@ -238,7 +248,7 @@ pub async fn claim_queue_allows(
                 };
                 let document = row.doc_id.clone().unwrap_or_default();
                 if let Some(index) = observation_by_doc.get(document.as_str()).copied() {
-                    observations[index].trigger = receipt.trigger_id.clone();
+                    observations[index].trigger = receipt.queue_trigger_key();
                     observations[index].serial = receipt.queued_serial;
                     observations[index].receipt = true;
                 } else {
@@ -303,7 +313,7 @@ async fn claim_receipts_for_request_ids(
             let seek = doc_id_seek_filter(&seen_docs);
             let response = txn
                 .execute_local_response(&format!(
-                    r#"{{ TriggerFire(filter: {{ owner_did: {{ _eq: "{owner}" }}, request_id: {{ _in: {ids} }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id trigger_id queued_serial }} }}"#,
+                    r#"{{ TriggerFire(filter: {{ owner_did: {{ _eq: "{owner}" }}, request_id: {{ _in: {ids} }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id fire_key trigger_id queued_serial }} }}"#,
                     limit = CLAIM_QUEUE_PAGE_SIZE + 1,
                 ))
                 .await?;
@@ -341,7 +351,9 @@ fn claim_observation(
         document: row.doc_id.clone().unwrap_or_default(),
         owner: owner.to_owned(),
         session: row.session_id.clone().unwrap_or_default(),
-        trigger: receipt.map(|r| r.trigger_id.clone()).unwrap_or_default(),
+        trigger: receipt
+            .map(QueueReceipt::queue_trigger_key)
+            .unwrap_or_default(),
         serial: receipt.is_some_and(|r| r.queued_serial),
         receipt: receipt.is_some(),
         arrival: None,
@@ -357,6 +369,29 @@ fn claim_observation(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_followup_admission_matches_lean() {
+        use crate::request::lifecycle::arrival_order::observed_claim_allowed;
+        use gents_lean_vocab::families::triggers_durable_session_followup_allowed as family;
+
+        let observed = |id: &str, state, position| {
+            let row = AgentRequestRow {
+                doc_id: Some(id.into()),
+                session_id: Some("session".into()),
+                lifecycle_state: Some(state),
+                ..Default::default()
+            };
+            let mut observation = claim_observation(&row, "node", None);
+            observation.arrival = Some(position);
+            observation
+        };
+        let next = observed("next", RequestLifecycleState::Pending, 2);
+        for case in family::cases::<RequestLifecycleState>() {
+            let first = observed("first", case.input.earlier, 1);
+            case.check(observed_claim_allowed(&next, &[first]));
+        }
+    }
 
     #[test]
     fn a_parked_or_resuming_row_is_running_in_the_claim_gate() {

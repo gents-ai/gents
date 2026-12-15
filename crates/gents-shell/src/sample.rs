@@ -698,6 +698,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             vec![Update::Saved(Ok(format!("saved anthropic-2: {model}")))]
         }
         Intent::Act { .. } => vec![Update::Notice(NOT_WIRED.to_string())],
+        Intent::ChangeQueued { .. } => Vec::new(),
         Intent::OpenForm { form, opening } => vec![Update::Form {
             form: form.clone(),
             opening: *opening,
@@ -714,12 +715,17 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             text: NOT_WIRED.to_string(),
             tone: Tone::Warn,
         }],
+        Intent::ReadImage { tab, .. } => vec![Update::ImageRead {
+            tab: *tab,
+            image: Err(NOT_WIRED.to_string()),
+        }],
         Intent::ReadSkills { .. }
         | Intent::Watch { .. }
         | Intent::Interrupt { .. }
         | Intent::Refresh
         | Intent::CancelSignIn
-        | Intent::SavePrefs(_) => Vec::new(),
+        | Intent::SavePrefs(_)
+        | Intent::Voice { .. } => Vec::new(),
     }
 }
 
@@ -1344,6 +1350,7 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
         "Text editing",
         "opt/ctrl-arrows word · cmd-arrows line · opt-bs word",
     ),
+    ("Paste an image", "ctrl-v, or paste its file's path"),
     ("Back one layer", "esc"),
     ("Quick-jump bar", "ctrl-p · F1"),
     ("Slash commands", "/"),
@@ -1384,6 +1391,7 @@ const VIM_KEYS: &[(&str, &str)] = &[
     ("Toggle the right sidebar", "] or ctrl-w ]"),
     ("Quick-jump bar", ": / ctrl-p · F1"),
     ("Slash commands", "/ while writing"),
+    ("Paste an image", "ctrl-v, or paste its file's path"),
     ("Search the focused pane", "/ in normal mode"),
     ("Back one layer", "esc"),
     ("Keys overlay", "?"),
@@ -1426,6 +1434,7 @@ const EMACS_KEYS: &[(&str, &str)] = &[
         "Text editing",
         "opt/ctrl-arrows word · cmd-arrows line · opt-bs word",
     ),
+    ("Paste an image", "ctrl-v, or paste its file's path"),
     ("Quit", "ctrl-x ctrl-c · ctrl-c twice"),
     ("ctrl-c", "clears, then stops the turn"),
 ];

@@ -12,7 +12,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use storage::corekv::{IterOptions, Reader, Store, Txn, Writer};
-use storage::RegolithStore;
+use storage::DynStore;
 
 const PACK_KV_PREFIX: &[u8] = b"x/pack/";
 const MAX_SCAN_LIMIT: usize = 4096;
@@ -69,7 +69,7 @@ async fn delete_iter(txn: &mut Box<dyn Txn>, opts: IterOptions) -> Result<(), Pa
 
 #[derive(Clone)]
 pub struct PackKvStore {
-    store: Arc<RegolithStore>,
+    store: Arc<DynStore>,
     pool: Option<workers::Pool>,
     prefix: Vec<u8>,
 }
@@ -117,7 +117,7 @@ impl PackKvStore {
 
     async fn run_on_pool<F, Fut, T>(&self, f: F) -> Result<T, PackKvError>
     where
-        F: FnOnce(Arc<RegolithStore>) -> Fut + Send + 'static,
+        F: FnOnce(Arc<DynStore>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T, PackKvError>> + Send + 'static,
         T: Send + 'static,
     {

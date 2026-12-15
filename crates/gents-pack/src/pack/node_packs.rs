@@ -31,6 +31,14 @@ pub use super::{
 };
 pub use super::{DriftPolicy, PluginPinConflict, PluginSelection};
 
+/// What a plugins-pack publication checks in its own transaction: the inputs
+/// its admission read and the pins it moves.
+#[derive(Clone, Default)]
+pub struct PublicationGuards {
+    pub pins: Option<super::PinPlan>,
+    pub fence: Option<std::sync::Arc<dyn super::PublicationFence>>,
+}
+
 /// The file or directory `change` names. The caller admits it under its own
 /// file authority before [`NodePacks::open_path`] reads it.
 pub fn local_path(change: &PackChangeInput) -> Option<&Path> {
@@ -199,6 +207,9 @@ pub struct NodePacks<'a> {
     /// Whether this actor's installs carry the operator's consent to what a
     /// pack's plugins ask for.
     pub grants_authority: bool,
+    /// The node runtime this actor's operations hold, which derives a pack's
+    /// identity; `None` reads the home's custody instead.
+    pub runtime: Option<&'a dyn gents_store::identity::NodeIdentity>,
 }
 
 impl<'a> NodePacks<'a> {
@@ -690,6 +701,7 @@ impl<'a> NodePacks<'a> {
                     profiles: profile_policy,
                 },
                 guard,
+                held: self.runtime,
             },
         )
         .await?;
@@ -838,6 +850,30 @@ impl<'a> NodePacks<'a> {
         node_binding: Option<ConfigurationNodeBinding>,
         profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
     ) -> Result<plugin_lifecycle::InstalledHomePack, InstallError> {
+        self.install_plugins_moving_pins(
+            distribution,
+            bindings,
+            actor,
+            node_binding,
+            profile_policy,
+            PublicationGuards::default(),
+        )
+        .await
+    }
+
+    /// [`Self::install_plugins`] under `guards`: the publishing transaction
+    /// reads the fence again and decides the plan's pins by Lean
+    /// `PackPinMigration.publication`, moving every staged pin with the
+    /// publication or publishing nothing.
+    pub async fn install_plugins_moving_pins(
+        &self,
+        distribution: &Distribution,
+        bindings: &PackInferenceBindings,
+        actor: Option<::identity::Did>,
+        node_binding: Option<ConfigurationNodeBinding>,
+        profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
+        guards: PublicationGuards,
+    ) -> Result<plugin_lifecycle::InstalledHomePack, InstallError> {
         let writer = self
             .store
             .context("plugins and assets packs require a runtime plugin home")?;
@@ -852,8 +888,15 @@ impl<'a> NodePacks<'a> {
                 owner: Some(self.node_did),
                 bindings,
             },
-            super::installer_provenance(InstalledVia::SelfConfig, self.grants_authority),
-            distribution.source.clone(),
+            crate::pack::plugin_lifecycle::PluginInstallOrigin {
+                installed_via: super::installer_provenance(
+                    InstalledVia::SelfConfig,
+                    self.grants_authority,
+                ),
+                source: distribution.source.clone(),
+                lease_wait: crate::plugin::store::LEASE_WAIT,
+                held: self.runtime,
+            },
             move |identity, changes| async move {
                 super::record_staged_plugin_store_change_as_with_node_binding(
                     &notify_access,
@@ -871,7 +914,8 @@ impl<'a> NodePacks<'a> {
                     super::PluginStageContext {
                         node_binding: node_binding.as_ref(),
                         changes: Some(&changes),
-                        pin_migration: None,
+                        pin_migration: guards.pins.as_ref(),
+                        fence: guards.fence.as_deref(),
                         retired: false,
                     },
                     profile_policy,
@@ -881,6 +925,52 @@ impl<'a> NodePacks<'a> {
         )
         .await?;
         Ok(plugin_lifecycle::InstalledHomePack { record, plugins })
+    }
+
+    /// Caller-ACP-scoped pack listing for non-Node-admin callers: enumerates
+    /// strictly the caller-readable `PackInstallation` rows from DefraDB ACP
+    /// with ZERO unfiltered disk `PackStore::names()` or `list_home_installs()`
+    /// reads (`Identity.Tenant.blob_cache` / non-admin catalog isolation).
+    pub async fn list_acp_scoped(&self, limit: usize, cursor: Option<&str>) -> Result<PackListing> {
+        anyhow::ensure!(
+            (1..=50).contains(&limit),
+            "--limit must be between 1 and 50"
+        );
+        let readable = super::readable_pack_installations(self.access, self.node_did).await?;
+        let total = readable.len();
+        let mut selected = readable
+            .into_iter()
+            .filter(|entry| cursor.is_none_or(|cursor| entry.coordinate.as_str() > cursor))
+            .take(limit + 1)
+            .collect::<Vec<_>>();
+        let truncated = selected.len() > limit;
+        selected.truncate(limit);
+        let next_cursor = truncated
+            .then(|| selected.last().map(|entry| entry.coordinate.clone()))
+            .flatten();
+        let items = selected
+            .into_iter()
+            .map(|entry| {
+                json!({
+                    "name": entry.coordinate,
+                    "version": entry.version,
+                    "versions": [entry.version],
+                    "available_version": entry.version,
+                    "other_stored_versions": [],
+                    "has_documents": !entry.plugin_store,
+                    "artifact_digest": entry.digest,
+                    "installed_digest": entry.digest,
+                    "installable": false,
+                    "installed": entry.record,
+                })
+            })
+            .collect();
+        Ok(PackListing {
+            total,
+            truncated,
+            next_cursor,
+            items,
+        })
     }
 
     /// One page of the packs installed on this node or held by its store.

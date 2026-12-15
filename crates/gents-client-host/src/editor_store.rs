@@ -250,7 +250,9 @@ async fn native_key(
     let data_path = data_path.to_owned();
     nuclei::task::spawn_blocking(move || {
         if prevent_prompts {
-            gents_server::without_keychain_prompts(|| Ok(record.initialize(&key_file, &data_path)?))
+            gents_client_ops::without_keychain_prompts(|| {
+                Ok(record.initialize(&key_file, &data_path)?)
+            })
         } else {
             Ok(record.initialize(&key_file, &data_path)?)
         }

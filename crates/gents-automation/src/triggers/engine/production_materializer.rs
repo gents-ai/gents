@@ -23,13 +23,13 @@ type ResolvedAgent = (
     Arc<dyn gents_store::identity::NodeIdentity>,
 );
 
-pub(crate) struct ProductionMaterializer {
+pub struct ProductionMaterializer {
     node: Arc<EmbeddedNode>,
     snapshot_rx: watch::Receiver<Arc<ActiveRuntimeSnapshot>>,
 }
 
 impl ProductionMaterializer {
-    pub(crate) fn new(
+    pub fn new(
         node: Arc<EmbeddedNode>,
         snapshot_rx: watch::Receiver<Arc<ActiveRuntimeSnapshot>>,
     ) -> Self {
@@ -48,7 +48,11 @@ impl ProductionMaterializer {
                     .get(trigger_id)
                     .map(|schedule| &schedule.task)
             })
-            .with_context(|| format!("trigger {trigger_id} has no configured agent"))?;
+            .with_context(|| {
+                let (_, logical_trigger_id) =
+                    gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
+                format!("trigger {logical_trigger_id} has no configured agent")
+            })?;
         Self::agent_access(&self.node, &snapshot, &task.agent_did)
     }
 
@@ -289,7 +293,12 @@ impl MaterializerHandle for ProductionMaterializer {
         let goal_token_budget = task.goal_token_budget;
         let goal_limits = task.goal_limits();
         let durable_fire_key = durable_fire_key.to_string();
-        let trigger_id = trigger_id.map(str::to_owned);
+        let scoped_trigger_id = trigger_id.map(str::to_owned);
+        let logical_trigger_id = trigger_id.map(|id| {
+            gents_protocol::trigger_delivery::split_scoped_automation_key(id)
+                .1
+                .to_owned()
+        });
         let trigger_doc_id = trigger_doc_id.map(str::to_owned);
         let source_doc_id = source_doc_id.map(str::to_owned);
         let correlation = correlation.map(str::to_owned);
@@ -315,7 +324,7 @@ impl MaterializerHandle for ProductionMaterializer {
             .await?;
             workspace.require_authority_if_workspace_id()?;
             let lineage = TriggerLineage {
-                trigger_id: trigger_id.clone(),
+                trigger_id: logical_trigger_id.clone(),
                 trigger_kind: Some(trigger_kind_str),
                 source_doc_id,
                 correlation,
@@ -467,7 +476,7 @@ impl MaterializerHandle for ProductionMaterializer {
                     goal_limits == gents_protocol::goal::GoalLimits::default(),
                     "goal limits require a goal objective template"
                 );
-                let occurrence = match (trigger_kind, trigger_id.as_deref()) {
+                let occurrence = match (trigger_kind, scoped_trigger_id.as_deref()) {
                     (TriggerKind::Schedule, Some(trigger_id)) => {
                         Some(gents_protocol::trigger_delivery::FireIdentity::schedule(
                             &node_did,
@@ -539,7 +548,7 @@ impl MaterializerHandle for ProductionMaterializer {
             }
             tracing::info!(
                 task_id = %task_id,
-                trigger_id = ?trigger_id,
+                trigger_id = ?logical_trigger_id,
                 request_id = %enqueued.request_id,
                 session_id = %enqueued.session_id,
                 conversation_title = %conversation_title,
@@ -563,36 +572,49 @@ impl MaterializerHandle for ProductionMaterializer {
         excluded_request_id: Option<&str>,
     ) -> Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send + '_>> {
         let access = self.trigger_access(trigger_id);
+        let (_, logical_trigger_id) =
+            gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
         let escaped_node_did = escape_graphql_string(node_did);
-        let escaped_trigger_id = escape_graphql_string(trigger_id);
+        let escaped_trigger_id = escape_graphql_string(logical_trigger_id);
         let request_exclusion_filter = excluded_request_id
             .map(escape_graphql_string)
             .map(|value| format!(r#", request_id: {{ _neq: "{value}" }}"#))
             .unwrap_or_default();
         let active_runtime_states = RequestLifecycleState::active_runtime_graphql_list();
         Box::pin(async move {
-            // The DID scope is load-bearing: the store also holds
-            // other agents' requests for the same trigger id. Rows are
-            // fetched (not existence-checked) because a claimed/processing
-            // row past its persisted deadline must not gate; expiry is
-            // evaluated here, not via lexicographic RFC3339 in the filter,
-            // and the result is never capped (a pile-up of expired rows
+            let access = access?;
+            let agent_filter = access
+                .actor_did()
+                .map(|actor| {
+                    format!(
+                        r#", agent_did: {{ _eq: "{}" }}"#,
+                        escape_graphql_string(&actor)
+                    )
+                })
+                .unwrap_or_default();
+            // The DID and agent scope are load-bearing: the store also holds
+            // other agents' and tenants' requests for the same logical trigger
+            // id. Rows are fetched (not existence-checked) because a
+            // claimed/processing row past its persisted deadline must not gate;
+            // expiry is evaluated here, not via lexicographic RFC3339 in the
+            // filter, and the result is never capped (a pile-up of expired rows
             // must not hide a later live row and let Serial double-fire).
             let query = format!(
                 r#"query {{
                     AgentRequest(
                         filter: {{
-                            node_did: {{ _eq: "{node_did}" }},
+                            node_did: {{ _eq: "{node_did}" }}{agent_filter},
                             caused_by_trigger_id: {{ _eq: "{trigger_id}" }}{request_exclusion_filter},
                             lifecycle_state: {{ _in: {active_runtime_states} }}
                         }}
                     ) {{ _docID request_id lifecycle_state deadline }}
                 }}"#,
                 node_did = escaped_node_did,
+                agent_filter = agent_filter,
                 trigger_id = escaped_trigger_id,
                 request_exclusion_filter = request_exclusion_filter,
             );
-            let response = access?.execute(&query).await?;
+            let response = access.execute(&query).await?;
             let resp = serde_json::from_value(response)?;
             let now = chrono::Utc::now();
             let rows = rows::<AgentRequestRow>(&resp, "AgentRequest")?;
@@ -609,13 +631,16 @@ impl MaterializerHandle for ProductionMaterializer {
     ) -> Pin<Box<dyn std::future::Future<Output = Result<usize>> + Send + '_>> {
         let access = self.trigger_access(trigger_id);
         let owner = node_did.to_owned();
-        let trigger_id = trigger_id.to_owned();
+        let logical_trigger_id =
+            gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id)
+                .1
+                .to_owned();
         let excluded = excluded_request_id.map(str::to_owned);
         Box::pin(async move {
             access?
                 .transact_write("trigger.supersede_requests", |txn| {
                     let owner = &owner;
-                    let trigger_id = &trigger_id;
+                    let trigger_id = &logical_trigger_id;
                     let excluded = excluded.as_deref();
                     Box::pin(async move {
                         crate::triggers::engine::durable::supersede_trigger_requests_in_txn(
@@ -769,23 +794,33 @@ impl MaterializerHandle for ProductionMaterializer {
         let access = self.trigger_access(trigger_id);
         let owner = node_did.to_string();
         let node_did = node_did.to_owned();
-        let trigger_id = trigger_id.to_owned();
+        let logical_trigger_id =
+            gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id)
+                .1
+                .to_owned();
         let durable_fire_key = durable_fire_key.to_owned();
         Box::pin(async move {
+            let access = access?;
             let rendered = {
                 use gents_protocol::document_query::{
                     fields::agent_request as fields, Filter, Query, Selection,
                 };
-                Query::select(
+                let mut query = Query::select(
                     Selection::doc_id()
                         .field(fields::REQUEST_ID)
                         .field(fields::RETRY_KEY),
                 )
                 .filter(Filter::eq(fields::NODE_DID, &node_did))
-                .filter(Filter::eq(fields::CAUSED_BY_TRIGGER_ID, &trigger_id))
-                .render()
+                .filter(Filter::eq(
+                    fields::CAUSED_BY_TRIGGER_ID,
+                    &logical_trigger_id,
+                ));
+                if let Some(actor) = access.actor_did() {
+                    query = query.filter(Filter::eq(fields::AGENT_DID, actor));
+                }
+                query.render()
             };
-            let response = access?.read(&rendered).await?;
+            let response = access.read(&rendered).await?;
             let rows = response["data"]["AgentRequest"]
                 .as_array()
                 .context("materialized event-trigger group omitted rows")?;

@@ -1,7 +1,6 @@
 use super::*;
 use crate::runner::embedded::executor::install::{apply, desired};
 use crate::runner::embedded::home::EmbeddedHome;
-use crate::runner::executor::Isolation;
 use crate::runner::executor::{FileText, FILE_TEXT_LIMIT_BYTES};
 use crate::OutcomeKind;
 use gents_documents::DesiredStateApplyPlan;
@@ -32,10 +31,12 @@ async fn schema_capture_reads_active_indexes_and_records_absent_collections() {
             Capture::Schema {
                 name: "present".into(),
                 collections: vec!["SearchNote".into()],
+                node: None,
             },
             Capture::Schema {
                 name: "absent".into(),
                 collections: vec!["NoSuchCollection".into()],
+                node: None,
             },
         ],
         CaptureBindings::default(),
@@ -152,6 +153,7 @@ async fn document_capture_excludes_other_sessions_with_the_same_sequence() {
             fields: vec!["session_id".into(), "sequence".into()],
             signer: false,
             signed_by: None,
+            node: None,
         }],
         CaptureBindings::default(),
     )
@@ -631,6 +633,7 @@ fn a_file_capture_grades_host_file_content_and_untouched_seeds() {
                     name,
                     glob,
                     text_paths,
+                    ..
                 } => {
                     capture_files(dir.path(), glob, text_paths).map(|result| (name.clone(), result))
                 }
@@ -825,6 +828,7 @@ async fn retained_capture_uses_the_evaluator_actor_for_document_access() {
         fields: vec!["request_id".into()],
         signer: false,
         signed_by: None,
+        node: None,
     }];
     let owner_rows = run_captures(
         &home.node,
@@ -937,42 +941,13 @@ fn capture_request_binding_requires_the_current_stage_request() {
 
 #[nuclei::test]
 async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
-    use crate::runner::embedded::executor::install::install;
-    use crate::runner::embedded::executor::tests::{
-        frozen_binding, materialized_digest, write_slot_pack,
-    };
+    use crate::runner::embedded::executor::tests::configured_trial;
     use crate::runner::embedded::live::LiveObserver;
-    use crate::runner::executor::{StageSpec, TrialSpec};
+    use crate::runner::executor::StageSpec;
 
     let dir = tempfile::tempdir().unwrap();
-    let pack = dir.path().join("pack");
-    write_slot_pack(&pack, "gents:inference-slot:primary");
-    let mut home = EmbeddedHome::create_temp("backend-capture").await.unwrap();
-    let evaluator = Arc::new(
-        gents_store::identity::KeyIdentity::load_or_create(dir.path().join("evaluator.key"), None)
-            .unwrap(),
-    );
-    let evaluator_did = gents_store::identity::NodeIdentity::did(evaluator.as_ref()).to_owned();
-    let capability = evaluator.client_signing_capability().unwrap();
-    home.set_evaluator(evaluator, capability);
-    let spec = TrialSpec {
-        pack_digest: materialized_digest(&pack),
-        pack_dir: pack,
-        inference: frozen_binding(json!("frozen-profile")),
-        agent_slot: "subject".into(),
-        evaluator_did: evaluator_did.clone(),
-        ..TrialSpec::empty_for_tests("backend-capture")
-    };
-    install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &[],
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
-    let access = home.client_access(&evaluator_did).unwrap();
+    let (home, spec, _) = configured_trial(dir.path(), "backend-capture").await;
+    let access = home.client_access(&spec.evaluator_did).unwrap();
     let fields = vec!["backend_id".into(), "endpoint".into(), "enabled".into()];
     let filter = json!({"_and": [
         {"node_did": {"_eq": "$trial"}},
@@ -1024,6 +999,7 @@ async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: vec![Capture::Documents {
             name: "backends".into(),
             collection: "InferenceBackend".into(),
@@ -1031,9 +1007,13 @@ async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
             fields,
             signer: false,
             signed_by: None,
+            node: None,
         }],
     }];
-    let live = LiveObserver::new(&home.node, &access, home.did(), &stages)
+    let scope = crate::runner::embedded::executor::scope::TrialScopeHandle::new(
+        crate::runner::embedded::executor::scope::TrialScope::new(home.did(), "backend-session"),
+    );
+    let live = LiveObserver::new(&access, home.did(), &scope, &stages)
         .await
         .snapshot()
         .await
@@ -1075,6 +1055,7 @@ async fn a_schema_capture_carries_the_policy_a_collection_is_bound_to() {
         &[Capture::Schema {
             name: "schema".into(),
             collections: vec!["Parcel".into(), "Loose".into()],
+            node: None,
         }],
         CaptureBindings::default(),
     )
@@ -1168,6 +1149,7 @@ async fn a_documents_capture_names_each_rows_signers_and_keeps_one_signers_rows(
         fields: vec!["label".into()],
         signer,
         signed_by,
+        node: None,
     };
     let workspace = tempfile::tempdir().unwrap();
     let captures = run_captures_with_access(

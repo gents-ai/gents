@@ -380,13 +380,13 @@ impl ToolCallLifecycle {
                     // Applied after the terminal compare so a lost compare
                     // writes nothing; a failure rolls the terminal back too.
                     if let (true, Some(pending)) = (published, &plugin_writes) {
-                        let stamps = crate::plugin::data::StampContext::ToolOutput {
+                        let stamps = gents_plugin_exec::data::StampContext::ToolOutput {
                             caller_did: actor_did.clone(),
                             session_id: session_id.clone(),
                             request_doc_id: request_doc_id.clone(),
                             tool_call_doc_id: doc_id.clone(),
                         };
-                        crate::plugin::application_write::apply_plugin_writes_in_txn(
+                        gents_plugin_exec::application_write::apply_plugin_writes_in_txn(
                             txn,
                             &pending.actor,
                             &pending.grant,

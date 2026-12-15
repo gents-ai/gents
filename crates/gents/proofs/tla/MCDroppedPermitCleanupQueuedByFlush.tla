@@ -1,4 +1,0 @@
----- MODULE MCDroppedPermitCleanupQueuedByFlush ----
-EXTENDS DroppedPermitCleanup
-
-====

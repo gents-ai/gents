@@ -35,3 +35,10 @@ pub fn composition() -> gents_store::node_extension::Extensions {
         .expect("a fresh composition holds no callback selection");
     extensions
 }
+
+pub fn compose_endpoint(
+    endpoint: gents_store::config_client::GraphqlEndpoint,
+) -> Result<gents_store::config_client::GraphqlEndpoint, gents_store::node_extension::ExtensionError>
+{
+    endpoint.with_extensions(&composition())
+}

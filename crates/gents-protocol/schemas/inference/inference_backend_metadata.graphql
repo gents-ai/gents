@@ -1,4 +1,4 @@
-type InferenceBackendMetadata @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "backend_id"], unique: true) {
+type InferenceBackendMetadata @policy(id: "$household", resource: "shared_inference_backends") @index(fields: ["node_did", "backend_id"], unique: true) {
     backend_id: String
     node_did: String @index
     creation_nonce: String

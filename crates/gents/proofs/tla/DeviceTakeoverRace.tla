@@ -1,6 +1,6 @@
 ---- MODULE DeviceTakeoverRace ----
 \* lean: TermApproval.approvers
-\* crates: gents-store, gents-p2p
+\* crates: gents-shared-home
 EXTENDS LeanDecision_TermApproval, FiniteSets, Naturals
 
 \* The old active device is unreachable. Asymmetric observations can send

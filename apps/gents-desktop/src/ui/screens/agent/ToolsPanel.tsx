@@ -1,7 +1,7 @@
+import { supportsLoopback } from "./automation";
 import type { NodeView } from "../../../hooks/fleetStore";
 import type { Tools, AgentTargetDocument } from "@source-inc/gents-desktop-client";
 import { deleteBlocker } from "./dependents";
-import { navigate } from "@/lib/router";
 import {
   AreaRow,
   ChoiceRow,
@@ -18,9 +18,8 @@ import {
   problemOf,
   useDraft,
 } from "./draft";
-import { NEW_ITEM } from "./draftItems";
-import { NewItemPage } from "./NewItemPage";
-import { DeleteButton, ListDetail } from "./ListDetail";
+import { CrudPanel, sectionRoute, type ItemDraft } from "./CrudPanel";
+import { DeleteButton } from "./ListDetail";
 import { Group, Unfold } from "./rows";
 import { ToolsSummary, ToolsUsedBy } from "./ToolsSummary";
 import {
@@ -204,7 +203,7 @@ export function ToolsEditor({
   deployment: NodeView;
   embedded?: boolean;
   tools: Tools;
-  draft?: { onSaved: (toolsId: string) => void; onCancel: () => void };
+  draft?: ItemDraft;
 }) {
   const { changeConfig } = useApp().actions;
   const [invalidLimits, setInvalidLimits] = useState<Record<string, string>>({});
@@ -222,11 +221,6 @@ export function ToolsEditor({
   const limitError = Object.values(invalidLimits).length
     ? `${Object.values(invalidLimits).join(", ")} must be a positive whole number`
     : null;
-  const base = {
-    name: "agent" as const,
-    nodeDid: deployment.nodeDid,
-    section: "tools",
-  };
   const saved = {
     displayName: tools.display_name ?? "",
     root: tools.host?.root ?? "",
@@ -261,6 +255,15 @@ export function ToolsEditor({
       );
       const advancedHost =
         advanced.host && typeof advanced.host === "object" ? advanced.host : {};
+      if (
+        next.bash !== "Off" &&
+        advancedHost.bash?.network_mode === "loopback" &&
+        !supportsLoopback(next.bash, advancedHost.bash.execution_mode)
+      ) {
+        throw new Error(
+          "Localhost access requires workspace write or artifact write execution with command access.",
+        );
+      }
       const document: Tools = {
         ...tools,
         ...advanced,
@@ -308,6 +311,23 @@ export function ToolsEditor({
   const id = (f: string) => `${tools.tools_id}-${f}`;
   /* its own page opens on what the tools allow; a sheet keeps the form */
   const page = !embedded && !draftMode;
+  const draftBash = (() => {
+    try {
+      const parsed = JSON.parse(d.draft.advanced) as Partial<Tools>;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return {
+          executionMode: parsed.host?.bash?.execution_mode ?? null,
+          networkMode: parsed.host?.bash?.network_mode ?? null,
+        };
+      }
+    } catch {
+      /* keep saved bash settings while canonical JSON is temporarily invalid */
+    }
+    return {
+      executionMode: tools.host?.bash?.execution_mode ?? null,
+      networkMode: tools.host?.bash?.network_mode ?? null,
+    };
+  })();
   const identity = (
     <>
       {!draftMode && (
@@ -335,6 +355,8 @@ export function ToolsEditor({
               files: d.draft.files,
               bash: d.draft.bash,
               root: d.draft.root,
+              executionMode: draftBash.executionMode,
+              networkMode: draftBash.networkMode,
             }}
             edit={{
               open: editing,
@@ -389,6 +411,7 @@ export function ToolsEditor({
         />
       </Group>
       <ToolGroupControls
+        bashMode={d.draft.bash}
         key={controlsGeneration}
         onInvalid={reportInvalidLimit}
 
@@ -472,7 +495,7 @@ export function ToolsEditor({
         <DeleteButton
           label={tools.display_name ?? tools.tools_id}
           blocked={deleteBlocker(deployment, "tools", tools.tools_id)}
-          base={base}
+          base={sectionRoute(deployment.nodeDid, "tools")}
           onDelete={() =>
             changeConfig("deleteToolsConfig", {
               toolsId: tools.tools_id,
@@ -493,21 +516,14 @@ export function ToolsPanel({
   item?: string;
 }) {
   const { changeConfig } = useApp().actions;
-  const base = {
-    name: "agent" as const,
-    nodeDid: deployment.nodeDid,
-    section: "tools",
-  };
-  if (item === NEW_ITEM && !deployment.tools.some((t) => t.tools_id === NEW_ITEM))
-    return (
-      <NewToolsPage key={deployment.nodeDid} deployment={deployment} base={base} />
-    );
   return (
-    <ListDetail
-      base={base}
+    <CrudPanel
+      deployment={deployment}
+      section="tools"
       item={item}
-      rows={deployment.tools.map((t) => ({
-        id: t.tools_id,
+      entries={deployment.tools}
+      idOf={(t) => t.tools_id}
+      row={(t, base) => ({
         title: t.display_name ?? t.tools_id,
         meta: t.host?.files?.mode ?? "no host tools",
         tags: t.tags,
@@ -536,42 +552,18 @@ export function ToolsPanel({
             blocked={deleteBlocker(deployment, "tools", t.tools_id)}
           />
         ),
-      }))}
+      })}
       createLabel="New tools"
       empty="No Tools documents. An agent reaches tools only through its context."
-      onCreate={() => navigate({ ...base, item: NEW_ITEM })}
-      detail={(id) => {
-        const tools = deployment.tools.find((t) => t.tools_id === id)!;
-        return (
-          <ToolsEditor
-            key={tools.tools_id}
-
-            deployment={deployment}
-            tools={tools}
-          />
-        );
-      }}
+      back="Tools"
+      fresh={() => ({
+        ...newToolsDocument(deployment),
+        display_name: "New tools",
+        tags: null,
+      })}
+      editor={(tools, draft) => (
+        <ToolsEditor deployment={deployment} tools={tools} draft={draft} />
+      )}
     />
-  );
-}
-
-function NewToolsPage({
-  deployment,
-  base,
-}: {
-  deployment: NodeView;
-  base: { name: "agent"; nodeDid: string; section: string };
-}) {
-  const [tools] = useState<Tools>(() => ({
-    tools_id: newId("tools"),
-    node_did: deployment.nodeDid,
-    display_name: "New tools",
-    host: { files: { mode: "ReadOnly" }, bash: { mode: "Off" } },
-    tags: null,
-  }));
-  return (
-    <NewItemPage base={base} back="Tools">
-      {(draft) => <ToolsEditor deployment={deployment} tools={tools} draft={draft} />}
-    </NewItemPage>
   );
 }

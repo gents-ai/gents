@@ -38,6 +38,16 @@ pub trait Recorder: Send + Sync {
     ) -> Result<Option<EvalReport>> {
         Ok(None)
     }
+
+    async fn invalidate_run(
+        &self,
+        _owner: &str,
+        _run_id: &str,
+        _by: &str,
+        _reason: &str,
+    ) -> Result<()> {
+        Ok(())
+    }
 }
 
 pub struct DocumentRecorder<'a> {
@@ -94,6 +104,17 @@ impl Recorder for DocumentRecorder<'_> {
         load_report(self.access, owner, runs_dir, run_id)
             .await
             .map(Some)
+    }
+
+    async fn invalidate_run(
+        &self,
+        owner: &str,
+        run_id: &str,
+        by: &str,
+        reason: &str,
+    ) -> Result<()> {
+        let _write = self.writes.lock().await;
+        crate::invalidate_run(self.access, owner, run_id, by, reason).await
     }
 }
 

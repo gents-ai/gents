@@ -227,7 +227,7 @@
       "crates/gents-session/src/request/lifecycle/claim.rs",
       "crates/gents-session/src/request/lifecycle/queue/atomic_inputs.rs",
       "crates/gents-session/src/request/lifecycle/execution_lease.rs",
-      "crates/gents-toolcalls/src/background/diagnostics.rs"
+      "crates/gents-session/src/background_diagnostics.rs"
     ],
     "consumer_paths": ["crates/gents-session/src/request/lifecycle/queue/tests/background_completion.rs"],
     "native_status": "pending",

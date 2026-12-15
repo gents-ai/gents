@@ -218,5 +218,25 @@ async fn session_history_snapshot_reports_recent_agent_sessions() {
     )
     .await
     .unwrap_err();
-    assert!(error.to_string().contains("unsupported sessions action"));
+    let msg = error.to_string();
+    assert!(
+        msg.contains("unsupported sessions action") && msg.contains("transcript"),
+        "{msg}"
+    );
+
+    let doc_id_err = Tool::call(
+        &tool,
+        serde_json::from_value(
+            serde_json::json!({"argv": ["transcript", "bae-00000000-0000-0000-0000-000000000001"]}),
+        )
+        .unwrap(),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        doc_id_err.contains("_docID") && doc_id_err.contains("session_id"),
+        "{doc_id_err}"
+    );
 }

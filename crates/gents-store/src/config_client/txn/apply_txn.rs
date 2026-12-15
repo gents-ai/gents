@@ -10,7 +10,7 @@ use super::native::NativeOperationTracker;
 #[cfg(test)]
 use super::rollback::RollbackDropCleanupPause;
 use super::rollback::{
-    begin_embedded_owned, begin_http_owned, EmbeddedBegin, EmbeddedOwnerHandles, RollbackOnDrop,
+    begin_embedded_owned, begin_http_detached, EmbeddedBegin, EmbeddedOwnerHandles, RollbackOnDrop,
 };
 use super::{ConfigClientError, GraphqlEndpoint, Result};
 use crate::config_client::write_telemetry::WriteOperation;
@@ -42,6 +42,7 @@ pub struct ConfigApplyTxn<'a> {
     pub(super) operation: Option<&'static str>,
     pub(super) contends_with_request_siblings: AtomicBool,
     pub(super) client_signed_write_dispatched: AtomicBool,
+    pub(super) changed_relationships: AtomicBool,
     pub(super) relationship_fence_epoch: u64,
     pub(super) relationship_grant_seq: u64,
     pub(super) relationship_grants: Mutex<Vec<ConfigRelationshipGrant>>,
@@ -87,6 +88,7 @@ impl RevocationCommitGuard {
     }
 }
 
+#[derive(Clone)]
 pub(super) enum EmbeddedTransactionPurpose {
     Mutation,
     VerifiedClient,
@@ -352,6 +354,7 @@ impl<'a> ConfigApplyTxn<'a> {
             affected_documents: AtomicU64::new(0),
             contends_with_request_siblings: AtomicBool::new(false),
             client_signed_write_dispatched: AtomicBool::new(false),
+            changed_relationships: AtomicBool::new(false),
             relationship_fence_epoch,
             relationship_grant_seq,
             relationship_grants: Mutex::new(Vec::new()),
@@ -381,7 +384,7 @@ impl<'a> ConfigApplyTxn<'a> {
             WriteOperation::new("test.execution_renewal")?,
             Arc::new(AtomicBool::new(false)),
             EmbeddedTransactionPurpose::ExecutionRenewal(Arc::new(
-                NativeOperationTracker::default(),
+                NativeOperationTracker::for_renewal(),
             )),
         )
         .await
@@ -401,7 +404,7 @@ impl<'a> ConfigApplyTxn<'a> {
             WriteOperation::new("test.execution_renewal")?,
             Arc::new(AtomicBool::new(false)),
             EmbeddedTransactionPurpose::ExecutionRenewal(Arc::new(
-                NativeOperationTracker::default(),
+                NativeOperationTracker::for_renewal(),
             )),
         )
         .await
@@ -489,6 +492,7 @@ impl<'a> ConfigApplyTxn<'a> {
                 affected_documents: AtomicU64::new(0),
                 contends_with_request_siblings: AtomicBool::new(false),
                 client_signed_write_dispatched: AtomicBool::new(false),
+                changed_relationships: AtomicBool::new(false),
                 relationship_fence_epoch: 0,
                 relationship_grant_seq: 0,
                 relationship_grants: Mutex::new(Vec::new()),
@@ -507,20 +511,8 @@ impl<'a> ConfigApplyTxn<'a> {
                 operation: None,
             });
         }
-        let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
-        let begin_endpoint = endpoint.clone();
-        nuclei::spawn(async move {
-            let outcome =
-                begin_http_owned(begin_endpoint, cancellation_rollback_scheduled, read_only).await;
-            // If the caller dropped before receiving the handle, `send` drops
-            // `RollbackOnDrop` immediately so the server-side transaction rolls back.
-            let _ = done_tx.send(outcome);
-        })
-        .detach();
         let (client, id, relationship_fence_epoch, rollback_on_drop) =
-            done_rx.await.map_err(|_| {
-                ConfigClientError::BeginTask("transaction begin task did not complete".to_owned())
-            })??;
+            begin_http_detached(endpoint, cancellation_rollback_scheduled, read_only).await?;
         let txn = Self {
             backend: TxnBackend::Http {
                 endpoint,
@@ -531,6 +523,7 @@ impl<'a> ConfigApplyTxn<'a> {
             affected_documents: AtomicU64::new(0),
             contends_with_request_siblings: AtomicBool::new(false),
             client_signed_write_dispatched: AtomicBool::new(false),
+            changed_relationships: AtomicBool::new(false),
             relationship_fence_epoch,
             relationship_grant_seq: 0,
             relationship_grants: Mutex::new(Vec::new()),

@@ -133,19 +133,13 @@ pub fn setup(app: &mut tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-fn focused_window(app: &AppHandle) -> Option<WebviewWindow> {
-    app.webview_windows()
-        .into_values()
-        .find(|window| window.is_focused().unwrap_or(false))
-}
-
 /// The view the app's menus act on: the one with focus, or the main view
 /// while a plugin's own window has focus. That window is one page, never a
 /// tab or a view of the app, so a tab is opened beside the main view and the
 /// tab commands move the main view's tabs; a main view closed out of sight
 /// is left there.
 fn menu_window(app: &AppHandle) -> Option<WebviewWindow> {
-    let focused = focused_window(app)?;
+    let focused = super::focus::focused_window(app)?;
     if !super::plugin_window::is_page_window(focused.label()) {
         return Some(focused);
     }
@@ -159,7 +153,7 @@ pub fn handle_menu(app: &AppHandle, action: &str) -> tauri::Result<()> {
     } else if let Some(step) = action.strip_prefix("zoom-") {
         // the page owns its zoom, so it is remembered with the viewer's
         // other preferences and reaches the other windows from there
-        if let Some(window) = focused_window(app) {
+        if let Some(window) = super::focus::focused_window(app) {
             return app.emit_to(window.label(), "zoom", step);
         }
     } else if let Some(window) = menu_window(app) {

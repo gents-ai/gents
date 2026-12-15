@@ -1,8 +1,5 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::Value;
-use std::fs;
-use std::path::PathBuf;
-use std::time::Duration;
 use uuid::Uuid;
 
 use gents_protocol::output::{
@@ -16,52 +13,10 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use crate::support::graphql::graphql_mutation_with_variables;
 use crate::support::*;
 
-struct ResponseTestRuntime {
-    _tempdir: tempfile::TempDir,
-    home_dir: PathBuf,
-    _mock_endpoint: gents_inference::test_support::scripted_backend::ScriptedBackend,
-    _serve: ServeProcess,
-    graphql: String,
-    node_did: String,
-}
-
-async fn start_response_runtime(label: &str) -> Result<ResponseTestRuntime> {
-    let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
-    fs::create_dir_all(&home_dir)?;
-
-    let model_name = format!("mock-response-{label}-{}", Uuid::new_v4().simple());
-    let mock_endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
-            .start()?;
-    let agent_name = format!("cli-response-{label}-{}", Uuid::new_v4().simple());
-    let init = run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            &agent_name,
-            "--model-name",
-            &model_name,
-            "--inference-url",
-            mock_endpoint.endpoint(),
-        ],
-    )?;
-    let node_did = node_did_from_init(&init)?;
-    let port = allocate_port()?;
-    let graphql = graphql_url(port);
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
-
-    Ok(ResponseTestRuntime {
-        _tempdir: tempdir,
-        home_dir,
-        _mock_endpoint: mock_endpoint,
-        _serve: serve,
-        graphql,
-        node_did,
-    })
+async fn start_response_runtime(label: &str) -> Result<CliServedMockHome> {
+    CliServedMockHome::builder(format!("response-{label}"))
+        .boot()
+        .await
 }
 
 struct MaterializedResponse<'a> {
@@ -74,18 +29,18 @@ struct MaterializedResponse<'a> {
 }
 
 async fn create_fixture_request(
-    runtime: &ResponseTestRuntime,
+    runtime: &CliServedMockHome,
     request_id: &str,
     session_id: &str,
     lifecycle_state: RequestLifecycleState,
 ) -> Result<String> {
     let now = chrono::Utc::now().to_rfc3339();
     let request = graphql_query(
-        &runtime.graphql,
+        runtime.graphql(),
         &format!(
             r#"mutation{{create_AgentRequest(input:{{purpose: "normal", request_id:"{}",node_did:"{}",requester_did:null,session_id:"{}",agent_did:"response-test",content:"test request",created_at:"{}",lifecycle_state:"{}"}}){{_docID}}}}"#,
             escape_graphql_string(request_id),
-            escape_graphql_string(&runtime.node_did),
+            escape_graphql_string(runtime.node_did()),
             escape_graphql_string(session_id),
             escape_graphql_string(&now),
             escape_graphql_string(lifecycle_state.as_str()),
@@ -99,7 +54,7 @@ async fn create_fixture_request(
 }
 
 async fn stamp_terminal_message(
-    runtime: &ResponseTestRuntime,
+    runtime: &CliServedMockHome,
     request_doc_id: &str,
     message_doc_id: &str,
     lifecycle_state: RequestLifecycleState,
@@ -111,7 +66,7 @@ async fn stamp_terminal_message(
     })?;
     let now = chrono::Utc::now().to_rfc3339();
     graphql_mutation_with_variables(
-            &ConfigAccess::Graphql(crate::support::graphql::served_endpoint(&runtime.graphql)),
+            &ConfigAccess::Graphql(crate::support::graphql::served_endpoint(runtime.graphql())),
             r#"mutation($request_doc_id: ID!, $terminal_output: JSON, $lifecycle_state: String!, $now: String!) {
                 update_AgentRequest(
                     filter: { _docID: { _eq: $request_doc_id } }
@@ -130,7 +85,7 @@ async fn stamp_terminal_message(
 }
 
 async fn insert_materialized_response(
-    runtime: &ResponseTestRuntime,
+    runtime: &CliServedMockHome,
     fixture: MaterializedResponse<'_>,
 ) -> Result<String> {
     use gents_protocol::output::rows::{
@@ -148,7 +103,7 @@ async fn insert_materialized_response(
         stamp_terminal_selection,
     } = fixture;
     let now = chrono::Utc::now().to_rfc3339();
-    let access = ConfigAccess::Graphql(crate::support::graphql::served_endpoint(&runtime.graphql));
+    let access = ConfigAccess::Graphql(crate::support::graphql::served_endpoint(runtime.graphql()));
 
     let request_doc_id =
         create_fixture_request(runtime, request_id, session_id, lifecycle_state).await?;
@@ -193,7 +148,7 @@ async fn insert_materialized_response(
     let has_data = !runs.is_empty();
     let stream_bytes = runs.iter().map(|run| u64::from(run.bytes)).collect();
     let segment = OutputSegment {
-        node_did: runtime.node_did.clone(),
+        node_did: runtime.node_did().to_owned(),
         requester_did: None,
         session_id: session_id.to_owned(),
         request_doc_id: request_doc_id.clone(),
@@ -248,13 +203,13 @@ async fn insert_materialized_response(
     let header = TranscriptMessage {
         native_request_id: None,
         message_key: gents_session::session::sequence_message_key(
-            &runtime.node_did,
+            runtime.node_did(),
             session_id,
             None,
             1,
         ),
         session_id: session_id.to_owned(),
-        node_did: runtime.node_did.clone(),
+        node_did: runtime.node_did().to_owned(),
         requester_did: None,
         request_doc_id: Some(request_doc_id.clone()),
         publication: MessagePublication::RequestExecution {
@@ -282,31 +237,31 @@ async fn insert_materialized_response(
     Ok(message_doc_id)
 }
 
-fn response_show(runtime: &ResponseTestRuntime, request_id: &str) -> Result<Value> {
+fn response_show(runtime: &CliServedMockHome, request_id: &str) -> Result<Value> {
     run_cli_json(
-        &runtime.home_dir,
+        runtime.home_dir(),
         &[
             "utils",
             "debug",
             "response",
             "show",
             "--graphql",
-            &runtime.graphql,
+            runtime.graphql(),
             request_id,
         ],
     )
 }
 
-fn response_wait(runtime: &ResponseTestRuntime, request_id: &str) -> Result<Value> {
+fn response_wait(runtime: &CliServedMockHome, request_id: &str) -> Result<Value> {
     run_cli_json(
-        &runtime.home_dir,
+        runtime.home_dir(),
         &[
             "utils",
             "debug",
             "response",
             "wait",
             "--graphql",
-            &runtime.graphql,
+            runtime.graphql(),
             "--timeout-secs",
             "5",
             "--poll-secs",
@@ -317,19 +272,19 @@ fn response_wait(runtime: &ResponseTestRuntime, request_id: &str) -> Result<Valu
 }
 
 fn response_wait_failure(
-    runtime: &ResponseTestRuntime,
+    runtime: &CliServedMockHome,
     request_id: &str,
     timeout_secs: &str,
 ) -> Result<String> {
     run_cli_failure_stderr(
-        &runtime.home_dir,
+        runtime.home_dir(),
         &[
             "utils",
             "debug",
             "response",
             "wait",
             "--graphql",
-            &runtime.graphql,
+            runtime.graphql(),
             "--timeout-secs",
             timeout_secs,
             "--poll-secs",
@@ -340,7 +295,7 @@ fn response_wait_failure(
 }
 
 async fn assert_invalid_terminal_selection(
-    runtime: &ResponseTestRuntime,
+    runtime: &CliServedMockHome,
     request_id: &str,
 ) -> Result<()> {
     let shown = response_show(runtime, request_id)?;
@@ -385,14 +340,14 @@ async fn response_show_hydrates_materialized_content_like_response_wait() -> Res
 
     let shown = response_show(&runtime, &request_id)?;
     let waited = run_cli_json(
-        &runtime.home_dir,
+        runtime.home_dir(),
         &[
             "utils",
             "debug",
             "response",
             "wait",
             "--graphql",
-            &runtime.graphql,
+            runtime.graphql(),
             "--timeout-secs",
             "5",
             "--poll-secs",

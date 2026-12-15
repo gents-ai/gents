@@ -1,3 +1,0 @@
----- MODULE MCClientAccessRecoveryExpiredReplay ----
-EXTENDS ClientAccessRecovery
-====

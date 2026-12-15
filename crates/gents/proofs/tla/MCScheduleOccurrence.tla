@@ -1,4 +1,0 @@
----- MODULE MCScheduleOccurrence ----
-EXTENDS ScheduleOccurrence
-
-====

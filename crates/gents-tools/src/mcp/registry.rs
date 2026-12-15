@@ -41,7 +41,7 @@ pub async fn configured_mcp_services_on(
         return Err(RegistryReadError::MissingNode);
     }
     let services = access
-        .read_view(&super::views::Services {
+        .read_view(&gents_documents::views::mcp::Services {
             node_did,
             service_id: None,
             enabled_only: false,
@@ -63,7 +63,7 @@ pub(crate) async fn configured_mcp_service_on(
         return Err(RegistryReadError::MissingService);
     }
     let services = access
-        .read_view(&super::views::Services {
+        .read_view(&gents_documents::views::mcp::Services {
             node_did,
             service_id: Some(service_id),
             enabled_only: false,

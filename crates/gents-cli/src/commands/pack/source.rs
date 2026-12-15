@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use gents_pack::pack::resolved_pack::{materialize_cached_pack, resolve_pack_source, ResolvedPack};
+use gents_pack::pack::resolved_pack::{materialize_cached_pack, resolve_pack_source};
 use gents_pack::pack::PackManifest;
 
 pub(crate) struct SubjectPack {
@@ -97,18 +97,6 @@ pub(super) fn names_a_directory(spec: &str) -> bool {
     !archive
         && (spec.starts_with(['.', '/', '~'])
             || (spec.contains(std::path::is_separator) && path.is_dir()))
-}
-
-pub(super) fn asset_cache_root(
-    home: &std::path::Path,
-    pack: &ResolvedPack,
-) -> Result<std::path::PathBuf> {
-    gents_pack::pack::materialize::cache_root(
-        home,
-        &pack.manifest().metadata.namespace,
-        &pack.manifest().name,
-        pack.digest(),
-    )
 }
 
 #[cfg(test)]

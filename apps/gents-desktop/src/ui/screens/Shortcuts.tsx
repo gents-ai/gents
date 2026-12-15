@@ -32,8 +32,6 @@ import { useCommandKeys } from "@/commands/dispatch";
 import "./SearchPalette";
 import { IN_DESKTOP, IS_MAC, MOD } from "./shortcutKeys";
 
-export { MOD } from "./shortcutKeys";
-
 /* keys handled where they apply rather than as commands, named here so the
    reference is whole */
 const ELSEWHERE: [string, string][] = [

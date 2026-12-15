@@ -1,4 +1,0 @@
----- MODULE MCDiagnosedReadiness ----
-EXTENDS DiagnosedReadiness
-
-====

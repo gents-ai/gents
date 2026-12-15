@@ -261,6 +261,7 @@ export type SessionHeader = Pick<
   | "agentDid"
   | "turnState"
   | "inferenceActivity"
+  | "inferenceRefusedModel"
   | "latestRequestId"
   | "pendingTurn"
   | "queuedTurns"
@@ -276,6 +277,7 @@ export function headerOf(session: DesktopSessionSnapshot | null): SessionHeader 
     agentDid: session.agentDid,
     turnState: session.turnState,
     inferenceActivity: session.inferenceActivity,
+    inferenceRefusedModel: session.inferenceRefusedModel,
     latestRequestId: session.latestRequestId,
     pendingTurn: session.pendingTurn,
     queuedTurns: session.queuedTurns,

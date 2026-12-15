@@ -1,4 +1,0 @@
----- MODULE MCSessionHeadObservationNoTerminalizationOrder ----
-EXTENDS SessionHeadObservation
-
-====

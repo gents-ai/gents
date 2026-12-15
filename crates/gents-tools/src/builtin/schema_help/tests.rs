@@ -4,6 +4,8 @@ use crate::surface::{AgentToolSurfaceConfig, ResolvedToolSelection, ToolCeiling}
 use gents_loop::tool::Tool;
 use gents_protocol::tool_names::DB_TOOL_NAME;
 
+mod views;
+
 fn args(value: Value) -> SchemaParams {
     serde_json::from_value(value).unwrap()
 }
@@ -1339,6 +1341,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
                 source: None,
                 source_history: Vec::new(),
                 created_collections: Vec::new(),
+                pack_identity: Default::default(),
             },
         )
         .unwrap();
@@ -1637,10 +1640,15 @@ async fn schema_definition_names_resources_and_verbs() {
     let tool = DbTool::for_schema(SchemaTool::new(db.node.clone()));
     let def = Tool::definition(&tool, String::new()).await;
     assert_eq!(def.name, DB_TOOL_NAME);
-    for expected in ["schema", "query", "mutate", "p2p"] {
+    assert!(
+        def.description.contains("schema"),
+        "missing \"schema\" in description: {}",
+        def.description
+    );
+    for ungranted in ["query", "mutate", "p2p"] {
         assert!(
-            def.description.contains(expected),
-            "missing {expected:?} in description: {}",
+            !def.description.contains(ungranted),
+            "ungranted {ungranted:?} leaked in schema-only description: {}",
             def.description
         );
     }
@@ -1997,63 +2005,16 @@ async fn schema_read_only_aliases_execute_while_mutations_stay_strict() {
         .await
         .unwrap();
 
-    for list_call in [
-        json!({"argv": ["collections"]}),
-        json!({"argv": ["collections", "list"]}),
-    ] {
-        let listed = call(&tool, list_call.clone()).await;
-        assert!(
-            listed["collections"]
-                .as_array()
-                .unwrap()
-                .contains(&json!("AliasDelivery")),
-            "{list_call}: {listed}"
-        );
-    }
-
-    let all_listed = call(
-        &tool,
-        json!({"argv": ["collections"], "options": {"scope": "all"}}),
-    )
-    .await;
+    // Every alias spelling is replayed by schema_read_aliases_conform_to_lean;
+    // this is the live wiring check for one read alias per surface.
+    let listed = call(&tool, json!({"argv": ["collections"]})).await;
     assert!(
-        all_listed["collections"]
+        listed["collections"]
             .as_array()
             .unwrap()
             .contains(&json!("AliasDelivery")),
-        "{all_listed}"
+        "{listed}"
     );
-
-    for get_call in [
-        json!({"argv": ["collections", "get", "AliasDelivery"]}),
-        json!({"argv": ["collections", "describe", "AliasDelivery"]}),
-        json!({"argv": ["collections", "show", "AliasDelivery"]}),
-        json!({"argv": ["collection", "describe", "AliasDelivery"]}),
-        json!({"argv": ["collection", "show", "AliasDelivery"]}),
-        json!({"argv": ["collections", "get"], "target_id": "AliasDelivery"}),
-        json!({"argv": ["collection", "describe"], "target_id": "AliasDelivery"}),
-    ] {
-        let inspected = call(&tool, get_call.clone()).await;
-        assert_eq!(
-            inspected["collection"]["Name"], "AliasDelivery",
-            "{get_call}: {inspected}"
-        );
-    }
-
-    for versions_call in [
-        json!({"argv": ["versions", "list"]}),
-        json!({"argv": ["versions", "list", "AliasDelivery"]}),
-    ] {
-        let versions = call(&tool, versions_call.clone()).await;
-        assert!(
-            versions["versions"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|version| version["Name"] == "AliasDelivery"),
-            "{versions_call}: {versions}"
-        );
-    }
 
     let via_db: Value = serde_json::from_str(
         &db_tool
@@ -2081,44 +2042,11 @@ async fn schema_read_only_aliases_execute_while_mutations_stay_strict() {
         .expect("create preview digest")
         .to_owned();
 
-    let update_patch = json!([{"op": "add", "path": "/AliasDelivery/Fields/-", "value": {"Name": "note", "Kind": "String"}}]);
-    let update_preview = call(
-        &tool,
-        json!({
-            "argv": ["collection", "preview", "update", "AliasDelivery"],
-            "options": {"patch": update_patch}
-        }),
-    )
-    .await;
-    let update_digest = update_preview["next_call"]["args"]["options"]["digest"]
-        .as_str()
-        .expect("update preview digest")
-        .to_owned();
-
-    let remove_preview = call(
-        &tool,
-        json!({"argv": ["collection", "preview", "remove", "AliasDelivery"]}),
-    )
-    .await;
-    let remove_digest = remove_preview["next_call"]["args"]["options"]["digest"]
-        .as_str()
-        .expect("remove preview digest")
-        .to_owned();
-
+    // A mutation spelling stays strict even with a fresh preview digest: the
+    // call is corrected, never executed.
     for mutation in [
         json!({"argv": ["collections", "create"], "options": {"sdl": create_sdl, "digest": create_digest}}),
-        json!({"argv": ["collections", "update", "AliasDelivery"], "options": {"patch": update_patch, "digest": update_digest}}),
-        json!({"argv": ["collections", "remove", "AliasDelivery"], "options": {"digest": remove_digest}}),
         json!({"argv": ["collections", "materialize", "AliasDelivery"]}),
-        json!({"argv": ["collections", "empty", "AliasDelivery"]}),
-        json!({"argv": ["collections", "add"], "options": {"sdl": create_sdl}}),
-        json!({"argv": ["collections", "delete", "AliasDelivery"]}),
-        json!({"argv": ["collection", "add"], "options": {"sdl": create_sdl}}),
-        json!({"argv": ["collection", "delete", "AliasDelivery"]}),
-        json!({"argv": ["versions", "activate", "v1"]}),
-        json!({"argv": ["views", "create"], "options": {"query": "AliasDelivery { reference }", "sdl": "type AliasView { reference: String }"}}),
-        json!({"argv": ["migrations", "set"], "options": {"config": {}}}),
-        json!({"argv": ["batches"], "options": {"operations": []}}),
     ] {
         let refused = refusal(&tool, mutation.clone()).await;
         let msg = refused["error"].as_str().unwrap_or_default();
@@ -2133,19 +2061,146 @@ async fn schema_read_only_aliases_execute_while_mutations_stay_strict() {
         .await
         .unwrap()
         .is_none());
-    let still_present = ConfigAccess::local(node.clone())
-        .collection_version("AliasDelivery")
-        .await
-        .unwrap()
-        .expect("AliasDelivery must not be removed");
     assert!(
-        still_present["Fields"]
+        ConfigAccess::local(node.clone())
+            .collection_version("AliasDelivery")
+            .await
+            .unwrap()
+            .is_some(),
+        "AliasDelivery must not be removed"
+    );
+
+    // view list works read-only and lists active views; plural views list self-corrects cleanly.
+    let _ = apply(
+        &tool,
+        json!({"argv":["view","create"],"options":{"query":"AliasDelivery { reference }","sdl":"type AliasView @materialized(if: false) { reference: String }"}}),
+    )
+    .await;
+    let listed_views = call(&tool, json!({"argv": ["view", "list"]})).await;
+    let views = listed_views["views"].as_array().unwrap();
+    assert!(
+        views
+            .iter()
+            .any(|v| v["Name"] == "AliasView" && v["SourceCollection"] == "AliasDelivery"),
+        "{listed_views}"
+    );
+    let plural_views = refusal(&tool, json!({"argv": ["views", "list"]})).await;
+    assert_eq!(
+        plural_views["recovery"]["args"]["argv"],
+        json!(["schema", "view", "list"]),
+        "{plural_views}"
+    );
+    let recovered_views = call(&tool, plural_views["recovery"]["args"].clone()).await;
+    assert!(
+        recovered_views["views"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|field| field["Name"] != "note"),
-        "AliasDelivery must not be mutated: {still_present}"
+            .any(|v| v["Name"] == "AliasView"),
+        "{recovered_views}"
     );
+
+    // collection get with scope/sdl does not falsely blame missing positional NAME.
+    for opt in [json!({"scope": "all"}), json!({"sdl": true})] {
+        let refused = refusal(
+            &tool,
+            json!({"argv": ["collection", "get", "AliasDelivery"], "options": opt}),
+        )
+        .await;
+        let msg = refused["error"].as_str().unwrap();
+        assert!(
+            msg.contains("takes no options") && !msg.contains("Pass the target name positionally"),
+            "{opt}: {refused}"
+        );
+    }
+
+    // collection fields preserves options.collection and --flags are corrected cleanly.
+    let fields_refused = refusal(
+        &tool,
+        json!({"argv": ["collection", "fields"], "options": {"collection": "AliasDelivery"}}),
+    )
+    .await;
+    assert_eq!(
+        fields_refused["recovery"]["args"]["argv"],
+        json!(["schema", "collection", "get", "AliasDelivery"]),
+        "{fields_refused}"
+    );
+    let flag_refused = refusal(
+        &tool,
+        json!({"argv": ["collection", "get", "AliasDelivery", "--scope", "all"]}),
+    )
+    .await;
+    assert_eq!(
+        flag_refused["recovery"]["args"]["argv"],
+        json!(["schema", "collection", "get", "AliasDelivery"]),
+        "{flag_refused}"
+    );
+
+    // Flag correction preserves --patch and --sdl payloads and never turns failed
+    // preview update calls into collection list.
+    let patch_flag = refusal(
+        &tool,
+        json!({
+            "argv": [
+                "collection",
+                "preview",
+                "update",
+                "AliasDelivery",
+                "--patch",
+                r#"[{"op":"add","path":"/AliasDelivery/Fields/-","value":{"Name":"note","Kind":"String"}}]"#
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(
+        patch_flag["recovery"]["args"]["argv"],
+        json!(["schema", "collection", "preview", "update", "AliasDelivery"]),
+        "{patch_flag}"
+    );
+    assert!(
+        patch_flag["recovery"]["args"]["options"]["patch"].is_array(),
+        "expected preserved JSON patch option: {patch_flag}"
+    );
+
+    let sdl_flag = refusal(
+        &tool,
+        json!({
+            "argv": ["collection", "preview", "create", "--sdl", "type FlagNote { body: String }"]
+        }),
+    )
+    .await;
+    assert_eq!(
+        sdl_flag["recovery"]["args"],
+        json!({
+            "argv": ["schema", "collection", "preview", "create"],
+            "options": {"sdl": "type FlagNote { body: String }"}
+        }),
+        "{sdl_flag}"
+    );
+
+    let missing_patch_flag = refusal(
+        &tool,
+        json!({"argv": ["collection", "preview", "update", "AliasDelivery", "--dry-run"]}),
+    )
+    .await;
+    assert_eq!(
+        missing_patch_flag["recovery"]["args"]["argv"],
+        json!(["help", "schema", "collection", "update"]),
+        "{missing_patch_flag}"
+    );
+
+    // Non-trailing --help and -h return the requested help page directly.
+    for help_argv in [
+        json!(["--help", "collection", "update"]),
+        json!(["collection", "--help", "update"]),
+        json!(["-h", "collection", "update"]),
+    ] {
+        let page = call_raw(&tool, json!({"argv": help_argv})).await.unwrap();
+        assert!(
+            page.starts_with("collection preview update"),
+            "{help_argv}: {page}"
+        );
+    }
 
     node.shutdown().await.unwrap();
 }

@@ -56,7 +56,7 @@ async fn claimed_client_tool_context(
     let row: gents_protocol::row::AgentRequestRow =
         serde_json::from_value(response["data"]["AgentRequest"][0].clone())?;
     let request = gents_protocol::row::AgentRequest::try_from(row)?;
-    let (_authority_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         node.clone(),
         runtime.clone(),
@@ -360,7 +360,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     .with_node_binding(Some(node_binding.clone()));
     // Creating an Agent needs the agent catalog grant (`SelfConfig.agentAdmission`, `ActorGrants.catalog`).
     let mut tool_config =
-        gents_toolcalls::test_support::self_config::config(&["agent", "tools", "node"]);
+        gents_plugin_exec::test_support::self_config::config(&["agent", "tools", "node"]);
     tool_config.agent_did = creator.agent_did.clone();
     let tools = super::build_self_config_tools_with_runtime(
         super::SelfConfigRuntime {
@@ -369,7 +369,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             node_did: runtime.did().to_owned(),
             identity: Some(signer.clone()),
             runtime_identity: Some(runtime.clone()),
-            plugins: Arc::<gents_toolcalls::plugin::executor::PluginExecutor>::default(),
+            plugins: Arc::<gents_plugin_exec::executor::PluginExecutor>::default(),
             tasks: Arc::new(gents_tools::task_run::NoTaskRunService),
             skill_pointers: Arc::default(),
         },
@@ -999,9 +999,9 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             .len(),
         1
     );
-    // A Tools the retirer cannot read still refuses retirement through the
-    // node's runtime_reader inventory without disclosing the unreadable Tools
-    // ID or agent DID (Lean `Configuration.decidePluginRetirement`).
+    // A non-operator caller that cannot read the Node document fails closed
+    // with NodeUnobserved without substituting Node DID or exposing hidden
+    // selection counts (Lean `Configuration.decidePluginRetirement`).
     let hidden_refusal = gents_pack::pack::ensure_plugins_unreferenced(
         &creator_access,
         runtime.did(),
@@ -1014,13 +1014,12 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
         gents_protocol::error_chain::find_map_source(hidden_refusal.as_ref(), |cause| {
             matches!(
                 cause.downcast_ref::<gents_pack::pack::PackRemovalError>(),
-                Some(gents_pack::pack::PackRemovalError::HiddenPluginSelections { counts })
-                    if counts.get("acme/hidden-plugin") == Some(&1)
+                Some(gents_pack::pack::PackRemovalError::NodeUnobserved)
             )
             .then_some(())
         })
         .is_some(),
-        "expected HiddenPluginSelections(1), got: {hidden_text}"
+        "expected NodeUnobserved for non-operator caller, got: {hidden_text}"
     );
     assert!(
         !hidden_text.contains(&sibling_tools) && !hidden_text.contains(&sibling.agent_did),

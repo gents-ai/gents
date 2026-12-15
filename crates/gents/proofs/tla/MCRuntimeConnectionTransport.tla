@@ -1,4 +1,0 @@
----- MODULE MCRuntimeConnectionTransport ----
-EXTENDS RuntimeConnectionTransport
-
-====

@@ -526,4 +526,67 @@ theorem request_local_commit_appends_exact_prefix
       before.reductions ++ [(compactedPrefix.length, checkpoint)] := by
   rfl
 
+/-- Reduction strategy chosen for a compaction attempt (`ReductionMode`). -/
+inductive ReductionMode where
+  | stripOnly
+  | summarize
+  deriving DecidableEq, Repr
+
+/-- Whether tool results are stripped before measuring retention, splitting, and
+summarizing. In `summarize` mode tool results stay intact so `retention_target`
+measures the same representation as admission (preventing a stripped-size
+subtraction from inflating `fixedInput` and zeroing `keep_recent_tokens`), the
+summarizer reads actual (pre-truncated) tool outputs instead of stubs, and the
+retained tail keeps recently read files verbatim. -/
+inductive PreSplitAction where
+  | stripAll
+  | keepToolResults
+  deriving DecidableEq, Repr
+
+def preSplitAction : ReductionMode → PreSplitAction
+  | .stripOnly => .stripAll
+  | .summarize => .keepToolResults
+
+theorem summarize_keeps_tool_results_before_split :
+    preSplitAction .summarize = .keepToolResults := rfl
+
+theorem stripOnly_strips_before_split :
+    preSplitAction .stripOnly = .stripAll := rfl
+
+/-- Fallback when `summarize` cannot split any older prefix (`old_messages` is
+empty, e.g. a single oversized tool result exceeding the threshold). Stripping
+repairs the provider view only when it strictly reduces the token count. -/
+inductive EmptyPrefixFallback where
+  | repairedByStripping
+  | cannotFit
+  deriving DecidableEq, Repr
+
+def emptyPrefixFallback (strippedTokens originalTokens : Nat) : EmptyPrefixFallback :=
+  if strippedTokens < originalTokens then .repairedByStripping else .cannotFit
+
+theorem emptyPrefixFallback_repairs_only_when_smaller (stripped original : Nat) :
+    emptyPrefixFallback stripped original = .repairedByStripping ↔ stripped < original := by
+  unfold emptyPrefixFallback
+  split <;> simp_all
+
+/-- Fixed provider-input layer (system prompt, tool schemas, parameters)
+recovered by subtracting the compactable message tokens from the admitted total
+input tokens. Both counts must measure the same (unstripped) message list. -/
+def fixedInputTokens (totalInputTokens compactableInputTokens : Nat) : Nat :=
+  totalInputTokens - compactableInputTokens
+
+theorem fixedInputTokens_recovers_fixed_layer (fixed compactable : Nat) :
+    fixedInputTokens (fixed + compactable) compactable = fixed := by
+  unfold fixedInputTokens
+  omega
+
+/-- Subtracting a stripped message list (smaller by `delta`) from an unstripped
+admission total inflates `fixedInputTokens` by `delta`, starving the retained
+tail budget. -/
+theorem stripped_compactable_inflates_fixed_input (fixed compactable delta : Nat)
+    (h : delta ≤ compactable) :
+    fixedInputTokens (fixed + compactable) (compactable - delta) = fixed + delta := by
+  unfold fixedInputTokens
+  omega
+
 end Compaction.ReductionEngine

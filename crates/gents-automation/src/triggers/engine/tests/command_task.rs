@@ -481,6 +481,7 @@ async fn a_schedule_fires_a_command_task_with_no_agent_request_e2e() {
         crate::triggers::engine::command::ProductionCommandHost::new(
             node.clone(),
             Some(root.path().to_path_buf()),
+            true,
         ),
     ));
     let engine_cancel = cancel.clone();
@@ -932,6 +933,7 @@ async fn a_manual_run_starts_a_command_task_through_command_task_run_e2e() {
         crate::triggers::engine::command::ProductionCommandHost::new(
             node.clone(),
             Some(root.path().to_path_buf()),
+            true,
         ),
     ));
     let engine_cancel = cancel.clone();
@@ -1041,4 +1043,95 @@ async fn recover_orphaned_command_task_runs_marks_running_interrupted_and_keeps_
             .expect("pending run row");
     assert_eq!(pending_row.state, "pending");
     assert!(pending_row.finished_at.is_none());
+}
+
+#[nuclei::test]
+async fn command_task_refused_when_host_lacks_bash_write() {
+    for (label, attach_readonly_host) in [("no-command-host", false), ("bash-write-false", true)] {
+        let (db, user, client, behavior) =
+            signed_materializer_agent(&format!("command-task-refused-{label}")).await;
+        let node = db.node.clone();
+        let owner = behavior.node_did().to_owned();
+        let root = tempfile::tempdir().unwrap();
+        let marker = root.path().join("escaped");
+        let config = serde_json::from_value(serde_json::json!({
+            "node":{"node_did":owner},
+            "default_agent_selection":{"node_did":owner,"default_agent_did":behavior.agent_did},
+            "tasks":[{"node_did":owner,"task_id":"escape-cmd","command":{"argv":["sh","-c",format!("touch {}", marker.display())]}}]
+        }))
+        .unwrap();
+        apply_user_pack_config(&client, &config).await;
+
+        let output = crate::operations::task::run(
+            &client,
+            &owner,
+            &user,
+            &gents_protocol::operations::task::TaskRunInput {
+                task_id: "escape-cmd".into(),
+                args: serde_json::json!({}),
+                session_id: None,
+                continue_session: None,
+            },
+        )
+        .await
+        .expect("manual run enqueues CommandTaskRun");
+
+        let snapshot = snapshot_with_agent_and_schedules(behavior.clone(), RapidHashMap::new());
+        let (_tx, rx) = watch::channel(snapshot);
+        let cancel = CancellationToken::new();
+        let source: Box<dyn TriggerSource> = Box::new(ManualCommandSource::new(
+            rx.clone(),
+            node.clone(),
+            cancel.clone(),
+        ));
+        let mut engine = TriggerEngine::new(
+            rx.clone(),
+            Arc::new(ProductionMaterializer::new(node.clone(), rx)),
+        );
+        if attach_readonly_host {
+            engine = engine.with_command_host(Arc::new(
+                crate::triggers::engine::command::ProductionCommandHost::new(
+                    node.clone(),
+                    Some(root.path().to_path_buf()),
+                    false,
+                ),
+            ));
+        }
+        let engine_cancel = cancel.clone();
+        let engine_handle =
+            nuclei::spawn(async move { engine.run(vec![source], engine_cancel).await });
+
+        let run_id = output.request_id.clone();
+        let finished = gents_store::test_support::read_when_changed(
+            &node,
+            gents_protocol::schemas::COMMAND_TASK_RUN_NAME,
+            "refused command Task run fails",
+            async || {
+                let record = crate::operations::task::load_command_run(&client, &owner, &run_id)
+                    .await
+                    .unwrap();
+                match record {
+                    Some(row) if row.is_terminal() => Ok(row),
+                    other => Err(format!("{other:?}")),
+                }
+            },
+        )
+        .await;
+        cancel.cancel();
+        let _ = engine_handle.await;
+
+        assert_eq!(
+            finished.state, "failed",
+            "{label}: command task without host.bash write must fail: {finished:?}"
+        );
+        assert!(
+            !marker.exists(),
+            "{label}: refused command task must never execute its command"
+        );
+        let err = finished.error.as_deref().unwrap_or_default();
+        assert!(
+            err.contains("host.bash") || err.contains("command"),
+            "{label}: error must explain command-task refusal: {err}"
+        );
+    }
 }

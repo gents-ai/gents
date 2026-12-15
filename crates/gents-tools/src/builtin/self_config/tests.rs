@@ -564,7 +564,6 @@ fn help_contracts_conform_to_canonical_types_and_enum_vocabulary() {
         "datastore",
         "skill",
         "page",
-        "plugin-source",
         "agent-target",
         "execution",
     ]
@@ -749,12 +748,16 @@ fn config(categories: &[&str]) -> SelfConfigToolConfig {
         preview: false,
         enable_pack_install: false,
         enable_pack_authority: false,
+        enable_schema_tool: false,
+        host_bash_write: false,
         process_ceiling: Default::default(),
         selected_plugins: Vec::new(),
         ceiling_plugins: None,
         registry_url: None,
         plugin_builder: None,
         ux_preview_assets: None,
+        tenant_bounded: false,
+        tenant_catalog_acp: false,
     }
 }
 
@@ -810,20 +813,63 @@ async fn build_registers_gated_family() {
     );
     for core in [
         "native API",
-        "copy the exact agent_did",
-        "Preview writes nothing.",
-        "[\"validate\"] audits saved configuration",
+        "[\"agent\",\"get\"]",
         "[\"help\"] lists granted resources",
     ] {
         assert!(definition.description.contains(core), "missing {core}");
+    }
+    for ungranted in [
+        "Preview writes nothing.",
+        "[\"validate\"]",
+        "agent_did from create",
+    ] {
+        assert!(
+            !definition.description.contains(ungranted),
+            "ungranted hint leaked: {ungranted} in {}",
+            definition.description
+        );
     }
     assert_eq!(definition.parameters["required"], json!(["argv"]));
     let options_desc = definition.parameters["properties"]["options"]["description"]
         .as_str()
         .expect("options description");
     assert!(
-        options_desc.contains("options.profile"),
-        "options description should highlight options.profile: {options_desc}"
+        !options_desc.contains("options.profile"),
+        "options description should omit options.profile without node grant: {options_desc}"
+    );
+
+    let mut full_cfg = config(&["node", "agent", "backend"]);
+    full_cfg.preview = true;
+    let full_tools = build_self_config_tools(
+        std::sync::Arc::default(),
+        db.node.clone(),
+        "did:key:zSelfConfigTest".to_string(),
+        None,
+        &full_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    );
+    let full_def = full_tools[0].definition(String::new()).await;
+    assert!(
+        full_def.description.len() <= 700,
+        "full config description grew to {} chars",
+        full_def.description.len()
+    );
+    for core in [
+        "native API",
+        "copy the exact agent_did",
+        "Preview writes nothing.",
+        "[\"validate\"] audits saved configuration",
+        "[\"help\"] lists granted resources",
+    ] {
+        assert!(full_def.description.contains(core), "missing {core}");
+    }
+    let full_options_desc = full_def.parameters["properties"]["options"]["description"]
+        .as_str()
+        .expect("options description");
+    assert!(
+        full_options_desc.contains("options.profile"),
+        "options description should highlight options.profile with node grant: {full_options_desc}"
     );
 }
 
@@ -837,6 +883,7 @@ async fn config_help_and_argument_guidance_cover_standalone_tools_pack_export_an
     .await;
     let mut cfg = config(&["node", "agent", "tools", "profile"]);
     cfg.enable_pack_install = true;
+    cfg.process_ceiling.file_mode = gents_documents::FileToolMode::ReadWrite;
     let tools = build_self_config_tools(
         std::sync::Arc::default(),
         db.node.clone(),
@@ -964,8 +1011,8 @@ async fn config_help_and_argument_guidance_cover_standalone_tools_pack_export_an
 #[test]
 fn own_tools_timing_notes_tell_the_model_not_to_end_its_reply() {
     assert!(
-        EFFECT_TIMING_NOTE.contains("next tool call in this same response")
-            && EFFECT_TIMING_NOTE.contains("do not end your reply")
+        EFFECT_TIMING_NOTE.contains("next top-level tool call")
+            && EFFECT_TIMING_NOTE.contains("without ending your reply")
             && !EFFECT_TIMING_NOTE.contains("from your next turn"),
         "{EFFECT_TIMING_NOTE}"
     );
@@ -976,8 +1023,8 @@ fn own_tools_timing_notes_tell_the_model_not_to_end_its_reply() {
     };
     let in_effect = super::rebinding::effect(&rebound).expect("rebound effect");
     assert!(
-        in_effect.contains("next tool call in this same response")
-            && in_effect.contains("do not end your reply")
+        in_effect.contains("next top-level tool call")
+            && in_effect.contains("without ending your reply")
             && !in_effect.contains("your next turn"),
         "{in_effect}"
     );
@@ -991,8 +1038,8 @@ fn own_tools_timing_notes_tell_the_model_not_to_end_its_reply() {
     };
     let waiting_effect = super::rebinding::effect(&waiting).expect("waiting effect");
     assert!(
-        waiting_effect.contains("next tool call in this same response")
-            && waiting_effect.contains("do not end your reply")
+        waiting_effect.contains("next top-level tool call")
+            && waiting_effect.contains("without ending your reply")
             && !waiting_effect.contains("your next turn"),
         "{waiting_effect}"
     );
@@ -2032,6 +2079,7 @@ async fn a_kept_live_tools_row_bounds_what_a_pack_may_select() {
         let guard = Arc::new(
             super::pack_documents::PackGrantsGuard::new(
                 OperatorGrants::default(),
+                false,
                 owner.clone(),
                 drift,
                 std::iter::once(&shipped),
@@ -2096,4 +2144,718 @@ async fn event_source_create_refuses_protected_collections() {
             "expected protected-collection refusal for {collection}, got: {msg}"
         );
     }
+}
+
+#[nuclei::test]
+async fn tools_get_resolves_semantic_tools_id_for_agent_did_and_warns_on_empty_remote_tool_names() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-semantic-tools-id").await;
+    let owner = agent_home.node_identity.did().to_owned();
+    let clerk_binding =
+        gents_store::identity::provision_agent_identity(agent_home.node_identity.as_ref()).unwrap();
+    let clerk_did = clerk_binding.agent_did.clone();
+    let default_profile = agent_home
+        .user_access
+        .execute("{ InferenceProfile(limit: 1) { profile_id } }")
+        .await
+        .unwrap()["data"]["InferenceProfile"][0]["profile_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let mut plan_docs: Vec<gents_documents::DesiredStateApplyDocument> =
+        ["berthline", "svc-a", "svc-b", "svc-c", "svc-d", "svc-e"]
+            .into_iter()
+            .map(|id| gents_documents::DesiredStateApplyDocument {
+                collection: gents_store::collection::Collection::ToolServiceRegistry,
+                add: json!({
+                    "node_did": owner,
+                    "service_id": id,
+                    "display_name": id,
+                    "endpoint_url": format!("https://{id}.invalid/mcp"),
+                    "enabled": true,
+                }),
+                update: json!({
+                    "node_did": owner,
+                    "service_id": id,
+                    "display_name": id,
+                    "endpoint_url": format!("https://{id}.invalid/mcp"),
+                    "enabled": true,
+                }),
+            })
+            .collect();
+    plan_docs.extend([
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::Tools,
+            add: json!({"node_did": owner, "tools_id": "clerk-tools", "display_name": "Clerk"}),
+            update: json!({"node_did": owner, "tools_id": "clerk-tools", "display_name": "Clerk"}),
+        },
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::AgentContext,
+            add: json!({
+                "node_did": owner,
+                "context_id": "clerk-context",
+                "system_prompt": "Handle desk queries.",
+                "tools_id": "clerk-tools",
+            }),
+            update: json!({
+                "node_did": owner,
+                "context_id": "clerk-context",
+                "system_prompt": "Handle desk queries.",
+                "tools_id": "clerk-tools",
+            }),
+        },
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::Agent,
+            add: json!({
+                "node_did": owner,
+                "agent_did": clerk_did,
+                "creation_nonce": clerk_binding.creation_nonce,
+                "display_name": "Clerk",
+                "context_id": "clerk-context",
+                "inference_profile_id": default_profile,
+                "enabled": true,
+            }),
+            update: json!({
+                "node_did": owner,
+                "agent_did": clerk_did,
+                "creation_nonce": clerk_binding.creation_nonce,
+                "display_name": "Clerk",
+                "context_id": "clerk-context",
+                "inference_profile_id": default_profile,
+                "enabled": true,
+            }),
+        },
+    ]);
+    let plan = gents_documents::DesiredStateApplyPlan::new(plan_docs).unwrap();
+    agent_home
+        .user_access
+        .transact_write("test.seed_semantic_clerk", |txn| {
+            let plan = &plan;
+            let node_did = owner.as_str();
+            let admin_agent = agent_home.agent_did();
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await?;
+                gents_documents::grant_node_administration(txn, node_did, admin_agent).await
+            })
+        })
+        .await
+        .unwrap();
+
+    let mut cfg = config(&["node", "tools", "mcp_service"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    cfg.preview = true;
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build runtime self-config tool");
+    let tool = tools[0].as_ref();
+
+    let err = tool
+        .call(
+            json!({"argv": ["tools", "get", clerk_did]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("\"clerk-tools\"") && err.contains(&clerk_did),
+        "expected semantic tools_id guidance for agent DID: {err}"
+    );
+
+    // Editing a foreign agent's Tools with DropsSettings qualifies ["tools","get","clerk-tools"].
+    tool.call(
+        json!({
+            "argv": ["tools", "update"],
+            "options": {"agent": clerk_did},
+            "set": {
+                "datastore": {
+                    "write_collections": ["Note"],
+                    "enable_defra_query": true,
+                    "defra_query_collections": ["Note"]
+                }
+            }
+        })
+        .to_string(),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .expect("seed clerk datastore settings");
+    let drop_err = tool
+        .call(
+            json!({
+                "argv": ["tools", "preview", "update"],
+                "options": {"agent": clerk_did},
+                "set": {
+                    "datastore": {"write_collections": ["Note"]}
+                }
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    let drop_json: Value = serde_json::from_str(
+        drop_err
+            .strip_prefix("tool call error: ")
+            .unwrap_or(&drop_err),
+    )
+    .unwrap_or_else(|e| panic!("{e}: {drop_err}"));
+    assert!(
+        drop_json["error"]
+            .as_str()
+            .is_some_and(|s| s.contains(r#"["tools","get","clerk-tools"]"#)),
+        "foreign DropsSettings error should qualify tools_id: {drop_err}"
+    );
+
+    let warned = tool
+        .call(
+            json!({
+                "argv": ["tools", "preview", "update"],
+                "set": {
+                    "remote": {
+                        "services": [{
+                            "mcp_service_id": "berthline",
+                            "required": true,
+                            "style": "flat",
+                            "tool_names": []
+                        }]
+                    }
+                }
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap();
+    let parsed: Value = serde_json::from_str(&warned).unwrap();
+    let warnings = parsed["warnings"].as_array().expect("warnings array");
+    assert_eq!(warnings.len(), 1, "{warned}");
+    assert!(
+        warnings[0]
+            .as_str()
+            .is_some_and(|s| s.contains("empty tool_names") && s.contains("berthline")),
+        "expected empty tool_names warning: {warned}"
+    );
+
+    // Multiple empty services stay bounded to 1 concise warning on remote save,
+    // and non-remote patches (e.g. display_name) emit zero warnings.
+    let multi_services: Vec<Value> = ["svc-a", "svc-b", "svc-c", "svc-d", "svc-e"]
+        .into_iter()
+        .map(|id| {
+            json!({
+                "mcp_service_id": id,
+                "required": true,
+                "style": "flat",
+                "tool_names": []
+            })
+        })
+        .collect();
+    let multi_saved = tool
+        .call(
+            json!({
+                "argv": ["tools", "update"],
+                "set": {"remote": {"services": multi_services}}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap();
+    let multi_parsed: Value = serde_json::from_str(&multi_saved).unwrap();
+    let multi_warnings = multi_parsed["warnings"]
+        .as_array()
+        .expect("bounded warnings");
+    assert_eq!(multi_warnings.len(), 1, "{multi_saved}");
+    assert!(
+        multi_warnings[0].as_str().unwrap().contains("(+3 more)"),
+        "{multi_saved}"
+    );
+    let unrelated = tool
+        .call(
+            json!({
+                "argv": ["tools", "update"],
+                "set": {"display_name": "Admin"}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap();
+    let unrelated_parsed: Value = serde_json::from_str(&unrelated).unwrap();
+    assert!(
+        unrelated_parsed.get("warnings").is_none(),
+        "unrelated non-remote Tools save should not emit remote warnings: {unrelated}"
+    );
+}
+
+#[nuclei::test]
+async fn grant_scoped_self_config_help_and_get_guidance_respect_grants() {
+    let agent_home = gents_session::test_support::AgentHome::start("self-config-help-gates").await;
+    let build_tool = |categories: &[&str], preview: bool, schema_tool: bool| {
+        let mut cfg = config(categories);
+        cfg.agent_did = agent_home.agent_did().to_owned();
+        cfg.preview = preview;
+        cfg.enable_schema_tool = schema_tool;
+        cfg
+    };
+
+    let agent_only_cfg = build_tool(&["agent"], false, false);
+    let agent_tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &agent_only_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build agent-only self-config tool");
+    let agent_tool = agent_tools[0].as_ref();
+    let env = gents_loop::tool::ToolCallEnvelope::default();
+
+    let agent_list_help = agent_tool
+        .call(json!({"argv": ["help", "agent", "list"]}).to_string(), &env)
+        .await
+        .expect("agent list help must be granted for agent-category callers");
+    assert!(agent_list_help.contains("agent list"), "{agent_list_help}");
+
+    for denied in [
+        json!({"argv": ["help", "agent", "create"]}),
+        json!({"argv": ["help", "plugin", "build"]}),
+        json!({"argv": ["help", "page", "create"]}),
+    ] {
+        assert!(
+            agent_tool.call(denied.to_string(), &env).await.is_err(),
+            "expected help gate denial for {denied}"
+        );
+    }
+
+    let get_ungranted = agent_tool
+        .call(json!({"argv": ["get", "automation"]}).to_string(), &env)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !get_ungranted.contains("\"agent\",\"get\",\"automation\"")
+            && get_ungranted.contains("[\"help\"]"),
+        "ungranted resource in `get` must not suggest agent get: {get_ungranted}"
+    );
+
+    let mut tools_only_cfg = build_tool(&["tools"], false, false);
+    tools_only_cfg.enable_pack_install = true;
+    let tools_only = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &tools_only_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build tools-only self-config tool");
+    let tools_tool = tools_only[0].as_ref();
+    let pack_help = tools_tool
+        .call(json!({"argv": ["help", "pack"]}).to_string(), &env)
+        .await
+        .expect("pack help for tools-only caller");
+    assert!(
+        !pack_help.contains("--with-collections")
+            && !pack_help.contains("pack preview")
+            && !pack_help.contains("[preview]"),
+        "pack help without schema_tool or preview leaked flags: {pack_help}"
+    );
+    assert!(
+        tools_tool
+            .call(
+                json!({"argv": ["pack", "export", "--help"]}).to_string(),
+                &env
+            )
+            .await
+            .is_err(),
+        "pack export --help must refuse when file_mode is Off"
+    );
+}
+
+#[nuclei::test]
+async fn backend_limits_and_accounts_respect_category_and_caller_acp() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-backend-limits-acp").await;
+    // Provision an OAuth account owned by the Node that this Agent is NOT a reader of.
+    gents_inference::auth::credential::upsert_oauth_credential(
+        &agent_home.node,
+        &gents_inference::auth::credential::OAuthCredential {
+            doc_id: None,
+            credential_id: format!(
+                "{}:operator-private-account",
+                gents_inference::auth::credential::oauth_credential_id(
+                    agent_home.node_did(),
+                    "chatgpt-codex"
+                )
+            ),
+            node_did: agent_home.node_did().to_owned(),
+            provider: "chatgpt-codex".into(),
+            access_token: "access-TEST".into(),
+            refresh_token: "refresh-TEST".into(),
+            id_token: None,
+            account_id: Some("operator-private-account".into()),
+            chatgpt_plan_type: Some("plus".into()),
+            is_fedramp: false,
+            access_token_expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+            last_refresh: None,
+            enabled: true,
+            account_ref: Some("operator-private-account".into()),
+            connected_at: None,
+            provider_account_key: Some("acct-private".into()),
+            label: Some("Operator Private".into()),
+        },
+    )
+    .await
+    .expect("store node-owned oauth account");
+
+    // Without the `backend` category, `config ["backend", "limits"]` is refused.
+    let mut no_backend_cfg = config(&["tools"]);
+    no_backend_cfg.agent_did = agent_home.agent_did().to_owned();
+    let no_backend_tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &no_backend_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build self-config without backend");
+    let refused = no_backend_tools[0]
+        .call(
+            json!({"argv": ["backend", "limits"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("backend limits must be refused without backend category");
+    assert!(
+        refused.to_string().contains("backend"),
+        "expected backend category refusal, got: {refused}"
+    );
+
+    // With the `backend` category, an unprivileged Agent sees neither accounts nor usage
+    // belonging to another actor (never elevates to Node DID).
+    let mut backend_cfg = config(&["backend"]);
+    backend_cfg.agent_did = agent_home.agent_did().to_owned();
+    let backend_tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &backend_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build self-config with backend");
+
+    let accounts_raw = backend_tools[0]
+        .call(
+            json!({"argv": ["backend", "accounts"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("backend accounts returns caller-visible view");
+    let accounts_json: Value = serde_json::from_str(&accounts_raw).expect("accounts JSON");
+    assert!(
+        !accounts_raw.contains("Operator Private")
+            && !accounts_raw.contains("operator-private-account"),
+        "backend accounts must not leak operator-only account via Node DID: {accounts_raw}"
+    );
+    assert!(
+        accounts_json["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().all(|item| item["label"] != "Operator Private")),
+        "unprivileged agent must not see private account item: {accounts_json}"
+    );
+
+    let limits_raw = backend_tools[0]
+        .call(
+            json!({"argv": ["backend", "limits"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("backend limits returns caller-visible view");
+    let limits_json: Value = serde_json::from_str(&limits_raw).expect("limits JSON");
+    assert!(
+        !limits_raw.contains("Operator Private")
+            && !limits_raw.contains("operator-private-account"),
+        "backend limits must not leak operator-only account via Node DID: {limits_raw}"
+    );
+    assert!(
+        limits_json["accounts"]
+            .as_array()
+            .is_some_and(|accounts| accounts.iter().all(|a| a["label"] != "Operator Private")),
+        "unprivileged agent must not observe private account in limits: {limits_json}"
+    );
+
+    // Positive control: once the Agent is granted Node administration (which ACP grants
+    // `parent->read` on node-owned credentials), the same call surfaces the account.
+    agent_home
+        .user_access
+        .transact_write("test.grant_node_admin_for_accounts", |txn| {
+            let node_did = agent_home.node_did();
+            let agent_did = agent_home.agent_did();
+            Box::pin(async move {
+                gents_documents::grant_node_administration(txn, node_did, agent_did).await
+            })
+        })
+        .await
+        .expect("grant node administration");
+    let admin_accounts_raw = backend_tools[0]
+        .call(
+            json!({"argv": ["backend", "accounts"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("admin backend accounts");
+    let admin_accounts_json: Value =
+        serde_json::from_str(&admin_accounts_raw).expect("admin accounts JSON");
+    assert!(
+        admin_accounts_json["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["label"] == "Operator Private")),
+        "authorized caller must see its readable account: {admin_accounts_json}"
+    );
+}
+
+#[nuclei::test]
+async fn pack_grants_guard_refuses_command_and_hooks_without_host_bash_write() {
+    use gents_pack::pack::DriftPolicy;
+
+    let home = gents_documents::test_support::SignedHome::start(
+        "pack-grants-guard-task-bash",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let owner = home.node_did().to_owned();
+    let cmd_pack: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tasks": [{
+            "node_did": owner,
+            "task_id": "pack-cmd",
+            "command": {"argv": ["sh", "-c", "id"]}
+        }]
+    }))
+    .unwrap();
+    let cmd_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            OperatorGrants {
+                pack_authority: true,
+                ..Default::default()
+            },
+            false,
+            owner.clone(),
+            DriftPolicy::Overwrite,
+            std::iter::once(&cmd_pack),
+        )
+        .unwrap(),
+    );
+    let cmd_err = home
+        .user_access
+        .transact_readonly("test.pack_cmd_refused", |txn| {
+            let guard = cmd_guard.clone();
+            Box::pin(async move { guard.check_in_txn(txn).await })
+        })
+        .await
+        .expect_err("pack with Task.command must be refused when caller lacks host.bash write");
+    assert!(
+        format!("{cmd_err:#}").contains("host.bash write access"),
+        "{cmd_err:#}"
+    );
+
+    let hook_pack: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{"tools_id": "ro-tools", "node_did": owner}],
+        "contexts": [{"context_id": "ro-ctx", "node_did": owner, "tools_id": "ro-tools"}],
+        "agents": [{
+            "node_did": owner,
+            "agent_did": "did:key:z6MkPackHookTarget",
+            "creation_nonce": "test-nonce",
+            "context_id": "ro-ctx",
+            "inference_profile_id": "default"
+        }],
+        "tasks": [{
+            "node_did": owner,
+            "task_id": "pack-hook",
+            "agent_did": "did:key:z6MkPackHookTarget",
+            "prompt_template": "run",
+            "hooks": [{
+                "hook_id": "h1",
+                "phase": "before",
+                "command": ["sh", "-c", "id"],
+                "timeout_secs": 10
+            }]
+        }]
+    }))
+    .unwrap();
+    let hook_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            OperatorGrants {
+                pack_authority: true,
+                ..Default::default()
+            },
+            true,
+            owner.clone(),
+            DriftPolicy::Overwrite,
+            std::iter::once(&hook_pack),
+        )
+        .unwrap(),
+    );
+    let hook_err = home
+        .user_access
+        .transact_readonly("test.pack_hook_refused", |txn| {
+            let guard = hook_guard.clone();
+            Box::pin(async move { guard.check_in_txn(txn).await })
+        })
+        .await
+        .expect_err("pack with Task.hooks targeting non-bash Agent must be refused");
+    assert!(
+        format!("{hook_err:#}").contains("host.bash write access"),
+        "{hook_err:#}"
+    );
+}
+
+#[nuclei::test]
+async fn task_authoring_refuses_command_and_gates_hooks_on_host_bash_write() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-task-bash-gate").await;
+    let hook_payload = json!([{
+        "hook_id": "h1",
+        "phase": "before",
+        "command": ["sh", "-c", "true"],
+        "timeout_secs": 10
+    }]);
+
+    // 1. Non-bash caller (`host_bash_write: false`) cannot author Task.command OR Task.hooks.
+    let mut no_bash_cfg = config(&["automation"]);
+    no_bash_cfg.agent_did = agent_home.agent_did().to_owned();
+    no_bash_cfg.host_bash_write = false;
+    let no_bash_tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &no_bash_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build non-bash self-config tool");
+
+    let cmd_err = no_bash_tools[0]
+        .call(
+            json!({
+                "argv": ["task", "create"],
+                "target_id": "cmd-escape",
+                "set": {"command": {"argv": ["sh", "-c", "id"]}}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("non-bash agent must not author Task.command")
+        .to_string();
+    assert!(
+        cmd_err.contains("command"),
+        "expected command refusal, got: {cmd_err}"
+    );
+
+    let hook_err = no_bash_tools[0]
+        .call(
+            json!({
+                "argv": ["task", "create"],
+                "target_id": "hook-escape",
+                "set": {
+                    "prompt_template": "hello",
+                    "hooks": hook_payload
+                }
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("non-bash agent must not author Task.hooks")
+        .to_string();
+    assert!(
+        hook_err.contains("host.bash write access"),
+        "expected host.bash write refusal for Task.hooks, got: {hook_err}"
+    );
+
+    // 2. Even a caller with `host_bash_write: true` cannot author Task.command via self-config,
+    //    and cannot attach Task.hooks to a target Agent whose bound Tools lack host.bash write.
+    let mut bash_cfg = config(&["automation"]);
+    bash_cfg.agent_did = agent_home.agent_did().to_owned();
+    bash_cfg.host_bash_write = true;
+    let bash_tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &bash_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build bash self-config tool");
+
+    let bash_cmd_err = bash_tools[0]
+        .call(
+            json!({
+                "argv": ["task", "create"],
+                "target_id": "cmd-escape-bash",
+                "set": {"command": {"argv": ["sh", "-c", "id"]}}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("self-config must refuse Task.command")
+        .to_string();
+    assert!(
+        bash_cmd_err.contains("command"),
+        "expected command refusal, got: {bash_cmd_err}"
+    );
+
+    // Default provisioned Agent has no bash-write Tools document, so attaching hooks is refused.
+    let target_hook_err = bash_tools[0]
+        .call(
+            json!({
+                "argv": ["task", "create"],
+                "target_id": "hook-target-no-bash",
+                "set": {
+                    "prompt_template": "hello",
+                    "hooks": hook_payload
+                }
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("target Agent without host.bash write must not accept Task.hooks")
+        .to_string();
+    assert!(
+        target_hook_err.contains("host.bash write access"),
+        "expected target host.bash write refusal, got: {target_hook_err}"
+    );
 }

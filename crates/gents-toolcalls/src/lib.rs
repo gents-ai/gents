@@ -8,7 +8,8 @@ pub mod background;
 pub mod call;
 #[cfg(test)]
 mod inference_parent_recovery_tests;
-pub mod plugin;
+#[cfg(test)]
+mod plugin_tests;
 #[cfg(test)]
 mod rendered_request_sink_tests;
 #[cfg(test)]

@@ -1,6 +1,10 @@
+use std::sync::atomic::AtomicUsize;
+
 use super::*;
 use crate::test_support::doubles::{
-    CancelOnFirstExecute, MarkAfterComplete, MarkOnFirstExecute, MarksThenWaits,
+    CancelOnFirstExecute, MarkAfterComplete, MarkOnFirstExecute, MarksDuringTimeoutTeardown,
+    MarksThenWaits, TimeoutAfterCompletedCheckFailure, TimeoutAfterDecidedFailure,
+    TimeoutFirstThenPass,
 };
 
 #[nuclei::test]
@@ -278,4 +282,191 @@ async fn a_marker_written_mid_trial_interrupts_the_trial_in_flight() {
         .unwrap();
     assert_eq!(trials.len(), 1);
     assert!(trials[0].completion.is_none(), "left open for a resume");
+}
+
+#[nuclei::test]
+async fn per_trial_timeout_cancels_only_timed_out_trial_records_not_evidence_and_continues() {
+    let (launching, pack) = launching("captured_rows_count").await;
+    let mut request = request(&launching, &pack, "run-timeout");
+    request.cells.truncate(1);
+    request.trials_per_case = 2;
+    request.max_infra_retries = 0;
+    request.breaker_threshold = 2;
+
+    // Three consecutive timeouts (> breaker_threshold = 2) must NOT trip the
+    // no-evidence breaker; the 4th slot still runs and passes.
+    let executor = TimeoutFirstThenPass {
+        timeout_count: 3,
+        cancelled_count: AtomicUsize::new(0),
+        calls: AtomicUsize::new(0),
+    };
+    let caller = CancellationToken::new();
+    let mut opts = options();
+    opts.trial_timeout_secs = Some(0);
+
+    let outcome = run(
+        &launching.access,
+        &request,
+        &executor,
+        &CheckRegistry::builtin(),
+        caller.clone(),
+        &opts,
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        !caller.is_cancelled(),
+        "a per-trial timeout must never cancel the enclosing run"
+    );
+    assert_eq!(executor.cancelled_count.load(Ordering::SeqCst), 3);
+    assert_eq!(
+        executor.calls.load(Ordering::SeqCst),
+        4,
+        "remaining trials must still execute even when consecutive timeouts exceed breaker_threshold"
+    );
+    assert_eq!(
+        (
+            outcome.completed,
+            outcome.abandoned,
+            outcome.not_evidence,
+            outcome.breaker_tripped,
+            outcome.cancelled
+        ),
+        (4, 0, 3, false, false),
+    );
+
+    let trials = load_trials(&launching.access, launching.owner(), "run-timeout")
+        .await
+        .unwrap();
+    assert_eq!(trials.len(), 4);
+    assert!(trials.iter().all(|trial| trial.completion.is_some()));
+
+    let verdicts = load_verdicts(&launching.access, launching.owner(), "run-timeout")
+        .await
+        .unwrap();
+    let infra: Vec<_> = verdicts
+        .iter()
+        .filter(|verdict| verdict.kind == OutcomeKind::Infrastructure)
+        .collect();
+    let passed_rows: Vec<_> = verdicts
+        .iter()
+        .filter(|verdict| verdict.kind == OutcomeKind::Passed)
+        .collect();
+    assert_eq!(infra.len(), 3, "{verdicts:?}");
+    assert!(infra.iter().all(|row| row.score_bp.is_none()));
+    assert!(infra.iter().all(|row| row.raw["detail"]
+        .as_str()
+        .is_some_and(|detail| detail.contains("trial exceeded wall-clock timeout"))));
+    assert_eq!(passed_rows.len(), 1, "{verdicts:?}");
+}
+
+#[nuclei::test]
+async fn teardown_timeout_does_not_overwrite_decided_subject_failure() {
+    let (launching, pack) = launching("captured_rows_count").await;
+    let mut request = request(&launching, &pack, "run-timeout-decided-fail");
+    one_slot(&mut request);
+    request.max_infra_retries = 2;
+
+    let mut opts = options();
+    opts.trial_timeout_secs = Some(0);
+    let outcome = run(
+        &launching.access,
+        &request,
+        &TimeoutAfterDecidedFailure,
+        &CheckRegistry::builtin(),
+        CancellationToken::new(),
+        &opts,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (outcome.completed, outcome.abandoned, outcome.not_evidence),
+        (1, 0, 0),
+        "a decided subject failure must be graded and never retried as not_evidence"
+    );
+    let verdicts = load_verdicts(
+        &launching.access,
+        launching.owner(),
+        "run-timeout-decided-fail",
+    )
+    .await
+    .unwrap();
+    assert_eq!(verdicts.len(), 1);
+    assert_eq!(verdicts[0].kind, OutcomeKind::ModelAcceptance);
+    assert_eq!(verdicts[0].score_bp, Some(0));
+}
+
+#[nuclei::test]
+async fn cancel_marker_written_during_timeout_teardown_takes_precedence_over_timeout() {
+    let (launching, pack) = launching("captured_rows_count").await;
+    let mut request = request(&launching, &pack, "run-timeout-marker");
+    one_slot(&mut request);
+    request.max_infra_retries = 0;
+
+    let executor = MarksDuringTimeoutTeardown {
+        runs_dir: launching.runs_dir(),
+        run_id: "run-timeout-marker".into(),
+    };
+    let mut opts = options();
+    opts.trial_timeout_secs = Some(0);
+    let outcome = run(
+        &launching.access,
+        &request,
+        &executor,
+        &CheckRegistry::builtin(),
+        CancellationToken::new(),
+        &opts,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (outcome.completed, outcome.abandoned, outcome.cancelled),
+        (0, 1, true),
+        "a cancel marker written before finalization must abandon for resume rather than recording a timeout"
+    );
+    let trials = load_trials(&launching.access, launching.owner(), "run-timeout-marker")
+        .await
+        .unwrap();
+    assert_eq!(trials.len(), 1);
+    assert!(trials[0].completion.is_none());
+}
+
+#[nuclei::test]
+async fn teardown_timeout_preserves_completed_acceptance_check_failure() {
+    let (launching, pack) = launching("captured_rows_count").await;
+    let mut request = request(&launching, &pack, "run-timeout-check-fail");
+    one_slot(&mut request);
+    request.max_infra_retries = 2;
+
+    let mut opts = options();
+    opts.trial_timeout_secs = Some(0);
+    let outcome = run(
+        &launching.access,
+        &request,
+        &TimeoutAfterCompletedCheckFailure,
+        &CheckRegistry::builtin(),
+        CancellationToken::new(),
+        &opts,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (outcome.completed, outcome.abandoned, outcome.not_evidence),
+        (1, 0, 0),
+        "a completed stage that already failed a registered acceptance check must not be overwritten as retryable not_evidence"
+    );
+    let verdicts = load_verdicts(
+        &launching.access,
+        launching.owner(),
+        "run-timeout-check-fail",
+    )
+    .await
+    .unwrap();
+    assert_eq!(verdicts.len(), 1);
+    assert_eq!(
+        crate::classify(verdicts[0].kind, verdicts[0].provider_reason),
+        crate::EvidenceClass::Fail
+    );
+    assert_eq!(verdicts[0].score_bp, Some(0));
 }

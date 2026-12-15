@@ -1,3 +1,0 @@
----- MODULE MCTranscriptPassiveWheelCaptureStaleSeen ----
-EXTENDS TranscriptPassiveWheelCapture
-====

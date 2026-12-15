@@ -772,10 +772,12 @@ async fn managed_readiness_status_reads_as_the_user_never_the_node_key() {
         access_state: None,
     };
     record.local_node_home = Some(home.to_string_lossy().into_owned());
-    let public =
-        gents::client_runtime::fetch_runtime_connection_payload(&format!("{}/status", f.endpoint))
-            .await
-            .unwrap();
+    let public = gents_store::runtime_status::fetch_runtime_connection_payload(&format!(
+        "{}/status",
+        f.endpoint
+    ))
+    .await
+    .unwrap();
     assert!(public.get("tool_root").is_none());
     let calls = f.status_requests.load(std::sync::atomic::Ordering::SeqCst);
 

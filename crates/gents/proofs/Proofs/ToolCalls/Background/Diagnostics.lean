@@ -7,7 +7,7 @@ The diagnostics projection classifies a background-completion epoch by its
 latest wake. This module models the failed-wake branch: the epoch state, the
 notifications it strands, the next redrive instant and the failure the
 operator is shown. The production owner is `summarize` in
-`crates/gents-toolcalls/src/background/diagnostics.rs`.
+`crates/gents-session/src/background_diagnostics.rs`.
 -/
 
 namespace BackgroundCompletion.Diagnostics

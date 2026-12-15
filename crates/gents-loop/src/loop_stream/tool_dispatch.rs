@@ -16,16 +16,16 @@ where
 {
     Arc::new(EffectDispatcher {
         tools,
-        hook,
+        hook: hook as Arc<dyn DynSessionHook>,
         parent_internal_id,
         fatal: Default::default(),
         composed: Default::default(),
     })
 }
 
-pub(super) struct EffectDispatcher<H> {
+pub(super) struct EffectDispatcher {
     pub(super) tools: Arc<Vec<Box<dyn ToolDyn>>>,
-    pub(super) hook: Arc<H>,
+    pub(super) hook: Arc<dyn DynSessionHook>,
     pub(super) parent_internal_id: String,
     // Hook termination remains fatal through guest error conversion and parent settlement.
     pub(super) fatal: crate::rt::sync::Mutex<Option<String>>,
@@ -33,10 +33,7 @@ pub(super) struct EffectDispatcher<H> {
     pub(super) composed: std::sync::atomic::AtomicBool,
 }
 
-impl<H> EffectDispatcher<H>
-where
-    H: SessionHook + 'static,
-{
+impl EffectDispatcher {
     pub(super) async fn settle_parent_result(
         &self,
         name: &str,
@@ -62,10 +59,7 @@ where
     }
 }
 
-impl<H> crate::tool_effects::ToolEffectDispatcher for EffectDispatcher<H>
-where
-    H: SessionHook + 'static,
-{
+impl crate::tool_effects::ToolEffectDispatcher for EffectDispatcher {
     fn call<'a>(
         &'a self,
         parent: &'a ToolCallEnvelope,
@@ -503,24 +497,19 @@ pub(super) async fn dispatch_provider_tool(
     }
 }
 
-pub(super) struct ForegroundExecution<H> {
+pub(super) struct ForegroundExecution {
     pub(super) tools: Arc<Vec<Box<dyn ToolDyn>>>,
     pub(super) name: String,
     pub(super) args: String,
     pub(super) live_output: Option<crate::live_output::LiveToolOutputWriter>,
     pub(super) session_id: Option<String>,
-    pub(super) effects: Option<Arc<EffectDispatcher<H>>>,
+    pub(super) effects: Option<Arc<EffectDispatcher>>,
     pub(super) scope: Option<crate::tool_call_lifecycle::runtime::CurrentToolRuntimeContext>,
     pub(super) token_limit: bool,
     pub(super) batch_token: Option<crate::rt::sync::CancellationToken>,
 }
 
-pub(super) fn foreground_call<H>(
-    input: ForegroundExecution<H>,
-) -> crate::session_hook::ForegroundCall
-where
-    H: SessionHook + 'static,
-{
+pub(super) fn foreground_call(input: ForegroundExecution) -> crate::session_hook::ForegroundCall {
     Box::new(move |hook, cleanup| {
         Box::pin(async move {
             let ForegroundExecution {
@@ -577,18 +566,15 @@ where
     })
 }
 
-pub(super) async fn settle_foreground<H>(
-    hook: &H,
-    effects: Option<&Arc<EffectDispatcher<H>>>,
+pub(super) async fn settle_foreground(
+    hook: &dyn DynSessionHook,
+    effects: Option<&Arc<EffectDispatcher>>,
     name: &str,
     call_id: Option<String>,
     internal_id: &str,
     args: &str,
     outcome: &ToolOutcome,
-) -> crate::ToolResultHookAction
-where
-    H: SessionHook + 'static,
-{
+) -> crate::ToolResultHookAction {
     match effects {
         Some(effects) => {
             effects
@@ -702,10 +688,7 @@ mod tests {
         }
     }
 
-    fn effect_dispatcher(
-        tools: Vec<Box<dyn ToolDyn>>,
-        hook: Arc<EffectHook>,
-    ) -> EffectDispatcher<EffectHook> {
+    fn effect_dispatcher(tools: Vec<Box<dyn ToolDyn>>, hook: Arc<EffectHook>) -> EffectDispatcher {
         EffectDispatcher {
             tools: Arc::new(tools),
             hook,

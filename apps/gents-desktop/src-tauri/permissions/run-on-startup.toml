@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "run-on-startup"
+description = "Allow a view to read and set whether Gents starts when the person signs in."
+commands.allow = ["desktop_run_on_startup", "desktop_set_run_on_startup"]

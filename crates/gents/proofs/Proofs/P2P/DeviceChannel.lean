@@ -18,6 +18,12 @@ inductive Ask where
   | approveTerm
   /-- Take the home over under a term certificate. -/
   | takeOver
+  /-- Prove possession of this device's voter key for account approval. -/
+  | voterEnrollment
+  /-- Prove possession of this device's validator transport key. -/
+  | transportEnrollment
+  /-- Verify and keep this device's certified transport binding. -/
+  | transportBinding
   deriving DecidableEq, Repr
 
 /-- Why a device refuses a letter, or that it acts on it. -/
@@ -34,8 +40,8 @@ inductive Verdict where
   | stale
   /-- A letter with this sender and nonce was accepted already. -/
   | replayed
-  /-- The change or certificate names neither the sender nor this device as
-  its holder. -/
+  /-- The term change, certificate or transport challenge does not name
+  the device the request concerns. -/
   | notNamed
   deriving DecidableEq, Repr
 
@@ -44,7 +50,8 @@ when a device the state lists signed it for this device and this home,
 within the window, under a nonce not accepted before; a term change is
 approved only for a change whose holder is the sender (a takeover it asks
 for) or this device (a handover to it), and a home is taken over only under
-a certificate naming this device.
+a certificate naming this device. Transport enrollment and binding also
+require the challenge to name this device.
 External premise: the transport delivers, drops, delays and repeats letters
 and anyone may write one; only the holder of a listed transport key signs
 as that device. -/
@@ -55,8 +62,9 @@ def admit (listed signed addressed fresh seen named : Bool) (ask : Ask) : Verdic
   else if !fresh then .stale
   else if seen then .replayed
   else match ask with
-    | .standing | .refreshAddress => .accept
-    | .approveTerm | .takeOver => if named then .accept else .notNamed
+    | .standing | .refreshAddress | .voterEnrollment => .accept
+    | .approveTerm | .takeOver | .transportEnrollment | .transportBinding =>
+      if named then .accept else .notNamed
 
 theorem accepted_letters_are_signed_by_a_listed_device
     (listed signed addressed fresh seen named : Bool) (ask : Ask) :
@@ -71,9 +79,10 @@ theorem a_replayed_letter_never_acts
   cases listed <;> cases signed <;> cases addressed <;> cases fresh <;>
     cases named <;> cases ask <;> simp [admit]
 
-theorem a_switch_names_the_device_it_concerns
+theorem a_letter_that_requires_naming_concerns_the_named_device
     (listed signed addressed fresh seen : Bool) (ask : Ask) :
-    (ask = .approveTerm ∨ ask = .takeOver) → admit listed signed addressed fresh seen false ask ≠ .accept := by
+    (ask = .approveTerm ∨ ask = .takeOver ∨ ask = .transportEnrollment ∨ ask = .transportBinding) →
+      admit listed signed addressed fresh seen false ask ≠ .accept := by
   cases listed <;> cases signed <;> cases addressed <;> cases fresh <;> cases seen <;>
     cases ask <;> simp [admit]
 

@@ -158,7 +158,7 @@ pub(crate) struct Cli {
     /// Agent to open or message instead of the node's default. See `gents config agent list`.
     #[arg(long, value_name = "AGENT_DID", value_parser = parse_agent_did)]
     pub(crate) agent: Option<String>,
-    /// Send MESSAGE to the agent, print its reply and exit, without opening an interface.
+    /// Send MESSAGE and print the reply. Exit 4 means the message was sent but the wait stopped. Follow the printed request ID to avoid sending it twice.
     #[arg(short = 'p', long = "print", value_name = "MESSAGE", value_parser = parse_message)]
     pub(crate) print: Option<String>,
     /// Steer the running turn instead of queueing after it
@@ -167,14 +167,15 @@ pub(crate) struct Cli {
     /// Run The Engineer without approvals or command sandboxing for this run.
     #[arg(long, conflicts_with = "agent")]
     pub(crate) yolo: bool,
-    /// Pick SESSION_ID back up with the agent it had. See `gents sessions list`.
+    /// Pick SESSION_ID, or else the session with the latest activity, back up with the agent it had. See `gents sessions list`.
     #[arg(
         long = "continue",
         value_name = "SESSION_ID",
         value_parser = parse_session_id,
+        num_args = 0..=1,
         conflicts_with_all = ["agent", "yolo"]
     )]
-    pub(crate) continue_session: Option<String>,
+    pub(crate) continue_session: Option<Option<String>>,
     /// Open the interface with PROMPT as its first message. A PROMPT that names a command runs it.
     #[arg(value_name = "PROMPT", value_parser = parse_prompt, conflicts_with = "print")]
     pub(crate) prompt: Option<String>,
@@ -359,15 +360,7 @@ pub(crate) enum UtilsCommand {
     },
 }
 
-#[derive(clap::Args, Clone)]
-pub(crate) struct ScopeArgs {
-    #[arg(long)]
-    pub(crate) home: Option<PathBuf>,
-    #[arg(long)]
-    pub(crate) graphql: Option<String>,
-    #[arg(long)]
-    pub(crate) node_did: Option<String>,
-}
+pub(crate) use gents_client_ops::args::ScopeArgs;
 
 #[derive(Subcommand)]
 pub(crate) enum DesktopCommand {

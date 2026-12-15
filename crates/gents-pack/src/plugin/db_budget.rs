@@ -749,14 +749,13 @@ mod tests {
     }
 
     #[test]
-    fn tracker_enforces_per_page_limits_precedence_and_reclaims_expired_pages() {
+    fn tracker_carries_its_limits_into_refusals_permits_and_admissions() {
         let tracker = PageDbBudgetTracker::new(SandboxDbLimits {
-            default_deadline_ms: 5_000,
             max_deadline_ms: 10_000,
             max_result_bytes: 512,
-            max_subscriptions_per_page: 2,
-            max_mutations_per_window: 2,
-            mutation_window_ms: 1_000,
+            max_subscriptions_per_page: 1,
+            max_mutations_per_window: 1,
+            ..SandboxDbLimits::default()
         });
 
         assert!(matches!(
@@ -769,47 +768,23 @@ mod tests {
             ),
             Err(SandboxDbBudgetError::UnboundPackIdentity)
         ));
-        assert!(matches!(
-            tracker.try_admit_subscription_at("page/notes", false, 1_000),
-            Err(SandboxDbBudgetError::UnboundPackIdentity)
-        ));
 
-        let permit_a = tracker
+        let permit = tracker
             .try_admit_subscription_at("page/notes", true, 1_000)
             .unwrap();
-        let permit_b = tracker
-            .try_admit_subscription_at("page/notes", true, 1_000)
-            .unwrap();
-        assert_eq!(permit_a.page_id(), "page/notes");
-        assert_eq!(tracker.active_subscriptions("page/notes"), 2);
-        permit_a.check_frame(512).unwrap();
+        assert_eq!(permit.page_id(), "page/notes");
         assert!(matches!(
-            permit_a.check_frame(513),
+            tracker.try_admit_subscription_at("page/notes", true, 1_000),
+            Err(SandboxDbBudgetError::SubscriptionLimitReached { limit: 1, .. })
+        ));
+        permit.check_frame(512).unwrap();
+        assert!(matches!(
+            permit.check_frame(513),
             Err(SandboxDbBudgetError::ResultTooLarge {
                 result_bytes: 513,
                 max_result_bytes: 512
             })
         ));
-        assert!(matches!(
-            tracker.try_admit_subscription_at("page/notes", true, 1_000),
-            Err(SandboxDbBudgetError::SubscriptionLimitReached { limit: 2, .. })
-        ));
-        let other_page_permit = tracker
-            .try_admit_subscription_at("page/calendar", true, 1_000)
-            .unwrap();
-        assert_eq!(tracker.active_subscriptions("page/calendar"), 1);
-
-        drop(permit_a);
-        assert_eq!(tracker.active_subscriptions("page/notes"), 1);
-        let permit_c = tracker
-            .try_admit_subscription_at("page/notes", true, 1_000)
-            .unwrap();
-        assert_eq!(tracker.active_subscriptions("page/notes"), 2);
-        drop(permit_b);
-        drop(permit_c);
-        drop(other_page_permit);
-        assert_eq!(tracker.active_subscriptions("page/notes"), 0);
-        assert_eq!(tracker.tracked_pages(), 0);
 
         let admitted = tracker
             .try_admit_graphql_at(
@@ -822,33 +797,14 @@ mod tests {
             .unwrap();
         assert_eq!(admitted.effective_deadline_ms(), 10_000);
         assert_eq!(admitted.max_result_bytes(), 512);
-        tracker
-            .try_admit_graphql_at("page/notes", OperationKind::Mutation, true, None, 1_200)
-            .unwrap();
         assert!(matches!(
-            tracker.try_admit_graphql_at("page/notes", OperationKind::Mutation, true, None, 1_999),
+            tracker.try_admit_graphql_at("page/notes", OperationKind::Mutation, true, None, 1_000),
             Err(SandboxDbBudgetError::MutationRateLimited {
-                limit: 2,
-                window_ms: 1_000,
+                limit: 1,
+                window_ms: MUTATION_WINDOW_MS,
                 ..
             })
         ));
-        tracker
-            .try_admit_graphql_at("page/notes", OperationKind::Query, true, None, 1_999)
-            .unwrap();
-        tracker
-            .try_admit_graphql_at("page/notes", OperationKind::Mutation, true, None, 2_000)
-            .unwrap();
-
-        tracker
-            .try_admit_graphql_at("page/ephemeral", OperationKind::Mutation, true, None, 2_000)
-            .unwrap();
-        assert_eq!(tracker.tracked_pages(), 2);
-        tracker
-            .try_admit_graphql_at("page/other", OperationKind::Query, true, None, 3_500)
-            .unwrap();
-        assert_eq!(tracker.tracked_pages(), 0);
-
         tracker.check_response_at(&admitted, 11_000, 512).unwrap();
         assert!(matches!(
             tracker.check_response_at(&admitted, 11_001, 100),

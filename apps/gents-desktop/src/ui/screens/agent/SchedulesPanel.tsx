@@ -4,7 +4,6 @@ import { deleteBlocker } from "./dependents";
 import { toast } from "sonner";
 import type { Schedule } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
-import { navigate } from "@/lib/router";
 import {
   ChoiceRow,
   DraftActions,
@@ -23,9 +22,8 @@ import {
   validateCronSchedule,
   validateTimezone,
 } from "./draft";
-import { NEW_ITEM } from "./draftItems";
-import { NewItemPage, type ItemDraft } from "./NewItemPage";
-import { DeleteButton, ListDetail } from "./ListDetail";
+import { CrudPanel, sectionRoute, type ItemDraft } from "./CrudPanel";
+import { DeleteButton } from "./ListDetail";
 import { Group } from "./rows";
 import { RowMenu } from "./RowMenu";
 import { toastFailure } from "@/lib/failure";
@@ -54,11 +52,6 @@ export function ScheduleEditor({
   const {
     actions: { acceptsComposeIntent, captureComposeIntent, runSchedule, changeConfig },
   } = useApp();
-  const base = {
-    name: "agent" as const,
-    nodeDid: deployment.nodeDid,
-    section: "schedules",
-  };
   const saved = {
     displayName: schedule.display_name ?? "",
     cadenceKind: schedule.cadence.kind,
@@ -232,7 +225,7 @@ export function ScheduleEditor({
         <DeleteButton
           label={schedule.display_name ?? schedule.schedule_id}
           blocked={deleteBlocker(deployment, "schedule", schedule.schedule_id)}
-          base={base}
+          base={sectionRoute(deployment.nodeDid, "schedules")}
           onDelete={() =>
             changeConfig("deleteScheduleConfig", {
               scheduleId: schedule.schedule_id,
@@ -253,24 +246,14 @@ export function SchedulesPanel({
   item?: string;
 }) {
   const { changeConfig } = useApp().actions;
-  const base = {
-    name: "agent" as const,
-    nodeDid: deployment.nodeDid,
-    section: "schedules",
-  };
-  if (
-    item === NEW_ITEM &&
-    !deployment.schedules.some((s) => s.schedule_id === NEW_ITEM)
-  )
-    return (
-      <NewSchedulePage key={deployment.nodeDid} deployment={deployment} base={base} />
-    );
   return (
-    <ListDetail
-      base={base}
+    <CrudPanel
+      deployment={deployment}
+      section="schedules"
       item={item}
-      rows={deployment.schedules.map((s) => ({
-        id: s.schedule_id,
+      entries={deployment.schedules}
+      idOf={(s) => s.schedule_id}
+      row={(s, base) => ({
         title: s.display_name ?? s.schedule_id,
         meta: cadenceLabel(s),
         tags: s.tags,
@@ -301,42 +284,19 @@ export function SchedulesPanel({
             blocked={deleteBlocker(deployment, "schedule", s.schedule_id)}
           />
         ),
-      }))}
+      })}
       createLabel="New schedule"
       empty="No schedules. A trigger binds a task to a schedule."
-      onCreate={() => navigate({ ...base, item: NEW_ITEM })}
-      detail={(id) => {
-        const schedule = deployment.schedules.find((s) => s.schedule_id === id)!;
-        return (
-          <ScheduleEditor
-            key={schedule.schedule_id}
-            deployment={deployment}
-            schedule={schedule}
-          />
-        );
-      }}
-    />
-  );
-}
-
-function NewSchedulePage({
-  deployment,
-  base,
-}: {
-  deployment: NodeView;
-  base: { name: "agent"; nodeDid: string; section: string };
-}) {
-  const [schedule] = useState<Schedule>(() => ({
-    node_did: deployment.nodeDid,
-    schedule_id: newId("sched"),
-    display_name: "New schedule",
-    cadence: { kind: "cron", expression: "0 * * * *", timezone: "UTC" },
-  }));
-  return (
-    <NewItemPage base={base} back="Schedules">
-      {(draft) => (
+      back="Schedules"
+      fresh={(): Schedule => ({
+        node_did: deployment.nodeDid,
+        schedule_id: newId("sched"),
+        display_name: "New schedule",
+        cadence: { kind: "cron", expression: "0 * * * *", timezone: "UTC" },
+      })}
+      editor={(schedule, draft) => (
         <ScheduleEditor deployment={deployment} schedule={schedule} draft={draft} />
       )}
-    </NewItemPage>
+    />
   );
 }

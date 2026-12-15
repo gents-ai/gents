@@ -170,8 +170,9 @@ def pluginBackendCases : List PluginBackendInput :=
 
 def pluginBackendModel (i : PluginBackendInput) : Bool :=
   let state := if i.revoked == "" then Configuration.pluginBackendFixture else
+    let resource := if i.revoked == "backend" then "shared_inference_backends" else "configuration"
     Household.apply Configuration.pluginBackendFixture
-      (.revoke ⟨"configuration", i.revoked, "reader", .actor "agent"⟩)
+      (.revoke ⟨resource, i.revoked, "reader", .actor "agent"⟩)
   Configuration.pluginBackendMayUse state i.actor
 
 @[conformance_family]

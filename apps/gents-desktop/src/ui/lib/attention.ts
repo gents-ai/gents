@@ -23,28 +23,43 @@ export const sessionWaits = (s: SessionSummary) =>
 export const itemWaits = (item: MailboxItemView, opened: MailboxSeen) =>
   item.status === "open" && triageOf(item.kind) !== "done" && isNewItem(item, opened);
 
-/** The mailbox items a session on screen shows, and so opens: the questions
-    it asked and the notices that it failed or finished. Gates and flags
-    wait until they are dealt with. */
+/** Whether a session on screen shows, and so opens, an item of its own: the
+    questions it asked and the notices that it failed or finished. Gates and
+    flags wait until they are dealt with. */
+const showsWithItsSession = (item: MailboxItemView) =>
+  isSessionQuestion(item) ||
+  triageOf(item.kind) === "wrong" ||
+  triageOf(item.kind) === "done";
+
+/** The mailbox items a session on screen shows, and so opens. */
 export const shownWithSession = (
   fleet: Pick<FleetState, "mailboxOf">,
   session: { nodeDid: string; sessionId: string },
-) =>
-  sessionItems(fleet, session).filter(
-    (item) =>
-      isSessionQuestion(item) ||
-      triageOf(item.kind) === "wrong" ||
-      triageOf(item.kind) === "done",
-  );
+) => sessionItems(fleet, session).filter(showsWithItsSession);
 
-/** Whether something in the fleet waits on the person, as this device has
-    seen and opened it (Lean `Attention.lit`). */
-export function attentionLit(fleet: Pick<FleetState, "sessions" | "mailboxOf">) {
+/** How many things in the fleet wait on the person, as this device has
+    seen and opened them (Lean `Attention.count`): a session with the items
+    it shows is one, since one look clears them all, and every other item
+    is one. The menu bar icon is marked exactly while it is above zero. */
+export function attentionCount(fleet: Pick<FleetState, "sessions" | "mailboxOf">) {
   const opened = mailboxSeen.state();
-  return (
-    Object.values(fleet.sessions).some(sessionWaits) ||
-    Object.values(fleet.mailboxOf).some((items) =>
-      items.some((item) => itemWaits(item, opened)),
-    )
-  );
+  const thread = (nodeDid: string, sessionId: string) => `${nodeDid}\n${sessionId}`;
+  const threads = new Map<string, boolean>();
+  for (const s of Object.values(fleet.sessions))
+    threads.set(thread(s.nodeDid, s.sessionId), sessionWaits(s));
+  let loose = 0;
+  for (const items of Object.values(fleet.mailboxOf))
+    for (const item of items) {
+      if (!itemWaits(item, opened)) continue;
+      const own = item.sessionId && thread(item.targetNodeDid, item.sessionId);
+      if (own && threads.has(own) && showsWithItsSession(item)) threads.set(own, true);
+      else loose += 1;
+    }
+  return loose + [...threads.values()].filter(Boolean).length;
 }
+
+/** How many sessions in the fleet are working, archived ones aside. */
+export const workingCount = (fleet: Pick<FleetState, "sessions">) =>
+  Object.values(fleet.sessions).filter(
+    (s) => !s.archivedAt && stateOf(s.turnState) === "working",
+  ).length;

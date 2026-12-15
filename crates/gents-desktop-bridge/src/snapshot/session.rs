@@ -1440,7 +1440,8 @@ fn job_row_fill(
 ) -> Option<(Option<JobOutcome>, Vec<String>)> {
     let (state, tool_call_id) = (state?, tool_call_id?);
     let outcome = outcomes.get(tool_call_id).cloned();
-    let next_calls = gents_server::jobs::next_calls(state, &format!("{session_id}:{tool_call_id}"));
+    let next_calls =
+        gents_client_ops::jobs::next_calls(state, &format!("{session_id}:{tool_call_id}"));
     Some((outcome, next_calls))
 }
 

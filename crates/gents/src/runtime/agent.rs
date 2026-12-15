@@ -89,7 +89,7 @@ where
     let request_admission = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         node.clone(),
         agent_config.node_identity().clone(),
-        gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
+        gents_store::test_support::no_enrollment_authority(),
     );
     let mut daemon = daemon::AgentDaemon::new(daemon::AgentDaemonInit {
         node: node.clone(),
@@ -191,7 +191,7 @@ pub(crate) struct DocumentResolveContext {
     pub(crate) identity: Arc<dyn NodeIdentity>,
     pub(crate) tool_ceiling: ToolCeiling,
     pub(crate) backend_health: BackendHealthMap,
-    pub(crate) plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
+    pub(crate) plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
 }
 
 impl DocumentResolveContext {
@@ -253,7 +253,7 @@ pub struct Gents {
         Arc<std::sync::RwLock<Option<gents_p2p::p2p_reconcile::EnrollmentAuthorityHandle>>>,
     operator_tool_root: Option<PathBuf>,
     sandbox_denied_paths: Vec<PathBuf>,
-    plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
+    plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
     native_executables: gents_tools::native::NativeExecutables,
 }
 
@@ -263,13 +263,13 @@ pub(crate) fn plugin_executor(
         gents_store::config_client::ConfigAccess,
     >,
     actor_calls: Option<Arc<gents_pack::actor::PackActorCallRouter>>,
-) -> gents_toolcalls::plugin::executor::PluginExecutor {
+) -> gents_plugin_exec::executor::PluginExecutor {
     let edge = models
         .0
         .local_node()
         .and_then(|node| gents_store::edge_runtime::node_edge(node));
     let mut executor =
-        gents_toolcalls::plugin::executor::PluginExecutor::new(home).with_models(Arc::new(models));
+        gents_plugin_exec::executor::PluginExecutor::new(home).with_models(Arc::new(models));
     if let Some(edge) = edge {
         executor = executor.with_edge(edge);
     }
@@ -354,7 +354,8 @@ impl Gents {
             advertised_graphql_url: options.advertised_graphql_url,
             retry_policy: options.retry_policy,
             hook_failure_policy: options.hook_failure_policy,
-            background_execution_registry: BackgroundExecutionRegistry::default(),
+            background_execution_registry: BackgroundExecutionRegistry::default()
+                .with_task_hook_bash_write(options.tool_ceiling.permits_bash_write()),
             inference_observations: Default::default(),
             health_checker_options: options.health_checker_options,
             backend_prober_options: options.backend_prober_options,
@@ -520,7 +521,7 @@ impl Gents {
         &self.native_executables
     }
 
-    pub(crate) fn plugins(&self) -> &Arc<gents_toolcalls::plugin::executor::PluginExecutor> {
+    pub(crate) fn plugins(&self) -> &Arc<gents_plugin_exec::executor::PluginExecutor> {
         &self.plugins
     }
 
@@ -579,6 +580,7 @@ pub(crate) struct AgentDocumentInputs<'a> {
     pub(crate) node: Arc<defra_node::Node>,
     pub(crate) configuration_documents:
         Vec<gents_inference::resolved::SelectedConfigurationDocument>,
+    pub(crate) summary_inference_doc_ids: Vec<String>,
     pub(crate) context: Option<&'a gents_documents::AgentContext>,
     pub(crate) compaction: Option<gents_documents::CompactionConfig>,
     pub(crate) compaction_inference: Option<gents_inference::resolved::ResolvedInference>,
@@ -598,6 +600,7 @@ pub(crate) fn agent_config_from_documents(
         agent_config,
         node,
         configuration_documents,
+        summary_inference_doc_ids,
         context,
         compaction,
         compaction_inference,
@@ -680,7 +683,8 @@ pub(crate) fn agent_config_from_documents(
                 node,
                 actor,
                 configuration_documents,
-            ),
+            )
+            .with_summary_inference_doc_ids(summary_inference_doc_ids),
         ),
         profile_id: Some(inference.profile.profile_id.clone()),
         agent_did: agent_config.agent_did.clone(),
@@ -713,6 +717,10 @@ pub(crate) fn agent_config_from_documents(
             .request_workers
             .filter(|&workers| gents_documents::request_workers_valid(workers))
             .and_then(|workers| usize::try_from(workers).ok()),
+        wait_cap: agent_config
+            .wait_cap
+            .filter(|&cap| gents_documents::wait_cap_valid(cap))
+            .and_then(|cap| usize::try_from(cap).ok()),
         system_prompt: context
             .and_then(|context| context.system_prompt.clone())
             .unwrap_or_default(),

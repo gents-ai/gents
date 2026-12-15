@@ -1,6 +1,6 @@
 use super::*;
 use gents_automation::test_support::self_config_text::*;
-use gents_toolcalls::test_support::self_config::{call_config_tool, config, node_identity};
+use gents_plugin_exec::test_support::self_config::{config, config_call, node_identity};
 use gents_tools::builtin::self_config::test_support::tools_request;
 
 #[nuclei::test]
@@ -579,7 +579,7 @@ async fn help_is_layered_and_its_recipes_run_as_written() {
     fixture.grant_agent_schema().await;
     fixture.grant_node_administration().await;
     let root = fixture.admitted_workspace_root().await;
-    let index = call_config_tool(&tools, vec!["help".into()]).await.unwrap();
+    let index = config_call(&tools, &["help"]).await.unwrap();
     assert!(index.len() < 2_000, "help index is {} chars", index.len());
     for resource in [
         "get",
@@ -595,9 +595,7 @@ async fn help_is_layered_and_its_recipes_run_as_written() {
         "discovery",
         "validate",
     ] {
-        let page = call_config_tool(&tools, vec!["help".into(), resource.into()])
-            .await
-            .unwrap();
+        let page = config_call(&tools, &["help", resource]).await.unwrap();
         assert!(page.starts_with(&format!("{resource}: ")), "{page}");
         assert!(page.contains("\nNext: "), "{resource}: {page}");
         assert!(!page.contains("config_execution") && !page.contains("config resources."));
@@ -608,7 +606,7 @@ async fn help_is_layered_and_its_recipes_run_as_written() {
         );
     }
     for alias in ["task", "trigger", "event-source", "agent"] {
-        call_config_tool(&tools, vec!["help".into(), alias.into()])
+        config_call(&tools, &["help", alias])
             .await
             .unwrap_or_else(|error| panic!("{alias}: {error}"));
     }
@@ -843,7 +841,7 @@ async fn datastore_help_says_what_fill_means() {
         "fill: correlation uses the request/trigger correlation ID",
         "Omit fill for caller-supplied values",
         "omitted or empty means none",
-        "active on your next tool call in this response",
+        "active on your next top-level tool call",
         r#"Caller value: {"name":"correlation"}. Runtime ID: {"name":"request_correlation","fill":"correlation"}"#,
     ] {
         assert!(page.contains(line), "{line}\n{page}");
@@ -1446,9 +1444,7 @@ async fn shared_option_rejects_other_values_and_other_resources() {
 #[nuclei::test]
 async fn job_block_help_topic_states_bounds_defaults_and_policy() {
     let (_fixture, tools) = authenticated_setup("job-help", &["tools"]).await;
-    let page = call_config_tool(&tools, vec!["help".into(), "tools".into()])
-        .await
-        .unwrap();
+    let page = config_call(&tools, &["help", "tools"]).await.unwrap();
     assert!(
         page.contains("integrations.plugins[].job") && page.contains("non-job verbs only"),
         "{page}"
@@ -1457,17 +1453,9 @@ async fn job_block_help_topic_states_bounds_defaults_and_policy() {
         page.contains(r#"["tools","update","--help","integrations"]"#),
         "{page}"
     );
-    let shapes = call_config_tool(
-        &tools,
-        vec![
-            "tools".into(),
-            "edit".into(),
-            "--help".into(),
-            "integrations".into(),
-        ],
-    )
-    .await
-    .unwrap();
+    let shapes = config_call(&tools, &["tools", "edit", "--help", "integrations"])
+        .await
+        .unwrap();
     for detail in [
         "plugin must declare job: true",
         "max_live: 1..64; default 8",
@@ -1495,42 +1483,25 @@ async fn crud_help_exposes_parameters_for_the_named_resource_and_verb() {
         ("compaction", "threshold"),
         ("task", "prompt_template"),
     ] {
-        let text = call_config_tool(
-            &tools,
-            vec![resource.into(), "update".into(), "--help".into()],
-        )
-        .await
-        .unwrap();
+        let text = config_call(&tools, &[resource, "update", "--help"])
+            .await
+            .unwrap();
         assert!(text.contains(field), "{text}");
     }
-    let nested = call_config_tool(
-        &tools,
-        vec![
-            "agent".into(),
-            "context".into(),
-            "edit".into(),
-            "--help".into(),
-        ],
-    )
-    .await
-    .unwrap();
+    let nested = config_call(&tools, &["agent", "context", "edit", "--help"])
+        .await
+        .unwrap();
     assert!(
         nested.contains("system_prompt") && !nested.contains("inference_profile_id"),
         "{nested}"
     );
-    let delete = call_config_tool(
-        &tools,
-        vec!["skill".into(), "delete".into(), "--help".into()],
-    )
-    .await
-    .unwrap();
+    let delete = config_call(&tools, &["skill", "delete", "--help"])
+        .await
+        .unwrap();
     assert!(delete.contains("options.digest"));
-    let list = call_config_tool(
-        &tools,
-        vec!["sampling".into(), "list".into(), "--help".into()],
-    )
-    .await
-    .unwrap();
+    let list = config_call(&tools, &["sampling", "list", "--help"])
+        .await
+        .unwrap();
     assert!(list.contains("options.cursor") && list.contains("1..50"));
     for resource in [
         "session",
@@ -2073,12 +2044,9 @@ async fn trigger_explain_names_the_first_failed_step_and_what_to_do() {
     );
     assert_eq!(healthy["metadata"]["create_session"], true);
     assert_eq!(healthy["metadata"]["max_fires_per_hour"], 50);
-    let raw = call_config_tool(
-        &tools,
-        vec!["trigger".into(), "explain".into(), "on-input".into()],
-    )
-    .await
-    .unwrap();
+    let raw = config_call(&tools, &["trigger", "explain", "on-input"])
+        .await
+        .unwrap();
     let position = |key: &str| raw.find(&format!("\"{key}\"")).unwrap();
     assert!(position("answer") < position("how_to_proceed"), "{raw}");
     assert!(position("how_to_proceed") < position("metadata"), "{raw}");
@@ -2162,7 +2130,7 @@ async fn ux_preview_explains_itself_and_names_a_missing_plugin() {
     )
     .await;
     assert!(
-        host_file.contains("not a page.js this agent may read")
+        host_file.contains("not a page file this agent may read")
             && host_file.contains("effective tool root"),
         "{host_file}"
     );
@@ -2245,7 +2213,7 @@ async fn help_pages_stay_within_their_size_ceilings() {
         "{groups}"
     );
     assert!(groups.contains("A group in set replaces that whole group"));
-    assert!(groups.contains("from your next turn"), "{groups}");
+    assert!(groups.contains("next top-level tool call"), "{groups}");
     assert!(
         !groups.contains("clamped to"),
         "the group list carries no shapes: {groups}"
@@ -2298,10 +2266,7 @@ async fn receipts_stay_within_their_size_ceilings() {
         echoed["to"]["chars"].is_u64() && echoed["to"]["sha256"].is_string(),
         "a long value the caller sent is summarized: {created}"
     );
-    assert!(
-        created.contains("next tool call in this same response"),
-        "{created}"
-    );
+    assert!(created.contains("next top-level tool call"), "{created}");
     let read = text(&tools, json!({"argv":["datastore","get","isles"]})).await;
     assert!(
         read.contains("latest_snapshot"),
@@ -2324,7 +2289,7 @@ async fn receipts_stay_within_their_size_ceilings() {
     )
     .await;
     assert!(
-        tools_update.contains("next tool call in this same response"),
+        tools_update.contains("next top-level tool call"),
         "{tools_update}"
     );
     let validate = text(&tools, json!({"argv":["validate"]})).await;
@@ -2649,3 +2614,141 @@ async fn self_config_top_friction_v2_recoveries_replay_cleanly() {
 }
 
 const HELP_INDEX_CEILING: usize = 1_900;
+
+#[nuclei::test]
+async fn source_page_plugin_ux_help_and_receipts_stay_within_ceilings() {
+    let fixture =
+        gents_automation::test_support::self_config_fixture("source-ux-help-ceilings").await;
+    fixture.grant_selected_configuration().await;
+    fixture.grant_pack_install().await;
+    let mut cfg = config(&["tools"]);
+    cfg.agent_did = fixture.agent_did().to_owned();
+    cfg.preview = true;
+    cfg.enable_pack_install = true;
+    cfg.enable_pack_authority = false;
+    cfg.enable_schema_tool = true;
+    cfg.process_ceiling.file_mode = gents_documents::FileToolMode::ReadOnly;
+    let tools = fixture.tools_with_config(&cfg);
+
+    let mut rows = Vec::new();
+    for (argv, ceiling) in [
+        (json!(["help", "source"]), 2_600),
+        (json!(["help", "source", "plugin"]), 2_600),
+        (json!(["help", "source", "lens"]), 2_600),
+        (json!(["help", "source", "page"]), 2_600),
+        (json!(["help", "source", "view"]), 2_600),
+        (json!(["help", "page"]), 2_200),
+        (json!(["help", "plugin"]), 2_600),
+        (json!(["help", "ux"]), 2_600),
+        (json!(["help", "ux", "lint"]), 2_600),
+    ] {
+        let out = text(&tools, json!({"argv": argv})).await;
+        rows.push((argv.to_string(), out.len(), ceiling));
+    }
+    assert_sizes(&rows);
+
+    let page_help = text(&tools, json!({"argv": ["help", "page"]})).await;
+    assert!(
+        !page_help.contains("no JSX or TypeScript") && page_help.contains("oxc"),
+        "{page_help}"
+    );
+    let source_plugin = text(&tools, json!({"argv": ["help", "source", "plugin"]})).await;
+    assert!(
+        source_plugin.contains("no enable_pack_authority needed")
+            && source_plugin.contains("native plugins"),
+        "{source_plugin}"
+    );
+    let ux_help = text(&tools, json!({"argv": ["help", "ux"]})).await;
+    assert!(
+        ux_help.starts_with("ux:") && ux_help.contains("ux lint FILE"),
+        "{ux_help}"
+    );
+
+    // Compact source receipts stay within byte ceilings.
+    let created = text(
+        &tools,
+        json!({
+            "argv": ["source", "create", "tiny_plug"],
+            "set": {
+                "kind": "plugin",
+                "spec": {"language": "js"},
+                "files": {"src/main.js": "module.exports = () => ({ ok: true });"}
+            }
+        }),
+    )
+    .await;
+    let shown = text(&tools, json!({"argv": ["source", "get", "tiny_plug"]})).await;
+    let listed = text(&tools, json!({"argv": ["source", "list"]})).await;
+    let del_preview = text(
+        &tools,
+        json!({"argv": ["source", "preview", "delete", "tiny_plug"]}),
+    )
+    .await;
+    let del_preview_json: Value = serde_json::from_str(&del_preview).unwrap();
+    let deleted = text(&tools, del_preview_json["apply_with"].clone()).await;
+    assert_sizes(&[
+        ("source create receipt".into(), created.len(), 700),
+        ("source get receipt".into(), shown.len(), 900),
+        ("source list receipt".into(), listed.len(), 700),
+        (
+            "source preview delete receipt".into(),
+            del_preview.len(),
+            700,
+        ),
+        ("source delete receipt".into(), deleted.len(), 700),
+    ]);
+
+    // page lint is admitted with pack_install alone (without tools category),
+    // and help ux works even when config preview is false.
+    ok(
+        &tools,
+        json!({
+            "argv": ["page", "create", "sample_page"],
+            "set": {
+                "display_name": "Sample",
+                "module": "export default { id: 'sample_page', name: 'Sample', register(ctx) { ctx.registerMany([]); } };"
+            }
+        }),
+    )
+    .await;
+    let mut pack_only = config(&[]);
+    pack_only.agent_did = fixture.agent_did().to_owned();
+    pack_only.preview = false;
+    pack_only.enable_pack_install = true;
+    pack_only.process_ceiling.file_mode = gents_documents::FileToolMode::ReadOnly;
+    let pack_only_tools = fixture.tools_with_config(&pack_only);
+    let linted = ok(
+        &pack_only_tools,
+        json!({"argv": ["page", "lint", "sample_page"]}),
+    )
+    .await;
+    assert_eq!(linted["admitted"], true, "{linted}");
+    let ux_help_no_preview = text(&pack_only_tools, json!({"argv": ["help", "ux"]})).await;
+    assert!(
+        ux_help_no_preview.starts_with("ux:") && ux_help_no_preview.contains("page lint ID"),
+        "{ux_help_no_preview}"
+    );
+
+    // help ux lint works even when file_mode is Off (directing to page lint ID),
+    // and source preview delete requires preview grant.
+    let mut no_files = config(&["tools"]);
+    no_files.agent_did = fixture.agent_did().to_owned();
+    no_files.preview = false;
+    no_files.process_ceiling.file_mode = gents_documents::FileToolMode::Off;
+    let no_files_tools = fixture.tools_with_config(&no_files);
+    let ux_lint_no_files = text(&no_files_tools, json!({"argv": ["help", "ux", "lint"]})).await;
+    assert!(
+        ux_lint_no_files.contains("page lint ID")
+            && ux_lint_no_files.contains("requires file access"),
+        "{ux_lint_no_files}"
+    );
+    let preview_refused = refused(
+        &no_files_tools,
+        json!({"argv": ["source", "preview", "delete", "anything"]}),
+    )
+    .await;
+    assert!(
+        preview_refused.contains("source preview delete is not granted"),
+        "{preview_refused}"
+    );
+}

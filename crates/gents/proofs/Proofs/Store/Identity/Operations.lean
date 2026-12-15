@@ -273,6 +273,9 @@ def networkProtocolResource : String → Option String
   | "NodeDirectoryEntry" => some "scoped_discovery"
   | "PeerRegistry" => some "discovery"
   | "Node" => some "nodes"
+  | "Tenant" => some "tenants"
+  | "TenantRegistration" => some "tenant_registrations"
+  | "PackSecret" => some "tenant_secret_configuration"
   | "AccountDeviceGroup" => some "device_groups"
   | "DefaultAgentSelection" => some "default_agent_selections"
   | "NodeReadiness" => some "operations"
@@ -288,7 +291,7 @@ def networkProtocolResource : String → Option String
   | "OAuthCredential" => some "secret_configuration"
   | "BackendCredential" => some "secret_configuration"
   | "InferenceBackend" => some "secret_configuration"
-  | "InferenceBackendMetadata" => some "configuration"
+  | "InferenceBackendMetadata" => some "shared_inference_backends"
   | "InferenceBackendObservation" => some "configuration"
   | "InferenceProfile" => some "configuration"
   | "InferenceSampling" => some "configuration"
@@ -312,7 +315,8 @@ def networkProtocolResource : String → Option String
   | "Tools" => some "configuration"
   | "DatastoreToolSurface" => some "configuration"
   | "Page" => some "configuration"
-  | "PluginSource" => some "configuration"
+  | "VoiceProfile" => some "configuration"
+  | "VoiceDictionary" => some "configuration"
   | "PackInstallation" => some "configuration"
   | "Schedule" => some "configuration"
   | "FileInventoryRequest" => some "configuration"
@@ -351,6 +355,7 @@ def networkProtocolResource : String → Option String
   | "RenderedRequestBlock" => some "children"
   | "ProviderContextReduction" => some "children"
   | "CompactionEntry" => some "children"
+  | "PruneEntry" => some "children"
   | "InferenceCall" => some "children"
   | "GoalObservation" => some "children"
   | "CallbackInvocation" => some "agent_children"
@@ -365,6 +370,9 @@ def networkProtocolResource : String → Option String
   | "TriggerFire" => some "children"
   | "FireOutcome" => some "children"
   | "CommandTaskRun" => some "command_task_runs"
+  | "SourceWorkspace" => some "source_workspaces"
+  | "SourceFile" => some "source_files"
+  | "SourceReceipt" => some "source_receipts"
   | _ => none
 
 /-- PeerRegistry visibility is an explicit wildcard relationship on each published
@@ -641,15 +649,16 @@ theorem operation_publication_is_visible_to_node_owner :
      allowed 5 published "other" "operations" "status" "read") =
       (true, true, false, false, false) := by native_decide
 
-/-- Revoking a secret's runtime writer stops updates, but a separately retained
-Node runtime-reader relation still grants read through the parent. -/
-theorem node_runtime_reader_survives_secret_writer_revocation :
+/-- Revoking a secret's `runtime_writer` stops BOTH read and update even when
+the Node still holds `runtime_reader`: `secret_configuration` never inherits
+`read` from `parent`. -/
+theorem secret_read_requires_runtime_writer :
     let state : State :=
       { objects := [⟨"nodes", "node", "user"⟩, ⟨"secret_configuration", "secret", "user"⟩],
         relations := [⟨"nodes", "node", "runtime_reader", .actor "runtime"⟩,
           ⟨"secret_configuration", "secret", "parent", .object "nodes" "node"⟩], enrolled := [] }
     (allowed 5 state "runtime" "secret_configuration" "secret" "read",
-     allowed 5 state "runtime" "secret_configuration" "secret" "update") = (true, false) := by
+     allowed 5 state "runtime" "secret_configuration" "secret" "update") = (false, false) := by
   native_decide
 
 /-- Some node-local enrollment records precede the Node document. They are

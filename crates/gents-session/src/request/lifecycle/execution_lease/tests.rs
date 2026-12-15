@@ -3,11 +3,192 @@ use crate::request::lifecycle::test_support::{
     agent_access, agent_identity, agent_signer, agent_write_value, expire_observed_execution,
     observed_case_request, observed_execution, output_segment_snapshot, request_row, test_node,
 };
-use crate::test_support::{ClaimedRequest, Stage};
+use crate::test_support::{ClaimedRequest, ClaimedRequestBuilder, Stage};
 use anyhow::Result;
 use std::{sync::Arc, time::Duration};
 
 mod generated_policy;
+
+/// Lease fixtures act as the Agent that owns the request: the wait record and
+/// every lifecycle write are that Agent's documents.
+struct LeaseFixture {
+    access: gents_store::config_client::ConfigAccess,
+    agent: gents_protocol::agent_identity::AgentIdentityBinding,
+    identity: Arc<dyn gents_store::identity::NodeIdentity>,
+    home: gents_documents::test_support::SignedHome,
+    node: Arc<EmbeddedNode>,
+}
+
+impl LeaseFixture {
+    async fn start() -> Self {
+        let (node, home, identity, agent) = test_node().await;
+        let access = agent_access(&node, &identity, &agent);
+        Self {
+            access,
+            agent,
+            identity,
+            home,
+            node,
+        }
+    }
+
+    async fn executing() -> (Self, RequestLifecycle) {
+        let fx = Self::start().await;
+        let lifecycle = fx.drive(Stage::Executing).await;
+        (fx, lifecycle)
+    }
+
+    fn request(&self) -> ClaimedRequestBuilder<'_> {
+        ClaimedRequest::self_signed(&self.home, &self.agent).backend("lease-test")
+    }
+
+    async fn drive(&self, stage: Stage) -> RequestLifecycle {
+        self.request().drive(stage).await.lifecycle
+    }
+
+    fn existing(&self, doc_id: &str) -> ClaimedRequestBuilder<'_> {
+        ClaimedRequest::existing(&self.home, &self.agent, doc_id)
+    }
+
+    fn managed(&self) -> Arc<dyn gents_store::identity::NodeIdentity> {
+        agent_identity(&self.identity, &self.agent)
+    }
+
+    fn writer(&self) -> crate::request::streaming::DefraStreamWriter {
+        crate::request::streaming::DefraStreamWriter::new_managed(
+            self.node.clone(),
+            self.managed().as_ref(),
+            Duration::ZERO,
+        )
+        .unwrap()
+    }
+
+    async fn woken(
+        &self,
+        doc_id: &str,
+    ) -> (
+        RequestLifecycle,
+        crate::request::streaming::DefraStreamWriter,
+    ) {
+        let mut resumed = self
+            .existing(doc_id)
+            .backend("lease-test")
+            .drive(Stage::Admitted)
+            .await
+            .lifecycle;
+        let writer = self.writer();
+        assert!(resumed
+            .wake_for_backend(&writer, Some(chrono::Utc::now()))
+            .await
+            .unwrap()
+            .resumed());
+        (resumed, writer)
+    }
+
+    async fn row(&self, doc_id: &str) -> AgentRequestRow {
+        request_row(&self.access, doc_id).await
+    }
+
+    async fn signed_input(
+        &self,
+        session_id: &str,
+        request_id: &str,
+        content: &str,
+    ) -> gents_protocol::request_admission::AgentRequestCreate {
+        use gents_protocol::request_admission::{
+            AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
+        };
+        let agent_did = &self.agent.agent_did;
+        let mut create = AgentRequestCreate::base(
+            RequestPurpose::Normal,
+            request_id,
+            RequestScope::new(self.identity.did(), agent_did, agent_did, session_id),
+            content,
+            "interactive",
+            chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            AgentRequestAdmissionRecord::local_self(agent_did),
+        );
+        crate::request::admission::sign_agent_request_create(self.managed().as_ref(), &mut create)
+            .await
+            .unwrap();
+        create
+    }
+
+    async fn write_input(
+        &self,
+        operation: &'static str,
+        create: &gents_protocol::request_admission::AgentRequestCreate,
+    ) -> String {
+        let response = self
+            .access
+            .write(operation, &create.graphql_mutation().unwrap())
+            .await
+            .unwrap();
+        gents_store::graphql::created_doc_id(&response, "AgentRequest").unwrap()
+    }
+
+    async fn recover_all_at(&self, now: DateTime<Utc>) -> usize {
+        RequestLifecycle::recover_all_with_identities_at(
+            &self.node,
+            self.identity.did(),
+            &[self.managed()],
+            now,
+        )
+        .await
+        .unwrap()
+        .requests_recovered
+    }
+
+    async fn recover_observed(&self, row: &AgentRequestRow) -> Result<TerminalizeResult> {
+        let node_did = row
+            .node_did
+            .as_deref()
+            .context("observed request missing agent")?;
+        let before_generation = row.execution_generation.as_deref();
+        let report =
+            RequestLifecycle::recover_all_with_identities(&self.node, node_did, &[self.managed()])
+                .await?;
+        let after = self
+            .row(
+                row.doc_id
+                    .as_deref()
+                    .context("observed request missing document")?,
+            )
+            .await;
+        let recovered_exact_request = after
+            .lifecycle_state
+            .is_some_and(|state| state.is_terminal())
+            && after.execution_generation.as_deref() != before_generation;
+        Ok(
+            if report.requests_recovered == 1 && recovered_exact_request {
+                TerminalizeResult::Won
+            } else {
+                TerminalizeResult::Lost
+            },
+        )
+    }
+}
+
+async fn publish_turn(
+    writer: &crate::request::streaming::DefraStreamWriter,
+    lifecycle: &RequestLifecycle,
+    turn: usize,
+    text: &str,
+) -> crate::request::streaming::canonical::PublishedProviderTurn {
+    let doc_id = &lifecycle.request().doc_id;
+    writer
+        .start_provider_attempt(doc_id, turn, 0, "inference.1".parse().unwrap())
+        .await;
+    writer
+        .publish_native_turn(
+            lifecycle,
+            turn,
+            0,
+            &gents_protocol::message::Message::assistant(text),
+        )
+        .await
+        .unwrap()
+}
 
 async fn request_composite_version(
     access: &gents_store::config_client::ConfigAccess,
@@ -64,16 +245,11 @@ async fn await_expired(access: &gents_store::config_client::ConfigAccess, doc_id
 
 #[nuclei::test]
 async fn execution_owner_drop_panic_and_abort_expire_for_recovery() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
+    let fx = LeaseFixture::start().await;
     for exit in ["drop", "panic", "abort"] {
-        let lifecycle = ClaimedRequest::self_signed(&home, &agent)
-            .backend("lease-test")
-            .drive(Stage::Executing)
-            .await
-            .lifecycle;
+        let lifecycle = fx.drive(Stage::Executing).await;
         let doc_id = lifecycle.request().doc_id.clone();
-        let before = request_row(&access, &doc_id).await;
+        let before = fx.row(&doc_id).await;
         assert!(
             DateTime::parse_from_rfc3339(before.execution_lease_expires_at.as_deref().unwrap())
                 .unwrap()
@@ -103,17 +279,10 @@ async fn execution_owner_drop_panic_and_abort_expire_for_recovery() {
             }
             _ => unreachable!(),
         }
-        await_expired(&access, &doc_id).await;
-        let report = RequestLifecycle::recover_all_with_identities(
-            &node,
-            identity.did(),
-            &[gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent).unwrap()],
-        )
-        .await
-        .unwrap();
-        assert_eq!(report.requests_recovered, 1, "{exit}");
+        await_expired(&fx.access, &doc_id).await;
+        assert_eq!(fx.recover_all_at(Utc::now()).await, 1, "{exit}");
         assert_eq!(
-            request_row(&access, &doc_id).await.lifecycle_state,
+            fx.row(&doc_id).await.lifecycle_state,
             Some(RequestLifecycleState::Failed),
             "{exit}"
         );
@@ -122,17 +291,11 @@ async fn execution_owner_drop_panic_and_abort_expire_for_recovery() {
 
 #[nuclei::test]
 async fn native_relinquishment_follows_generated_drop_cases() {
-    let (node, home, identity, agent) = test_node().await;
-
-    let access = agent_access(&node, &identity, &agent);
+    let fx = LeaseFixture::start().await;
     for case in gents_lean_vocab::families::request_execution_lease_contracts_relinquishment::cases::<
         RequestLifecycleState,
     >() {
-        let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-            .backend("lease-test")
-            .drive(Stage::Executing)
-            .await
-            .lifecycle;
+        let mut lifecycle = fx.drive(Stage::Executing).await;
         drop(lifecycle.renewal_task.take());
         lifecycle.state = LocalLifecycleState::Completed;
         let doc_id = lifecycle.request().doc_id.clone();
@@ -143,7 +306,7 @@ async fn native_relinquishment_follows_generated_drop_cases() {
         )
         .unwrap();
         let now = DateTime::from_timestamp_millis(pre.now.try_into().unwrap()).unwrap();
-        access.write("test.generated_drop_case",
+        fx.access.write("test.generated_drop_case",
             &format!(
                 r#"mutation {{ update_AgentRequest(docID: "{}", input: {{
                     lifecycle_state: "{}", execution_generation: "{}", execution_lease_expires_at: "{}"
@@ -154,9 +317,9 @@ async fn native_relinquishment_follows_generated_drop_cases() {
                 escape_graphql_string(&deadline.to_rfc3339()),
             ),
         ).await.unwrap();
-        let before = lease_tuple(&request_row(&access, &doc_id).await);
+        let before = lease_tuple(&fx.row(&doc_id).await);
         let relinquished = relinquish_execution_lease(
-            &access,
+            &fx.access,
             &doc_id,
             &case.input.action.generation.unwrap().to_string(),
             now,
@@ -164,7 +327,7 @@ async fn native_relinquishment_follows_generated_drop_cases() {
         .await;
         let observed = match relinquished {
             Ok(()) => {
-                let row = request_row(&access, &doc_id).await;
+                let row = fx.row(&doc_id).await;
                 let status = if lease_tuple(&row) == before {
                     "active"
                 } else if DateTime::parse_from_rfc3339(
@@ -190,30 +353,18 @@ async fn native_relinquishment_follows_generated_drop_cases() {
         };
         case.check(observed);
     }
-    node.shutdown().await.expect("shut down test node");
+    fx.node.shutdown().await.expect("shut down test node");
 }
 
 #[nuclei::test]
 async fn owned_stream_appends_do_not_renew_execution_lease() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Claimed)
-        .await
-        .lifecycle;
+    let fx = LeaseFixture::start().await;
+    let mut lifecycle = fx.drive(Stage::Claimed).await;
     let request = lifecycle.request().clone();
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-            .unwrap()
-            .as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
+    let writer = fx.writer();
     lifecycle.begin_owned_execution(&writer).await.unwrap();
     let doc_id = lifecycle.request().doc_id.clone();
-    let initial = lease_tuple(&request_row(&access, &request.doc_id).await);
+    let initial = lease_tuple(&fx.row(&request.doc_id).await);
     writer
         .start_provider_attempt(&doc_id, 0, 0, "inference.1".parse().unwrap())
         .await;
@@ -225,7 +376,7 @@ async fn owned_stream_appends_do_not_renew_execution_lease() {
         .await
         .unwrap());
     assert_eq!(
-        lease_tuple(&request_row(&access, &request.doc_id).await),
+        lease_tuple(&fx.row(&request.doc_id).await),
         initial,
         "output flushes do not renew the execution lease"
     );
@@ -236,23 +387,14 @@ async fn owned_stream_appends_do_not_renew_execution_lease() {
 async fn renewal_timer_advances_durable_deadline_while_provider_and_tool_reads_wait() {
     use nuclei::io::AsyncReadExt;
 
-    let (node, home, identity, agent) = test_node().await;
-
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
+    let fx = LeaseFixture::start().await;
+    let mut lifecycle = fx
+        .request()
         .lease(Duration::from_secs(2))
         .drive(Stage::Claimed)
         .await
         .lifecycle;
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-            .unwrap()
-            .as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
+    let writer = fx.writer();
     lifecycle.begin_owned_execution(&writer).await.unwrap();
     let doc_id = lifecycle.request().doc_id.clone();
 
@@ -269,18 +411,18 @@ async fn renewal_timer_advances_durable_deadline_while_provider_and_tool_reads_w
     nuclei::task::yield_now().await;
     assert!(!provider_read.is_finished());
     assert!(!tool_read.is_finished());
-    let before = request_row(&access, &doc_id).await;
+    let before = fx.row(&doc_id).await;
     let generation = before.execution_generation.clone();
     let first_deadline =
         DateTime::parse_from_rfc3339(before.execution_lease_expires_at.as_deref().unwrap())
             .unwrap();
 
     gents_store::test_support::read_when_changed(
-        &access,
+        &fx.access,
         "AgentRequest",
         "the actual renewal timer must advance the durable deadline while reads wait",
         async || {
-            let row = request_row(&access, &doc_id).await;
+            let row = fx.row(&doc_id).await;
             let deadline =
                 DateTime::parse_from_rfc3339(row.execution_lease_expires_at.as_deref().unwrap())
                     .unwrap();
@@ -307,31 +449,24 @@ async fn renewal_timer_advances_durable_deadline_while_provider_and_tool_reads_w
 
 #[nuclei::test]
 async fn renewal_after_a_simulated_scheduling_gap_cannot_revive_expired_owner() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
+    let fx = LeaseFixture::start().await;
+    let mut lifecycle = fx
+        .request()
         .lease(Duration::from_secs(2))
         .drive(Stage::Claimed)
         .await
         .lifecycle;
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-            .unwrap()
-            .as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
+    let writer = fx.writer();
     lifecycle.begin_owned_execution(&writer).await.unwrap();
     let doc_id = lifecycle.request().doc_id.clone();
-    let generation = request_row(&access, &doc_id)
+    let generation = fx
+        .row(&doc_id)
         .await
         .execution_generation
         .expect("claimed generation");
 
     drop(lifecycle.renewal_task.take());
-    let before = request_row(&access, &doc_id).await;
+    let before = fx.row(&doc_id).await;
     let deadline =
         DateTime::parse_from_rfc3339(before.execution_lease_expires_at.as_deref().unwrap())
             .unwrap()
@@ -341,7 +476,7 @@ async fn renewal_after_a_simulated_scheduling_gap_cannot_revive_expired_owner() 
 
     assert_eq!(
         crate::request::lifecycle::renew_execution_lease_once_at_with_access(
-            &access,
+            &fx.access,
             &doc_id,
             &generation,
             deadline,
@@ -351,23 +486,9 @@ async fn renewal_after_a_simulated_scheduling_gap_cannot_revive_expired_owner() 
         .unwrap(),
         crate::request::lifecycle::RenewalAttemptOutcome::Lost,
     );
-    assert_eq!(
-        lease_tuple(&request_row(&access, &doc_id).await),
-        lease_tuple(&before)
-    );
-    assert_eq!(
-        RequestLifecycle::recover_all_with_identities_at(
-            &node,
-            identity.did(),
-            &[gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent).unwrap()],
-            observed_now,
-        )
-        .await
-        .unwrap()
-        .requests_recovered,
-        1,
-    );
-    let recovered = request_row(&access, &doc_id).await;
+    assert_eq!(lease_tuple(&fx.row(&doc_id).await), lease_tuple(&before));
+    assert_eq!(fx.recover_all_at(observed_now).await, 1);
+    let recovered = fx.row(&doc_id).await;
     assert_eq!(
         recovered.lifecycle_state,
         Some(RequestLifecycleState::Failed)
@@ -398,16 +519,11 @@ async fn output_segment_count(
 
 #[nuclei::test]
 async fn owned_begin_rejects_expiry_without_materializing_response() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Claimed)
-        .await
-        .lifecycle;
+    let fx = LeaseFixture::start().await;
+    let mut lifecycle = fx.drive(Stage::Claimed).await;
     let doc_id = lifecycle.request.doc_id.clone();
     let expired = (Utc::now() - chrono::Duration::seconds(1)).to_rfc3339();
-    access
+    fx.access
         .write(
             "test.agent_graphql_mutation",
             &format!(r#"mutation {{ update_AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ execution_lease_expires_at: "{}" }}) {{ _docID }} }}"#,
@@ -416,59 +532,31 @@ async fn owned_begin_rejects_expiry_without_materializing_response() {
         )
         .await
         .unwrap();
-    let before = request_row(&access, &doc_id).await;
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-            .unwrap()
-            .as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
+    let before = fx.row(&doc_id).await;
+    let writer = fx.writer();
     assert!(lifecycle.begin_owned_execution(&writer).await.is_err());
-    let after = request_row(&access, &doc_id).await;
+    let after = fx.row(&doc_id).await;
     assert_eq!(after.lifecycle_state, Some(RequestLifecycleState::Claimed));
     assert_eq!(lease_tuple(&after), lease_tuple(&before));
-    assert_eq!(output_segment_count(&access, &doc_id).await, 0);
+    assert_eq!(output_segment_count(&fx.access, &doc_id).await, 0);
 }
 
 #[nuclei::test]
 async fn owned_begin_uses_only_its_own_claim_and_rechecks_its_generation() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Claimed)
-        .await
-        .lifecycle;
+    let fx = LeaseFixture::start().await;
+    let mut lifecycle = fx.drive(Stage::Claimed).await;
     let doc_id = lifecycle.request.doc_id.clone();
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-            .unwrap()
-            .as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
-    let claimed = request_row(&access, &doc_id).await;
+    let writer = fx.writer();
+    let claimed = fx.row(&doc_id).await;
 
-    let mut unclaimed = ClaimedRequest::existing(&home, &agent, &doc_id)
-        .drive(Stage::Submitted)
-        .await
-        .lifecycle;
-    unclaimed
-        .bind_managed_agent(
-            gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-                .unwrap()
-                .as_ref(),
-        )
-        .unwrap();
+    let mut unclaimed = fx.existing(&doc_id).drive(Stage::Submitted).await.lifecycle;
+    unclaimed.bind_managed_agent(fx.managed().as_ref()).unwrap();
     assert!(unclaimed.begin_owned_execution(&writer).await.is_err());
-    let after = request_row(&access, &doc_id).await;
+    let after = fx.row(&doc_id).await;
     assert_eq!(after.lifecycle_state, Some(RequestLifecycleState::Claimed));
     assert_eq!(lease_tuple(&after), lease_tuple(&claimed));
 
-    access
+    fx.access
         .write(
             "test.agent_graphql_mutation",
             &format!(
@@ -478,60 +566,38 @@ async fn owned_begin_uses_only_its_own_claim_and_rechecks_its_generation() {
         )
         .await
         .unwrap();
-    let reclaimed = request_row(&access, &doc_id).await;
+    let reclaimed = fx.row(&doc_id).await;
     assert!(lifecycle.begin_owned_execution(&writer).await.is_err());
-    let after = request_row(&access, &doc_id).await;
+    let after = fx.row(&doc_id).await;
     assert_eq!(after.lifecycle_state, Some(RequestLifecycleState::Claimed));
     assert_eq!(lease_tuple(&after), lease_tuple(&reclaimed));
-    assert_eq!(output_segment_count(&access, &doc_id).await, 0);
+    assert_eq!(output_segment_count(&fx.access, &doc_id).await, 0);
 }
 
 #[nuclei::test]
 async fn racing_owned_begins_commit_one_processing_transition_without_renewal() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Claimed)
-        .await
-        .lifecycle;
-    let before = request_row(&access, &lifecycle.request.doc_id).await;
-    let mut competitor = ClaimedRequest::existing(&home, &agent, &lifecycle.request.doc_id)
+    let fx = LeaseFixture::start().await;
+    let mut lifecycle = fx.drive(Stage::Claimed).await;
+    let before = fx.row(&lifecycle.request.doc_id).await;
+    let mut competitor = fx
+        .existing(&lifecycle.request.doc_id)
         .drive(Stage::Submitted)
         .await
         .lifecycle;
     competitor
-        .bind_managed_agent(
-            gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-                .unwrap()
-                .as_ref(),
-        )
+        .bind_managed_agent(fx.managed().as_ref())
         .unwrap();
     competitor.state = LocalLifecycleState::Claimed;
     competitor.execution_lease = lifecycle.execution_lease.clone();
-    let first_writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-            .unwrap()
-            .as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
-    let second_writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-            .unwrap()
-            .as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
+    let first_writer = fx.writer();
+    let second_writer = fx.writer();
     let (first, second) = nuclei::join!(
         lifecycle.begin_owned_execution(&first_writer),
         competitor.begin_owned_execution(&second_writer),
     );
     assert!(first.is_ok(), "first={first:?}; second={second:?}");
     assert!(second.is_ok(), "first={first:?}; second={second:?}");
-    let after = request_row(&access, &lifecycle.request.doc_id).await;
+    let after = fx.row(&lifecycle.request.doc_id).await;
     assert_eq!(
         after.lifecycle_state,
         Some(RequestLifecycleState::Processing)
@@ -542,65 +608,24 @@ async fn racing_owned_begins_commit_one_processing_transition_without_renewal() 
         "begin is not semantic renewal"
     );
     assert_eq!(
-        output_segment_count(&access, &lifecycle.request.doc_id).await,
+        output_segment_count(&fx.access, &lifecycle.request.doc_id).await,
         0
     );
-    let committed_version = request_composite_version(&access, &lifecycle.request.doc_id).await;
+    let committed_version = request_composite_version(&fx.access, &lifecycle.request.doc_id).await;
     lifecycle
         .begin_owned_execution(&first_writer)
         .await
         .unwrap();
     assert_eq!(
-        request_composite_version(&access, &lifecycle.request.doc_id).await,
+        request_composite_version(&fx.access, &lifecycle.request.doc_id).await,
         committed_version,
         "acknowledgement replay must not create another durable request version"
     );
     assert_eq!(
-        lease_tuple(&request_row(&access, &lifecycle.request.doc_id).await),
+        lease_tuple(&fx.row(&lifecycle.request.doc_id).await),
         lease_tuple(&after),
         "acknowledgement replay must not renew the lease"
     );
-}
-
-async fn recover_observed_execution(
-    node: &Arc<EmbeddedNode>,
-    row: &AgentRequestRow,
-    identity: &Arc<dyn gents_store::identity::NodeIdentity>,
-    binding: &gents_protocol::agent_identity::AgentIdentityBinding,
-) -> Result<TerminalizeResult> {
-    let agent = row
-        .node_did
-        .as_deref()
-        .context("observed request missing agent")?;
-    let before_generation = row.execution_generation.as_deref();
-    let report = RequestLifecycle::recover_all_with_identities(
-        node,
-        agent,
-        &[gents_store::identity::resolve_agent_identity(
-            identity.as_ref(),
-            binding,
-        )?],
-    )
-    .await?;
-    let access = agent_access(node, identity, binding);
-    let after = request_row(
-        &access,
-        row.doc_id
-            .as_deref()
-            .context("observed request missing document")?,
-    )
-    .await;
-    let recovered_exact_request = after
-        .lifecycle_state
-        .is_some_and(|state| state.is_terminal())
-        && after.execution_generation.as_deref() != before_generation;
-    Ok(
-        if report.requests_recovered == 1 && recovered_exact_request {
-            TerminalizeResult::Won
-        } else {
-            TerminalizeResult::Lost
-        },
-    )
 }
 
 #[nuclei::test]
@@ -609,47 +634,21 @@ async fn revocation_preserves_latest_published_header_for_supersession_and_dead_
         RequestTerminalOutcome::Superseded,
         RequestTerminalOutcome::Dead,
     ] {
-        let (node, home, identity, agent) = test_node().await;
-        let access = agent_access(&node, &identity, &agent);
-        let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-            .backend("lease-test")
-            .drive(Stage::Claimed)
-            .await
-            .lifecycle;
-        let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-            node.clone(),
-            gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-                .unwrap()
-                .as_ref(),
-            Duration::ZERO,
-        )
-        .unwrap();
+        let fx = LeaseFixture::start().await;
+        let mut lifecycle = fx.drive(Stage::Claimed).await;
+        let writer = fx.writer();
         lifecycle.begin_owned_execution(&writer).await.unwrap();
         let doc_id = lifecycle.request().doc_id.clone();
         let mut latest = None;
         for turn in 0..2 {
-            writer
-                .start_provider_attempt(&doc_id, turn, 0, "inference.1".parse().unwrap())
-                .await;
-            latest = Some(
-                writer
-                    .publish_native_turn(
-                        &lifecycle,
-                        turn,
-                        0,
-                        &gents_protocol::message::Message::assistant(format!(
-                            "published turn {turn}"
-                        )),
-                    )
-                    .await
-                    .unwrap(),
-            );
+            let text = format!("published turn {turn}");
+            latest = Some(publish_turn(&writer, &lifecycle, turn, &text).await);
         }
-        let segments_before = output_segment_snapshot(&access, &doc_id).await;
-        let observed = observed_execution(&access, &doc_id).await;
+        let segments_before = output_segment_snapshot(&fx.access, &doc_id).await;
+        let observed = observed_execution(&fx.access, &doc_id).await;
         assert_eq!(
             revoke_execution_preserving_output_with_access(
-                &access,
+                &fx.access,
                 &observed,
                 outcome,
                 "policy revocation",
@@ -658,7 +657,7 @@ async fn revocation_preserves_latest_published_header_for_supersession_and_dead_
             .unwrap(),
             TerminalizeResult::Won
         );
-        let terminal = request_row(&access, &doc_id).await;
+        let terminal = fx.row(&doc_id).await;
         assert_eq!(terminal.lifecycle_state, Some(outcome.request_state()));
         assert_eq!(
             terminal.terminal_output,
@@ -668,7 +667,7 @@ async fn revocation_preserves_latest_published_header_for_supersession_and_dead_
         );
         assert_ne!(terminal.execution_generation, observed.execution_generation);
         assert_eq!(
-            output_segment_snapshot(&access, &doc_id).await,
+            output_segment_snapshot(&fx.access, &doc_id).await,
             segments_before
         );
     }
@@ -680,21 +679,9 @@ async fn expired_conflicting_source_is_revoked_without_rewriting_its_records() {
         decode_output_segment_row, output_segment_create_variables, AGENT_OUTPUT_SEGMENT_FIELDS,
         CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
     };
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Claimed)
-        .await
-        .lifecycle;
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-            .unwrap()
-            .as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
+    let fx = LeaseFixture::start().await;
+    let mut lifecycle = fx.drive(Stage::Claimed).await;
+    let writer = fx.writer();
     lifecycle.begin_owned_execution(&writer).await.unwrap();
     let doc_id = lifecycle.request().doc_id.clone();
     writer
@@ -707,7 +694,7 @@ async fn expired_conflicting_source_is_revoked_without_rewriting_its_records() {
         )
         .await
         .unwrap();
-    let response = access
+    let response = fx.access
         .execute(&format!("{{ AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: \"{}\" }} }}) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }} }}",
         escape_graphql_string(&doc_id),
     ))
@@ -727,46 +714,27 @@ async fn expired_conflicting_source_is_revoked_without_rewriting_its_records() {
         .segment;
     twin.payload = "conflict bytes".into();
     agent_write_value(
-        &access,
+        &fx.access,
         "test.canonical_fixture_write",
         CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
         output_segment_create_variables(&twin).unwrap(),
     )
     .await;
-    let before = output_segment_snapshot(&access, &doc_id).await;
-    let observed = expire_observed_execution(&access, &doc_id).await;
-    let report = RequestLifecycle::recover_all_with_identities(
-        &node,
-        identity.did(),
-        &[gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent).unwrap()],
-    )
-    .await
-    .unwrap();
-    assert_eq!(report.requests_recovered, 1);
-    let terminal = request_row(&access, &doc_id).await;
+    let before = output_segment_snapshot(&fx.access, &doc_id).await;
+    let observed = expire_observed_execution(&fx.access, &doc_id).await;
+    assert_eq!(fx.recover_all_at(Utc::now()).await, 1);
+    let terminal = fx.row(&doc_id).await;
     assert_eq!(terminal.lifecycle_state, Some(RequestLifecycleState::Dead));
     assert_ne!(terminal.execution_generation, observed.execution_generation);
     assert_eq!(terminal.terminal_output, Some(TerminalOutput::NoMessage));
-    assert_eq!(output_segment_snapshot(&access, &doc_id).await, before);
+    assert_eq!(output_segment_snapshot(&fx.access, &doc_id).await, before);
 }
 
 #[nuclei::test]
 async fn revoked_execution_rejects_stale_progress_stream_write_and_terminalization() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Claimed)
-        .await
-        .lifecycle;
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-            .unwrap()
-            .as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
+    let fx = LeaseFixture::start().await;
+    let mut lifecycle = fx.drive(Stage::Claimed).await;
+    let writer = fx.writer();
     lifecycle.begin_owned_execution(&writer).await.unwrap();
     let response_doc_id = lifecycle.request().doc_id.clone();
     writer
@@ -780,10 +748,10 @@ async fn revoked_execution_rejects_stale_progress_stream_write_and_terminalizati
         .await
         .unwrap();
     let doc_id = lifecycle.request().doc_id.clone();
-    let observed = observed_execution(&access, &doc_id).await;
+    let observed = observed_execution(&fx.access, &doc_id).await;
     assert_eq!(
         revoke_execution_generation(
-            &access,
+            &fx.access,
             &observed,
             RequestTerminalOutcome::Superseded,
             TerminalOutput::NoMessage,
@@ -793,8 +761,8 @@ async fn revoked_execution_rejects_stale_progress_stream_write_and_terminalizati
         .unwrap(),
         TerminalizeResult::Won
     );
-    let terminal = request_row(&access, &doc_id).await;
-    let response = output_segment_snapshot(&access, &doc_id).await;
+    let terminal = fx.row(&doc_id).await;
+    let response = output_segment_snapshot(&fx.access, &doc_id).await;
     assert_ne!(terminal.execution_generation, observed.execution_generation);
     assert_eq!(
         terminal.lifecycle_state,
@@ -820,35 +788,26 @@ async fn revoked_execution_rejects_stale_progress_stream_write_and_terminalizati
             .unwrap(),
         TerminalizeResult::Lost
     );
-    assert_eq!(
-        lease_tuple(&request_row(&access, &doc_id).await),
-        lease_tuple(&terminal)
-    );
-    assert_eq!(output_segment_snapshot(&access, &doc_id).await, response);
+    assert_eq!(lease_tuple(&fx.row(&doc_id).await), lease_tuple(&terminal));
+    assert_eq!(output_segment_snapshot(&fx.access, &doc_id).await, response);
 }
 
 #[nuclei::test]
 async fn expired_owner_racing_recovery_cannot_win_terminalization() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Executing)
-        .await
-        .lifecycle;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     let doc_id = lifecycle.request().doc_id.clone();
-    let observed = expire_observed_execution(&access, &doc_id).await;
+    let observed = expire_observed_execution(&fx.access, &doc_id).await;
     let (owner_result, recovery_result) = nuclei::join!(
         lifecycle.terminalize_owned(
             RequestTerminalOutcome::Completed,
             TerminalOutput::NoMessage,
             None
         ),
-        recover_observed_execution(&node, &observed, &identity, &agent),
+        fx.recover_observed(&observed),
     );
     assert_eq!(owner_result.unwrap(), TerminalizeResult::Lost);
     assert_eq!(recovery_result.unwrap(), TerminalizeResult::Won);
-    let terminal = request_row(&access, &doc_id).await;
+    let terminal = fx.row(&doc_id).await;
     assert_eq!(
         terminal.lifecycle_state,
         Some(RequestLifecycleState::Failed)
@@ -861,28 +820,14 @@ async fn expired_owner_racing_recovery_cannot_win_terminalization() {
 async fn expired_stored_deadline_blocks_old_publication_and_tool_admission_after_recovery() {
     use gents_protocol::message::{AssistantContent, Message, ToolCall, ToolFunction};
 
-    let (node, home, identity, agent) = test_node().await;
-
-    let access = agent_access(&node, &identity, &agent);
-    let lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Executing)
-        .await
-        .lifecycle;
+    let (fx, lifecycle) = LeaseFixture::executing().await;
     let doc_id = lifecycle.request().doc_id.clone();
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-            .unwrap()
-            .as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
+    let writer = fx.writer();
     writer
         .start_provider_attempt(&doc_id, 0, 0, "inference.1".parse().unwrap())
         .await;
-    let before = request_row(&access, &doc_id).await;
-    let observed = expire_observed_execution(&access, &doc_id).await;
+    let before = fx.row(&doc_id).await;
+    let observed = expire_observed_execution(&fx.access, &doc_id).await;
     assert_eq!(observed.execution_generation, before.execution_generation);
     assert_eq!(
         observed.lifecycle_state,
@@ -909,15 +854,13 @@ async fn expired_stored_deadline_blocks_old_publication_and_tool_admission_after
         .publish_native_turn(&lifecycle, 0, 0, &tool_turn)
         .await
         .is_err());
-    assert_eq!(output_segment_count(&access, &doc_id).await, 0);
+    assert_eq!(output_segment_count(&fx.access, &doc_id).await, 0);
 
     assert_eq!(
-        recover_observed_execution(&node, &observed, &identity, &agent)
-            .await
-            .unwrap(),
+        fx.recover_observed(&observed).await.unwrap(),
         TerminalizeResult::Won
     );
-    let recovered = request_row(&access, &doc_id).await;
+    let recovered = fx.row(&doc_id).await;
     assert_eq!(
         recovered.lifecycle_state,
         Some(RequestLifecycleState::Failed)
@@ -930,9 +873,9 @@ async fn expired_stored_deadline_blocks_old_publication_and_tool_admission_after
         .publish_native_turn(&lifecycle, 0, 0, &tool_turn)
         .await
         .is_err());
-    assert_eq!(output_segment_count(&access, &doc_id).await, 0);
+    assert_eq!(output_segment_count(&fx.access, &doc_id).await, 0);
     assert_eq!(
-        request_row(&access, &doc_id).await.execution_generation,
+        fx.row(&doc_id).await.execution_generation,
         recovered.execution_generation
     );
 
@@ -941,34 +884,25 @@ async fn expired_stored_deadline_blocks_old_publication_and_tool_admission_after
             r#"{{ {collection}(filter: {{ request_doc_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
             escape_graphql_string(&doc_id)
         );
-        let response = access.execute(&query).await.expect(collection);
+        let response = fx.access.execute(&query).await.expect(collection);
         assert!(response["data"][collection].as_array().unwrap().is_empty());
     }
 }
 
 #[nuclei::test]
 async fn concurrent_recovery_of_one_observed_execution_commits_one_terminal_winner() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
+    let fx = LeaseFixture::start().await;
     for processing in [false, true] {
         let lifecycle = if processing {
-            ClaimedRequest::self_signed(&home, &agent)
-                .backend("lease-test")
-                .drive(Stage::Executing)
-                .await
-                .lifecycle
+            fx.drive(Stage::Executing).await
         } else {
-            ClaimedRequest::self_signed(&home, &agent)
-                .backend("lease-test")
-                .drive(Stage::Claimed)
-                .await
-                .lifecycle
+            fx.drive(Stage::Claimed).await
         };
         let doc_id = lifecycle.request().doc_id.clone();
-        let observed = expire_observed_execution(&access, &doc_id).await;
+        let observed = expire_observed_execution(&fx.access, &doc_id).await;
         let (first, second) = nuclei::join!(
-            recover_observed_execution(&node, &observed, &identity, &agent),
-            recover_observed_execution(&node, &observed, &identity, &agent),
+            fx.recover_observed(&observed),
+            fx.recover_observed(&observed),
         );
         let outcomes = [first.unwrap(), second.unwrap()];
         assert_eq!(
@@ -987,44 +921,34 @@ async fn concurrent_recovery_of_one_observed_execution_commits_one_terminal_winn
             1,
             "{outcomes:?}"
         );
-        let terminal = request_row(&access, &doc_id).await;
-        let response = output_segment_snapshot(&access, &doc_id).await;
+        let terminal = fx.row(&doc_id).await;
+        let response = output_segment_snapshot(&fx.access, &doc_id).await;
         assert_eq!(
             terminal.lifecycle_state,
             Some(RequestLifecycleState::Failed)
         );
         assert_eq!(terminal.terminal_output, Some(TerminalOutput::NoMessage));
         assert_eq!(
-            recover_observed_execution(&node, &observed, &identity, &agent)
-                .await
-                .unwrap(),
+            fx.recover_observed(&observed).await.unwrap(),
             TerminalizeResult::Lost
         );
-        assert_eq!(
-            lease_tuple(&request_row(&access, &doc_id).await),
-            lease_tuple(&terminal)
-        );
-        assert_eq!(output_segment_snapshot(&access, &doc_id).await, response);
+        assert_eq!(lease_tuple(&fx.row(&doc_id).await), lease_tuple(&terminal));
+        assert_eq!(output_segment_snapshot(&fx.access, &doc_id).await, response);
     }
 }
 
 #[nuclei::test]
 async fn cancel_racing_provider_eof_commits_one_agreeing_terminal_pair() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
+    let fx = LeaseFixture::start().await;
     for ordering in 0..3 {
-        let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-            .backend("lease-test")
-            .drive(Stage::Executing)
-            .await
-            .lifecycle;
+        let mut lifecycle = fx.drive(Stage::Executing).await;
         let doc_id = lifecycle.request().doc_id.clone();
         let node_did = lifecycle.request().node_did.clone();
         let requester_did = lifecycle.request().requester_did.clone();
         let outcome = match ordering {
             0 => {
                 crate::request::interrupt::interrupt_request_by_doc_id_with_access(
-                    &access,
+                    &fx.access,
                     &doc_id,
                     &node_did,
                     requester_did.as_deref(),
@@ -1050,7 +974,7 @@ async fn cancel_racing_provider_eof_commits_one_agreeing_terminal_pair() {
                     .await
                     .unwrap();
                 crate::request::interrupt::interrupt_request_by_doc_id_with_access(
-                    &access,
+                    &fx.access,
                     &doc_id,
                     &node_did,
                     requester_did.as_deref(),
@@ -1062,7 +986,7 @@ async fn cancel_racing_provider_eof_commits_one_agreeing_terminal_pair() {
             _ => {
                 let (cancel, eof) = nuclei::join!(
                     crate::request::interrupt::interrupt_request_by_doc_id_with_access(
-                        &access,
+                        &fx.access,
                         &doc_id,
                         &node_did,
                         requester_did.as_deref()
@@ -1078,7 +1002,7 @@ async fn cancel_racing_provider_eof_commits_one_agreeing_terminal_pair() {
             }
         };
         assert_eq!(outcome, TerminalizeResult::Won);
-        let terminal = request_row(&access, &doc_id).await;
+        let terminal = fx.row(&doc_id).await;
         match ordering {
             0 => assert_eq!(
                 terminal.lifecycle_state,
@@ -1093,7 +1017,7 @@ async fn cancel_racing_provider_eof_commits_one_agreeing_terminal_pair() {
                 Some(RequestLifecycleState::Failed | RequestLifecycleState::Interrupted)
             )),
         }
-        let response = output_segment_snapshot(&access, &doc_id).await;
+        let response = output_segment_snapshot(&fx.access, &doc_id).await;
         assert_eq!(terminal.terminal_output, Some(TerminalOutput::NoMessage));
         let replay = lifecycle
             .terminalize_owned(
@@ -1104,9 +1028,9 @@ async fn cancel_racing_provider_eof_commits_one_agreeing_terminal_pair() {
             .await
             .unwrap();
         assert_ne!(replay, TerminalizeResult::Won);
-        assert_eq!(output_segment_snapshot(&access, &doc_id).await, response);
+        assert_eq!(output_segment_snapshot(&fx.access, &doc_id).await, response);
         assert_eq!(
-            request_row(&access, &doc_id).await.lifecycle_state,
+            fx.row(&doc_id).await.lifecycle_state,
             terminal.lifecycle_state
         );
     }
@@ -1114,20 +1038,11 @@ async fn cancel_racing_provider_eof_commits_one_agreeing_terminal_pair() {
 
 #[nuclei::test]
 async fn native_doc_id_targeting_preserves_request_update_filters() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let target = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Claimed)
-        .await
-        .lifecycle;
-    let unrelated = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Claimed)
-        .await
-        .lifecycle;
-    let before = request_row(&access, &target.request.doc_id).await;
-    let unrelated_before = request_row(&access, &unrelated.request.doc_id).await;
+    let fx = LeaseFixture::start().await;
+    let target = fx.drive(Stage::Claimed).await;
+    let unrelated = fx.drive(Stage::Claimed).await;
+    let before = fx.row(&target.request.doc_id).await;
+    let unrelated_before = fx.row(&unrelated.request.doc_id).await;
     let doc_id = escape_graphql_string(&target.request.doc_id);
     let generation = before.execution_generation.as_deref().unwrap();
     let expiry = before.execution_lease_expires_at.as_deref().unwrap();
@@ -1149,13 +1064,14 @@ async fn native_doc_id_targeting_preserves_request_update_filters() {
             expiry = escape_graphql_string(expiry),
             next = escape_graphql_string(&next),
         );
-        let response = access
+        let response = fx
+            .access
             .write("test.request_doc_id_filters", &mutation)
             .await
             .unwrap();
         let rows = response["data"]["update_AgentRequest"].as_array().unwrap();
         assert_eq!(rows.len(), expected_rows);
-        let observed = request_row(&access, &target.request.doc_id).await;
+        let observed = fx.row(&target.request.doc_id).await;
         assert_eq!(observed.lifecycle_state, before.lifecycle_state);
         assert_eq!(observed.execution_generation, before.execution_generation);
         if expected_rows == 0 {
@@ -1173,7 +1089,7 @@ async fn native_doc_id_targeting_preserves_request_update_filters() {
                 DateTime::parse_from_rfc3339(&next).unwrap()
             );
         }
-        let unrelated_after = request_row(&access, &unrelated.request.doc_id).await;
+        let unrelated_after = fx.row(&unrelated.request.doc_id).await;
         assert_eq!(
             unrelated_after.lifecycle_state,
             unrelated_before.lifecycle_state
@@ -1200,23 +1116,22 @@ async fn generated_renewal_invalidates_real_publication_point_read_transaction()
             RequestLifecycleState,
         >()
     {
-        let (node, home, identity, agent) = test_node().await;
-        let access = agent_access(&node, &identity, &agent);
+        let fx = LeaseFixture::start().await;
         let epoch = Utc::now();
         let lifecycle = observed_case_request(
-            &home,
-            &agent,
+            &fx.home,
+            &fx.agent,
             case.input.pre.lease.duration.unwrap(),
             case.input.pre.lease.explicit_deadline.unwrap(),
             epoch,
         )
         .await;
-        let row = request_row(&access, &lifecycle.request.doc_id).await;
+        let row = fx.row(&lifecycle.request.doc_id).await;
         let request = escape_graphql_string(&lifecycle.request.doc_id);
         let txn = gents_store::config_client::ConfigApplyTxn::begin_local_with_signer(
-            &node,
-            identity::Did::new(&agent.agent_did).unwrap(),
-            agent_signer(&identity, &agent),
+            &fx.node,
+            identity::Did::new(&fx.agent.agent_did).unwrap(),
+            agent_signer(&fx.identity, &fx.agent),
         )
         .await
         .unwrap();
@@ -1307,7 +1222,7 @@ async fn generated_renewal_invalidates_real_publication_point_read_transaction()
         let renewed = nuclei::time::timeout(
             Duration::from_secs(10),
             crate::request::lifecycle::renew_execution_lease_once_at_with_access(
-                &access,
+                &fx.access,
                 &lifecycle.request.doc_id,
                 row.execution_generation.as_deref().unwrap(),
                 epoch + chrono::Duration::seconds(expected_deadline as i64),
@@ -1324,7 +1239,7 @@ async fn generated_renewal_invalidates_real_publication_point_read_transaction()
         }
         let request = escape_graphql_string(&lifecycle.request.doc_id);
         let key = escape_graphql_string(&message_key);
-        let published = access
+        let published = fx.access
         .execute(
             &format!(r#"{{ AgentMessage(filter: {{ message_key: {{ _eq: "{key}" }} }}) {{ _docID }} AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: "{request}" }} }}) {{ _docID source }} }}"#),
         )
@@ -1355,18 +1270,17 @@ async fn generated_recovery_invalidates_real_admitted_renewal_transaction() {
             RequestLifecycleState,
         >()
     {
-        let (node, home, identity, agent) = test_node().await;
-        let access = agent_access(&node, &identity, &agent);
+        let fx = LeaseFixture::start().await;
         let epoch = Utc::now();
         let lifecycle = observed_case_request(
-            &home,
-            &agent,
+            &fx.home,
+            &fx.agent,
             case.input.pre.lease.duration.unwrap(),
             case.input.pre.lease.explicit_deadline.unwrap(),
             epoch,
         )
         .await;
-        let row = request_row(&access, &lifecycle.request.doc_id).await;
+        let row = fx.row(&lifecycle.request.doc_id).await;
         let generation = row.execution_generation.as_deref().unwrap();
         let expiry = row.execution_lease_expires_at.as_deref().unwrap();
         let deadline = DateTime::parse_from_rfc3339(expiry)
@@ -1374,9 +1288,9 @@ async fn generated_recovery_invalidates_real_admitted_renewal_transaction() {
             .with_timezone(&Utc);
         let txn =
         gents_store::config_client::ConfigApplyTxn::begin_execution_renewal_for_test_with_signer(
-            &node,
-            identity::Did::new(&agent.agent_did).unwrap(),
-            agent_signer(&identity, &agent),
+            &fx.node,
+            identity::Did::new(&fx.agent.agent_did).unwrap(),
+            agent_signer(&fx.identity, &fx.agent),
         )
         .await
         .unwrap();
@@ -1402,7 +1316,7 @@ async fn generated_recovery_invalidates_real_admitted_renewal_transaction() {
         };
         let fresh = format!("modeled-recovery-{fresh_generation}");
         let recovered = crate::request::lifecycle::recover_expired_generation_with_access_for_test(
-            &access,
+            &fx.access,
             &row,
             generation,
             expiry,
@@ -1421,7 +1335,7 @@ async fn generated_recovery_invalidates_real_admitted_renewal_transaction() {
         if let Err(error) = &result {
             assert!(gents_store::config_client::is_classified_transaction_conflict(error));
         }
-        let terminal = request_row(&access, &lifecycle.request.doc_id).await;
+        let terminal = fx.row(&lifecycle.request.doc_id).await;
         case.check(gents_lean_vocab::families::request_execution_lease_contracts_observed_recovery::RecoveryOutput {
             staged: renewed == crate::request::lifecycle::RenewalAttemptOutcome::Committed,
             recovered: matches!(
@@ -1447,22 +1361,21 @@ async fn renewal_expiring_during_mutation_rolls_back_before_commit_admission() {
         >()
     {
         let (admitted, expired) = (&case.input.admitted, &case.input.recheck);
-        let (node, home, identity, agent) = test_node().await;
-        let access = agent_access(&node, &identity, &agent);
+        let fx = LeaseFixture::start().await;
         let epoch = Utc::now();
         let lifecycle = observed_case_request(
-            &home,
-            &agent,
+            &fx.home,
+            &fx.agent,
             admitted.pre.lease.duration.unwrap(),
             admitted.pre.lease.explicit_deadline.unwrap(),
             epoch,
         )
         .await;
-        let before = request_row(&access, &lifecycle.request.doc_id).await;
+        let before = fx.row(&lifecycle.request.doc_id).await;
         let deadline =
             epoch + chrono::Duration::seconds(admitted.pre.lease.explicit_deadline.unwrap() as i64);
         let result = crate::request::lifecycle::renew_with_recheck_at(
-            &access,
+            &fx.access,
             &lifecycle.request.doc_id,
             before.execution_generation.as_deref().unwrap(),
             deadline,
@@ -1475,7 +1388,7 @@ async fn renewal_expiring_during_mutation_rolls_back_before_commit_admission() {
             result,
             crate::request::lifecycle::RenewalAttemptOutcome::Lost
         );
-        let after = request_row(&access, &lifecycle.request.doc_id).await;
+        let after = fx.row(&lifecycle.request.doc_id).await;
         assert_eq!(lease_tuple(&after), lease_tuple(&before));
         assert_eq!(after.lifecycle_state, before.lifecycle_state);
         case.check(result == crate::request::lifecycle::RenewalAttemptOutcome::Committed);
@@ -1484,77 +1397,18 @@ async fn renewal_expiring_during_mutation_rolls_back_before_commit_admission() {
 
 #[nuclei::test]
 async fn natural_finish_retries_changed_pending_snapshot_and_selects_exact_saved_header() {
-    let (node, home, identity, agent) = test_node().await;
-
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Executing)
-        .await
-        .lifecycle;
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-            .unwrap()
-            .as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
-    writer
-        .start_provider_attempt(
-            &lifecycle.request.doc_id,
-            0,
-            0,
-            "inference.1".parse().unwrap(),
-        )
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
+    let saved = publish_turn(&fx.writer(), &lifecycle, 0, "saved provider response").await;
+    let pending = fx
+        .signed_input(&lifecycle.request.session_id, "late-input", "late input")
         .await;
-    let saved = writer
-        .publish_native_turn(
-            &lifecycle,
-            0,
-            0,
-            &gents_protocol::message::Message::assistant("saved provider response"),
-        )
-        .await
-        .unwrap();
-    let mut pending = gents_protocol::request_admission::AgentRequestCreate::base(
-        gents_protocol::request_admission::RequestPurpose::Normal,
-        "late-input",
-        gents_protocol::request_admission::RequestScope::new(
-            identity.did(),
-            &agent.agent_did,
-            &agent.agent_did,
-            &lifecycle.request.session_id,
-        ),
-        "late input",
-        "interactive",
-        chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(
-            &agent.agent_did,
-        ),
-    );
-    crate::request::admission::sign_agent_request_create(
-        gents_store::identity::resolve_agent_identity(identity.as_ref(), &agent)
-            .unwrap()
-            .as_ref(),
-        &mut pending,
-    )
-    .await
-    .unwrap();
-    let response = access
-        .write(
-            "test.same_session_pending",
-            &pending.graphql_mutation().unwrap(),
-        )
-        .await
-        .unwrap();
-    let pending_doc_id = gents_store::graphql::created_doc_id(&response, "AgentRequest").unwrap();
+    let pending_doc_id = fx.write_input("test.same_session_pending", &pending).await;
 
     assert!(!lifecycle
         .finish_natural_turn(&saved.message_doc_id, &[])
         .await
         .unwrap());
-    let active = request_row(&access, &lifecycle.request.doc_id).await;
+    let active = fx.row(&lifecycle.request.doc_id).await;
     assert_eq!(
         active.lifecycle_state,
         Some(RequestLifecycleState::Processing)
@@ -1564,7 +1418,7 @@ async fn natural_finish_retries_changed_pending_snapshot_and_selects_exact_saved
         .finish_natural_turn(&saved.message_doc_id, std::slice::from_ref(&pending_doc_id),)
         .await
         .unwrap());
-    let terminal = request_row(&access, &lifecycle.request.doc_id).await;
+    let terminal = fx.row(&lifecycle.request.doc_id).await;
     assert_eq!(
         terminal.lifecycle_state,
         Some(RequestLifecycleState::Completed)
@@ -1576,29 +1430,9 @@ async fn natural_finish_retries_changed_pending_snapshot_and_selects_exact_saved
         })
     );
     assert_eq!(
-        request_row(&access, &pending_doc_id).await.lifecycle_state,
+        fx.row(&pending_doc_id).await.lifecycle_state,
         Some(RequestLifecycleState::Pending)
     );
-}
-
-/// Parked-request fixtures act as the Agent that owns the request: the wait
-/// record and every lifecycle write are that Agent's documents.
-async fn parked_fixture() -> (
-    Arc<EmbeddedNode>,
-    gents_documents::test_support::SignedHome,
-    Arc<dyn gents_store::identity::NodeIdentity>,
-    gents_protocol::agent_identity::AgentIdentityBinding,
-    gents_store::config_client::ConfigAccess,
-    RequestLifecycle,
-) {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Executing)
-        .await
-        .lifecycle;
-    (node, home, identity, agent, access, lifecycle)
 }
 
 async fn agent_update_request(
@@ -1649,13 +1483,13 @@ async fn agent_set_backend_retry(
 
 #[nuclei::test]
 async fn backend_park_releases_local_lease_only_after_durable_transition() {
-    let (_node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     let doc_id = lifecycle.request().doc_id.clone();
     assert!(lifecycle.park_for_backend().await.unwrap());
     assert!(lifecycle.execution_generation().is_err());
     assert_eq!(lifecycle.state, LocalLifecycleState::Parked);
     drop(lifecycle);
-    let row = request_row(&access, &doc_id).await;
+    let row = fx.row(&doc_id).await;
     assert_eq!(
         row.lifecycle_state,
         Some(RequestLifecycleState::WaitingForBackend)
@@ -1673,10 +1507,10 @@ async fn backend_park_allows_closed_auxiliary_audit_sources_on_normal_request() 
         StreamDeclaration, StreamPayload,
     };
 
-    let (node, _db, identity, agent, access, mut lifecycle) = parked_fixture().await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     let request = lifecycle.request().clone();
     let generation = lifecycle.execution_generation().unwrap().to_owned();
-    let managed = agent_identity(&identity, &agent);
+    let managed = fx.managed();
     let created_at = chrono::Utc::now().to_rfc3339();
 
     let eff_args = "{}";
@@ -1715,7 +1549,7 @@ async fn backend_park_allows_closed_auxiliary_audit_sources_on_normal_request() 
         created_at: created_at.clone(),
     };
     let seg_vars = output_segment_create_variables(&eff_seg).unwrap();
-    access
+    fx.access
         .transact_idempotent(
             gents_store::config_client::IdempotentTransactionRetry::Standard,
             "test.write_plugin_effect_args_segment",
@@ -1752,7 +1586,7 @@ async fn backend_park_allows_closed_auxiliary_audit_sources_on_normal_request() 
         created_at,
     };
     crate::request::streaming::canonical::close_provider_attempt_with_signer(
-        &node,
+        &fx.node,
         identity::Did::new(managed.did().to_owned()).unwrap(),
         managed.managed_agent_signer(),
         &generation,
@@ -1766,7 +1600,7 @@ async fn backend_park_allows_closed_auxiliary_audit_sources_on_normal_request() 
         lifecycle.park_for_backend().await.unwrap(),
         "normal request with closed auxiliary audit sources must park cleanly"
     );
-    let row = request_row(&access, &request.doc_id).await;
+    let row = fx.row(&request.doc_id).await;
     assert_eq!(
         row.lifecycle_state,
         Some(RequestLifecycleState::WaitingForBackend)
@@ -1783,7 +1617,7 @@ async fn backend_park_still_rejects_unpublished_closed_inference_source() {
         StreamDeclaration, StreamPayload,
     };
 
-    let (_node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     let request = lifecycle.request().clone();
     let generation = lifecycle.execution_generation().unwrap().to_owned();
     let payload = "unpublished assistant reply";
@@ -1820,7 +1654,7 @@ async fn backend_park_still_rejects_unpublished_closed_inference_source() {
         created_at: chrono::Utc::now().to_rfc3339(),
     };
     let seg_vars = output_segment_create_variables(&seg).unwrap();
-    access
+    fx.access
         .transact_idempotent(
             gents_store::config_client::IdempotentTransactionRetry::Standard,
             "test.write_unpublished_inference_segment",
@@ -1849,14 +1683,14 @@ async fn backend_park_still_rejects_unpublished_closed_inference_source() {
 
 #[nuclei::test]
 async fn backend_wait_is_invisible_to_an_unrelated_reader() {
-    let (node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     let doc_id = lifecycle.request().doc_id.clone();
     assert!(lifecycle.park_for_backend().await.unwrap());
     let query = format!(
         r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
         escape_graphql_string(&doc_id)
     );
-    let as_agent = access.execute(&query).await.unwrap();
+    let as_agent = fx.access.execute(&query).await.unwrap();
     assert_eq!(
         as_agent["data"]["AgentRequestBackendWait"]
             .as_array()
@@ -1864,7 +1698,7 @@ async fn backend_wait_is_invisible_to_an_unrelated_reader() {
             .len(),
         1
     );
-    let as_node = gents_store::test_support::unrelated_document_reader(&node)
+    let as_node = gents_store::test_support::unrelated_document_reader(&fx.node)
         .await
         .execute(&query)
         .await
@@ -1876,11 +1710,11 @@ async fn backend_wait_is_invisible_to_an_unrelated_reader() {
 
 #[nuclei::test]
 async fn session_interrupt_finds_parked_backend_request() {
-    let (_node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     let request = lifecycle.request().clone();
     assert!(lifecycle.park_for_backend().await.unwrap());
     let active = crate::request::interrupt::active_session_request_with_access(
-        &access,
+        &fx.access,
         &request.session_id,
         &request.node_did,
         request.requester_did.as_deref(),
@@ -1889,7 +1723,8 @@ async fn session_interrupt_finds_parked_backend_request() {
     .unwrap()
     .expect("parked work is active for session control");
     assert_eq!(active.doc_id.as_deref(), Some(request.doc_id.as_str()));
-    let interrupted = access
+    let interrupted = fx
+        .access
         .transact_write("test.interrupt_parked_session", |txn| {
             let request = &request;
             Box::pin(async move {
@@ -1907,7 +1742,7 @@ async fn session_interrupt_finds_parked_backend_request() {
     assert_eq!(interrupted.as_deref(), Some(request.request_id.as_str()));
     assert!(
         crate::request::interrupt::request_interrupted_at_by_doc_id_with_access(
-            &access,
+            &fx.access,
             &request.doc_id
         )
         .await
@@ -1915,7 +1750,7 @@ async fn session_interrupt_finds_parked_backend_request() {
         .is_some()
     );
     let wake = crate::request::lifecycle::backend_wait::wake_parked_execution(
-        &access,
+        &fx.access,
         &request.doc_id,
         "lease-test",
         Some(chrono::Utc::now()),
@@ -1931,8 +1766,8 @@ async fn session_interrupt_finds_parked_backend_request() {
 
 #[nuclei::test]
 async fn backend_park_does_not_release_lease_when_interrupted() {
-    let (_node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
-    crate::test_support::interrupt_request_doc(&access, &lifecycle.request().doc_id).await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
+    crate::test_support::interrupt_request_doc(&fx.access, &lifecycle.request().doc_id).await;
     assert!(!lifecycle.park_for_backend().await.unwrap());
     assert!(lifecycle.execution_generation().is_ok());
     assert_eq!(lifecycle.state, LocalLifecycleState::Streaming);
@@ -1940,28 +1775,11 @@ async fn backend_park_does_not_release_lease_when_interrupted() {
 
 #[nuclei::test]
 async fn backend_resume_continues_from_the_turns_already_completed() {
-    let (node, _db, identity, agent, _access, mut lifecycle) = parked_fixture().await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     assert_eq!(lifecycle.resumed_turn_index().await.unwrap(), 0);
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        agent_identity(&identity, &agent).as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
-    let doc_id = lifecycle.request().doc_id.clone();
+    let writer = fx.writer();
     for turn in 0..2 {
-        writer
-            .start_provider_attempt(&doc_id, turn, 0, "inference.1".parse().unwrap())
-            .await;
-        writer
-            .publish_native_turn(
-                &lifecycle,
-                turn,
-                0,
-                &gents_protocol::message::Message::assistant(format!("turn {turn}")),
-            )
-            .await
-            .unwrap();
+        publish_turn(&writer, &lifecycle, turn, &format!("turn {turn}")).await;
     }
     assert!(lifecycle.park_for_backend().await.unwrap());
     assert_eq!(
@@ -1973,12 +1791,12 @@ async fn backend_resume_continues_from_the_turns_already_completed() {
 
 #[nuclei::test]
 async fn parked_head_keeps_its_session_closed_to_later_work() {
-    let (_node, _db, identity, _agent, access, mut lifecycle) = parked_fixture().await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     let request = lifecycle.request().clone();
     assert!(lifecycle.park_for_backend().await.unwrap());
 
     let input = crate::request::lifecycle::queue::prepare_user_message_input(
-        &access,
+        &fx.access,
         &request.node_did,
         &request.session_id,
         gents_protocol::request_input::RequestInput::default(),
@@ -1993,8 +1811,9 @@ async fn parked_head_keeps_its_session_closed_to_later_work() {
     );
 
     let (node_did, session_id) = (&request.node_did, &request.session_id);
-    let identity = identity.as_ref();
-    let resume = access
+    let identity = fx.identity.as_ref();
+    let resume = fx
+        .access
         .transact_write("test.resume_over_parked_head", move |txn| {
             Box::pin(async move {
                 crate::session::stage_session_resume_in_txn(txn, identity, node_did, session_id)
@@ -2010,31 +1829,31 @@ async fn parked_head_keeps_its_session_closed_to_later_work() {
 
 #[nuclei::test]
 async fn parked_request_can_be_interrupted_once_without_a_live_lease() {
-    let (_node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     let doc_id = lifecycle.request().doc_id.clone();
     let generation = lifecycle.execution_generation().unwrap().to_owned();
     assert!(lifecycle.park_for_backend().await.unwrap());
     assert_eq!(
-        terminalize_parked_request(&access, &doc_id, &generation, true)
+        terminalize_parked_request(&fx.access, &doc_id, &generation, true)
             .await
             .unwrap(),
         TerminalizeResult::Lost
     );
-    crate::test_support::interrupt_request_doc(&access, &doc_id).await;
+    crate::test_support::interrupt_request_doc(&fx.access, &doc_id).await;
     assert_eq!(
-        terminalize_parked_request(&access, &doc_id, &generation, true)
+        terminalize_parked_request(&fx.access, &doc_id, &generation, true)
             .await
             .unwrap(),
         TerminalizeResult::Won
     );
     assert_eq!(
-        terminalize_parked_request(&access, &doc_id, &generation, true)
+        terminalize_parked_request(&fx.access, &doc_id, &generation, true)
             .await
             .unwrap(),
         TerminalizeResult::Lost
     );
     assert_eq!(
-        request_row(&access, &doc_id).await.lifecycle_state,
+        fx.row(&doc_id).await.lifecycle_state,
         Some(RequestLifecycleState::Interrupted)
     );
 }
@@ -2042,19 +1861,19 @@ async fn parked_request_can_be_interrupted_once_without_a_live_lease() {
 #[nuclei::test]
 async fn watcher_settles_interrupted_parked_work() {
     use crate::request::watcher::Watcher;
-    let (node, _db, identity, agent, access, mut lifecycle) = parked_fixture().await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     let request = lifecycle.request().clone();
     assert!(lifecycle.park_for_backend().await.unwrap());
-    crate::test_support::interrupt_request_doc(&access, &request.doc_id).await;
+    crate::test_support::interrupt_request_doc(&fx.access, &request.doc_id).await;
     let mut watcher = crate::request::watcher::DefraWatcher::for_agents(
-        node.clone(),
+        fx.node.clone(),
         &request.node_did,
-        vec![agent_identity(&identity, &agent)],
+        vec![fx.managed()],
     )
     .unwrap();
     let _ = nuclei::time::timeout(Duration::from_secs(2), watcher.next_request()).await;
     assert_eq!(
-        request_row(&access, &request.doc_id).await.lifecycle_state,
+        fx.row(&request.doc_id).await.lifecycle_state,
         Some(RequestLifecycleState::Interrupted)
     );
 }
@@ -2062,19 +1881,19 @@ async fn watcher_settles_interrupted_parked_work() {
 #[nuclei::test]
 async fn watcher_finds_due_parked_work_after_recreation() {
     use crate::request::watcher::Watcher;
-    let (node, _db, identity, agent, access, mut lifecycle) = parked_fixture().await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     let request = lifecycle.request().clone();
     assert!(lifecycle.park_for_backend().await.unwrap());
     agent_set_backend_retry(
-        &access,
+        &fx.access,
         &request.doc_id,
         chrono::Utc::now() - chrono::Duration::seconds(1),
     )
     .await;
     let mut watcher = crate::request::watcher::DefraWatcher::for_agents(
-        node.clone(),
+        fx.node.clone(),
         &request.node_did,
-        vec![agent_identity(&identity, &agent)],
+        vec![fx.managed()],
     )
     .unwrap();
     let found = nuclei::time::timeout(Duration::from_secs(3), watcher.next_request())
@@ -2090,11 +1909,11 @@ async fn expired_backend_resume_is_reparked_and_old_generation_is_fenced() {
     use crate::request::lifecycle::backend_wait::{
         repark_expired_resume, wake_parked_execution, WakeResult,
     };
-    let (node, _db, _identity, agent, access, mut lifecycle) = parked_fixture().await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     let doc_id = lifecycle.request().doc_id.clone();
     assert!(lifecycle.park_for_backend().await.unwrap());
     let WakeResult::Resumed { generation, .. } = wake_parked_execution(
-        &access,
+        &fx.access,
         &doc_id,
         "lease-test",
         Some(chrono::Utc::now()),
@@ -2107,22 +1926,22 @@ async fn expired_backend_resume_is_reparked_and_old_generation_is_fenced() {
     let expired = (chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339();
     let expiry = escape_graphql_string(&expired);
     agent_update_request(
-        &access,
+        &fx.access,
         &doc_id,
         &format!(r#"execution_lease_expires_at: "{expiry}""#),
     )
     .await;
     assert!(
-        !repark_expired_resume(&access, &doc_id, "wrong-generation", &expired)
+        !repark_expired_resume(&fx.access, &doc_id, "wrong-generation", &expired)
             .await
             .unwrap()
     );
     assert!(
-        repark_expired_resume(&access, &doc_id, &generation, &expired)
+        repark_expired_resume(&fx.access, &doc_id, &generation, &expired)
             .await
             .unwrap()
     );
-    let row = request_row(&access, &doc_id).await;
+    let row = fx.row(&doc_id).await;
     assert_eq!(
         row.lifecycle_state,
         Some(RequestLifecycleState::WaitingForBackend)
@@ -2130,17 +1949,17 @@ async fn expired_backend_resume_is_reparked_and_old_generation_is_fenced() {
     assert!(row.execution_lease_expires_at.is_none());
     assert!(!RequestExecutionLease::new(
         generation,
-        identity::Did::new(&agent.agent_did).unwrap(),
-        &node,
+        identity::Did::new(&fx.agent.agent_did).unwrap(),
+        &fx.node,
     )
-    .owns_execution(&node, &doc_id)
+    .owns_execution(&fx.node, &doc_id)
     .await
     .unwrap());
 }
 
 #[nuclei::test]
 async fn parked_admission_requires_the_original_claimed_deadline() {
-    let (_node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
     let doc_id = lifecycle.request().doc_id.clone();
     assert!(lifecycle.park_for_backend().await.unwrap());
     let doc = escape_graphql_string(&doc_id);
@@ -2149,22 +1968,22 @@ async fn parked_admission_requires_the_original_claimed_deadline() {
             r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{doc}" }} }}) {{ {} }} }}"#,
             gents_protocol::request_admission::SIGNED_REQUEST_FIELDS
         );
-        let response = access.execute(&query).await.unwrap();
+        let response = fx.access.execute(&query).await.unwrap();
         serde_json::from_value::<AgentRequestRow>(response["data"]["AgentRequest"][0].clone())
             .unwrap()
     };
     let row = read().await;
     assert!(
-        crate::request::admission::verify_resumed_claim_version(&access, &row)
+        crate::request::admission::verify_resumed_claim_version(&fx.access, &row)
             .await
             .unwrap()
     );
     let changed =
         escape_graphql_string(&(chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339());
-    agent_update_request(&access, &doc_id, &format!(r#"deadline: "{changed}""#)).await;
+    agent_update_request(&fx.access, &doc_id, &format!(r#"deadline: "{changed}""#)).await;
     let changed_row = read().await;
     assert!(
-        !crate::request::admission::verify_resumed_claim_version(&access, &changed_row)
+        !crate::request::admission::verify_resumed_claim_version(&fx.access, &changed_row)
             .await
             .unwrap()
     );
@@ -2172,30 +1991,14 @@ async fn parked_admission_requires_the_original_claimed_deadline() {
 
 #[nuclei::test]
 async fn backend_wake_adopts_fresh_lease_and_preserves_claim_binding() {
-    let (node, home, identity, agent, _access, mut original) = parked_fixture().await;
+    let (fx, mut original) = LeaseFixture::executing().await;
     let doc_id = original.request().doc_id.clone();
     let old_generation = original.execution_generation().unwrap().to_owned();
     let claim_cid = original.request_commit_cid().unwrap().to_owned();
     let deadline = original.claimed_deadline_at();
     assert!(original.park_for_backend().await.unwrap());
     drop(original);
-    let managed = agent_identity(&identity, &agent);
-    let mut resumed = ClaimedRequest::existing(&home, &agent, &doc_id)
-        .backend("lease-test")
-        .drive(Stage::Admitted)
-        .await
-        .lifecycle;
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node,
-        managed.as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
-    assert!(resumed
-        .wake_for_backend(&writer, Some(chrono::Utc::now()))
-        .await
-        .unwrap()
-        .resumed());
+    let (mut resumed, writer) = fx.woken(&doc_id).await;
     assert_ne!(resumed.execution_generation().unwrap(), old_generation);
     assert_eq!(resumed.request_commit_cid(), Some(claim_cid.as_str()));
     assert_eq!(resumed.claimed_deadline_at(), deadline);
@@ -2215,49 +2018,17 @@ async fn backend_wake_interrupt_before_execution_keeps_the_published_assistant()
 }
 
 async fn terminalize_after_wake(interrupted: bool) {
-    let (node, home, identity, agent, access, mut original) = parked_fixture().await;
+    let (fx, mut original) = LeaseFixture::executing().await;
     let doc_id = original.request().doc_id.clone();
-    let managed = agent_identity(&identity, &agent);
-    let initial_writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        managed.as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
-    initial_writer
-        .start_provider_attempt(&doc_id, 0, 0, "inference.1".parse().unwrap())
-        .await;
-    let published = initial_writer
-        .publish_native_turn(
-            &original,
-            0,
-            0,
-            &gents_protocol::message::Message::assistant("turn 0 output"),
-        )
-        .await
-        .unwrap();
+    let initial_writer = fx.writer();
+    let published = publish_turn(&initial_writer, &original, 0, "turn 0 output").await;
     assert!(original.park_for_backend().await.unwrap());
     drop(initial_writer);
     drop(original);
 
-    let mut resumed = ClaimedRequest::existing(&home, &agent, &doc_id)
-        .backend("lease-test")
-        .drive(Stage::Admitted)
-        .await
-        .lifecycle;
-    let fresh_writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node,
-        managed.as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
-    assert!(resumed
-        .wake_for_backend(&fresh_writer, Some(chrono::Utc::now()))
-        .await
-        .unwrap()
-        .resumed());
+    let (mut resumed, fresh_writer) = fx.woken(&doc_id).await;
     if interrupted {
-        crate::test_support::interrupt_request_doc(&access, &doc_id).await;
+        crate::test_support::interrupt_request_doc(&fx.access, &doc_id).await;
     } else {
         resumed.begin_owned_execution(&fresh_writer).await.unwrap();
     }
@@ -2283,7 +2054,7 @@ async fn terminalize_after_wake(interrupted: bool) {
             .unwrap(),
         TerminalizeResult::Won
     );
-    let row = request_row(&access, &doc_id).await;
+    let row = fx.row(&doc_id).await;
     assert_eq!(row.lifecycle_state, Some(outcome.request_lifecycle_state()));
     assert_eq!(row.failure_reason.as_deref(), Some(reason));
     assert_eq!(
@@ -2296,47 +2067,15 @@ async fn terminalize_after_wake(interrupted: bool) {
 
 #[nuclei::test]
 async fn backend_wake_replaces_restored_selection_when_new_turn_publishes() {
-    let (node, home, identity, agent, access, mut original) = parked_fixture().await;
+    let (fx, mut original) = LeaseFixture::executing().await;
     let doc_id = original.request().doc_id.clone();
-    let managed = agent_identity(&identity, &agent);
-    let initial_writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        managed.as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
-    initial_writer
-        .start_provider_attempt(&doc_id, 0, 0, "inference.1".parse().unwrap())
-        .await;
-    let turn0 = initial_writer
-        .publish_native_turn(
-            &original,
-            0,
-            0,
-            &gents_protocol::message::Message::assistant("turn 0 output"),
-        )
-        .await
-        .unwrap();
+    let initial_writer = fx.writer();
+    let turn0 = publish_turn(&initial_writer, &original, 0, "turn 0 output").await;
     assert!(original.park_for_backend().await.unwrap());
     drop(initial_writer);
     drop(original);
 
-    let mut resumed = ClaimedRequest::existing(&home, &agent, &doc_id)
-        .backend("lease-test")
-        .drive(Stage::Admitted)
-        .await
-        .lifecycle;
-    let fresh_writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node,
-        managed.as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
-    assert!(resumed
-        .wake_for_backend(&fresh_writer, Some(chrono::Utc::now()))
-        .await
-        .unwrap()
-        .resumed());
+    let (mut resumed, fresh_writer) = fx.woken(&doc_id).await;
     resumed.begin_owned_execution(&fresh_writer).await.unwrap();
     assert_eq!(
         fresh_writer.terminal_output(&doc_id).await,
@@ -2344,18 +2083,7 @@ async fn backend_wake_replaces_restored_selection_when_new_turn_publishes() {
             message_doc_id: turn0.message_doc_id,
         }
     );
-    fresh_writer
-        .start_provider_attempt(&doc_id, 1, 0, "inference.1".parse().unwrap())
-        .await;
-    let turn1 = fresh_writer
-        .publish_native_turn(
-            &resumed,
-            1,
-            0,
-            &gents_protocol::message::Message::assistant("turn 1 output"),
-        )
-        .await
-        .unwrap();
+    let turn1 = publish_turn(&fresh_writer, &resumed, 1, "turn 1 output").await;
     let selection = fresh_writer.terminal_output(&doc_id).await;
     assert_eq!(
         selection,
@@ -2374,7 +2102,7 @@ async fn backend_wake_replaces_restored_selection_when_new_turn_publishes() {
             .unwrap(),
         TerminalizeResult::Won
     );
-    let row = request_row(&access, &doc_id).await;
+    let row = fx.row(&doc_id).await;
     assert_eq!(
         row.terminal_output,
         Some(gents_protocol::output::TerminalOutput::Message {
@@ -2388,36 +2116,42 @@ async fn backend_wait_parks_once_and_fences_the_execution_generation() {
     use crate::request::lifecycle::backend_wait::{
         park_owned_execution, wake_parked_execution, ParkResult, WakeResult,
     };
-    let (_node, _db, _identity, _agent, access, lifecycle) = parked_fixture().await;
+    let (fx, lifecycle) = LeaseFixture::executing().await;
     let doc_id = lifecycle.request().doc_id.clone();
     let generation = lifecycle.execution_generation().unwrap().to_owned();
     let claim_cid = lifecycle.request_commit_cid().unwrap().to_owned();
     let before = chrono::Utc::now();
     assert_eq!(
-        park_owned_execution(&access, &doc_id, "another-generation", &claim_cid, before)
-            .await
-            .unwrap(),
+        park_owned_execution(
+            &fx.access,
+            &doc_id,
+            "another-generation",
+            &claim_cid,
+            before
+        )
+        .await
+        .unwrap(),
         ParkResult::Lost
     );
     assert_eq!(
-        park_owned_execution(&access, &doc_id, &generation, &claim_cid, before)
+        park_owned_execution(&fx.access, &doc_id, &generation, &claim_cid, before)
             .await
             .unwrap(),
         ParkResult::Parked
     );
     assert_eq!(
-        park_owned_execution(&access, &doc_id, &generation, &claim_cid, before)
+        park_owned_execution(&fx.access, &doc_id, &generation, &claim_cid, before)
             .await
             .unwrap(),
         ParkResult::AlreadyParked
     );
     assert_eq!(
-        park_owned_execution(&access, &doc_id, &generation, "another-claim", before)
+        park_owned_execution(&fx.access, &doc_id, &generation, "another-claim", before)
             .await
             .unwrap(),
         ParkResult::Lost
     );
-    let data = access.execute(&format!(
+    let data = fx.access.execute(&format!(
         r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{0}" }} }}) {{ lifecycle_state deadline execution_lease_expires_at retry_count terminal_output }} AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{0}" }} }}) {{ _docID attempts retry_at claim_cid }} }}"#,
         escape_graphql_string(&doc_id),
     )).await.unwrap();
@@ -2433,14 +2167,14 @@ async fn backend_wait_parks_once_and_fences_the_execution_generation() {
     assert!(row["terminal_output"].is_null());
     assert!(!lifecycle.owns_execution().await.unwrap());
     agent_set_backend_retry(
-        &access,
+        &fx.access,
         &doc_id,
         chrono::Utc::now() + chrono::Duration::seconds(10),
     )
     .await;
     assert_eq!(
         wake_parked_execution(
-            &access,
+            &fx.access,
             &doc_id,
             "lease-test",
             Some(before - chrono::Duration::seconds(1)),
@@ -2452,7 +2186,7 @@ async fn backend_wait_parks_once_and_fences_the_execution_generation() {
     );
     assert_eq!(
         wake_parked_execution(
-            &access,
+            &fx.access,
             &doc_id,
             "wrong-backend",
             Some(chrono::Utc::now()),
@@ -2465,7 +2199,7 @@ async fn backend_wait_parks_once_and_fences_the_execution_generation() {
         }
     );
     let resumed = wake_parked_execution(
-        &access,
+        &fx.access,
         &doc_id,
         "lease-test",
         Some(chrono::Utc::now()),
@@ -2483,7 +2217,7 @@ async fn backend_wait_parks_once_and_fences_the_execution_generation() {
     };
     assert_eq!(resumed_claim_cid, claim_cid);
     assert_ne!(new_generation, generation);
-    let resumed_row = request_row(&access, &doc_id).await;
+    let resumed_row = fx.row(&doc_id).await;
     assert_eq!(
         resumed_row.lifecycle_state,
         Some(RequestLifecycleState::ResumingBackend)
@@ -2509,17 +2243,10 @@ async fn lean_periodic_renewal_waits_for_abandoned_native_operation_before_next_
         let mut views = Vec::new();
         let mut attempt_return_observed = false;
         let mut next_renewal_started = false;
-        let (node, home, identity, agent) = test_node().await;
-
-        let access = agent_access(&node, &identity, &agent);
-        let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-            .backend("lease-test")
-            .drive(Stage::Executing)
-            .await
-            .lifecycle;
+        let (fx, mut lifecycle) = LeaseFixture::executing().await;
         lifecycle.drop_renewal_task();
         let doc_id = lifecycle.request().doc_id.clone();
-        let row = request_row(&access, &doc_id).await;
+        let row = fx.row(&doc_id).await;
         let generation = row
             .execution_generation
             .clone()
@@ -2536,7 +2263,7 @@ async fn lean_periodic_renewal_waits_for_abandoned_native_operation_before_next_
         let release = Arc::new(nuclei::sync::Notify::new());
         let observation =
             Arc::new(gents_store::config_client::NativeOperationObservation::default());
-        let access_for_attempt = access.clone();
+        let access_for_attempt = fx.access.clone();
         let request_for_attempt = doc_id.clone();
         let generation_for_attempt = generation.clone();
         let mut first_attempt = nuclei::spawn(
@@ -2599,7 +2326,7 @@ async fn lean_periodic_renewal_waits_for_abandoned_native_operation_before_next_
                 "renewal_requested" => {
                     attempt_return_observed = first_result.is_some() || first_attempt.is_finished();
                     if attempt_return_observed {
-                        let current = request_row(&access, &doc_id).await;
+                        let current = fx.row(&doc_id).await;
                         let next_deadline = DateTime::parse_from_rfc3339(
                             current
                                 .execution_lease_expires_at
@@ -2610,7 +2337,7 @@ async fn lean_periodic_renewal_waits_for_abandoned_native_operation_before_next_
                         .with_timezone(&Utc);
                         let next =
                             crate::request::lifecycle::renew_execution_lease_once_at_with_access(
-                                &access,
+                                &fx.access,
                                 &doc_id,
                                 &generation,
                                 next_deadline,
@@ -2665,88 +2392,36 @@ async fn lean_periodic_renewal_waits_for_abandoned_native_operation_before_next_
 /// gate admits it as the next turn.
 #[nuclei::test]
 async fn input_committed_during_the_natural_finish_runs_as_the_next_turn() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Executing)
-        .await
-        .lifecycle;
-    let agent_identity = agent_identity(&identity, &agent);
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        agent_identity.as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
-    writer
-        .start_provider_attempt(
-            &lifecycle.request.doc_id,
-            0,
-            0,
-            "inference.1".parse().unwrap(),
-        )
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
+    let saved = publish_turn(&fx.writer(), &lifecycle, 0, "saved provider response").await;
+    let late = fx
+        .signed_input(&lifecycle.request.session_id, "late-input", "late input")
         .await;
-    let saved = writer
-        .publish_native_turn(
-            &lifecycle,
-            0,
-            0,
-            &gents_protocol::message::Message::assistant("saved provider response"),
-        )
-        .await
-        .unwrap();
-    let mut late = gents_protocol::request_admission::AgentRequestCreate::base(
-        gents_protocol::request_admission::RequestPurpose::Normal,
-        "late-input",
-        gents_protocol::request_admission::RequestScope::new(
-            identity.did(),
-            &agent.agent_did,
-            &agent.agent_did,
-            &lifecycle.request.session_id,
-        ),
-        "late input",
-        "interactive",
-        chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(
-            &agent.agent_did,
-        ),
-    );
-    crate::request::admission::sign_agent_request_create(agent_identity.as_ref(), &mut late)
-        .await
-        .unwrap();
-    let mutation = late.graphql_mutation().unwrap();
     let late_doc_id = std::sync::Mutex::new(None);
     let (finished, paused) =
         gents_store::config_client::ConfigApplyTxn::with_concurrent_write_before_commit(
             lifecycle.finish_natural_turn(&saved.message_doc_id, &[]),
             async {
-                let response = access
-                    .write("test.input_during_natural_finish", &mutation)
-                    .await
-                    .unwrap();
-                *late_doc_id.lock().unwrap() =
-                    Some(gents_store::graphql::created_doc_id(&response, "AgentRequest").unwrap());
+                let doc_id = fx
+                    .write_input("test.input_during_natural_finish", &late)
+                    .await;
+                *late_doc_id.lock().unwrap() = Some(doc_id);
             },
         )
         .await;
     assert!(paused, "the late input must commit inside the finish");
     assert!(finished.unwrap(), "the finish commits over the late input");
     assert_eq!(
-        request_row(&access, &lifecycle.request.doc_id)
-            .await
-            .lifecycle_state,
+        fx.row(&lifecycle.request.doc_id).await.lifecycle_state,
         Some(RequestLifecycleState::Completed)
     );
     let late_doc_id = late_doc_id.into_inner().unwrap().unwrap();
-    let late_row = request_row(&access, &late_doc_id).await;
+    let late_row = fx.row(&late_doc_id).await;
     assert_eq!(
         late_row.lifecycle_state,
         Some(RequestLifecycleState::Pending)
     );
-    ClaimedRequest::existing(&home, &agent, &late_doc_id)
-        .drive(Stage::Claimed)
-        .await;
+    fx.existing(&late_doc_id).drive(Stage::Claimed).await;
 }
 
 #[nuclei::test]
@@ -2761,10 +2436,9 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
         StreamDeclaration, StreamPayload, ToolResultPart, TranscriptMessage,
     };
 
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
+    let fx = LeaseFixture::start().await;
+    let mut lifecycle = fx
+        .request()
         .deadline_secs(gents_store::test_support::UNREACHED_DEADLINE.as_secs())
         .drive(Stage::Executing)
         .await
@@ -2788,7 +2462,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
     let mut seq = 10u32;
     for batch_start in (0..turns).step_by(10) {
         let batch_end = (batch_start + 10).min(turns);
-        access
+        fx.access
             .transact_write("test.seed_large_request", |txn| {
                 let request_doc_id = request_doc_id.clone();
                 let session_id = session_id.clone();
@@ -3160,7 +2834,8 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
         attempt: 0,
         scope: format!("inference.{}", turns + 1).parse().unwrap(),
     };
-    let final_msg_doc_id = access
+    let final_msg_doc_id = fx
+        .access
         .transact_write("test.seed_final", |txn| {
             let request_doc_id = request_doc_id.clone();
             let session_id = session_id.clone();
@@ -3259,7 +2934,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
         !lifecycle.holds_renewal_task(),
         "winning terminalization must stop the background renewal task"
     );
-    let terminal = request_row(&access, &request_doc_id).await;
+    let terminal = fx.row(&request_doc_id).await;
     assert_eq!(
         terminal.lifecycle_state,
         Some(RequestLifecycleState::Completed)
@@ -3274,65 +2949,19 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
 
 #[nuclei::test]
 async fn terminalize_holds_renewal_gate_and_preserves_renewal_on_pending_queue_change() {
-    let (node, home, identity, agent) = test_node().await;
-    let access = agent_access(&node, &identity, &agent);
-    let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
-        .backend("lease-test")
-        .drive(Stage::Executing)
-        .await
-        .lifecycle;
-    let agent_identity = agent_identity(&identity, &agent);
-    let writer = crate::request::streaming::DefraStreamWriter::new_managed(
-        node.clone(),
-        agent_identity.as_ref(),
-        Duration::ZERO,
-    )
-    .unwrap();
-    writer
-        .start_provider_attempt(
-            &lifecycle.request.doc_id,
-            0,
-            0,
-            "inference.1".parse().unwrap(),
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
+    let saved = publish_turn(&fx.writer(), &lifecycle, 0, "saved provider response").await;
+
+    let pending = fx
+        .signed_input(
+            &lifecycle.request.session_id,
+            "queued-input",
+            "queued input",
         )
         .await;
-    let saved = writer
-        .publish_native_turn(
-            &lifecycle,
-            0,
-            0,
-            &gents_protocol::message::Message::assistant("saved provider response"),
-        )
-        .await
-        .unwrap();
-
-    let mut pending = gents_protocol::request_admission::AgentRequestCreate::base(
-        gents_protocol::request_admission::RequestPurpose::Normal,
-        "queued-input",
-        gents_protocol::request_admission::RequestScope::new(
-            identity.did(),
-            &agent.agent_did,
-            &agent.agent_did,
-            &lifecycle.request.session_id,
-        ),
-        "queued input",
-        "interactive",
-        chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(
-            &agent.agent_did,
-        ),
-    );
-    crate::request::admission::sign_agent_request_create(agent_identity.as_ref(), &mut pending)
-        .await
-        .unwrap();
-    let response = access
-        .write(
-            "test.pending_for_renewal_gate",
-            &pending.graphql_mutation().unwrap(),
-        )
-        .await
-        .unwrap();
-    let pending_doc_id = gents_store::graphql::created_doc_id(&response, "AgentRequest").unwrap();
+    let pending_doc_id = fx
+        .write_input("test.pending_for_renewal_gate", &pending)
+        .await;
 
     let renewal_gate = lifecycle
         .renewal_task

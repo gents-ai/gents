@@ -16,8 +16,10 @@ function show({
   const api = {
     listRuntimeAccess: vi.fn(async () => []),
     decideRuntimeAccess: vi.fn(),
-    homeRecoveryAvailable: vi.fn(async (_: string) => available),
-    recoverHome: vi.fn(async (_: string) => {
+    homeRecoveryAvailable: vi.fn<(nodeDid: string) => Promise<boolean>>(
+      async () => available,
+    ),
+    recoverHome: vi.fn<(nodeDid: string) => Promise<void>>(async () => {
       if (refuse) throw new Error(refuse);
     }),
   };

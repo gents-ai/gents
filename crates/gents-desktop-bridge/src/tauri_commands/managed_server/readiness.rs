@@ -35,6 +35,7 @@ pub(crate) enum Readiness {
 pub(super) enum NativeProgress {
     Loaded,
     Stopped,
+    Refused(gents_protocol::operations::install_repair::IncompatibleStore),
     AwaitingApproval,
     Exited(gents_service::native_service::ServiceExit),
     Failed(gents_service::native_service::ServiceExit),
@@ -86,6 +87,22 @@ pub(super) fn ensure_selected_restart_compatible(
     Ok(())
 }
 
+pub(super) async fn classify_stopped_progress(
+    progress: NativeProgress,
+    same_build_executable: bool,
+    node_home: &Path,
+) -> NativeProgress {
+    if matches!(progress, NativeProgress::Stopped) && same_build_executable {
+        if let Some(store) = gents_service::repair::home::store_check(node_home)
+            .await
+            .filter(|store| super::status::requires_store_recovery(&store.kind))
+        {
+            return NativeProgress::Refused(store);
+        }
+    }
+    progress
+}
+
 pub(super) async fn wait_for_managed_server<R>(
     app: &AppHandle<R>,
     state: &DesktopAppState,
@@ -94,8 +111,11 @@ pub(super) async fn wait_for_managed_server<R>(
 where
     R: Runtime,
 {
-    let selected = run_native(native_service(app, state)?, |service| {
-        service.has_managed_executable()
+    let (selected, same_executable) = run_native(native_service(app, state)?, |service| {
+        Ok((
+            service.has_managed_executable()?,
+            !service.installed_executable_differs()?,
+        ))
     })
     .await?;
     let result = await_runtime_readiness(
@@ -104,7 +124,10 @@ where
         || async {
             observe_port_readiness(node_home, user_status_signer(state).await.as_ref()).await
         },
-        || observe_native_progress(app, state),
+        || async {
+            let progress = observe_native_progress(app, state).await?;
+            Ok(classify_stopped_progress(progress, !selected && same_executable, node_home).await)
+        },
         || last_runtime_error(state),
     )
     .await;
@@ -169,6 +192,15 @@ where
         };
         match native().await? {
             NativeProgress::AwaitingApproval => return Ok(Readiness::ApprovalRequired),
+            NativeProgress::Refused(store) => {
+                return Err(StartError::Refused {
+                    kind: RefusedStoreKind(store.kind),
+                    source: BridgeError::new(
+                        BridgeErrorCode::IncompatibleLocalStore,
+                        store.to_string(),
+                    ),
+                });
+            }
             NativeProgress::Stopped => {
                 return Err(explain(format!(
                     "the native Gents service stopped after {} seconds, before it published runtime readiness",

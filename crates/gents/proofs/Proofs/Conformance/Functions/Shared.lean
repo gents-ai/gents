@@ -178,6 +178,7 @@ def dbVerbs : Conformance.Family (List String) DbVerbOutput where
     , ["schema", "version", "preview", "activate", "v1"]
     , ["schema", "version", "activate", "v1"]
     , ["schema", "versions", "activate", "v1"]
+    , ["schema", "view", "list"]
     , ["schema", "view", "preview", "create"]
     , ["schema", "view", "create"]
     , ["schema", "migration", "preview", "set"]

@@ -189,7 +189,7 @@ fn fingerprint_test_config(root: PathBuf, lsp_config: Option<String>) -> AgentTo
             lsp_config,
             ..ResolvedToolSelection::default()
         },
-        &ToolCeiling::readwrite(root),
+        &ToolCeiling::readwrite(root).with_lsp(true),
         Vec::new(),
     )
     .unwrap()
@@ -1473,16 +1473,17 @@ async fn tool_construction_without_the_root_reader_names_the_grant_that_fixes_it
     };
     assert_eq!(
         named_root.as_deref(),
-        Some(std::path::Path::new(&root_text)),
-        "the refusal names the published root the grant matches"
+        None,
+        "refusal must not query WorkspaceRoot as Node DID or disclose unreadable published host paths"
     );
     let refusal_text = error.to_string();
-    assert_eq!(
-        gents_protocol::node_readiness::workspace_root_reader_missing_message(
-            &agent_did, &root_text, &home_text
-        ),
-        refusal_text,
-        "the refusal states the grant, its path and the Agent"
+    assert!(
+        !refusal_text.contains(&root_text),
+        "refusal must not interpolate unreadable published host path: {refusal_text}"
+    );
+    assert!(
+        refusal_text.contains(&agent_did),
+        "the refusal names the Agent: {refusal_text}"
     );
     assert!(
         refusal_text.contains(&format!("--home {home_text}")),
@@ -1656,19 +1657,32 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
         Case {
             name: "readonly-online",
             selection: preset_tools_document("readonly", "ReadOnly", "ReadOnly", false, false),
-            ceiling: ToolCeiling::readonly_at(readonly_root),
+            ceiling: ToolCeiling::readonly_at(readonly_root.clone()),
             mcp_services_online: true,
-            expected_tool_names: vec![
-                "list_files",
-                "read",
-                "glob",
-                "grep",
-                "bash",
-                "context_budget",
-            ],
+            expected_tool_names: vec!["list_files", "read", "bash", "context_budget"],
             absent_tool_names: vec![
                 "discover_tools",
                 "call_tool",
+                "glob",
+                "grep",
+                "write",
+                "edit",
+                "process",
+                "db",
+            ],
+            expected_warnings: vec![],
+            host_ceiling_warning: false,
+        },
+        Case {
+            name: "readonly-files-no-bash",
+            selection: preset_tools_document("files-only", "ReadOnly", "Off", false, false),
+            ceiling: ToolCeiling::readonly_at(readonly_root),
+            mcp_services_online: true,
+            expected_tool_names: vec!["list_files", "read", "glob", "grep", "context_budget"],
+            absent_tool_names: vec![
+                "discover_tools",
+                "call_tool",
+                "bash",
                 "write",
                 "edit",
                 "process",
@@ -1685,15 +1699,13 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             expected_tool_names: vec![
                 "list_files",
                 "read",
-                "glob",
-                "grep",
                 "write",
                 "edit",
                 "bash",
                 "process",
                 "context_budget",
             ],
-            absent_tool_names: vec!["discover_tools", "call_tool", "agent", "db"],
+            absent_tool_names: vec!["discover_tools", "call_tool", "glob", "grep", "agent", "db"],
             expected_warnings: vec![],
             host_ceiling_warning: false,
         },
@@ -2214,6 +2226,7 @@ fn a_tools_document_naming_two_plugins_the_same_is_refused() {
 fn configured_tool_timeouts_reach_built_tools_within_host_ceilings() {
     let root = temp_root("gents-configured-timeouts");
     let ceiling = ToolCeiling::readwrite(root)
+        .with_lsp(true)
         .with_command_timeout_secs(120)
         .with_command_timeout_max_secs(900)
         .with_cli_tool(cli_tool("git", "/usr/bin/git", "git"))
@@ -2493,7 +2506,7 @@ fn application_write_is_exactly_granted_and_narrowed_by_the_existing_endpoint_me
 }
 
 #[test]
-fn provider_limits_is_available_under_an_agent_self_config_grant() {
+fn provider_limits_is_not_auto_injected_under_an_agent_self_config_grant() {
     let config = AgentToolSurfaceConfig::from_selection(
         "reporter",
         ResolvedToolSelection {
@@ -2506,7 +2519,7 @@ fn provider_limits_is_available_under_an_agent_self_config_grant() {
     )
     .unwrap();
     let explanation = config.explain_with_runtime(false, "did:key:limits", &Default::default());
-    assert!(explanation
+    assert!(!explanation
         .tool_names
         .iter()
         .any(|name| name == "provider_limits"));
@@ -2647,14 +2660,14 @@ async fn an_agent_reading_one_root_and_working_in_another_names_the_grant_on_b()
     };
     assert_eq!(
         root.as_deref(),
-        Some(root_b.as_path()),
-        "the grant names root B, not the root the Agent already reads"
+        None,
+        "refusal must not disclose unreadable published host root B"
     );
     assert!(
-        error
+        !error
             .to_string()
             .contains(&root_b.to_string_lossy().into_owned()),
-        "{error}"
+        "refusal must not leak unreadable published host path: {error}"
     );
     node.shutdown().await.unwrap();
 }
@@ -2862,11 +2875,18 @@ async fn a_published_root_nested_under_a_broader_tool_root_does_not_cover_it() {
         .await
         .expect_err("no published root contains the tool root");
     let refusal = tool_root_refusal(error.as_ref()).expect("the refusal is typed");
-    assert!(
-        matches!(refusal, ToolRootRefusal::Denied { .. }),
-        "a nested published root is not the reader cause, since its grant admits nothing: {error:#}"
+    let ToolRootRefusal::ReaderMissing { root, .. } = refusal else {
+        panic!("denied under configured policy without Node-DID lookup returns opaque ReaderMissing: {error:#}");
+    };
+    assert_eq!(
+        root.as_deref(),
+        None,
+        "must not query WorkspaceRoot as Node DID or disclose unreadable nested root"
     );
-    assert!(!refusal.is_reader_missing());
+    assert!(
+        !error.to_string().contains(&nested_text),
+        "refusal must not disclose unreadable nested published path: {error}"
+    );
     node.shutdown().await.unwrap();
 }
 
@@ -2900,5 +2920,37 @@ fn configured_host_limits_reach_the_surface_and_unset_keeps_the_defaults() {
     assert_eq!(
         unset.background_tools().limit,
         gents_protocol::job::BackgroundLimit::default()
+    );
+}
+
+#[test]
+fn workspace_write_does_not_satisfy_unrestricted_bash_write_gate() {
+    let policy =
+        ToolPolicySurface::ceiling_with_host_modes(FileToolMode::ReadWrite, BashMode::Unrestricted);
+    assert!(
+        !policy.lsp,
+        "lsp must default to off in ToolPolicySurface::ceiling_with_host_modes"
+    );
+    assert!(
+        policy.bash.permits_write(),
+        "unrestricted bash must satisfy permits_write"
+    );
+    let mut workspace_write = policy.clone();
+    workspace_write.bash.execution_mode = crate::native::CommandExecutionMode::WorkspaceWrite;
+    assert!(
+        !workspace_write.bash.permits_write(),
+        "sandboxed WorkspaceWrite must not satisfy unsandboxed host.bash write gate"
+    );
+    let mut selection = ResolvedToolSelection {
+        bash: BashMode::Unrestricted,
+        ..Default::default()
+    };
+    assert!(selection.permits_host_bash_write());
+    let mut cmd_policy = crate::native::CommandExecutionPolicy::write_capable();
+    cmd_policy.mode = crate::native::CommandExecutionMode::WorkspaceWrite;
+    selection.command_policy = Some(cmd_policy);
+    assert!(
+        !selection.permits_host_bash_write(),
+        "sandboxed WorkspaceWrite selection must not satisfy permits_host_bash_write"
     );
 }

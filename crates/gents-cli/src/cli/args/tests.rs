@@ -168,19 +168,31 @@ fn a_bare_prompt_opens_the_interface_with_it_and_commands_still_win() {
 #[test]
 fn continue_picks_up_a_session_with_its_own_agent() {
     let cli = Cli::try_parse_from(["gents", "--continue", "s1"]).expect("--continue parses");
-    assert_eq!(cli.continue_session.as_deref(), Some("s1"));
+    assert_eq!(cli.continue_session, Some(Some("s1".to_string())));
+    let cli = Cli::try_parse_from(["gents", "--continue"]).expect("--continue alone parses");
+    assert_eq!(cli.continue_session, Some(None));
+    let cli = Cli::try_parse_from(["gents", "--continue", "-p", "next"])
+        .expect("--continue alone with -p parses");
+    assert_eq!(cli.continue_session, Some(None));
+    assert_eq!(cli.print.as_deref(), Some("next"));
     let cli = Cli::try_parse_from(["gents", "--continue", "s1", "-p", "next"])
         .expect("--continue with -p parses");
     assert_eq!(cli.print.as_deref(), Some("next"));
     let cli = Cli::try_parse_from(["gents", "--continue", "s1", "next step"])
         .expect("--continue with a prompt parses");
     assert_eq!(cli.prompt.as_deref(), Some("next step"));
-    for other in [&["--agent", "a"][..], &["--yolo"][..]] {
-        let argv = [&["gents", "--continue", "s1"][..], other].concat();
-        let conflict = Cli::try_parse_from(argv)
-            .err()
-            .expect("the session names its own agent");
-        assert_eq!(conflict.kind(), ErrorKind::ArgumentConflict, "{other:?}");
+    for continued in [&["--continue", "s1"][..], &["--continue"][..]] {
+        for other in [&["--agent", "a"][..], &["--yolo"][..]] {
+            let argv = [&["gents"][..], other, continued].concat();
+            let conflict = Cli::try_parse_from(argv)
+                .err()
+                .expect("the session names its own agent");
+            assert_eq!(
+                conflict.kind(),
+                ErrorKind::ArgumentConflict,
+                "{continued:?} {other:?}"
+            );
+        }
     }
 }
 
@@ -510,4 +522,71 @@ fn agent_set_request_workers_must_be_in_the_valid_range() {
     assert!(parse("256").is_ok());
     assert!(parse("0").is_err());
     assert!(parse("257").is_err());
+}
+
+#[test]
+fn agent_set_wait_cap_accepts_zero_and_stops_at_the_level_workers() {
+    let parse = |cap: &str| {
+        Cli::try_parse_from([
+            "gents",
+            "config",
+            "agent",
+            "set",
+            "--graphql",
+            "http://127.0.0.1:1",
+            "--node-did",
+            "did:key:node",
+            "--inference-profile-id",
+            "profile",
+            "--wait-cap",
+            cap,
+        ])
+    };
+    assert!(parse("0").is_ok());
+    assert!(parse("256").is_ok());
+    assert!(parse("257").is_err());
+    assert!(parse("-1").is_err());
+}
+
+#[test]
+fn agent_set_clears_a_wait_cap_it_cannot_otherwise_unset() {
+    let parse = |extra: &[&str]| {
+        let mut argv = vec![
+            "gents",
+            "config",
+            "agent",
+            "set",
+            "--graphql",
+            "http://127.0.0.1:1",
+            "--node-did",
+            "did:key:node",
+            "--inference-profile-id",
+            "profile",
+        ];
+        argv.extend_from_slice(extra);
+        Cli::try_parse_from(argv)
+    };
+    let cap_of = |extra: &[&str]| match parse(extra).expect("the command parses").command {
+        Some(Command::Config {
+            command:
+                ConfigCommand::Agent {
+                    command: AgentCommand::Set(args),
+                },
+        }) => (args.wait_cap, args.clear_wait_cap),
+        _ => panic!("expected `config agent set`"),
+    };
+    assert_eq!(
+        cap_of(&["--clear-wait-cap"]),
+        (None, true),
+        "clearing takes the dynamic default back without a number"
+    );
+    assert_eq!(
+        cap_of(&[]),
+        (None, false),
+        "an omitted flag keeps the value"
+    );
+    assert!(
+        parse(&["--wait-cap", "1", "--clear-wait-cap"]).is_err(),
+        "one command either sets the cap or clears it"
+    );
 }

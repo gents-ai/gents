@@ -157,6 +157,23 @@ with socket.socket() as connection:
     except PermissionError as error:
         assert error.errno in (errno.EPERM, errno.EACCES), error
         network = 'disabled'
+if network == 'enabled':
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as remote:
+        try:
+            remote.connect(('192.0.2.1', 9))
+        except PermissionError:
+            network = 'loopback'
+        except OSError as error:
+            assert error.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH), error
+    if network == 'loopback':
+        with socket.socket() as server, socket.socket() as client:
+            server.bind(('127.0.0.1', 0))
+            server.listen()
+            client.connect(server.getsockname())
+            peer, _ = server.accept()
+            with peer:
+                client.sendall(b'x')
+                assert peer.recv(1) == b'x'
 print('credentials_protected=%s network=%s writes=%s' % (protected, network, writes))
 "#;
         let args = [vec![port.to_string()], targets.clone()].concat();
@@ -171,6 +188,7 @@ print('credentials_protected=%s network=%s writes=%s' % (protected, network, wri
         let observed = stdout.trim().split(' ').collect::<Vec<_>>();
         let network = match observed[1] {
             "network=disabled" => CommandNetworkMode::Disabled,
+            "network=loopback" => CommandNetworkMode::Loopback,
             "network=enabled" => CommandNetworkMode::Enabled,
             other => panic!("{:?}: unexpected network observation {other}", case.input),
         };

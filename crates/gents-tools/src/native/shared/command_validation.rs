@@ -193,6 +193,15 @@ pub(super) fn validate_network_mode(
     args: &[String],
     policy: &CommandExecutionPolicy,
 ) -> std::result::Result<(), ToolError> {
+    if policy.network_mode == CommandNetworkMode::Loopback {
+        return match policy.mode {
+            CommandExecutionMode::WorkspaceWrite | CommandExecutionMode::ArtifactWrite => Ok(()),
+            _ => Err(policy_denial(
+                policy,
+                DenialReason::DisabledNetworkUnenforceable,
+            )),
+        };
+    }
     if !matches!(policy.network_mode, CommandNetworkMode::Disabled) {
         return Ok(());
     }

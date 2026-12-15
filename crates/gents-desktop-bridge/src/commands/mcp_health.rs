@@ -1,9 +1,9 @@
 use crate::client_runtime::ClientRuntime;
 use anyhow::{anyhow, bail, Result};
+use gents_documents::views::mcp::Health;
 use gents_protocol::row::ToolServiceHealthStateRow;
 use gents_protocol::tool_service_health::ToolServiceHealthState;
 use gents_tools::mcp::pool::McpPool;
-use gents_tools::mcp::views::Health;
 
 use super::super::types::{MCPServiceHealthView, McpServiceProbeResult};
 

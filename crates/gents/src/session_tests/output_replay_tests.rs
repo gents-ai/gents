@@ -60,6 +60,8 @@ async fn non_required_signed_history_with_wrong_provider_scope_stays_permissive(
         &history,
         false,
         &fixture.request_doc_id,
+        None,
+        &rapidhash::RapidHashSet::default(),
         &rapidhash::RapidHashMap::default(),
     )
     .unwrap();
@@ -100,6 +102,8 @@ async fn non_required_signed_history_with_wrong_provider_scope_stays_permissive(
         block_indices: selected[0].block_indices.clone(),
         stub_receipts: Vec::new(),
         current_request_context: false,
+        is_runtime_context: false,
+        covered_by_prune_cursor: false,
     }];
     assert_eq!(projected.len(), 1);
     assert!(projected[0].source.is_none());

@@ -1,4 +1,0 @@
----- MODULE MCObserverCollectionReloadConcurrentReads ----
-EXTENDS ObserverCollectionReload
-
-====

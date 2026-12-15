@@ -5,6 +5,7 @@ pub mod dispatch;
 pub mod driver;
 pub mod effects;
 pub mod input;
+pub mod job_calls;
 pub mod origin;
 pub mod promote;
 pub mod records;

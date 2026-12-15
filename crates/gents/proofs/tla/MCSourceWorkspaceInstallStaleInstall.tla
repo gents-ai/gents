@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallStaleInstall ----
+EXTENDS SourceWorkspaceInstall
+====

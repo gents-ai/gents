@@ -15,12 +15,11 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::{AgentRequest, AgentRequestRow};
 use serde::Deserialize;
 
-use gents_p2p::p2p_reconcile::EnrollmentAuthorityHandle;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::request_receipt::{
     row_admission, row_signing_fields, verify_auxiliary_request_shape,
 };
-use gents_store::identity::NodeIdentity;
+use gents_store::identity::{EnrollmentAuthorizationLookup, NodeIdentity};
 
 #[derive(Debug)]
 pub enum AgentRequestAdmissionError {
@@ -247,9 +246,28 @@ pub async fn sign_agent_request_create(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    test,
+    derive(serde::Deserialize, serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
 pub enum PendingRejectionOutcome {
     Terminalized,
     NotMatched,
+}
+
+impl PendingRejectionOutcome {
+    pub(super) fn confirmed(updated: bool) -> Self {
+        if updated {
+            Self::Terminalized
+        } else {
+            Self::NotMatched
+        }
+    }
+
+    pub(super) fn report(self) -> bool {
+        matches!(self, Self::Terminalized)
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -375,11 +393,7 @@ pub async fn terminalize_pending_request_rejection(
                         }
                     }
                 }
-                Ok::<_, anyhow::Error>(if rows.is_empty() {
-                    PendingRejectionOutcome::NotMatched
-                } else {
-                    PendingRejectionOutcome::Terminalized
-                })
+                Ok::<_, anyhow::Error>(PendingRejectionOutcome::confirmed(!rows.is_empty()))
             })
         },
     )
@@ -634,7 +648,7 @@ impl ClientClaimAdmission {
 pub struct AgentRequestAdmissionVerifier {
     node: Arc<EmbeddedNode>,
     identity: Arc<dyn NodeIdentity>,
-    enrollment: EnrollmentAuthorityHandle,
+    enrollment: Arc<dyn EnrollmentAuthorizationLookup>,
     operator_tool_root: Option<std::path::PathBuf>,
 }
 
@@ -642,7 +656,7 @@ impl AgentRequestAdmissionVerifier {
     pub fn new(
         node: Arc<EmbeddedNode>,
         identity: Arc<dyn NodeIdentity>,
-        enrollment: EnrollmentAuthorityHandle,
+        enrollment: Arc<dyn EnrollmentAuthorizationLookup>,
     ) -> Self {
         Self {
             node,
@@ -1437,6 +1451,8 @@ async fn verify_automated_trigger_source(
     #[derive(Deserialize)]
     struct TriggerRow {
         trigger_id: String,
+        #[serde(default)]
+        tenant_id: Option<String>,
         node_did: String,
         task_id: String,
         source: gents_documents::TriggerSource,
@@ -1455,6 +1471,7 @@ async fn verify_automated_trigger_source(
     let trigger_query = Query::select(
         Selection::new()
             .field(trigger_fields::TRIGGER_ID)
+            .field(trigger_fields::TENANT_ID)
             .field(trigger_fields::NODE_DID)
             .field(trigger_fields::TASK_ID)
             .field(trigger_fields::SOURCE)
@@ -1485,6 +1502,15 @@ async fn verify_automated_trigger_source(
             ),
         "runtime trigger physical source, node, kind, or availability changed",
     )?;
+    let tenant_id = trigger.tenant_id.as_deref().unwrap_or("");
+    let task_tenant_filter = if tenant_id.is_empty() {
+        Filter::any([
+            Filter::eq(task_fields::TENANT_ID, ""),
+            Filter::is_null(task_fields::TENANT_ID),
+        ])
+    } else {
+        Filter::eq(task_fields::TENANT_ID, tenant_id)
+    };
     let task_query = Query::select(
         Selection::new()
             .field(task_fields::AGENT_DID)
@@ -1492,6 +1518,7 @@ async fn verify_automated_trigger_source(
     )
     .filter(Filter::eq(task_fields::TASK_ID, &trigger.task_id))
     .filter(Filter::eq(task_fields::NODE_DID, node_did))
+    .filter(task_tenant_filter)
     .limit(2)
     .render();
     let response =
@@ -1616,12 +1643,15 @@ pub async fn verify_resumed_claim_version(
     };
     let doc_gql = escape_graphql_string(doc);
     let wait = access
-        .execute(&format!(r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc_gql}" }} }}, limit: 1) {{ node_did claim_cid }} }}"#))
+        .execute(&format!(r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc_gql}" }} }}, limit: 1) {{ node_did claim_cid wait_kind }} }}"#))
         .await
         .map_err(AgentRequestAdmissionError::unavailable)?;
     let Some(wait) = wait.pointer("/data/AgentRequestBackendWait/0") else {
         return Ok(false);
     };
+    let wait_kind = crate::request::lifecycle::WaitKind::from_persisted(
+        wait.get("wait_kind").and_then(serde_json::Value::as_str),
+    );
     if wait.get("node_did").and_then(serde_json::Value::as_str) != current.node_did.as_deref() {
         return Ok(false);
     }
@@ -1683,7 +1713,10 @@ pub async fn verify_resumed_claim_version(
             .backend_id
             .as_deref()
             .is_some_and(|backend| !backend.trim().is_empty())
-            && current.backend_id == claimed.backend_id,
+            && crate::request::lifecycle::wake_backend_allowed(
+                wait_kind,
+                current.backend_id == claimed.backend_id,
+            ),
     };
     Ok(resume_claim_valid(&facts))
 }
@@ -1743,7 +1776,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::AgentRequestAdmissionVerifier;
-    use gents_p2p::p2p_reconcile::enrollment_authority_channel;
+    use crate::request::lifecycle::{ExecutionOrigin, RequestIdentity};
     use gents_protocol::request_admission::{
         AgentRequestAdmissionRecord, AgentRequestCreate, RequestScope,
     };
@@ -1755,7 +1788,7 @@ mod tests {
         let verifier = AgentRequestAdmissionVerifier::new(
             fixture.node().clone(),
             fixture.runtime().clone(),
-            enrollment_authority_channel().1,
+            gents_store::test_support::no_enrollment_authority(),
         );
         let default_did = fixture.agent().did().to_owned();
         let node_did = fixture.runtime().did().to_owned();
@@ -1766,49 +1799,23 @@ mod tests {
             unrestricted_run: true,
             ..Default::default()
         };
-        let create = crate::request::lifecycle::build_signed_reserved_client_request(
-            &fixture.home.user_access,
-            crate::request::lifecycle::RequestSpec {
-                input: yolo_input.clone(),
-                ..crate::request::lifecycle::RequestSpec::new(
-                    gents_protocol::request_admission::RequestPurpose::Normal,
-                    crate::request::lifecycle::RequestIdentity {
-                        request_id: "yolo-client-default".into(),
-                        node_did: node_did.clone(),
-                        requester_did: Some(user_did.clone()),
-                        agent_did: default_did.clone(),
-                        session_id: "yolo-client-session".into(),
-                        content: "run yolo".into(),
-                        execution_origin: crate::request::lifecycle::ExecutionOrigin::Interactive,
-                        created_at: "2026-09-01T00:00:01Z".into(),
-                    },
-                    AgentRequestAdmissionRecord::client(&user_did),
-                )
-            },
-            crate::request::lifecycle::RequestSigner::Identity(&fixture.home.user),
-        )
-        .await
-        .unwrap();
-        crate::request::lifecycle::submit_client_request(&fixture.home.user_access, &create)
-            .await
-            .unwrap();
-        let escaped = gents_store::graphql::escape_graphql_string(&create.request_id);
-        let row = fixture
-            .home
-            .user_access
-            .execute(&format!(
-                r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped}"}}}}) {{ _docID }} }}"#
-            ))
-            .await
-            .unwrap();
-        let doc_id = row["data"]["AgentRequest"][0]["_docID"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let loaded = super::load_signed_request_as(fixture.node(), &doc_id, &default_did)
-            .await
-            .unwrap();
-        let request = gents_protocol::row::AgentRequest::try_from(loaded).unwrap();
+        let request = fixture
+            .submit_and_load(
+                &fixture.home.user_access,
+                &fixture.home.user,
+                RequestIdentity {
+                    request_id: "yolo-client-default".into(),
+                    node_did: node_did.clone(),
+                    requester_did: Some(user_did.clone()),
+                    agent_did: default_did.clone(),
+                    session_id: "yolo-client-session".into(),
+                    content: "run yolo".into(),
+                    execution_origin: ExecutionOrigin::Interactive,
+                    created_at: "2026-09-01T00:00:01Z".into(),
+                },
+                yolo_input.clone(),
+            )
+            .await;
         let (admitted, client_claim) = verifier
             .verify_fresh_for_claim_with_identity(&request, fixture.agent().as_ref())
             .await
@@ -1843,10 +1850,7 @@ mod tests {
             .await
             .unwrap();
         let self_doc_id = fixture.insert_signed_request(&local_self).await;
-        let self_loaded = super::load_signed_request_as(fixture.node(), &self_doc_id, &default_did)
-            .await
-            .unwrap();
-        let self_req = gents_protocol::row::AgentRequest::try_from(self_loaded).unwrap();
+        let self_req = fixture.load_as(&self_doc_id, &default_did).await;
         let self_err = verifier
             .verify_fresh_for_claim_with_identity(&self_req, fixture.agent().as_ref())
             .await
@@ -1899,54 +1903,23 @@ mod tests {
             })
             .await
             .unwrap();
-        let sibling_create = crate::request::lifecycle::build_signed_reserved_client_request(
-            &fixture.home.user_access,
-            crate::request::lifecycle::RequestSpec {
-                input: yolo_input,
-                ..crate::request::lifecycle::RequestSpec::new(
-                    gents_protocol::request_admission::RequestPurpose::Normal,
-                    crate::request::lifecycle::RequestIdentity {
-                        request_id: "yolo-client-sibling".into(),
-                        node_did: node_did.clone(),
-                        requester_did: Some(user_did.clone()),
-                        agent_did: sibling_did.clone(),
-                        session_id: "yolo-sibling-session".into(),
-                        content: "run yolo on sibling".into(),
-                        execution_origin: crate::request::lifecycle::ExecutionOrigin::Interactive,
-                        created_at: "2026-09-01T00:00:02Z".into(),
-                    },
-                    AgentRequestAdmissionRecord::client(&user_did),
-                )
-            },
-            crate::request::lifecycle::RequestSigner::Identity(&fixture.home.user),
-        )
-        .await
-        .unwrap();
-        crate::request::lifecycle::submit_client_request(
-            &fixture.home.user_access,
-            &sibling_create,
-        )
-        .await
-        .unwrap();
-        let escaped_sibling =
-            gents_store::graphql::escape_graphql_string(&sibling_create.request_id);
-        let sibling_row = fixture
-            .home
-            .user_access
-            .execute(&format!(
-                r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped_sibling}"}}}}) {{ _docID }} }}"#
-            ))
-            .await
-            .unwrap();
-        let sibling_doc_id = sibling_row["data"]["AgentRequest"][0]["_docID"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let sibling_loaded =
-            super::load_signed_request_as(fixture.node(), &sibling_doc_id, &sibling_did)
-                .await
-                .unwrap();
-        let sibling_req = gents_protocol::row::AgentRequest::try_from(sibling_loaded).unwrap();
+        let sibling_req = fixture
+            .submit_and_load(
+                &fixture.home.user_access,
+                &fixture.home.user,
+                RequestIdentity {
+                    request_id: "yolo-client-sibling".into(),
+                    node_did: node_did.clone(),
+                    requester_did: Some(user_did.clone()),
+                    agent_did: sibling_did.clone(),
+                    session_id: "yolo-sibling-session".into(),
+                    content: "run yolo on sibling".into(),
+                    execution_origin: ExecutionOrigin::Interactive,
+                    created_at: "2026-09-01T00:00:02Z".into(),
+                },
+                yolo_input,
+            )
+            .await;
         let sibling_err = verifier
             .verify_fresh_for_claim_with_identity(&sibling_req, sibling_identity.as_ref())
             .await
@@ -2011,51 +1984,26 @@ mod tests {
                 super::ClientClaimAuthorization::Denied,
             ),
         ] {
-            let create = crate::request::lifecycle::build_signed_reserved_client_request(
-                &sibling_access,
-                crate::request::lifecycle::RequestSpec {
-                    input: gents_protocol::request_input::RequestInput {
+            let req = fixture
+                .submit_and_load(
+                    &sibling_access,
+                    sibling_identity.as_ref(),
+                    RequestIdentity {
+                        request_id: request_id.into(),
+                        node_did: node_did.clone(),
+                        requester_did: Some(sibling_did.clone()),
+                        agent_did: default_did.clone(),
+                        session_id: session_id.into(),
+                        content: "invoke default agent".into(),
+                        execution_origin: ExecutionOrigin::Interactive,
+                        created_at: "2026-09-01T00:00:03Z".into(),
+                    },
+                    gents_protocol::request_input::RequestInput {
                         unrestricted_run,
                         ..Default::default()
                     },
-                    ..crate::request::lifecycle::RequestSpec::new(
-                        gents_protocol::request_admission::RequestPurpose::Normal,
-                        crate::request::lifecycle::RequestIdentity {
-                            request_id: request_id.into(),
-                            node_did: node_did.clone(),
-                            requester_did: Some(sibling_did.clone()),
-                            agent_did: default_did.clone(),
-                            session_id: session_id.into(),
-                            content: "invoke default agent".into(),
-                            execution_origin:
-                                crate::request::lifecycle::ExecutionOrigin::Interactive,
-                            created_at: "2026-09-01T00:00:03Z".into(),
-                        },
-                        AgentRequestAdmissionRecord::client(&sibling_did),
-                    )
-                },
-                crate::request::lifecycle::RequestSigner::Identity(sibling_identity.as_ref()),
-            )
-            .await
-            .unwrap();
-            crate::request::lifecycle::submit_client_request(&sibling_access, &create)
-                .await
-                .unwrap();
-            let escaped = gents_store::graphql::escape_graphql_string(&create.request_id);
-            let row = sibling_access
-                .execute(&format!(
-                    r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped}"}}}}) {{ _docID }} }}"#
-                ))
-                .await
-                .unwrap();
-            let doc_id = row["data"]["AgentRequest"][0]["_docID"]
-                .as_str()
-                .unwrap()
-                .to_owned();
-            let loaded = super::load_signed_request_as(fixture.node(), &doc_id, &default_did)
-                .await
-                .unwrap();
-            let req = gents_protocol::row::AgentRequest::try_from(loaded).unwrap();
+                )
+                .await;
             let (admitted, claim) = verifier
                 .verify_fresh_for_claim_with_identity(&req, fixture.agent().as_ref())
                 .await
@@ -2078,10 +2026,21 @@ mod tests {
         }
 
         // 5. Direct Client request with `started_by` and `unrestricted_run: true` -> denied.
-        let started_by_create = crate::request::lifecycle::build_signed_reserved_client_request(
-            &fixture.home.user_access,
-            crate::request::lifecycle::RequestSpec {
-                input: gents_protocol::request_input::RequestInput {
+        let sb_req = fixture
+            .submit_and_load(
+                &fixture.home.user_access,
+                &fixture.home.user,
+                RequestIdentity {
+                    request_id: "yolo-client-started-by".into(),
+                    node_did: node_did.clone(),
+                    requester_did: Some(user_did.clone()),
+                    agent_did: default_did.clone(),
+                    session_id: "yolo-started-by-session".into(),
+                    content: "run yolo with started_by".into(),
+                    execution_origin: ExecutionOrigin::Interactive,
+                    created_at: "2026-09-01T00:00:04Z".into(),
+                },
+                gents_protocol::request_input::RequestInput {
                     unrestricted_run: true,
                     started_by: Some(gents_protocol::session::SessionReference {
                         node_did: node_did.clone(),
@@ -2090,48 +2049,8 @@ mod tests {
                     }),
                     ..Default::default()
                 },
-                ..crate::request::lifecycle::RequestSpec::new(
-                    gents_protocol::request_admission::RequestPurpose::Normal,
-                    crate::request::lifecycle::RequestIdentity {
-                        request_id: "yolo-client-started-by".into(),
-                        node_did: node_did.clone(),
-                        requester_did: Some(user_did.clone()),
-                        agent_did: default_did.clone(),
-                        session_id: "yolo-started-by-session".into(),
-                        content: "run yolo with started_by".into(),
-                        execution_origin: crate::request::lifecycle::ExecutionOrigin::Interactive,
-                        created_at: "2026-09-01T00:00:04Z".into(),
-                    },
-                    AgentRequestAdmissionRecord::client(&user_did),
-                )
-            },
-            crate::request::lifecycle::RequestSigner::Identity(&fixture.home.user),
-        )
-        .await
-        .unwrap();
-        crate::request::lifecycle::submit_client_request(
-            &fixture.home.user_access,
-            &started_by_create,
-        )
-        .await
-        .unwrap();
-        let escaped_sb = gents_store::graphql::escape_graphql_string(&started_by_create.request_id);
-        let sb_row = fixture
-            .home
-            .user_access
-            .execute(&format!(
-                r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped_sb}"}}}}) {{ _docID }} }}"#
-            ))
-            .await
-            .unwrap();
-        let sb_doc_id = sb_row["data"]["AgentRequest"][0]["_docID"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let sb_loaded = super::load_signed_request_as(fixture.node(), &sb_doc_id, &default_did)
-            .await
-            .unwrap();
-        let sb_req = gents_protocol::row::AgentRequest::try_from(sb_loaded).unwrap();
+            )
+            .await;
         let sb_err = verifier
             .verify_fresh_for_claim_with_identity(&sb_req, fixture.agent().as_ref())
             .await
@@ -2602,6 +2521,50 @@ mod tests {
             doc_id
         }
 
+        async fn submit_and_load(
+            &self,
+            access: &gents_store::config_client::ConfigAccess,
+            signer: &dyn NodeIdentity,
+            identity: RequestIdentity,
+            input: gents_protocol::request_input::RequestInput,
+        ) -> gents_protocol::row::AgentRequest {
+            let requester = identity.requester_did.clone().unwrap();
+            let agent_did = identity.agent_did.clone();
+            let create = crate::request::lifecycle::build_signed_reserved_client_request(
+                access,
+                crate::request::lifecycle::RequestSpec {
+                    input,
+                    ..crate::request::lifecycle::RequestSpec::new(
+                        gents_protocol::request_admission::RequestPurpose::Normal,
+                        identity,
+                        AgentRequestAdmissionRecord::client(&requester),
+                    )
+                },
+                crate::request::lifecycle::RequestSigner::Identity(signer),
+            )
+            .await
+            .unwrap();
+            crate::request::lifecycle::submit_client_request(access, &create)
+                .await
+                .unwrap();
+            let escaped = gents_store::graphql::escape_graphql_string(&create.request_id);
+            let row = access
+                .execute(&format!(
+                    r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped}"}}}}) {{ _docID }} }}"#
+                ))
+                .await
+                .unwrap();
+            let doc_id = row["data"]["AgentRequest"][0]["_docID"].as_str().unwrap();
+            self.load_as(doc_id, &agent_did).await
+        }
+
+        async fn load_as(&self, doc_id: &str, actor: &str) -> gents_protocol::row::AgentRequest {
+            let loaded = super::load_signed_request_as(self.node(), doc_id, actor)
+                .await
+                .unwrap();
+            gents_protocol::row::AgentRequest::try_from(loaded).unwrap()
+        }
+
         async fn grant_working_agent(&self, doc_id: &str, agent_did: &str) {
             self.admin
                 .add_actor_relationship(
@@ -3027,7 +2990,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let (_authority_owner, authority) = enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         let verifier = AgentRequestAdmissionVerifier::new(
             fixture.node().clone(),
             fixture.runtime().clone(),

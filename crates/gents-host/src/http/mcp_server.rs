@@ -109,12 +109,12 @@ impl DefraQueryMcp {
         headers: &HeaderMap,
     ) -> Result<String, JsonRpcError> {
         let endpoint = self.caller(headers)?;
-        let tool = gents_toolcalls::plugin::application_write::WriteTool::new(
+        let tool = gents_plugin_exec::application_write::WriteTool::new(
             gents_store::config_client::ConfigAccess::Graphql(endpoint),
             self.options.write_collections.clone(),
             None,
         );
-        let call = gents_toolcalls::plugin::application_write::WriteParams {
+        let call = gents_plugin_exec::application_write::WriteParams {
             argv: args.argv,
             collection: args.collection,
             options: args.options,

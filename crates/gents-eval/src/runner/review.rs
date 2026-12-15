@@ -38,13 +38,14 @@ impl StageReview {
             .flatten()
             .map(|c| {
                 if stage.failure_kind.is_some() {
-                    let detail = if stage.seed_drifted {
-                        stage.failure_detail.as_deref().unwrap_or(
-                            "Pre-prompt seed stage drifted; trial voided as infrastructure.",
-                        )
-                    } else {
-                        "Stage did not complete; configuration was not graded."
-                    };
+                    let detail = stage
+                        .failure_detail
+                        .as_deref()
+                        .unwrap_or(if stage.seed_drifted {
+                            "Pre-prompt seed stage drifted; trial voided as infrastructure."
+                        } else {
+                            "Stage did not complete; configuration was not graded."
+                        });
                     return json!({"check": c.check, "kind": stage.failure_kind, "score_bp": null,
                     "detail": detail});
                 }
@@ -61,7 +62,11 @@ impl StageReview {
                 }
             })
             .collect();
-        json!({"terminal_state": stage.terminal_state, "checks": checks})
+        let mut summary = json!({"terminal_state": stage.terminal_state, "checks": checks});
+        if let Some(detail) = &stage.failure_detail {
+            summary["failure_detail"] = json!(detail);
+        }
+        summary
     }
 
     /// Delegates to `grade::evaluate_seed_drift` (Lean `Eval.seedDriftOutcome`)

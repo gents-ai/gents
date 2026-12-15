@@ -1,3 +1,0 @@
----- MODULE MCAccessWakeRowOnly ----
-EXTENDS AccessWake
-====

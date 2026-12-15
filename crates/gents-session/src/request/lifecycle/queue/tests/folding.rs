@@ -224,7 +224,7 @@ async fn verify_claim_admission(
     if !signed {
         return (request, None);
     }
-    let (_authority_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = crate::request::admission::AgentRequestAdmissionVerifier::new(
         db.node.clone(),
         db.node_identity.clone(),
@@ -251,8 +251,7 @@ async fn claim_request(
     // As the daemon does, signed folded input is re-verified by the held Agent
     // when its publication consumes it; unsigned fixture rows carry no admission.
     if client_claim.is_some() {
-        let (_authority_owner, authority) =
-            gents_p2p::p2p_reconcile::enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         lifecycle.set_steering_admission(
             crate::request::admission::AgentRequestAdmissionVerifier::new(
                 db.node.clone(),
@@ -573,8 +572,7 @@ async fn generated_fold_publication_scripts_bind_to_native_owners() {
         let input = &case.input;
         let db = AgentHome::start(&input.name).await;
         let session_id = format!("fold-publication-{}", input.name);
-        let (_authority_owner, authority) =
-            gents_p2p::p2p_reconcile::enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         let verifier = crate::request::admission::AgentRequestAdmissionVerifier::new(
             db.node.clone(),
             db.node_identity.clone(),
@@ -1015,7 +1013,7 @@ async fn direct_user_steer_passes_ordinary_queue_without_consuming_it() {
                 enqueue_signed(&db, session_id, &entry(item.id, delivery), index + 1).await,
             );
         }
-        let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         let verifier = crate::request::admission::AgentRequestAdmissionVerifier::new(
             db.node.clone(),
             db.node_identity.clone(),
@@ -1139,7 +1137,7 @@ async fn generated_intake_cases_bind_to_the_steering_snapshot() {
                 };
                 bound.insert(entry.request_id, doc);
             }
-            let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+            let authority = gents_store::test_support::no_enrollment_authority();
             let verifier = crate::request::admission::AgentRequestAdmissionVerifier::new(
                 db.node.clone(),
                 db.node_identity.clone(),

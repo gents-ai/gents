@@ -79,7 +79,8 @@ pub(crate) fn put_params(
     };
     match find(gents_store::collection::Collection::Agent, &agent.agent_did) {
         Some(stored) => {
-            let stored: Agent = serde_json::from_value(stored)?;
+            let stored: Agent =
+                serde_json::from_value(gents_documents::strip_tenant_metadata(&stored))?;
             params.action = AgentOperationKind::Edit.as_str().to_owned();
             params.agent_did = Some(agent.agent_did.clone());
             params.display_name = update(
@@ -97,6 +98,7 @@ pub(crate) fn put_params(
             params.tags = (stored.tags != agent.tags).then(|| agent.tags.clone());
             params.request_workers =
                 (stored.request_workers != agent.request_workers).then_some(agent.request_workers);
+            params.wait_cap = (stored.wait_cap != agent.wait_cap).then_some(agent.wait_cap);
         }
         None => {
             let binding = args
@@ -125,6 +127,7 @@ pub(crate) fn put_params(
             params.profile_id = StringUpdate::Set(agent.inference_profile_id.clone());
             params.tags = Some(agent.tags.clone()).filter(|tags| !tags.is_empty());
             params.request_workers = agent.request_workers.map(Some);
+            params.wait_cap = agent.wait_cap.map(Some);
             if let Some(context_id) = &agent.context_id {
                 params.context_id = StringUpdate::Set(context_id.clone());
             }

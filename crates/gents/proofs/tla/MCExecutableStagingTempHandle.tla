@@ -1,4 +1,0 @@
----- MODULE MCExecutableStagingTempHandle ----
-EXTENDS ExecutableStaging
-
-====

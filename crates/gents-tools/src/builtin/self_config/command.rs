@@ -8,8 +8,6 @@ pub mod agents;
 pub(super) mod agents;
 mod args;
 mod authoring;
-#[cfg(any(test, feature = "test-fixtures"))]
-pub use authoring::{RebuildTestPause, REBUILD_TEST_PAUSE};
 mod automation;
 mod automation_inventory;
 mod cleanup;
@@ -37,6 +35,7 @@ mod policy;
 mod policy_names;
 mod reads;
 mod skill;
+mod source;
 mod trigger_explain;
 mod ux;
 mod ux_preview;
@@ -49,6 +48,7 @@ use args::{
 use cleanup::cleanup_target;
 use contracts::help_patch_contracts;
 use grants::model_resources;
+pub(crate) use grants::observe_tenant_catalog_acp;
 use observe::{append_receipt, log_config_call, observed_call};
 
 pub fn help_resources() -> impl Iterator<Item = &'static str> {
@@ -88,18 +88,12 @@ const HELP_INDEX: &[(&str, &str)] = &[
         "page",
         "a desktop page held on this node as a document, or shipped in a pack",
     ),
-    (
-        "plugin-source",
-        "a plugin's source held on this node; plugin build compiles it",
-    ),
+    ("source", "workspaces to build and install"),
     (
         "policy",
         "node permissions, document policies and relationships, as this agent",
     ),
-    (
-        "plugin",
-        "build from source on this node, run, inspect and select plugins",
-    ),
+    ("plugin", "inspect, run and select installed plugins"),
     (
         "ux",
         "render a pack's UI page in the real sandbox: ux preview",
@@ -109,9 +103,6 @@ const HELP_INDEX: &[(&str, &str)] = &[
     ("validate", "check saved configuration and references"),
     ("batch", "ordered config calls"),
 ];
-
-const HELP_GRAMMAR: &str = "Config resources: list, get, create, update, delete. target_id names the resource; set writes fields, clear removes optional fields. list takes options.limit/cursor. create requires a new ID; update requires an existing ID. agent create takes options (including required options.profile) instead of set and allocates its ID and Context/Tools.
-Preview: [RESOURCE,preview,VERB]. Delete needs options.digest from preview. batch takes options.operations: ordered config calls; each commits separately, stopping on error. Packs use installation workflows. Application data uses query, write and schema.";
 
 #[derive(Debug, thiserror::Error)]
 #[error("{message}")]
@@ -148,14 +139,38 @@ impl ConfigCommandParams {
     fn into_argv(self) -> Result<Vec<String>> {
         anyhow::ensure!(!self.argv.is_empty(), "argv requires a config command");
         if config_help_resource(&self.argv).is_some() {
-            anyhow::ensure!(
-                self.target_id.is_none()
+            let has_extras = self.target_id.is_some()
+                || !self.set.is_empty()
+                || !self.clear.is_empty()
+                || !self.options.is_empty()
+                || self.experience.is_some();
+            if has_extras {
+                if self.argv == ["help"]
                     && self.set.is_empty()
                     && self.clear.is_empty()
-                    && self.options.is_empty()
-                    && self.experience.is_none(),
-                "help accepts a command path only; remove target_id, set, clear, options and experience"
-            );
+                    && self.experience.is_none()
+                    && self.target_id.is_none()
+                {
+                    if let Some(topic) = self
+                        .options
+                        .get("topic")
+                        .or_else(|| self.options.get("resource"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        let resource = help::help_resource(topic);
+                        return Err(CommandGuidance {
+                            message: format!(
+                                "help accepts a command path only; remove target_id, set, clear, options and experience (use {{\"argv\":[\"help\",{resource:?}]}})"
+                            ),
+                            next_call: json!({"argv": ["help", resource]}),
+                        }
+                        .into());
+                    }
+                }
+                bail!("help accepts a command path only; remove target_id, set, clear, options and experience");
+            }
         }
         if let Some(next_call) = self.options_moved_out_of_argv() {
             return Err(CommandGuidance {
@@ -177,7 +192,9 @@ impl ConfigCommandParams {
                 ["datastore" | "agent-target" | "execution", "preview", "create" | "edit", ..]
                 | ["agent", "preview", "edit" | "default", ..]
                 | ["backend" | "profile", "preview", "create", ..]
-                | ["pack", "preview", "install" | "update" | "remove", ..] => 3,
+                | ["pack", "preview", "install" | "update" | "remove", ..]
+                | ["source", "preview", "install" | "delete", ..]
+                | ["source", "file", _, ..] => 3,
                 ["trigger", "explain", ..] => 2,
                 ["datastore" | "agent-target" | "execution", "get" | "create" | "edit", ..]
                 | ["mcp-service", "get" | "preview" | "edit", ..]
@@ -186,14 +203,12 @@ impl ConfigCommandParams {
                 | ["profile", "create", ..]
                 | ["skill", "get", ..]
                 | ["pack", "get" | "install" | "update" | "remove", ..]
-                | ["plugin", "get" | "run" | "build", ..]
-                | ["page", "lint", ..] => 2,
+                | ["plugin", "get" | "run", ..]
+                | ["page", "lint", ..]
+                | ["source", "get" | "create" | "update" | "delete" | "tag" | "untag" | "grant" | "revoke" | "build" | "run" | "install" | "receipts", ..] => 2,
                 ["task", "run", ..] => 2,
                 ["automation", "get" | "preview" | "edit", _, ..] => 3,
-                ["get", ..] => return Err(CommandGuidance {
-                    message: "Put the resource before the verb: use agent get to inspect an agent.".into(),
-                    next_call: json!({"argv":["agent","get"],"target_id":id}),
-                }.into()),
+                ["get", ..] => 1,
                 ["agent", "create" | "clone", ..] | ["agent", "preview", "create" | "clone", ..] => bail!(
                     "agent create/clone allocates the ID from options.display-name; omit target_id. The receipt returns the new agent, Context and Tools IDs; use resource update for later changes"
                 ),
@@ -377,6 +392,9 @@ fn command_switches(argv: &[String]) -> &'static [&'static str] {
         }
         ["pack", "remove", ..] | ["pack", "preview", "remove", ..] => pack::PACK_REMOVE_SWITCHES,
         ["pack", "wire", ..] | ["pack", "preview", "wire", ..] => pack::PACK_WIRE_SWITCHES,
+        ["source", "build", ..] => &["install"],
+        ["source", "run", ..] => &["inverse"],
+        ["source", "file", "edit", ..] => &["replace-all"],
         _ => &[],
     }
 }
@@ -481,6 +499,14 @@ pub struct ConfigCommandTool {
     /// Whether this Agent's Tools enable the memory tool; an experience
     /// argument is refused when they do not.
     pub(super) memory_enabled: bool,
+    /// Whether this Agent's Tools enable the schema tool; installing a lens
+    /// or a view source needs it.
+    pub(super) schema_tool: bool,
+    /// True when the agent is bounded by `TenantToolsCeiling` (non-Node-admin).
+    pub(super) tenant_bounded: bool,
+    /// Whether native DefraDB ACP confirmed `tenants#manage_agents` for this
+    /// call (`SelfConfig.TenantToolsCeiling.effectiveAgentCatalogExposure`).
+    pub(super) tenant_catalog_acp: bool,
     /// The attempt this call carries, when it carries one.
     pub(super) experience: Option<crate::memory::ExperienceArgs>,
     /// This call's position in a `batch`, so each item records its own
@@ -497,6 +523,31 @@ impl Tool for ConfigCommandTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
+        let has_node = self.categories.contains("node");
+        let has_agent = self.categories.contains("agent");
+        let has_catalog = self.holds_catalog_grant();
+        let preview_sentence = if self.preview {
+            " Preview writes nothing."
+        } else {
+            ""
+        };
+        let validate_sentence = if has_node {
+            " [\"validate\"] audits saved configuration."
+        } else {
+            ""
+        };
+        let agent_sentence = if has_catalog {
+            "\nAgent IDs are DIDs: copy the exact agent_did from create or [\"agent\",\"list\"]."
+        } else if has_agent {
+            "\nAgent IDs are DIDs: inspect yours with [\"agent\",\"get\"]."
+        } else {
+            ""
+        };
+        let options_desc = if has_catalog {
+            "Named options (no --). agent create/clone take options (incl. options.profile), not set."
+        } else {
+            "Named options (no --)."
+        };
         let mut properties = serde_json::Map::from_iter([
             (
                 "argv".to_owned(),
@@ -513,7 +564,7 @@ impl Tool for ConfigCommandTool {
             ),
             (
                 "set".to_owned(),
-                json!({"type":"object", "additionalProperties":true, "description":"Fields to set (replaces whole field)."}),
+                json!({"type":"object", "additionalProperties":true, "description":"Fields to set (replaces whole field; group fields like set.datastore replace the entire group)."}),
             ),
             (
                 "clear".to_owned(),
@@ -521,7 +572,7 @@ impl Tool for ConfigCommandTool {
             ),
             (
                 "options".to_owned(),
-                json!({"type":"object", "additionalProperties":true, "description":"Named options (no --). agent create/clone take options (incl. options.profile), not set."}),
+                json!({"type":"object", "additionalProperties":true, "description": options_desc}),
             ),
         ]);
         if self.memory_enabled {
@@ -545,9 +596,9 @@ impl Tool for ConfigCommandTool {
         }
         ToolDefinition {
             name: Self::NAME.to_owned(),
-            description: r#"Read/change Gents config via native API (not a shell; schemas and data use db).
-argv:[RESOURCE,VERB] with list/get/create/update/delete. Writes commit immediately; Preview writes nothing. ["validate"] audits saved configuration.
-Agent IDs are DIDs: copy the exact agent_did from create or ["agent","list"]. ["help"] lists granted resources; ["help",RESOURCE] shows fields."#.to_owned(),
+            description: format!(
+                "Read/change Gents config via native API (not a shell; schemas and data use db).\nargv:[RESOURCE,VERB] with list/get/create/update/delete. Writes commit immediately.{preview_sentence}{validate_sentence}{agent_sentence} [\"help\"] lists granted resources; [\"help\",RESOURCE] shows fields."
+            ),
             parameters: json!({
                 "type": "object",
                 "properties": properties,
@@ -565,6 +616,7 @@ Agent IDs are DIDs: copy the exact agent_did from create or ["agent","list"]. ["
         let mut call = Self {
             execution: Arc::new(super::execution::ExecutionObservation::default()),
             envelope: context.clone(),
+            tenant_catalog_acp: self.observe_tenant_catalog_acp().await,
             ..self.clone()
         };
         let experience = args.experience.clone();
@@ -582,10 +634,22 @@ Agent IDs are DIDs: copy the exact agent_did from create or ["agent","list"]. ["
                     "memory is disabled for this agent; enable memory in Tools before recording experience"
                 );
             }
+            if args.argv.first().map(String::as_str) == Some("pack")
+                && args.argv.get(1).map(String::as_str) == Some("export")
+                && args.target_id.is_some()
+                && call.process_ceiling.file_mode != gents_documents::FileToolMode::ReadWrite
+                && call.core.held_grants().pack_install
+            {
+                return Err(CommandGuidance {
+                    message: "pack export requires readwrite files; see [\"help\",\"pack\"]".into(),
+                    next_call: json!({"argv": ["help", "pack"]}),
+                }
+                .into());
+            }
             let argv = args.into_argv()?;
             if experience.is_some() && !accepts_experience(&argv) && argv.first().map(String::as_str) != Some("batch") {
                 anyhow::bail!(
-                    "experience is recorded only by an edit, create, clone, disable, default or update write; remove it from this call, or record the attempt with memory attempt"
+                    "experience is recorded only by configuration document writes (edit, create, clone, disable, default, update; not source, pack or policy calls); remove it from this call, or record the attempt with memory attempt"
                 );
             }
             previewing = argv.iter().any(|word| word == "preview");
@@ -647,13 +711,145 @@ impl ConfigCommandTool {
         self.skill_pointers.failure(&request, &path)
     }
 
-    /// Whether the caller holds the agent catalog grant (category `node`).
+    async fn observe_tenant_catalog_acp(&self) -> bool {
+        let actor_did = self.core.identity().ok().map(|did| did.to_string());
+        grants::observe_tenant_catalog_acp(
+            &self.node,
+            &self.node_did,
+            actor_did.as_deref(),
+            &self.categories,
+            self.tenant_bounded,
+        )
+        .await
+    }
+
+    pub(super) fn enabled_resources(&self) -> Vec<&'static str> {
+        grants::model_resources_with_catalog(
+            &self.categories,
+            self.core.held_grants().pack_install,
+            self.holds_catalog_grant(),
+        )
+    }
+
+    /// Whether the caller holds effective agent-catalog exposure (category
+    /// `node` for node-tier actors, or `agent` + native ACP
+    /// `tenants#manage_agents` for tenant-bounded actors; Lean
+    /// `SelfConfig.TenantToolsCeiling.effectiveAgentCatalogExposure`).
     ///
     /// A shared Context or Tools edit lands on every agent that selects it, so
-    /// it needs authority over the whole catalog, not just the caller's own
-    /// row. `options.shared = "acknowledge"` waives the sharing refusal only.
-    fn holds_catalog_grant(&self) -> bool {
-        self.categories.contains("node")
+    /// it needs catalog authority, not just the caller's own row.
+    /// `options.shared = "acknowledge"` waives the sharing refusal only.
+    pub(super) fn holds_catalog_grant(&self) -> bool {
+        grants::effective_agent_catalog_exposure(
+            self.categories.contains("node"),
+            self.categories.contains("agent"),
+            self.tenant_bounded,
+            self.tenant_catalog_acp,
+        )
+    }
+
+    pub(super) async fn caller_is_node_admin(&self) -> Result<bool> {
+        let Ok(access) = self.core.access() else {
+            return Ok(false);
+        };
+        let Some(actor_did) = access.actor_did() else {
+            return Ok(false);
+        };
+        if let Some(node) = access.local_node() {
+            return Ok(gents_store::identity::actor_holds_node_update(
+                node,
+                &self.node_did,
+                &actor_did,
+            )
+            .await
+            .unwrap_or(false));
+        }
+        let owner = self.node_did.clone();
+        Ok(access
+            .transact_readonly("self_config.node_admin_check", |txn| {
+                let owner = owner.clone();
+                Box::pin(async move { txn.caller_holds_node_update(&owner).await })
+            })
+            .await
+            .unwrap_or(false))
+    }
+
+    pub(super) async fn caller_is_node_tier(&self) -> Result<bool> {
+        let Ok(access) = self.core.access() else {
+            return Ok(false);
+        };
+        let owner = self.node_did.clone();
+        Ok(access
+            .transact_readonly("self_config.node_tier_check", |txn| {
+                let owner = owner.clone();
+                Box::pin(async move { txn.caller_may_create_node_tier_config(&owner, true).await })
+            })
+            .await
+            .unwrap_or(false))
+    }
+
+    /// Access for reading redacted account labels and usage summaries in
+    /// `config ["backend", "accounts"]` and `config ["backend", "limits"]`.
+    /// Because `secret_configuration` (`OAuthCredential`) grants `read` strictly
+    /// to `runtime_writer` (never exposing raw OAuth tokens to any Agent), a
+    /// caller that holds DefraDB ACP `nodes#read` (e.g. `AdminEngineer` or a
+    /// single-user agent with `nodes#runtime_reader`) reads redacted summaries
+    /// through the local runtime while unprivileged agents and all tenant actors
+    /// remain strictly on their own caller access.
+    pub(super) async fn account_summary_access(
+        &self,
+    ) -> Result<gents_store::config_client::ConfigAccess> {
+        let access = self.core.access()?;
+        let Some(actor_did) = access.actor_did() else {
+            return Ok(access);
+        };
+        if access.local_node().is_none() {
+            return Ok(access);
+        }
+        let owner = self.node_did.clone();
+        let holds_node_read = access
+            .transact_readonly("self_config.node_read_check", |txn| {
+                let owner = owner.clone();
+                let actor_did = actor_did.clone();
+                Box::pin(async move {
+                    let query = format!(
+                        r#"{{ Node(filter: {{ node_did: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+                        gents_store::graphql::escape_graphql_string(&owner)
+                    );
+                    let resp = txn.execute(&query).await?;
+                    let rows = gents_protocol::graphql::graphql_rows_from_response(&resp, "Node");
+                    let Some(doc_id) = rows
+                        .first()
+                        .and_then(|row| row.get("_docID"))
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned)
+                    else {
+                        return Ok::<bool, gents_store::config_client::ConfigClientError>(false);
+                    };
+                    let Ok(actor) = identity::Did::new(&actor_did) else {
+                        return Ok(false);
+                    };
+                    txn.actor_holds_document_permission(
+                        &actor,
+                        "Node",
+                        std::slice::from_ref(&doc_id),
+                        defra_node::DocumentAccessMode::Named {
+                            permission: "read".to_owned(),
+                            node_permission: gents_store::config_client::NodePermission::DocumentRead,
+                        },
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap_or(false);
+        if holds_node_read {
+            return gents_inference::auth::credential::runtime_credential_access(
+                &self.node,
+                &self.node_did,
+            );
+        }
+        Ok(access)
     }
 
     /// The attempt the committing write carries, with the embedder a new
@@ -685,7 +881,10 @@ impl ConfigCommandTool {
             bail!("missing config command; see [\"help\"]");
         };
         if command == "schema" {
-            bail!("Schema management uses the db tool (argv:[\"schema\",...]). Call db with argv:[\"help\",\"schema\"]. Enable it through Tools.built_ins.enable_schema_tool; config grants do not imply schema access");
+            if self.schema_tool {
+                bail!("Schema management uses the db tool (argv:[\"schema\",...]). Call db with argv:[\"help\",\"schema\"].");
+            }
+            bail!("Schema management uses the db tool (not granted to this agent); configure via Tools.built_ins.enable_schema_tool");
         }
         if matches!(command, "documents" | "document" | "docs" | "doc") {
             bail!(
@@ -721,7 +920,7 @@ impl ConfigCommandTool {
                 ];
                 let extra = match command {
                     "agent" => ["clone", "disable", "default", "context"].contains(&verb.as_str()),
-                    "backend" => ["discover", "accounts"].contains(&verb.as_str()),
+                    "backend" => ["discover", "accounts", "limits"].contains(&verb.as_str()),
                     "skill" => verb == "import",
                     "task" => verb == "run",
                     "trigger" => verb == "explain",
@@ -750,10 +949,7 @@ impl ConfigCommandTool {
             "get" => {
                 let (agent_did, rest) = extract_agent_target(&argv[1..])?;
                 if !rest.is_empty() {
-                    return Err(CommandGuidance {
-                        message: "Put the resource before the verb: use agent get to inspect an agent.".into(),
-                        next_call: json!({"argv":["agent","get"],"target_id":rest[0]}),
-                    }.into());
+                    return Err(self.verb_first_get_guidance(&rest[0]).into());
                 }
                 let core = self.target_core(agent_did.as_deref(), None).await?;
                 let value = core
@@ -778,18 +974,74 @@ impl ConfigCommandTool {
             "plugin" if argv.get(1).is_some_and(|verb| verb == "run") => {
                 self.plugin_run(&argv[2..]).await
             }
-            "plugin" if argv.get(1).is_some_and(|verb| verb == "build") => {
-                self.plugin_build(&argv[2..]).await
-            }
-            "plugin" => self.plugin(&argv[1..]),
+            "plugin" => self.plugin(&argv[1..]).await,
             "page" => self.page(&argv[1..]).await,
+            "source" => self.source(&argv[1..]).await,
             "skill" => self.skill(&argv[1..]).await,
             "discovery" => self.discovery(&argv[1..]).await,
             "validate" => self.validate_saved(&argv[1..]).await,
             other => bail!(
                 "unknown config resource or command {other:?}; put the resource first, e.g. [\"profile\",\"list\"]. Accepted: help, get, {}. See [\"help\"]",
-                model_resources(&self.categories, self.core.held_grants().pack_install).join(", ")
+                self.enabled_resources().join(", ")
             ),
+        }
+    }
+}
+
+impl ConfigCommandTool {
+    fn verb_first_get_guidance(&self, target: &str) -> CommandGuidance {
+        let enabled = self.enabled_resources();
+        let resource = help::help_resource(target);
+        if enabled.contains(&resource) {
+            let next_call = match resource {
+                "tools" | "validate" | "policy" => Some(json!({"argv": [resource, "get"]})),
+                "agent" => Some(json!({
+                    "argv": ["agent", if self.holds_catalog_grant() { "list" } else { "get" }]
+                })),
+                "discovery" => Some(json!({"argv": ["discovery", "scan"]})),
+                _ if crud::resource_target(resource).is_some()
+                    || matches!(resource, "pack" | "plugin" | "ux" | "source") =>
+                {
+                    Some(json!({"argv": [resource, "list"]}))
+                }
+                _ => None,
+            };
+            if let Some(next_call) = next_call {
+                let accepted = match resource {
+                    "tools" | "validate" | "policy" => format!("[\"{resource}\",\"get\"]"),
+                    "discovery" => "[\"discovery\",\"scan\"]".to_owned(),
+                    _ => format!("[\"{resource}\",\"get\"|\"list\"]"),
+                };
+                return CommandGuidance {
+                    message: format!(
+                        "Put the resource before the verb: use {accepted} instead of [\"get\",{target:?}]."
+                    ),
+                    next_call,
+                };
+            }
+            return CommandGuidance {
+                message: format!(
+                    "Put the resource before the verb; see [\"help\",{resource:?}] for {resource} commands."
+                ),
+                next_call: json!({"argv": ["help", resource]}),
+            };
+        }
+        if grants::agent_command_exposed(&self.categories)
+            && help::page(resource).is_none()
+            && !matches!(resource, "help" | "get" | "batch")
+        {
+            return CommandGuidance {
+                message: "Put the resource before the verb: use agent get to inspect an agent."
+                    .into(),
+                next_call: json!({"argv": ["agent", "get"], "target_id": target}),
+            };
+        }
+        CommandGuidance {
+            message: format!(
+                "Put the resource before the verb (cannot run [\"get\",{target:?}]); call [\"help\"] for granted resources: {}.",
+                enabled.join(", ")
+            ),
+            next_call: json!({"argv": ["help"]}),
         }
     }
 }
@@ -800,9 +1052,12 @@ impl ConfigCommandTool {
 /// cleanup or policy call records nothing, so experience is refused before it
 /// can run.
 fn accepts_experience(argv: &[String]) -> bool {
-    let Some((_, rest)) = argv.split_first() else {
+    let Some((resource, rest)) = argv.split_first() else {
         return false;
     };
+    if matches!(resource.as_str(), "source" | "pack" | "policy") {
+        return false;
+    }
     let rest = match rest.first().map(String::as_str) {
         Some("preview") => &rest[1..],
         _ => rest,

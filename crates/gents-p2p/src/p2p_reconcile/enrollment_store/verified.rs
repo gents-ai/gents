@@ -15,13 +15,13 @@ use super::super::enrollment::{
     AuthorizationRevision, AuthorizationRevisionKind, EnrollmentDecision, EnrollmentDecisionKind,
     EnrollmentOffer, EnrollmentRequest, EnrollmentRouteDirection, EnrollmentRouteReceipt,
 };
-use super::graphql::RequestRow;
+use super::super::enrollment_rows::EnrollmentRequestRow;
 use super::GraphqlEnrollmentStore;
 
 impl GraphqlEnrollmentStore {
     pub(super) async fn verify_request(
         &self,
-        row: RequestRow,
+        row: EnrollmentRequestRow,
         network: &NetworkRecord,
     ) -> Result<VerifiedRequest> {
         let record = row.to_record()?;

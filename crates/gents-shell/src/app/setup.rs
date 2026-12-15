@@ -994,6 +994,8 @@ mod tests {
                 agent: "did:engineer".to_string(),
                 text: "hello".to_string(),
                 request: crate::testing::request_of(&sends),
+                images: Vec::new(),
+                steer: false,
             }]
         );
         app.tabs[0].following = false;

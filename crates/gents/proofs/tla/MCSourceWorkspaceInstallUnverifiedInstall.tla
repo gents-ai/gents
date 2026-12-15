@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallUnverifiedInstall ----
+EXTENDS SourceWorkspaceInstall
+====

@@ -264,7 +264,7 @@ async fn flush_auxiliary_at_deadline<F, T>(
 where
     F: std::future::Future<Output = Option<T>>,
 {
-    let (flushed, item) = crate::stream_processor::flush_while_polling(
+    let (flushed, item) = gents_protocol::flush_while_polling::flush_while_polling(
         (sink.flush_pending)(identity.0, identity.1, identity.2),
         progress,
     )
@@ -283,6 +283,17 @@ pub async fn run_loop_to_text<M>(
 where
     M: crate::provider::ProviderModel,
 {
+    run_loop_to_text_dyn(Arc::new(model), prompt, history, tools, config).await
+}
+
+#[inline(never)]
+pub(crate) async fn run_loop_to_text_dyn(
+    model: Arc<dyn crate::provider::model::DynProviderModel>,
+    prompt: Message,
+    history: Vec<Message>,
+    tools: Arc<Vec<Box<dyn ToolDyn>>>,
+    config: LoopConfig,
+) -> Result<String, OneShotError> {
     let capture = config.provider_call.capture.clone();
     finish_one_shot_result(
         capture.as_ref(),
@@ -291,20 +302,18 @@ where
     .await
 }
 
-async fn run_loop_to_text_inner<M>(
-    model: M,
+#[inline(never)]
+async fn run_loop_to_text_inner(
+    model: Arc<dyn crate::provider::model::DynProviderModel>,
     prompt: Message,
     history: Vec<Message>,
     tools: Arc<Vec<Box<dyn ToolDyn>>>,
     config: LoopConfig,
-) -> Result<String, OneShotError>
-where
-    M: crate::provider::ProviderModel,
-{
+) -> Result<String, OneShotError> {
     let provider_profile = config.provider_input_counter.profile();
     let capture = config.provider_call.capture.clone();
     let capture = capture.as_ref();
-    let mut stream = Box::pin(run_loop_stream::<M, crate::session_hook::NoopSessionHook>(
+    let mut stream = Box::pin(run_loop_stream_dyn(
         model,
         None,
         TaggedMessage::unassociated(prompt),
@@ -593,10 +602,23 @@ pub async fn run_loop_to_typed<M, T>(
     prompt: Message,
     history: Vec<Message>,
     tools: Arc<Vec<Box<dyn ToolDyn>>>,
-    mut config: LoopConfig,
+    config: LoopConfig,
 ) -> Result<T, OneShotError>
 where
     M: crate::provider::ProviderModel,
+    T: DeserializeOwned + schemars::JsonSchema + 'static,
+{
+    run_loop_to_typed_dyn(Arc::new(model), prompt, history, tools, config).await
+}
+
+pub(crate) async fn run_loop_to_typed_dyn<T>(
+    model: Arc<dyn crate::provider::model::DynProviderModel>,
+    prompt: Message,
+    history: Vec<Message>,
+    tools: Arc<Vec<Box<dyn ToolDyn>>>,
+    mut config: LoopConfig,
+) -> Result<T, OneShotError>
+where
     T: DeserializeOwned + schemars::JsonSchema + 'static,
 {
     // The decoded type fixes the schema; the caller's retry cap carries over.
@@ -606,7 +628,7 @@ where
         .as_ref()
         .and_then(|output| output.max_invalid_retries);
     config.structured_output = Some(structured_output);
-    let raw = run_loop_to_text(model, prompt, history, tools, config).await?;
+    let raw = run_loop_to_text_dyn(model, prompt, history, tools, config).await?;
     serde_json::from_str(&raw).map_err(|error| OneShotError::StructuredDecode {
         type_name: std::any::type_name::<T>(),
         error,

@@ -1,3 +1,0 @@
----- MODULE MCAccountPoolRedIgnoreExhausted ----
-EXTENDS AccountPool
-====

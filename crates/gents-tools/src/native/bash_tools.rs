@@ -322,6 +322,11 @@ impl Tool for UnrestrictedBashTool {
         };
         let network_description = match policy.effective_network_mode() {
             super::shared::CommandNetworkMode::Disabled => "network access is disabled",
+            super::shared::CommandNetworkMode::Loopback => match (policy.mode, backend) {
+                (CommandExecutionMode::WorkspaceWrite | CommandExecutionMode::ArtifactWrite, gents_session::workspace::sandbox::SandboxBackend::LinuxLandlock) => "localhost connections only within this command's private network. A separate bash call cannot reach its servers",
+                (CommandExecutionMode::WorkspaceWrite | CommandExecutionMode::ArtifactWrite, gents_session::workspace::sandbox::SandboxBackend::MacosSeatbelt) => "localhost connections only, including host services",
+                _ => "commands denied. Loopback needs workspace_write or artifact_write and a supported sandbox",
+            },
             super::shared::CommandNetworkMode::Enabled => "network enabled",
             super::shared::CommandNetworkMode::Inherit => "network follows host",
         };

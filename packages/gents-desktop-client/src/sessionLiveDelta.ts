@@ -109,6 +109,7 @@ export function applySessionLiveDelta(
       ...current,
       turnState: delta.turnState,
       inferenceActivity: delta.inferenceActivity ?? null,
+      inferenceRefusedModel: delta.inferenceRefusedModel ?? null,
       projectionRevision: delta.revision,
     };
   }
@@ -158,6 +159,7 @@ export function applySessionLiveDelta(
     ...current,
     turnState: delta.turnState,
     inferenceActivity: delta.inferenceActivity ?? null,
+      inferenceRefusedModel: delta.inferenceRefusedModel ?? null,
     liveCursor: delta.liveCursor ?? null,
     timelineItems,
     projectionRevision: delta.revision,

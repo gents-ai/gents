@@ -32,6 +32,10 @@ pub struct EvidenceRecord {
     pub live: Option<LiveSnapshot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub goal: Vec<GoalEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial_scope: Option<super::executor::TrialScopeRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pooled: Option<super::cluster::PooledProvenance>,
 }
 
 pub fn read_evidence_record(trial_dir: &Path) -> Option<EvidenceRecord> {

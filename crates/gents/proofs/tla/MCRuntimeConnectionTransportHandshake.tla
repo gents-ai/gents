@@ -1,4 +1,0 @@
----- MODULE MCRuntimeConnectionTransportHandshake ----
-EXTENDS RuntimeConnectionTransport
-
-====

@@ -36,8 +36,30 @@ use_lld() {
   local lld_dir="$1"
   shift
   if lld_links_sdk "$lld_dir"; then
+    local icf_args=() is_shared=0 expect_out=0 out_path="" arg
+    for arg in "$@"; do
+      if [ "$expect_out" = 1 ]; then
+        out_path="$arg"
+        expect_out=0
+        continue
+      fi
+      case "$arg" in
+        -o) expect_out=1 ;;
+        -dynamiclib|-bundle|-Wl,-dylib) is_shared=1 ;;
+      esac
+    done
+    if [ "$is_shared" = 0 ]; then
+      case "$out_path" in
+        */release/deps/*|*/release/build/*/out/*)
+          case "$out_path" in
+            */build_script_build|*/build_script_build-*) ;;
+            *) icf_args=(-Wl,--icf=all) ;;
+          esac
+          ;;
+      esac
+    fi
     export PATH="$lld_dir:$PATH"
-    exec clang -fuse-ld=lld "$@"
+    exec clang -fuse-ld=lld ${icf_args[@]+"${icf_args[@]}"} "$@"
   fi
 }
 

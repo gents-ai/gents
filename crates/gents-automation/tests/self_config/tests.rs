@@ -1,6 +1,6 @@
 use super::*;
 use gents_automation::test_support::self_config::*;
-use gents_toolcalls::test_support::self_config::{config_call, node_identity};
+use gents_plugin_exec::test_support::self_config::{config_call, node_identity};
 use gents_tools::builtin::self_config::test_support::{
     agent_inspect, agent_request, anchored_request, backend_request, tools_request,
 };
@@ -8,6 +8,8 @@ use gents_tools::builtin::self_config::test_support::{
 mod live_documents;
 #[path = "tests/pack_authoring.rs"]
 mod pack_authoring;
+#[path = "tests/source_workspace.rs"]
+mod source_workspace;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 static PLUGIN_BUILDER_STUB: nuclei::sync::Mutex<()> = nuclei::sync::Mutex::const_new(());
 
@@ -449,6 +451,17 @@ async fn a_created_agent_with_host_tools_names_the_users_root_reader_grant() {
         observed["user_command"], access["user_command"],
         "{inspected}"
     );
+    gents_tools::surface::grant_workspace_root_reader(&fixture.user_access, &root, created)
+        .await
+        .unwrap();
+    let after_grant: Value =
+        serde_json::from_str(&agent_inspect(&ceiled, created).await.unwrap()).unwrap();
+    assert!(
+        after_grant["effective_config"]["runtime_effective"]
+            .get("root_access")
+            .is_none(),
+        "root_access must disappear once reader relationship is granted: {after_grant}"
+    );
     let own: Value =
         serde_json::from_str(&agent_inspect(&ceiled, fixture.agent_did()).await.unwrap()).unwrap();
     assert!(
@@ -481,9 +494,75 @@ async fn a_created_agent_with_host_tools_names_the_users_root_reader_grant() {
 }
 
 #[nuclei::test]
+async fn foreign_root_access_checks_all_covering_roots_and_parent_node_read() {
+    let (fixture, core) = account_choice_core("multi-covering-roots").await;
+    let dir = tempfile::tempdir().unwrap();
+    let parent_root = dir.path().join("workspace");
+    let nested_root = parent_root.join("nested");
+    std::fs::create_dir_all(&nested_root).unwrap();
+    fixture.publish_workspace_root(&parent_root).await;
+    fixture.publish_workspace_root(&nested_root).await;
+
+    let nested_str = nested_root.to_str().unwrap().to_owned();
+    let create_argv = [
+        "--display-name",
+        "NestedScout",
+        "--system-prompt",
+        "Find.",
+        "--preset",
+        "readonly",
+        "--root",
+        nested_str.as_str(),
+        "--profile",
+        "p-grok",
+    ]
+    .iter()
+    .map(|arg| (*arg).to_owned())
+    .collect::<Vec<_>>();
+    let created_doc: Value = serde_json::from_str(
+        &model_agent_mutate(
+            &core,
+            fixture.agent.as_ref(),
+            &agent_params("create", None, &create_argv).unwrap(),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    let created = created_doc["agent_did"].as_str().unwrap();
+
+    // Grant reader ONLY on the SECOND covering root (`nested_root`), leaving `parent_root` ungranted.
+    let canonical_parent = std::fs::canonicalize(&parent_root).unwrap();
+    let canonical_nested = std::fs::canonicalize(&nested_root).unwrap();
+    gents_tools::surface::grant_workspace_root_reader(
+        &fixture.user_access,
+        canonical_nested.to_str().unwrap(),
+        created,
+    )
+    .await
+    .unwrap();
+
+    let ceiled =
+        core.clone()
+            .with_process_ceiling(gents_tools::surface::SelfConfigProcessCeiling {
+                file_mode: gents_documents::FileToolMode::ReadOnly,
+                bash_mode: gents_documents::BashMode::ReadOnly,
+                root: Some(canonical_parent),
+            });
+    let after_nested_grant: Value =
+        serde_json::from_str(&agent_inspect(&ceiled, created).await.unwrap()).unwrap();
+    assert!(
+        after_nested_grant["effective_config"]["runtime_effective"]
+            .get("root_access")
+            .is_none(),
+        "reader on second covering WorkspaceRoot must satisfy root_access: {after_nested_grant}"
+    );
+}
+
+#[nuclei::test]
 async fn pack_install_uses_current_node_and_inference_chain() {
     let (home, plugins) =
-        gents_toolcalls::test_support::home_with_fixture_pack("plugin_documents_fixture");
+        gents_plugin_exec::test_support::home_with_fixture_pack("plugin_documents_fixture");
     let (fixture, tools) = signed_pack_tool("pack-install", plugins).await;
     let node_did = fixture.node_did();
     let coordinator = fixture.install_sibling("coordinator").await;
@@ -800,7 +879,7 @@ async fn pack_install_uses_current_node_and_inference_chain() {
 #[nuclei::test]
 async fn pack_documents_install_and_release_documents_dependencies() {
     let (home, plugins) =
-        gents_toolcalls::test_support::home_with_fixture_pack("dependent_fixture");
+        gents_plugin_exec::test_support::home_with_fixture_pack("dependent_fixture");
     let (_fixture, directory) =
         gents_pack::test_support::fixture_pack_copy("dependee_fixture", &json!({}));
     let (bytes, _) = gents_pack::pack::archive::pack_dir(&directory).unwrap();
@@ -860,7 +939,7 @@ async fn pack_document_installation_uses_existing_lifecycle() {
         serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
     manifest.as_object_mut().unwrap().remove("schemas");
     std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-    let (home, plugins) = gents_toolcalls::test_support::home_with_pack_dir(&directory);
+    let (home, plugins) = gents_plugin_exec::test_support::home_with_pack_dir(&directory);
     let (fixture, tools) = signed_pack_tool("inspect-documents-pack", plugins).await;
     let did = fixture.db.node_identity.did();
     let slot = format!("worker={}:inference", fixture.agent_did());
@@ -1044,40 +1123,10 @@ async fn pack_document_installation_uses_existing_lifecycle() {
     };
     drop_collection().await;
 
-    gents_pack::pack::store::PackStore::new(home.path())
-        .import(
-            &gents_pack::pack::archive::pack_dir(&directory).unwrap().0[..],
-            None,
-        )
-        .unwrap();
-    config_call(&tools, &install).await.unwrap();
-    admin
-        .write(
-            "pack_test.seed",
-            r#"mutation { create_FixtureJob(input:{job_id:"one"}) { _docID } }"#,
-        )
-        .await
-        .unwrap();
-    let denied = config_call(&tools, &with_collections).await.unwrap_err();
-    assert!(
-        denied
-            .to_string()
-            .contains("cleaning up its collections failed"),
-        "{denied}"
-    );
-    assert!(
-        collection().is_some(),
-        "the Agent's own DID lacks truncate-collection"
-    );
-    drop_collection().await;
-
-    admin
-        .grant_node_permission(
-            &identity::Did::new(fixture.agent_did()).unwrap(),
-            gents_store::config_client::NodePermission::CollectionTruncate,
-        )
-        .await
-        .unwrap();
+    // A fresh install by the Agent creates FixtureJob under the Agent's DID,
+    // which DefraDB's collection-scoped NAC records as collection owner; the
+    // Agent can therefore empty and remove the collection it created without a
+    // node-wide truncate-collection grant.
     gents_pack::pack::store::PackStore::new(home.path())
         .import(
             &gents_pack::pack::archive::pack_dir(&directory).unwrap().0[..],
@@ -1099,6 +1148,44 @@ async fn pack_document_installation_uses_existing_lifecycle() {
         json!([{"collection":"FixtureJob","removed":true,"documents_removed":1}])
     );
     assert!(collection().is_none());
+
+    // Collections created by another identity remain protected: the Agent's
+    // own DID still lacks node-wide truncate-collection until explicitly granted.
+    admin
+        .add_collection("type ForeignJob { job_id: String }")
+        .await
+        .unwrap();
+    admin
+        .write(
+            "pack_test.seed_foreign",
+            r#"mutation { create_ForeignJob(input:{job_id:"one"}) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+    assert!(
+        fixture
+            .agent_access()
+            .truncate_collection("ForeignJob")
+            .await
+            .is_err(),
+        "the Agent's own DID lacks node-wide truncate-collection on a foreign collection"
+    );
+    admin
+        .grant_node_permission(
+            &identity::Did::new(fixture.agent_did()).unwrap(),
+            gents_store::config_client::NodePermission::CollectionTruncate,
+        )
+        .await
+        .unwrap();
+    fixture
+        .agent_access()
+        .truncate_collection("ForeignJob")
+        .await
+        .unwrap();
+    admin
+        .remove_collections(&["ForeignJob".to_owned()])
+        .await
+        .unwrap();
 }
 
 use gents_tools::builtin::self_config::agent_management::model_agent_mutate;

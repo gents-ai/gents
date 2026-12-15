@@ -15,13 +15,15 @@ use crate::cli::{BulletinArgs, BulletinCommand};
 
 pub(crate) async fn run(args: BulletinArgs) -> Result<()> {
     let resolved =
-        crate::resolve_config_access_inner(args.home.as_deref(), None, true, None).await?;
+        gents_client_ops::access::resolve_local_operator_access(args.home.as_deref(), None)
+            .await?
+            .context("stop the running home before managing its encrypted bulletin")?;
     let node = resolved
         .access
         .local_node()
         .context("stop the running home before managing its encrypted bulletin")?;
     let result = async {
-        let data = crate::default_data_dir(&resolved.home);
+        let data = gents_service::home_state::default_data_dir(&resolved.home);
         let setup = match args.command {
             BulletinCommand::AdmitDevice { device } => BulletinSetup::AdmitDevice(device),
             BulletinCommand::EnrollSigningKey => BulletinSetup::EnrollSigningKey,
@@ -30,23 +32,15 @@ pub(crate) async fn run(args: BulletinArgs) -> Result<()> {
                 return write_private_file(output, Zeroizing::new(enrollment.encode())).await;
             }
             command => {
-                let key = resolved
-                    .store_key
-                    .as_ref()
-                    .context("the local home key is unavailable")?;
+                let key = &resolved.store_key;
                 let bulletin = SealedBulletinKeys::for_home(node, &data, key)?;
                 return apply(&bulletin, &data, key, command).await;
             }
         };
-        let identity = resolved
-            .operator_identity
-            .as_deref()
-            .context("the local home identity is unavailable")?;
-        let owner = resolved
-            .endpoint
-            .clone()
-            .map(gents_store::config_client::ConfigAccess::Graphql);
-        setup.apply(node, &data, identity, owner.as_ref()).await
+        let owner = gents_store::config_client::ConfigAccess::Graphql(resolved.endpoint);
+        setup
+            .apply(node, &data, resolved.identity.as_ref(), Some(&owner))
+            .await
     }
     .await;
     let shutdown = node.shutdown().await.context("stop the local home");

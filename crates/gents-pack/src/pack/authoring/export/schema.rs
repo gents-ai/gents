@@ -9,11 +9,28 @@ use gents_store::config_client::{preview_schema_install, ConfigAccess};
 /// the collection it was read from: a definition this renderer cannot express
 /// (a relation, a view) is refused rather than shipped lossy.
 pub async fn collection_sdl(access: &ConfigAccess, collection: &str) -> Result<String> {
+    collection_sdl_of(access, collection, true).await
+}
+
+/// The SDL of one live application collection without its `@policy` directive,
+/// for an ephemeral unserved store that holds no policy documents.
+pub async fn collection_sdl_without_policy(
+    access: &ConfigAccess,
+    collection: &str,
+) -> Result<String> {
+    collection_sdl_of(access, collection, false).await
+}
+
+async fn collection_sdl_of(
+    access: &ConfigAccess,
+    collection: &str,
+    include_policy: bool,
+) -> Result<String> {
     let version = access
         .collection_version(collection)
         .await?
         .with_context(|| format!("collection {collection} is not on this node"))?;
-    let sdl = render(&version).with_context(|| format!("collection {collection}"))?;
+    let sdl = render(&version, true).with_context(|| format!("collection {collection}"))?;
     let plan = preview_schema_install(access, &sdl)
         .await
         .with_context(|| {
@@ -34,7 +51,11 @@ pub async fn collection_sdl(access: &ConfigAccess, collection: &str) -> Result<S
             "collection {collection} has {kind} pack export cannot write as SDL"
         );
     }
-    Ok(sdl)
+    if include_policy {
+        Ok(sdl)
+    } else {
+        render(&version, false).with_context(|| format!("collection {collection}"))
+    }
 }
 
 /// The per-field index lists the schema contract digest does not cover, so
@@ -74,7 +95,7 @@ fn default_directive(field_name: &str, default: &Value) -> Result<Option<String>
     }
 }
 
-fn render(version: &Value) -> Result<String> {
+fn render(version: &Value, include_policy: bool) -> Result<String> {
     let name = version["Name"].as_str().context("has no name")?;
     anyhow::ensure!(
         version.get("Query").is_none_or(Value::is_null),
@@ -84,17 +105,19 @@ fn render(version: &Value) -> Result<String> {
     let encrypted = field_indexes(version, "EncryptedIndexes");
     let mut plain_indexes: BTreeMap<&str, String> = BTreeMap::new();
     let mut type_directives = Vec::new();
-    if let Some(policy) = version.get("Policy").filter(|policy| !policy.is_null()) {
-        type_directives.push(format!(
-            "@policy(id: {}, resource: {})",
-            Value::String(policy["ID"].as_str().unwrap_or_default().to_owned()),
-            Value::String(
-                policy["ResourceName"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_owned()
-            ),
-        ));
+    if include_policy {
+        if let Some(policy) = version.get("Policy").filter(|policy| !policy.is_null()) {
+            type_directives.push(format!(
+                "@policy(id: {}, resource: {})",
+                Value::String(policy["ID"].as_str().unwrap_or_default().to_owned()),
+                Value::String(
+                    policy["ResourceName"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned()
+                ),
+            ));
+        }
     }
     if version["IsBranchable"].as_bool() == Some(true) {
         type_directives.push("@branchable".to_owned());
@@ -208,7 +231,7 @@ mod tests {
         let parsed = query::parse_sdl(source).unwrap().remove(0);
         let live = serde_json::to_value(&parsed).unwrap();
         assert_eq!(live["FullTextIndexes"].as_array().unwrap().len(), 2);
-        let rendered = render(&live).unwrap();
+        let rendered = render(&live, true).unwrap();
         let reparsed = query::parse_sdl(&rendered).unwrap().remove(0);
         let written = serde_json::to_value(&reparsed).unwrap();
         for kind in FIELD_INDEX_KINDS {
@@ -233,7 +256,7 @@ mod tests {
             "type Author { name: String books: [Book] }\ntype Book { title: String author: Author }",
         )
         .unwrap();
-        let error = render(&serde_json::to_value(&parsed[0]).unwrap()).unwrap_err();
+        let error = render(&serde_json::to_value(&parsed[0]).unwrap(), true).unwrap_err();
         assert!(format!("{error:#}").contains("is a relation"), "{error:#}");
     }
 }

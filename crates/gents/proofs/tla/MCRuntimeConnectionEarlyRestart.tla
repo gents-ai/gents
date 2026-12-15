@@ -1,4 +1,0 @@
----- MODULE MCRuntimeConnectionEarlyRestart ----
-EXTENDS RuntimeConnectionTransport
-
-====

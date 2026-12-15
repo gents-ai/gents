@@ -1,3 +1,0 @@
----- MODULE MCOwnToolsRebinding ----
-EXTENDS OwnToolsRebinding
-====

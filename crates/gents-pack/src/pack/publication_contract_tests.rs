@@ -359,3 +359,105 @@ async fn non_pin_notification_rejection_restores_previous_plugin_and_home_record
     );
     node.shutdown().await.expect("node shutdown");
 }
+
+/// A fence the publishing transaction reads as broken publishes nothing: the
+/// home's record and the plugin store stay on the build they held.
+#[nuclei::test]
+async fn a_broken_publication_fence_publishes_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let (old_dir, _, _) = nuclei::task::spawn_blocking(|| fixture("1.0.0", false))
+        .join()
+        .await
+        .unwrap();
+    let (packed, _) = crate::pack::archive::pack_dir(&old_dir.path().join("source")).unwrap();
+    let old = crate::pack::archive::PackArchive::from_bytes(&packed).unwrap();
+    install(
+        home.path(),
+        &old,
+        false,
+        super::plugin_lifecycle::PluginSlotBindings {
+            owner: None,
+            bindings: &BTreeMap::new(),
+        },
+        crate::pack::InstalledVia::Operator,
+        super::PackSource::local(std::path::Path::new("fixture.afb")),
+        |_, _| async { Ok(()) },
+    )
+    .await
+    .unwrap();
+    let old_home = super::read_home_install(home.path(), "fixture/native_echo_pack")
+        .unwrap()
+        .unwrap();
+    let old_plugin =
+        crate::plugin::store::read_record(home.path(), "fixture", "native_echo").unwrap();
+    let (next_dir, _, _) = nuclei::task::spawn_blocking(|| fixture("2.0.0", false))
+        .join()
+        .await
+        .unwrap();
+    let bytes = nuclei::task::spawn_blocking(|| {
+        crate::plugin::test_fixtures::build_plugin_afb(
+            &crate::plugin::test_fixtures::constant_output_wat(br#"{"fenced":true}"#),
+        )
+    })
+    .join()
+    .await
+    .unwrap();
+    std::fs::write(
+        next_dir.path().join("source/plugins/native_echo.afb"),
+        bytes,
+    )
+    .unwrap();
+    let (packed, _) = crate::pack::archive::pack_dir(&next_dir.path().join("source")).unwrap();
+    let next = crate::pack::archive::PackArchive::from_bytes(&packed).unwrap();
+    let (_identity_dir, runtime, node, access) = super::agent_bindings::tests::fixture().await;
+    let owner = gents_store::identity::NodeIdentity::did(&runtime).to_owned();
+    let notify_home = home.path().to_owned();
+    let notify_owner = owner.clone();
+    let error = install(
+        home.path(),
+        &next,
+        false,
+        super::plugin_lifecycle::PluginSlotBindings {
+            owner: Some(&owner),
+            bindings: &BTreeMap::new(),
+        },
+        crate::pack::InstalledVia::Operator,
+        super::PackSource::local(std::path::Path::new("fixture.afb")),
+        move |identity, changes| async move {
+            super::record_staged_plugin_store_change_as_with_node_binding(
+                &access,
+                &notify_owner,
+                None,
+                super::PluginStoreLocation {
+                    home: &notify_home,
+                    coordinate: &identity.coordinate,
+                },
+                Some(&identity),
+                super::PluginStageContext {
+                    node_binding: None,
+                    changes: Some(&changes),
+                    pin_migration: None,
+                    fence: Some(&crate::test_support::ChangedFence),
+                    retired: false,
+                },
+                &gents_inference::resolved::ProviderProfilePolicy,
+            )
+            .await
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("the input this publication was admitted from changed"),
+        "{error:#}"
+    );
+    assert_eq!(
+        super::read_home_install(home.path(), "fixture/native_echo_pack").unwrap(),
+        Some(old_home)
+    );
+    assert_eq!(
+        crate::plugin::store::read_record(home.path(), "fixture", "native_echo").unwrap(),
+        old_plugin
+    );
+    node.shutdown().await.expect("node shutdown");
+}

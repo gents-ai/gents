@@ -215,7 +215,7 @@ fn terminal_output(
 async fn generated_terminal_selections_preserve_superseded_requests() -> Result<()> {
     let db = gents_store::test_support::TestStore::start(
         "generated-terminal-selections",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_session::test_support::no_lifecycle_plugins(),
     )
     .await;
     let node = db.node.clone();

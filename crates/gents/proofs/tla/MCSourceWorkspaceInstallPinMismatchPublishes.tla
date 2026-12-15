@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallPinMismatchPublishes ----
+EXTENDS SourceWorkspaceInstall
+====

@@ -1,4 +1,0 @@
----- MODULE MCBackgroundLiveOutputObservationPollBudget ----
-EXTENDS BackgroundLiveOutputObservation
-
-====

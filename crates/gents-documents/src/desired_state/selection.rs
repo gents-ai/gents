@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Result;
 use serde_json::Value;
 
-use super::read::read_record;
+use super::read::read_record_scoped;
 use crate::references_of;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigApplyTxn;
@@ -84,6 +84,11 @@ pub async fn apply_selection_changes(
         } else {
             ("configuration", "selected_by")
         };
+        let change_tenant = change
+            .after
+            .get("tenant_id")
+            .and_then(Value::as_str)
+            .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID);
         let before = selected_ids(change.collection, &change.node_did, change.before.as_ref())?;
         let after = selected_ids(change.collection, &change.node_did, Some(&change.after))?;
         let sources = before
@@ -94,8 +99,7 @@ pub async fn apply_selection_changes(
         let unselected = BTreeSet::new();
         for source in sources {
             if !bound(source)
-                || (source == Collection::InferenceBackend
-                    && source.graphql_type() != "InferenceBackendMetadata")
+                || (source == Collection::InferenceBackend && !change_tenant.is_empty())
                 || (change.collection != Collection::Agent && !bound(change.collection))
                 || (matches!(source, Collection::AgentContext | Collection::Tools)
                     && !context_hierarchy_enabled(bound))
@@ -109,8 +113,17 @@ pub async fn apply_selection_changes(
                 (after.difference(before), true),
             ] {
                 for id in ids {
+                    let change_tenant =
+                        super::plan::document_tenant_id(change.collection, &change.after);
+                    let source_tenant = if super::projection::collection_supports_tenant_id(source)
+                    {
+                        change_tenant
+                    } else {
+                        gents_store::identity::DEFAULT_TENANT_ID
+                    };
                     let Some((source_doc, _)) =
-                        read_record(txn, source, &change.node_did, id).await?
+                        read_record_scoped(txn, source, &change.node_did, source_tenant, id)
+                            .await?
                     else {
                         let selection = format!("{} {id:?}", source.graphql_type());
                         if add || !repair {

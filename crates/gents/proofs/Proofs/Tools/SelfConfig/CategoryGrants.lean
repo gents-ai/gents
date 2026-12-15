@@ -359,10 +359,11 @@ write and nothing else. -/
 theorem agent_manager_is_catalog_only :
     (policy.flatMap fun r => r.permissions.filterMap fun p =>
         if p.relations.contains "agent_manager" then some (r.name, p.name) else none) =
-      [("nodes", "manage_agents")] ∧
+      [("nodes", "manage_agents"), ("tenants", "manage_agents")] ∧
     (policy.flatMap fun r => r.permissions.filterMap fun p =>
         if p.parents.any (·.2 == "manage_agents") then some (r.name, p.name) else none) =
-      [("default_agent_selections", "read"), ("default_agent_selections", "update")] ∧
+      [("tenant_default_agent_selections", "read"), ("tenant_default_agent_selections", "update"),
+       ("default_agent_selections", "read"), ("default_agent_selections", "update")] ∧
     policy.all (fun r => r.relations.all (fun rel =>
       rel.types.all (fun t => !(t == "default_agent_selections" ||
         t.startsWith "default_agent_selections->")))) = true ∧

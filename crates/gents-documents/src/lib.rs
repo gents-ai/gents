@@ -41,14 +41,16 @@ mod page;
 pub mod patch;
 pub mod plugin_coordinate;
 pub mod plugin_job_settings;
-mod plugin_source;
 mod principal;
 mod references;
 mod schedule;
 pub mod schedule_cron;
+#[cfg(test)]
+mod schema_migration_gate_tests;
 mod serde_helpers;
 mod skill;
 pub mod skills;
+pub mod source_workspace;
 mod surface_tool;
 mod task;
 pub mod task_delivery;
@@ -65,6 +67,9 @@ pub use tool_modes::{BashMode, FileToolMode};
 mod trigger;
 mod unattended_admission;
 pub mod views;
+mod voice_dictionary;
+mod voice_listening;
+mod voice_profile;
 mod write_tool;
 
 pub use principal::{
@@ -84,17 +89,25 @@ pub use desired_state::plan::{
     DesiredStateExpectation, DriftedDocument, StaleExpectation,
 };
 pub use desired_state::projection::canonical_struct_fields;
-pub use desired_state::projection::{config_projection, desired_state_document_digest};
-pub use desired_state::read::read_desired_state_document_in_txn;
-pub use desired_state::read::read_record as read_desired_state_record_in_txn;
-pub use desired_state::read::read_records as read_desired_state_records_in_txn;
+pub use desired_state::projection::{
+    collection_supports_tenant_id, config_projection, decode_desired_state_document,
+    desired_state_document_digest, stamp_tenant_metadata, strip_tenant_metadata,
+};
+pub use desired_state::read::{
+    read_desired_state_document_in_txn, read_desired_state_documents_in_txn,
+    read_desired_state_typed_in_txn, read_desired_state_typed_record_in_txn,
+    read_desired_state_typed_records_in_txn, read_desired_state_typed_scoped_in_txn,
+    read_record as read_desired_state_record_in_txn,
+    read_record_scoped as read_desired_state_record_scoped_in_txn,
+    read_records as read_desired_state_records_in_txn,
+};
 pub use desired_state::schema_fields::collection_is_installed;
 pub use desired_state::validate::{
     event_trigger_document_field_names, validate_event_trigger_document_fields,
 };
 pub use desired_state::{
     apply_desired_state_plan, grant_node_administration, grant_selected_self_configuration,
-    provision_engineer, revoke_node_administration,
+    provision_admin_engineer, provision_tenant_engineer, revoke_node_administration,
 };
 pub use desired_state::{
     apply_desired_state_plan_with_node_binding, configuration_node_doc, ConfigurationNodeBinding,
@@ -122,7 +135,7 @@ pub use unattended_admission::observe_unattended_agent_in_txn;
 
 pub use behavior::load_agent_record;
 pub use behavior::{list_agents, load_agent, write_agent_document, Agent};
-pub use behavior::{request_workers_valid, MAX_LEVEL_WORKERS};
+pub use behavior::{request_workers_valid, resolve_wait_cap, wait_cap_valid, MAX_LEVEL_WORKERS};
 
 pub use inference_backend::write_inference_backend_document;
 pub use inference_backend::{backend_metadata_fields, write_inference_backend_in_txn};
@@ -139,8 +152,9 @@ pub use inference_sampling::InferenceSampling;
 
 pub use inference_profile::{
     default_inference_profile_id_for_agent, default_inference_profile_id_for_node,
-    list_inference_profile_records, list_inference_profiles_in_txn, load_inference_profile,
-    write_inference_profile_document, InferenceProfile,
+    list_inference_profile_records, list_inference_profiles_for_tenant_in_txn,
+    list_inference_profiles_in_txn, load_inference_profile, write_inference_profile_document,
+    InferenceProfile,
 };
 
 pub use serde_helpers::deserialize_dual_shape;
@@ -154,8 +168,13 @@ pub use surface_tool::{
     merge_datastore_tool_surfaces, MergedSurfaceTools, QueryToolDecl, SurfaceToolDecl, SIGNER_FIELD,
 };
 pub use surface_tool::{validate_datastore_surface, DatastoreSurfaceScope, DatastoreToolSource};
-pub use tools::{load_agent_context_and_tools_in_txn, load_agent_tools_in_txn};
-pub use tools::{write_tools_document, write_tools_document_in_txn, ToolsWriteError};
+pub use tools::{
+    load_agent_context_and_tools_in_txn, load_agent_tools_in_txn, tenant_engineer_tools,
+};
+pub use tools::{
+    write_tools_document, write_tools_document_for_tenant_in_txn, write_tools_document_in_txn,
+    ToolsWriteError,
+};
 pub use tools::{
     AgentTools, BashTools, BuiltInTools, CliTool, DatastoreTools, FileTools, HostTools,
     IntegrationTools, LspTools, MemoryRecall, PluginToolRef, RemoteServiceTools, RemoteToolStyle,
@@ -177,10 +196,13 @@ pub use page::{
     validate_ux_data, PageDocument, UxDataSurface, MAX_PAGE_SOURCE_BYTES,
     MAX_UX_DATA_SURFACE_ID_LEN, PAGE_AREAS,
 };
-pub use plugin_source::{
-    PluginSourceCase, PluginSourceDocument, MAX_PLUGIN_SOURCE_BYTES, PLUGIN_SOURCE_NAMESPACE,
-};
 pub use skill::{SkillDocument, SKILL_FIELDS};
+pub use voice_dictionary::{
+    mentions, words, CompiledRewrite, CompiledScript, VoiceCorrection, VoiceDictionary,
+    VoiceNumbers, VoiceRewrite, VoiceSay, VoiceSayings, VoiceScript, VoiceTerm, SAY_KEYS,
+};
+pub use voice_listening::VoiceListening;
+pub use voice_profile::{VoiceProfile, VoiceSpeech, VoiceTranscription, VoiceTurn};
 
 mod command_task_run;
 pub use command_task_run::{

@@ -23,6 +23,26 @@ impl PackInstaller {
         distribution: &Distribution,
         commit: bool,
     ) -> Result<String, node_packs::InstallError> {
+        self.plugins_pack_guarded(
+            operation,
+            args,
+            distribution,
+            commit,
+            node_packs::PublicationGuards::default(),
+        )
+        .await
+    }
+
+    /// [`Self::plugins_pack_final`] under `guards`, which the publication's
+    /// own transaction checks before it writes.
+    pub(super) async fn plugins_pack_guarded(
+        &self,
+        operation: &str,
+        args: &PackChangeInput,
+        distribution: &Distribution,
+        commit: bool,
+        guards: node_packs::PublicationGuards,
+    ) -> Result<String, node_packs::InstallError> {
         let access = self.core.access()?;
         let packs = self.packs(&access);
         let node_binding = self.core.refresh_node_binding().await?;
@@ -55,12 +75,13 @@ impl PackInstaller {
             .await?;
         self.fence_bindings(&inference.bindings).await?;
         let installed = packs
-            .install_plugins(
+            .install_plugins_moving_pins(
                 distribution,
                 &inference.bindings,
                 self.core.identity().ok(),
                 node_binding,
                 &gents_inference::resolved::ProviderProfilePolicy,
+                guards,
             )
             .await?;
         let discovery = installed
@@ -96,7 +117,7 @@ fn plugins_pack_install_next_step(coordinate: &str, has_plugins: bool) -> (Value
     (
         json!({"argv": ["pack", "preview", "wire", coordinate]}),
         format!(
-            "Installed is not selected: pack wire {coordinate} selects its plugins (and any reviewed job block, agent targets and skills) on your Tools in one call and rebinds your tool surface for the next tool call in this response. Run next_call to preview or [\"pack\",\"wire\",{coordinate:?}] to select them."
+            "Installed is not selected: pack wire {coordinate} selects its plugins (and any reviewed job block, agent targets and skills) on your Tools in one call and rebinds your tool surface for your next top-level tool call (not later lines inside the same script call); return from the script and call the tool next without ending your reply. Run next_call to preview or [\"pack\",\"wire\",{coordinate:?}] to select them."
         ),
     )
 }

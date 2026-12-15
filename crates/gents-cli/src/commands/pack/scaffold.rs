@@ -125,7 +125,7 @@ mod tests {
         let before = super::super::check::check_dir(&dir).await;
         assert!(before.problems.is_empty(), "{:#?}", before.problems);
         {
-            let _guard = crate::commands::afterburner_build::compile_lock()
+            let _guard = gents_client_ops::test_support::compile_lock()
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             super::super::build::build_pack(&dir, None).unwrap();
@@ -133,5 +133,55 @@ mod tests {
         let after = super::super::check::check_dir(&dir).await;
         assert!(after.problems.is_empty(), "{:#?}", after.problems);
         assert!(after.digest.is_some());
+    }
+
+    #[test]
+    fn an_unchanged_plugin_is_not_recompiled() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("format_check");
+        scaffold(
+            &dir,
+            "format_check",
+            &crate::cli::PackScaffoldArgs {
+                namespace: "acme".into(),
+                template: Some(crate::cli::PackTemplate::PluginTool),
+                language: None,
+                ux: false,
+            },
+        )
+        .unwrap();
+        let _guard = gents_client_ops::test_support::compile_lock()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let artifact = dir.join("plugins/format_check.afb");
+        super::super::build::build_pack(&dir, Some(&root.path().join("a.pack"))).unwrap();
+        let first = std::fs::metadata(&artifact).unwrap().modified().unwrap();
+        super::super::build::build_pack(&dir, Some(&root.path().join("b.pack"))).unwrap();
+        assert_eq!(
+            std::fs::metadata(&artifact).unwrap().modified().unwrap(),
+            first,
+            "unchanged source must not be recompiled"
+        );
+
+        let stamp = dir.join("target/plugins/format_check/target/gents-build.stamp");
+        let recorded = std::fs::read_to_string(&stamp).unwrap();
+        let other_builder =
+            recorded.replacen(super::super::build::BUILDER_ID, "gents-cli/0.0.0-other", 1);
+        assert_ne!(recorded, other_builder, "the stamp records the builder");
+        std::fs::write(&stamp, other_builder).unwrap();
+        super::super::build::build_pack(&dir, Some(&root.path().join("b2.pack"))).unwrap();
+        let rebuilt = std::fs::metadata(&artifact).unwrap().modified().unwrap();
+        assert_ne!(rebuilt, first, "another compiler's artifact is rebuilt");
+        let first = rebuilt;
+
+        let source = dir.join("plugins/format_check/source/main.rs");
+        let edited = std::fs::read_to_string(&source).unwrap() + "\n// edited\n";
+        std::fs::write(&source, edited).unwrap();
+        super::super::build::build_pack(&dir, Some(&root.path().join("c.pack"))).unwrap();
+        assert_ne!(
+            std::fs::metadata(&artifact).unwrap().modified().unwrap(),
+            first,
+            "an edited source is rebuilt"
+        );
     }
 }

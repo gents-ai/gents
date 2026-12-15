@@ -7,12 +7,12 @@ use gents_protocol::job::{
 };
 use gents_protocol::plugin::PluginExecutionReceipt;
 
-use super::super::admit::{admit_step, fresh_spawns, PolicyDenialDetail, Refusal};
+use super::super::admit::{admit_step, fresh_spawns, terminal_count, PolicyDenialDetail, Refusal};
 use super::super::control::{kill, KillCause};
 use super::super::effects::{
     interrupt_slots, recover_step_commit, stage_recorded_effects_in_txn, write_scratch, JobContext,
 };
-use super::super::input::{build_step_input, StepKind};
+use super::super::input::{build_step_input, StepKind, StepSnapshot};
 use super::super::records::{
     read_pin, read_progress, write_progress_in_txn, write_step_state_in_txn, HostProgressFacts,
     RecordError,
@@ -22,13 +22,13 @@ use super::output::{guest_state_of, progress_of, scratch_of, settlement_of, writ
 use super::rows::{load_lifecycle, read_lifecycle_state, read_step_row, read_step_row_in_txn};
 use super::settle::settle_plugin_job_in_txn;
 use super::{step_failure, JobRuntime, StepFailure};
+use crate::background::job::job_calls::JobCaller;
 use crate::background::status::ProcessControlScope;
 use crate::call::lifecycle::{PluginJobTerminal, ToolCallLifecycle};
-use crate::plugin::data::{DataCaller, StampContext};
-use crate::plugin::job_calls::JobCaller;
 use gents_documents::plugin_coordinate::parse_coordinate;
 use gents_pack::plugin::store::{InstalledPlugin, PublishedPluginReadError};
 use gents_pack::plugin::GuestTrap;
+use gents_plugin_exec::data::{DataCaller, StampContext};
 use gents_protocol::job::keys::job_session_id;
 use gents_protocol::request_lifecycle::SessionMessageCause;
 use gents_protocol::session::SessionScope;
@@ -42,7 +42,7 @@ pub enum StepOutcome {
     Committed,
     /// The step committed a terminal output and the row settled.
     Settled,
-    /// The input revision was stale; nothing committed and the row is re-stepped.
+    /// The input was stale; nothing committed and the row is re-stepped.
     Stale,
     /// Admission refused; the row failed closed through `control::kill`.
     Refused(Refusal),
@@ -134,20 +134,20 @@ pub(super) async fn try_step(
         Err(error) if error.is_busy() => return Err(anyhow::Error::from(error).into()),
         Err(_) => return Ok(fail_closed(&access, &mut lifecycle, Refusal::NotAvailable).await?),
     };
-    let (input, revision) = build_step_input(&access, runtime, row_doc_id, StepKind::Later).await?;
-    try_step_on(runtime, &mut lifecycle, &installed, input, revision).await
+    let (input, snapshot) = build_step_input(&access, runtime, row_doc_id, StepKind::Later).await?;
+    try_step_on(runtime, &mut lifecycle, &installed, input, snapshot).await
 }
 
-/// The step of `input`, built at progress `revision`, on `installed`.
+/// The step of `input`, built from `snapshot`, on `installed`.
 #[cfg(test)]
 pub(super) async fn step_on(
     runtime: &JobRuntime,
     lifecycle: &mut ToolCallLifecycle,
     installed: &InstalledPlugin,
     input: JobStepInput,
-    revision: u64,
+    snapshot: StepSnapshot,
 ) -> Result<StepOutcome> {
-    try_step_on(runtime, lifecycle, installed, input, revision)
+    try_step_on(runtime, lifecycle, installed, input, snapshot)
         .await
         .map_err(StepError::erase)
 }
@@ -157,7 +157,7 @@ async fn try_step_on(
     lifecycle: &mut ToolCallLifecycle,
     installed: &InstalledPlugin,
     input: JobStepInput,
-    revision: u64,
+    snapshot: StepSnapshot,
 ) -> std::result::Result<StepOutcome, StepError> {
     let access = runtime.agent_access(lifecycle.actor())?;
     let row_doc_id = input.job.row_doc_id.as_str();
@@ -196,7 +196,7 @@ async fn try_step_on(
                 &caller.node_did,
                 agent_identity.did(),
             )?),
-            jobs,
+            jobs.into_host(),
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await;
@@ -303,7 +303,7 @@ async fn try_step_on(
             lifecycle: &*lifecycle,
             input: &input,
             pin: &pin,
-            revision,
+            snapshot,
             output: &output,
             receipt: &receipt,
             cause: &cause,
@@ -373,14 +373,14 @@ async fn try_step_on(
 pub(super) static STEP_TRANSACTION_RUNS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The step a guest returned, as its transaction commits it: the row's
-/// lifecycle, the input and pin it ran on at progress `revision`, its output
+/// lifecycle, the input and pin it ran on from `snapshot`, its output
 /// and receipt, the cause its staged requests carry, and the requests it
 /// staged, kept for commit recovery.
 struct StepCommit<'a> {
     lifecycle: &'a ToolCallLifecycle,
     input: &'a JobStepInput,
     pin: &'a JobPin,
-    revision: u64,
+    snapshot: StepSnapshot,
     output: &'a JobStepOutput,
     receipt: &'a PluginExecutionReceipt,
     cause: &'a SessionMessageCause,
@@ -398,7 +398,7 @@ async fn step_transaction(
         lifecycle,
         input,
         pin,
-        revision,
+        snapshot,
         output,
         receipt,
         cause,
@@ -420,20 +420,28 @@ async fn step_transaction(
     );
     // (b) the input is still current; (e)'s compare-and-set is the authority.
     let stored = read_progress(txn, row_doc_id).await?;
-    if stored.as_ref().map_or(0, |progress| progress.revision) != revision {
+    if stored.as_ref().map_or(0, |progress| progress.revision) != snapshot.revision {
         return Ok(Stepped::Stale);
     }
     // (c)
     let row = read_step_row_in_txn(txn, row_doc_id).await?;
-    if gents_session::session::session_stopped_in_txn(
+    let session_stopped = gents_session::session::session_stopped_in_txn(
         txn,
         lifecycle.node_did(),
         lifecycle.session_id(),
         lifecycle.requester_did(),
     )
-    .await?
-    {
-        return Ok(Stepped::Stopped);
+    .await?;
+    if !super::super::recovery::step_commit_allowed(
+        session_stopped,
+        snapshot.terminal_children,
+        terminal_count(&row) as u32,
+    ) {
+        return Ok(if session_stopped {
+            Stepped::Stopped
+        } else {
+            Stepped::Stale
+        });
     }
     let (ctx, installed) = step_context(txn, runtime, input, pin, output, lifecycle).await?;
     let admitted = match admit_step(&ctx, &row, output) {
@@ -474,7 +482,7 @@ async fn step_transaction(
         let agent_identity =
             runtime.agent_identity(&input.caller.node_did, &input.caller.agent_did)?;
         let actor = ::identity::Did::new(agent_identity.did().to_owned())?;
-        crate::plugin::application_write::apply_plugin_writes_in_txn(
+        gents_plugin_exec::application_write::apply_plugin_writes_in_txn(
             txn,
             &actor,
             &grant,
@@ -492,7 +500,7 @@ async fn step_transaction(
     write_progress_in_txn(
         txn,
         row_doc_id,
-        revision,
+        snapshot.revision,
         guest,
         HostProgressFacts {
             spawned: admitted.spent,

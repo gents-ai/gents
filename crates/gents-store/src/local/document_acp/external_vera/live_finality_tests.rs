@@ -1,4 +1,9 @@
 //! Run against the Vera fixture that drives validator committee rotation.
+//! Set `GENTS_VERA_ROTATION_FIXTURE` to a fresh directory with `deployment.json`.
+//! The test creates both homes and a private worker journal there. It writes
+//! `reader-device.bin` and `classical.bin` before publishing the enrollment as
+//! `ready`. The fixture then sends the certified enrollment height as eight
+//! big-endian bytes on stdin. Discard the directory after the run.
 
 use std::io::Read as _;
 use std::num::NonZeroU64;
@@ -108,7 +113,7 @@ async fn await_height(node: &Node, height: u64) {
 }
 
 #[nuclei::test]
-#[ignore = "requires the external Vera rotation fixture"]
+#[ignore = "requires the external Vera rotation fixture and enrollment height on stdin"]
 async fn external_homes_follow_finality_rotation_and_reopen() {
     let root = PathBuf::from(std::env::var_os("GENTS_VERA_ROTATION_FIXTURE").unwrap());
     let fixture: Fixture =
@@ -203,14 +208,20 @@ async fn external_homes_follow_finality_rotation_and_reopen() {
     std::fs::write(root.join("enrollment.tmp"), enrollment.encode()).unwrap();
     std::fs::rename(root.join("enrollment.tmp"), root.join("ready")).unwrap();
 
-    let enrolled_at = nuclei::task::spawn_blocking(|| {
+    // A stalled fixture must not leave a blocking runtime worker waiting on stdin.
+    let (send, receive) = futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
         let mut height = [0_u8; 8];
-        std::io::stdin().lock().read_exact(&mut height).unwrap();
-        u64::from_be_bytes(height)
-    })
-    .join()
-    .await
-    .unwrap();
+        let result = std::io::stdin().lock().read_exact(&mut height);
+        let _ = send.send(result.map(|()| u64::from_be_bytes(height)));
+    });
+    let enrolled_at = nuclei::time::timeout(STALL_CEILING, receive)
+        .await
+        .unwrap_or_else(|_| {
+            panic!("fixture did not send enrollment height within {STALL_CEILING:?} after ready")
+        })
+        .expect("enrollment height reader stopped")
+        .expect("read eight-byte enrollment height from fixture");
     await_height(&host, enrolled_at).await;
     host.shutdown().await.unwrap();
     drop(host);

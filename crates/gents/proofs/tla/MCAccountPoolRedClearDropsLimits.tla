@@ -1,3 +1,0 @@
----- MODULE MCAccountPoolRedClearDropsLimits ----
-EXTENDS AccountPool
-====

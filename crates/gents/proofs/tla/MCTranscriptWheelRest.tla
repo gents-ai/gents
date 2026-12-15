@@ -1,3 +1,0 @@
----- MODULE MCTranscriptWheelRest ----
-EXTENDS TranscriptWheelRest
-====

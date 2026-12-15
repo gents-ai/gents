@@ -734,6 +734,7 @@ pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
         goal: None,
         turn_state: turn_state_label,
         inference_activity: None,
+        inference_refused_model: None,
         latest_request_id,
         retry_eligibility,
         latest_request_outcome,
@@ -2173,7 +2174,7 @@ pub(super) fn project_transcript_rows(
                         .as_deref()
                         .and_then(gents_protocol::tool_call::ToolCallState::from_persisted)
                         .map(|lifecycle| {
-                            gents_toolcalls::plugin::job_calls::job_state(
+                            gents_plugin_exec::job_calls::job_state(
                                 lifecycle,
                                 row.job_progress.as_ref(),
                             )

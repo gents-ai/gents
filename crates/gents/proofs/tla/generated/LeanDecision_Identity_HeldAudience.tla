@@ -110,4 +110,35 @@ recovery_table ==
 recovery(resent, refusal, authenticated, record) ==
   recovery_table[<<resent, refusal, authenticated, record>>]
 
+\* Lean `Identity.HeldAudience.remintQuery`.
+remintQuery_table ==
+  (((((<<"unauthorized", "anonymous">> :> FALSE
+       @@ <<"unauthorized", "caller_bearer">> :> FALSE)
+      @@ (<<"unauthorized", "signer_required">> :> FALSE
+          @@ <<"unauthorized", "identity_token">> :> FALSE))
+     @@ ((<<"unauthorized", "delegation">> :> FALSE
+          @@ <<"forbidden", "anonymous">> :> FALSE)
+         @@ <<"forbidden", "caller_bearer">> :> FALSE))
+    @@ (((<<"forbidden", "signer_required">> :> FALSE
+          @@ <<"forbidden", "identity_token">> :> FALSE)
+         @@ <<"forbidden", "delegation">> :> FALSE)
+        @@ ((<<"outside_window", "anonymous">> :> FALSE
+             @@ <<"outside_window", "caller_bearer">> :> FALSE)
+            @@ <<"outside_window", "signer_required">> :> FALSE)))
+   @@ ((((<<"outside_window", "identity_token">> :> FALSE
+          @@ <<"outside_window", "delegation">> :> FALSE)
+         @@ <<"expired_before_dispatch", "anonymous">> :> FALSE)
+        @@ ((<<"expired_before_dispatch", "caller_bearer">> :> FALSE
+             @@ <<"expired_before_dispatch", "signer_required">> :> FALSE)
+            @@ <<"expired_before_dispatch", "identity_token">> :> TRUE))
+       @@ (((<<"expired_before_dispatch", "delegation">> :> FALSE
+             @@ <<"other", "anonymous">> :> FALSE)
+            @@ <<"other", "caller_bearer">> :> FALSE)
+           @@ ((<<"other", "signer_required">> :> FALSE
+                @@ <<"other", "identity_token">> :> FALSE)
+               @@ <<"other", "delegation">> :> FALSE))))
+
+remintQuery(answer, presented) ==
+  remintQuery_table[<<answer, presented>>]
+
 ====

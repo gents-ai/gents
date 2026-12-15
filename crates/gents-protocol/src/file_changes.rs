@@ -5,6 +5,38 @@ use serde::{Deserialize, Serialize};
 pub const MAX_FILE_IMAGE_BYTES: u64 = 1024 * 1024;
 pub const FILE_CHANGES_VERSION: u32 = 1;
 
+/// `sha256:` and the lowercase hex of the SHA-256 of `bytes`.
+pub fn content_hash(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("sha256:{:x}", Sha256::digest(bytes))
+}
+
+/// The lowercase hex a `Blob` field stores for `bytes`.
+pub fn blob_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut hex, byte| {
+            write!(hex, "{byte:02x}").expect("write to string");
+            hex
+        })
+}
+
+/// The bytes a stored `Blob` field holds, or nothing when it is not hex.
+pub fn blob_bytes(hex: &str) -> Option<Vec<u8>> {
+    let (pairs, rest) = hex.as_bytes().as_chunks::<2>();
+    if !rest.is_empty() {
+        return None;
+    }
+    pairs
+        .iter()
+        .map(|[high, low]| {
+            let digit = |byte: &u8| char::from(*byte).to_digit(16);
+            u8::try_from(digit(high)? * 16 + digit(low)?).ok()
+        })
+        .collect()
+}
+
 /// Immutable host observations bound to an accepted physical tool. Storage
 /// commits them beside its winning terminal without changing the tool's schema
 /// lineage. Retained bytes are never provider-facing tool output.

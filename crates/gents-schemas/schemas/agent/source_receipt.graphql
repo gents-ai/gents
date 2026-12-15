@@ -1,0 +1,34 @@
+# What a Node attests about one build, install or retirement of a source
+# workspace. Every field is immutable. `node` is the parent the create gate
+# reads; `workspace` is provenance and keeps the workspace's document id after
+# the workspace is deleted. No index is unique: a row's fields are its
+# creator's word, and only its registered owner tells this Node's rows from
+# the rest. `sequence` orders the Node's own rows: the scratch generation of
+# the attempt the receipt records.
+type SourceReceipt
+  @governed(root: "gents")
+  @policy(id: "$household", resource: "source_receipts")
+  @index(fields: ["_workspaceID", "phase"]) {
+    node: Node @immutable @policy(relation: "parent")
+    workspace: SourceWorkspace @immutable
+    receipt_id: String @index @immutable
+    attempt_id: String @index @immutable
+    sequence: Int @index @immutable
+    phase: String @index @immutable
+    kind: String @index @immutable
+    source_digest: String @index @immutable
+    inputs: JSON @immutable
+    toolchain: JSON @immutable
+    outcome: String @index @immutable
+    cases: JSON @immutable
+    checks: JSON @immutable
+    archive_digest: String @immutable
+    artifact_digest: String @index @immutable
+    artifact_bytes: Int @immutable
+    build_receipt_id: String @index @immutable
+    installed_ref: String @immutable
+    requester_did: String @index @immutable
+    caused_by_request_doc_id: String @index @immutable
+    caused_by_tool_call_doc_id: String @index @immutable
+    created_at: DateTime @index(direction: DESC) @immutable
+}

@@ -1,4 +1,0 @@
----- MODULE MCBackgroundAdmissionContentionRenewalBudget ----
-EXTENDS BackgroundAdmissionContention
-
-====

@@ -64,7 +64,23 @@ pub fn declared_collections(
     home: &Path,
     digest: &str,
 ) -> Result<std::collections::BTreeSet<String>> {
-    archive_declared_collections(&crate::pack::store::PackStore::new(home).open(digest)?)
+    match crate::pack::store::PackStore::new(home).open(digest) {
+        Ok(archive) => archive_declared_collections(&archive),
+        Err(store_error) => {
+            for (_, bytes) in gents_core_packs::archives() {
+                if let Ok(header) = crate::pack::archive::peek_header(
+                    *bytes,
+                    crate::pack::archive::Bounds::default(),
+                ) {
+                    if header.digest == digest {
+                        let archive = PackArchive::from_bytes(bytes)?;
+                        return archive_declared_collections(&archive);
+                    }
+                }
+            }
+            Err(store_error)
+        }
+    }
 }
 
 fn archive_declared_collections(
@@ -180,7 +196,7 @@ pub fn plugin_data_unique_keys<'a>(
                 .iter()
                 .any(|collection| types[collection].fields.contains(field)),
             "plugin {name:?} data.stamped field {field:?} is not a field of any collection in \
-             data.collections; stamp a field the pack's SDL declares — see config {{\"argv\":[\"help\",\"plugin-source\"]}}"
+             data.collections; stamp a field the pack's SDL declares — see config {{\"argv\":[\"help\",\"source\",\"plugin\"]}}"
         );
     }
     Ok((keys, fields, schemas))
@@ -217,7 +233,7 @@ pub struct PreparedDocumentPackInstall {
     pub(crate) collections: Vec<super::super::collection_ownership::RecordedCollection>,
     pub sources: BTreeMap<String, super::PackSource>,
     pub(super) root_snapshot: Option<super::InstalledDependencySnapshot>,
-    pub(super) pin_migration: Option<super::pin_migration::PreparedPinMigration>,
+    pub(super) pin_migration: Option<super::PinPlan>,
     pub(super) variables: BTreeMap<String, Option<String>>,
     /// The root pack's Tools this install gives its installer's root.
     pub(super) installer_root_tools: Vec<String>,
@@ -494,8 +510,8 @@ pub(super) fn installed_dependency_bindings(
 }
 
 /// The node a pack installs on: its configuration store `access`, its DID
-/// `owner`, and the writer of its local home `plugin_home`, absent when the
-/// install has none to read plugins from (a remote or hosted node).
+/// `owner`, and the writer of its local home `plugin_home` (absent when the
+/// install has none to read plugins from, as on a remote or hosted node).
 #[derive(Clone, Copy)]
 pub struct InstallTarget<'a> {
     pub access: &'a ConfigAccess,
@@ -1140,6 +1156,7 @@ async fn prepare_document_pack_install_inner(
         access,
         owner,
         plugin_home,
+        ..
     } = *target;
     let plugin_home = plugin_home.map(crate::plugin::store::StoreWriter::home);
     let PackGraphInputs {
@@ -1609,35 +1626,14 @@ pub trait DocumentGraphGuard: Send + Sync {
 }
 
 /// Options controlling an install of a prepared document pack graph.
-pub struct DocumentPackInstallOptions {
+pub struct DocumentPackInstallOptions<'a> {
     pub grant_authority: bool,
     pub installed_via: InstalledVia,
     pub policy: DocumentGraphPolicy,
     pub guard: Option<std::sync::Arc<dyn DocumentGraphGuard>>,
-}
-
-pub async fn install_prepared_document_pack(
-    target: &InstallTarget<'_>,
-    archive: &PackArchive,
-    dependency_archives: &[&PackArchive],
-    prepared: &PreparedDocumentPackInstall,
-    grant_authority: bool,
-    installed_via: InstalledVia,
-    policy: DocumentGraphPolicy,
-) -> Result<InstallReport> {
-    install_prepared_document_pack_with_options(
-        target,
-        archive,
-        dependency_archives,
-        prepared,
-        DocumentPackInstallOptions {
-            grant_authority,
-            installed_via,
-            policy,
-            guard: None,
-        },
-    )
-    .await
+    /// The runtime whose key decides the pack's identity; `None` reads the
+    /// home's custody instead.
+    pub held: Option<&'a dyn gents_store::identity::NodeIdentity>,
 }
 
 pub async fn install_prepared_document_pack_with_options(
@@ -1645,18 +1641,20 @@ pub async fn install_prepared_document_pack_with_options(
     archive: &PackArchive,
     dependency_archives: &[&PackArchive],
     prepared: &PreparedDocumentPackInstall,
-    options: DocumentPackInstallOptions,
+    options: DocumentPackInstallOptions<'_>,
 ) -> Result<InstallReport> {
     let DocumentPackInstallOptions {
         grant_authority,
         installed_via,
         policy,
         guard,
+        held,
     } = options;
     let InstallTarget {
         access,
         owner,
         plugin_home,
+        ..
     } = *target;
     let plugin_home = plugin_home.map(crate::plugin::store::StoreWriter::home);
     let coordinate = format!(
@@ -1664,6 +1662,13 @@ pub async fn install_prepared_document_pack_with_options(
         archive.manifest().metadata.namespace,
         archive.manifest().name
     );
+    let install_identity = crate::pack::install_identity::decide_install_identity(
+        plugin_home,
+        held,
+        &coordinate,
+        crate::pack::install_identity::PackResources::of(archive),
+    )
+    .map_err(anyhow::Error::new)?;
     crate::pack::command_authority::require_command_task_grant(
         access,
         owner,
@@ -1811,6 +1816,7 @@ pub async fn install_prepared_document_pack_with_options(
                 assets,
                 dependency_assets,
                 created_collections,
+                pack_identity: install_identity,
             },
             super::super::installer_provenance(installed_via, grant_authority),
             true,
@@ -1820,12 +1826,13 @@ pub async fn install_prepared_document_pack_with_options(
 }
 
 /// What one install left in the home: its asset root, its dependencies' asset
-/// roots, and the collections it created.
+/// roots, the collections it created, and the identity it decided.
 #[derive(Default)]
 pub(super) struct HomeInstallContents {
     pub assets: String,
     pub dependency_assets: Vec<(String, String)>,
     pub created_collections: Vec<String>,
+    pub pack_identity: crate::pack::install_identity::InstallationIdentity,
 }
 
 /// Writes the home record of an install through
@@ -1843,6 +1850,7 @@ pub(super) fn record_home_install(
         assets,
         dependency_assets,
         created_collections,
+        pack_identity,
     } = contents;
     super::super::record_after_install(
         home,
@@ -1859,6 +1867,7 @@ pub(super) fn record_home_install(
             source: None,
             source_history: Vec::new(),
             created_collections,
+            pack_identity,
         },
         installed_via,
         explicit,
@@ -2081,7 +2090,7 @@ pub(super) struct DocumentPackStage {
     pub(super) variables: Option<BTreeMap<String, Option<String>>>,
     pub(super) reconfigure: bool,
     pub(super) reuse_plugins: bool,
-    pub(super) pin_migration: Option<super::pin_migration::PreparedPinMigration>,
+    pub(super) pin_migration: Option<super::PinPlan>,
     pub(super) installer_root_tools: Vec<String>,
 }
 
@@ -2107,7 +2116,7 @@ pub(crate) struct StageRecord {
     snapshot: Option<super::InstalledDependencySnapshot>,
     pub(super) variables: Option<BTreeMap<String, Option<String>>>,
     reconfigure: bool,
-    pin_migration: Option<super::pin_migration::PreparedPinMigration>,
+    pin_migration: Option<super::PinPlan>,
     /// The stage's Tools this install gave its installer's root, which its
     /// record marks.
     pub(super) installer_root_tools: Vec<String>,

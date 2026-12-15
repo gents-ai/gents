@@ -48,40 +48,15 @@ where
     )
 }
 
-pub(crate) fn loop_config(
+pub(crate) fn adopted_turn_settings(
     agent_config: &ResolvedAgent,
-    preamble: String,
-    tool_count: usize,
-    capture_scope: CaptureScopeKind,
-) -> LoopConfig {
-    let provider_input_counter = std::sync::Arc::new(
-        crate::turn::provider_input::ProviderInputCounter::new(
-            agent_config.backend_provider_kind,
-            agent_config.openai_wire_api,
-            agent_config.model_name.clone(),
-        )
-        .with_service_tier(agent_config.service_tier)
-        .with_chat_destination(gents_loop::openai_chat_wire::ChatDestination::for_base_url(
-            &agent_config.backend_endpoint,
-        ))
-        .with_plaintext_reasoning_replay(agent_config.replay_plaintext_reasoning)
-        .with_message_time_mode(agent_config.message_time_mode),
-    );
-    let context_calibration = crate::turn::provider_input::budget::ContextCalibration::prior_for(
-        provider_input_counter.profile(),
-    );
-    LoopConfig {
-        provider_call: Default::default(),
-        replay: Default::default(),
-        provider_input_counter,
-        preamble: Some(preamble),
-        context_message: None,
+) -> gents_loop::loop_stream::AdoptedTurnSettings {
+    gents_loop::loop_stream::AdoptedTurnSettings {
         temperature: agent_config.sampling.temperature,
         max_tokens: effective_max_tokens(
             agent_config.max_output_tokens,
             agent_config.sampling.max_tokens,
         ),
-        aggregate_token_budget: None,
         additional_params: authoritative_reasoning_capabilities(
             merge_optional_params(
                 merge_optional_params(
@@ -116,11 +91,52 @@ pub(crate) fn loop_config(
             agent_config.backend_provider_kind,
             agent_config.resolved_reasoning_efforts.as_deref(),
         ),
+        context_window: agent_config.context_window,
+        compaction_threshold: agent_config.compaction_threshold(),
+        provider_idle_timeout: Some(agent_config.provider_idle_timeout),
+        max_turns: agent_config.max_turns,
+    }
+}
+
+pub(crate) fn loop_config(
+    agent_config: &ResolvedAgent,
+    preamble: String,
+    tool_count: usize,
+    capture_scope: CaptureScopeKind,
+) -> LoopConfig {
+    let provider_input_counter = std::sync::Arc::new(
+        crate::turn::provider_input::ProviderInputCounter::new(
+            agent_config.backend_provider_kind,
+            agent_config.openai_wire_api,
+            agent_config.model_name.clone(),
+        )
+        .with_service_tier(agent_config.service_tier)
+        .with_chat_destination(gents_loop::openai_chat_wire::ChatDestination::for_base_url(
+            &agent_config.backend_endpoint,
+        ))
+        .with_plaintext_reasoning_replay(agent_config.replay_plaintext_reasoning)
+        .with_message_time_mode(agent_config.message_time_mode),
+    );
+    let context_calibration = crate::turn::provider_input::budget::ContextCalibration::prior_for(
+        provider_input_counter.profile(),
+    );
+    let settings = adopted_turn_settings(agent_config);
+    LoopConfig {
+        provider_call: Default::default(),
+        replay: Default::default(),
+        provider_input_counter,
+        preamble: Some(preamble),
+        context_message: None,
+        temperature: settings.temperature,
+        max_tokens: settings.max_tokens,
+        aggregate_token_budget: None,
+        additional_params: settings.additional_params,
         structured_output: None,
         tool_choice: (tool_count > 0).then_some(ToolChoice::Auto),
         configuration_guard: crate::turn::provider_input::configuration::configuration_guard(
             &agent_config.configuration,
         ),
+        turn_selection_refresh: None,
         tool_rebinding: None,
         on_rendered_request: Some(gents_inference::rendered_request::scope::arming_sink(
             capture_scope,
@@ -130,16 +146,16 @@ pub(crate) fn loop_config(
         reduction_chain_keys: Vec::new(),
         initial_turn_index: 0,
         resume_from_history: false,
-        context_window: agent_config.context_window,
-        compaction_threshold: agent_config.compaction_threshold(),
+        context_window: settings.context_window,
+        compaction_threshold: settings.compaction_threshold,
         context_calibration,
         retry_policy: CompletionRetryPolicy {
             max_rate_limit_wait: agent_config.completion_retry.max_rate_limit_wait(),
             ..CompletionRetryPolicy::scheduled_default()
         },
-        provider_idle_timeout: Some(agent_config.provider_idle_timeout),
+        provider_idle_timeout: settings.provider_idle_timeout,
         deadline: None,
-        max_turns: agent_config.max_turns,
+        max_turns: settings.max_turns,
         max_invalid_tool_calls: agent_config.max_invalid_tool_calls,
         repeated_tool_failure_limit: agent_config.repeated_tool_failure_limit,
         output_obligation_gate: None,
@@ -168,6 +184,27 @@ fn authoritative_reasoning_capabilities(
             )
         });
     Some(params)
+}
+
+/// Builds compatible turn settings for an in-flight profile adoption while
+/// preserving request-scoped provider parameters (OpenAI prompt cache key and
+/// Claude request context).
+pub(crate) fn adopted_turn_settings_for_request(
+    agent_config: &ResolvedAgent,
+    request: &AgentRequest,
+    claude_context: Option<&gents_loop::claude_messages_body::ClaudeRequestContext>,
+) -> anyhow::Result<gents_loop::loop_stream::AdoptedTurnSettings> {
+    agent_config.sampling.validate_for_provider(
+        agent_config.backend_provider_kind,
+        agent_config.openai_wire_api,
+    )?;
+    let mut settings = adopted_turn_settings(agent_config);
+    if let Some(additional_params) = request_additional_params(agent_config, request) {
+        settings.additional_params =
+            merge_optional_params(settings.additional_params.take(), Some(additional_params));
+    }
+    crate::claude_request_context::apply_params(&mut settings.additional_params, claude_context)?;
+    Ok(settings)
 }
 
 pub(crate) fn loop_config_for_request(
@@ -640,15 +677,23 @@ fn request_additional_params(
     agent_config: &ResolvedAgent,
     request: &AgentRequest,
 ) -> Option<serde_json::Value> {
+    let responses = agent_config.openai_wire_api == OpenAiWireApi::Responses;
     match agent_config.backend_provider_kind {
         BackendProviderKind::OpenAiCompatible | BackendProviderKind::Vllm => {
-            openai_cache_scope_params(request)
+            if responses {
+                prompt_cache_key_params(request)
+            } else {
+                openai_cache_scope_params(request)
+            }
         }
-        BackendProviderKind::ChatGptCodex => {
-            let scope = normalize_cache_scope(request.session_id.as_str())
-                .or_else(|| normalize_cache_scope(request.request_id.as_str()))?;
-            Some(serde_json::json!({ "prompt_cache_key": scope }))
+        BackendProviderKind::XaiGrokOAuth => {
+            if responses {
+                prompt_cache_key_params(request)
+            } else {
+                None
+            }
         }
+        BackendProviderKind::ChatGptCodex => prompt_cache_key_params(request),
         BackendProviderKind::ClaudeCliSubscription => {
             let session = normalize_cache_scope(request.session_id.as_str())?;
             Some(
@@ -656,7 +701,6 @@ fn request_additional_params(
             )
         }
         BackendProviderKind::OpenRouter
-        | BackendProviderKind::XaiGrokOAuth
         | BackendProviderKind::AnthropicApiKey
         | BackendProviderKind::ClaudeBedrock
         | BackendProviderKind::ClaudeVertex
@@ -668,10 +712,116 @@ fn request_additional_params(
     }
 }
 
+fn prompt_cache_key_params(request: &AgentRequest) -> Option<serde_json::Value> {
+    let scope = normalize_cache_scope(request.session_id.as_str())
+        .or_else(|| normalize_cache_scope(request.request_id.as_str()))?;
+    Some(serde_json::json!({ "prompt_cache_key": scope }))
+}
+
 fn openai_cache_scope_params(request: &AgentRequest) -> Option<serde_json::Value> {
     let scope = normalize_cache_scope(request.session_id.as_str())
         .or_else(|| normalize_cache_scope(request.request_id.as_str()))?;
     Some(serde_json::json!({ "user": scope }))
+}
+
+/// Loads durable per-session cache freshness evidence from the newest
+/// provider-reached `InferenceCall` (`started_at != null`) for this
+/// `(node_did, agent_did, session_id, model_name, backend_id)` route.
+/// Storage or decode errors return `CacheEvidence::Unknown`, which classifies
+/// fail-closed as `.Warm` (never silently `.NoPriorTouch`).
+pub(crate) async fn load_session_cache_evidence(
+    access: &gents_store::config_client::ConfigAccess,
+    agent_config: &ResolvedAgent,
+    node_did: &str,
+    session_id: &str,
+) -> (
+    gents_loop::compaction::prune_cursor::CacheEvidence,
+    Option<DateTime<Utc>>,
+) {
+    use gents_loop::compaction::prune_cursor::{
+        effective_ttl_seconds, CacheEvidence, OpenAiRetention,
+    };
+
+    let backend_filter = agent_config
+        .backend_id
+        .as_deref()
+        .filter(|id| !id.trim().is_empty())
+        .map(|id| {
+            format!(
+                r#", {{ backend_id: {{ _eq: "{}" }} }}"#,
+                escape_graphql_string(id)
+            )
+        })
+        .unwrap_or_default();
+    let query = format!(
+        r#"{{
+            InferenceCall(
+                filter: {{ _and: [
+                    {{ node_did: {{ _eq: "{}" }} }},
+                    {{ agent_did: {{ _eq: "{}" }} }},
+                    {{ session_id: {{ _eq: "{}" }} }},
+                    {{ model_name: {{ _eq: "{}" }} }},
+                    {{ call_kind: {{ _eq: "inference" }} }},
+                    {{ started_at: {{ _neq: null }} }}{backend_filter}
+                ] }},
+                order: [{{ started_at: DESC }}, {{ call_seq: DESC }}],
+                limit: 1
+            ) {{
+                started_at
+            }}
+        }}"#,
+        escape_graphql_string(node_did),
+        escape_graphql_string(&agent_config.agent_did),
+        escape_graphql_string(session_id),
+        escape_graphql_string(&agent_config.model_name),
+    );
+    let response = match access.execute(&query).await {
+        Ok(resp) => resp,
+        Err(error) => {
+            tracing::warn!(
+                session_id,
+                error = format!("{error:#}"),
+                "loading session cache freshness evidence failed; treating cache as unknown/warm"
+            );
+            return (CacheEvidence::Unknown, None);
+        }
+    };
+    let Some(rows) = response
+        .get("data")
+        .and_then(|data| data.get("InferenceCall"))
+        .and_then(serde_json::Value::as_array)
+    else {
+        return (CacheEvidence::Unknown, None);
+    };
+    let Some(newest) = rows.first() else {
+        return (CacheEvidence::NoPriorTouch, None);
+    };
+    let Some(started_str) = newest.get("started_at").and_then(serde_json::Value::as_str) else {
+        return (CacheEvidence::Unknown, None);
+    };
+    let Ok(started_at) =
+        DateTime::parse_from_rfc3339(started_str.trim()).map(|dt| dt.with_timezone(&Utc))
+    else {
+        return (CacheEvidence::Unknown, None);
+    };
+    let Ok(started_at_sec) = u64::try_from(started_at.timestamp()) else {
+        return (CacheEvidence::Unknown, None);
+    };
+    let write_ttl_sec = effective_ttl_seconds(
+        agent_config.backend_provider_kind.as_str(),
+        agent_config.backend_provider_kind == BackendProviderKind::ClaudeCliSubscription,
+        true,
+        false,
+        OpenAiRetention::Default30m,
+        agent_config.compaction_prune_cache_ttl_seconds(),
+    );
+    (
+        CacheEvidence::Touched {
+            started_at_sec,
+            write_ttl_sec,
+        },
+        Some(started_at),
+    )
 }
 
 fn normalize_cache_scope(value: &str) -> Option<String> {

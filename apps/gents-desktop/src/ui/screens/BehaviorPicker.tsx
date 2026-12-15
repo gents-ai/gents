@@ -199,7 +199,7 @@ function MountedAgentPicker({
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 gap-1.5 px-1.5 text-xs font-normal"
+              className="h-7 min-w-0 shrink gap-1.5 px-1.5 text-xs font-normal"
             />
           }
           aria-label="Agent"
@@ -208,11 +208,11 @@ function MountedAgentPicker({
             name={chosen.displayName}
             agentDid={chosen.agentDid}
             shared={isShared(shared, chosen.displayName)}
-            className="size-5 text-[9px]"
+            className="size-5 shrink-0 text-[9px]"
           />
-          <span>{chosen.displayName}</span>
+          <span className="truncate">{chosen.displayName}</span>
           {tail(chosen)}
-          <ChevronDown className="size-3 text-muted-foreground" />
+          <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
         </PopoverTrigger>
         <PopoverContent
           ref={popover.popupRef}

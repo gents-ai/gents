@@ -1,4 +1,0 @@
----- MODULE MCRecordedNodeStartStaleFile ----
-EXTENDS RecordedNodeStart
-
-====

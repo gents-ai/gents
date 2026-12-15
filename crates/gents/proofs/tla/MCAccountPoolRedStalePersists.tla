@@ -1,3 +1,0 @@
----- MODULE MCAccountPoolRedStalePersists ----
-EXTENDS AccountPool
-====

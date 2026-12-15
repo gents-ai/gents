@@ -3,7 +3,10 @@ use std::path::PathBuf;
 use anyhow::Result;
 
 use super::terminal::request_failure_reason;
-use super::{AgentDaemon, HandleRequestOutcome, RequestInterruptionSource, ShutdownDrainFailure};
+use super::{
+    managed_agent_access, AgentDaemon, HandleRequestOutcome, RequestInterruptionSource,
+    ShutdownDrainFailure,
+};
 use gents_loop::provider::ProviderModel;
 use gents_observe::observe::runtime_trace::{
     record_current_failure_class, record_current_request_outcome,
@@ -23,23 +26,30 @@ where
     ) -> Result<(
         Vec<gents_documents::TaskHook>,
         PathBuf,
-        Option<gents_toolcalls::call::task_hooks::TaskHookRecordHandle>,
+        Option<gents_tools::task_hooks::TaskHookRecordHandle>,
         bool,
-        Option<Vec<gents_toolcalls::call::task_hooks::HookAttempt>>,
+        Option<Vec<gents_tools::task_hooks::HookAttempt>>,
     )> {
-        let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-            self.node.clone(),
-            identity::Did::new(&self.agent_config.agent_did)?,
-            self.agent_config.agent_identity.as_ref(),
-        )?;
+        let access =
+            managed_agent_access(&self.node, &self.agent_config, &self.agent_config.agent_did)?;
         let (hooks, task_owned) =
-            gents_toolcalls::call::task_hooks::resolve_request_task_hooks(&access, request).await?;
+            gents_tools::task_hooks::resolve_request_task_hooks(&access, request).await?;
         if resumed_from_backend && task_owned {
             let (record, handle, before) = self
                 .background_execution_registry
                 .task_hook_records()
                 .resume(&request.doc_id, &request.request_id, &request.node_did)
                 .await?;
+            if !record.hooks.is_empty() {
+                anyhow::ensure!(
+                    self.tool_config.permits_host_bash_write(),
+                    "task hooks require host.bash write access"
+                );
+                anyhow::ensure!(
+                    record.cwd.is_absolute(),
+                    "task hooks require an admitted absolute host root"
+                );
+            }
             if let Some(guard) = &record.root_guard {
                 guard
                     .validate(&self.node, self.agent_config.agent_identity.as_ref())
@@ -54,16 +64,23 @@ where
             request.agent_did == self.agent_config.agent_did,
             "task hook request does not belong to the selected Agent"
         );
-        let cwd = self.task_hook_cwd().await?;
+        let host_bash_write = self.tool_config.permits_host_bash_write();
+        let cwd = if hooks.is_empty() {
+            PathBuf::new()
+        } else {
+            anyhow::ensure!(host_bash_write, "task hooks require host.bash write access");
+            self.task_hook_cwd().await?
+        };
         let record = self
             .background_execution_registry
             .task_hook_records()
-            .begin(gents_toolcalls::call::task_hooks::TaskHookRecord {
+            .begin(gents_tools::task_hooks::TaskHookRecord {
                 request_doc_id: request.doc_id.clone(),
                 request_id: request.request_id.clone(),
                 node_did: request.node_did.clone(),
                 agent_did: self.agent_config.agent_did.clone(),
                 cwd: cwd.clone(),
+                host_bash_write,
                 root_guard: self.root_execution_guard.clone(),
                 hooks: hooks.clone(),
                 attempts: Vec::new(),
@@ -71,20 +88,39 @@ where
         Ok((hooks, cwd, Some(record), task_owned, None))
     }
 
-    /// Task hooks run from the agent_config's host-tools root or the runtime
-    /// cwd when it has none; a hook never runs inside the request's workspace
-    /// overlay while workspace integration remains an open design question.
+    /// Task hooks run only from an admitted host root; never fall back to the
+    /// daemon process's working directory.
     async fn task_hook_cwd(&self) -> Result<PathBuf> {
         if let Some(guard) = &self.root_execution_guard {
             guard
                 .validate(&self.node, self.agent_config.agent_identity.as_ref())
                 .await?;
-            if let Some(root) = guard.selected_root.clone() {
-                return Ok(root);
-            }
+            let root = guard.selected_root.clone().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "task hooks require an admitted host workspace root; refusing to fall back to the daemon working directory"
+                )
+            })?;
+            anyhow::ensure!(
+                root.is_absolute(),
+                "task hooks require an admitted absolute host root"
+            );
+            return Ok(root);
         }
-        std::env::current_dir()
-            .map_err(|error| anyhow::anyhow!("resolving the runtime cwd for a task hook: {error}"))
+        if let Some(root) = self
+            .tool_config
+            .host_tools()
+            .write_root()
+            .or_else(|| self.tool_config.host_tools().bash_write_root())
+        {
+            anyhow::ensure!(
+                root.is_absolute(),
+                "task hooks require an admitted absolute host root"
+            );
+            return Ok(root.to_path_buf());
+        }
+        anyhow::bail!(
+            "task hooks require an admitted host workspace root; refusing to fall back to the daemon working directory"
+        )
     }
 
     /// Runs the owned work and its workspace completion; terminalization stays
@@ -94,20 +130,29 @@ where
         lifecycle: &mut RequestLifecycle,
         stream_writer: &DefraStreamWriter,
         request: &AgentRequest,
-        shutdown: nuclei::sync::watch::Receiver<bool>,
-        interrupt_rx: nuclei::sync::watch::Receiver<
-            Option<gents_session::request::interrupt::InterruptIntent>,
-        >,
-        hook_record: Option<&gents_toolcalls::call::task_hooks::TaskHookRecordHandle>,
+        scope: OwnedWorkScope<'_>,
     ) -> OwnedWorkOutcome {
-        use gents_toolcalls::call::task_hooks::TaskAgentResult;
+        use gents_tools::task_hooks::TaskAgentResult;
+
+        let OwnedWorkScope {
+            shutdown,
+            interrupt_rx,
+            hook_record,
+            worker,
+        } = scope;
 
         // Erased so the agent loop's `Send` proof restarts here: through the
         // request, inference, tool-call and store futures the inline proof
         // sits at the trait solver's recursion limit.
         let work: std::pin::Pin<
             Box<dyn std::future::Future<Output = Result<HandleRequestOutcome>> + Send + '_>,
-        > = Box::pin(self.handle_request(lifecycle, stream_writer, shutdown, interrupt_rx.clone()));
+        > = Box::pin(self.handle_request(
+            lifecycle,
+            stream_writer,
+            shutdown,
+            interrupt_rx.clone(),
+            worker,
+        ));
         let result = work.await;
 
         match result {
@@ -172,21 +217,39 @@ where
             Ok(HandleRequestOutcome::Interrupted(source)) => OwnedWorkOutcome::Interrupted(source),
             Ok(
                 HandleRequestOutcome::FailedAfterResponse(error)
-                | HandleRequestOutcome::BackendUnavailable(error),
+                | HandleRequestOutcome::BackendUnavailable(error)
+                | HandleRequestOutcome::ConfigurationUnavailable(error),
             ) if lost_execution_ownership(lifecycle, &error).await => {
                 tracing::warn!(request_id = %request.request_id, %error, "request work stopped after execution ownership loss");
                 OwnedWorkOutcome::OwnershipLost
             }
-            Ok(HandleRequestOutcome::BackendUnavailable(error)) => {
+            Ok(
+                outcome @ (HandleRequestOutcome::BackendUnavailable(_)
+                | HandleRequestOutcome::ConfigurationUnavailable(_)),
+            ) => {
+                let (configuration_wait, error) = match outcome {
+                    HandleRequestOutcome::BackendUnavailable(error) => (false, error),
+                    HandleRequestOutcome::ConfigurationUnavailable(error) => (true, error),
+                    _ => unreachable!(),
+                };
                 if let Some(record) = hook_record {
                     if let Err(persist_error) = record.work_started().await {
                         return OwnedWorkOutcome::observed(TaskAgentResult::Failure,
                             Some(format!("could not retain task hook state before provider recovery: {persist_error}")), true);
                     }
                 }
-                match lifecycle.park_for_backend().await {
+                let parked = if configuration_wait {
+                    lifecycle.park_for_configuration().await
+                } else {
+                    lifecycle.park_for_backend().await
+                };
+                match parked {
                     Ok(true) => {
-                        record_current_request_outcome("waiting_for_backend");
+                        record_current_request_outcome(if configuration_wait {
+                            "waiting_for_configuration"
+                        } else {
+                            "waiting_for_backend"
+                        });
                         OwnedWorkOutcome::Parked
                     }
                     Ok(false) if interrupt_rx.borrow().is_some() => {
@@ -271,12 +334,23 @@ async fn lost_execution_ownership(lifecycle: &RequestLifecycle, error: &anyhow::
     matches!(lifecycle.owns_execution().await, Ok(false))
 }
 
+/// The stop signals, hook record and worker permit one request's owned work
+/// runs under.
+pub(super) struct OwnedWorkScope<'a> {
+    pub(super) shutdown: nuclei::sync::watch::Receiver<bool>,
+    pub(super) interrupt_rx:
+        nuclei::sync::watch::Receiver<Option<gents_session::request::interrupt::InterruptIntent>>,
+    pub(super) hook_record: Option<&'a gents_tools::task_hooks::TaskHookRecordHandle>,
+    pub(super) worker:
+        Option<&'a std::sync::Arc<crate::runtime::agent::worker_capacity::WorkerLease>>,
+}
+
 pub(super) enum OwnedWorkOutcome {
     Interrupted(RequestInterruptionSource),
     Parked,
     UncertainParking(anyhow::Error),
     Observed {
-        observation: gents_toolcalls::call::task_hooks::TaskAgentResult,
+        observation: gents_tools::task_hooks::TaskAgentResult,
         reason: Option<String>,
         release_writer_binding: bool,
     },
@@ -286,7 +360,7 @@ pub(super) enum OwnedWorkOutcome {
 
 impl OwnedWorkOutcome {
     pub(super) fn observed(
-        observation: gents_toolcalls::call::task_hooks::TaskAgentResult,
+        observation: gents_tools::task_hooks::TaskAgentResult,
         reason: Option<String>,
         release_writer_binding: bool,
     ) -> Self {
@@ -297,15 +371,15 @@ impl OwnedWorkOutcome {
         }
     }
 
-    pub(super) fn observation(&self) -> gents_toolcalls::call::task_hooks::TaskAgentResult {
+    pub(super) fn observation(&self) -> gents_tools::task_hooks::TaskAgentResult {
         match self {
-            Self::Interrupted(_) => gents_toolcalls::call::task_hooks::TaskAgentResult::Cancelled,
+            Self::Interrupted(_) => gents_tools::task_hooks::TaskAgentResult::Cancelled,
             Self::Parked | Self::UncertainParking(_) => {
-                gents_toolcalls::call::task_hooks::TaskAgentResult::Parked
+                gents_tools::task_hooks::TaskAgentResult::Parked
             }
             Self::Observed { observation, .. } => *observation,
             Self::OwnershipLost | Self::DrainFailed(_) => {
-                gents_toolcalls::call::task_hooks::TaskAgentResult::Interrupted
+                gents_tools::task_hooks::TaskAgentResult::Interrupted
             }
         }
     }

@@ -18,15 +18,15 @@ def cases : List Case :=
       [.nativeStarted, .callerCancelled, .accessReleased, .gateReleaseRequested,
         .nativeReturned, .gateReleaseRequested]⟩
   , ⟨"readonly_transaction_cleanup_retains_claim", readOnlyTransaction,
-      [.nativeStarted, .callerTimedOut, .transactionDropped, .accessReleased,
+      [.nativeStarted, .executeStepElapsed, .callerTimedOut, .transactionDropped, .accessReleased,
         .rollbackReturned, .gateReleaseRequested, .nativeReturned, .rollbackReturned,
         .gateReleaseRequested]⟩
   , ⟨"mutation_transaction_cleanup_retains_claim", mutationTransaction,
-      [.nativeStarted, .callerTimedOut, .transactionDropped, .accessReleased,
+      [.nativeStarted, .executeStepElapsed, .callerTimedOut, .transactionDropped, .accessReleased,
         .rollbackReturned, .gateReleaseRequested, .nativeReturned, .rollbackReturned,
         .gateReleaseRequested]⟩
   , ⟨"periodic_renewal_retains_claim_without_mutex", periodicRenewal,
-      [.nativeStarted, .callerTimedOut, .renewalAttemptReturned, .renewalRequested,
+      [.nativeStarted, .executeStepElapsed, .renewalAttemptReturned, .renewalRequested,
         .transactionDropped, .accessReleased, .nativeReturned, .rollbackReturned]⟩
   , ⟨"schema_future_timeout_retains_claim_until_return", claimedSchema,
       [.nativeStarted, .callerTimedOut, .accessReleased, .gateReleaseRequested,
@@ -106,8 +106,8 @@ def storeScenario : Family TraceInput (List StoreView) where
     [ traceOf "auto_commit_cancel_retains_claim" [0, 1, 2, 3]
     , traceOf "claimed_read_timeout_retains_claim" [0, 1, 2, 3]
     , traceOf "schema_future_timeout_retains_claim_until_return" [0, 1, 2, 3]
-    , traceOf "readonly_transaction_cleanup_retains_claim" [0, 1, 2, 3, 5]
-    , traceOf "mutation_transaction_cleanup_retains_claim" [0, 1, 2, 3, 5]
+    , traceOf "readonly_transaction_cleanup_retains_claim" [0, 1, 2, 3, 4, 6]
+    , traceOf "mutation_transaction_cleanup_retains_claim" [0, 1, 2, 3, 4, 6]
     , traceOf "periodic_renewal_retains_claim_without_mutex" [0, 1, 2, 3, 5]
     , traceOf "committed_transaction_keeps_live_access_claim" [2, 3] ]
   model := fun i => i.checkpoints.map fun index =>
@@ -118,7 +118,7 @@ def storeScenario : Family TraceInput (List StoreView) where
 cleanup is paused, so the native return is observable before cleanup ends. -/
 @[conformance_family]
 def threadDropScenario : Family TraceInput (List StoreView) where
-  inputs := [traceOf "mutation_transaction_cleanup_retains_claim" [1, 3, 5, 6]]
+  inputs := [traceOf "mutation_transaction_cleanup_retains_claim" [2, 4, 6, 7]]
   model := fun i => i.checkpoints.map fun index =>
     let s := observedAt i.lane i.events index
     { claimHeld := claimHeld s, mutationGateHeld := s.mutationGateHeld }

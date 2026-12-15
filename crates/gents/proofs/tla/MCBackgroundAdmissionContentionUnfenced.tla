@@ -1,4 +1,0 @@
----- MODULE MCBackgroundAdmissionContentionUnfenced ----
-EXTENDS BackgroundAdmissionContention
-
-====

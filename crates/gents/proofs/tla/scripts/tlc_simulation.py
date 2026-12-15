@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from tla_check import TLA, cfg_sections, expectation, module_files, parse, tlc_command
+from tla_check import TLA, cfg_sections, checked_module, expectation, module_files, parse, tlc_command
 import tlc_trace
 
 
@@ -44,7 +44,7 @@ def model_values(value):
 
 def named_steps(tlc, cfg, directory, samples, bindings, selectors):
     names = sorted(set(model_values(bindings)))
-    lines = ["---- MODULE SamplePath ----", f"EXTENDS {cfg.stem}, TLC"]
+    lines = ["---- MODULE SamplePath ----", f"EXTENDS {checked_module(cfg)}, TLC"]
     if names:
         lines.append("CONSTANTS " + ", ".join(names))
     predicates = [f"SampleState{i}" for i in range(len(samples))]
@@ -124,7 +124,7 @@ def generate(tlc, spec, cfg, seed, depth, count, offset=0):
         directory = Path(temp)
         for module in module_files(cfg):
             (directory / module.name).symlink_to(module)
-        command = tlc_command(tlc.java, tlc.jar, tlc.heap, directory, cfg, cfg.stem)
+        command = tlc_command(tlc.java, tlc.jar, tlc.heap, directory, cfg, checked_module(cfg))
         command.insert(1, "-Dtlc2.tool.Simulator.experimentalLiveness=true")
         command[-1:-1] = ["-simulate", f"num={count},file=sample", "-depth", str(depth), "-seed", str(seed)]
         done = subprocess.run(command, cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

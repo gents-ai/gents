@@ -628,6 +628,36 @@ theorem cursor_rebinding_replaces_the_selected_writer :
     [Household.allowed 5 rebound "agent" "configuration" "cursor" "update",
      Household.allowed 5 rebound "sibling" "configuration" "cursor" "update"] = [false, true] := by native_decide
 
+/-- A tenant-scoped consumer seeds its `EventSourceCursor` parented strictly to
+its `Tenant` (`tenant_parent -> tenants:<doc>`), never the shared `Node`. The
+tenant owner and selected Agent hold read/update authority while sibling tenants
+and unrelated node operators see nothing. -/
+def publishTenantEventCursor (state : Household.State)
+    (creator cursor tenant agent : String) (fresh committed : Bool) : Household.State :=
+  if fresh && committed then
+    let created := Household.directCreate state creator "configuration" cursor true true
+    let parented := Household.apply created (.grantAs creator
+      ⟨"configuration", cursor, "tenant_parent", .object "tenants" tenant⟩)
+    Household.apply parented (.grantAs creator
+      ⟨"configuration", cursor, "writer", .actor agent⟩)
+  else state
+
+theorem tenant_event_cursor_isolates_sibling_and_grants_tenant_owner_and_writer :
+    let state : Household.State :=
+      { objects := [⟨"nodes", "node", "operator"⟩, ⟨"tenants", "tenantA", "runtime"⟩, ⟨"tenants", "tenantB", "runtime"⟩]
+      , relations := [⟨"tenants", "tenantA", "tenant_owner", .actor "userA"⟩,
+                      ⟨"tenants", "tenantB", "tenant_owner", .actor "userB"⟩]
+      , enrolled := [] }
+    let published := publishTenantEventCursor state "userA" "cursorA" "tenantA" "agentA" true true
+    [Household.allowed 5 published "userA" "configuration" "cursorA" "read",
+     Household.allowed 5 published "userA" "configuration" "cursorA" "update",
+     Household.allowed 5 published "agentA" "configuration" "cursorA" "read",
+     Household.allowed 5 published "agentA" "configuration" "cursorA" "update",
+     Household.allowed 5 published "userB" "configuration" "cursorA" "read",
+     Household.allowed 5 published "userB" "configuration" "cursorA" "update",
+     Household.allowed 5 published "operator" "configuration" "cursorA" "read"] =
+    [true, true, true, true, false, false, false] := by native_decide
+
 /-- A source-collection change moves a consumer to a distinct cursor. The
 old writer is revoked and a fresh cursor is seeded in the same transaction;
 if the destination already exists, its owner must separately grant access. -/

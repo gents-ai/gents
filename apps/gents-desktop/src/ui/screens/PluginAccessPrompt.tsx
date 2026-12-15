@@ -64,7 +64,7 @@ export function PluginAccessPrompt() {
         void refresh();
       }
     }
-  }, [actions]);
+  }, [actions, asks]);
 
   useEffect(() => {
     active.current = false;
@@ -122,7 +122,7 @@ export function PluginAccessPrompt() {
       unlisten?.();
       void subscription?.then(unregister, () => {});
     };
-  }, [actions, refresh]);
+  }, [actions, refresh, asks]);
 
   /* A question is answered here. While a plugin's page has focus in a
      window of its own, the person would not see it, so the main window
@@ -178,6 +178,8 @@ export function PluginAccessPrompt() {
                   {shortPath(question.subject.cwd, { home })}
                 </span>
                 .
+                {question.subject.networkMode === "loopback" &&
+                  " Network access is limited to localhost. On macOS, servers listening on all interfaces may accept LAN connections."}
               </>
             ) : null}
           </DialogDescription>

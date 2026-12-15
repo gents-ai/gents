@@ -1,0 +1,4 @@
+---- MODULE MCAgentWorkersReturningRace ----
+EXTENDS AgentWorkers
+
+====

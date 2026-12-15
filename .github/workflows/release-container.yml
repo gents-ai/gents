@@ -471,10 +471,11 @@ jobs:
               javy --version
               wasm-opt --version
               (cd /opt/gents/src/target/core-packs && sha256sum -c SHA256SUMS-core-packs.txt)
-              test -f /opt/gents/src/scripts/evals/run-ladder.sh
               test -f /opt/gents/src/LICENSE
-              test -d /opt/gents/suites
-              test -z "$(ls -A /opt/gents/suites)"
+              test -d /eval/home
+              test -d /workspace
+              test ! -e /opt/gents/suites
+              test ! -e /opt/gents/src/scripts/evals
             '
 
       - name: Publish eval summary

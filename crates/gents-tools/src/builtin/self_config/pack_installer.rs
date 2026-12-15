@@ -33,6 +33,7 @@ impl PackInstaller {
             registry_url: self.core.registry_url(),
             store: self.store.as_ref(),
             grants_authority: self.core.held_grants().pack_authority,
+            runtime: self.core.runtime_identity().ok(),
         }
     }
 
@@ -310,20 +311,6 @@ impl PackInstaller {
             self.plugins_pack(verb, &args, &distribution, true).await
         }
     }
-}
-
-/// The Tools edit that sets `conflict`'s selecting Tools to `integrations`.
-pub fn pin_edit(conflict: &PluginPinConflict, integrations: &Value) -> Vec<String> {
-    vec![
-        "tools".to_owned(),
-        "edit".to_owned(),
-        "--agent".to_owned(),
-        conflict.agent.clone(),
-        "--shared".to_owned(),
-        "acknowledge".to_owned(),
-        "--set".to_owned(),
-        format!("integrations={integrations}"),
-    ]
 }
 
 /// The `tools update` that moves `conflict`'s pins to the replacement. The

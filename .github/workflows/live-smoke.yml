@@ -94,7 +94,7 @@ jobs:
 
       - name: Build live bridge runner
         run: |
-          cargo build -p gents-desktop-tauri --bin bridge_runner
+          cargo build -p gents-desktop-tauri --features live-runner --bin bridge_runner
           echo "GENTS_TAURI_LIVE_RUNNER_BINARY=$CARGO_TARGET_DIR/debug/bridge_runner" >> "$GITHUB_ENV"
 
       - name: Run live desktop chat smoke
@@ -158,7 +158,7 @@ jobs:
 
       - name: Build live bridge runner
         run: |
-          cargo build -p gents-desktop-tauri --bin bridge_runner
+          cargo build -p gents-desktop-tauri --features live-runner --bin bridge_runner
           echo "GENTS_TAURI_LIVE_RUNNER_BINARY=$CARGO_TARGET_DIR/debug/bridge_runner" >> "$GITHUB_ENV"
 
       - name: Install Playwright browser

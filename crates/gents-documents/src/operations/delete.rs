@@ -197,6 +197,54 @@ async fn delete_step_in_txn(
     }
 }
 
+/// Previews deleting `targets` of `owner` inside the caller's transaction.
+pub async fn preview_delete_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    targets: &[(Collection, String)],
+    actor: OperationActor,
+    policy: &dyn AdvertisedProfilePolicy,
+) -> Result<DocumentDeletePreview, OperationFailure<DocumentDeleteError>> {
+    let plan = removal_plan(owner, targets).map_err(OperationFailure::Operation)?;
+    let request = DeleteRequest {
+        owner,
+        targets,
+        plan: &plan,
+        actor,
+        step: DeleteStep::Preview,
+        expected_digest: None,
+    };
+    match delete_step_in_txn(txn, &request, policy).await {
+        Ok(receipt) => Ok(DocumentDeletePreview::Admitted(receipt)),
+        Err(OperationFailure::Operation(error)) => match error.refusal() {
+            Some(refusal) => Ok(DocumentDeletePreview::Refused { refusal, error }),
+            None => Err(OperationFailure::Operation(error)),
+        },
+        Err(other) => Err(other),
+    }
+}
+
+/// Deletes exactly `targets` of `owner` inside the caller's transaction.
+pub async fn delete_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    targets: &[(Collection, String)],
+    actor: OperationActor,
+    expected_digest: Option<&str>,
+    policy: &dyn AdvertisedProfilePolicy,
+) -> Result<DocumentDeleteReceipt, OperationFailure<DocumentDeleteError>> {
+    let plan = removal_plan(owner, targets).map_err(OperationFailure::Operation)?;
+    let request = DeleteRequest {
+        owner,
+        targets,
+        plan: &plan,
+        actor,
+        step: DeleteStep::Commit,
+        expected_digest,
+    };
+    delete_step_in_txn(txn, &request, policy).await
+}
+
 /// Deletes exactly `targets` of `owner` in one transaction.
 pub async fn delete(
     access: &ConfigAccess,

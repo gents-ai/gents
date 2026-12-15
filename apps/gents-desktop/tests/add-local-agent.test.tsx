@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopApp } from "../src/hooks/desktopApp";
-import { renderIn, testApp } from "./app-fixture";
+import { renderIn, renderRouted, testApp } from "./app-fixture";
+import { navigate, parseRoute, pathFor } from "../src/ui/lib/router";
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast }));
@@ -13,7 +14,7 @@ import type {
   ManagedServerStatus,
 } from "@source-inc/gents-desktop-client";
 import { DEFAULT_NODE_NAME } from "@source-inc/gents-desktop-fleet";
-import { AgentsScreen } from "../src/ui/screens/AgentsScreen";
+import { AgentsScreen, LocalNodeSettings } from "../src/ui/screens/AgentsScreen";
 import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
@@ -124,6 +125,112 @@ describe("Add node enrollment", () => {
     expect(screen.queryByText("Remote connect")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Back/ }));
     expect(screen.getByText("Remote")).toBeVisible();
+  });
+
+  const absentLocal = (app: DesktopApp) => {
+    const snapshot = app.stores.client.getState().snapshot!;
+    app.stores.client.setState({
+      snapshot: {
+        ...snapshot,
+        bootstrap: {
+          ...snapshot.bootstrap,
+          initConfigStatus: "absent",
+          initNodeDid: null,
+          nodeHomeExists: false,
+        },
+      },
+    });
+  };
+  /* the sessions page, then whatever place the menu bar menu opened */
+  const fromSessions = (app: DesktopApp, place: string) => {
+    const view = renderRouted(app, { name: "sessions" }, (route) =>
+      route.name === "localNodeSetup" ? (
+        <AgentsScreen setUpLocal />
+      ) : route.name === "localNodeSettings" ? (
+        <LocalNodeSettings />
+      ) : route.name === "nodes" ? (
+        <AgentsScreen />
+      ) : (
+        <p>{pathFor(route)}</p>
+      ),
+    );
+    act(() => navigate(parseRoute(place)));
+    return view;
+  };
+
+  it("keeps setup opened from its own place open while setup configures the node", async () => {
+    const { app } = fleet([remote]);
+    absentLocal(app);
+    const { nav } = fromSessions(app, "/local-node/setup");
+    expect(screen.getByText("Local node")).toBeVisible();
+    expect(screen.queryByText("Remote")).not.toBeInTheDocument();
+
+    /* what setup's own provisioning does to the snapshot */
+    act(() => {
+      const snapshot = app.stores.client.getState().snapshot!;
+      app.stores.client.setState({
+        snapshot: {
+          ...snapshot,
+          bootstrap: {
+            ...snapshot.bootstrap,
+            initConfigStatus: "configured",
+            initNodeDid: FORGE_DID,
+          },
+        },
+      });
+    });
+    expect(screen.getByText("Local node")).toBeVisible();
+    expect(screen.queryByText("Remote")).not.toBeInTheDocument();
+    expect(nav().route).toEqual({ name: "localNodeSetup" });
+
+    await userEvent.click(screen.getByRole("button", { name: /Back/ }));
+    expect(screen.getByText("Remote")).toBeVisible();
+    expect(nav().route).toEqual({ name: "nodes" });
+    act(() => nav().back());
+    expect(nav().route).toEqual({ name: "sessions" });
+  });
+
+  it("gives way to the local node's own page once it is configured", () => {
+    const { app } = fleet([forge]);
+    const { nav } = fromSessions(app, "/local-node/setup");
+    expect(nav().route).toEqual({
+      name: "agent",
+      nodeDid: FORGE_DID,
+      section: "agent",
+    });
+    act(() => nav().back());
+    expect(nav().route).toEqual({ name: "sessions" });
+  });
+
+  it("opens the local node's settings where its row's Configure goes", () => {
+    /* its configuration unread here, so its row asks for no setup */
+    const { app } = fleet([forge]);
+    const { nav } = fromSessions(app, "/local-node/settings");
+    expect(nav().route).toEqual({
+      name: "agent",
+      nodeDid: FORGE_DID,
+      section: "agent",
+    });
+    act(() => nav().back());
+    expect(nav().route).toEqual({ name: "sessions" });
+  });
+
+  it("opens the local node's inference while its row says setup is needed", () => {
+    /* read here, with no inference set up */
+    const { app } = fleet([forge], [FORGE_DID]);
+    const { nav } = fromSessions(app, "/local-node/settings");
+    expect(nav().route).toEqual({
+      name: "agent",
+      nodeDid: FORGE_DID,
+      section: "inference",
+    });
+  });
+
+  it("opens the nodes page for settings when this machine has no node", () => {
+    const { app } = fleet([remote]);
+    absentLocal(app);
+    const { nav } = fromSessions(app, "/local-node/settings");
+    expect(nav().route).toEqual({ name: "nodes" });
   });
 
   it.each([[forge], [remote]])(

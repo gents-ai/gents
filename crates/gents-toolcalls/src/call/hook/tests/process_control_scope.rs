@@ -41,7 +41,7 @@ async fn unowned_live_process_group_keeps_the_retained_owner_record() {
         registry.process_records.remove("stale-doc");
     }
 }
-use crate::test_support::doubles::PendingTool;
+use gents_plugin_exec::test_support::doubles::PendingTool;
 use gents_store::identity::NodeIdentity;
 
 fn slow_pending_tool() -> PendingTool {

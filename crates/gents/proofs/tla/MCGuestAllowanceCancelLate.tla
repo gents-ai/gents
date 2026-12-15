@@ -1,4 +1,0 @@
----- MODULE MCGuestAllowanceCancelLate ----
-EXTENDS GuestAllowance
-
-====

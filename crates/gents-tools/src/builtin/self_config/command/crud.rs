@@ -2,7 +2,10 @@ use super::*;
 use gents_session::session::output_render::{ordered, Ordered};
 
 pub(super) fn resource_target(resource: &str) -> Option<SelfConfigTarget> {
-    cleanup_target(resource).ok()
+    match cleanup_target(resource).ok()? {
+        cleanup::CleanupTarget::Document(target) => Some(target),
+        cleanup::CleanupTarget::Source => None,
+    }
 }
 
 impl ConfigCommandTool {
@@ -85,7 +88,6 @@ impl ConfigCommandTool {
                 | "execution"
                 | "agent-target"
                 | "page"
-                | "plugin-source"
         );
         let handled = match verb {
             "list" | "update" => true,
@@ -231,11 +233,15 @@ impl ConfigCommandTool {
                 bound = true;
             }
         }
+        let is_node_tier = self.caller_is_node_tier().await?;
         let mut request = match target {
             SelfConfigTarget::Tools => refuse_unadmitted_tools_save(
                 tools_request(&core, patch),
                 core.held_grants().clone(),
+                self.holds_catalog_grant(),
+                is_node_tier,
                 allow_drop,
+                !bound || core.is_foreign_target(),
                 {
                     let plugins = self.plugins.clone();
                     move |plugin: &str| plugins.installed_record(plugin).map(|_| ())
@@ -465,7 +471,10 @@ impl ConfigCommandTool {
             target,
             SelfConfigTarget::AgentContext | SelfConfigTarget::Tools
         ) {
-            anyhow::ensure!(self.categories.contains("node"), "exact-ID context/tools operations require the agent catalog grant; use options.agent to edit your selected configuration");
+            anyhow::ensure!(
+                self.holds_catalog_grant(),
+                "exact-ID context/tools operations require the agent catalog grant; use options.agent to edit your selected configuration"
+            );
         }
         if target == SelfConfigTarget::AgentContext {
             return Ok(());

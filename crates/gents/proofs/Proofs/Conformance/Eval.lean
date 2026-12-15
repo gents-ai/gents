@@ -233,4 +233,18 @@ def unrunStage : Family UnrunStageInput OutcomeKind where
       { observedNothing, priorUnscoredNotEvidence }
   model := fun i => unrunStageOutcome i.observedNothing i.priorUnscoredNotEvidence
 
+@[conformance_family]
+def seedSchemaIncompatible : Family Bool OutcomeKind where
+  inputs := [false, true]
+  model := seedSchemaIncompatibleOutcome
+
 end Conformance.Eval
+
+namespace Eval
+
+deriving instance Lean.ToJson for TargetAgentAvailability, QuiescenceRequestState,
+  TrialTerminationAction, BreakerDelta
+
+attribute [conformance_function] requestBlocksQuiescence trialTerminationAction breakerDelta
+
+end Eval

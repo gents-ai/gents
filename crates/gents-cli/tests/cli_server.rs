@@ -772,7 +772,7 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
         "expected build metadata in /version body: {version}"
     );
 
-    let bootstrap = gents::client_runtime::fetch_runtime_connection_payload(&format!(
+    let bootstrap = gents_store::runtime_status::fetch_runtime_connection_payload(&format!(
         "http://127.0.0.1:{port}"
     ))
     .await?;
@@ -2278,7 +2278,7 @@ async fn init_and_server_use_backend_specific_api_key_env_var() -> Result<()> {
         },
         ExpectedModes {
             file_tools_mode: "ReadOnly",
-            bash_mode: "ReadOnly",
+            bash_mode: None,
             prompt_snippet: "read-only operating mode",
         },
     )

@@ -4,12 +4,12 @@ mod cli_bulletin_operator;
 
 use crate::support::*;
 
+#[cfg(feature = "vera")]
 use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde_json::Value;
-use uuid::Uuid;
 
 const REPLY: &str = "HOME_DOCUMENT_ACCESS_REPLY";
 
@@ -96,47 +96,29 @@ fn kept(before: &[(String, u64)], after: &[(String, u64)], when: &str) -> Result
 }
 
 async fn a_home_is_initialized_served_used_and_reopened(document_acp: &str) -> Result<()> {
-    let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
-    fs::create_dir_all(&home_dir)?;
-    let model_name = format!("mock-home-access-{}", Uuid::new_v4().simple());
-    let model =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .replies(REPLY)
-            .start()?;
+    let home = CliServedMockHome::builder("cli-home-access")
+        .scripted(|builder| builder.replies(REPLY))
+        .init_arg("--document-acp", document_acp)
+        .initialize()?;
+    let home_dir = home.home_dir();
 
-    let init = run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            &format!("cli-home-access-{}", Uuid::new_v4().simple()),
-            "--model-name",
-            &model_name,
-            "--inference-url",
-            model.endpoint(),
-            "--document-acp",
-            document_acp,
-        ],
-    )?;
-    node_did_from_init(&init)?;
-
-    let (serve, graphql) = served(&home_dir).await?;
-    prompted(&home_dir, "first start: answer the home's client")?;
-    let first = sessions(&home_dir, Some(&graphql))?;
+    let (serve, graphql) = served(home_dir).await?;
+    prompted(home_dir, "first start: answer the home's client")?;
+    let first = sessions(home_dir, Some(&graphql))?;
     anyhow::ensure!(
         first.iter().any(|(_, requests)| *requests >= 1),
         "the client's request is not in any session: {first:?}"
     );
     stop(serve).await?;
 
-    let (serve, graphql) = served(&home_dir).await?;
+    let (serve, graphql) = served(home_dir).await?;
     kept(
         &first,
-        &sessions(&home_dir, Some(&graphql))?,
+        &sessions(home_dir, Some(&graphql))?,
         "across the restart",
     )?;
-    prompted(&home_dir, "second start: answer the home's client again")?;
-    let second = sessions(&home_dir, Some(&graphql))?;
+    prompted(home_dir, "second start: answer the home's client again")?;
+    let second = sessions(home_dir, Some(&graphql))?;
     anyhow::ensure!(
         second.len() > first.len(),
         "the second start's request did not open a session: {second:?}"
@@ -145,7 +127,7 @@ async fn a_home_is_initialized_served_used_and_reopened(document_acp: &str) -> R
 
     kept(
         &second,
-        &sessions(&home_dir, None)?,
+        &sessions(home_dir, None)?,
         "for a client opening the stopped home",
     )?;
     Ok(())
@@ -244,14 +226,14 @@ async fn a_shared_home_keeps_its_signing_keys_out_of_files_and_reopens() -> Resu
             "the shared home keeps {kept_in_files} in its node directory"
         );
     }
-    let devices = gents_store::local::document_acp::recorded_devices(
+    let devices = gents_shared_home::recorded_devices(
         &gents_store::local::home::default_data_dir(Path::new(home)),
     )?;
     anyhow::ensure!(
         matches!(
             devices.as_slice(),
             [listed] if listed.node == device
-                && listed.part == gents_store::local::document_acp::DevicePart::Active
+                && listed.part == gents_shared_home::DevicePart::Active
                 && listed.key.len() == 64
                 && listed.address.ip().is_loopback()
                 && listed.address.port() != 0
@@ -323,13 +305,12 @@ async fn a_shared_home_serves_with_always_on_hub_and_refuses_older_records() -> 
             .is_file(),
         "always-on server must persist hub-secret-key"
     );
-    let first_hubs = gents_store::local::document_acp::listed_hubs(&data)?;
+    let first_hubs = gents_shared_home::listed_hubs(&data)?;
     anyhow::ensure!(
         first_hubs.len() == 1 && first_hubs[0].ends_with(&format!("@{hub_addr}")),
         "expected listed hub ticket at {hub_addr}, got {first_hubs:?}"
     );
-    let reach = gents_store::local::document_acp::home_reach(&data)?
-        .context("shared home should record reach")?;
+    let reach = gents_shared_home::home_reach(&data)?.context("shared home should record reach")?;
     anyhow::ensure!(
         reach.listed.to_string() == reach_addr,
         "expected listed reach {reach_addr}, got {reach:?}"
@@ -352,7 +333,7 @@ async fn a_shared_home_serves_with_always_on_hub_and_refuses_older_records() -> 
         gents_store::test_support::STALL_CEILING,
     )
     .await?;
-    let second_hubs = gents_store::local::document_acp::listed_hubs(&data)?;
+    let second_hubs = gents_shared_home::listed_hubs(&data)?;
     anyhow::ensure!(
         second_hubs == first_hubs,
         "hub peer identity changed across restart: {first_hubs:?} vs {second_hubs:?}"
@@ -510,14 +491,14 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
         derive_decision_id, encode_offer, EnrollmentDecisionKind, EnrollmentDecisionRecord,
         EnrollmentOfferRecord, EnrollmentRequestRecord, ENROLLMENT_PROTOCOL_VERSION,
     };
+    use gents_shared_home::test_support::device_peers::HomePeer;
+    use gents_shared_home::{enroll_voter, HomeDesk};
+    use gents_shared_home::{open_pairing, pair_and_seal_device, recorded_devices, PairingKey};
     use gents_store::config_client::OwnerStagedRoute;
     use gents_store::identity::{KeyIdentity, NodeIdentity};
     use gents_store::local::backend_protection::{FreshBackendStore, ProtectedBackendStore};
-    use gents_store::local::document_acp::{
-        enroll_voter, open_pairing, pair_and_seal_device, recorded_devices, DocumentAcp, HomeDesk,
-        PairingKey,
-    };
-    use gents_store::test_support::{device_peers::HomePeer, found_on_node};
+    use gents_store::local::document_acp::DocumentAcp;
+    use gents_store::test_support::found_on_node;
     use std::sync::Arc;
 
     let active_root = tempfile::tempdir()?;
@@ -659,6 +640,7 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     )?;
     let preflight = ProtectedBackendStore::open(&active_data, &active_key, &active_lock)
         .await?
+        .with_shared_home(gents_shared_home::lifecycle())
         .preflight(&active_key, &active_node_id, DocumentAcp::Vera)
         .await?;
     let (temp_active, _) = gents::runtime::node_start::start_node(
@@ -689,7 +671,7 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     let client_cap = gents_store::config_client::ClientSigningCapability::from_ed25519_key(
         client_identity.private_key_bytes(),
     )?;
-    let owner_access = gents_store::test_support::shared_home::account_access(
+    let owner_access = gents_shared_home::test_support::shared_home::account_access(
         &temp_url,
         &client_cap,
         &temp_active,
@@ -821,13 +803,12 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     fs::write(&init_config_path, serde_json::to_vec_pretty(&backup_cfg)?)?;
 
     let backup_lock = gents_store::local::home::lock_store(backup_home, &backup_data)?;
-    FreshBackendStore::observe(&backup_data, &backup_lock)
-        .await?
-        .initialize_paired(&backup_key, &backup_node_id, pairing)
-        .await?;
+    let fresh = FreshBackendStore::observe(&backup_data, &backup_lock).await?;
+    gents_shared_home::initialize_paired(fresh, &backup_key, &backup_node_id, pairing).await?;
 
     let backup_preflight = ProtectedBackendStore::open(&backup_data, &backup_key, &backup_lock)
         .await?
+        .with_shared_home(gents_shared_home::lifecycle())
         .preflight(&backup_key, &backup_node_id, DocumentAcp::Vera)
         .await?;
     let (temp_backup, _) = gents::runtime::node_start::start_node(

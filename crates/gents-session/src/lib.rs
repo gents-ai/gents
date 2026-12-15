@@ -2,9 +2,13 @@
 //!
 //! Lean models live in `crates/gents/proofs/Proofs/Session/`; test fixtures live in `src/test_support/` (`test-fixtures`).
 
+pub mod background_diagnostics;
 pub mod exec;
 pub mod file_contents;
+pub mod goal_history;
+pub mod goal_tools;
 pub mod log_rate;
+pub mod native_logging;
 pub mod operations;
 pub mod request;
 pub mod session;

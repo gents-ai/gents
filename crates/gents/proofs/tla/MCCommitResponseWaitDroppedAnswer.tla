@@ -1,4 +1,0 @@
----- MODULE MCCommitResponseWaitDroppedAnswer ----
-EXTENDS CommitResponseWait
-
-====

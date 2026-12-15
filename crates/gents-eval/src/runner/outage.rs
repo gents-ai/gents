@@ -24,13 +24,43 @@ pub(crate) fn outage_step(provider_answers: bool, waited_secs: u64, limit_secs: 
     }
 }
 
-pub(crate) fn breaker_count(consecutive: u32, retryable: bool, provider_answers: bool) -> u32 {
-    if !retryable {
-        0
+/// Lean `Eval.BreakerDelta`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BreakerDelta {
+    Reset,
+    Hold,
+    Increment,
+}
+
+/// Lean `Eval.breakerDelta`.
+pub(crate) fn breaker_delta(
+    retryable: bool,
+    provider_answers: bool,
+    trial_timed_out: bool,
+) -> BreakerDelta {
+    if trial_timed_out {
+        BreakerDelta::Hold
+    } else if !retryable {
+        BreakerDelta::Reset
     } else if provider_answers {
-        consecutive.saturating_add(1)
+        BreakerDelta::Increment
     } else {
-        consecutive
+        BreakerDelta::Hold
+    }
+}
+
+/// Lean `Eval.breakerStep`.
+pub(crate) fn breaker_step(
+    consecutive: u32,
+    retryable: bool,
+    provider_answers: bool,
+    trial_timed_out: bool,
+) -> u32 {
+    match breaker_delta(retryable, provider_answers, trial_timed_out) {
+        BreakerDelta::Reset => 0,
+        BreakerDelta::Hold => consecutive,
+        BreakerDelta::Increment => consecutive.saturating_add(1),
     }
 }
 
@@ -122,5 +152,21 @@ impl ProviderGate {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod conformance {
+    use super::{breaker_delta, BreakerDelta};
+
+    #[test]
+    fn breaker_delta_matches_lean() {
+        gents_lean_vocab::families::eval_breaker_delta::replay::<BreakerDelta>(|input| {
+            breaker_delta(
+                input.retryable,
+                input.provider_answers,
+                input.trial_timed_out,
+            )
+        });
     }
 }

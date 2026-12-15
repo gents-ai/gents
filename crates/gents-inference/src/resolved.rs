@@ -49,6 +49,7 @@ pub struct SelectedConfiguration {
     pub node: Arc<defra_node::Node>,
     pub actor: identity::Did,
     pub documents: Vec<SelectedConfigurationDocument>,
+    pub summary_inference_doc_ids: Vec<String>,
 }
 
 impl std::fmt::Debug for SelectedConfiguration {
@@ -57,8 +58,20 @@ impl std::fmt::Debug for SelectedConfiguration {
             .debug_struct("SelectedConfiguration")
             .field("actor", &self.actor)
             .field("documents", &self.documents)
+            .field("summary_inference_doc_ids", &self.summary_inference_doc_ids)
             .finish_non_exhaustive()
     }
+}
+
+pub fn is_inference_collection(collection: gents_store::collection::Collection) -> bool {
+    matches!(
+        collection,
+        gents_store::collection::Collection::InferenceProfile
+            | gents_store::collection::Collection::InferenceBackend
+            | gents_store::collection::Collection::InferenceSampling
+            | gents_store::collection::Collection::InferenceExecution
+            | gents_store::collection::Collection::InferenceRetryPolicy
+    )
 }
 
 impl SelectedConfiguration {
@@ -71,7 +84,93 @@ impl SelectedConfiguration {
             node,
             actor,
             documents,
+            summary_inference_doc_ids: Vec::new(),
         }
+    }
+
+    pub fn with_summary_inference_doc_ids(mut self, doc_ids: Vec<String>) -> Self {
+        self.summary_inference_doc_ids = doc_ids;
+        self
+    }
+
+    pub fn is_summary_inference_document(&self, document: &SelectedConfigurationDocument) -> bool {
+        self.summary_inference_doc_ids
+            .iter()
+            .any(|id| id == &document.doc_id)
+    }
+
+    pub fn is_compaction_document(&self, document: &SelectedConfigurationDocument) -> bool {
+        document.collection == gents_store::collection::Collection::Compaction
+            || self.is_summary_inference_document(document)
+    }
+
+    pub fn is_main_inference_document(&self, document: &SelectedConfigurationDocument) -> bool {
+        is_inference_collection(document.collection)
+            && !self.is_summary_inference_document(document)
+    }
+
+    /// Replaces only the main inference documents with `replacement`'s main
+    /// inference documents, preserving visibility checks on all retained
+    /// non-inference documents (`Agent`, `AgentContext`, `Tools`, `Compaction`,
+    /// `Skill`) and any separate summary-provider documents.
+    pub fn replace_main_inference_from(&self, replacement: &Self) -> Self {
+        let mut documents: Vec<SelectedConfigurationDocument> = self
+            .documents
+            .iter()
+            .filter(|doc| !self.is_main_inference_document(doc))
+            .cloned()
+            .collect();
+        documents.extend(
+            replacement
+                .documents
+                .iter()
+                .filter(|doc| replacement.is_main_inference_document(doc))
+                .cloned(),
+        );
+        Self {
+            node: Arc::clone(&self.node),
+            actor: self.actor.clone(),
+            documents,
+            summary_inference_doc_ids: self.summary_inference_doc_ids.clone(),
+        }
+    }
+
+    /// Replaces only the retained non-inference documents that tool rebinding
+    /// actually rebuilds (`Agent`, `AgentContext`, `Tools`, `Skill`), keeping
+    /// `self`'s main inference documents AND the pinned compactor's `Compaction`
+    /// and summary-provider documents untouched.
+    pub fn replace_rebound_tools_from(&self, replacement: &Self) -> Self {
+        let mut documents: Vec<SelectedConfigurationDocument> = replacement
+            .documents
+            .iter()
+            .filter(|doc| {
+                !replacement.is_main_inference_document(doc)
+                    && !replacement.is_compaction_document(doc)
+            })
+            .cloned()
+            .collect();
+        documents.extend(
+            self.documents
+                .iter()
+                .filter(|doc| {
+                    self.is_main_inference_document(doc) || self.is_compaction_document(doc)
+                })
+                .cloned(),
+        );
+        Self {
+            node: Arc::clone(&self.node),
+            actor: self.actor.clone(),
+            documents,
+            summary_inference_doc_ids: self.summary_inference_doc_ids.clone(),
+        }
+    }
+
+    pub fn main_inference_doc_ids(&self) -> Vec<(gents_store::collection::Collection, String)> {
+        self.documents
+            .iter()
+            .filter(|doc| self.is_main_inference_document(doc))
+            .map(|doc| (doc.collection, doc.doc_id.clone()))
+            .collect()
     }
 }
 
@@ -111,6 +210,8 @@ pub struct ResolvedAgent {
     pub max_request_retries: u64,
     /// The Agent's own count of requests it works on at once per level.
     pub request_workers: Option<usize>,
+    /// The most of those requests that may wait with their worker given back.
+    pub wait_cap: Option<usize>,
     pub stream_batch_ms: u64,
     pub stream_liveness_timeout: Duration,
     pub provider_idle_timeout: Duration,
@@ -435,6 +536,7 @@ impl std::fmt::Debug for ResolvedAgent {
             )
             .field("max_request_retries", &self.max_request_retries)
             .field("request_workers", &self.request_workers)
+            .field("wait_cap", &self.wait_cap)
             .field("stream_batch_ms", &self.stream_batch_ms)
             .field("stream_liveness_timeout", &self.stream_liveness_timeout)
             .field("provider_idle_timeout", &self.provider_idle_timeout)
@@ -524,6 +626,21 @@ impl ResolvedAgent {
             .as_ref()
             .map(|config| config.strategy.clone())
             .unwrap_or(CompactionStrategy::StripThenSummarize)
+    }
+
+    pub fn compaction_prune_mode(&self) -> gents_loop::compaction::PruningMode {
+        self.compaction
+            .as_ref()
+            .map(|config| config.prune_mode)
+            .unwrap_or_default()
+    }
+
+    pub fn compaction_prune_cache_ttl_seconds(&self) -> Option<u64> {
+        self.compaction
+            .as_ref()
+            .and_then(|config| config.prune_cache_ttl_seconds)
+            .and_then(|value| u64::try_from(value).ok())
+            .filter(|value| *value > 0)
     }
 
     pub fn node_did(&self) -> &str {
@@ -1027,6 +1144,7 @@ mod tests {
             skills: Vec::new(),
             oauth_pool: Vec::new(),
             request_workers: None,
+            wait_cap: None,
         }
     }
 

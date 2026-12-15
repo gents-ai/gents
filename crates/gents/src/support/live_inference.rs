@@ -483,6 +483,7 @@ impl LiveUser {
             enabled: true,
             tags: Vec::new(),
             request_workers: None,
+            wait_cap: None,
             created_at: Some(crate::support::agent_requests::canonical_now()),
         };
         let mut documents = vec![

@@ -1,17 +1,16 @@
-use gents_host::usage_read::UsageReadCommand;
 use std::io::{IsTerminal, Write};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
+pub(crate) use gents_client_ops::accounts::{
+    remove_account, request_usage_reads, snapshot, AccountSnapshot as Snapshot, UsageReads,
+};
 use gents_documents::InferenceBackend;
-use gents_documents::InferenceProfile;
 use gents_inference::auth::credential::{backend_account, AccountSummary};
 use gents_inference::backends::provider::BackendProviderKind;
 use gents_inference::backends::provider::BackendProviderOauthExt;
-use gents_inference::usage_observation::{
-    usage_view, AccountUsageRead, UsageRead, UsageTrigger, UsageView,
-};
+use gents_inference::usage_observation::{usage_view, UsageRead, UsageTrigger, UsageView};
 use gents_inference::usage_refusal::{standing_refusals, UsageRefusal};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::cli::args::{AccountsCommand, AccountsTargetArgs};
@@ -35,12 +34,6 @@ pub(crate) struct AccountRow {
     pub(crate) refusals: Vec<UsageRefusal>,
     pub(crate) usage: Option<UsageView>,
     pub(crate) read: Option<UsageRead>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct UsageReads {
-    pub node_did: String,
-    pub reads: Vec<AccountUsageRead>,
 }
 
 pub(crate) async fn dispatch(command: AccountsCommand) -> Result<()> {
@@ -140,134 +133,6 @@ async fn target_access(
     Ok((access, did))
 }
 
-pub(crate) struct Snapshot {
-    pub(crate) accounts: Vec<AccountSummary>,
-    pub(crate) backends: Vec<InferenceBackend>,
-    pub(crate) profiles: Vec<InferenceProfile>,
-}
-
-pub(crate) async fn snapshot(access: &ConfigAccess, node_did: &str) -> Result<Snapshot> {
-    let accounts = gents_inference::auth::credential::list_accounts(access, node_did).await?;
-    let (backends, profiles) = access
-        .transact_readonly("accounts.config", |txn| {
-            Box::pin(async move {
-                let backends = txn
-                    .read_view(&gents_inference::views::backends::BackendList::new(
-                        node_did,
-                    ))
-                    .await?
-                    .into_iter()
-                    .map(|row| row.metadata.into_backend().map_err(anyhow::Error::from))
-                    .collect::<Result<Vec<_>>>()?;
-                let profiles = txn
-                    .read_view(&gents_inference::views::profiles::ProfileList::new(
-                        node_did,
-                    ))
-                    .await?
-                    .into_iter()
-                    .map(|row| row.profile)
-                    .collect();
-                Ok::<_, anyhow::Error>((backends, profiles))
-            })
-        })
-        .await?;
-    Ok(Snapshot {
-        accounts,
-        backends,
-        profiles,
-    })
-}
-
-impl Snapshot {
-    fn profiles_on(&self, backend_ids: &[&str]) -> Vec<String> {
-        self.profiles
-            .iter()
-            .filter(|profile| backend_ids.contains(&profile.backend_id.as_str()))
-            .map(|profile| profile.profile_id.clone())
-            .collect()
-    }
-
-    fn account_backends(&self, account: &AccountSummary) -> Vec<&str> {
-        self.backends
-            .iter()
-            .filter(|backend| {
-                backend_account(backend, &self.accounts)
-                    .flatten()
-                    .is_some_and(|found| found.credential_id == account.credential_id)
-            })
-            .map(|backend| backend.backend_id.as_str())
-            .collect()
-    }
-
-    fn account_profiles(&self, account: &AccountSummary) -> Vec<String> {
-        self.profiles_on(&self.account_backends(account))
-    }
-
-    /// Each client version the node's enabled backends send with `account`'s
-    /// sign-in, a pool sending it for every account of its provider; `None` is
-    /// the built-in version, which an unset backend or no backend at all sends.
-    fn client_versions_sent(&self, account: &AccountSummary) -> Vec<Option<String>> {
-        let mut versions: Vec<_> = self
-            .backends
-            .iter()
-            .filter(|backend| backend.enabled)
-            .filter(|backend| match backend_account(backend, &self.accounts) {
-                Some(found) => {
-                    found.is_some_and(|found| found.credential_id == account.credential_id)
-                }
-                None => {
-                    matches!(
-                        backend.auth,
-                        gents_documents::BackendAuth::NodeOAuthPool { .. }
-                    ) && backend.provider_kind.oauth_provider() == Some(account.provider.as_str())
-                }
-            })
-            .map(|backend| backend.client_version.clone())
-            .collect();
-        versions.sort();
-        versions.dedup();
-        if versions.is_empty() {
-            versions.push(None);
-        }
-        versions
-    }
-
-    pub(crate) fn pick(&self, needle: &str, provider: Option<&str>) -> Result<&AccountSummary> {
-        let candidates: Vec<_> = self
-            .accounts
-            .iter()
-            .filter(|account| provider.is_none_or(|provider| account.provider == provider))
-            .filter(|account| {
-                account.label == needle
-                    || account.credential_id == needle
-                    || account.account_ref.as_deref() == Some(needle)
-            })
-            .collect();
-        match candidates.as_slice() {
-            [one] => Ok(one),
-            [] if self
-                .backends
-                .iter()
-                .any(|backend| backend.name == needle || backend.backend_id == needle) =>
-            {
-                anyhow::bail!(
-                    "{needle:?} is a backend, not a signed-in account; manage it with `gents config backend`"
-                )
-            }
-            [] => anyhow::bail!(
-                "no account {needle:?} on this node; `gents accounts list` shows them"
-            ),
-            many => anyhow::bail!(
-                "{needle:?} names several accounts: {}; pass --provider or one of these ids",
-                many.iter()
-                    .map(|account| account.credential_id.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        }
-    }
-}
-
 fn provider_kind_name(backend: &InferenceBackend) -> String {
     serde_json::to_value(backend.provider_kind)
         .ok()
@@ -355,60 +220,6 @@ pub(crate) async fn account_rows(
         });
     }
     Ok(rows)
-}
-
-/// An unresponsive runtime must not leave the interactive usage request pending
-/// indefinitely after the signed command has been sent.
-pub async fn request_usage_reads(
-    identity: &dyn gents_store::identity::NodeIdentity,
-    graphql: &gents_store::config_client::GraphqlEndpoint,
-    trigger: UsageTrigger,
-    provider: Option<&str>,
-) -> Result<UsageReads> {
-    let command = UsageReadCommand::signed(identity, trigger, provider).await?;
-    let mut url = url::Url::parse(graphql.url()).context("parsing runtime GraphQL endpoint")?;
-    url.set_path("/accounts/usage/read");
-    url.set_query(None);
-    url.set_fragment(None);
-    let access = gents_store::config_client::ConfigAccess::Graphql(graphql.clone());
-    anyhow::ensure!(
-        access.actor_did().as_deref() == Some(identity.did()),
-        "usage request actor does not match its signer"
-    );
-    let client = gents_protocol::graphql::http_client_builder()?
-        .no_redirect()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()?;
-    let response = graphql
-        .send_resolving(|graphql| Ok(graphql.authorize(client.post(url.clone()))?.json(&command)))
-        .await?
-        .context("asking the runtime to read usage")?;
-    let status = response.status();
-    if !status.is_success() {
-        if matches!(
-            status,
-            net::http::StatusCode::UNAUTHORIZED | net::http::StatusCode::FORBIDDEN
-        ) {
-            return Err(
-                gents_store::config_client::ConfigClientError::HttpOperationStatus {
-                    operation: "runtime usage request",
-                    status,
-                }
-                .into(),
-            );
-        }
-        let body: Value = response.json().await.unwrap_or_default();
-        anyhow::bail!(
-            "runtime refused the usage read ({status}): {}",
-            body.get("error")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown error")
-        );
-    }
-    response
-        .json()
-        .await
-        .context("decoding the runtime's usage reads")
 }
 
 pub(crate) fn attach_reads(rows: &mut [AccountRow], reads: &UsageReads, node_did: &str) {
@@ -718,38 +529,6 @@ pub(crate) async fn disable_account(
         "label": account.label,
         "enabled": false,
         "profiles": snapshot.account_profiles(account),
-    }))
-}
-
-pub async fn remove_account(
-    access: &ConfigAccess,
-    node_did: &str,
-    account: &str,
-    provider: Option<&str>,
-    confirmed: bool,
-) -> Result<Value> {
-    let snapshot = snapshot(access, node_did).await?;
-    let account = snapshot.pick(account, provider)?.clone();
-    anyhow::ensure!(
-        confirmed,
-        "removing an account asks for confirmation; pass --yes when not running in a terminal"
-    );
-    let removal = gents_inference::operations::remove_account(access, node_did, &account)
-        .await
-        .map_err(|error| {
-            super::config::inference_failure::InferenceFailure::new(
-                error,
-                gents_protocol::operations::inference::InferenceDocument::Backend,
-                "update",
-            )
-        })?;
-    Ok(json!({
-        "removed": account.credential_id,
-        "provider": account.provider,
-        "label": account.label,
-        "profiles": snapshot.account_profiles(&account),
-        "deleted_backends": removal.deleted_backends,
-        "kept_backends": removal.kept_backends,
     }))
 }
 

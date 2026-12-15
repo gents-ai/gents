@@ -166,6 +166,11 @@ impl ToolPolicyBash {
         }
     }
 
+    pub fn permits_write(&self) -> bool {
+        matches!(self.tool, BashMode::Unrestricted)
+            && matches!(self.execution_mode, CommandExecutionMode::Unrestricted)
+    }
+
     fn meet(&self, other: &Self) -> Self {
         Self {
             tool: meet_bash_mode(self.tool, other.tool),
@@ -273,6 +278,7 @@ impl ToolPolicySurface {
                     NodePermission::CollectionTruncate,
                     NodePermission::MigrationSet,
                     NodePermission::ViewAdd,
+                    NodePermission::LensCreate,
                 ],
             );
         }
@@ -389,6 +395,7 @@ impl ToolPolicySurface {
         };
         policy.cli_tools = EndpointScope::Only(BTreeMap::new());
         policy.external_import = !matches!(file, FileToolMode::Off);
+        policy.lsp = false;
         policy
     }
 
@@ -911,19 +918,7 @@ pub(super) fn meet_network_mode(
     left: CommandNetworkMode,
     right: CommandNetworkMode,
 ) -> CommandNetworkMode {
-    if network_mode_rank(left) <= network_mode_rank(right) {
-        left
-    } else {
-        right
-    }
-}
-
-fn network_mode_rank(mode: CommandNetworkMode) -> u8 {
-    match mode {
-        CommandNetworkMode::Disabled => 0,
-        CommandNetworkMode::Inherit => 1,
-        CommandNetworkMode::Enabled => 2,
-    }
+    left.meet(right)
 }
 
 /// Internal policy key for generic application document writes (`db mutate`),

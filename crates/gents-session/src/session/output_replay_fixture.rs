@@ -25,7 +25,7 @@ use gents_loop::claude_messages_body::{ReplayIssuer, ReplayWire};
 pub enum CaptureStorage {
     Exact,
     Corrupt,
-    MissingDeltaBase,
+    MissingBlock,
 }
 
 #[derive(Clone)]
@@ -197,7 +197,7 @@ impl ReplayFixture {
                 route_path_sha256: Some(route_path_sha256),
             },
             RenderedAttempt {
-                capture_scope: capture_scope.clone(),
+                capture_scope,
                 turn_index: turn_index as usize,
                 attempt: 0,
                 assembly_trace: trace,
@@ -216,42 +216,16 @@ impl ReplayFixture {
                 .create_stored_for_test(&rendered, "not a capture record")
                 .await
                 .expect("corrupt capture row"),
-            CaptureStorage::MissingDeltaBase => {
-                use gents_inference::rendered_request::encoding::{
-                    encode_against, encode_container, encode_full, BaseWitness,
-                };
-                let mut value = body.clone();
-                value["padding"] = serde_json::json!("x".repeat(4096));
-                let mut base_value = value.clone();
-                base_value["stream"] = serde_json::json!(false);
-                let request = encode_against(
-                    &value,
-                    &base_value,
-                    BaseWitness {
-                        doc_id: "bae-00000000-0000-5000-8000-000000000000".into(),
-                        field_commit_cid: "missing-base-commit".into(),
-                        depth: 0,
-                        node_did: self.node_did.clone(),
-                        requester_did: self.requester_did.clone(),
-                        session_id: SESSION_ID.into(),
-                        source: serde_json::to_value(source)
-                            .unwrap()
-                            .as_str()
-                            .unwrap()
-                            .to_owned(),
-                        capture_scope: capture_scope.clone(),
-                    },
+            CaptureStorage::MissingBlock => {
+                let stored = gents_inference::rendered_request::encoding::single_block_container(
+                    &document::DocID::new_v0_from_seed("missing-replay-block").to_string(),
+                    "missing-block-commit",
+                    &gents_inference::rendered_request::canonical_json_string(&body).unwrap(),
                 )
                 .unwrap();
-                let provenance = encode_full(&rendered.provenance_payload_json).unwrap();
-                let stored = encode_container(&request, &provenance).unwrap();
-                assert!(
-                    stored.contains("missing-base-commit"),
-                    "fixture must store a delta"
-                );
                 sink.create_stored_for_test(&rendered, &stored)
                     .await
-                    .expect("delta capture row");
+                    .expect("capture row naming a missing block");
             }
         }
         wire.map(|wire| CapturedRequest { issuer, wire, body })

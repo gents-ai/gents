@@ -42,7 +42,7 @@ fn main() -> Result<()> {
         .nth(1)
         .is_some_and(|argument| !argument.to_string_lossy().starts_with('-'))
     {
-        return gents_server::run_cli_without_keychain_prompts(
+        return gents_client_ops::runtime_cli::run_without_keychain_prompts(
             gents_store::local::crdt_extension::CrdtExtensions::none(),
         );
     }
@@ -58,7 +58,7 @@ fn main() -> Result<()> {
             clippy::disallowed_methods,
             reason = "client-host entry point owns the process EdgeRuntime"
         )]
-        let result = edge.block_on(gents_server::prepare_runtime_after_unlock(
+        let result = edge.block_on(gents_client_ops::runtime_cli::prepare_runtime_after_unlock(
             home,
             edge.clone(),
         ))?;

@@ -21,8 +21,8 @@ use super::admit::{Refusal, StepRow};
 use super::control::{
     kill_as, kill_decision, observe_live_children, KillCause, KillObservation, KillOutcome,
 };
-use crate::plugin::executor::PluginExecutor;
 use gents_pack::plugin::PluginVerdict;
+use gents_plugin_exec::executor::PluginExecutor;
 use gents_store::agent_identity_watch::AgentIdentityWatch;
 use gents_store::config_client::ConfigAccess;
 

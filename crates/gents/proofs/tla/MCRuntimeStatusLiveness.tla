@@ -1,4 +1,0 @@
----- MODULE MCRuntimeStatusLiveness ----
-EXTENDS RuntimeStatusLiveness
-
-====

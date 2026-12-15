@@ -1,3 +1,0 @@
----- MODULE MCSessionSearchIndexerSkipQuietFlush ----
-EXTENDS SessionSearchIndexer
-====

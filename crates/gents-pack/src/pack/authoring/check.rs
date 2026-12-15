@@ -18,7 +18,8 @@ pub struct CheckReport {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub undeclared: Vec<String>,
     pub unverified: Vec<&'static str>,
-    /// Plugins whose source has no built artifact yet.
+    /// Plugins whose source has no built artifact yet, and page modules that
+    /// are not the build of their sources.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unbuilt: Vec<String>,
 }
@@ -44,7 +45,11 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
         }
     };
     report.dir = dir.path().to_path_buf();
-    let dir = &dir;
+    nuclei::task::spawn_blocking(move || check_opened(&dir, report)).await
+}
+
+/// Reads, compiles and packs the whole directory: work for a blocking thread.
+fn check_opened(dir: &RootDir, mut report: CheckReport) -> CheckReport {
     let manifest = match read_manifest(dir) {
         Ok(manifest) => manifest,
         Err(error) => {
@@ -53,18 +58,18 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
         }
     };
     report.pack = Some(manifest.name.clone());
-    let unbuilt = check_files(dir, &manifest, &mut report.problems, &mut report.undeclared);
+    let mut unbuilt = check_files(dir, &manifest, &mut report.problems, &mut report.undeclared);
     if !report.problems.is_empty() {
         return report;
     }
     // Before the unbuilt early return: a scaffolded pack is linted on its
     // first `check`, not only once its .afb plugins have been built.
-    check_pack_pages(dir, &manifest, &mut report.problems);
-    if !unbuilt.is_empty() {
+    let unbuilt_pages = check_pack_pages(dir, &manifest, &mut report.problems);
+    if !unbuilt.is_empty() || !unbuilt_pages.is_empty() {
         if let Err(error) = crate::pack::validate_manifest(&manifest.name, &manifest) {
             report.problems.push(format!("{error:#}"));
         }
-        if manifest.has_documents() {
+        if !unbuilt.is_empty() && manifest.has_documents() {
             report.problems.push(format!(
                 "build the plugins ({}) with pack build before checking its configuration",
                 unbuilt.join(", ")
@@ -78,6 +83,7 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
         {
             check_readme(dir, &mut report.problems);
         }
+        unbuilt.extend(unbuilt_pages);
         report.unbuilt = unbuilt;
         return report;
     }
@@ -135,6 +141,7 @@ pub fn check_files(
     problems: &mut Vec<String>,
     undeclared: &mut Vec<String>,
 ) -> Vec<String> {
+    check_declared_schema_assets(manifest, problems);
     let declared = declared_paths(manifest);
     let mut unbuilt = Vec::new();
     for path in &declared {
@@ -148,7 +155,12 @@ pub fn check_files(
             .find(|plugin| &plugin.artifact == path && plugin.source.is_some())
         {
             Some(plugin) => unbuilt.push(plugin.name.clone()),
-            None => problems.push(format!("declares {path}, which is missing")),
+            // `check_pack_pages` reports a page module the build has yet to write.
+            None => match super::pages::source_entry(dir, path) {
+                Ok(Some(_)) => {}
+                Ok(None) => problems.push(format!("declares {path}, which is missing")),
+                Err(error) => problems.push(format!("{:#}", anyhow::Error::from(error))),
+            },
         }
     }
     let sources: Vec<String> = manifest
@@ -162,17 +174,55 @@ pub fn check_files(
     if let Err(error) = present_files(dir, &mut present) {
         problems.push(format!("{error:#}"));
     }
+    let page_dirs = super::pages::compiled_page_dirs(dir, &declared).unwrap_or_else(|error| {
+        problems.push(format!("{:#}", anyhow::Error::from(error)));
+        Vec::new()
+    });
     for path in present {
         if declared.binary_search(&path).is_err()
             && !sources
                 .iter()
                 .any(|source| path.starts_with(source.as_str()))
+            && !super::pages::is_page_source(&page_dirs, &path)
         {
             undeclared.push(path);
         }
     }
     undeclared.sort();
     unbuilt
+}
+
+/// Every SDL file under `schemas/` declared in `manifest.assets` of a document
+/// pack (`manifest.config.is_some()`) must also be listed in `manifest.schemas`
+/// so manifest validation, `pack check`, and eval harnesses recognize it.
+/// Plugin-only packs (`manifest.config.is_none()`) cannot declare
+/// `manifest.schemas` (enforced by `manifest_validation`) and are skipped.
+pub(super) fn check_declared_schema_assets(manifest: &PackManifest, problems: &mut Vec<String>) {
+    if manifest.config.is_none() {
+        return;
+    }
+    for path in &manifest.metadata.assets {
+        let lower = path.to_ascii_lowercase();
+        if path.starts_with("schemas/")
+            && (lower.ends_with(".graphql") || lower.ends_with(".gql"))
+            && !manifest.schemas.contains(path)
+        {
+            problems.push(format!(
+                "schema asset {path} is listed in manifest.assets but missing from manifest.schemas; add it to manifest.schemas"
+            ));
+        }
+    }
+}
+
+pub(super) fn ensure_declared_schema_assets(manifest: &PackManifest) -> Result<()> {
+    let mut problems = Vec::new();
+    check_declared_schema_assets(manifest, &mut problems);
+    anyhow::ensure!(
+        problems.is_empty(),
+        "manifest.schemas is missing declared schema assets:\n{}",
+        problems.join("\n")
+    );
+    Ok(())
 }
 
 fn present_files(dir: &RootDir, out: &mut Vec<String>) -> Result<()> {
@@ -239,59 +289,108 @@ fn read_pack_text_asset(dir: &RootDir, path: &str) -> Result<String> {
     Ok(text)
 }
 
+/// The pages of a pack directory, linted, and the page modules among them
+/// that are compiled from sources.
+#[derive(Debug, Default)]
+pub(super) struct PackPages {
+    /// Each page's id and its lint findings.
+    pub linted: Vec<(String, Vec<crate::plugin::ux::lint::Finding>)>,
+    pub built: Vec<super::pages::BuiltPage>,
+}
+
 /// Validates and lints every `Page` of `manifest.config` in `dir` as an
 /// install decodes it: variables substituted, `./` sidecars read, owner bound.
-pub(super) fn lint_pack_pages(
-    dir: &RootDir,
-    manifest: &PackManifest,
-) -> Result<Vec<(String, Vec<crate::plugin::ux::lint::Finding>)>> {
+/// A page module with sources beside it is the build of those sources,
+/// whatever the directory holds for it yet.
+pub(super) fn lint_pack_pages(dir: &RootDir, manifest: &PackManifest) -> Result<PackPages> {
     let Some(config_path) = manifest.config.as_deref() else {
-        return Ok(Vec::new());
+        return Ok(PackPages::default());
     };
     let text = read_pack_text_asset(dir, config_path)?;
     let mut value: serde_json::Value =
         serde_json::from_str(&text).with_context(|| format!("parsing {config_path}"))?;
     let Some(pages) = value.get_mut("pages").map(serde_json::Value::take) else {
-        return Ok(Vec::new());
+        return Ok(PackPages::default());
     };
     let read_asset = |path: &str| read_pack_text_asset(dir, path).map(String::into_bytes);
+    let built = std::cell::RefCell::new(Vec::new());
     let config = crate::pack::decode_pack_config(
         serde_json::json!({ "pages": pages }),
         Some(&crate::pack::PackInstallOptions {
             node_did: PLACEHOLDER_OWNER.into(),
         }),
         &|_| None,
-        &|_, _, reference| {
+        &|collection, _, reference| {
+            let compiled = match collection {
+                gents_store::collection::Collection::Page => {
+                    crate::pack::loader::sidecar_path(reference, config_path, manifest)?
+                        .map(|path| super::pages::build_page(dir, &path))
+                        .transpose()?
+                        .flatten()
+                }
+                _ => None,
+            };
+            if let Some(page) = compiled {
+                let module = page.module.clone();
+                built.borrow_mut().push(page);
+                return Ok(module);
+            }
             let mut source = reference.to_owned();
             crate::pack::loader::hydrate_sidecar(&mut source, config_path, manifest, &read_asset)?;
             Ok(source)
         },
     )?;
-    config
+    let linted = config
         .pages
         .iter()
         .map(|page| {
             page.validate()?;
             Ok((page.page_id.clone(), crate::plugin::ux::page::lint(page)))
         })
-        .collect()
+        .collect::<Result<_>>()?;
+    Ok(PackPages {
+        linted,
+        built: built.into_inner(),
+    })
 }
 
 /// The static lint every `Page` document in `pack_config.json` must pass.
-fn check_pack_pages(dir: &RootDir, manifest: &PackManifest, problems: &mut Vec<String>) {
-    match lint_pack_pages(dir, manifest) {
-        Ok(findings) => {
-            for (name, findings) in findings {
-                if !findings.is_empty() {
-                    problems.push(format!(
-                        "page {name:?} is refused by the static lint:\n{}",
-                        crate::plugin::ux::lint::describe(&findings)
-                    ));
-                }
-            }
+/// Returns the page modules the directory does not hold as their sources
+/// build them.
+fn check_pack_pages(
+    dir: &RootDir,
+    manifest: &PackManifest,
+    problems: &mut Vec<String>,
+) -> Vec<String> {
+    let pages = match lint_pack_pages(dir, manifest) {
+        Ok(pages) => pages,
+        Err(error) => {
+            problems.push(format!("{error:#}"));
+            return Vec::new();
         }
-        Err(error) => problems.push(format!("{error:#}")),
+    };
+    for (name, findings) in pages.linted {
+        if !findings.is_empty() {
+            problems.push(format!(
+                "page {name:?} is refused by the static lint:\n{}",
+                crate::plugin::ux::lint::describe(&findings)
+            ));
+        }
     }
+    let mut unbuilt = Vec::new();
+    for page in pages.built {
+        let current = dir
+            .read(&page.output)
+            .is_ok_and(|held| held == page.module.as_bytes());
+        if !current {
+            problems.push(format!(
+                "the page module {} is not the build of {}; run pack build",
+                page.output, page.entry
+            ));
+            unbuilt.push(page.output);
+        }
+    }
+    unbuilt
 }
 
 /// Rejects `node/*` plugin coordinates in `pack_config.json` `tools[].integrations.plugins`:
@@ -301,7 +400,10 @@ fn check_non_portable_plugin_pins(
     manifest: &PackManifest,
     problems: &mut Vec<String>,
 ) {
-    let prefix = format!("{}/", gents_documents::PLUGIN_SOURCE_NAMESPACE);
+    let prefix = format!(
+        "{}/",
+        gents_documents::source_workspace::PLUGIN_SOURCE_NAMESPACE
+    );
     for tools in &config.tools {
         for plugin in tools
             .integrations
@@ -311,7 +413,7 @@ fn check_non_portable_plugin_pins(
         {
             if let Some(name) = plugin.plugin.strip_prefix(&prefix) {
                 problems.push(format!(
-                    "tools {:?} selects non-portable plugin {:?}; bundle it via pack export --plugin-source {name} or manifest.json plugins and select {}/{name}",
+                    "tools {:?} selects non-portable plugin {:?}; bundle it via pack export --source {name} or manifest.json plugins and select {}/{name}",
                     tools.tools_id, plugin.plugin, manifest.metadata.namespace
                 ));
             }
@@ -782,11 +884,69 @@ mod tests {
         assert!(
             report.problems.iter().any(|problem| {
                 problem.contains("node/order_total")
-                    && problem.contains("--plugin-source order_total")
+                    && problem.contains("--source order_total")
                     && problem.contains("acme/order_total")
             }),
             "{:#?}",
             report.problems
         );
+    }
+
+    #[nuclei::test]
+    async fn pack_check_and_build_reject_schema_asset_omitted_from_manifest_schemas() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("review_toolkit");
+        scaffold_minimal(&dir, "review_toolkit");
+        std::fs::create_dir_all(dir.join("schemas")).unwrap();
+        std::fs::write(
+            dir.join("schemas/order.graphql"),
+            "type Order { order_id: String }\n",
+        )
+        .unwrap();
+        let manifest_path = dir.join("manifest.json");
+        let mut manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        manifest["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!("schemas/order.graphql"));
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let report = check_dir(&dir).await;
+        assert!(
+            report.problems.iter().any(|problem| {
+                problem.contains("schemas/order.graphql") && problem.contains("manifest.schemas")
+            }),
+            "{:#?}",
+            report.problems
+        );
+        let refused = build(&dir).unwrap_err();
+        assert!(
+            format!("{refused:#}").contains("manifest.schemas"),
+            "{refused:#}"
+        );
+
+        manifest["schemas"] = serde_json::json!(["schemas/order.graphql"]);
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        let clean = check_dir(&dir).await;
+        assert!(clean.problems.is_empty(), "{:#?}", clean.problems);
+        assert!(build(&dir).is_ok());
+
+        // Plugin-only packs (no `config`) cannot declare `manifest.schemas`, so
+        // `schemas/*.graphql` in `assets` must not trigger a contradictory error.
+        let mut plugin_only = read_manifest(&dir).unwrap();
+        plugin_only.config = None;
+        plugin_only.schemas.clear();
+        let mut plugin_only_problems = Vec::new();
+        check_declared_schema_assets(&plugin_only, &mut plugin_only_problems);
+        assert!(plugin_only_problems.is_empty(), "{plugin_only_problems:#?}");
     }
 }

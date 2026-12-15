@@ -1,10 +1,11 @@
 # gents-schemas
 
 This crate owns the agent-domain collection contract: the SDL in
-`schemas/agent/`, exported from `src/lib.rs` as a `*_NAME` and `include_str!`
-constant per type, and the access policies a home adds (`BuiltInPolicy` in
-`src/policy_ids.rs`). `build.rs` reads this SDL and the protocol SDL in
-`crates/gents-protocol/schemas/` and writes the field constants (`fields.rs`).
+`schemas/agent/`, one type per file, and the access policies a home adds
+(`BuiltInPolicy` in `src/policy_ids.rs`). `build.rs` reads this SDL and the
+protocol SDL in `crates/gents-protocol/schemas/` and writes a `*_NAME` and
+`include_str!` constant per agent file, named by its upper-cased stem
+(`collections.rs`), and the field constants (`fields.rs`).
 The crate has no dependencies, so a consumer that needs only the collection
 contract depends on it instead of `gents-protocol`.
 

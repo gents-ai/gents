@@ -15,7 +15,13 @@ fn invoke(
             cmd: command.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "http://tauri.localhost".parse().unwrap(),
+            url: if cfg!(any(windows, target_os = "android")) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .unwrap(),
             body: InvokeBody::Json(arguments),
             headers: Default::default(),
             invoke_key: tauri::test::INVOKE_KEY.into(),
@@ -161,7 +167,7 @@ fn prompt_commands_are_scoped_to_live_native_windows_and_mount_tokens() {
         json!({"token": "new"}),
     )
     .unwrap();
-    assert!(*active.borrow());
+    assert!(active.is_active());
     invoke(&main, "desktop_plugin_approvals_pending", json!({})).unwrap();
     assert!(
         !mark.exists(),
@@ -169,9 +175,9 @@ fn prompt_commands_are_scoped_to_live_native_windows_and_mount_tokens() {
     );
     main.hide().unwrap();
     state.window_event("main", &tauri::WindowEvent::Focused(false));
-    assert!(*active.borrow());
+    assert!(active.is_active());
     state.window_event("main", &tauri::WindowEvent::Destroyed);
-    assert!(!*active.borrow());
+    assert!(!active.is_active());
     invoke(
         &main,
         "desktop_plugin_approval_subscribe",
@@ -179,7 +185,7 @@ fn prompt_commands_are_scoped_to_live_native_windows_and_mount_tokens() {
     )
     .unwrap();
     assert!(
-        !*active.borrow(),
+        !active.is_active(),
         "late IPC cannot recreate a destroyed prompt owner"
     );
 }
@@ -203,7 +209,7 @@ fn a_failed_subscription_does_not_advertise_a_listener() {
         json!({"token": "failed"})
     )
     .is_err());
-    assert!(!*active.borrow());
+    assert!(!active.is_active());
 }
 
 #[test]

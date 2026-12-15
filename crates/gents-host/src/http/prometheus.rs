@@ -41,7 +41,7 @@ pub async fn render_prometheus_metrics(
     let data = store::with_local_native_executors(data);
     let inference_metrics = inference_query::load_inference_metrics_query_data(graphql).await?;
     let background_completion =
-        gents_toolcalls::background::diagnostics::load_background_completion_diagnostics(
+        gents_session::background_diagnostics::load_background_completion_diagnostics(
             &gents_store::config_client::ConfigAccess::Graphql(graphql.clone()),
             local_node_did,
         )

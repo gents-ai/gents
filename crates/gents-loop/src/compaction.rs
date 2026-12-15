@@ -18,6 +18,8 @@ mod checkpoint_tests;
 mod engine;
 #[path = "compaction_history.rs"]
 pub mod history;
+#[path = "prune_cursor.rs"]
+pub mod prune_cursor;
 #[path = "compaction_reduction.rs"]
 mod reduction;
 #[path = "compaction_rolling.rs"]
@@ -28,10 +30,13 @@ pub mod summary;
 mod view;
 
 pub use engine::{ProviderReductionEngine, ReductionEngine};
+pub use prune_cursor::PruningMode;
 pub use reduction::{
-    apply_reduction_decision, reduction_decision, rolling_plan_is_valid, rolling_step_input,
-    AssociationReduction, CompactionStrategy, ExactReduction, FileActivity, ReductionAdmission,
-    ReductionDecision, ReductionMode, ReductionOptions, ReductionOutcome, ReductionResult,
+    apply_reduction_decision, empty_prefix_fallback, fixed_input_tokens, pre_split_action,
+    reduction_decision, rolling_plan_is_valid, rolling_step_input, AssociationReduction,
+    CompactionStrategy, EmptyPrefixFallback, ExactReduction, FileActivity, PreSplitAction,
+    ReductionAdmission, ReductionDecision, ReductionMode, ReductionOptions, ReductionOutcome,
+    ReductionResult,
 };
 pub use view::{
     association_view_with_sources, association_view_with_sources_preserving,
@@ -101,9 +106,13 @@ pub enum CompactionError {
     GuidedProviderFailure {
         deadline_context: &'static str,
         diagnostic: String,
+        #[source]
+        source: Box<crate::loop_stream::OneShotError>,
     },
     #[error("compaction_provider_failure: guided structured output failed: {guided}; non-guided JSON fallback failed: {fallback}")]
     FallbackProviderFailure { guided: String, fallback: String },
+    #[error("compaction selected provider configuration is unavailable")]
+    ConfigurationUnavailable(#[source] Box<crate::loop_stream::OneShotError>),
     /// The provider rejected a summary request as over its context window.
     #[error("compaction_provider_failure: summary request exceeded the provider's context window: {diagnostic}")]
     SummaryContextOverflow {

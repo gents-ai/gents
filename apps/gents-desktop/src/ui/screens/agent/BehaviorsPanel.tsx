@@ -1,7 +1,7 @@
 import type { NodeView } from "../../../hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { useState } from "react";
-import { ArrowLeft, MoreHorizontal } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 import type { AgentView } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
 import { Switch } from "@gents/ui/components/switch";
@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import { toast } from "sonner";
-import { href, leave, navigate, replace } from "@/lib/router";
+import { href, navigate } from "@/lib/router";
 import { agentReadiness } from "@/lib/agent-readiness";
 import { shortAccess } from "../behavior";
 import { AgentInitials } from "../parts";
@@ -25,6 +25,7 @@ import type { ShellActions } from "@/../hooks/shellActions";
 import { listNames, newAgentView } from "./behaviorDraft";
 import { AgentEditor } from "./BehaviorEditor";
 import { NEW_ITEM } from "./draftItems";
+import { NewItemPage, sectionRoute } from "./CrudPanel";
 import { useHidden } from "@/lib/hidden";
 import { preferences } from "@/preferences";
 import { pageConnection } from "@/lib/nodeConnection";
@@ -181,11 +182,7 @@ export function AgentsPanel({
   deployment: NodeView;
   agentDid?: string;
 }) {
-  const base = {
-    name: "agent" as const,
-    nodeDid: deployment.nodeDid,
-    section: "agents",
-  };
+  const base = sectionRoute(deployment.nodeDid, "agents");
   const hidden = useHidden();
   const connection = pageConnection(deployment, deployment.agents.length > 0);
   const inUse = new Set(deployment.agents.map((b) => b.contextId));
@@ -221,7 +218,16 @@ export function AgentsPanel({
      stops another writer from using it; the saved one wins */
   if (agentDid === NEW_ITEM && !agentOf(deployment, NEW_ITEM))
     return (
-      <NewAgentPage key={deployment.nodeDid} deployment={deployment} base={base} />
+      <NewItemPage
+        key={deployment.nodeDid}
+        base={base}
+        back="Agents"
+        fresh={() => newAgentView(deployment)}
+      >
+        {(agent, draft) => (
+          <AgentEditor deployment={deployment} agent={agent} draft={draft} />
+        )}
+      </NewItemPage>
     );
   return (
     <>
@@ -300,39 +306,5 @@ export function AgentsPanel({
         </p>
       )}
     </>
-  );
-}
-
-function NewAgentPage({
-  deployment,
-  base,
-}: {
-  deployment: NodeView;
-  base: { name: "agent"; nodeDid: string; section: string };
-}) {
-  const [draft] = useState(() => newAgentView(deployment));
-  const here = { ...base, item: NEW_ITEM };
-  const close = () => leave(here, base);
-  return (
-    <div>
-      <div className="mb-6 flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={close}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-3.5" /> Agents
-        </button>
-      </div>
-      <AgentEditor
-        key={draft.agentDid}
-        deployment={deployment}
-        agent={draft}
-        draft={{
-          onSaved: (id) => replace(here, { ...base, item: id }),
-          onCancel: close,
-        }}
-      />
-    </div>
   );
 }

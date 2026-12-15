@@ -1,6 +1,9 @@
 //! Lean `Triggers.ManualRun`: firing one Task now, for every client.
 
-use gents_documents::{read_desired_state_record_in_txn, Agent, Task, TriggerSource};
+use gents_documents::{
+    read_desired_state_typed_in_txn, read_desired_state_typed_record_in_txn, Agent, Task,
+    TriggerSource,
+};
 use gents_protocol::operations::task::{
     CommandTaskRunRecord, ScheduleRunDecision, TaskMatches, TaskOperationError, TaskPresence,
     TaskRunDecision, TaskRunInput, TaskTitleKind,
@@ -64,25 +67,26 @@ pub async fn runnable(
     let (task, agent) = access
         .transact_write("task_run.read", |txn| {
             Box::pin(async move {
-                let Some((doc_id, value)) =
-                    read_desired_state_record_in_txn(txn, Collection::Task, node_did, task_id)
-                        .await?
+                let Some((doc_id, task)) = read_desired_state_typed_record_in_txn::<Task>(
+                    txn,
+                    Collection::Task,
+                    node_did,
+                    task_id,
+                )
+                .await?
                 else {
                     return Ok::<_, anyhow::Error>((None, None));
                 };
-                let task: Task = serde_json::from_value(value)?;
                 if task.command.is_some() {
                     return Ok((Some((doc_id, task)), None));
                 }
-                let agent = read_desired_state_record_in_txn(
+                let agent = read_desired_state_typed_in_txn::<Agent>(
                     txn,
                     Collection::Agent,
                     node_did,
                     &task.agent_did,
                 )
-                .await?
-                .map(|(_, value)| serde_json::from_value::<Agent>(value))
-                .transpose()?;
+                .await?;
                 Ok((Some((doc_id, task)), agent))
             })
         })
@@ -124,6 +128,19 @@ pub async fn fire(
 ) -> Result<TaskRunOutput> {
     if !options.args.is_object() {
         return Err(TaskOperationError::ArgsNotObject(options.args.clone()));
+    }
+    if runnable.task.command.is_some() || !runnable.task.hooks.is_empty() {
+        if let Some(node) = access.local_node() {
+            let can_launch =
+                gents_store::identity::actor_holds_node_update(node, node_did, signer.did())
+                    .await
+                    .map_err(|error| passthrough(anyhow::Error::from(error)))?;
+            if !can_launch {
+                return Err(passthrough(anyhow::anyhow!(
+                    "command and hook Tasks require Node administrator standing (`nodes#update`)"
+                )));
+            }
+        }
     }
     if runnable.task.command.is_some() {
         let has_args = options

@@ -154,22 +154,30 @@ fn a_deadline_without_terminal_evidence_keeps_its_deadline_outcome() {
 async fn fires(
     home: &EmbeddedHome,
     node_did: &str,
+    trigger_ids: &[&str],
     since: &str,
     source: Option<&str>,
 ) -> FailedFires {
-    failed_fires(&home.node, node_did, since, source)
-        .await
-        .unwrap()
+    let access = ConfigAccess::local(home.node.clone());
+    let mut scope = TrialScope::new(node_did, "trial-session");
+    scope
+        .trigger_ids
+        .extend(trigger_ids.iter().map(|id| (*id).to_owned()));
+    failed_fires(&access, &scope, since, source).await.unwrap()
 }
 
 #[nuclei::test]
 async fn failed_fires_reads_this_nodes_failed_triggers_with_their_errors() {
     let home = EmbeddedHome::create_temp("trigger-error").await.unwrap();
     let since = "2026-06-01T00:00:00Z";
-    assert_eq!(fires(&home, home.did(), since, None).await.failures, []);
+    let owned = ["healthy", "broken"];
+    assert_eq!(
+        fires(&home, home.did(), &owned, since, None).await.failures,
+        []
+    );
 
     seed_trigger(&home, "healthy", "fired", None, since).await;
-    let healthy = fires(&home, home.did(), since, None).await;
+    let healthy = fires(&home, home.did(), &owned, since, None).await;
     assert_eq!((healthy.failures, healthy.detail), (vec![], None));
 
     seed_trigger(
@@ -180,15 +188,23 @@ async fn failed_fires_reads_this_nodes_failed_triggers_with_their_errors() {
         since,
     )
     .await;
-    let broken = fires(&home, home.did(), since, None).await;
+    seed_trigger(
+        &home,
+        "foreign-broken",
+        "error",
+        Some("foreign tenant failure"),
+        since,
+    )
+    .await;
+    let broken = fires(&home, home.did(), &owned, since, None).await;
     assert_eq!(broken.failures, [FireFailure::Error]);
     assert_eq!(
         broken.detail.as_deref(),
         Some("trigger broken error: template did not render"),
-        "the verdict carries the trigger's own recorded error"
+        "the verdict carries only this trial's trigger error and ignores foreign triggers"
     );
     assert_eq!(
-        fires(&home, "did:key:zSomeoneElse", since, None)
+        fires(&home, "did:key:zSomeoneElse", &owned, since, None)
             .await
             .failures,
         [],
@@ -205,6 +221,12 @@ async fn a_seed_ignores_unrelated_and_stale_trigger_failures() {
     let since = "2026-06-01T00:00:00Z";
     let source = "seed-\"current";
     let unacknowledged = gents_automation::triggers::UNACKNOWLEDGED_STATUS;
+    let owned = [
+        "unrelated",
+        "stale",
+        "unrelated-unacknowledged",
+        "stale-unacknowledged",
+    ];
     for (trigger_id, status, doc_id, attempted) in [
         ("unrelated", "error", "another-seed", since),
         ("stale", "error", source, "2026-01-01T00:00:00Z"),
@@ -242,7 +264,9 @@ async fn a_seed_ignores_unrelated_and_stale_trigger_failures() {
         .unwrap();
     }
     assert_eq!(
-        fires(&home, home.did(), since, Some(source)).await.failures,
+        fires(&home, home.did(), &owned, since, Some(source))
+            .await
+            .failures,
         [],
         "another document's fire, and one attempted before the stage, is not this stage's"
     );
@@ -258,7 +282,9 @@ async fn a_seed_ignores_unrelated_and_stale_trigger_failures() {
     .await
     .unwrap();
     assert_eq!(
-        fires(&home, home.did(), since, Some(source)).await.failures,
+        fires(&home, home.did(), &owned, since, Some(source))
+            .await
+            .failures,
         [FireFailure::Error]
     );
     home.node.shutdown().await.expect("shutdown node");
@@ -266,8 +292,11 @@ async fn a_seed_ignores_unrelated_and_stale_trigger_failures() {
 
 #[nuclei::test]
 async fn an_unreadable_trigger_status_is_an_error() {
-    let node = EmbeddedNode::builder().build().await.unwrap();
-    let read = failed_fires(&node, "did:key:trial", "2026-06-01T00:00:00Z", Some("seed")).await;
+    let node = std::sync::Arc::new(gents::defra_node::Node::builder().build().await.unwrap());
+    let access = ConfigAccess::local(node.clone());
+    let scope = TrialScope::new("did:key:trial", "trial-session");
+    let read = failed_fires(&access, &scope, "2026-06-01T00:00:00Z", Some("seed")).await;
+    drop(access);
     node.shutdown().await.expect("shutdown node");
     assert!(read.is_err(), "{read:?}");
 }
@@ -279,6 +308,7 @@ async fn an_unacknowledged_fire_reads_as_the_runtime_losing_it() {
         .unwrap();
     let since = "2026-06-01T00:00:00Z";
     let source = "seed-current";
+    let owned = ["lost", "spent"];
     for (trigger_id, status) in [
         ("lost", gents_automation::triggers::UNACKNOWLEDGED_STATUS),
         ("spent", gents_documents::BUDGET_EXHAUSTED_STATUS),
@@ -296,7 +326,9 @@ async fn an_unacknowledged_fire_reads_as_the_runtime_losing_it() {
         .await
         .unwrap();
     }
-    let mut failures = fires(&home, home.did(), since, Some(source)).await.failures;
+    let mut failures = fires(&home, home.did(), &owned, since, Some(source))
+        .await
+        .failures;
     failures.sort_by_key(|failure| format!("{failure:?}"));
     assert_eq!(
         failures,
@@ -310,7 +342,7 @@ async fn a_trigger_error_from_before_the_stage_is_not_read() {
     let home = EmbeddedHome::create_temp("trigger-stale").await.unwrap();
     seed_trigger(&home, "stale", "error", Some("old"), "2026-01-01T00:00:00Z").await;
     assert_eq!(
-        fires(&home, home.did(), "2026-06-01T00:00:00Z", None)
+        fires(&home, home.did(), &["stale"], "2026-06-01T00:00:00Z", None)
             .await
             .failures,
         []
@@ -323,6 +355,11 @@ async fn a_same_second_trigger_failure_before_stage_start_is_not_read() {
     let home = EmbeddedHome::create_temp("trigger-subsecond")
         .await
         .unwrap();
+    let owned = [
+        "prior-whole-second",
+        "prior-same-second",
+        "current-same-second",
+    ];
     seed_trigger(
         &home,
         "prior-whole-second",
@@ -341,7 +378,7 @@ async fn a_same_second_trigger_failure_before_stage_start_is_not_read() {
     .await;
     let since = "2026-06-01T00:00:00.500000000Z";
     assert_eq!(
-        fires(&home, home.did(), since, None).await.failures,
+        fires(&home, home.did(), &owned, since, None).await.failures,
         [],
         "failures at T.000s (whole-second) and T.200s must not leak into a stage starting at T.500s"
     );
@@ -353,7 +390,7 @@ async fn a_same_second_trigger_failure_before_stage_start_is_not_read() {
         "2026-06-01T00:00:00.800000000Z",
     )
     .await;
-    let seen = fires(&home, home.did(), since, None).await;
+    let seen = fires(&home, home.did(), &owned, since, None).await;
     assert_eq!(seen.failures, [FireFailure::Error]);
     assert!(
         seen.detail

@@ -10,7 +10,9 @@ pub(crate) mod binding;
 pub(crate) mod crud;
 pub(crate) mod diff;
 pub(crate) mod export;
-pub(crate) mod inference_failure;
+pub(crate) mod inference_failure {
+    pub(crate) use gents_client_ops::accounts::InferenceFailure;
+}
 pub(crate) mod profile;
 pub(crate) mod skill;
 pub(crate) mod task_run;

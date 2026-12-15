@@ -1,3 +1,0 @@
----- MODULE MCLineageReturnGreen ----
-EXTENDS LineageReturn
-====

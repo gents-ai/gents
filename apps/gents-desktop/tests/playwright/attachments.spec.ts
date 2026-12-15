@@ -1,4 +1,4 @@
-import { expect, gotoHarness, openChat, test } from "./desktopTest";
+import { expect, framesDrawn, gotoHarness, openChat, test } from "./desktopTest";
 
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==",
@@ -10,10 +10,39 @@ test("picks images in the real composer, shows previews, and removes them", asyn
 }, info) => {
   await gotoHarness(page);
   await openChat(page);
-  await expect(page.getByRole("button", { name: "Attach files" })).toBeVisible();
-  await page
-    .getByLabel("Choose attachments")
-    .setInputFiles({ name: "screenshot.png", mimeType: "image/png", buffer: png });
+  const plus = page.getByRole("button", { name: "Add to message" });
+  await plus.click();
+  await expect(
+    page.getByRole("menuitem", { name: "Add files or photos" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(plus).toBeFocused();
+  /* a browser may open the file chooser only from within the person's click;
+     the test's own chooser opens either way, so the event the file input was
+     clicked in is noted too */
+  await page.evaluate(() => {
+    const click = HTMLInputElement.prototype.click;
+    HTMLInputElement.prototype.click = function () {
+      document.documentElement.dataset.fileInputClickedIn =
+        window.event?.type ?? "none";
+      click.call(this);
+    };
+  });
+  await plus.click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("menuitem", { name: "Add files or photos" }).click(),
+  ]);
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-file-input-clicked-in",
+    "click",
+  );
+  await chooser.setFiles({
+    name: "screenshot.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
   await expect(page.getByTestId("attachment-tray")).toContainText("screenshot.png");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await page.screenshot({
@@ -30,6 +59,40 @@ test("picks images in the real composer, shows previews, and removes them", asyn
   await page.getByRole("button", { name: "Remove screenshot.png" }).click();
   await expect(page.getByTestId("attachment-tray")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+});
+
+test("the + menu opens the folder picker, which stays open, by mouse and by keyboard", async ({
+  page,
+}) => {
+  await page.goto("/tests/ui-harness/harness.html?scenario=default&folders");
+  await openChat(page);
+  const plus = page.getByRole("button", { name: "Add to message" });
+  const folders = page.getByRole("menu").filter({
+    has: page.getByRole("menuitem", { name: "Choose a folder…" }),
+  });
+  const staysOpen = async () => {
+    await expect(folders).toBeVisible();
+    await framesDrawn(page, 10);
+    await expect(folders).toBeVisible();
+    await expect(folders).toContainText("Choose a folder…");
+    await expect
+      .poll(() => folders.evaluate((menu) => menu.contains(document.activeElement)))
+      .toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(folders).toHaveCount(0);
+  };
+
+  await plus.click();
+  await page.getByRole("menuitem", { name: "Work in a folder" }).click();
+  await staysOpen();
+
+  await plus.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Work in a folder" })).toBeVisible();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByRole("menuitem", { name: "Work in a folder" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await staysOpen();
 });
 
 test("attaches a dropped file and keeps text when a file cannot be read", async ({

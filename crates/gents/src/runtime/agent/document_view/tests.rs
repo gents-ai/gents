@@ -796,8 +796,8 @@ async fn retired_reserved_ids_are_never_visible() {
     seed_automation(&env.access, documents).await;
 
     let view = env.load_view().await;
-    fn ids<T>(map: &RapidHashMap<String, DocumentRecord<T>>) -> Vec<&str> {
-        let mut ids: Vec<&str> = map.keys().map(String::as_str).collect();
+    fn ids<T>(map: &TenantScopedMap<T>) -> Vec<&str> {
+        let mut ids: Vec<&str> = map.iter().map(|((_, id), _)| id.as_str()).collect();
         ids.sort_unstable();
         ids
     }
@@ -1685,6 +1685,7 @@ async fn an_unavailable_account_is_a_behavior_unavailable_rejection() {
                     DocumentRecord {
                         version: Some("fixture-compaction-version".into()),
                         doc_id: "compaction-b".into(),
+                        tenant_id: String::new(),
                         value: compaction,
                     },
                 );

@@ -190,12 +190,15 @@ structure PinInput where
   actual : String
   deriving Lean.ToJson
 
+private def basePinInput : PinInput :=
+  { name := "", source := .installed, pin := none, actual := "a" }
+
 def pinCases : List PinInput := [
-  ⟨"installed_unpinned", .installed, none, "a"⟩,
-  ⟨"installed_match", .installed, some "a", "a"⟩,
-  ⟨"installed_mismatch", .installed, some "b", "a"⟩,
-  ⟨"shipped_match", .shipped, some "a", "a"⟩,
-  ⟨"shipped_mismatch", .shipped, some "b", "a"⟩]
+  { basePinInput with name := "installed_unpinned" },
+  { basePinInput with name := "installed_match", pin := some "a" },
+  { basePinInput with name := "installed_mismatch", pin := some "b" },
+  { basePinInput with name := "shipped_match", source := .shipped, pin := some "a" },
+  { basePinInput with name := "shipped_mismatch", source := .shipped, pin := some "b"}]
 
 @[conformance_family]
 def pinPrepare : Conformance.Family PinInput Bool where
@@ -461,23 +464,53 @@ structure ReferenceInput where
   «local» : Bool
   deriving Lean.ToJson
 
+private def baseReferenceInput : ReferenceInput :=
+  { witness := "", references := [], rootShips := [], dependencyShips := [],
+    installed := [], «local» := true }
+
 def referenceCases : List ReferenceInput := [
-  ⟨"plugin_references.empty", [[]], [], [], [], true⟩,
-  ⟨"plugin_references.missing", [["acme/search"]], [], [], [], true⟩,
-  ⟨"plugin_references.shipped", [["acme/search"]], ["acme/search"], [], [], true⟩,
-  ⟨"plugin_references.dependency", [["acme/search"]], [], ["acme/search"], [], true⟩,
-  ⟨"plugin_references.installed", [["acme/search"]], [], [], ["acme/search"], true⟩,
-  ⟨"plugin_references.wrong_namespace", [["other/search"]], ["acme/search"], [], [], true⟩,
-  ⟨"plugin_references.mixed", [["acme/search", "acme/parse"]], ["acme/search"], [],
-    ["acme/parse"], true⟩,
-  ⟨"plugin_references.missing_in_dependency", [["acme/search"], ["acme/missing"]],
-    ["acme/search"], [], [], true⟩,
-  ⟨"plugin_references.repeated", [["acme/search", "acme/search"]], [], ["acme/search"], [], true⟩,
-  ⟨"plugin_references.remote_empty", [[]], [], [], [], false⟩,
-  ⟨"plugin_references.remote_missing", [["acme/search"]], [], [], [], false⟩,
-  ⟨"plugin_references.remote_recorded", [["acme/search"]], [], [], ["acme/search"], false⟩,
-  ⟨"plugin_references.remote_shipped", [["acme/search"]], ["acme/search"], [], [], false⟩,
-  ⟨"plugin_references.remote_dependency", [[]], [], ["acme/search"], [], false⟩]
+  { baseReferenceInput with witness := "plugin_references.empty", references := [[]] },
+  { baseReferenceInput with
+      witness := "plugin_references.missing", references := [["acme/search"]] },
+  { baseReferenceInput with
+      witness := "plugin_references.shipped",
+      references := [["acme/search"]], rootShips := ["acme/search"] },
+  { baseReferenceInput with
+      witness := "plugin_references.dependency",
+      references := [["acme/search"]], dependencyShips := ["acme/search"] },
+  { baseReferenceInput with
+      witness := "plugin_references.installed",
+      references := [["acme/search"]], installed := ["acme/search"] },
+  { baseReferenceInput with
+      witness := "plugin_references.wrong_namespace",
+      references := [["other/search"]], rootShips := ["acme/search"] },
+  { baseReferenceInput with
+      witness := "plugin_references.mixed",
+      references := [["acme/search", "acme/parse"]], rootShips := ["acme/search"],
+      installed := ["acme/parse"] },
+  { baseReferenceInput with
+      witness := "plugin_references.missing_in_dependency",
+      references := [["acme/search"], ["acme/missing"]],
+      rootShips := ["acme/search"] },
+  { baseReferenceInput with
+      witness := "plugin_references.repeated", references := [["acme/search", "acme/search"]],
+      dependencyShips := ["acme/search"] },
+  { baseReferenceInput with
+      witness := "plugin_references.remote_empty", references := [[]], «local» := false },
+  { baseReferenceInput with
+      witness := "plugin_references.remote_missing",
+      references := [["acme/search"]], «local» := false },
+  { baseReferenceInput with
+      witness := "plugin_references.remote_recorded",
+      references := [["acme/search"]], installed := ["acme/search"],
+      «local» := false },
+  { baseReferenceInput with
+      witness := "plugin_references.remote_shipped",
+      references := [["acme/search"]], rootShips := ["acme/search"],
+      «local» := false },
+  { baseReferenceInput with
+      witness := "plugin_references.remote_dependency",
+      references := [[]], dependencyShips := ["acme/search"], «local» := false }]
 
 @[conformance_family]
 def referenceAvailability : Conformance.Family ReferenceInput Bool where
@@ -530,12 +563,10 @@ def retirementDecisionLabel : Configuration.PluginRetirementDecision → String
   | .allow => "allow"
   | .refuseUnobserved => "refuse_unobserved"
   | .refuseVisible => "refuse_visible"
-  | .refuseHidden => "refuse_hidden"
 
 structure PluginRetirementInput where
   observation : String
   visibleReferences : List String
-  hiddenReferences : List String
   removed : List String
   deriving Lean.ToJson
 
@@ -547,30 +578,26 @@ private def parseRetirementObservation : String → Configuration.PluginRetireme
 @[conformance_family]
 def pluginRetirement : Conformance.Family PluginRetirementInput String where
   inputs := [
-    ⟨"no_node", [], [], []⟩,
-    ⟨"no_node", [], [], ["acme/search"]⟩,
-    ⟨"no_node", ["acme/search"], ["acme/search"], ["acme/search"]⟩,
-    ⟨"unobserved", [], [], []⟩,
-    ⟨"unobserved", [], [], ["acme/search"]⟩,
-    ⟨"observed", [], [], []⟩,
-    ⟨"observed", [], [], ["acme/search"]⟩,
-    ⟨"observed", ["acme/other"], ["acme/other"], ["acme/search"]⟩,
-    ⟨"observed", ["acme/search"], [], ["acme/search"]⟩,
-    ⟨"observed", [], ["acme/search"], ["acme/search"]⟩,
-    ⟨"observed", ["acme/search"], ["acme/search"], ["acme/search"]⟩,
-    ⟨"observed", ["acme/other"], ["acme/search"], ["acme/search", "acme/parse"]⟩]
+    ⟨"no_node", [], []⟩,
+    ⟨"no_node", [], ["acme/search"]⟩,
+    ⟨"no_node", ["acme/search"], ["acme/search"]⟩,
+    ⟨"unobserved", [], []⟩,
+    ⟨"unobserved", [], ["acme/search"]⟩,
+    ⟨"observed", [], []⟩,
+    ⟨"observed", [], ["acme/search"]⟩,
+    ⟨"observed", ["acme/other"], ["acme/search"]⟩,
+    ⟨"observed", ["acme/search"], ["acme/search"]⟩,
+    ⟨"observed", ["acme/other"], ["acme/search", "acme/parse"]⟩]
   model := fun i =>
     retirementDecisionLabel <|
       Configuration.decidePluginRetirement
         (parseRetirementObservation i.observation)
         i.visibleReferences
-        i.hiddenReferences
         i.removed
 
 structure PluginUpdateRetirementInput where
   observation : String
   visibleReferences : List String
-  hiddenReferences : List String
   previousPlugins : List String
   nextPlugins : List String
   deriving Lean.ToJson
@@ -578,21 +605,18 @@ structure PluginUpdateRetirementInput where
 @[conformance_family]
 def pluginUpdateRetirement : Conformance.Family PluginUpdateRetirementInput String where
   inputs := [
-    ⟨"observed", ["acme/a"], ["acme/b"], ["acme/a", "acme/b"], ["acme/a", "acme/b"]⟩,
-    ⟨"observed", ["acme/a"], [], ["acme/a", "acme/b"], ["acme/a"]⟩,
-    ⟨"observed", ["acme/b"], [], ["acme/a", "acme/b"], ["acme/a"]⟩,
-    ⟨"observed", ["acme/a"], ["acme/b"], ["acme/a", "acme/b"], ["acme/a"]⟩,
-    ⟨"observed", [], [], ["acme/a", "acme/b"], []⟩,
-    ⟨"observed", [], ["acme/a"], ["acme/a", "acme/b"], []⟩,
-    ⟨"no_node", [], [], ["acme/a", "acme/b"], ["acme/a"]⟩,
-    ⟨"unobserved", [], [], ["acme/a", "acme/b"], ["acme/a"]⟩,
-    ⟨"unobserved", [], [], ["acme/a"], ["acme/a", "acme/b"]⟩]
+    ⟨"observed", ["acme/a"], ["acme/a", "acme/b"], ["acme/a", "acme/b"]⟩,
+    ⟨"observed", ["acme/a"], ["acme/a", "acme/b"], ["acme/a"]⟩,
+    ⟨"observed", ["acme/b"], ["acme/a", "acme/b"], ["acme/a"]⟩,
+    ⟨"observed", [], ["acme/a", "acme/b"], []⟩,
+    ⟨"no_node", [], ["acme/a", "acme/b"], ["acme/a"]⟩,
+    ⟨"unobserved", [], ["acme/a", "acme/b"], ["acme/a"]⟩,
+    ⟨"unobserved", [], ["acme/a"], ["acme/a", "acme/b"]⟩]
   model := fun i =>
     retirementDecisionLabel <|
       Configuration.decidePluginUpdateRetirement
         (parseRetirementObservation i.observation)
         i.visibleReferences
-        i.hiddenReferences
         i.previousPlugins
         i.nextPlugins
 

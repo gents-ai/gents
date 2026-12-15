@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
@@ -9,16 +10,18 @@ use super::history::{
 use super::reduction::ReductionResultState;
 use super::rolling::{
     deadline_elapsed, largest_fitting_summary_chunk, summarize_checkpoint, summary_chunk,
-    RollingSummaryWindow,
+    RollingSummaryWindow, SummaryChunkPrep,
 };
 use super::summary::{compaction_prompt, format_summary, ContinuationCheckpoint};
 use super::{
-    apply_reduction_decision, bounded_summary, merge_optional_params, provider_view,
-    rolling_plan_is_valid, rolling_step_input, CompactionError, FileActivity, ReductionAdmission,
-    ReductionError, ReductionMode, ReductionOptions, ReductionOutcome, ReductionResult, Result,
-    MAX_CLAUDE_GUIDED_SUMMARY_RETRIES, MAX_COMPACTION_SUMMARY_FILE_LIST_MAX,
-    MAX_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,
+    apply_reduction_decision, bounded_summary, empty_prefix_fallback, fixed_input_tokens,
+    merge_optional_params, pre_split_action, provider_view, rolling_plan_is_valid,
+    rolling_step_input, sanitize_history_for_provider, CompactionError, EmptyPrefixFallback,
+    FileActivity, PreSplitAction, ReductionAdmission, ReductionError, ReductionOptions,
+    ReductionOutcome, ReductionResult, Result, MAX_CLAUDE_GUIDED_SUMMARY_RETRIES,
+    MAX_COMPACTION_SUMMARY_FILE_LIST_MAX, MAX_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,
 };
+use crate::provider::model::DynProviderModel;
 use crate::provider::ProviderModel;
 use crate::provider_input::budget::{
     compaction_retention_target, configured_output_ceiling, summary_output_ceiling,
@@ -47,22 +50,79 @@ pub trait ReductionEngine: Send + Sync {
 }
 
 #[derive(Clone)]
-pub struct ProviderReductionEngine<M>
-where
-    M: ProviderModel,
-{
-    model: Arc<M>,
+struct ProviderReductionEngineInner {
+    model: Arc<dyn DynProviderModel>,
     config: crate::loop_stream::LoopConfig,
     source_input_counter: Option<Arc<crate::provider_input::ProviderInputCounter>>,
     summary_output_limit: Option<usize>,
     now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
 }
 
+#[derive(Clone)]
+pub struct ProviderReductionEngine<M>
+where
+    M: ProviderModel,
+{
+    inner: ProviderReductionEngineInner,
+    _model: PhantomData<M>,
+}
+
 impl<M> ProviderReductionEngine<M>
 where
     M: ProviderModel,
 {
-    pub fn new(model: Arc<M>, mut config: crate::loop_stream::LoopConfig) -> Self {
+    pub fn new(model: Arc<M>, config: crate::loop_stream::LoopConfig) -> Self {
+        Self {
+            inner: ProviderReductionEngineInner::new(model as Arc<dyn DynProviderModel>, config),
+            _model: PhantomData,
+        }
+    }
+
+    pub fn with_summary_output_limit(mut self, limit: usize) -> Self {
+        self.inner.summary_output_limit = Some(limit);
+        self
+    }
+
+    pub fn with_source_input_counter(
+        mut self,
+        counter: Arc<crate::provider_input::ProviderInputCounter>,
+    ) -> Self {
+        self.inner.source_input_counter = Some(counter);
+        self
+    }
+
+    /// The checkpoint's reserve is the summary call's output cap, in output
+    /// tokens. Counted as estimator units it is conservative: replayed as
+    /// input, a summary of that many provider tokens estimates at most that
+    /// many (the ratio is at least one).
+    pub fn retention_target(
+        &self,
+        configured_keep_recent: usize,
+        compactable_messages: &[Message],
+        admission: ReductionAdmission,
+        options: &ReductionOptions,
+        context_window: usize,
+    ) -> Result<usize, CompactionError> {
+        self.inner.retention_target(
+            configured_keep_recent,
+            compactable_messages,
+            admission,
+            options,
+            context_window,
+        )
+    }
+
+    pub fn with_now(
+        mut self,
+        now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
+    ) -> Self {
+        self.inner.now = now;
+        self
+    }
+}
+
+impl ProviderReductionEngineInner {
+    fn new(model: Arc<dyn DynProviderModel>, mut config: crate::loop_stream::LoopConfig) -> Self {
         config.retry_policy = crate::completion_retry::CompletionRetryPolicy {
             max_rate_limit_wait: config.retry_policy.max_rate_limit_wait,
             ..crate::completion_retry::CompletionRetryPolicy::internal_immediate()
@@ -74,19 +134,6 @@ where
             config,
             now: Arc::new(chrono::Utc::now),
         }
-    }
-
-    pub fn with_summary_output_limit(mut self, limit: usize) -> Self {
-        self.summary_output_limit = Some(limit);
-        self
-    }
-
-    pub fn with_source_input_counter(
-        mut self,
-        counter: Arc<crate::provider_input::ProviderInputCounter>,
-    ) -> Self {
-        self.source_input_counter = Some(counter);
-        self
     }
 
     /// The context window summary requests are sized against: this engine's
@@ -114,11 +161,7 @@ where
         )
     }
 
-    /// The checkpoint's reserve is the summary call's output cap, in output
-    /// tokens. Counted as estimator units it is conservative: replayed as
-    /// input, a summary of that many provider tokens estimates at most that
-    /// many (the ratio is at least one).
-    pub fn retention_target(
+    fn retention_target(
         &self,
         configured_keep_recent: usize,
         compactable_messages: &[Message],
@@ -132,23 +175,13 @@ where
             .unwrap_or(&self.config.provider_input_counter)
             .estimate_message_request(compactable_messages)
             .map_err(CompactionError::ProjectCompactable)?;
-        let fixed_input_tokens = admission
-            .input_tokens()
-            .saturating_sub(compactable_input_tokens);
+        let fixed_input = fixed_input_tokens(admission.input_tokens(), compactable_input_tokens);
         Ok(compaction_retention_target(
             configured_keep_recent,
             admission.effective_input_budget(),
-            fixed_input_tokens,
+            fixed_input,
             self.summary_max_output_tokens(options, self.summary_context_window(context_window)),
         ))
-    }
-
-    pub fn with_now(
-        mut self,
-        now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
-    ) -> Self {
-        self.now = now;
-        self
     }
 
     /// Whether this engine's summary requests are counted by the same
@@ -159,30 +192,8 @@ where
                 && source.model() == self.config.provider_input_counter.model()
         })
     }
-}
 
-impl<M> ReductionEngine for ProviderReductionEngine<M>
-where
-    M: ProviderModel,
-{
-    fn retention_target(
-        &self,
-        configured: usize,
-        messages: &[Message],
-        admission: ReductionAdmission,
-        options: &ReductionOptions,
-        context_window: usize,
-    ) -> Result<usize> {
-        ProviderReductionEngine::retention_target(
-            self,
-            configured,
-            messages,
-            admission,
-            options,
-            context_window,
-        )
-    }
-
+    #[inline(never)]
     fn reduce<'a>(
         &'a self,
         messages: Vec<Message>,
@@ -200,43 +211,61 @@ where
                 .estimate_message_request(&messages)
                 .map_err(CompactionError::ProjectOriginal)?;
 
-            let (stripped_messages, stripped_activity, _) =
-                provider_view(counter.profile(), messages);
-
-            let stripped_token_estimate = counter
-                .estimate_message_request(&stripped_messages)
-                .map_err(CompactionError::ProjectNormalized)?;
-            if matches!(options.mode, ReductionMode::StripOnly) {
+            if matches!(pre_split_action(options.mode), PreSplitAction::StripAll) {
+                let (stripped_messages, stripped_activity, _) =
+                    provider_view(counter.profile(), messages);
+                let stripped_token_estimate = counter
+                    .estimate_message_request(&stripped_messages)
+                    .map_err(CompactionError::ProjectNormalized)?;
+                let FileActivity {
+                    files_read,
+                    files_modified,
+                } = FileActivity::merge(options.prior_file_activity.clone(), stripped_activity);
                 return Ok(ReductionResult {
                     state: ReductionResultState::provider_view_repaired(stripped_messages),
                     original_token_estimate,
                     compacted_token_estimate: stripped_token_estimate,
-                    files_read: stripped_activity.files_read,
-                    files_modified: stripped_activity.files_modified,
+                    files_read,
+                    files_modified,
                 });
             }
 
+            let prepared_messages = sanitize_history_for_provider(counter.profile(), messages);
+
             let (old_messages, recent_messages) = split_messages_for_summary_with_counter_bounded(
-                stripped_messages.clone(),
+                prepared_messages.clone(),
                 options.keep_recent_tokens,
                 counter,
                 options.max_compacted_prefix_messages,
             )?;
             if old_messages.is_empty() {
-                let state = if stripped_token_estimate < original_token_estimate {
-                    ReductionResultState::provider_view_repaired(stripped_messages)
-                } else {
-                    ReductionResultState::decided(apply_reduction_decision(
-                        stripped_messages,
-                        admission.decision(false, 0, String::new()),
-                    ))
-                };
+                let (stripped_messages, stripped_activity, _) =
+                    provider_view(counter.profile(), prepared_messages);
+                let stripped_token_estimate = counter
+                    .estimate_message_request(&stripped_messages)
+                    .map_err(CompactionError::ProjectNormalized)?;
+                let state =
+                    match empty_prefix_fallback(stripped_token_estimate, original_token_estimate) {
+                        EmptyPrefixFallback::RepairedByStripping => {
+                            ReductionResultState::provider_view_repaired(stripped_messages)
+                        }
+                        EmptyPrefixFallback::CannotFit => {
+                            ReductionResultState::decided(apply_reduction_decision(
+                                stripped_messages,
+                                admission.decision(false, 0, String::new()),
+                            ))
+                        }
+                    };
+                let FileActivity {
+                    files_read,
+                    files_modified,
+                } = FileActivity::merge(options.prior_file_activity.clone(), stripped_activity);
                 return Ok(ReductionResult {
                     state,
                     original_token_estimate,
                     compacted_token_estimate: stripped_token_estimate,
-                    files_read: stripped_activity.files_read,
-                    files_modified: stripped_activity.files_modified,
+                    files_read,
+                    files_modified,
                 });
             }
 
@@ -267,6 +296,9 @@ where
             summary_config.max_tokens = Some(summary_max_output_tokens as u64);
             summary_config.aggregate_token_budget = options.aggregate_token_budget.clone();
             summary_config.provider_call = options.provider_call.clone();
+            if let Some(guard) = options.configuration_guard.clone() {
+                summary_config.configuration_guard = Some(guard);
+            }
             summary_config.additional_params = merge_optional_params(
                 merge_optional_params(
                     summary_config.additional_params.take(),
@@ -308,7 +340,10 @@ where
             let FileActivity {
                 files_read,
                 files_modified,
-            } = extract_file_activity(&old_messages);
+            } = FileActivity::merge(
+                options.prior_file_activity.clone(),
+                extract_file_activity(&old_messages),
+            );
             let mut consumed = 0usize;
             let mut rolling_summary = None::<String>;
             let mut chunk_messages = Vec::new();
@@ -322,26 +357,34 @@ where
                 let remaining = &old_messages[consumed..];
                 let configured_output = configured_output_ceiling(summary_config.max_tokens);
                 let mut max_chunk_messages = remaining.len();
+                let mut force_stripped = false;
                 let (chunk_len, chunk_input_tokens, checkpoint) = loop {
-                    let (chunk_len, chunk_input_tokens) = largest_fitting_summary_chunk(
-                        remaining,
-                        max_chunk_messages,
-                        rolling_summary.as_deref(),
-                        consumed,
-                        &RollingSummaryWindow {
-                            summary_config: &summary_config,
-                            options,
-                            context_window,
-                        },
-                    )
-                    .await?;
-                    let chunk = summary_chunk(&remaining[..chunk_len], options);
+                    let (chunk_len, chunk_input_tokens, chunk_prep) =
+                        largest_fitting_summary_chunk(
+                            remaining,
+                            max_chunk_messages,
+                            rolling_summary.as_deref(),
+                            consumed,
+                            &RollingSummaryWindow {
+                                summary_config: &summary_config,
+                                options,
+                                context_window,
+                            },
+                            force_stripped,
+                        )
+                        .await?;
+                    let chunk = summary_chunk(
+                        &remaining[..chunk_len],
+                        options,
+                        summary_config.provider_input_counter.profile(),
+                        chunk_prep,
+                    );
                     let prior_checkpoint = rolling_summary.as_ref().and_then(|summary| {
                         crate::prompt::compaction_summary_message(std::slice::from_ref(summary))
                     });
                     let prepared_history = rolling_step_input(prior_checkpoint, chunk);
                     match summarize_checkpoint(
-                        self.model.as_ref(),
+                        &self.model,
                         prepared_history,
                         summary_config.clone(),
                         self.now.clone(),
@@ -378,6 +421,34 @@ where
                                 "summary chunk overflowed the provider's context window; halving it"
                             );
                             max_chunk_messages = chunk_len / 2;
+                        }
+                        Err(CompactionError::SummaryContextOverflow {
+                            overflow,
+                            diagnostic,
+                        }) if matches!(chunk_prep, SummaryChunkPrep::Pretruncated)
+                            && !history::strip_tool_results(remaining[..chunk_len].to_vec())
+                                .2
+                                .is_empty() =>
+                        {
+                            if let Some(observed) = overflow.input_tokens {
+                                summary_config.context_calibration.observe(
+                                    u64::from(observed),
+                                    summary_config
+                                        .context_calibration
+                                        .estimator_units(chunk_input_tokens),
+                                );
+                            }
+                            tracing::warn!(
+                                chunk_start = consumed,
+                                chunk_len,
+                                chunk_input_tokens,
+                                provider_input_tokens = overflow.input_tokens,
+                                provider_limit = overflow.limit,
+                                error = %diagnostic,
+                                "indivisible summary chunk overflowed the provider's context window; retrying with stripped tool results"
+                            );
+                            max_chunk_messages = chunk_len;
+                            force_stripped = true;
                         }
                         Err(error) => return Err(error),
                     }
@@ -449,7 +520,7 @@ where
                 })
             })?;
             let outcome = apply_reduction_decision(
-                stripped_messages,
+                prepared_messages,
                 admission.decision(true, prefix_len, summary),
             );
             if matches!(outcome, ReductionOutcome::CannotFit) {
@@ -465,5 +536,33 @@ where
                 files_modified,
             })
         })
+    }
+}
+
+impl<M> ReductionEngine for ProviderReductionEngine<M>
+where
+    M: ProviderModel,
+{
+    fn retention_target(
+        &self,
+        configured: usize,
+        messages: &[Message],
+        admission: ReductionAdmission,
+        options: &ReductionOptions,
+        context_window: usize,
+    ) -> Result<usize> {
+        self.inner
+            .retention_target(configured, messages, admission, options, context_window)
+    }
+
+    fn reduce<'a>(
+        &'a self,
+        messages: Vec<Message>,
+        source_context_window: usize,
+        options: &'a ReductionOptions,
+        admission: ReductionAdmission,
+    ) -> BoxFuture<'a, Result<ReductionResult>> {
+        self.inner
+            .reduce(messages, source_context_window, options, admission)
     }
 }

@@ -396,6 +396,13 @@ fn referenced_collections_matches_references_of_for_every_collection() {
                 "node_did":"owner", "binding_id":"bind", "agent_did":"agent",
                 "event_source_id":"ev", "callback_id":"cb"
             })],
+            Collection::VoiceProfile => vec![json!({
+                "node_did":"owner", "voice_profile_id":"voice", "agent_did":"agent",
+                "language":"en",
+                "transcription":{"url":"http://h/v1/audio/transcriptions","model":"m"},
+                "speech":{"url":"https://h/v1/audio/speech","model":"m","sample_rate":16000},
+                "dictionary_ids":["voice-words"]
+            })],
             Collection::Node
             | Collection::InferenceBackend
             | Collection::InferenceSampling
@@ -407,8 +414,12 @@ fn referenced_collections_matches_references_of_for_every_collection() {
             | Collection::EvalDefinition
             | Collection::Skill
             | Collection::Page
-            | Collection::PluginSource
             | Collection::CallbackModule => vec![json!({"node_did":"owner"})],
+            Collection::VoiceDictionary => vec![json!({
+                "node_did":"owner", "dictionary_id":"words",
+                "say":{"approval":"{question}"},
+                "yes":["yes"], "no":["no"]
+            })],
         }
     };
     for collection in Collection::ALL {

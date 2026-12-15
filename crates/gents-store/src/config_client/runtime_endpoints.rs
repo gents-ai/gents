@@ -1,3 +1,5 @@
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, RwLock};
 
 use gents_protocol::client_authentication::ClientAuthentication;
@@ -99,22 +101,27 @@ impl GraphqlEndpoint {
         Ok(())
     }
 
-    pub(super) async fn runtime_authentication(&self) -> Result<ClientAuthentication> {
-        match &*self.client_authentication {
-            EndpointAuthentication::Fixed(authentication) => Ok(authentication.clone()),
-            EndpointAuthentication::Runtime { node, current } => {
-                let known = current.lock().await.clone();
-                if let Some(authentication) = known {
-                    return Ok(authentication);
-                }
-                let _reading = self.delegation_audience.reading().await;
-                let known = current.lock().await.clone();
-                match known {
-                    Some(authentication) => Ok(authentication),
-                    None => self.discover_runtime_authentication(node).await,
+    #[inline(never)]
+    pub(super) fn runtime_authentication(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Result<ClientAuthentication>> + Send + Sync + '_>> {
+        Box::pin(async move {
+            match &*self.client_authentication {
+                EndpointAuthentication::Fixed(authentication) => Ok(authentication.clone()),
+                EndpointAuthentication::Runtime { node, current } => {
+                    let known = current.lock().await.clone();
+                    if let Some(authentication) = known {
+                        return Ok(authentication);
+                    }
+                    let _reading = self.delegation_audience.reading().await;
+                    let known = current.lock().await.clone();
+                    match known {
+                        Some(authentication) => Ok(authentication),
+                        None => self.discover_runtime_authentication(node).await,
+                    }
                 }
             }
-        }
+        })
     }
 
     /// Read the runtime's status and keep it; the caller holds the status
@@ -194,7 +201,7 @@ impl GraphqlEndpoint {
 /// home's.
 pub(super) type Home = std::result::Result<AuthenticatedHome, HomeStatusRefusal>;
 
-pub(super) async fn discovery_client() -> Result<&'static net::http::Client> {
+pub async fn discovery_client() -> Result<&'static net::http::Client> {
     static CLIENT: nuclei::sync::OnceCell<net::http::Client> = nuclei::sync::OnceCell::const_new();
     CLIENT
         .get_or_try_init(|| async {

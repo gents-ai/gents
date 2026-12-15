@@ -45,7 +45,7 @@ heap-profiling = ["dep:tikv-jemallocator"]
 # Release builds enable it (`make release-cli` and the release workflows);
 # workspace builds and tests leave it off because it adds the Vera node and
 # its consensus library to the build.
-vera = ["gents-host/vera", "dep:hex", "dep:zeroize", "futures-util/io"]
+vera = ["gents-host/vera", "gents-client-ops/vera", "gents-shared-home/vera", "dep:hex", "dep:zeroize", "futures-util/io"]
 
 [dependencies]
 gents-eval.workspace = true
@@ -64,15 +64,18 @@ gents-claude-login.workspace = true
 gents-desktop-core.workspace = true
 gents-service.workspace = true
 gents-host.workspace = true
+gents-client-ops.workspace = true
 gents = { path = "../gents" }
 gents-store = { workspace = true }
 gents-documents = { workspace = true }
 gents-inference = { workspace = true }
 gents-p2p = { workspace = true }
+gents-shared-home = { workspace = true }
 gents-pack = { workspace = true }
 gents-core-packs.workspace = true
 gents-session = { workspace = true }
 gents-tools = { workspace = true }
+gents-plugin-exec = { workspace = true }
 gents-toolcalls = { workspace = true }
 gents-automation = { workspace = true }
 gents-observe = { workspace = true }
@@ -80,6 +83,7 @@ gents-loop = { workspace = true }
 gents-fs-runner = { path = "../gents-fs-runner" }
 gents-protocol.workspace = true
 gents-shell.workspace = true
+gents-voice.workspace = true
 defra-node = { workspace = true, features = ["http", "p2p"] }
 defra-p2p-adapter.workspace = true
 futures-util = "0.3"
@@ -111,26 +115,7 @@ tempfile = "3"
 tar = "0.4"
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
 wait-timeout = "0.2"
-
-# `gents config pack build` (src/commands/pack/build.rs) compiles a tool's source
-# through Afterburner's own compiler rather than growing a second one:
-# `dispatch_compile` already covers every language Afterburner supports
-# (JS/TS via Javy, Ruby via wasi-vfs, Python to an emscripten-pyodide
-# bundle, Rust/Go/C/C++ via their native toolchains). `cli::compile` sits
-# behind the `bin` feature. Pinned to the same rev as the afterburner-*
-# crates in crates/gents/Cargo.toml so all of them agree on the
-# `.afb`/`Manifold` wire shapes.
-afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1", default-features = false, features = [
-    "bin",
-] }
-# The package loader `dispatch_compile` expects (`pkg::LocalPackage`):
-# `burn compile` loads a tool's source the same way, so this reuses that
-# loader instead of hand-rolling a second `afb.toml` reader.
-#
-# Pinned to the same rev as `afterburner` above: `dispatch_compile` takes a
-# `pkg::LocalPackage` from this crate, and two instances of it at different
-# revs are different types to the compiler.
-afterburner-cloud = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
+afterburner-cloud = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
@@ -163,7 +148,9 @@ jsonschema = { version = "0.46.5", default-features = false }
 gents = { path = "../gents", features = ["test-fixtures", "typescript"] }
 gents-service = { workspace = true, features = ["test-home-guard"] }
 gents-host = { workspace = true, features = ["test-fixtures"] }
+gents-client-ops = { workspace = true, features = ["test-fixtures"] }
 gents-session = { workspace = true, features = ["test-fixtures"] }
+gents-shared-home = { workspace = true, features = ["test-fixtures"] }
 gents-pack = { workspace = true, features = ["test-fixtures"] }
 ctor = "0.2"
 acp.workspace = true

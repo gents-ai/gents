@@ -84,6 +84,19 @@ pub fn deserialize_dual_shape<T>(
 where
     T: DeserializeOwned,
 {
+    fn format_item_error(
+        index: usize,
+        error: serde_path_to_error::Error<serde_json::Error>,
+    ) -> String {
+        let path = error.path().to_string();
+        let detail = error.into_inner().to_string();
+        if path.is_empty() || path == "." {
+            format!("[{index}]: {detail}")
+        } else {
+            format!("[{index}].{path}: {detail}")
+        }
+    }
+
     let Some(value) = value else {
         return Ok(Vec::new());
     };
@@ -91,17 +104,26 @@ where
         Value::Null => Ok(Vec::new()),
         Value::String(s) if s.trim().is_empty() => Ok(Vec::new()),
         Value::String(s) => {
-            let item = serde_json::from_str(&s).map_err(|error| error.to_string())?;
+            let mut de = serde_json::Deserializer::from_str(&s);
+            let item =
+                serde_path_to_error::deserialize(&mut de).map_err(|error| error.to_string())?;
+            de.end().map_err(|error| error.to_string())?;
             Ok(vec![item])
         }
         Value::Array(items) => {
             let mut out = Vec::with_capacity(items.len());
-            for item in items {
+            for (index, item) in items.into_iter().enumerate() {
                 let parsed = match item {
-                    Value::String(s) => serde_json::from_str(&s),
-                    other => serde_json::from_value(other),
-                }
-                .map_err(|error| error.to_string())?;
+                    Value::String(s) => {
+                        let mut de = serde_json::Deserializer::from_str(&s);
+                        let parsed = serde_path_to_error::deserialize(&mut de)
+                            .map_err(|error| format_item_error(index, error))?;
+                        de.end().map_err(|error| format!("[{index}]: {error}"))?;
+                        Ok(parsed)
+                    }
+                    other => serde_path_to_error::deserialize(other)
+                        .map_err(|error| format_item_error(index, error)),
+                }?;
                 out.push(parsed);
             }
             Ok(out)

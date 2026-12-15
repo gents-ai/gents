@@ -389,9 +389,15 @@ where
         let access = run_core
             .operator_access(&run_node_did)
             .map_err(|error| BridgeError::untyped(error.to_string()))?;
-        gents_server::accounts::remove_account(&access, &run_node_did, &credential_id, None, true)
-            .await
-            .map_err(|error| BridgeError::untyped(error.to_string()))
+        gents_client_ops::accounts::remove_account(
+            &access,
+            &run_node_did,
+            &credential_id,
+            None,
+            true,
+        )
+        .await
+        .map_err(|error| BridgeError::untyped(error.to_string()))
     })
     .await?;
     notify_config_changed(&app, &core, &node_did).await;
@@ -1601,7 +1607,7 @@ mod provider_account_tests {
             .find(|read| read.backend_id.as_deref() == Some("openrouter"))
             .unwrap()
             .outcome = UsageRead::Unavailable("throttled".into());
-        let reads = gents_server::accounts::UsageReads {
+        let reads = gents_client_ops::accounts::UsageReads {
             node_did: node_did.into(),
             reads: live,
         };

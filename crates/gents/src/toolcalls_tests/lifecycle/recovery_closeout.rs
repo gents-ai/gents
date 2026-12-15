@@ -73,7 +73,7 @@ async fn a_completion_at_the_bound_returns_at_the_callers_hop() {
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         node.clone(),
         identity,
-        gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
+        gents_store::test_support::no_enrollment_authority(),
     );
     // Wakes and the caller are Agent-owned rows: read them as the Agent.
     let agent_access = message.admission.tool.access().unwrap();
@@ -309,7 +309,7 @@ async fn a_paired_client_session_receives_its_agent_new_result() {
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         node.clone(),
         identity,
-        gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
+        gents_store::test_support::no_enrollment_authority(),
     );
     let (verified, client_claim) = crate::runtime::agent::daemon::verify_request_at_claim_boundary(
         &verifier,

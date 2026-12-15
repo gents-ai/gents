@@ -123,6 +123,7 @@ pub struct AgentEnvironmentView {
     pub enabled: bool,
     pub is_default: bool,
     pub model_name: Option<String>,
+    pub reasoning_effort: Option<gents_documents::inference_defaults::ReasoningEffort>,
     pub inference_profile_name: Option<String>,
     pub workspace_root: Option<String>,
     pub file_access: String,

@@ -68,7 +68,7 @@ async fn user_goal_continuation_claim_fences_current_physical_binding() {
             .find(|row| row.request_id == receipt.request_id)
             .unwrap();
         let request = gents_protocol::row::AgentRequest::try_from(row).unwrap();
-        let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         let verifier =
             AgentRequestAdmissionVerifier::new(f.node.clone(), f.identity.clone(), authority);
         let (request, client_claim) = verifier

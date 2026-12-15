@@ -11,12 +11,9 @@ use crate::operations::goal::set_as_working_agent;
 use gents_loop::tool_call_lifecycle::FailureClass;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::operations::goal::{GoalOperationError, GoalSetInput};
-use gents_toolcalls::call::hook::persistence::goal_tools::{
-    GoalToolCall, GoalToolReply, GoalTools,
-};
-use gents_toolcalls::call::hook::persistence::helpers::json_string;
+use gents_session::goal_tools::{json_string, GoalToolCall, GoalToolReply, GoalTools};
 use gents_tools::native::{
-    goal_help, parse_goal_command, CreateGoalArgs, GoalCommand, UpdateGoalArgs,
+    goal_help, parse_goal_command_for, CreateGoalArgs, GoalCommand, UpdateGoalArgs,
 };
 
 /// The Goals plugin's answers to the Goal tools.
@@ -26,7 +23,7 @@ pub struct GoalToolAnswers;
 #[async_trait::async_trait]
 impl GoalTools for GoalToolAnswers {
     async fn answer(&self, call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
-        match parse_goal_command(call.args()) {
+        match parse_goal_command_for(call.args(), call.can_create()) {
             Err(error) => {
                 let result = json_string(json!({
                     "accepted": false,
@@ -381,6 +378,3 @@ async fn write_through_handler(
         )),
     }
 }
-
-#[cfg(test)]
-mod tests;

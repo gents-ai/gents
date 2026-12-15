@@ -1,4 +1,0 @@
----- MODULE MCProjectionDrainMergeDropsIndex ----
-EXTENDS ProjectionDrain
-
-====

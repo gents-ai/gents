@@ -37,6 +37,23 @@ macro_rules! owned_doc {
             Ok(&record.value)
         })()
     }};
+    ($map:expr, $tenant:expr, $id:expr, $owner:expr) => {{
+        (|| -> anyhow::Result<_> {
+            let id = $id;
+            anyhow::ensure!(
+                !id.trim().is_empty(),
+                "explicit configuration reference is blank"
+            );
+            let record = $map
+                .get_for_tenant($tenant, id)
+                .ok_or_else(|| anyhow!("missing {} reference {id:?}", stringify!($map)))?;
+            anyhow::ensure!(
+                record.value.node_did == $owner,
+                "foreign configuration reference {id:?}"
+            );
+            Ok(&record.value)
+        })()
+    }};
 }
 
 /// An agent_config on a backend this build cannot run is unavailable, not
@@ -114,6 +131,16 @@ pub(crate) async fn resolve_document_runtime_snapshot_from_view(
     let default_agent_did = view
         .default_agent_did()
         .map(ToOwned::to_owned)
+        .or_else(|| {
+            // Pure multi-tenant servers carry per-tenant DefaultAgentSelections
+            // without a node-tier default; choose a deterministic enabled tenant
+            // agent DID so `NodeReadiness` has a canonical assigned representative.
+            view.agents
+                .values()
+                .filter(|record| !record.tenant_id.is_empty() && record.value.enabled)
+                .map(|record| record.value.agent_did.clone())
+                .min()
+        })
         .unwrap_or_default();
 
     let node_data = RuntimeNode {
@@ -132,7 +159,8 @@ pub(crate) async fn resolve_document_runtime_snapshot_from_view(
         view,
         &backend_admission_configs,
         &measured_health,
-    )?;
+    )
+    .await?;
 
     let (principal, agent_results) = assemble_node_and_agents(node_data, agent_factories);
 
@@ -180,7 +208,7 @@ pub(crate) async fn resolve_document_runtime_snapshot_from_view(
     .with_placement_bodies(view.placement_bodies.clone()))
 }
 
-fn resolve_agent_factories(
+async fn resolve_agent_factories(
     node: &Arc<EmbeddedNode>,
     context: &DocumentResolveContext,
     view: &DocumentRuntimeView,
@@ -195,11 +223,24 @@ fn resolve_agent_factories(
 ) -> Result<(RapidHashMap<String, UnavailableAgent>, Vec<AgentFactory>)> {
     let mut unavailable_agents = RapidHashMap::new();
     let mut agent_factories: Vec<AgentFactory> = Vec::new();
-
-    let all_skills = sorted_skills(view);
+    // Reconcile any durably deferred tenant tool projections (fast-paths in O(1)
+    // when Systemstore holds no deferred markers, and still converges after the
+    // last tenant agent is deleted).
+    if let Err(error) = gents_store::config_client::reconcile_tool_permissions_as_node(
+        node,
+        context.identity.as_ref(),
+    )
+    .await
+    {
+        tracing::warn!(
+            error = %gents_protocol::error_chain::ErrorChain(&error),
+            "reconciling deferred tenant tool-permission projections during snapshot load failed"
+        );
+    }
 
     for behavior_record in view.agents.values() {
         let agent_config = &behavior_record.value;
+        let agent_tenant = behavior_record.tenant_id.as_str();
         if !agent_config.enabled {
             unavailable_agents.insert(
                 agent_config.agent_did.clone(),
@@ -213,19 +254,21 @@ fn resolve_agent_factories(
 
         let resolved_result: std::result::Result<_, AgentResolutionError> = (|| {
             let inference =
-                resolve_inference(view, &agent_config.inference_profile_id).map_err(|error| {
-                    AgentResolutionError::new(
-                        match error {
-                            InferenceResolveError::Unselected(_) => {
-                                AgentReadinessUnavailableReason::BackendDisabled
-                            }
-                            InferenceResolveError::Invalid(_) => {
-                                AgentReadinessUnavailableReason::InferenceProfileInvalid
-                            }
-                        },
-                        error.into_detail(),
-                    )
-                })?;
+                resolve_inference(view, agent_tenant, &agent_config.inference_profile_id).map_err(
+                    |error| {
+                        AgentResolutionError::new(
+                            match error {
+                                InferenceResolveError::Unselected(_) => {
+                                    AgentReadinessUnavailableReason::BackendDisabled
+                                }
+                                InferenceResolveError::Invalid(_) => {
+                                    AgentReadinessUnavailableReason::InferenceProfileInvalid
+                                }
+                            },
+                            error.into_detail(),
+                        )
+                    },
+                )?;
             ensure_inference_available(
                 view,
                 &inference,
@@ -235,6 +278,7 @@ fn resolve_agent_factories(
             let (context, compaction, summary, tools, agents) =
                 resolution::agent_context_documents(
                     view,
+                    agent_tenant,
                     backend_admission_configs,
                     measured_health,
                     agent_config,
@@ -250,6 +294,22 @@ fn resolve_agent_factories(
 
         match resolved_result {
             Ok((inference, resolved_context, compaction, summary, tool_selection, agent_tools)) => {
+                let tier = gents_store::identity::resolve_agent_tier(
+                    node,
+                    &agent_config.node_did,
+                    &agent_config.agent_did,
+                )
+                .await
+                .unwrap_or_else(|_| gents_store::identity::AgentTenantTier::fail_closed());
+                let tenant_bounded = tier.is_tenant_bounded() || !agent_tenant.is_empty();
+                let (tool_selection, agent_tools) = if tenant_bounded {
+                    (
+                        gents_tools::surface::clamp_selection_to_tenant_ceiling(tool_selection),
+                        gents_documents::AgentToolConfig::default(),
+                    )
+                } else {
+                    (tool_selection, agent_tools)
+                };
                 let agent_did = agent_config.agent_did.clone();
                 let behavior_value = agent_config.clone();
                 let configuration_documents = resolution::agent_configuration_documents(
@@ -259,6 +319,8 @@ fn resolve_agent_factories(
                     summary.as_ref(),
                     resolved_context.as_ref(),
                 )?;
+                let summary_inference_doc_ids = configuration_documents.summary_inference_doc_ids;
+                let configuration_documents = configuration_documents.documents;
                 let configuration_node = Arc::clone(node);
                 let tool_ceiling = context.tool_ceiling.clone();
                 let skill_ids = resolved_context
@@ -266,8 +328,9 @@ fn resolve_agent_factories(
                     .map(|context| context.skill_ids.as_slice())
                     .unwrap_or(&[]);
                 let oauth_pool = view.oauth_pool_ids(&inference.backend);
+                let tenant_skills = sorted_skills_for_tenant(view, agent_tenant);
                 let behavior_skills = gents_documents::skills::effective_skills(
-                    &all_skills,
+                    &tenant_skills,
                     &agent_config.node_did,
                     skill_ids,
                 )
@@ -281,6 +344,7 @@ fn resolve_agent_factories(
                             agent_config: &behavior_value,
                             node: configuration_node,
                             configuration_documents,
+                            summary_inference_doc_ids,
                             context: resolved_context.as_ref(),
                             compaction,
                             compaction_inference: summary,
@@ -388,6 +452,7 @@ fn ensure_inference_available(
 
 pub(super) fn collect_unresolved_behavior_references(
     view: &DocumentRuntimeView,
+    tenant_id: &str,
     agent_config: &AgentDocument,
     details: &mut Vec<String>,
 ) {
@@ -396,20 +461,20 @@ pub(super) fn collect_unresolved_behavior_references(
         if agent_config.node_did != scope {
             return Err(anyhow!("agent owner mismatch").into());
         }
-        select_inference_documents(view, &agent_config.inference_profile_id)?;
+        select_inference_documents(view, tenant_id, &agent_config.inference_profile_id)?;
         if let Some(id) = &agent_config.context_id {
-            let context = owned_doc!(&view.contexts, id.as_str(), scope)?;
+            let context = owned_doc!(&view.contexts, tenant_id, id.as_str(), scope)?;
             if let Some(id) = &context.compaction_id {
-                let compaction = owned_doc!(&view.compactions, id.as_str(), scope)?;
+                let compaction = owned_doc!(&view.compactions, tenant_id, id.as_str(), scope)?;
                 if let Some(id) = &compaction.inference_profile_id {
-                    select_inference_documents(view, id)?;
+                    select_inference_documents(view, tenant_id, id)?;
                 }
             }
             if let Some(id) = &context.tools_id {
-                owned_doc!(&view.tools, id.as_str(), scope)?;
+                owned_doc!(&view.tools, tenant_id, id.as_str(), scope)?;
             }
             for id in &context.skill_ids {
-                owned_doc!(&view.skills, id.as_str(), scope)?;
+                owned_doc!(&view.skills, tenant_id, id.as_str(), scope)?;
             }
         }
         Ok(())
@@ -421,14 +486,15 @@ pub(super) fn collect_unresolved_behavior_references(
 
 fn append_inference_selection(
     view: &DocumentRuntimeView,
+    tenant_id: &str,
     inference: &gents_inference::resolved::ResolvedInference,
     documents: &mut Vec<gents_inference::resolved::SelectedConfigurationDocument>,
 ) -> Result<()> {
     use gents_inference::resolved::SelectedConfigurationDocument;
-    macro_rules! append {
+    macro_rules! append_scoped {
         ($map:expr, $id:expr, $collection:expr) => {{
             let record = $map
-                .get($id)
+                .get_for_tenant(tenant_id, $id)
                 .ok_or_else(|| anyhow!("resolved inference document disappeared"))?;
             documents.push(SelectedConfigurationDocument {
                 collection: $collection,
@@ -441,32 +507,42 @@ fn append_inference_selection(
             });
         }};
     }
-    append!(
+    append_scoped!(
         view.inference_profiles,
         &inference.profile.profile_id,
         gents_store::collection::Collection::InferenceProfile
     );
-    append!(
-        view.backends,
-        &inference.backend.backend_id,
-        gents_store::collection::Collection::InferenceBackend
-    );
+    {
+        let record = view
+            .backends
+            .get(&inference.backend.backend_id)
+            .ok_or_else(|| anyhow!("resolved inference document disappeared"))?;
+        documents.push(SelectedConfigurationDocument {
+            collection: gents_store::collection::Collection::InferenceBackend,
+            version: record
+                .version
+                .clone()
+                .ok_or_else(|| anyhow!("resolved configuration has no composite version"))?,
+            doc_id: record.doc_id.clone(),
+            logical_id: None,
+        });
+    }
     if let Some(sampling) = &inference.sampling {
-        append!(
+        append_scoped!(
             view.inference_sampling,
             &sampling.sampling_id,
             gents_store::collection::Collection::InferenceSampling
         );
     }
     if let Some(execution) = &inference.execution {
-        append!(
+        append_scoped!(
             view.inference_execution,
             &execution.execution_id,
             gents_store::collection::Collection::InferenceExecution
         );
     }
     if let Some(retry) = &inference.retry_policy {
-        append!(
+        append_scoped!(
             view.inference_retry_policies,
             &retry.retry_policy_id,
             gents_store::collection::Collection::InferenceRetryPolicy
@@ -490,10 +566,11 @@ struct SelectedInferenceDocuments<'a> {
 /// `UnavailableAgent` instead of blocking.
 fn select_inference_documents<'a>(
     view: &'a DocumentRuntimeView,
+    tenant_id: &str,
     id: &str,
 ) -> std::result::Result<SelectedInferenceDocuments<'a>, InferenceSelectionError> {
     let scope = view.node.value.node_did.as_str();
-    let profile = owned_doc!(&view.inference_profiles, id, scope)?;
+    let profile = owned_doc!(&view.inference_profiles, tenant_id, id, scope)?;
     if let Some(kind) = view.unknown_kind_backends.get(&profile.backend_id) {
         return Err(UnknownKindBackend {
             backend_id: profile.backend_id.clone(),
@@ -505,16 +582,16 @@ fn select_inference_documents<'a>(
     let sampling = profile
         .sampling_id
         .as_deref()
-        .map(|id| owned_doc!(&view.inference_sampling, id, scope))
+        .map(|id| owned_doc!(&view.inference_sampling, tenant_id, id, scope))
         .transpose()?;
     let execution = profile
         .execution_id
         .as_deref()
-        .map(|id| owned_doc!(&view.inference_execution, id, scope))
+        .map(|id| owned_doc!(&view.inference_execution, tenant_id, id, scope))
         .transpose()?;
     let retry_policy = execution
         .and_then(|execution| execution.retry_policy_id.as_deref())
-        .map(|id| owned_doc!(&view.inference_retry_policies, id, scope))
+        .map(|id| owned_doc!(&view.inference_retry_policies, tenant_id, id, scope))
         .transpose()?;
     Ok(SelectedInferenceDocuments {
         profile,
@@ -527,9 +604,10 @@ fn select_inference_documents<'a>(
 
 fn resolve_inference(
     view: &DocumentRuntimeView,
+    tenant_id: &str,
     id: &str,
 ) -> std::result::Result<gents_inference::resolved::ResolvedInference, InferenceResolveError> {
-    let selected = select_inference_documents(view, id).map_err(anyhow::Error::from)?;
+    let selected = select_inference_documents(view, tenant_id, id).map_err(anyhow::Error::from)?;
     let profile = selected.profile.clone();
     let backend = selected.backend.clone();
     if profile.model_name.trim().is_empty() && !backend.enabled {
@@ -576,10 +654,13 @@ fn resolve_inference(
 
 // Skills are the one value vector embedded in ResolvedAgent's Debug value;
 // canonicalize before both prompt construction and fingerprinting.
-pub(super) fn sorted_skills(view: &DocumentRuntimeView) -> Vec<gents_documents::skills::Skill> {
+pub(super) fn sorted_skills_for_tenant(
+    view: &DocumentRuntimeView,
+    tenant_id: &str,
+) -> Vec<gents_documents::skills::Skill> {
     let mut skills = view
         .skills
-        .values()
+        .values_for_tenant(tenant_id)
         .map(|record| skill_from_document(&record.value))
         .collect::<Vec<_>>();
     skills.sort_by(|left, right| left.skill_id.cmp(&right.skill_id));

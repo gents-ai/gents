@@ -1,0 +1,4 @@
+---- MODULE MCSeenStoreWindowsNoWriteBack ----
+EXTENDS SeenStoreWindows
+
+====

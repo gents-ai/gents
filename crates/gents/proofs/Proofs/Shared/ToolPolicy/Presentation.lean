@@ -77,7 +77,7 @@ def defaultHidden (name : String) : Bool :=
     "db",
     "sessions", "goal", "mailbox", "memory", "external_import",
     "web_search", "web_fetch", "web_crawl", "browser_exec",
-    "charts", "data_tables", "provider_limits" ].contains name
+    "charts", "data_tables" ].contains name
 
 /-- Whether a wiring that changes a Tools document leaves one tool listed in
 `hidden_tool_names`. `selected` is whether the document selects the tool and
@@ -101,7 +101,7 @@ theorem defaults_are_not_gateways :
        "db",
        "sessions", "goal", "mailbox", "memory",
        "web_search", "web_fetch", "web_crawl", "browser_exec",
-       "charts", "data_tables", "provider_limits" ].all fun name =>
+       "charts", "data_tables" ].all fun name =>
         defaultHidden name && !isGateway name)
       = true := by decide
 

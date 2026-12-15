@@ -1,3 +1,0 @@
----- MODULE MCControlDebounceUncapped ----
-EXTENDS ControlDebounce
-====

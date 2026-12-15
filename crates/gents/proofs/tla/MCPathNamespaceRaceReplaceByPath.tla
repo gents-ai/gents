@@ -1,3 +1,0 @@
----- MODULE MCPathNamespaceRaceReplaceByPath ----
-EXTENDS PathNamespaceRace
-====

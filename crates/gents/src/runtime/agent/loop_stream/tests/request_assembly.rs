@@ -121,11 +121,12 @@ async fn assembled_request_order_follows_the_lean_model() {
             .await
             .expect("build layered prompt");
 
-        let mut assembled = skill_reminders
-            .into_iter()
-            .map(TaggedMessage::unassociated)
-            .collect::<Vec<_>>();
-        assembled.extend(built.messages);
+        let mut assembled = built.messages;
+        assembled.extend(
+            skill_reminders
+                .into_iter()
+                .map(TaggedMessage::unassociated),
+        );
         assembled.extend(super::assemble_new_messages(
             None,
             TaggedMessage::unassociated(Message::user("prompt")),

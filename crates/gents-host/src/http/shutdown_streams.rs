@@ -61,9 +61,15 @@ fn event_gate(read: Option<PermissionRead>) -> Option<EndReason> {
     }
 }
 
-/// The path of DefraDB's GraphQL route, whose event streams are
-/// subscriptions authorized by a bearer.
+/// The paths of DefraDB's event-stream routes whose subscriptions are
+/// authorized by a bearer and must terminate immediately on NAC revocation or
+/// tenant suspension (`Identity.Tenant.sseStreamRemainsOpen`).
 const GRAPHQL_PATH_SUFFIX: &str = "/graphql";
+const EVENTS_PATH_SUFFIX: &str = "/api/v0/events";
+
+fn is_bearer_bounded_stream_path(path: &str) -> bool {
+    path.ends_with(GRAPHQL_PATH_SUFFIX) || path.ends_with(EVENTS_PATH_SUFFIX)
+}
 
 impl ShutdownStreams {
     /// `shutdown` turns `true` (or its sender drops) when serve shutdown
@@ -113,10 +119,7 @@ async fn bound_event_streams(
         )
             .into_response();
     }
-    let subscription = request
-        .uri()
-        .path()
-        .ends_with(GRAPHQL_PATH_SUFFIX)
+    let subscription = is_bearer_bounded_stream_path(request.uri().path())
         .then(|| bearer_claims(request.headers()))
         .flatten();
     let response = next.run(request).await;

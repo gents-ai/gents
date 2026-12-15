@@ -531,7 +531,7 @@ async fn synthetic_additive_nullable_schema_migration_preserves_docs_and_adds_fi
                 let staged = open_encrypted_node(&stage, key, &node_did).await?;
                 let node_ctx = actor_context(&node_did);
                 let patch = r#"[{"op":"add","path":"/Node/Fields/-","value":{"Name":"synthetic_v2_note","Kind":"String"}}]"#;
-                staged.patch_collection_as(&node_ctx, patch, None).await?;
+                staged.patch_collection_as(&node_ctx, patch).await?;
                 let read = exec_as(
                     &staged,
                     &owner,

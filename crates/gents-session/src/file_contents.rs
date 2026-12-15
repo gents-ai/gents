@@ -1,8 +1,9 @@
 use anyhow::{Context, Result};
 use base64::Engine as _;
 use gents_protocol::file_changes::{
-    FileChangeImages, FileEncoding, FileImage, StoredFileChange, StoredFileChanges,
-    StoredFileImage, ToolFileChanges, STORED_FILE_CHANGES_VERSION,
+    blob_bytes, blob_hex, content_hash, FileChangeImages, FileEncoding, FileImage,
+    StoredFileChange, StoredFileChanges, StoredFileImage, ToolFileChanges,
+    STORED_FILE_CHANGES_VERSION,
 };
 use gents_protocol::schemas::TOOL_FILE_CONTENT_NAME;
 use serde_json::{json, Value};
@@ -13,11 +14,6 @@ use gents_store::graphql::{document_composite_version, escape_graphql_string, mu
 
 mod changes;
 pub use changes::{FileChanges, VerifiedUnchanged};
-
-pub fn content_hash(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("sha256:{:x}", Sha256::digest(bytes))
-}
 
 const VERSION: &str = "_version { cid height fieldName }";
 
@@ -214,7 +210,7 @@ async fn store_image(
     );
     let (encoding, field, value) = match String::from_utf8(bytes) {
         Ok(text) => (FileEncoding::Text, "text", text),
-        Err(error) => (FileEncoding::Blob, "blob", encode_hex(error.as_bytes())),
+        Err(error) => (FileEncoding::Blob, "blob", blob_hex(error.as_bytes())),
     };
     let current = match encoding {
         FileEncoding::Text => &content.text,
@@ -438,7 +434,9 @@ async fn resolve_image(
     };
     let bytes = match encoding {
         FileEncoding::Text => text.unwrap_or_default().into_bytes(),
-        FileEncoding::Blob => decode_hex(&blob.unwrap_or_default())?,
+        FileEncoding::Blob => {
+            blob_bytes(&blob.unwrap_or_default()).context("file content blob is not hex")?
+        }
     };
     anyhow::ensure!(
         content_hash(&bytes) == hash,
@@ -467,18 +465,6 @@ fn content_filter(scope: &SessionScope, tool_call_doc_id: &str, root: &str, path
         escape_graphql_string(root),
         escape_graphql_string(path),
     )
-}
-
-fn encode_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn decode_hex(text: &str) -> Result<Vec<u8>> {
-    anyhow::ensure!(text.len().is_multiple_of(2), "file content blob is not hex");
-    (0..text.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).context("file content blob is not hex"))
-        .collect()
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]

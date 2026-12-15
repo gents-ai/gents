@@ -48,6 +48,8 @@ describe("live bridge runner invocation", () => {
         "run",
         "-p",
         "gents-desktop-tauri",
+        "--features",
+        "live-runner",
         "--bin",
         "bridge_runner",
         "--quiet",

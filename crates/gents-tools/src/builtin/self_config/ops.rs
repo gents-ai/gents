@@ -126,7 +126,51 @@ pub(crate) const PREVIEW_EFFECT: &str =
     "preview: nothing was written; send the same create/update call without preview to apply";
 
 pub const EFFECT_TIMING_NOTE: &str =
-    "A change to your own Tools takes effect on your next tool call in this same response (keep working, do not end your reply); other changes apply from the next request.";
+    "Own Tools change applies on your next top-level tool call (not later lines in the same script); exit the script and call it next without ending your reply. Other docs apply next request.";
+
+fn tools_save_warnings(
+    target: SelfConfigTarget,
+    patch: &[(String, Option<Value>)],
+    merged: &Map<String, Value>,
+) -> Vec<String> {
+    if target != SelfConfigTarget::Tools || !patch.iter().any(|(field, _)| field == "remote") {
+        return Vec::new();
+    }
+    let Some(remote) = merged.get("remote").filter(|v| !v.is_null()) else {
+        return Vec::new();
+    };
+    let Ok(remote) = serde_json::from_value::<gents_documents::RemoteTools>(remote.clone()) else {
+        return Vec::new();
+    };
+    let empty_ids: Vec<String> = remote
+        .services
+        .into_iter()
+        .filter(|service| service.tool_names.is_empty())
+        .map(|service| service.mcp_service_id)
+        .collect();
+    match empty_ids.as_slice() {
+        [] => Vec::new(),
+        [id] => vec![format!(
+            "remote.services entry {id:?} has empty tool_names (0 MCP tools exposed); add exact names (inspect with [\"mcp-service\",\"get\",{id:?}])"
+        )],
+        ids => {
+            let preview = ids
+                .iter()
+                .take(2)
+                .map(|id| format!("{id:?}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let extra = if ids.len() > 2 {
+                format!(" (+{} more)", ids.len() - 2)
+            } else {
+                String::new()
+            };
+            vec![format!(
+                "remote.services entries with empty tool_names (0 MCP tools exposed): {preview}{extra}; add exact names (inspect with [\"mcp-service\",\"get\",\"ID\"])"
+            )]
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct SelfConfigCore {
@@ -139,6 +183,7 @@ pub struct SelfConfigCore {
     no_lockout: bool,
     process_ceiling: SelfConfigProcessCeiling,
     held_grants: OperatorGrants,
+    host_bash_write: bool,
     node_binding: Option<gents_documents::ConfigurationNodeBinding>,
     /// The node home this runtime runs under, so a reader-grant step names the
     /// `--home` it must run against. Several nodes run on one machine.
@@ -170,6 +215,8 @@ pub struct PatchOutcome {
     /// nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub experience: Option<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 impl PatchOutcome {
@@ -207,6 +254,7 @@ impl PatchOutcome {
             shared: None,
             next_turn: None,
             experience: None,
+            warnings: Vec::new(),
         }
     }
 }
@@ -280,6 +328,7 @@ impl SelfConfigCore {
             no_lockout: false,
             process_ceiling: SelfConfigProcessCeiling::default(),
             held_grants: OperatorGrants::default(),
+            host_bash_write: false,
             node_binding: None,
             node_home: None,
             registry_url: gents_pack::pack::registry::DEFAULT_REGISTRY_URL.to_owned(),
@@ -289,10 +338,20 @@ impl SelfConfigCore {
     pub fn inherit_invoker_capabilities(mut self, source: &Self) -> Self {
         self.agent_signer = source.agent_signer.clone();
         self.runtime_identity = source.runtime_identity.clone();
+        self.host_bash_write = source.host_bash_write;
         self.node_binding = source.node_binding.clone();
         self.node_home = source.node_home.clone();
         self.registry_url = source.registry_url.clone();
         self
+    }
+
+    pub fn with_host_bash_write(mut self, enabled: bool) -> Self {
+        self.host_bash_write = enabled;
+        self
+    }
+
+    pub fn host_bash_write(&self) -> bool {
+        self.host_bash_write
     }
 
     /// The registry the host serves with; `None` is the public registry.
@@ -462,6 +521,10 @@ impl SelfConfigCore {
         &self.agent_did
     }
 
+    pub fn is_foreign_target(&self) -> bool {
+        self.lockout_agent_did != self.agent_did
+    }
+
     pub fn node_handle(&self) -> Arc<EmbeddedNode> {
         self.node.clone()
     }
@@ -528,6 +591,28 @@ impl SelfConfigCore {
                 ))),
                 refused => refused,
             })?;
+        if matches!(
+            request.target,
+            SelfConfigTarget::Agent
+                | SelfConfigTarget::AgentContext
+                | SelfConfigTarget::Tools
+                | SelfConfigTarget::DatastoreToolSurface
+        ) {
+            if let Ok(runtime) = self.runtime_identity() {
+                if let Err(error) = gents_store::config_client::reconcile_tool_permissions_as_node(
+                    &self.node_handle(),
+                    runtime,
+                )
+                .await
+                {
+                    tracing::warn!(
+                        target = request.target.collection_name(),
+                        error = %gents_protocol::error_chain::ErrorChain(&error),
+                        "post-commit deferred tool-permission reconciliation failed; durable Systemstore marker remains pending"
+                    );
+                }
+            }
+        }
         Ok(PatchOutcome {
             committed: true,
             ..outcome
@@ -660,7 +745,8 @@ impl SelfConfigCore {
                 .doc_id
                 .context("published config is missing")?,
             _ => {
-                let plan = replacement_plan(request.target, &merged)?;
+                let caller_tenant = txn.caller_agent_tenant_id(&self.node_did).await?;
+                let plan = replacement_plan(request.target, &merged, caller_tenant.as_deref())?;
                 gents_documents::apply_desired_state_plan_with_node_binding(
                     txn,
                     &plan,
@@ -675,6 +761,7 @@ impl SelfConfigCore {
             }
         };
 
+        let warnings = tools_save_warnings(request.target, &request.patch, &merged);
         Ok(PatchOutcome {
             collection: request.target.collection_name(),
             agent_did: self.agent_did.clone(),
@@ -687,8 +774,9 @@ impl SelfConfigCore {
             shared,
             next_turn: None,
             experience: None,
+            warnings,
             effect: if request.target == SelfConfigTarget::DatastoreToolSurface {
-                "Install its collection schemas before selecting this surface. Read tools get, then add its ID to set.datastore.datastore_tool_surface_ids, preserving existing selections. Your own Tools take effect on your next tool call in this same response (keep working, do not end your reply)."
+                "Install schemas first. Read tools get, add ID to set.datastore.datastore_tool_surface_ids (keep existing). Own Tools apply on your next top-level tool call (exit script, without ending your reply)."
             } else if creating && request.target == SelfConfigTarget::InferenceProfile {
                 "Creating a profile does not select it for an agent. To use it, call agent update with set.inference_profile_id equal to this target_id. Selecting it preserves the previous profile and its settings. The selection applies to later requests after reconciliation."
             } else if request.target == SelfConfigTarget::Tools
@@ -701,7 +789,7 @@ impl SelfConfigCore {
                             .is_some_and(|ids| !ids.is_empty())
                 })
             {
-                "Selected targets are inactive: agents.enabled is not true. To enable delegation, call tools update with options.agent set to this agent_did and set.agents containing enabled:true plus the existing target_ids. Your own Tools take effect on your next tool call in this same response (keep working, do not end your reply)."
+                "Selected targets are inactive: agents.enabled is not true. Read tools get, set set.agents {enabled:true, target_ids:[...]}. Own Tools apply on your next top-level tool call (exit script, without ending your reply)."
             } else {
                 EFFECT_TIMING_NOTE
             },
@@ -863,14 +951,16 @@ impl SelfConfigCore {
                 .await?;
         }
         (request.admit)(&stored_doc, &merged)?;
+        let caller_tenant = txn.caller_agent_tenant_id(&self.node_did).await?;
         validate_desired_state_plan(
             txn,
-            &replacement_plan(request.target, &merged)?,
+            &replacement_plan(request.target, &merged, caller_tenant.as_deref())?,
             &gents_inference::resolved::ProviderProfilePolicy,
         )
         .await?;
         let shared =
             shared_receipt(txn, request.target, &self.node_did, &unique_value, &merged).await?;
+        let warnings = tools_save_warnings(request.target, &request.patch, &merged);
         Ok(PatchOutcome {
             collection: request.target.collection_name(),
             agent_did: self.agent_did.clone(),
@@ -883,6 +973,7 @@ impl SelfConfigCore {
             shared,
             next_turn: None,
             experience: None,
+            warnings,
             effect: PREVIEW_EFFECT,
         })
     }

@@ -8,7 +8,7 @@ use syn::visit::{self, Visit};
 /// rule is about what a request carries, so these are not counted, provided
 /// the static's own docstring says what it holds instead.
 const AMBIENT_NOT_REQUEST_CONTEXT: &[(&str, &str)] = &[
-    ("crates/gents-cli/src/request_helpers.rs", "CAPTURED_REPORT"),
+    ("crates/gents-client-ops/src/report.rs", "CAPTURED_REPORT"),
     (
         "crates/gents-store/src/config_client/txn/native.rs",
         "ACTIVE_EMBEDDED_TRANSACTION",
@@ -254,8 +254,9 @@ const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-pack/src/pack/registry.rs", 1, "one registry download at a time per process, an external premise of the registry's throttle; stays"),
     ("crates/gents-pack/src/plugin/allowed.rs", 1, "embedded release digests: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-pack/src/plugin/allowed/protected.rs", 1, "the permission files of every home this process serves: a plugin of any node must mount none of them, so the guard is their union across the process, not one home's; stays"),
-    ("crates/gents-pack/src/plugin/script_engine.rs", 1, "the script engine, compiled once: an immutable value built once on first use, the same for every node and Agent; stays"),
-    ("crates/gents-pack/src/plugin/ux/lint.rs", 10, "UX lint rules: compiled regular expressions, immutable once built; stay"),
+    ("crates/gents-pack/src/plugin/script_engine.rs", 1, "the script engine, compiled once, with the count of holders of each script registered on it: the engine and its bytecode cache are the process's, the same for every node and Agent; stays"),
+    ("crates/gents-pack/src/plugin/ux/lint.rs", 9, "UX lint rules: compiled regular expressions, immutable once built; stay"),
+    ("crates/gents-pack/src/source/lens/cases.rs", 1, "the lens engine every dry run shares and the bound on the calls that compile and run on it: the process's cores are the resource it bounds, so the bound is the process's, not one home's; stays"),
     ("crates/gents-protocol/src/failure_text.rs", 5, "secret redaction patterns: compiled regular expressions, immutable once built; stay"),
     ("crates/gents-protocol/src/graphql/transport.rs", 2, "the process Edge registered once at entry point and the shared HTTP client connection pool built once; stays"),
     ("crates/gents-session/src/exec/process/registry.rs", 2, "registry and id counter of managed child processes, which belong to the process; stays"),
@@ -271,17 +272,17 @@ const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-store/src/identity/request_receipt.rs", 1, "the default request input: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-store/src/local/home/lock.rs", 1, "the outstanding release waiter of each data directory this process serves: it outlives the build that abandoned it and is joined, never shared state; stays"),
     ("crates/gents-store/src/node_extension.rs", 1, "the node extension table, the one owner of per-node attachments and per-node state keyed by node address; stays"),
+    ("crates/gents-store/src/runtime_status.rs", 1, "the shared HTTP client, a connection pool built once; stays"),
     ("crates/gents-store/src/schema/catalog.rs", 4, "baseline schemas and the runtime catalog of each set of policy IDs: immutable values built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-store/src/schema/catalog/install.rs", 1, "lock serialising schema ensure across the desktop and runtime paths of one process; stays"),
     ("crates/gents-store/src/schema/journal.rs", 1, "journal baseline collections: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-store/src/service.rs", 1, "the build identifier: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-toolcalls/src/call/lifecycle/recovery.rs", 1, "rate limit of the unresolved-parent warning; stays"),
-    ("crates/gents-toolcalls/src/plugin/executor.rs", 1, "a built-in plugin declaration: an immutable value built once on first use, the same for every node and Agent; stays"),
+    ("crates/gents-plugin-exec/src/executor.rs", 1, "a built-in plugin declaration: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-tools/src/builtin/self_config/configuration_discovery/text.rs", 5, "secret redaction patterns: compiled regular expressions, immutable once built; stay"),
     ("crates/gents-tools/src/memory/facts.rs", 2, "rate limit of the search failure warning; stays"),
     ("crates/gents-tools/src/memory/mod.rs", 1, "the bundled embedder loaded once per process and shared by the tool and injection: an immutable value built once; stays"),
     ("crates/gents-tools/src/native/command_observability.rs", 2, "process-wide command policy counters for metrics; stay"),
-    ("crates/gents/src/client_runtime/mod.rs", 1, "the shared HTTP client, a connection pool built once; stays"),
 ];
 
 #[test]

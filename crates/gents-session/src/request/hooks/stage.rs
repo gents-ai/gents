@@ -37,7 +37,7 @@ pub enum HookError {
     )]
     NotInstalled { point: &'static str },
     #[error(
-        "{point}: this GraphQL access carries no lifecycle plugins; build its endpoint with gents::runtime::lifecycle_hooks::compose_endpoint"
+        "{point}: this GraphQL access carries no lifecycle plugins; build its endpoint with gents_automation::lifecycle_hooks::compose_endpoint"
     )]
     EndpointNotComposed { point: &'static str },
     #[error("lifecycle plugin declared an unreadable query: {0}")]

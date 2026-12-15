@@ -1,4 +1,0 @@
----- MODULE MCExecutableStaging ----
-EXTENDS ExecutableStaging
-
-====

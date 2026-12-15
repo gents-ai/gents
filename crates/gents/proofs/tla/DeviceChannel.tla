@@ -1,6 +1,6 @@
 ---- MODULE DeviceChannel ----
 \* lean: DeviceChannel.admit
-\* crates: gents-p2p
+\* crates: gents-shared-home
 \* models: DeviceChannel.fresh, DeviceChannel.remembered
 EXTENDS LeanDecision_DeviceChannel, Naturals, Sequences
 
@@ -47,7 +47,8 @@ Write(from, signer, ask, holder) ==
 
 Honest == \E ask \in {"standing", "refresh_address", "approve_term"}, holder \in {"S", "R"} :
             Write("S", "S", ask, holder)
-Bystander == Write("B", "B", "approve_term", "S")
+Bystander == \E ask \in {"approve_term", "transport_enrollment", "transport_binding"} :
+  Write("B", "B", ask, "S")
 Forger == \E from \in {"S", "M"} : Write(from, "M", "approve_term", "R")
 
 Tick ==
@@ -57,11 +58,16 @@ Tick ==
 
 Seen(l) == \E e \in seen : e.from = l.from /\ e.nonce = l.nonce /\ remembered(e.at, now)
 
+NamesDevice(l) ==
+  CASE l.ask = "approve_term" -> l.holder \in {l.from, "R"}
+    [] l.ask \in {"take_over", "transport_enrollment", "transport_binding"} -> l.holder = "R"
+    [] OTHER -> TRUE
+
 Receive == \E l \in net :
   LET verdict == admit(l.from \in Listed, l.signer = l.from, TRUE,
                        ~Window \/ fresh(l.written, now),
                        Nonces /\ Seen(l),
-                       ~Named \/ l.ask \in {"standing", "refresh_address"} \/ l.holder \in {l.from, "R"},
+                       ~Named \/ NamesDevice(l),
                        l.ask)
   IN /\ verdict = "accept"
      /\ Len(acted) < MaxActs
@@ -80,7 +86,6 @@ Spec == Init /\ [][Next]_vars
 ActsOnlyGenuine == \A i \in 1..Len(acted) : acted[i].signer = acted[i].from /\ acted[i].from \in Listed
 \* R acts on each letter once, however often the network delivers it.
 ActsOnce == \A i, j \in 1..Len(acted) : i # j => acted[i] # acted[j]
-\* R approves only a change that names the sender or itself.
-OnlyNamed == \A i \in 1..Len(acted) :
-  acted[i].ask = "approve_term" => acted[i].holder \in {acted[i].from, "R"}
+\* R accepts a term approval or transport request only for the device it concerns.
+OnlyNamed == \A i \in 1..Len(acted) : NamesDevice(acted[i])
 ====

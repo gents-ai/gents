@@ -105,7 +105,7 @@ fn decode_message_headers_response(
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
-pub(super) async fn resolve_timeline_messages_for_session(
+pub async fn resolve_timeline_messages_for_session(
     access: &ConfigAccess,
     node_did: &str,
     session_id: &str,
@@ -317,7 +317,7 @@ async fn load_message_header_ids(
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
-pub(super) async fn load_timeline_tool_observations_for_session(
+pub async fn load_timeline_tool_observations_for_session(
     access: &ConfigAccess,
     node_did: &str,
     session_id: &str,
@@ -505,7 +505,7 @@ impl<'a> MessageIndex<'a> {
     }
 }
 
-pub(super) async fn resolve_timeline_tool_observations(
+pub async fn resolve_timeline_tool_observations(
     access: &ConfigAccess,
     node_did: &str,
     session_id: &str,
@@ -555,7 +555,7 @@ pub(super) async fn resolve_timeline_tool_observations(
 }
 
 #[derive(serde::Deserialize)]
-pub(super) struct ToolLifecycleObservation {
+pub struct ToolLifecycleObservation {
     #[serde(flatten)]
     pub(super) row: TimelineToolCallRow,
     pub(super) spawned_by_tool_call_doc_id: Option<String>,
@@ -709,7 +709,7 @@ pub(super) fn resolve_tool_payloads_indexed(
     Ok(row)
 }
 
-pub(super) async fn load_timeline_inference_calls_for_requests(
+pub async fn load_timeline_inference_calls_for_requests(
     access: &ConfigAccess,
     request_doc_ids: &[String],
 ) -> Result<Vec<TimelineInferenceCallRow>> {
@@ -954,7 +954,7 @@ pub(super) async fn load_timeline_compactions_for_requests(
     Ok(rows)
 }
 
-pub(super) async fn load_timeline_provider_context_reductions_for_requests(
+pub async fn load_timeline_provider_context_reductions_for_requests(
     access: &ConfigAccess,
     request_doc_ids: &[String],
 ) -> Result<Vec<TimelineProviderContextReductionRow>> {

@@ -1,4 +1,0 @@
----- MODULE MCBackgroundEnvelopeProjectionNoInputWait ----
-EXTENDS BackgroundEnvelopeProjection
-
-====

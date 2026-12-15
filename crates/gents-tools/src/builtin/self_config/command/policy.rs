@@ -1446,12 +1446,16 @@ mod tests {
                         preview: false,
                         enable_pack_install: false,
                         enable_pack_authority: false,
+                        enable_schema_tool: false,
+                        host_bash_write: false,
                         process_ceiling: Default::default(),
                         selected_plugins: Vec::new(),
                         ceiling_plugins: None,
                         registry_url: None,
                         plugin_builder: None,
                         ux_preview_assets: None,
+                        tenant_bounded: false,
+                        tenant_catalog_acp: false,
                     };
                     let mut tools = crate::builtin::self_config::build_runtime_self_config_tools(
                         std::sync::Arc::default(),

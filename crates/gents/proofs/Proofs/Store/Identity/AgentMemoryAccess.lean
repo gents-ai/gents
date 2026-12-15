@@ -283,7 +283,8 @@ names it and no relation takes it as a userset. -/
 theorem memory_reader_grants_only_memory_read :
     (policy.all fun resource => resource.permissions.all fun permission =>
       !permission.relations.contains "memory_reader" ||
-        (resource.name == "agents" && permission.name == "memory_read")) = true ∧
+        ((resource.name == "agents" || resource.name == "tenant_agents") &&
+          permission.name == "memory_read")) = true ∧
     (policy.all fun resource => resource.relations.all fun relation =>
       relation.types.all fun type => !type.endsWith "->memory_reader") = true := by
   native_decide
@@ -293,7 +294,8 @@ facts inherit. -/
 theorem memory_fact_reader_grants_only_memory_fact_read :
     (policy.all fun resource => resource.permissions.all fun permission =>
       !permission.relations.contains "memory_fact_reader" ||
-        (resource.name == "agents" && permission.name == "memory_fact_read")) = true ∧
+        ((resource.name == "agents" || resource.name == "tenant_agents") &&
+          permission.name == "memory_fact_read")) = true ∧
     (policy.all fun resource => resource.permissions.all fun permission =>
       !permission.parents.contains ("parent", "memory_fact_read") ||
         resource.name == "agent_memory_facts") = true ∧

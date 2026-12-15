@@ -150,7 +150,7 @@ export function PacksScreen({
   return (
     <div ref={root} className="relative h-full">
       <ScrollArea ref={scrollRoot} className="h-full" data-testid="packs-screen">
-        <div className="mx-auto grid max-w-page gap-8 px-6 py-6">
+        <div className="mx-auto grid max-w-page gap-8 px-page-gutter py-6">
           {doc && docOf ? (
             <PackItemView
               request={docOf}

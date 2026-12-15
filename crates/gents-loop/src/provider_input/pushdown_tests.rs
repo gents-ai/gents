@@ -32,16 +32,48 @@ fn attachment_part(name: &str, part: UserContent) -> serde_json::Value {
     })
 }
 
+fn claude_attachment_parts(
+    name: &str,
+    provider: &Message,
+    attachments: usize,
+) -> serde_json::Value {
+    let request =
+        crate::provider::completion::CompletionRequest::from_messages(vec![provider.clone()]);
+    let body = crate::claude_messages_body::build_messages_body("claude-sonnet-5", &request)
+        .unwrap_or_else(|error| panic!("{name}: Claude body refused: {error}"));
+    let blocks: Vec<&serde_json::Value> = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .flat_map(|message| message["content"].as_array().unwrap())
+        .collect();
+    serde_json::Value::Array(
+        blocks[blocks.len().saturating_sub(attachments)..]
+            .iter()
+            .map(|block| {
+                let mut block = (*block).clone();
+                block.as_object_mut().unwrap().remove("cache_control");
+                match block["text"].as_str() {
+                    Some(text) => attachment_part(name, UserContent::text(text)),
+                    None => block,
+                }
+            })
+            .collect(),
+    )
+}
+
 #[test]
 fn accepted_inputs_cross_the_provider_boundary_as_the_model_formats_them() {
     gents_lean_vocab::families::request_input_contracts_provider::replay(|case| {
         let input: RequestInput = gents_lean_vocab::production_request_input(&case.input);
         let native = input.authored_message(&case.authored_text).unwrap();
         let chat_attachments_supported = chat_attachments_supported(&case.name, &native);
-        let Message::User { content } =
-            crate::provider_input::captured_context_for_provider(native)
-                .unwrap_or_else(|error| panic!("{}: provider refused: {error}", case.name))
-        else {
+        let provider = crate::provider_input::captured_context_for_provider(native)
+            .unwrap_or_else(|error| panic!("{}: provider refused: {error}", case.name));
+        let claude_attachment_parts =
+            claude_attachment_parts(&case.name, &provider, input.attachments.len());
+        let Message::User { content } = provider else {
             panic!("{}: provider changed the role", case.name)
         };
         let prose = content.len() - input.attachments.len();
@@ -62,6 +94,7 @@ fn accepted_inputs_cross_the_provider_boundary_as_the_model_formats_them() {
                     .map(|part| attachment_part(&case.name, part))
                     .collect(),
             )),
+            claude_attachment_parts: gents_lean_vocab::family::Json(claude_attachment_parts),
         }
     });
 }

@@ -1,3 +1,0 @@
----- MODULE MCTranscriptWheelRestFastFramesTimeAlone ----
-EXTENDS TranscriptWheelRest
-====

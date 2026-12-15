@@ -177,7 +177,7 @@ pub fn validate_p2p_hubs(hubs: &[String]) -> Result<()> {
         );
     }
     for hub in hubs {
-        let (_peer_id, direct) = gents::defra_node::defra_pinc::parse_public_peer_addr(hub)
+        let (_peer_id, direct) = defra_node::defra_pinc::parse_public_peer_addr(hub)
             .with_context(|| format!("invalid P2P hub address {hub:?}"))?;
         if direct.is_empty() {
             bail!(

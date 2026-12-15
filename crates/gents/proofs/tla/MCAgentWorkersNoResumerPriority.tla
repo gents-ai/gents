@@ -1,0 +1,4 @@
+---- MODULE MCAgentWorkersNoResumerPriority ----
+EXTENDS AgentWorkers
+
+====

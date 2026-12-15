@@ -511,39 +511,15 @@ impl DefraRenderedRequestSink {
             .and_then(Value::as_str)
             .context("stored RenderedRequest provenance_json was not a string")?
             .to_owned();
-        let provenance_value: Value = serde_json::from_str(&provenance_raw)?;
         let encoded = stored
             .get("request_json")
             .and_then(Value::as_str)
             .context("stored RenderedRequest request_json was not a string")?
             .to_owned();
         let access = self.access_for_capture(rendered)?;
-        let decoded_pair = if version == 1 {
-            None
-        } else {
-            Some(super::decode_capture_pair(&access, version, &encoded).await?)
-        };
-        stored["request_json"] = canonical_json(&match decoded_pair.as_ref() {
-            Some((request, _)) => request.clone(),
-            None => {
-                super::decode_capture_json(
-                    &access,
-                    version,
-                    &encoded,
-                    super::CapturePayloadKind::RequestBody,
-                )
-                .await?
-            }
-        });
-        stored["provenance_payload_json"] = if version == 1 {
-            canonical_json(
-                provenance_value
-                    .get("assembly_trace")
-                    .context("legacy provenance lacks assembly_trace")?,
-            )
-        } else {
-            canonical_json(&decoded_pair.context("missing decoded capture pair")?.1)
-        };
+        let (request, payload) = super::decode_capture_pair(&access, version, &encoded).await?;
+        stored["request_json"] = canonical_json(&request);
+        stored["provenance_payload_json"] = canonical_json(&payload);
         let parsed = gents_protocol::rendered_request::ProvenanceManifest::parse(&provenance_raw)
             .map_err(|error| anyhow!("decoding stored provenance manifest: {error}"))?;
         stored["provenance_json"] = match parsed {
@@ -850,7 +826,7 @@ pub async fn store_shared_json_in_txn(
     scope: &BlockScope,
     json: &str,
 ) -> Result<String> {
-    if json.len() < super::encoding::MIN_COMPRESSION_BYTES {
+    if json.len() < super::encoding::MIN_SHARED_TREE_BYTES {
         return Ok(json.to_owned());
     }
     let chunks = super::encoding::chunk_capture_body(json);

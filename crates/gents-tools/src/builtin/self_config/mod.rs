@@ -28,12 +28,14 @@ use gents_pack::pack::node_packs::{
 use gents_protocol::operations::pack::{
     EditedDocuments, PackActor, PackChangeInput, PackOperation, PackOperationError,
 };
-use pack_installer::{pin_edit, pin_move_call, PackInstaller};
+use pack_installer::PackInstaller;
 mod pack_plugins;
 mod pack_wiring;
 mod read;
 mod rebinding;
 mod requests;
+pub mod source_admission;
+pub(crate) mod source_install;
 pub mod tools_operation;
 use requests::{
     anchored_request, automation_request, automation_target, backend_request,
@@ -56,6 +58,7 @@ pub mod test_support {
     };
 }
 
+pub(crate) use command::observe_tenant_catalog_acp;
 pub use ops::{
     apply_tool_grant_selection, guard_agent_keeps_reach, guard_tools_keep_control,
     guard_tools_keep_grants, reselection_keeps_grants, validate_tool_network_selection,
@@ -168,6 +171,10 @@ pub struct ConfigureAgentParams {
     /// it, so an Agent never changes its own worker count. `Some(None)` clears.
     #[serde(skip)]
     pub request_workers: Option<Option<i64>>,
+    /// Operator only, like `request_workers`: the Agent cannot set its own cap
+    /// on workerless waits. `Some(None)` clears.
+    #[serde(skip)]
+    pub wait_cap: Option<Option<i64>>,
 }
 
 pub fn build_self_config_tools(
@@ -252,6 +259,20 @@ pub async fn build_runtime_self_config_tools(
 ) -> Result<Vec<Box<dyn ToolDyn>>> {
     let node_did = runtime_identity.did().to_owned();
     let binding = runtime_node_binding(&node, &node_did, runtime_identity.as_ref()).await?;
+    let tenant_catalog_acp = if config.enabled {
+        observe_tenant_catalog_acp(
+            &node,
+            &node_did,
+            Some(agent_identity.did()),
+            &config.categories,
+            config.tenant_bounded,
+        )
+        .await
+    } else {
+        config.tenant_catalog_acp
+    };
+    let mut config = config.clone();
+    config.tenant_catalog_acp = tenant_catalog_acp;
     Ok(build_self_config_tools_with_runtime(
         SelfConfigRuntime {
             usage_cache,
@@ -263,7 +284,7 @@ pub async fn build_runtime_self_config_tools(
             tasks,
             skill_pointers: Arc::default(),
         },
-        config,
+        &config,
         Some(binding),
     ))
 }
@@ -312,6 +333,7 @@ pub fn build_self_config_tools_with_runtime(
             .with_registry_url(config.registry_url.as_deref())
             .with_no_lockout(config.no_lockout)
             .with_process_ceiling(config.process_ceiling.clone())
+            .with_host_bash_write(config.host_bash_write)
             .with_held_grants(OperatorGrants {
                 pack_install: config.enable_pack_install,
                 policy: config.categories.contains("policy"),
@@ -350,6 +372,9 @@ pub fn build_self_config_tools_with_runtime(
         ux_preview_assets: config.ux_preview_assets.clone(),
         skill_pointers,
         memory_enabled: config.memory_enabled,
+        schema_tool: config.enable_schema_tool,
+        tenant_bounded: config.tenant_bounded,
+        tenant_catalog_acp: config.tenant_catalog_acp,
         experience: None,
         batch_item: None,
         envelope: gents_loop::tool::ToolCallEnvelope::default(),

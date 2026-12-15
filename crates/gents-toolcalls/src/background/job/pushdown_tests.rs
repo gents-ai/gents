@@ -3,10 +3,10 @@ use crate::background::job::admit::{is_stalled, Refusal};
 use crate::background::job::control::{self, KillCause, KillObservation};
 use crate::background::job::dispatch::{host_pin, split_address, unique_handle, Delivery};
 use crate::background::job::driver;
+use crate::background::job::job_calls;
 use crate::background::job::recovery::{
-    step_invocation_allowed, tick_action, RecoveryFacts, TickAction,
+    step_commit_allowed, step_invocation_allowed, tick_action, RecoveryFacts, TickAction,
 };
-use crate::plugin::job_calls;
 use crate::test_support::plugin_job::*;
 use gents_lean_vocab::families::plugin_job_recoveries::PluginJobRow;
 use gents_protocol::job::{JobControlKind, JobControlOutcome, JobResume, JobState, JobStepOutput};
@@ -416,7 +416,7 @@ fn plugin_job_result_reads_follow_the_lean_control_model() {
 fn plugin_job_result_offers_follow_the_lean_control_model() {
     gents_lean_vocab::families::plugin_job_control_result_offer::replay(|input| {
         gents_lean_vocab::families::plugin_job_control_result_offer::ResultOfferOutput {
-            offered: job_calls::result_offer(&stamp_context(&input.invocation)),
+            offered: gents_plugin_exec::job_calls::result_offer(&stamp_context(&input.invocation)),
         }
     });
 }
@@ -536,7 +536,11 @@ async fn generated_plugin_job_recovery_cases_drive_redrive_owner() {
             gents_lean_vocab::families::plugin_job_recoveries::RecoveryOutput {
                 stale: !matches!(action, TickAction::Untouched),
                 row: observed_row(&after),
-                step_commit_allowed: step_invocation_allowed(true, before.session_stopped),
+                step_commit_allowed: step_commit_allowed(
+                    before.session_stopped,
+                    before.observed,
+                    before.terminal_children,
+                ),
                 step_invocation_allowed: step_invocation_allowed(
                     before.running,
                     before.session_stopped,

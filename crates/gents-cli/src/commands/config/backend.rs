@@ -1,8 +1,8 @@
 use super::inference_failure::InferenceFailure;
 use crate::cli::*;
-use crate::shared::ResolvedBackendConfig;
 use crate::BackendResolutionMode;
 use anyhow::{Context, Result};
+use gents_client_ops::args::ResolvedBackendConfig;
 use gents_documents::BackendAuth;
 use gents_inference::backends::provider::discover_models as discover_backend_models;
 use gents_inference::backends::rotation::{set_backend_rotation, BackendRotation};
@@ -195,7 +195,7 @@ async fn stored_backend(
 fn resolve_backend_discovery_target(
     args: &BackendDiscoverModelsArgs,
 ) -> Result<ResolvedBackendConfig> {
-    let mut target = crate::resolve_helpers::resolve_backend_config_with_preset(
+    let mut target = crate::resolve_backend_config_with_preset(
         args.backend_preset,
         args.endpoint.as_deref(),
         args.provider_kind.as_deref(),

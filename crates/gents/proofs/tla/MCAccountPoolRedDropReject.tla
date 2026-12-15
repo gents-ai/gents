@@ -1,3 +1,0 @@
----- MODULE MCAccountPoolRedDropReject ----
-EXTENDS AccountPool
-====

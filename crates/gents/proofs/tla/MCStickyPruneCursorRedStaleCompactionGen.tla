@@ -1,0 +1,3 @@
+---- MODULE MCStickyPruneCursorRedStaleCompactionGen ----
+EXTENDS StickyPruneCursor
+====

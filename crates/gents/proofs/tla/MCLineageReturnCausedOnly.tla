@@ -1,3 +1,0 @@
----- MODULE MCLineageReturnCausedOnly ----
-EXTENDS LineageReturn
-====

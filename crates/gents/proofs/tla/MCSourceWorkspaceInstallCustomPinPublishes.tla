@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallCustomPinPublishes ----
+EXTENDS SourceWorkspaceInstall
+====

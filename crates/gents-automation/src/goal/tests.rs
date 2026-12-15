@@ -1,4 +1,5 @@
 use super::*;
+use crate::goal::test_helpers::grant_node_permissions;
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
 };
@@ -26,34 +27,34 @@ impl GoalHome {
         );
         let reader_dir = tempfile::tempdir().unwrap();
         let reader = KeyIdentity::load_or_create(reader_dir.path().join("reader"), None).unwrap();
-        for permission in [
-            NodePermission::DacRelationAdd,
-            NodePermission::DacRelationDelete,
-            NodePermission::DocumentRead,
-            NodePermission::DocumentUpdate,
-            NodePermission::DocumentDelete,
-            NodePermission::CollectionGet,
-        ] {
-            admin
-                .grant_node_permission(&identity::Did::new(home.agent_did()).unwrap(), permission)
-                .await
-                .unwrap();
-        }
-        for permission in [
-            NodePermission::DacRelationDelete,
-            NodePermission::DocumentDelete,
-        ] {
-            admin
-                .grant_node_permission(&identity::Did::new(home.user.did()).unwrap(), permission)
-                .await
-                .unwrap();
-        }
-        for permission in [NodePermission::CollectionGet, NodePermission::DocumentRead] {
-            admin
-                .grant_node_permission(&identity::Did::new(reader.did()).unwrap(), permission)
-                .await
-                .unwrap();
-        }
+        grant_node_permissions(
+            &admin,
+            &identity::Did::new(home.agent_did()).unwrap(),
+            [
+                NodePermission::DacRelationAdd,
+                NodePermission::DacRelationDelete,
+                NodePermission::DocumentRead,
+                NodePermission::DocumentUpdate,
+                NodePermission::DocumentDelete,
+                NodePermission::CollectionGet,
+            ],
+        )
+        .await;
+        grant_node_permissions(
+            &admin,
+            &identity::Did::new(home.user.did()).unwrap(),
+            [
+                NodePermission::DacRelationDelete,
+                NodePermission::DocumentDelete,
+            ],
+        )
+        .await;
+        grant_node_permissions(
+            &admin,
+            &identity::Did::new(reader.did()).unwrap(),
+            [NodePermission::CollectionGet, NodePermission::DocumentRead],
+        )
+        .await;
         let reader_access =
             ConfigAccess::local_as(home.node.clone(), identity::Did::new(reader.did()).unwrap());
         let agent_doc = crate::goal::client_control::agent_document_for_test(
@@ -171,17 +172,16 @@ async fn goal_usage_auto_resume_deletion_and_concurrent_repair_scenarios() {
             "2026-07-15T00:00:00Z",
             AgentRequestAdmissionRecord::client(user.did()),
         );
-        let lifecycle =
-            gents_toolcalls::call::lifecycle::admission_fixture::pending_client_fixture_request(
-                &gh.home.node,
-                user_access,
-                gh.home.node_identity.clone(),
-                user,
-                agent.as_ref(),
-                create,
-            )
-            .await
-            .unwrap();
+        let lifecycle = gents_session::test_support::pending_client_fixture_request(
+            &gh.home.node,
+            user_access,
+            gh.home.node_identity.clone(),
+            user,
+            agent.as_ref(),
+            create,
+        )
+        .await
+        .unwrap();
         let request_doc_id = lifecycle.request().doc_id.clone();
         let session_doc_id = user_access
             .transact_readonly("test.goal_usage.session", |txn| {
@@ -309,17 +309,16 @@ async fn goal_usage_auto_resume_deletion_and_concurrent_repair_scenarios() {
             "2026-07-15T00:00:00Z",
             AgentRequestAdmissionRecord::client(user.did()),
         );
-        let _lifecycle =
-            gents_toolcalls::call::lifecycle::admission_fixture::pending_client_fixture_request(
-                &gh.home.node,
-                user_access,
-                gh.home.node_identity.clone(),
-                user,
-                agent.as_ref(),
-                create,
-            )
-            .await
-            .unwrap();
+        let _lifecycle = gents_session::test_support::pending_client_fixture_request(
+            &gh.home.node,
+            user_access,
+            gh.home.node_identity.clone(),
+            user,
+            agent.as_ref(),
+            create,
+        )
+        .await
+        .unwrap();
         let goal = seed_goal_from_access(
             agent_access,
             owner,

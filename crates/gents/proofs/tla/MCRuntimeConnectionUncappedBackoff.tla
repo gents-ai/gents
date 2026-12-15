@@ -1,4 +1,0 @@
----- MODULE MCRuntimeConnectionUncappedBackoff ----
-EXTENDS RuntimeConnectionTransport
-
-====

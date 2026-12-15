@@ -1,4 +1,0 @@
----- MODULE MCEnrollmentRouteFenceFilteredRead ----
-EXTENDS EnrollmentRouteFence
-
-====

@@ -1,4 +1,0 @@
----- MODULE MCRuntimeConnectionResetOnConnect ----
-EXTENDS RuntimeConnectionTransport
-
-====

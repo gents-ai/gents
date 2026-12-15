@@ -23,7 +23,7 @@ import { canPickDirectory, pickDirectory } from "../../lib/nativeShell";
 
 const NONE = "";
 
-export function SelectedChatFolder() {
+export function SelectedChatFolder(menu: MenuState) {
   const {
     actions: { setChatFolder },
   } = useApp();
@@ -33,22 +33,28 @@ export function SelectedChatFolder() {
       recent={useRecentFolders()}
       home={useHomeFolder()}
       onChange={setChatFolder}
+      {...menu}
     />
   );
 }
+
+/** the picker's menu, for a composer that opens it from elsewhere */
+type MenuState = { open?: boolean; onOpenChange?: (open: boolean) => void };
 
 export function ChatFolderPicker({
   folder,
   recent = [],
   home = null,
   onChange,
+  open,
+  onOpenChange,
 }: {
   folder: string | null;
   recent?: string[];
   /** this computer's home folder; every path here was picked on it */
   home?: string | null;
   onChange: (folder: string | null) => void;
-}) {
+} & MenuState) {
   if (!canPickDirectory()) return null;
   const choose = async () => {
     const picked = await pickDirectory({
@@ -62,7 +68,7 @@ export function ChatFolderPicker({
     onChange(typeof next === "string" && next ? next : null);
   const names = distinctNames(recent, home);
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <Hint label="Change the working folder for this session">
         <DropdownMenuTrigger
           render={

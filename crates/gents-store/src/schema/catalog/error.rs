@@ -9,6 +9,9 @@ pub enum SchemaError {
     #[error("collection {collection} is missing its required unique index. Use a separate fresh runtime home for this build")]
     MissingRequiredUniqueIndex { collection: String },
 
+    #[error("collection {collection} was retired before 1.0 and is no longer supported. Use a separate fresh runtime home for this build; the existing store has not been changed")]
+    RetiredCollection { collection: String },
+
     #[error("baseline schema registration failed for {collection}: {source}")]
     BaselineRegister {
         collection: String,
@@ -99,6 +102,7 @@ impl SchemaError {
             Self::ForeignVersion { .. } => Some(IncompatibleStoreKind::ForeignVersion),
             Self::RuntimeLocalityMismatch { .. }
             | Self::MissingRequiredUniqueIndex { .. }
+            | Self::RetiredCollection { .. }
             | Self::IncompatibleIdentityPolicy { .. } => {
                 Some(IncompatibleStoreKind::OtherVersionSchema)
             }

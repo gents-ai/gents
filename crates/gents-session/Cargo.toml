@@ -16,11 +16,11 @@ name = "log_rate_filter"
 path = "tests/log_rate_filter.rs"
 
 [features]
-default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime"]
-typescript = ["gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript", "gents-p2p/typescript"]
-live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e", "gents-p2p/live-e2e"]
-test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard", "gents-p2p/test-home-guard"]
-test-fixtures = ["test-home-guard", "dep:gents-lean-vocab", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures", "gents-p2p/test-fixtures"]
+default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime", "gents-store/p2p"]
+typescript = ["gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript"]
+live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e"]
+test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard"]
+test-fixtures = ["test-home-guard", "dep:gents-lean-vocab", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures"]
 
 [dependencies]
 # Decoder of Lean-generated cases; compiled in only for test-fixtures.
@@ -28,7 +28,6 @@ gents-lean-vocab = { workspace = true, optional = true }
 gents-store.workspace = true
 gents-documents.workspace = true
 gents-inference.workspace = true
-gents-p2p.workspace = true
 acp.workspace = true
 schema.workspace = true
 db.workspace = true
@@ -63,6 +62,12 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 tempfile = "3"
 
+[target.'cfg(target_vendor = "apple")'.dependencies]
+tracing-oslog = "0.3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tracing-journald = "0.3"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
@@ -78,7 +83,6 @@ gents-session = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-documents = { workspace = true, features = ["test-fixtures"] }
 gents-inference = { workspace = true, features = ["test-fixtures"] }
-gents-p2p = { workspace = true, features = ["test-fixtures"] }
 gents-claude.workspace = true
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true

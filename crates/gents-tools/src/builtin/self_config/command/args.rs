@@ -1,12 +1,14 @@
 use super::*;
 
 pub(super) fn parse_limit(parsed: &ParsedArgs) -> Result<usize> {
-    parsed
+    let limit = parsed
         .one("limit")?
         .map(str::parse::<usize>)
         .transpose()
-        .context("--limit must be a positive integer")
-        .map(|limit| limit.unwrap_or(20))
+        .context("--limit must be a positive integer")?
+        .unwrap_or(20);
+    anyhow::ensure!(limit >= 1, "--limit must be a positive integer");
+    Ok(limit)
 }
 
 pub(super) fn extract_agent_target(argv: &[String]) -> Result<(Option<String>, Vec<String>)> {

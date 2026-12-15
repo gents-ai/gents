@@ -20,7 +20,6 @@ vi.mock("sonner", () => ({ toast }));
 import { trayServerFor } from "../src/hooks/useManagedServerTrayControls";
 import {
   installManagedServerTrayListeners,
-  MANAGED_SERVER_TRAY_RESTART_EVENT,
   MANAGED_SERVER_TRAY_START_EVENT,
 } from "../src/lib/managedServerTray";
 import { LocalServer, RunNodeButton } from "../src/ui/screens/agent/LocalServer";
@@ -94,61 +93,25 @@ describe("runtimeStillBooting is a wait, not a failure", () => {
     expect(reportError).not.toHaveBeenCalled();
   });
 
-  it("tray Restart waits for an updating runtime instead of restarting it", async () => {
-    const handlers = new Map<string, () => void>();
-    const reportError = vi.fn();
-    const onWait = vi.fn();
+  it("an in-app restart observes a still-booting restart result", async () => {
     const api = {
       managedServerStatus: statusSequence(updating, base),
-      restartManagedServer: vi.fn(),
-    } as unknown as DesktopApiAdapter;
-    installManagedServerTrayListeners(
-      trayServerFor(testApp({ api })),
-      async (event, handler) => {
-        handlers.set(event, handler);
-        return () => {};
-      },
-      reportError,
-      async () => {},
-      onWait,
-    );
-    await Promise.resolve();
-    handlers.get(MANAGED_SERVER_TRAY_RESTART_EVENT)?.();
-    await vi.waitFor(() => expect(onWait).toHaveBeenLastCalledWith(null), {
-      timeout: 5_000,
-    });
-    expect(onWait).toHaveBeenCalledWith(expect.objectContaining({ kind: "updating" }));
-    expect(api.restartManagedServer).not.toHaveBeenCalled();
-    expect(reportError).not.toHaveBeenCalled();
-  });
-
-  it("tray Restart observes a still-booting restart result", async () => {
-    const handlers = new Map<string, () => void>();
-    const reportError = vi.fn();
-    const api = {
-      managedServerStatus: statusSequence(base, updating, base),
       restartManagedServer: vi.fn(async () => {
         throw stillBooting();
       }),
     } as unknown as DesktopApiAdapter;
-    const onWait = vi.fn();
-    installManagedServerTrayListeners(
-      trayServerFor(testApp({ api })),
-      async (event, handler) => {
-        handlers.set(event, handler);
-        return () => {};
-      },
-      reportError,
-      async () => {},
-      onWait,
-    );
-    await Promise.resolve();
-    handlers.get(MANAGED_SERVER_TRAY_RESTART_EVENT)?.();
-    await vi.waitFor(() => expect(onWait).toHaveBeenLastCalledWith(null), {
-      timeout: 5_000,
+    const app = testApp({ api });
+    const waits: unknown[] = [];
+    app.stores.localServer.subscribe((state, prev) => {
+      if (state.wait !== prev.wait) waits.push(state.wait);
     });
+    const restarted = await app.actions.restartLocalServer("Workshop Agent", {
+      toolCeiling: "readwrite",
+      toolRoot: "/Users/test",
+    });
+    expect(restarted.state).toBe("running");
     expect(api.restartManagedServer).toHaveBeenCalledOnce();
-    expect(reportError).not.toHaveBeenCalled();
+    expect(waits).toContainEqual(expect.objectContaining({ kind: "updating" }));
   });
 
   it("LocalServer Start shows Updating data… and reports success, not a failure", async () => {

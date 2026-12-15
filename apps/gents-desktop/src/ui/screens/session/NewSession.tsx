@@ -1,7 +1,9 @@
 import { cn } from "@gents/ui/lib/utils";
 import { COMPOSER_FIELD } from "./composerField";
 import { AttachmentTray, useAttachmentDraft } from "./attachments";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
+import { composerActions } from "./composerActions";
+import { ComposerActionsMenu } from "./ComposerActionsMenu";
 import { ComposerReasonBox, composerReason } from "./ComposerReason";
 import { ChevronDown } from "lucide-react";
 import { RichComposer } from "@gents/ui/conversation";
@@ -22,6 +24,7 @@ import { NodeHoverCard } from "../HoverCards";
 import { AgentPicker } from "../BehaviorPicker";
 import { agentName } from "../behavior";
 import { SelectedChatFolder } from "../ChatFolderPicker";
+import { canPickDirectory } from "../../../lib/nativeShell";
 import { AccessSentence } from "../parts";
 import { ReplyingTo } from "../ReplyingTo";
 import { useMentionMenu } from "../useMentionMenu";
@@ -35,6 +38,7 @@ import {
 import { useAgentChoice, useComposerSend } from "./useComposerSend";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
+import { ModelChip } from "./ModelChip";
 import { useDraftField } from "../../../hooks/draftStore";
 
 export function NewSession() {
@@ -52,7 +56,7 @@ export function NewSession() {
     <div
       key={selectedNodeDid ?? "new"}
       data-testid="session-screen"
-      className="mx-auto grid min-h-full max-w-2xl content-center gap-6 px-6 py-16 animate-in fade-in-0 slide-in-from-bottom-2 duration-300 ease-out fill-mode-both motion-reduce:animate-none"
+      className="mx-auto grid min-h-full max-w-2xl content-center gap-6 px-page-gutter py-16 animate-in fade-in-0 slide-in-from-bottom-2 duration-300 ease-out fill-mode-both motion-reduce:animate-none"
     >
       <div className="flex items-start gap-3">
         {deployment ? (
@@ -171,6 +175,11 @@ function NewSessionComposer() {
     () => ({ ...slash.chipKinds, ...mention.chipKinds }),
     [slash.chipKinds, mention.chipKinds],
   );
+  const [folderOpen, setFolderOpen] = useState(false);
+  const addActions = composerActions({
+    attach: { run: attachments.pick, disabled: sendStatus.kind === "disabled" },
+    folder: canPickDirectory() ? () => setFolderOpen(true) : null,
+  });
   return (
     <div
       data-testid="composer"
@@ -192,7 +201,8 @@ function NewSessionComposer() {
             key={draftKey}
             editorState={field}
             onEditorStateChange={setField}
-            className="text-foreground"
+            /* a size container, so a long name can't widen the row past the page */
+            className="@container/composer text-foreground"
             fieldProps={COMPOSER_FIELD}
             value={draft}
             onChange={setDraft}
@@ -208,7 +218,6 @@ function NewSessionComposer() {
             commandsAt="word"
             chipKinds={chipKinds}
             triggers={goalMode.mode ? undefined : [slash.trigger, mention.trigger]}
-            onAttach={attachments.pick}
             hasAttachments={attachments.hasAttachments}
             submitDisabled={attachments.pending}
             onPaste={attachments.onPaste}
@@ -239,7 +248,15 @@ function NewSessionComposer() {
               goalMode.onKeyDown(event);
             }}
             submitLabel={goalMode.mode ? "Set goal" : "Send"}
-            leading={reason ? null : picker}
+            leading={
+              reason ? null : (
+                <>
+                  <ComposerActionsMenu actions={addActions} />
+                  {picker}
+                  <ModelChip deployment={deployment} agentDid={choice.agentDid} />
+                </>
+              )
+            }
             sending={sending}
             placeholder={
               goalMode.mode
@@ -267,7 +284,7 @@ function NewSessionComposer() {
         </p>
       )}
       <ComposerFooter
-        folder={<SelectedChatFolder />}
+        folder={<SelectedChatFolder open={folderOpen} onOpenChange={setFolderOpen} />}
         status={
           reason ? null : <SessionSubmissionStatus activityStatus={activityStatus} />
         }

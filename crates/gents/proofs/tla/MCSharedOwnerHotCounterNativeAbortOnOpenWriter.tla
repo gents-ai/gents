@@ -1,4 +1,0 @@
----- MODULE MCSharedOwnerHotCounterNativeAbortOnOpenWriter ----
-EXTENDS SharedOwnerHotCounter
-
-====

@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "main-window"
+description = "Allow the main view to bring itself forward."
+commands.allow = ["desktop_show_main"]

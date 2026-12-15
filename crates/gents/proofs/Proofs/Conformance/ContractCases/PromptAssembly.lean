@@ -959,6 +959,26 @@ private def cacheCase (name : String) (messages : List PromptAssembly.ClaudeCach
     placed := PromptAssembly.ClaudeCache.place caching skipWrite messages,
     ttl := PromptAssembly.ClaudeCache.ttl subscriber mainThread usingOverage }
 
+structure PromptAssemblyClaudeImageCase where
+  name : String
+  images : List PromptAssembly.ClaudeImages.RequestImage
+  deriving Repr
+
+open PromptAssembly.ClaudeImages in
+def promptAssemblyClaudeImageCases : List PromptAssemblyClaudeImageCase :=
+  let user (w h : Nat) : RequestImage := ⟨.user, w, h⟩
+  let tool (w h : Nat) : RequestImage := ⟨.tool, w, h⟩
+  [ ⟨"user_image_sent", [user 640 480]⟩
+  , ⟨"user_image_over_max_side", [tool 10 10, user 9000 4000]⟩
+  , ⟨"tool_image_over_max_side", [user 10 10, tool 4000 9000]⟩
+  , ⟨"unread_size_counts", [user 0 0, tool 0 0]⟩
+  , ⟨"oldest_user_image_over_count", user 10 10 :: List.replicate 100 (tool 10 10)⟩
+  , ⟨"oldest_tool_image_over_count", tool 10 10 :: List.replicate 100 (user 10 10)⟩
+  , ⟨"older_large_user_image_with_many", user 3000 1000 :: List.replicate 20 (tool 10 10)⟩
+  , ⟨"older_images_after_a_kept_large_one",
+      [user 10 10, tool 10 10, user 3000 3000] ++ List.replicate 19 (tool 10 10)⟩
+  , ⟨"interleaved_origins", [user 10 10, tool 9000 1, user 1 9001, tool 1 1]⟩ ]
+
 open PromptAssembly.ClaudeCache in
 def promptAssemblyClaudeCacheCases : List PromptAssemblyClaudeCacheCase :=
   [ cacheCase "user_text_tail_marked" [⟨.user, .str "hi"⟩]

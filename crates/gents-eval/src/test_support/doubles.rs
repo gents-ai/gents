@@ -29,6 +29,7 @@ pub(crate) fn passed_evidence() -> TrialEvidence {
 fn default_trial_locator() -> TrialLocator {
     TrialLocator {
         trial_node_did: "did:key:trial".into(),
+        peer_node_dids: Vec::new(),
         session_id: "session".into(),
         home_hint: None,
     }
@@ -788,5 +789,367 @@ impl Recorder for GatingRecorder<'_> {
 
     async fn load_trials(&self, owner: &str, run_id: &str) -> Result<Vec<TrialRecord>> {
         self.inner.load_trials(owner, run_id).await
+    }
+}
+
+pub(crate) use super::pooled_double::PooledScriptedExecutor;
+
+/// Deterministic barrier-based pooled executor double for proving:
+/// - pooled + dedicated mixed batches enforce `trial_budget` without exceeding `concurrency`
+/// - per-run cancellation markers stop only the marked run while sibling runs finish cleanly.
+pub(crate) struct GatedPooledExecutor {
+    pub(crate) waves_started: Mutex<Vec<crate::runner::PooledWaveSpec>>,
+    pub(crate) dedicated_trials: Mutex<Vec<String>>,
+    pub(crate) active: AtomicUsize,
+    pub(crate) peak: AtomicUsize,
+    pub(crate) peak_provisioned_tenants: AtomicUsize,
+    pub(crate) active_wave_by_trial:
+        Mutex<rapidhash::RapidHashMap<String, (String, crate::runner::PooledWaveSpec)>>,
+    pub(crate) started:
+        nuclei::sync::mpsc::UnboundedSender<(String, nuclei::sync::oneshot::Sender<()>)>,
+}
+
+impl GatedPooledExecutor {
+    pub(crate) fn new(
+        started: nuclei::sync::mpsc::UnboundedSender<(String, nuclei::sync::oneshot::Sender<()>)>,
+    ) -> Self {
+        Self {
+            waves_started: Mutex::new(Vec::new()),
+            dedicated_trials: Mutex::new(Vec::new()),
+            active: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
+            peak_provisioned_tenants: AtomicUsize::new(0),
+            active_wave_by_trial: Mutex::new(rapidhash::HashMapExt::new()),
+            started,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TrialExecutor for GatedPooledExecutor {
+    fn isolation(&self) -> Isolation {
+        Isolation::Process
+    }
+
+    fn supports_pooled(&self) -> bool {
+        true
+    }
+
+    async fn begin_pooled_wave(&self, spec: &crate::runner::PooledWaveSpec) -> Result<String> {
+        let server_id = format!("srv-{}", spec.wave_id);
+        self.waves_started.lock().unwrap().push(spec.clone());
+        let mut active = self.active_wave_by_trial.lock().unwrap();
+        for trial_id in &spec.co_tenants {
+            active.insert(trial_id.clone(), (server_id.clone(), spec.clone()));
+        }
+        self.peak_provisioned_tenants
+            .fetch_max(active.len(), Ordering::SeqCst);
+        Ok(server_id)
+    }
+
+    async fn finish_pooled_wave(
+        &self,
+        wave_id: &str,
+        _run_oracle: bool,
+    ) -> Result<crate::runner::WaveOracleReport> {
+        self.active_wave_by_trial
+            .lock()
+            .unwrap()
+            .retain(|_, (_, spec)| spec.wave_id != wave_id);
+        Ok(crate::runner::WaveOracleReport {
+            server_id: format!("srv-{wave_id}"),
+            wave_id: wave_id.to_owned(),
+            probes_run: 2,
+            leaks: Vec::new(),
+        })
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+        self.peak.fetch_max(active, Ordering::SeqCst);
+        let (tx, rx) = nuclei::sync::oneshot::channel();
+        let _ = self.started.send((spec.trial_id.clone(), tx));
+        nuclei::select! {
+            _ = rx => {}
+            _ = cancel.cancelled() => {}
+        }
+        self.active.fetch_sub(1, Ordering::SeqCst);
+        let mut evidence = passed_evidence();
+        let pooled = self
+            .active_wave_by_trial
+            .lock()
+            .unwrap()
+            .get(&spec.trial_id)
+            .cloned();
+        if let Some((server_id, wave)) = pooled {
+            let workload = wave
+                .workloads
+                .get(&spec.trial_id)
+                .copied()
+                .unwrap_or(crate::runner::PooledWorkload::StrictAcp);
+            evidence.pooled = Some(crate::runner::PooledProvenance {
+                server_id,
+                wave_id: wave.wave_id,
+                co_tenants: wave.co_tenants,
+                pooled_workload: workload,
+            });
+        } else {
+            self.dedicated_trials
+                .lock()
+                .unwrap()
+                .push(spec.trial_id.clone());
+        }
+        evidence
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}
+
+/// Static [`crate::runner::cluster::NodeControl`] double wrapping a live
+/// `TestStore` HTTP GraphQL endpoint for after-wave oracle unit tests.
+pub(crate) struct StaticNodeControl {
+    pub(crate) graphql_url: String,
+    pub(crate) node_did: String,
+}
+
+#[async_trait::async_trait]
+impl crate::runner::cluster::NodeControl for StaticNodeControl {
+    fn graphql_url(&self) -> String {
+        self.graphql_url.clone()
+    }
+
+    fn node_did(&self) -> &str {
+        &self.node_did
+    }
+
+    fn is_running(&self) -> bool {
+        true
+    }
+
+    async fn wait_exited(&self) {
+        std::future::pending::<()>().await;
+    }
+
+    async fn wait_event_sources_ready(
+        &self,
+        _: std::time::Duration,
+    ) -> Result<(), crate::runner::cluster::ClusterError> {
+        Ok(())
+    }
+
+    async fn kill(&self) -> Result<(), crate::runner::cluster::ClusterError> {
+        Ok(())
+    }
+
+    async fn restart(&self) -> Result<String, crate::runner::cluster::ClusterError> {
+        Ok(self.graphql_url.clone())
+    }
+
+    async fn shutdown(&self) -> Result<(), crate::runner::cluster::ClusterError> {
+        Ok(())
+    }
+}
+
+/// Test double whose `execute` observes `cancel` then hangs until dropped,
+/// verifying that `execute_with_timeout` drops its future (triggering `Drop`
+/// cleanup guards) when teardown grace expires.
+pub(crate) struct PendingUntilDropped {
+    pub(crate) cancelled: std::sync::Arc<AtomicBool>,
+    pub(crate) dropped: std::sync::Arc<AtomicBool>,
+}
+
+struct DropFlag(std::sync::Arc<AtomicBool>);
+
+impl Drop for DropFlag {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+#[async_trait::async_trait]
+impl TrialExecutor for PendingUntilDropped {
+    fn isolation(&self) -> Isolation {
+        Isolation::Embedded
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        let _guard = DropFlag(self.dropped.clone());
+        cancel.cancelled().await;
+        self.cancelled.store(true, Ordering::SeqCst);
+        std::future::pending::<TrialEvidence>().await
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}
+
+/// Test double whose first `timeout_count` trials block until their per-trial
+/// `cancel` token fires (returning a cancelled `Runtime` stage, mirroring
+/// `stage.rs` cancellation), while all subsequent trials complete immediately
+/// with `passed_evidence()`.
+pub(crate) struct TimeoutFirstThenPass {
+    pub(crate) timeout_count: usize,
+    pub(crate) cancelled_count: AtomicUsize,
+    pub(crate) calls: AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl TrialExecutor for TimeoutFirstThenPass {
+    fn isolation(&self) -> Isolation {
+        Isolation::Embedded
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        let index = self.calls.fetch_add(1, Ordering::SeqCst);
+        if index < self.timeout_count {
+            cancel.cancelled().await;
+            self.cancelled_count.fetch_add(1, Ordering::SeqCst);
+            let mut evidence = ScriptedExecutor::failed_evidence(
+                "did:key:trial",
+                "check",
+                OutcomeKind::Runtime,
+                None,
+            );
+            evidence.stages[0].cancelled = true;
+            return evidence;
+        }
+        passed_evidence()
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}
+
+/// Test double whose `execute` waits for timeout cancellation and returns a
+/// stage with an already-decided subject failure (`cancelled: false`), proving
+/// teardown timeout never erases an established subject failure.
+pub(crate) struct TimeoutAfterDecidedFailure;
+
+#[async_trait::async_trait]
+impl TrialExecutor for TimeoutAfterDecidedFailure {
+    fn isolation(&self) -> Isolation {
+        Isolation::Embedded
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        cancel.cancelled().await;
+        ScriptedExecutor::failed_evidence(
+            "did:key:trial",
+            "check",
+            OutcomeKind::ModelAcceptance,
+            None,
+        )
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}
+
+/// Test double whose `execute` waits for timeout cancellation and writes the
+/// run cancel marker right before returning, verifying cancel-marker precedence
+/// over per-trial timeout at finalization.
+pub(crate) struct MarksDuringTimeoutTeardown {
+    pub(crate) runs_dir: PathBuf,
+    pub(crate) run_id: String,
+}
+
+#[async_trait::async_trait]
+impl TrialExecutor for MarksDuringTimeoutTeardown {
+    fn isolation(&self) -> Isolation {
+        Isolation::Embedded
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        cancel.cancelled().await;
+        request_cancel(&self.runs_dir, &self.run_id).unwrap();
+        let mut evidence =
+            ScriptedExecutor::failed_evidence("did:key:trial", "check", OutcomeKind::Runtime, None);
+        evidence.stages[0].cancelled = true;
+        evidence
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}
+
+/// Test double that records completed stage evidence into `spec.partial_evidence`
+/// and then hangs past teardown grace, verifying forced drop still preserves
+/// completed evidence and pooled provenance.
+pub(crate) struct PendingAfterStoringPartial {
+    pub(crate) evidence: TrialEvidence,
+    pub(crate) dropped: std::sync::Arc<AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl TrialExecutor for PendingAfterStoringPartial {
+    fn isolation(&self) -> Isolation {
+        Isolation::Embedded
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        let _guard = DropFlag(self.dropped.clone());
+        spec.partial_evidence.store(self.evidence.clone());
+        cancel.cancelled().await;
+        std::future::pending::<TrialEvidence>().await
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}
+
+/// Test double whose stage finishes normally (`failure_kind: None`,
+/// `cancelled: false`) with zero captured rows (failing the registered
+/// `captured_rows_count` acceptance check), and then hits timeout during
+/// teardown.
+pub(crate) struct TimeoutAfterCompletedCheckFailure;
+
+#[async_trait::async_trait]
+impl TrialExecutor for TimeoutAfterCompletedCheckFailure {
+    fn isolation(&self) -> Isolation {
+        Isolation::Embedded
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        cancel.cancelled().await;
+        ScriptedExecutor::passed_evidence("did:key:trial", "check", "findings", Vec::new())
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
     }
 }

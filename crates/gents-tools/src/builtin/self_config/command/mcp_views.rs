@@ -1,5 +1,5 @@
 use super::*;
-use crate::mcp::views::{ServicePage, Services};
+use gents_documents::views::mcp::{ServicePage, Services};
 use gents_session::session::output_render::ordered;
 use gents_store::config_client::ConfigAccess;
 

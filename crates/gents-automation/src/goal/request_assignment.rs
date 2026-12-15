@@ -274,7 +274,7 @@ pub async fn load_request_assignment(
         .await
 }
 
-pub(crate) async fn load_request_assignment_in_txn(
+pub async fn load_request_assignment_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request: &AgentRequestRow,
 ) -> anyhow::Result<RequestAssignmentObservation> {

@@ -680,6 +680,7 @@ async fn http_relationships_and_ownership_use_the_transaction_actor() {
         operation: None,
         contends_with_request_siblings: AtomicBool::new(false),
         client_signed_write_dispatched: AtomicBool::new(false),
+        changed_relationships: AtomicBool::new(false),
         relationship_fence_epoch: 0,
         relationship_grant_seq: 0,
         relationship_grants: Mutex::new(Vec::new()),

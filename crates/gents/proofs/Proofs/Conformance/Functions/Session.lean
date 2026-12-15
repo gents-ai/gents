@@ -1,3 +1,4 @@
+import Proofs.Session.Request.CrossActorAuthorization
 import Proofs.Session.TranscriptInputOrigin
 import Proofs.Conformance.Family
 import Proofs.Session.AgentSession
@@ -24,7 +25,7 @@ namespace RequestContext
 
 deriving instance Lean.ToJson for TtlObservation, PendingDisposition
 
-attribute [conformance_function] pendingDisposition
+attribute [conformance_function] pendingDisposition watcherRefuses
 
 end RequestContext
 
@@ -85,9 +86,9 @@ end RequestExecutionLease
 namespace SessionOperations
 
 deriving instance Lean.ToJson for DeliveryChoice, Delivery, Matches, Lookup, ReissueKind,
-  ReissueParent, ReissueDecision
+  ReissueParent, ReissueDecision, WaitRead, WaitDisposition
 
-attribute [conformance_function] resolveDelivery requestLookup reissueDecision interruptSettled
+attribute [conformance_function] resolveDelivery requestLookup waitDisposition reissueDecision interruptSettled
 
 end SessionOperations
 
@@ -107,3 +108,8 @@ deriving instance Lean.ToJson for Backlog, RequestActivity, TriggerKind, TailOwn
 attribute [conformance_function] decideIndex decideCommit
 
 end SessionSearchIndex
+
+namespace Request.CrossActorAuthorization.WatcherReport
+deriving instance Lean.ToJson for Rejection
+attribute [conformance_function] confirmed report
+end Request.CrossActorAuthorization.WatcherReport

@@ -89,7 +89,7 @@ pub(super) fn timeline_request_bindings(
     Ok(bindings)
 }
 
-pub(super) fn validate_request_scoped_rows(
+pub fn validate_request_scoped_rows(
     bindings: &BTreeMap<String, String>,
     messages: &[TimelineMessageRow],
     tool_calls: &[TimelineToolCallRow],
@@ -159,7 +159,7 @@ pub(super) fn validate_request_scoped_rows(
     Ok(())
 }
 
-pub(super) fn request_scoped_row_is_in_timeline(
+pub fn request_scoped_row_is_in_timeline(
     bindings: &BTreeMap<String, String>,
     request_id: Option<&str>,
     request_doc_id: Option<&str>,
@@ -174,7 +174,7 @@ pub(super) fn request_scoped_row_is_in_timeline(
     }
 }
 
-pub(super) fn validate_optional_request_binding(
+pub fn validate_optional_request_binding(
     bindings: &BTreeMap<String, String>,
     collection: &str,
     label: &str,
@@ -192,7 +192,7 @@ pub(super) fn validate_optional_request_binding(
     }
 }
 
-pub(super) fn validate_required_request_binding(
+pub fn validate_required_request_binding(
     bindings: &BTreeMap<String, String>,
     collection: &str,
     label: &str,
@@ -223,7 +223,7 @@ pub(super) fn validate_binding_pair(
     }
 }
 
-pub(super) fn validate_child_tool_bridges(
+pub fn validate_child_tool_bridges(
     root: &TimelineRequestRow,
     requests: &[TimelineRequestRow],
     tool_calls: &[TimelineToolCallRow],

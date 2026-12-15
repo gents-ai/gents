@@ -26,8 +26,10 @@ the native-capture roundtrip; one without it is validated as an envelope only.
 | `generators/crewai/` | CrewAI sequential and hierarchical `Crew`s with deterministic `BaseLLM`s | `multi_agent_task` captures, including manager delegation through `delegate_work_to_coworker` |
 | `generators/microsoft-agent-framework/` | A `GroupChatBuilder` workflow with deterministic `BaseChatClient`s | a `multi_agent_task` group-chat capture |
 
-Each generator's `verify_export.py` checks the Gents export of its capture
-against the native state, messages, participants, delegations and tool events.
+The shared `verify_export.py` (next to this file) checks the Gents export of each
+mapped capture against the native state, messages, participants, delegations and
+tool events; `--adapter <autogen|crewai|langgraph|msaf>` selects one adapter and
+without it every adapter present in the fixtures is verified.
 The generators use no live inference, except that the LangGraph provider graph
 calls an OpenAI-compatible endpoint when `GENTS_LANGGRAPH_PROVIDER_MODE` is
 `live` (or `auto` with `OPENAI_API_KEY` set; `GENTS_LANGGRAPH_OPENAI_MODEL`
@@ -56,5 +58,5 @@ The first validates each fixture against the adapter projection DTO contract,
 the generated envelope JSON Schema, and the generated adapter JSONL and
 eval-JSONL records and their schemas. The second imports each capture that
 has a `mapping` into a derived runtime view, checks the projection against it,
-and writes the JSON, JSONL and eval-JSONL exports the `verify_export.py`
-scripts read.
+and writes the JSON, JSONL and eval-JSONL exports the shared `verify_export.py`
+reads.

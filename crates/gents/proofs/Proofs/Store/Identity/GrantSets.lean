@@ -322,7 +322,7 @@ outside a transaction, but changes no schema. Every live Agent holds it
 through the baseline; none holds a schema change permission through it
 (`baseline_holds_no_schema_change`). -/
 def schemaChangePermissions : List String :=
-  ["patch-collection", "truncate-collection", "set-migration", "add-view"]
+  ["patch-collection", "truncate-collection", "set-migration", "add-view", "add-lens"]
 
 def schemaPermissions : List String :=
   "get-collection" :: schemaChangePermissions

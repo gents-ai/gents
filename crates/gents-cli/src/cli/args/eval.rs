@@ -11,6 +11,38 @@ pub(crate) struct EvalScopeArgs {
     pub(crate) graphql: Option<String>,
 }
 
+/// Execution backend for `gents utils eval run|batch|resume`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub(crate) enum EvalExecutorArg {
+    /// Default: each trial node runs in its own `gents runtime server` child process.
+    #[default]
+    ChildProcess,
+    /// In-process embedded runtime for fast conformance runs (capped by `EMBEDDED_TRIAL_CEILING`).
+    InProcess,
+}
+
+/// Placement scope policy for `gents utils eval run|batch|resume`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub(crate) enum EvalScopeModeArg {
+    /// Default: pool eligible pure-DB suites on a shared server; route ineligible suites to dedicated servers.
+    #[default]
+    Auto,
+    /// Require pooled shared-server execution; refuse any ineligible trial.
+    Pooled,
+    /// Run every trial on its own dedicated server.
+    Dedicated,
+}
+
+impl EvalScopeModeArg {
+    pub(crate) const fn into_scope_selection(self) -> gents_eval::runner::ScopeSelection {
+        match self {
+            Self::Auto => gents_eval::runner::ScopeSelection::Auto,
+            Self::Pooled => gents_eval::runner::ScopeSelection::Pooled,
+            Self::Dedicated => gents_eval::runner::ScopeSelection::Dedicated,
+        }
+    }
+}
+
 /// The process-wide switch for host bash; a batch plan's entries use the
 /// batch's.
 #[derive(clap::Args, Clone, Debug, Default)]
@@ -28,6 +60,73 @@ pub(crate) struct EvalHostBashArgs {
     /// remain isolated under their trial directory.
     #[arg(long, env = "GENTS_EVAL_TRIAL_WORKSPACE")]
     pub(crate) trial_workspace: Option<PathBuf>,
+
+    /// Optional JSON file describing the `--network none` Docker container
+    /// used to isolate each child `gents runtime server` when running host-bash
+    /// trials from a host-driven grader.
+    #[arg(long, env = "GENTS_EVAL_CONTAINER_SPEC")]
+    pub(crate) container_spec: Option<PathBuf>,
+
+    /// Execution backend for trial nodes: `child-process` (default served
+    /// `gents runtime server`) or `in-process` (embedded conformance mode).
+    #[arg(
+        long,
+        value_enum,
+        env = "GENTS_EVAL_EXECUTOR",
+        default_value_t = EvalExecutorArg::ChildProcess
+    )]
+    pub(crate) executor: EvalExecutorArg,
+
+    /// Placement scope: `auto` (pool eligible pure-DB suites, route ineligible
+    /// suites to dedicated), `pooled` (require pooling, refuse ineligible), or
+    /// `dedicated` (one server per trial).
+    #[arg(
+        long = "scope",
+        value_enum,
+        env = "GENTS_EVAL_SCOPE",
+        default_value_t = EvalScopeModeArg::Auto
+    )]
+    pub(crate) placement_scope: EvalScopeModeArg,
+
+    /// Optional per-trial wall-clock timeout in seconds; when exceeded, the
+    /// trial is cancelled, its child server is torn down, and a host-written
+    /// `not_evidence` outcome is recorded so remaining trials continue.
+    #[arg(
+        long = "trial-timeout",
+        value_name = "SECS",
+        env = "GENTS_EVAL_TRIAL_TIMEOUT",
+        value_parser = parse_optional_positive_secs
+    )]
+    pub(crate) trial_timeout: Option<OptionalPositiveSecs>,
+
+    /// Optional explicit co-tenant cap per pooled wave server
+    /// (`1..=MAX_POOLED_WAVE_TENANTS`), overriding `DEFAULT_POOLED_WAVE_CAP`
+    /// and scaling the per-wave agent budget proportionally.
+    #[arg(
+        long = "max-wave-size",
+        value_name = "N",
+        value_parser = clap::value_parser!(u32)
+            .range(1..=(gents_eval::runner::MAX_POOLED_WAVE_TENANTS as i64))
+    )]
+    pub(crate) max_wave_size: Option<u32>,
+}
+
+/// An empty value leaves the timeout unset, as an unset environment variable does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OptionalPositiveSecs(pub(crate) Option<u64>);
+
+pub(crate) fn parse_optional_positive_secs(raw: &str) -> Result<OptionalPositiveSecs, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(OptionalPositiveSecs(None));
+    }
+    let secs: u64 = trimmed
+        .parse()
+        .map_err(|_| format!("{raw:?} is not a positive number of seconds"))?;
+    if secs == 0 {
+        return Err("--trial-timeout must be at least 1 second".to_owned());
+    }
+    Ok(OptionalPositiveSecs(Some(secs)))
 }
 
 /// An empty value leaves a switch off, as an unset one does.
@@ -118,23 +217,51 @@ pub(crate) enum EvalCommand {
 }
 
 impl EvalCommand {
-    pub(crate) fn allows_host_bash(&self) -> bool {
+    fn host_bash(&self) -> Option<&EvalHostBashArgs> {
         match self {
-            Self::Run(args) => args.host_bash.allow_host_bash,
-            Self::Batch(args) => args.host_bash.allow_host_bash,
-            Self::Resume(args) => args.host_bash.allow_host_bash,
-            _ => false,
+            Self::Run(args) => Some(&args.host_bash),
+            Self::Batch(args) => Some(&args.host_bash),
+            Self::Resume(args) => Some(&args.host_bash),
+            _ => None,
         }
     }
 
+    pub(crate) fn allows_host_bash(&self) -> bool {
+        self.host_bash().is_some_and(|args| args.allow_host_bash)
+    }
+
     pub(crate) fn trial_workspace(&self) -> Option<&std::path::Path> {
-        let configured = match self {
-            Self::Run(args) => args.host_bash.trial_workspace.as_deref(),
-            Self::Batch(args) => args.host_bash.trial_workspace.as_deref(),
-            Self::Resume(args) => args.host_bash.trial_workspace.as_deref(),
-            _ => None,
-        };
-        configured.filter(|path| !path.as_os_str().is_empty())
+        self.host_bash()
+            .and_then(|args| args.trial_workspace.as_deref())
+            .filter(|path| !path.as_os_str().is_empty())
+    }
+
+    pub(crate) fn container_spec(&self) -> Option<&std::path::Path> {
+        self.host_bash()
+            .and_then(|args| args.container_spec.as_deref())
+            .filter(|path| !path.as_os_str().is_empty())
+    }
+
+    pub(crate) fn executor_mode(&self) -> EvalExecutorArg {
+        self.host_bash()
+            .map_or(EvalExecutorArg::ChildProcess, |args| args.executor)
+    }
+
+    pub(crate) fn placement_scope(&self) -> EvalScopeModeArg {
+        self.host_bash()
+            .map_or(EvalScopeModeArg::Auto, |args| args.placement_scope)
+    }
+
+    pub(crate) fn trial_timeout_secs(&self) -> Option<u64> {
+        self.host_bash()
+            .and_then(|args| args.trial_timeout)
+            .and_then(|value| value.0)
+    }
+
+    pub(crate) fn max_wave_size(&self) -> Option<usize> {
+        self.host_bash()
+            .and_then(|args| args.max_wave_size)
+            .map(|n| n as usize)
     }
 
     pub(crate) fn scope(&self) -> &EvalScopeArgs {

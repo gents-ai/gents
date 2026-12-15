@@ -1,3 +1,0 @@
----- MODULE MCOfflineAccessRoutingPortWait ----
-EXTENDS OfflineAccessRouting
-====

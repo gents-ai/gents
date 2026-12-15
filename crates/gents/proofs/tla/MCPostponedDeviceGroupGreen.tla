@@ -1,3 +1,0 @@
----- MODULE MCPostponedDeviceGroupGreen ----
-EXTENDS PostponedDeviceGroup
-====

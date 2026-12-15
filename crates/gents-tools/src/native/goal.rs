@@ -63,7 +63,32 @@ impl GoalCommandError {
     }
 }
 
+pub fn goal_advertised_verbs(can_create: bool) -> Vec<&'static str> {
+    let mut verbs = vec!["get"];
+    if can_create {
+        verbs.push("create");
+    }
+    verbs.push("update");
+    verbs.push("help");
+    verbs
+}
+
+fn goal_verbs_list(can_create: bool) -> String {
+    goal_advertised_verbs(can_create)
+        .into_iter()
+        .filter(|verb| *verb != "help")
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 pub fn parse_goal_command(raw_args: &str) -> Result<GoalCommand, GoalCommandError> {
+    parse_goal_command_for(raw_args, true)
+}
+
+pub fn parse_goal_command_for(
+    raw_args: &str,
+    can_create: bool,
+) -> Result<GoalCommand, GoalCommandError> {
     let params: GoalParams = serde_json::from_str(raw_args).map_err(|error| {
         GoalCommandError::new(
             format!("invalid goal arguments: {error}"),
@@ -73,7 +98,10 @@ pub fn parse_goal_command(raw_args: &str) -> Result<GoalCommand, GoalCommandErro
     let words: Vec<&str> = params.argv.iter().map(String::as_str).collect();
     match words.as_slice() {
         [] => Err(GoalCommandError::new(
-            "argv requires a goal verb: get, create, update, or help",
+            format!(
+                "argv requires a goal verb: {}, or help",
+                goal_verbs_list(can_create)
+            ),
             json!({"argv":["help"]}),
         )),
         ["help"] | ["--help"] => {
@@ -105,6 +133,15 @@ pub fn parse_goal_command(raw_args: &str) -> Result<GoalCommand, GoalCommandErro
             Ok(GoalCommand::Get(args))
         }
         ["create"] => {
+            if !can_create {
+                return Err(GoalCommandError::new(
+                    format!(
+                        "goal creation is not enabled for this agent; valid verbs: {}, help",
+                        goal_verbs_list(can_create)
+                    ),
+                    json!({"argv":["help"]}),
+                ));
+            }
             let args: CreateGoalArgs = serde_json::from_value(Value::Object(params.options))
                 .map_err(|error| {
                     GoalCommandError::new(
@@ -131,39 +168,43 @@ pub fn parse_goal_command(raw_args: &str) -> Result<GoalCommand, GoalCommandErro
             Ok(GoalCommand::Update(args))
         }
         _ => Err(GoalCommandError::new(
-            format!("unknown goal command {:?}", words.join(" ")),
+            format!(
+                "unknown goal command {:?}; valid verbs: {}, help",
+                words.join(" "),
+                goal_verbs_list(can_create)
+            ),
             json!({"argv":["help"]}),
         )),
     }
 }
 
 pub fn goal_help(topic: Option<&str>, can_create: bool) -> Result<String, GoalCommandError> {
+    let non_help_verbs = goal_verbs_list(can_create);
+    let help_calls = goal_advertised_verbs(can_create)
+        .into_iter()
+        .filter(|verb| *verb != "help")
+        .map(|verb| format!("[\"help\",{verb:?}]"))
+        .collect::<Vec<_>>()
+        .join(", ");
     match topic {
-        None => {
-            let verbs = if can_create {
-                "get, create, update"
-            } else {
-                "get, update (create requires built_ins.enable_goal_creation)"
-            };
-            Ok(format!(
-                "Manage the durable goal attached to the current session. Call {{\"argv\":[VERB],\"options\"?:{{...}}}}. Verbs: {verbs}. Call [\"help\",\"get\"], [\"help\",\"create\"], or [\"help\",\"update\"] for exact fields and rules."
-            ))
-        }
+        None => Ok(format!(
+            "Manage the durable goal attached to the current session. Call {{\"argv\":[VERB],\"options\"?:{{...}}}}. Verbs: {non_help_verbs}. Call {help_calls} for exact fields and rules."
+        )),
         Some("get") => Ok(
             r#"{"argv":["get"]}. Read the durable goal attached to the current session, including status, charged token usage, active time, and continuation state. Takes no options."#.to_owned(),
         ),
-        Some("create") => {
-            let mut text = r#"{"argv":["create"],"options":{"objective":"...","token_budget"?:N}}. Create a durable goal owned by the current node and session. Repeating the exact same objective and budget is idempotent; a different request conflicts. Ownership cannot be supplied by the model. Options: objective (required non-empty string), token_budget (optional positive integer 1..=9223372036854775807; omit to create an uncapped goal with no default cap; reaching a budget pauses the goal after one wrap-up turn)."#.to_owned();
-            if !can_create {
-                text.push_str(" Goal creation is currently disabled for this agent (built_ins.enable_goal_creation is off).");
-            }
-            Ok(text)
-        }
+        Some("create") if can_create => Ok(
+            r#"{"argv":["create"],"options":{"objective":"...","token_budget"?:N}}. Create a durable goal owned by the current node and session. Repeating the exact same objective and budget is idempotent; a different request conflicts. Ownership cannot be supplied by the model. Options: objective (required non-empty string), token_budget (optional positive integer 1..=9223372036854775807; omit to create an uncapped goal with no default cap; reaching a budget pauses the goal after one wrap-up turn)."#.to_owned(),
+        ),
+        Some("create") => Err(GoalCommandError::new(
+            format!("goal creation is not enabled for this agent; valid help topics: {non_help_verbs}"),
+            json!({"argv":["help"]}),
+        )),
         Some("update") => Ok(
             r#"{"argv":["update"],"options":{"status"?:"active"|"complete"|"blocked","reason"?:"...","objective"?:"...","token_budget"?:N}}. Edit the active goal's objective or token budget, or mark it complete or blocked. Update objective/token_budget in a separate call (omitting status) BEFORE setting status to complete or blocked; edits apply only while the goal is active, and a refusal says how that goal can run again. Completion requires the objective to be achieved. Blocked pauses the goal and hands control to the user: use it when you need something only they can give, not because the work is hard. Options: status ("active" | "complete" | "blocked"), reason (concise completion evidence — use reason, not completion_evidence — or what you need from the user), objective (revised non-empty objective; omit to keep it), token_budget (positive aggregate goal budget 1..=9223372036854775807; omit to keep the goal's existing budget unchanged, because an omitted budget never clears or resets an explicit cap; budget changes apply to the active goal only, and the user raises or lifts the budget of a budget_limited goal)."#.to_owned(),
         ),
         Some(other) => Err(GoalCommandError::new(
-            format!("unknown goal help topic {other:?}; topics: get, create, update"),
+            format!("unknown goal help topic {other:?}; topics: {non_help_verbs}"),
             json!({"argv":["help"]}),
         )),
     }
@@ -181,17 +222,29 @@ impl Tool for GoalTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
-        let (verbs, argv_hint) = if self.include_creation {
-            (
-                "get, create, update, help [verb]",
-                "Verb: [\"get\"], [\"create\"], [\"update\"], or [\"help\",VERB].",
-            )
-        } else {
-            (
-                "get, update, help [verb]",
-                "Verb: [\"get\"], [\"update\"], or [\"help\",VERB].",
-            )
-        };
+        let advertised = goal_advertised_verbs(self.include_creation);
+        let verbs = advertised
+            .iter()
+            .map(|verb| {
+                if *verb == "help" {
+                    "help [verb]".to_owned()
+                } else {
+                    (*verb).to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let argv_choices = advertised
+            .iter()
+            .map(|verb| {
+                if *verb == "help" {
+                    r#"["help",VERB]"#.to_owned()
+                } else {
+                    format!("[{verb:?}]")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         ToolDefinition {
             name: Self::NAME.to_string(),
             description: format!(
@@ -206,7 +259,7 @@ impl Tool for GoalTool {
                         "type": "array",
                         "items": { "type": "string" },
                         "minItems": 1,
-                        "description": argv_hint
+                        "description": format!("Verb: {argv_choices}.")
                     },
                     "options": {
                         "type": "object",
@@ -311,10 +364,12 @@ mod tests {
         assert_eq!(tools[0].name(), GOAL_TOOL_NAME);
         let definition = tools[0].definition(String::new()).await;
         assert!(!definition.description.contains("create"));
-        let create_help_disabled = goal_help(Some("create"), false).unwrap();
+        let create_help_disabled = goal_help(Some("create"), false).unwrap_err();
         assert!(
-            create_help_disabled.contains("built_ins.enable_goal_creation"),
-            "goal create help must note when creation is disabled, got: {create_help_disabled}"
+            !create_help_disabled.reason.contains("\"create\"")
+                && create_help_disabled.reason.contains("get, update"),
+            "goal create help must refuse without advertising create when disabled: {}",
+            create_help_disabled.reason
         );
         let help = goal_help(Some("update"), false).unwrap();
         assert!(help.contains("edits apply only while the goal is active"));
@@ -347,5 +402,66 @@ mod tests {
             help.contains(r#""active" | "complete" | "blocked""#),
             "goal update help must only offer active/complete/blocked; got: {help}"
         );
+    }
+
+    #[nuclei::test]
+    async fn goal_advertised_verbs_conform_to_lean() {
+        use gents_lean_vocab::families::tool_policy_advertised_surface_goal_advertised_verbs as family;
+        let cases = family::cases();
+        assert_eq!(cases.len(), 2);
+
+        for case in cases {
+            let can_create = case.input.can_create;
+            let advertised = goal_advertised_verbs(can_create);
+            case.check(advertised.iter().map(|verb| (*verb).to_owned()).collect());
+
+            let tools = build_goal_tools(can_create);
+            let def = tools[0].definition(String::new()).await;
+            let argv_desc = def.parameters["properties"]["argv"]["description"]
+                .as_str()
+                .unwrap();
+            let overview = goal_help(None, can_create).unwrap();
+            let empty_err = parse_goal_command_for(r#"{"argv":[]}"#, can_create)
+                .unwrap_err()
+                .reason;
+            let unknown_err = parse_goal_command_for(r#"{"argv":["bogus"]}"#, can_create)
+                .unwrap_err()
+                .reason;
+            let unknown_help = goal_help(Some("bogus"), can_create).unwrap_err().reason;
+            let create_help = goal_help(Some("create"), can_create);
+
+            if !can_create {
+                assert!(!def.description.contains("create"), "{}", def.description);
+                assert!(!argv_desc.contains("create"), "{argv_desc}");
+                assert!(!overview.contains("create"), "{overview}");
+                assert!(!empty_err.contains("create"), "{empty_err}");
+                assert!(!unknown_err.contains("create"), "{unknown_err}");
+                assert!(!unknown_help.contains("create"), "{unknown_help}");
+                assert!(create_help.is_err());
+
+                // Grant must be checked BEFORE create option validation when create is disabled.
+                let disabled_create = parse_goal_command_for(
+                    r#"{"argv":["create"],"options":{"bogus":true}}"#,
+                    false,
+                )
+                .unwrap_err();
+                assert!(
+                    disabled_create.reason.contains("not enabled"),
+                    "{disabled_create:?}"
+                );
+                assert!(
+                    !disabled_create
+                        .reason
+                        .contains("invalid goal create options"),
+                    "{disabled_create:?}"
+                );
+                assert_eq!(disabled_create.next_call, json!({"argv": ["help"]}));
+            } else {
+                assert!(def.description.contains("create"), "{}", def.description);
+                assert!(argv_desc.contains(r#"["create"]"#), "{argv_desc}");
+                assert!(overview.contains("create"), "{overview}");
+                assert!(create_help.is_ok());
+            }
+        }
     }
 }

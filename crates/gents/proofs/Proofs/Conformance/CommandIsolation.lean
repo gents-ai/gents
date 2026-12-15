@@ -1,4 +1,5 @@
 import Proofs.Conformance.Functions.Session
+import Proofs.Tools.ToolPolicy.Meet
 
 namespace CommandPolicy
 
@@ -7,6 +8,8 @@ deriving instance Lean.ToJson for NetworkMode
 attribute [conformance_function] effectiveNetworkMode
 
 end CommandPolicy
+
+attribute [conformance_function] ToolPolicy.networkMeet
 
 namespace Conformance.CommandIsolation
 open Lean CommandPolicy
@@ -38,7 +41,7 @@ network reader or not; a bounded command's network follows its mode alone. -/
 @[conformance_family]
 def seatbelt : Family SeatbeltInput SeatbeltOutput where
   inputs :=
-    (([.inherit, .disabled, .enabled] : List NetworkMode).flatMap fun network =>
+    (([.inherit, .disabled, .loopback, .enabled] : List NetworkMode).flatMap fun network =>
       [ ({ mode := .readOnly, network, reachesNetwork := true } : SeatbeltInput)
       , { mode := .readOnly, network, reachesNetwork := false }
       , { mode := .workspaceWrite, network, reachesNetwork := false }
@@ -46,7 +49,7 @@ def seatbelt : Family SeatbeltInput SeatbeltOutput where
   model := fun i =>
     let reaches := kernelNetwork i.mode i.network i.reachesNetwork
     { credentialsProtected := protectsCredentials i.mode
-      network := if reaches then .enabled else .disabled
+      network := reaches
       writes := ((seatbeltProfile (containedSandbox i.mode) reaches).map (·.writes)).getD .nothing }
 
 end Conformance.CommandIsolation

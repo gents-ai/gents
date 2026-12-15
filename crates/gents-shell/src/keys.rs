@@ -68,6 +68,8 @@ pub enum Action {
     /// Stops the tab's running turn, leaving the box as it is.
     Stop,
     EnterInput,
+    /// Reads the clipboard's image into the message box.
+    PasteImage,
     MoveFocus(Dir),
     NextPane,
     PrevPane,
@@ -321,6 +323,8 @@ impl Keymap {
             'l' if matches!(ctx, KeyCtx::Normal | KeyCtx::Input | KeyCtx::Panel) => {
                 Action::ToggleNewest
             }
+            // A terminal's paste carries no image, so the app reads the clipboard itself.
+            'v' if !matches!(ctx, KeyCtx::Filter | KeyCtx::SearchLine) => Action::PasteImage,
             _ => Action::None,
         }
     }

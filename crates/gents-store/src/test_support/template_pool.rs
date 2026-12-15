@@ -118,7 +118,9 @@ fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
         let name = entry.file_name();
-        if name == "data.lock" {
+        // `data/LOCK` is kept because `regolith::Db::open_read_only` opens it
+        // without `O_CREAT`; copying creates a fresh unlocked inode.
+        if name == "data.lock" || name == ".sgax.lock" {
             continue;
         }
         let source_path = entry.path();

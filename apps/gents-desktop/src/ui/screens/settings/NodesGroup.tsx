@@ -24,6 +24,7 @@ import { SEARCH_FIELD } from "@/lib/textAssist";
 import { preferences, useHiddenAgents, useHiddenNodes, useOpenOn } from "@/preferences";
 import { Group, Row, StackedRow } from "../agent/rows";
 import { NodeAvatar, nodeAvatarOf } from "../AgentAvatar";
+import { AppIdentityRow } from "./AppIdentityRow";
 
 /* the choice that names no node: listed above the groups, and kept by any
    search, so the setting can always be cleared */
@@ -176,8 +177,9 @@ function StartupNodeRow({
   );
 }
 
-/** The node the app starts on, and what this device leaves out of the
-    menus that offer nodes and agents, each with a way to show it again. */
+/** The node the app starts on, what this device leaves out of the menus
+    that offer nodes and agents (each with a way to show it again), and the
+    identity nodes know this app by. */
 export function NodesGroup() {
   const nodes = useFleet(useShallow(fleetNodes));
   const openOn = useOpenOn();
@@ -266,6 +268,7 @@ export function NodesGroup() {
           </ul>
         )}
       </StackedRow>
+      <AppIdentityRow />
     </Group>
   );
 }

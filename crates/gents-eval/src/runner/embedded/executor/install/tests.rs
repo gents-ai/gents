@@ -1,22 +1,13 @@
 use super::*;
 use crate::runner::embedded::executor::tests::{
-    core_pack_archive, frozen_binding, materialized_digest, write_engineer_pack, write_slot_pack,
+    configured_trial, core_pack_archive, frozen_binding, write_engineer_pack, write_slot_pack,
+    EmbeddedTrial,
 };
 use crate::runner::executor::FixtureDocument;
 use crate::runner::freeze::tests::{
     plugin_manifold, write_granted_plugin_pack, write_plugin_pack, write_plugin_pack_with,
 };
 use gents::DocumentRuntimeOptions;
-
-fn bind_test_evaluator(spec: &mut TrialSpec, home: &mut EmbeddedHome) {
-    let identity = std::sync::Arc::new(
-        gents_store::identity::KeyIdentity::load_or_create(home.path().join("evaluator.key"), None)
-            .unwrap(),
-    );
-    spec.evaluator_did = gents_store::identity::NodeIdentity::did(identity.as_ref()).to_owned();
-    let capability = identity.client_signing_capability().unwrap();
-    home.set_evaluator(identity, capability);
-}
 
 #[nuclei::test]
 async fn trigger_checkpoint_uses_selected_agent_visibility_and_advances_serial_arrivals() {
@@ -29,26 +20,7 @@ async fn trigger_checkpoint_uses_selected_agent_visibility_and_advances_serial_a
     };
 
     let dir = tempfile::tempdir().unwrap();
-    let pack = dir.path().join("pack");
-    write_slot_pack(&pack, "gents:inference-slot:primary");
-    let mut home = EmbeddedHome::create_temp("checkpoint-agent").await.unwrap();
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack),
-        pack_dir: pack,
-        inference: frozen_binding(json!("frozen-profile")),
-        agent_slot: "subject".into(),
-        ..TrialSpec::empty_for_tests("checkpoint-agent")
-    };
-    bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &[],
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
+    let (home, spec, agent_did) = configured_trial(dir.path(), "checkpoint-agent").await;
     let evaluator = home.client_access(&spec.evaluator_did).unwrap();
     let agent_row = evaluator
         .execute("{ Agent { agent_did creation_nonce } }")
@@ -203,9 +175,15 @@ async fn trigger_checkpoint_uses_selected_agent_visibility_and_advances_serial_a
         .unwrap();
     }
 
+    let mut scope = super::super::scope::TrialScope::new(home.did(), "checkpoint-session");
+    scope.trigger_ids.insert("trigger".into());
+    let mut other_scope =
+        super::super::scope::TrialScope::new("did:test:other-node", "checkpoint-session");
+    other_scope.trigger_ids.insert("trigger".into());
+
     let first = source(&evaluator, "first").await;
     assert!(
-        super::super::submit::fired_request(&evaluator, home.did(), &first)
+        super::super::submit::fired_request(&evaluator, &scope, &first)
             .await
             .unwrap()
             .is_none()
@@ -219,13 +197,13 @@ async fn trigger_checkpoint_uses_selected_agent_visibility_and_advances_serial_a
     )
     .await;
     assert!(
-        super::super::submit::fired_request(&evaluator, home.did(), &first)
+        super::super::submit::fired_request(&evaluator, &scope, &first)
             .await
             .unwrap()
             .is_some()
     );
     assert!(
-        super::super::submit::fired_request(&evaluator, "did:test:other-node", &first)
+        super::super::submit::fired_request(&evaluator, &other_scope, &first)
             .await
             .unwrap()
             .is_none()
@@ -333,29 +311,14 @@ async fn every_installed_trial_agent_can_read_its_operational_collections() {
         .unwrap(),
     )
     .unwrap();
-    let mut home = EmbeddedHome::create_temp("all-agent-operations")
-        .await
-        .unwrap();
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack_dir),
-        pack_dir,
-        agent_slot: "engineer".into(),
-        inference: frozen_binding(json!("frozen-profile")),
-        ..TrialSpec::empty_for_tests("t1")
-    };
-    bind_test_evaluator(&mut spec, &mut home);
     // The subject pack enables the schema tool, so the trial Engineer's Tools
     // projection stages schema authority. The evaluator owns the throwaway
     // node, and `install` alone must give it the standing to do that.
-    let selected = install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &[],
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
+    let (home, spec, selected) = EmbeddedTrial::new(dir.path(), "all-agent-operations")
+        .with_prepared_pack()
+        .with_spec(|spec| spec.agent_slot = "engineer".into())
+        .install()
+        .await;
     let evaluator = ConfigAccess::local_as(
         home.node.clone(),
         ::identity::Did::new(&spec.evaluator_did).unwrap(),
@@ -430,22 +393,7 @@ fn the_trial_seed_is_sampled_only_on_a_wire_that_takes_one() {
 #[nuclei::test]
 async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
     let dir = tempfile::tempdir().unwrap();
-    let pack_dir = dir.path().join("pack");
-    write_slot_pack(&pack_dir, "gents:inference-slot:primary");
-    let mut home = EmbeddedHome::create_temp("slot-binding").await.unwrap();
-    let workspace = dir.path().join("workspace");
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack_dir),
-        pack_dir,
-        inference: frozen_binding(json!("frozen-profile")),
-        agent_slot: "subject".into(),
-        ..TrialSpec::empty_for_tests("t1")
-    };
-
-    bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(&spec, &home, &workspace, &[], Isolation::Embedded)
-        .await
-        .unwrap();
+    let (home, spec, agent_did) = configured_trial(dir.path(), "slot-binding").await;
 
     let evaluator = ConfigAccess::local_as(
         home.node.clone(),
@@ -505,6 +453,7 @@ async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
 
     let locator = crate::runner::executor::TrialLocator {
         trial_node_did: home.did().to_owned(),
+        peer_node_dids: Vec::new(),
         session_id: "eval-session".into(),
         home_hint: None,
     };
@@ -517,12 +466,15 @@ async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: Vec::new(),
     };
+    let client = home.client_access(&spec.evaluator_did).unwrap();
     crate::runner::embedded::executor::submit::submit_stage(
-        &home,
-        &spec.evaluator_did,
-        &locator,
+        &client,
+        home.evaluator(&spec.evaluator_did).unwrap(),
+        &locator.trial_node_did,
+        &locator.session_id,
         &agent_did,
         &stage,
         "eval-request",
@@ -588,10 +540,12 @@ async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
         denied_by_document_acp["data"]["AgentSession"],
         serde_json::json!([])
     );
-    let visible = crate::runner::embedded::live::activity(&evaluator)
+    let scope =
+        crate::runner::embedded::executor::scope::TrialScope::new(home.did(), "eval-session");
+    let visible = crate::runner::embedded::live::activity(&evaluator, &scope)
         .await
         .unwrap();
-    let hidden = crate::runner::embedded::live::activity(&outsider)
+    let hidden = crate::runner::embedded::live::activity(&outsider, &scope)
         .await
         .unwrap();
     assert_eq!(visible.requests, 1);
@@ -610,7 +564,6 @@ async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
     );
     actor.write("eval.test.complete_request", r#"mutation { update_AgentRequest(filter: {request_id: {_eq: "eval-request"}}, input: {lifecycle_state: "completed"}) { _docID } }"#).await.unwrap();
     let terminal = crate::runner::embedded::observe::await_terminal_with_access(
-        &home.node,
         &evaluator,
         "eval-request",
         None,
@@ -636,24 +589,10 @@ async fn a_trial_subject_supplies_an_omitted_default_agent() {
     assert!(config.get("default_agent_selection").is_none());
     let bytes = serde_json::to_vec(&config).unwrap();
     std::fs::write(&path, &bytes).unwrap();
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack_dir),
-        pack_dir,
-        agent_slot: "subject".into(),
-        inference: frozen_binding(json!("frozen-profile")),
-        ..TrialSpec::empty_for_tests("subject-default")
-    };
-    let mut home = EmbeddedHome::create_temp("subject-default").await.unwrap();
-    bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &[],
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
+    let (home, _, agent_did) = EmbeddedTrial::new(dir.path(), "subject-default")
+        .with_prepared_pack()
+        .install()
+        .await;
 
     let access = ConfigAccess::local(home.node.clone());
     let response = access
@@ -682,41 +621,25 @@ async fn a_trial_subject_supplies_an_omitted_default_agent() {
 #[nuclei::test]
 async fn authored_seed_schema_signs_without_installing_the_collection() {
     let dir = tempfile::tempdir().unwrap();
-    let pack_dir = dir.path().join("pack");
-    write_slot_pack(&pack_dir, "gents:inference-slot:primary");
     let sdl = "type EvalSeedInput { correlation: String message: String }";
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack_dir),
-        pack_dir,
-        agent_slot: "subject".into(),
-        inference: frozen_binding(json!("frozen-profile")),
-        fixtures: TrialFixtures {
-            seed_schemas: vec![sdl.into()],
-            ..Default::default()
-        },
-        ..TrialSpec::empty_for_tests("seed-schema")
-    };
-    let mut home = EmbeddedHome::create_temp("seed-schema").await.unwrap();
-    bind_test_evaluator(&mut spec, &mut home);
-    install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &[],
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
+    let (home, spec, _) = EmbeddedTrial::new(dir.path(), "seed-schema")
+        .with_spec(|spec| spec.fixtures.seed_schemas = vec![sdl.into()])
+        .install()
+        .await;
     let owner = ConfigAccess::local(home.node.clone());
     assert!(owner
         .execute("{ EvalSeedInput { correlation } }")
         .await
         .is_err());
-    let trusted = trusted_seed_schema(&spec, "EvalSeedInput").unwrap();
+    let trusted = trusted_seed_schema_opt(&spec, "EvalSeedInput")
+        .unwrap()
+        .expect("trusted schema");
     assert_eq!(trusted, sdl);
     let mut missing = spec.clone();
     missing.fixtures.seed_schemas.clear();
-    assert!(trusted_seed_schema(&missing, "EvalSeedInput").is_err());
+    assert!(trusted_seed_schema_opt(&missing, "EvalSeedInput")
+        .unwrap()
+        .is_none());
 
     install_schema(&owner, sdl).await.unwrap();
     let client = home.client_access(&spec.evaluator_did).unwrap();
@@ -759,11 +682,15 @@ async fn authored_seed_schema_signs_without_installing_the_collection() {
     )
     .await
     .unwrap();
-    let resolved = resolve_seed_signing_schema(&strict_spec, &home, "WorkflowInput")
-        .await
-        .unwrap();
     let seeded = json!({"correlation":"seed-006", "message":"process this"});
-    create_document(
+    let SeedSigningSchema::Target(resolved) =
+        resolve_seed_signing_schema(&strict_spec, &owner, "WorkflowInput", &seeded, true)
+            .await
+            .unwrap()
+    else {
+        panic!("strict WorkflowInput schema must remain compatible");
+    };
+    create_document_with_signing(
         &client,
         "eval.test.strict_agent_seed",
         "WorkflowInput",
@@ -785,6 +712,202 @@ async fn authored_seed_schema_signs_without_installing_the_collection() {
         rows
     );
     home.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn fixtures_schema_additive_patch_resolves_to_live_sdl_and_breaking_edit_is_incompatible() {
+    let dir = tempfile::tempdir().unwrap();
+    let initial_sdl = "type FleetOrder { order_id: String status: String }";
+    let (home, spec, _) = EmbeddedTrial::new(dir.path(), "fixture-schema-patch")
+        .with_spec(|spec| spec.fixtures.schemas = vec![initial_sdl.into()])
+        .install()
+        .await;
+    let owner =
+        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    let client = home.client_access(&spec.evaluator_did).unwrap();
+
+    let patch = json!([
+        {"op": "add", "path": "/FleetOrder/Fields/-", "value": {"Name": "notes", "Kind": "String"}}
+    ]);
+    owner
+        .patch_collection_schema("FleetOrder", &patch)
+        .await
+        .unwrap();
+    let seeded = json!({"order_id": "ord-1", "status": "open"});
+    let SeedSigningSchema::Target(live_target) =
+        resolve_seed_signing_schema(&spec, &client, "FleetOrder", &seeded, true)
+            .await
+            .unwrap()
+    else {
+        panic!("additive patch on fixtures.schemas collection must be compatible");
+    };
+    assert!(
+        matches!(&live_target, SeedSigningTarget::Version(validated) if validated.version().fields.iter().any(|field| field.name == "notes") && validated.version().previous_version.is_some()),
+        "{live_target:?}"
+    );
+    create_document_with_signing(
+        &client,
+        "eval.test.patched_fixture_seed",
+        "FleetOrder",
+        &seeded,
+        Some(&live_target),
+    )
+    .await
+    .unwrap();
+    let rows = owner
+        .execute("{ FleetOrder { order_id status } }")
+        .await
+        .unwrap();
+    assert_eq!(rows["data"]["FleetOrder"], json!([seeded]));
+
+    install_schema(&owner, "type BrokenMissing { order_id: String }")
+        .await
+        .unwrap();
+    let mut missing_spec = spec.clone();
+    missing_spec
+        .fixtures
+        .schemas
+        .push("type BrokenMissing { order_id: String status: String }".into());
+    let incompatible =
+        resolve_seed_signing_schema(&missing_spec, &client, "BrokenMissing", &seeded, true)
+            .await
+            .unwrap();
+    assert!(
+        matches!(incompatible, SeedSigningSchema::Incompatible(ref detail) if detail.contains("status")),
+        "{incompatible:?}"
+    );
+
+    install_schema(&owner, "type BrokenType { order_id: String status: Int }")
+        .await
+        .unwrap();
+    let mut wrong_type_spec = spec.clone();
+    wrong_type_spec
+        .fixtures
+        .schemas
+        .push("type BrokenType { order_id: String status: String }".into());
+    let incompatible_type =
+        resolve_seed_signing_schema(&wrong_type_spec, &client, "BrokenType", &seeded, true)
+            .await
+            .unwrap();
+    assert!(
+        matches!(incompatible_type, SeedSigningSchema::Incompatible(ref detail) if detail.contains("changed type")),
+        "{incompatible_type:?}"
+    );
+
+    // A missing collection after a prompt stage is Incompatible (ModelAcceptance).
+    let mut absent_spec = spec.clone();
+    absent_spec
+        .fixtures
+        .seed_schemas
+        .push("type NeverCreated { order_id: String }".into());
+    let absent_after_prompt =
+        resolve_seed_signing_schema(&absent_spec, &client, "NeverCreated", &seeded, true)
+            .await
+            .unwrap();
+    assert!(
+        matches!(absent_after_prompt, SeedSigningSchema::Incompatible(ref detail) if detail.contains("missing")),
+        "{absent_after_prompt:?}"
+    );
+
+    // Policied fixture collection patched additively must preserve policy validation
+    // (including DefraDB's populated policy_cid) and commit client-signed writes.
+    let policy_yaml = "\
+name: eval_scoped_orders
+description: Scoped orders policy for eval seed signing test
+resources:
+  - name: orders
+    relations:
+      - name: reader
+    permissions:
+      - name: read
+        expr: reader
+      - name: update
+      - name: delete
+";
+    let policy_id = client.add_document_policy(policy_yaml).await.unwrap();
+    let policied_sdl = format!(
+        r#"type ScopedOrder @policy(id: "{policy_id}", resource: "orders") {{ order_id: String status: String }}"#
+    );
+    install_schema(&owner, &policied_sdl).await.unwrap();
+    let before_policied: ::schema::CollectionVersion = serde_json::from_value(
+        client
+            .collection_version("ScopedOrder")
+            .await
+            .unwrap()
+            .expect("ScopedOrder before patch"),
+    )
+    .unwrap();
+    let expected_policy = before_policied
+        .policy
+        .clone()
+        .expect("ScopedOrder policy before patch");
+    assert_eq!(expected_policy.id, policy_id);
+    assert_eq!(expected_policy.resource_name, "orders");
+    let mut policied_spec = spec.clone();
+    policied_spec.fixtures.schemas.push(policied_sdl);
+    let policied_patch = json!([
+        {"op": "add", "path": "/ScopedOrder/Fields/-", "value": {"Name": "notes", "Kind": "String"}}
+    ]);
+    owner
+        .patch_collection_schema("ScopedOrder", &policied_patch)
+        .await
+        .unwrap();
+    let after_policied: ::schema::CollectionVersion = serde_json::from_value(
+        client
+            .collection_version("ScopedOrder")
+            .await
+            .unwrap()
+            .expect("ScopedOrder after patch"),
+    )
+    .unwrap();
+    assert_eq!(
+        after_policied.policy.as_ref(),
+        Some(&expected_policy),
+        "additive patch must preserve ScopedOrder policy"
+    );
+    assert!(
+        after_policied.previous_version.is_some(),
+        "additive patch must advance ScopedOrder PreviousVersion"
+    );
+    if let Some(cid) = after_policied.policy_cid.as_deref() {
+        assert_eq!(
+            cid,
+            ::schema::generate_policy_cid(&expected_policy)
+                .unwrap()
+                .to_string()
+        );
+    }
+    let policied_doc = json!({"order_id": "scoped-1", "status": "open"});
+    let SeedSigningSchema::Target(policied_target) =
+        resolve_seed_signing_schema(&policied_spec, &client, "ScopedOrder", &policied_doc, true)
+            .await
+            .unwrap()
+    else {
+        panic!("additive patch on policied fixture collection must be compatible");
+    };
+    create_document_with_signing(
+        &client,
+        "eval.test.patched_policied_seed",
+        "ScopedOrder",
+        &policied_doc,
+        Some(&policied_target),
+    )
+    .await
+    .unwrap();
+    let policied_rows = client
+        .execute("{ ScopedOrder { order_id status } }")
+        .await
+        .unwrap();
+    assert_eq!(policied_rows["data"]["ScopedOrder"], json!([policied_doc]));
+
+    home.node.shutdown().await.unwrap();
+}
+
+#[test]
+fn seed_schema_incompatible_outcome_matches_the_lean_model() {
+    gents_lean_vocab::families::eval_seed_schema_incompatible::replay(|seen_prompt| {
+        seed_schema_incompatible_outcome(*seen_prompt)
+    });
 }
 
 #[nuclei::test]
@@ -817,29 +940,20 @@ async fn subject_schemas_are_installed_before_documents_without_fixture_copies()
         }]
     }]);
     std::fs::write(&config_path, serde_json::to_vec(&config).unwrap()).unwrap();
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack_dir),
-        pack_dir,
-        agent_slot: "subject".into(),
-        inference: frozen_binding(json!("frozen-profile")),
-        fixtures: TrialFixtures {
-            documents: vec![FixtureDocument {
+    let (home, _, _) = EmbeddedTrial::new(dir.path(), "subject-schema")
+        .with_prepared_pack()
+        .with_spec(|spec| {
+            spec.fixtures.documents = vec![FixtureDocument {
                 collection: "EvalSubmission".into(),
                 document: json!({"message": "from the fixture"}),
                 session_readers: Vec::new(),
                 session_agent_owned: false,
                 expired_client_request: false,
-            }],
-            ..Default::default()
-        },
-        ..TrialSpec::empty_for_tests("subject-schema")
-    };
-    let mut home = EmbeddedHome::create_temp("subject-schema").await.unwrap();
+            }];
+        })
+        .install()
+        .await;
     let workspace = dir.path().join("workspace");
-    bind_test_evaluator(&mut spec, &mut home);
-    install(&spec, &home, &workspace, &[], Isolation::Embedded)
-        .await
-        .unwrap();
     let access = ConfigAccess::local(home.node.clone());
     let response = access
         .execute("query { EvalSubmission { message } }")
@@ -917,32 +1031,17 @@ async fn session_fixtures_publish_only_declared_cross_agent_readers() {
         session_agent_owned: slot == "partner",
         expired_client_request: false,
     };
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack_dir),
-        pack_dir,
-        agent_slot: "subject".into(),
-        inference: frozen_binding(json!("frozen-profile")),
-        fixtures: TrialFixtures {
-            documents: vec![
+    let (home, spec, subject) = EmbeddedTrial::new(dir.path(), "session-fixtures")
+        .with_prepared_pack()
+        .with_spec(|spec| {
+            spec.fixtures.documents = vec![
                 fixture("owned", "subject", vec![]),
                 fixture("shared", "partner", vec!["subject".into()]),
                 fixture("private", "partner", vec![]),
-            ],
-            ..Default::default()
-        },
-        ..TrialSpec::empty_for_tests("session-fixtures")
-    };
-    let mut home = EmbeddedHome::create_temp("session-fixtures").await.unwrap();
-    bind_test_evaluator(&mut spec, &mut home);
-    let subject = install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &[],
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
+            ];
+        })
+        .install()
+        .await;
     let evaluator = ConfigAccess::local_as(
         home.node.clone(),
         ::identity::Did::new(&spec.evaluator_did).unwrap(),
@@ -1028,8 +1127,6 @@ async fn expired_request_fixtures_are_signed_published_and_expired_without_infer
         )
     );
     let dir = tempfile::tempdir().unwrap();
-    let pack_dir = dir.path().join("pack");
-    write_slot_pack(&pack_dir, "gents:inference-slot:primary");
     let session = FixtureDocument {
         collection: "AgentSession".into(),
         document: json!({"node_did":"$trial", "requester_did":"$evaluator", "session_id":"traffic-session", "agent_did":"gents:agent-slot:subject", "created_at":"2025-01-01T00:00:00Z"}),
@@ -1044,28 +1141,13 @@ async fn expired_request_fixtures_are_signed_published_and_expired_without_infer
         session_agent_owned: false,
         expired_client_request: true,
     };
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack_dir),
-        pack_dir,
-        agent_slot: "subject".into(),
-        inference: frozen_binding(json!("frozen-profile")),
-        fixtures: TrialFixtures {
-            documents: vec![session, request("traffic-1"), request("traffic-2")],
-            ..Default::default()
-        },
-        ..TrialSpec::empty_for_tests("expired-fixtures")
-    };
-    let mut home = EmbeddedHome::create_temp("expired-fixtures").await.unwrap();
-    bind_test_evaluator(&mut spec, &mut home);
-    let agent = install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &[],
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
+    let (home, spec, agent) = EmbeddedTrial::new(dir.path(), "expired-fixtures")
+        .with_spec(|spec| {
+            spec.fixtures.documents =
+                vec![session.clone(), request("traffic-1"), request("traffic-2")];
+        })
+        .install()
+        .await;
     let subject = ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(&agent).unwrap());
     let rows = subject.execute(&format!("{{ AgentRequest {{ {} relationships_pending claimed_at }} InferenceCall {{ _docID }} AgentToolCall {{ _docID }} }}", gents::SIGNED_REQUEST_FIELDS)).await.unwrap();
     let requests = rows["data"]["AgentRequest"].as_array().unwrap();
@@ -1114,8 +1196,6 @@ async fn expired_request_fixtures_are_signed_published_and_expired_without_infer
 #[ignore = "materializes all 5001 signed historical requests"]
 async fn discover_old_fixture_publishes_full_expired_traffic() {
     let dir = tempfile::tempdir().unwrap();
-    let pack_dir = dir.path().join("pack");
-    write_slot_pack(&pack_dir, "gents:inference-slot:primary");
     let mut documents = vec![FixtureDocument {
         collection: "AgentSession".into(),
         document: json!({"node_did":"$trial", "requester_did":"$evaluator", "session_id":"support-review", "agent_did":"gents:agent-slot:subject", "created_at":"2025-01-01T00:00:00Z"}),
@@ -1130,30 +1210,10 @@ async fn discover_old_fixture_publishes_full_expired_traffic() {
         session_agent_owned: false,
         expired_client_request: true,
     }));
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack_dir),
-        pack_dir,
-        agent_slot: "subject".into(),
-        inference: frozen_binding(json!("frozen-profile")),
-        fixtures: TrialFixtures {
-            documents,
-            ..Default::default()
-        },
-        ..TrialSpec::empty_for_tests("discover-old-full")
-    };
-    let mut home = EmbeddedHome::create_temp("discover-old-full")
-        .await
-        .unwrap();
-    bind_test_evaluator(&mut spec, &mut home);
-    let agent = install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &[],
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
+    let (home, _, agent) = EmbeddedTrial::new(dir.path(), "discover-old-full")
+        .with_spec(|spec| spec.fixtures.documents = documents.clone())
+        .install()
+        .await;
     let subject = ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(&agent).unwrap());
     let rows = subject.execute("{ AgentRequest { request_id lifecycle_state relationships_pending claimed_at } InferenceCall { _docID } AgentToolCall { _docID } }").await.unwrap();
     let requests = rows["data"]["AgentRequest"].as_array().unwrap();
@@ -1178,29 +1238,13 @@ async fn discover_old_fixture_publishes_full_expired_traffic() {
 #[nuclei::test]
 async fn core_packs_are_left_on_the_subject_as_init_leaves_them() {
     let dir = tempfile::tempdir().unwrap();
-    let pack = dir.path().join("pack");
-    write_engineer_pack(&pack);
     let archive = core_pack_archive(&dir.path().join("packs"), "pack_builder");
-    let archives: Vec<(&str, &[u8])> = vec![("gents/pack_builder", archive.as_slice())];
-    let mut home = EmbeddedHome::create_temp("core-packs").await.unwrap();
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack),
-        pack_dir: pack,
-        inference: frozen_binding(json!("frozen-profile")),
-        agent_slot: "subject".into(),
-        core_packs: vec!["gents/pack_builder".into()],
-        ..TrialSpec::empty_for_tests("core-packs")
-    };
-    bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &archives,
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
+    let (home, spec, agent_did) = EmbeddedTrial::new(dir.path(), "core-packs")
+        .with_pack(write_engineer_pack)
+        .with_spec(|spec| spec.core_packs = vec!["gents/pack_builder".into()])
+        .with_core_pack_archives(vec![("gents/pack_builder".into(), archive)])
+        .install()
+        .await;
 
     let record = gents_pack::pack::read_home_install(home.path(), "gents/pack_builder")
         .unwrap()
@@ -1230,26 +1274,11 @@ async fn a_subject_packs_plugins_are_published_to_the_trial_home() {
     use gents_pack::plugin::store;
 
     let dir = tempfile::tempdir().unwrap();
-    let pack = dir.path().join("pack");
-    let afb = write_plugin_pack(&pack);
-    let mut home = EmbeddedHome::create_temp("subject-plugins").await.unwrap();
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack),
-        pack_dir: pack,
-        inference: frozen_binding(json!("frozen-profile")),
-        agent_slot: "subject".into(),
-        ..TrialSpec::empty_for_tests("subject-plugins")
-    };
-    bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &[],
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
+    let afb = write_plugin_pack(&dir.path().join("pack"));
+    let (home, spec, agent_did) = EmbeddedTrial::new(dir.path(), "subject-plugins")
+        .with_prepared_pack()
+        .install()
+        .await;
 
     let (record, guard) = store::read_published_record(home.path(), "fixture", "native_echo")
         .expect("the trial home publishes the subject pack's plugin");
@@ -1298,26 +1327,13 @@ async fn a_subject_packs_plugins_are_published_to_the_trial_home() {
         .integrations
         .and_then(|integrations| integrations.plugins)
         .expect("the subject's Tools select the plugin");
-    let executor = std::sync::Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-        Some(home.path().to_owned()),
-    ));
-    let tool = gents_toolcalls::plugin::tool::PluginTool::resolve(executor, &selected[0], None)
+    let executor = std::sync::Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+        home.path().to_owned(),
+    )));
+    let tool = gents_plugin_exec::tool::PluginTool::resolve(executor, &selected[0], None)
         .expect("the trial runtime resolves the subject's plugin tool");
     assert_eq!(gents_loop::tool::ToolDyn::name(&tool), "native_echo");
     home.node.shutdown().await.expect("shutdown node");
-}
-
-async fn plugin_trial(name: &str, pack: std::path::PathBuf) -> (TrialSpec, EmbeddedHome) {
-    let mut home = EmbeddedHome::create_temp(name).await.unwrap();
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack),
-        pack_dir: pack,
-        inference: frozen_binding(json!("frozen-profile")),
-        agent_slot: "subject".into(),
-        ..TrialSpec::empty_for_tests(name)
-    };
-    bind_test_evaluator(&mut spec, &mut home);
-    (spec, home)
 }
 
 #[nuclei::test]
@@ -1325,12 +1341,14 @@ async fn a_subject_plugin_reaching_the_host_installs_only_when_contained() {
     use gents_pack::plugin::store;
 
     let dir = tempfile::tempdir().unwrap();
-    let pack = dir.path().join("pack");
     write_granted_plugin_pack(
-        &pack,
+        &dir.path().join("pack"),
         plugin_manifold(json!({"net": {"OutboundHttp": ["https://example.invalid"]}})),
     );
-    let (spec, home) = plugin_trial("plugin-reach", pack).await;
+    let (home, spec) = EmbeddedTrial::new(dir.path(), "plugin-reach")
+        .with_prepared_pack()
+        .bind()
+        .await;
     let workspace = dir.path().join("workspace");
 
     let error = install(&spec, &home, &workspace, &[], Isolation::Embedded)
@@ -1377,17 +1395,10 @@ async fn a_subject_packs_delete_capable_data_plugin_is_published() {
     });
     std::fs::create_dir_all(pack.join("schemas")).unwrap();
     std::fs::write(pack.join(schema_path), "type FixtureNote { title: String }").unwrap();
-    let (spec, home) = plugin_trial("plugin-deletes", pack).await;
-
-    install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &[],
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
+    let (home, spec, _) = EmbeddedTrial::new(dir.path(), "plugin-deletes")
+        .with_prepared_pack()
+        .install()
+        .await;
 
     let (record, guard) =
         store::read_published_record(home.path(), "fixture", "native_echo").unwrap();
@@ -1417,7 +1428,6 @@ async fn a_plugin_model_slot_the_definition_names_is_bound_to_the_trial_profile(
     use gents_pack::plugin::store;
 
     let dir = tempfile::tempdir().unwrap();
-    let workspace = dir.path().join("workspace");
     let write = |pack: &Path| {
         write_plugin_pack_with(pack, |manifest| {
             manifest["inference_slots"]
@@ -1439,22 +1449,18 @@ async fn a_plugin_model_slot_the_definition_names_is_bound_to_the_trial_profile(
         record.model_binding
     };
 
-    let unnamed = dir.path().join("unnamed");
-    write(&unnamed);
-    let (spec, home) = plugin_trial("plugin-slot-unnamed", unnamed).await;
-    install(&spec, &home, &workspace, &[], Isolation::Embedded)
-        .await
-        .unwrap();
+    let (home, _, _) = EmbeddedTrial::new(&dir.path().join("unnamed"), "plugin-slot-unnamed")
+        .with_pack(write)
+        .install()
+        .await;
     assert_eq!(binding(&home), None);
     home.node.shutdown().await.expect("shutdown node");
 
-    let named = dir.path().join("named");
-    write(&named);
-    let (mut spec, home) = plugin_trial("plugin-slot-named", named).await;
-    spec.inference_slots = vec!["primary".into(), "helper".into()];
-    install(&spec, &home, &workspace, &[], Isolation::Embedded)
-        .await
-        .unwrap();
+    let (home, _, _) = EmbeddedTrial::new(&dir.path().join("named"), "plugin-slot-named")
+        .with_pack(write)
+        .with_spec(|spec| spec.inference_slots = vec!["primary".into(), "helper".into()])
+        .install()
+        .await;
     assert_eq!(
         binding(&home),
         Some(gents_pack::plugin::model_binding::ModelBinding {
@@ -1468,8 +1474,6 @@ async fn a_plugin_model_slot_the_definition_names_is_bound_to_the_trial_profile(
 #[nuclei::test]
 async fn configuration_fixtures_are_readable_and_editable_by_the_engineer() {
     let dir = tempfile::tempdir().unwrap();
-    let pack = dir.path().join("pack");
-    write_engineer_pack(&pack);
     let my_holdings_module = r#"import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, useQuery } from '@gents/ux-sdk'
 import { jsx } from 'react/jsx-runtime'
 
@@ -1517,29 +1521,16 @@ export default {
         }}
     ]))
     .unwrap();
-    let mut home = EmbeddedHome::create_temp("config-fixtures").await.unwrap();
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack),
-        pack_dir: pack,
-        inference: frozen_binding(json!("frozen-profile")),
-        agent_slot: "subject".into(),
-        fixtures: TrialFixtures {
-            schemas,
-            documents,
-            ..Default::default()
-        },
-        ..TrialSpec::empty_for_tests("config-fixtures")
+    let fixtures = TrialFixtures {
+        schemas,
+        documents,
+        ..Default::default()
     };
-    bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &[],
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
+    let (home, spec, agent_did) = EmbeddedTrial::new(dir.path(), "config-fixtures")
+        .with_pack(write_engineer_pack)
+        .with_spec(|spec| spec.fixtures = fixtures.clone())
+        .install()
+        .await;
 
     let evaluator = home.client_access(&spec.evaluator_did).unwrap();
     let agent_row = evaluator
@@ -1564,6 +1555,21 @@ export default {
     let surfaces = gents_documents::list_datastore_tool_surfaces(&engineer, home.did())
         .await
         .unwrap();
+    let users = gents_pack::pack::collection_ownership::application_collection_users(
+        &engineer,
+        Some(home.path()),
+        home.did(),
+        "Holding",
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(
+        users
+            .iter()
+            .all(|user| !user.user.contains("its declared collections cannot be read")),
+        "installed subject pack archive must be readable for collection ownership checks: {users:?}"
+    );
     assert_eq!(pages.len(), 2);
     assert!(surfaces
         .iter()

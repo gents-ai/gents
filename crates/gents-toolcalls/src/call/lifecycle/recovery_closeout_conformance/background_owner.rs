@@ -91,7 +91,7 @@ async fn generated_registered_background_owner_stop_cases_use_live_worker() {
             crate::background::job::driver::JobRuntime {
                 node: node.clone(),
                 agent_snapshots: Default::default(),
-                plugins: Arc::new(crate::plugin::executor::PluginExecutor::new(None)),
+                plugins: Arc::new(gents_plugin_exec::executor::PluginExecutor::new(None)),
                 home: job_home.path().to_path_buf(),
                 tool_root: None,
                 session_goals: Arc::new(gents_session::session::message::NoSessionMessageGoals),
@@ -422,7 +422,7 @@ async fn session_resume_waits_for_live_process_record_after_tool_terminalizes() 
         crate::background::job::driver::JobRuntime {
             node: admission.node.clone(),
             agent_snapshots: Default::default(),
-            plugins: Arc::new(crate::plugin::executor::PluginExecutor::new(None)),
+            plugins: Arc::new(gents_plugin_exec::executor::PluginExecutor::new(None)),
             home: job_home.path().to_path_buf(),
             tool_root: None,
             session_goals: Arc::new(gents_session::session::message::NoSessionMessageGoals),

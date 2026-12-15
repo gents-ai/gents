@@ -446,8 +446,9 @@ fn calls_a_reader(readers: &BTreeSet<String>, unit: &str) -> bool {
 }
 
 /// The production functions that read a range and write nothing, which a
-/// unit calls to read for it: a function taking a `ConfigApplyTxn` or one
-/// building a query (`*_query`), named with more than one word.
+/// unit calls to read for it: a function taking a `ConfigApplyTxn` or a
+/// `ConfigRead`, or one building a query (`*_query`), named with more than
+/// one word.
 struct Readers<'a> {
     keys: &'a UniqueKeys,
     source: &'a str,
@@ -457,7 +458,10 @@ struct Readers<'a> {
 impl Readers<'_> {
     fn function(&mut self, name: String, signature: &syn::Signature, body: &syn::Block) {
         let (start, end) = span_range(self.source, signature.span());
-        let builds = self.source[start..end].contains("ConfigApplyTxn") || name.ends_with("_query");
+        let signature = &self.source[start..end];
+        let builds = signature.contains("ConfigApplyTxn")
+            || signature.contains("ConfigRead")
+            || name.ends_with("_query");
         let (start, end) = span_range(self.source, body.span());
         let body = normalized(&self.source[start..end]);
         if builds

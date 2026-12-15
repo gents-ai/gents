@@ -377,7 +377,7 @@ fn recover_task_hook_records<'a>(
     _running_tools: Option<&'a crate::call::lifecycle::RunningToolCallSnapshot>,
 ) -> BoxFuture<'a, Result<PeriodicRecoverySweepOutcome>> {
     Box::pin(async move {
-        crate::call::task_hooks::recover_task_hook_records(
+        gents_tools::task_hooks::recover_task_hook_records(
             node,
             node_did,
             identities,

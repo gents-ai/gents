@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gents_documents::TaskHookPhase;
-use gents_toolcalls::call::task_hooks::{
+use gents_tools::task_hooks::{
     effective_timeout_secs, run_task_hooks, HookAttempt, HookCommandResult, HookPrimaryError,
     ManagedTaskHookExec, TaskAgentResult, TaskHookCancellation, TaskHookOutcome,
 };
@@ -237,7 +237,7 @@ async fn generated_task_hook_run_cases_drive_real_host_commands() {
         ));
         let lifecycle = fixture.claimed(Duration::from_secs(120)).await;
         let exec = crate::test_support::runtime::RevokingTaskHookExec {
-            managed: ManagedTaskHookExec::new(dir.path().to_path_buf(), cancellation)
+            managed: ManagedTaskHookExec::new(dir.path().to_path_buf(), cancellation, true)
                 .with_execution_lease(
                     fixture.node.clone(),
                     lifecycle.request().doc_id.clone(),

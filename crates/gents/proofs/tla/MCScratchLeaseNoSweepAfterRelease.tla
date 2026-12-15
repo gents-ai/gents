@@ -1,0 +1,3 @@
+---- MODULE MCScratchLeaseNoSweepAfterRelease ----
+EXTENDS ScratchLease
+====

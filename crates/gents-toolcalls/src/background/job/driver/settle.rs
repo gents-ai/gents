@@ -7,7 +7,7 @@ use gents_protocol::job::{
 
 use super::super::admit::{PolicyDenialDetail, Refusal};
 use crate::call::lifecycle::{PluginJobTerminal, ToolCallLifecycle};
-use crate::plugin::job_calls::job_state;
+use gents_plugin_exec::job_calls::job_state;
 use gents_protocol::tool_call::ToolCallState;
 use gents_store::config_client::ConfigApplyTxn;
 
