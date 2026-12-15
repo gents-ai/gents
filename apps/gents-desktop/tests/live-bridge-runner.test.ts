@@ -50,7 +50,7 @@ describe("live bridge runner invocation", () => {
         "gents-desktop-tauri",
         "--features",
         "live-runner",
-        "--bin",
+        "--example",
         "bridge_runner",
         "--quiet",
         "--",
@@ -92,7 +92,7 @@ describe("live bridge runner invocation", () => {
     expect(() =>
       createLiveBridgeRunnerInvocation(
         {},
-        { [LIVE_RUNNER_BINARY_ENV]: "target/debug/bridge_runner" },
+        { [LIVE_RUNNER_BINARY_ENV]: "target/debug/examples/bridge_runner" },
       ),
     ).toThrow("must be an absolute path");
     expect(() =>

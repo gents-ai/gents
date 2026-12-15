@@ -1,4 +1,4 @@
-#[path = "../runner/live_fixture.rs"]
+#[path = "../src/runner/live_fixture.rs"]
 mod live_fixture;
 
 #[path = "bridge_runner/diagnostics.rs"]

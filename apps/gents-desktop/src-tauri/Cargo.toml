@@ -7,16 +7,18 @@ license.workspace = true
 repository.workspace = true
 description = "Verifiable, multiplayer coding agents"
 autobins = false
+autoexamples = false
 autotests = false
 
 [[bin]]
 name = "gents-desktop-tauri"
 path = "src/main.rs"
 
-[[bin]]
+[[example]]
 name = "bridge_runner"
-path = "src/bin/bridge_runner.rs"
+path = "examples/bridge_runner.rs"
 required-features = ["live-runner"]
+test = true
 
 [[test]]
 name = "integration"
@@ -73,7 +75,7 @@ default = []
 custom-protocol = ["tauri/custom-protocol"]
 # Forwards to the bridge; E2E launchers pass --features native-e2e.
 native-e2e = ["gents-desktop-bridge/native-e2e"]
-# Builds the live-fixture bridge_runner binary used by desktop E2E harnesses.
+# Builds the live-fixture bridge_runner example used by desktop E2E harnesses.
 live-runner = [
     "dep:clap",
     "dep:chrono",
