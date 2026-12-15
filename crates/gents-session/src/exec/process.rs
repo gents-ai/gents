@@ -18,15 +18,14 @@ mod capture;
 #[cfg(windows)]
 mod job_object;
 #[cfg(unix)]
+mod native_pipe;
+#[cfg(unix)]
 mod process_group;
 mod registry;
 #[cfg(unix)]
 mod spawn;
 
 use capture::join_capture_after_child_exit;
-#[cfg(unix)]
-use capture::spawn_native_capped as spawn_optional_capped;
-#[cfg(not(unix))]
 use capture::spawn_optional_capped;
 #[cfg(windows)]
 pub use job_object::FailedJobOwner;
@@ -75,15 +74,20 @@ pub async fn run_managed_exec(request: ManagedExecRequest) -> ManagedExecOutcome
 
     let recorder = request.recorder();
     super::ownership::record_spawn_attempt(recorder.as_ref());
-    let mut child = match spawn_child(
-        program,
-        args,
-        &request.cwd,
-        request.environment.as_ref(),
-        !request.stdin.is_empty(),
-        request.linux_sandbox.as_ref(),
-    ) {
-        Ok(child) => ManagedChild::new(child),
+    let spawned = native_pipe::output_pipes().and_then(|(stdout, stderr, writers)| {
+        spawn_child(
+            program,
+            args,
+            &request.cwd,
+            request.environment.as_ref(),
+            !request.stdin.is_empty(),
+            request.linux_sandbox.as_ref(),
+            Some(writers),
+        )
+        .map(|child| (ManagedChild::new(child), stdout, stderr))
+    });
+    let (mut child, stdout, stderr) = match spawned {
+        Ok(spawned) => spawned,
         Err(error) => {
             super::ownership::record_confirmed_exit(recorder.as_ref());
             return ManagedExecOutcome::SpawnFailed {
@@ -114,11 +118,9 @@ pub async fn run_managed_exec(request: ManagedExecRequest) -> ManagedExecOutcome
         }
     }
 
-    let stdout = child.inner.stdout.take();
-    let stderr = child.inner.stderr.take();
     let max_output_bytes = request.max_output_bytes;
     let stdout_task = spawn_optional_capped(
-        stdout,
+        Some(stdout),
         max_output_bytes,
         request
             .live_output
@@ -126,7 +128,7 @@ pub async fn run_managed_exec(request: ManagedExecRequest) -> ManagedExecOutcome
             .map(|writer| (writer, gents_loop::live_output::LiveOutputStream::Stdout)),
     );
     let stderr_task = spawn_optional_capped(
-        stderr,
+        Some(stderr),
         max_output_bytes,
         request
             .live_output
@@ -501,6 +503,7 @@ pub async fn spawn_managed_process(
         request.environment.as_ref(),
         true,
         request.linux_sandbox.as_ref(),
+        None,
     )
     .map(ManagedChild::new)
     .map_err(|error| error.to_string())?;

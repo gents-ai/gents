@@ -134,7 +134,7 @@ async fn supplied_path_preserves_native_spawn_errors() {
         reference.as_std_mut().arg0(program);
         let expected = reference.spawn().expect_err("invalid native spawn").kind();
         let environment = RapidHashMap::from_iter([("PATH".into(), path.into())]);
-        let actual = super::spawn_child(program, &[], &cwd, Some(&environment), false, None)
+        let actual = super::spawn_child(program, &[], &cwd, Some(&environment), false, None, None)
             .expect_err("invalid managed spawn")
             .kind();
         assert_eq!(actual, expected, "program {program:?}, cwd {cwd:?}");
