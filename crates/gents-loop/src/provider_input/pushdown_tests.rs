@@ -180,6 +180,25 @@ fn an_estimate_is_the_same_for_a_file_and_its_reference() {
     }
 }
 
+#[test]
+fn a_reference_claiming_any_size_is_estimated() {
+    use base64::Engine;
+    let file = gents_protocol::request_input::RequestAttachment {
+        name: "file".into(),
+        media_type: "application/pdf".into(),
+        data: base64::engine::general_purpose::STANDARD.encode("y"),
+    };
+    let mut reference = file.freeze().unwrap().reference().clone();
+    reference.size = 9_223_372_036_854_775_808;
+    let named = Message::User {
+        content: vec![reference.to_content()],
+    };
+    assert!(matches!(
+        crate::provider_input::stand_in(&named),
+        std::borrow::Cow::Owned(_)
+    ));
+}
+
 /// The provider's body escapes each quote and line break of a text file, which
 /// its size does not tell.
 #[test]

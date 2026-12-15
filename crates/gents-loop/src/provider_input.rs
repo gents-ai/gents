@@ -168,7 +168,8 @@ pub fn captured_context_for_provider(
 }
 
 /// `message` with a filler of the same length in place of each stored file it
-/// names: base64, so it is also a text of that length.
+/// names, no longer than the largest file a request may carry: base64, so it
+/// is also a text of that length.
 pub fn stand_in(
     message: &gents_protocol::message::Message,
 ) -> Cow<'_, gents_protocol::message::Message> {
@@ -176,10 +177,11 @@ pub fn stand_in(
     if !crate::request_files::names_a_file(message) {
         return Cow::Borrowed(message);
     }
+    let largest = gents_protocol::request_input::MAX_ATTACHMENT_ENCODED_BYTES / 4 * 3;
     let mut message = message.clone();
     for (key, _, source) in crate::request_files::references(&mut message) {
         *source = gents_protocol::message::DocumentSourceKind::Base64(
-            base64::engine::general_purpose::STANDARD.encode(vec![b'x'; key.size]),
+            base64::engine::general_purpose::STANDARD.encode(vec![b'x'; key.size.min(largest)]),
         );
     }
     Cow::Owned(message)

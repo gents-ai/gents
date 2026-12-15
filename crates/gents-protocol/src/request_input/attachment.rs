@@ -71,11 +71,7 @@ impl AttachmentKey {
             digest: digest.into(),
             size: size.parse().ok()?,
         };
-        (is_digest(digest)
-            && key.url() == url
-            && key.size != 0
-            && key.encoded_len() <= MAX_ATTACHMENT_ENCODED_BYTES)
-            .then_some(key)
+        (is_digest(digest) && key.url() == url).then_some(key)
     }
 
     /// The length of the file's base64.
@@ -523,8 +519,6 @@ mod tests {
             format!("gents-attachment:{DIGEST}:01"),
             format!("gents-attachment:{DIGEST}:1 and more"),
             format!("gents-attachment:{DIGEST}:1:1"),
-            format!("gents-attachment:{DIGEST}:0"),
-            format!("gents-attachment:{DIGEST}:4194307"),
             format!("see gents-attachment:{DIGEST}:1"),
             format!("https://example.com/{DIGEST}:1"),
         ] {
