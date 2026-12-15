@@ -28,6 +28,11 @@ import { fileName } from "./TurnChanges";
 const plural = (count: number, one: string) =>
   `${count} ${one}${count === 1 ? "" : "s"}`;
 
+const unreadableText = (edits: number) =>
+  `The agent made ${plural(edits, "edit")} that this desktop has no access to, so ${
+    edits === 1 ? "it" : "they"
+  } can’t be shown or undone here.`;
+
 /** Everything the session changed that nobody has kept or undone, across its
     turns, with Keep and Undo for each file and for all of them. */
 export function ReviewSurface({ scope }: { scope: SessionScope }) {
@@ -84,6 +89,12 @@ export function ReviewSurface({ scope }: { scope: SessionScope }) {
     );
   const lastCommand = commands[commands.length - 1]?.toolCallDocId;
   const notes = <ReviewNotes review={review} commands={commands} />;
+  if (!shown && review.unreadableEdits > 0)
+    return (
+      <PanelEmpty icon={FileDiff} title="Can’t show these changes">
+        {unreadableText(review.unreadableEdits)}
+      </PanelEmpty>
+    );
   if (!shown)
     return (
       <div className="flex h-full min-h-0 flex-col">
@@ -237,7 +248,8 @@ function ReviewNotes({
   );
   const listed = JSON.parse(texts) as string[];
   const elsewhere = review.sessionsElsewhere;
-  if (!commands.length && !elsewhere) return null;
+  const unreadable = review.unreadableEdits;
+  if (!commands.length && !elsewhere && !unreadable) return null;
   return (
     <div className="min-w-0 text-xs text-muted-foreground">
       {commands.length > 0 && (
@@ -260,6 +272,7 @@ function ReviewNotes({
           </ul>
         </details>
       )}
+      {unreadable > 0 && <p>{unreadableText(unreadable)}</p>}
       {elsewhere > 0 && (
         <p>
           {plural(elsewhere, "session")} ran on another runtime. Files changed there are

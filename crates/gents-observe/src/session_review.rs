@@ -9,7 +9,7 @@ use gents_protocol::file_inventory::{FileChangeMetadata, FileImageMetadata};
 use gents_protocol::session::SessionScope;
 use gents_protocol::session_review::{ReviewedCommand, ReviewedEdit, ReviewedFile, SessionReview};
 use gents_protocol::tool_call::ToolCallState;
-use gents_protocol::tool_names::BASH_TOOL_NAME;
+use gents_protocol::tool_names::{BASH_TOOL_NAME, EDIT_FILE_TOOL_NAME, WRITE_FILE_TOOL_NAME};
 use gents_session::session::caused::load_caused_sessions_as;
 use gents_session::session::load_latest_request;
 use gents_store::client_error::{BridgeError, BridgeErrorCode};
@@ -65,9 +65,19 @@ pub async fn load_session_review(
     }
     let mut files = BTreeMap::<String, Vec<ReviewedEdit>>::new();
     let mut commands = Vec::new();
+    let mut unreadable_edits = 0;
     for (scope, agent_did) in scopes {
         let calls = load_calls(access, &scope).await?;
-        for (tool_call_doc_id, change) in load_changes(access, &scope).await? {
+        let changes = load_changes(access, &scope).await?;
+        unreadable_edits += calls
+            .iter()
+            .filter(|(doc_id, call)| {
+                call.kind == CallKind::Edit && !changes.contains_key(doc_id.as_str())
+            })
+            .count();
+        for (tool_call_doc_id, change) in changes.into_iter().flat_map(|(doc_id, recorded)| {
+            recorded.into_iter().map(move |one| (doc_id.clone(), one))
+        }) {
             let Some(call) = calls.get(&tool_call_doc_id) else {
                 continue;
             };
@@ -88,15 +98,18 @@ pub async fn load_session_review(
                     change,
                 });
         }
-        commands.extend(calls.into_iter().filter(|(_, call)| call.command).map(
-            |(tool_call_doc_id, call)| ReviewedCommand {
-                tool_call_doc_id,
-                session_id: scope.session_id.clone(),
-                request_id: call.request_id,
-                agent_did: agent_did.clone(),
-                ran_at: call.ended_at,
-            },
-        ));
+        commands.extend(
+            calls
+                .into_iter()
+                .filter(|(_, call)| call.kind == CallKind::Command)
+                .map(|(tool_call_doc_id, call)| ReviewedCommand {
+                    tool_call_doc_id,
+                    session_id: scope.session_id.clone(),
+                    request_id: call.request_id,
+                    agent_did: agent_did.clone(),
+                    ran_at: call.ended_at,
+                }),
+        );
     }
     commands.sort_by(|left, right| {
         (left.ran_at, &left.tool_call_doc_id).cmp(&(right.ran_at, &right.tool_call_doc_id))
@@ -106,6 +119,7 @@ pub async fn load_session_review(
         session_id: session_id.to_owned(),
         working,
         sessions_elsewhere,
+        unreadable_edits: unreadable_edits.try_into().unwrap_or(u32::MAX),
         files: files
             .into_iter()
             .map(|(path, edits)| ReviewedFile {
@@ -120,7 +134,15 @@ pub async fn load_session_review(
 struct Call {
     request_id: String,
     ended_at: DateTime<Utc>,
-    command: bool,
+    kind: CallKind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CallKind {
+    Command,
+    /// A file edit that completed, so it recorded the versions on both sides.
+    Edit,
+    Other,
 }
 
 async fn load_calls(access: &ConfigAccess, scope: &SessionScope) -> Result<BTreeMap<String, Call>> {
@@ -144,9 +166,7 @@ async fn load_calls(access: &ConfigAccess, scope: &SessionScope) -> Result<BTree
         .await?;
     let mut calls = BTreeMap::new();
     for row in rows(&response, "AgentToolCall") {
-        let settled = get(row, call::LIFECYCLE_STATE)
-            .and_then(ToolCallState::from_persisted)
-            .is_some_and(ToolCallState::is_terminal);
+        let state = get(row, call::LIFECYCLE_STATE).and_then(ToolCallState::from_persisted);
         let (Some(doc_id), Some(request_id), Some(ended_at)) = (
             row["_docID"].as_str(),
             get(row, call::REQUEST_ID),
@@ -154,7 +174,7 @@ async fn load_calls(access: &ConfigAccess, scope: &SessionScope) -> Result<BTree
         ) else {
             continue;
         };
-        if !settled {
+        if !state.is_some_and(ToolCallState::is_terminal) {
             continue;
         }
         calls.insert(
@@ -164,7 +184,15 @@ async fn load_calls(access: &ConfigAccess, scope: &SessionScope) -> Result<BTree
                 ended_at: DateTime::parse_from_rfc3339(ended_at)
                     .context("a settled tool call has an invalid completion time")?
                     .with_timezone(&Utc),
-                command: get(row, call::TOOL_NAME) == Some(BASH_TOOL_NAME),
+                kind: match get(row, call::TOOL_NAME) {
+                    Some(BASH_TOOL_NAME) => CallKind::Command,
+                    Some(EDIT_FILE_TOOL_NAME | WRITE_FILE_TOOL_NAME)
+                        if state == Some(ToolCallState::Completed) =>
+                    {
+                        CallKind::Edit
+                    }
+                    _ => CallKind::Other,
+                },
             },
         );
     }
@@ -174,7 +202,7 @@ async fn load_calls(access: &ConfigAccess, scope: &SessionScope) -> Result<BTree
 async fn load_changes(
     access: &ConfigAccess,
     scope: &SessionScope,
-) -> Result<Vec<(String, FileChangeMetadata)>> {
+) -> Result<BTreeMap<String, Vec<FileChangeMetadata>>> {
     use fields::tool_file_inventory as inventory;
     let response = access
         .read(
@@ -191,21 +219,18 @@ async fn load_changes(
             .render(),
         )
         .await?;
-    let mut changes = Vec::new();
+    let mut changes = BTreeMap::<String, Vec<FileChangeMetadata>>::new();
     for row in rows(&response, "ToolFileInventory") {
         let Some(tool_call_doc_id) = get(row, inventory::TOOL_CALL_DOC_ID) else {
             continue;
         };
-        if row["changes"].is_null() {
-            continue;
-        }
-        let recorded: Vec<FileChangeMetadata> = serde_json::from_value(row["changes"].clone())
-            .context("a recorded file change is malformed")?;
-        changes.extend(
-            recorded
-                .into_iter()
-                .map(|change| (tool_call_doc_id.to_owned(), change)),
-        );
+        let recorded: Option<Vec<FileChangeMetadata>> =
+            serde_json::from_value(row["changes"].clone())
+                .context("a recorded file change is malformed")?;
+        changes
+            .entry(tool_call_doc_id.to_owned())
+            .or_default()
+            .extend(recorded.unwrap_or_default());
     }
     Ok(changes)
 }

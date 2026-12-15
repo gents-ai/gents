@@ -14,7 +14,11 @@ working: boolean,
 /**
  * Sessions it started on other runtimes, whose files are not listed.
  */
-sessionsElsewhere: number, files: Array<ReviewedFile>,
+sessionsElsewhere: number,
+/**
+ * Finished file edits whose recorded versions this reader cannot read.
+ */
+unreadableEdits: number, files: Array<ReviewedFile>,
 /**
  * Commands run, whose own file changes are not recorded.
  */

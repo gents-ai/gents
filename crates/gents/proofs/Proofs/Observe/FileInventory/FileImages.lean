@@ -24,4 +24,41 @@ theorem copied_inventory_reads_original_scope (selected source : Scope)
     (readScope selected source true).map (·.session) = some source.session := by
   simp [allowed]
 
+/-- Who else may read what an Agent's file tool captured: the requester of its session
+and, when a session on this node started that request, that session's requester. The
+Agent owns the capture, so it needs no grant. Being shared a session grants nothing here.
+
+Decision: a session an Agent starts has that Agent as its requester, so without the
+second reader the person whose chat started it could not review its edits. A request
+started from another node names a requester this node did not admit, so it adds none. -/
+def captureReaders (node owner : String) (requester : Option String)
+    (startedBy : Option Scope) : List String :=
+  let starter := match startedBy with
+    | some source =>
+      if source.node = node ∧ some source.requester ≠ requester then [source.requester] else []
+    | none => []
+  (requester.toList ++ starter).filter (fun reader => reader != "" && reader != owner)
+
+theorem capture_reader_is_a_requester (node owner reader : String) (requester : Option String)
+    (startedBy : Option Scope) (read : reader ∈ captureReaders node owner requester startedBy) :
+    requester = some reader ∨
+      ∃ source, startedBy = some source ∧ source.node = node ∧ source.requester = reader := by
+  have named := (List.mem_filter.mp read).1
+  rcases List.mem_append.mp named with own | started
+  · left
+    cases requester <;> simp_all
+  · right
+    cases startedBy with
+    | none => simp at started
+    | some source =>
+      dsimp only at started
+      split at started
+      · next granted => exact ⟨source, rfl, granted.1, (List.mem_singleton.mp started).symm⟩
+      · simp at started
+
+theorem capture_owner_needs_no_grant (node owner : String) (requester : Option String)
+    (startedBy : Option Scope) : owner ∉ captureReaders node owner requester startedBy := by
+  intro read
+  simpa using (List.mem_filter.mp read).2
+
 end FileInventory.FileImages

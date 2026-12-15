@@ -21,6 +21,7 @@ const review = (files: Record<string, ReviewedEdit[]>): SessionReview => ({
   sessionId: "s",
   working: false,
   sessionsElsewhere: 0,
+  unreadableEdits: 0,
   files: Object.entries(files).map(([path, edits]) => ({ path, edits })),
   commands: ["c1", "c2"].map((toolCallDocId) => ({
     toolCallDocId,

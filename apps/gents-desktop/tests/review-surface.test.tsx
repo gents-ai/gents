@@ -31,6 +31,7 @@ const REVIEW: SessionReview = {
   ...SCOPE,
   working: false,
   sessionsElsewhere: 0,
+  unreadableEdits: 0,
   files: [
     { path: "/p/a.rs", edits: [edit("a.rs", "1"), edit("a.rs", "2")] },
     { path: "/p/b.rs", edits: [edit("b.rs", "3")] },
@@ -92,6 +93,14 @@ describe("reviewing what a session changed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep all" }));
     expect(screen.getByText("Nothing to review")).toBeVisible();
     expect(screen.queryByText(/also ran/)).toBeNull();
+  });
+
+  it("says when this desktop cannot read the agent's edits", async () => {
+    await open({ ...REVIEW, files: [], commands: [], unreadableEdits: 4 });
+    expect(
+      screen.getByText(/made 4 edits that this desktop has no access to/),
+    ).toBeVisible();
+    expect(screen.queryByText("Nothing to review")).toBeNull();
   });
 
   it("undoes the edits shown and tells the agent in the next message", async () => {

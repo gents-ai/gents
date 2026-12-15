@@ -15,6 +15,8 @@ pub struct SessionReview {
     pub working: bool,
     /// Sessions it started on other runtimes, whose files are not listed.
     pub sessions_elsewhere: u32,
+    /// Finished file edits whose recorded versions this reader cannot read.
+    pub unreadable_edits: u32,
     pub files: Vec<ReviewedFile>,
     /// Commands run, whose own file changes are not recorded.
     pub commands: Vec<ReviewedCommand>,

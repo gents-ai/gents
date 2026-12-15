@@ -86,6 +86,21 @@ def imageReadScope : Family ImageReadScopeInput (Option FileImages.Scope) where
                   ⟨requester, node, sourceSession⟩, binding⟩
   model := fun i => FileImages.readScope i.selected i.source i.bindingMatches
 
+structure CaptureReadersInput where
+  node : String
+  owner : String
+  requester : Option String
+  startedBy : Option FileImages.Scope
+  deriving Lean.ToJson
+
+@[conformance_family]
+def captureReaders : Family CaptureReadersInput (List String) where
+  inputs := [none, some "person", some "agent", some "lead", some ""].flatMap fun requester =>
+    (none :: ["person", "agent", "lead", ""].flatMap fun starter =>
+      ["node", "other"].map fun node => some ⟨starter, node, "source"⟩).map fun startedBy =>
+        ⟨"node", "agent", requester, startedBy⟩
+  model := fun i => FileImages.captureReaders i.node i.owner i.requester i.startedBy
+
 deriving instance Lean.ToJson for Coverage
 
 private def failureOfName (name : String) : ImageFailure :=

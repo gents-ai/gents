@@ -103,6 +103,21 @@ async fn an_agents_edits_are_listed_across_turns_and_undone_only_while_untouched
                 "REVIEW-THIRD",
                 vec![edit("tc_third", "existing.txt", "ONE", "1")],
             ),
+            turn(
+                "REVIEW-DELEGATES",
+                vec![StreamChunk::tool_call(
+                    "tc_delegate",
+                    "agent",
+                    serde_json::json!({
+                        "argv": ["new", "worker"], "options": {"prompt": "REVIEW-WORKER"}
+                    })
+                    .to_string(),
+                )],
+            ),
+            turn(
+                "REVIEW-WORKER",
+                vec![write("tc_worker", "worker.txt", "from the worker\n")],
+            ),
         ],
         Some(&root),
     )
@@ -126,6 +141,7 @@ async fn an_agents_edits_are_listed_across_turns_and_undone_only_while_untouched
     assert_eq!(std::fs::read_to_string(&existing).unwrap(), "ONE\nTWO\n");
     let listed = review(&desktop).await;
     assert!(!listed.working);
+    assert_eq!(listed.unreadable_edits, 0);
     assert_eq!(calls(&listed, &existing).len(), 2);
     assert_eq!(calls(&listed, &created).len(), 1);
 
@@ -163,6 +179,34 @@ async fn an_agents_edits_are_listed_across_turns_and_undone_only_while_untouched
         ReviewUndone::Restored
     );
     assert_eq!(std::fs::read_to_string(&existing).unwrap(), "ONE\ntwo\n");
+
+    // An Agent the chat's Agent started is listed for the same person, who can
+    // read what it recorded.
+    run(&desktop, "req_delegates", "REVIEW-DELEGATES").await;
+    let worker = desktop.wait_for_caused("tc_delegate", "completed").await;
+    let listed = review(&desktop).await;
+    assert_eq!(listed.unreadable_edits, 0);
+    let file = listed
+        .files
+        .iter()
+        .find(|file| Path::new(&file.path) == root.join("worker.txt"))
+        .expect("the worker's file is listed");
+    let [made] = file.edits.as_slice() else {
+        panic!("one edit: {file:?}")
+    };
+    assert_eq!(worker["session_id"], made.session_id.as_str());
+    assert!(desktop
+        .core
+        .tool_file_changes(
+            desktop.node_did(),
+            &made.session_id,
+            &made.request_id,
+            &made.tool_call_doc_id,
+            None,
+        )
+        .await
+        .unwrap()
+        .is_some());
 
     desktop.shutdown().await;
 }

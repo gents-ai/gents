@@ -1754,6 +1754,7 @@ export function createDesktopUiHarness(
         sessionId,
         working: false,
         sessionsElsewhere: 0,
+        unreadableEdits: 0,
         files: coding
           ? [
               edited(HARNESS_LEXER_CALL, "src/lexer.rs", "did:agent"),

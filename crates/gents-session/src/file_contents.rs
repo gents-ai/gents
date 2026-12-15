@@ -14,6 +14,8 @@ use gents_store::graphql::{document_composite_version, escape_graphql_string, mu
 
 mod changes;
 pub use changes::{FileChanges, VerifiedUnchanged};
+mod readers;
+pub use readers::{grant_capture_readers, CaptureDocuments};
 
 const VERSION: &str = "_version { cid height fieldName }";
 
