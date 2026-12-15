@@ -3,10 +3,10 @@ use std::time::Duration;
 
 use chrono::Utc;
 use gents_protocol::operations::request::{
-    MessageSendBody, MessageSendInput, MessageSendRoute, ReissueDecision, ReissueKind,
-    ReissueParent, ReissueReceipt, RequestInterruptInput, RequestInterruptReceipt, RequestLookup,
-    RequestMatches, RequestOperationError, RequestReceipt, RequestRef, RequestReissueInput,
-    RequestWaitInput,
+    MailboxCauseRefusal, MessageSendBody, MessageSendInput, MessageSendRoute, ReissueDecision,
+    ReissueKind, ReissueParent, ReissueReceipt, RequestInterruptInput, RequestInterruptReceipt,
+    RequestLookup, RequestMatches, RequestOperationError, RequestReceipt, RequestRef,
+    RequestReissueInput, RequestWaitInput,
 };
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose,
@@ -315,15 +315,54 @@ where
     let agent_did = agent_did?;
     let mailbox_item_id = target::nonblank(mailbox_item_id);
     if let Some(item_id) = mailbox_item_id.as_deref() {
-        target::validate_mailbox_cause(
+        use crate::session::question::reply::{
+            check_submit, ReplyRoute, SubmitCheck, NO_QUESTION_TO_ANSWER,
+        };
+        let check = check_submit(
             access,
             item_id,
-            &requester,
-            &node_did,
-            &agent_did,
-            &session_id,
+            ReplyRoute {
+                node_did: &node_did,
+                agent_did: &agent_did,
+                session_id: &session_id,
+            },
+            &request_input,
+            &content,
         )
-        .await?;
+        .await
+        .map_err(RequestOperationError::passthrough)?;
+        match check {
+            SubmitCheck::Admitted => {}
+            SubmitCheck::Refused(reason) => {
+                return Err(RequestOperationError::QuestionCause {
+                    question_id: item_id.to_owned(),
+                    reason,
+                });
+            }
+            SubmitCheck::NotAQuestion => {
+                match target::validate_mailbox_cause(
+                    access,
+                    item_id,
+                    &requester,
+                    &node_did,
+                    &agent_did,
+                    &session_id,
+                )
+                .await
+                {
+                    Err(RequestOperationError::MailboxCause {
+                        refusal: MailboxCauseRefusal::NotOneItem,
+                        ..
+                    }) if request_input.question_reply.is_some() => {
+                        return Err(RequestOperationError::QuestionCause {
+                            question_id: item_id.to_owned(),
+                            reason: NO_QUESTION_TO_ANSWER.to_owned(),
+                        });
+                    }
+                    checked => checked?,
+                }
+            }
+        }
     }
     let create = build_signed_client_request(
         access,

@@ -297,6 +297,8 @@ pub enum RequestOperationError {
         item_id: String,
         refusal: MailboxCauseRefusal,
     },
+    #[error("question {question_id} cannot take this reply: {reason}")]
+    QuestionCause { question_id: String, reason: String },
     #[error("request {request_id} was not found on node {node_did}")]
     NotFound {
         node_did: String,
@@ -419,6 +421,7 @@ impl RequestOperationError {
             Self::AgentUnavailable { .. } => "agent_unavailable",
             Self::SessionAgentMismatch { .. } => "session_agent_mismatch",
             Self::MailboxCause { .. } => "mailbox_cause",
+            Self::QuestionCause { .. } => "question_cause",
             Self::NotFound { .. } => "request_not_found",
             Self::Ambiguous { .. } => "request_ambiguous",
             Self::ReissueParentState { .. } => "reissue_parent_state",
@@ -460,6 +463,9 @@ impl RequestOperationError {
             | Self::SessionAgentMismatch { .. } => NextCall::List { resource: "agent" },
             Self::MailboxCause { .. } => NextCall::List {
                 resource: "mailbox",
+            },
+            Self::QuestionCause { .. } => NextCall::Inspect {
+                resource: "session",
             },
             Self::ConflictingActiveRequests { .. }
             | Self::ReissueNotLatest { .. }

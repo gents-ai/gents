@@ -622,6 +622,10 @@ lean_map!(LeanRequestError => RequestOperationError {
         item_id: "m-1".into(),
         refusal: MailboxCauseRefusal::Closed,
     },
+    QuestionCause => RequestOperationError::QuestionCause {
+        question_id: "q-1".into(),
+        reason: "the question is already answered or withdrawn".into(),
+    },
     NotFound => RequestOperationError::NotFound {
         node_did: "did:key:n".into(),
         request_id: "r-1".into(),

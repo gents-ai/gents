@@ -633,6 +633,8 @@ where
                     crate::request::hooks::points::claim_applied(txn, request, claimed_at, client)
                         .await?;
                     crate::session::mailbox::claim_reply_in_txn(txn, request, claimed_at).await?;
+                    crate::session::question::reply::claim_reply_in_txn(txn, request, claimed_at)
+                        .await?;
                     super::materialize::apply_request_session_projection(txn, request, claimed_at)
                         .await?;
                     if marker == crate::session::interrupt_marker::SessionMarker::NoSession {

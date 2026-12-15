@@ -1712,6 +1712,28 @@ impl ConfigApplyTxn<'_> {
         })
     }
 
+    /// The relationships committed on a document, read as this transaction's
+    /// actor, which must own the document or manage its relations. The read
+    /// is outside this transaction's snapshot: relationships it staged are not
+    /// listed. Embedded only.
+    #[cfg(feature = "embedded-node")]
+    pub async fn committed_document_relationships(
+        &self,
+        collection: &str,
+        doc_id: &str,
+    ) -> Result<Vec<acp::DocumentRelationship>> {
+        crate::graphql::validate_collection_identifier(collection)?;
+        let TxnBackend::Embedded { node, identity, .. } = &self.backend else {
+            return Err(ConfigClientError::OwnerObservationRequiresEmbedded);
+        };
+        let actor = identity
+            .clone()
+            .ok_or(ConfigClientError::RelationshipActorRequired)?;
+        node.list_dac_relationships_as(&self.request_context(Some(actor)), collection, doc_id)
+            .await
+            .map_err(|error| ConfigClientError::Node(Box::new(error)))
+    }
+
     /// Observes authenticated owners for known live documents in this exact
     /// transaction. Unknown owners cannot certify absence or completeness.
     pub async fn document_owners(

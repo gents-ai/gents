@@ -569,6 +569,8 @@ inductive RequestError where
   | agentUnavailable
   | sessionAgentMismatch
   | mailboxCause
+  /-- The reply names a question it cannot answer. Look at the session that asked. -/
+  | questionCause
   | notFound
   | ambiguous
   | reissueParentState
@@ -600,6 +602,7 @@ def requestErrorCode (error : RequestError) : String :=
   | .agentUnavailable => "agent_unavailable"
   | .sessionAgentMismatch => "session_agent_mismatch"
   | .mailboxCause => "mailbox_cause"
+  | .questionCause => "question_cause"
   | .notFound => "request_not_found"
   | .ambiguous => "request_ambiguous"
   | .reissueParentState => "reissue_parent_state"
@@ -625,6 +628,7 @@ def requestNextCall (error : RequestError) : NextCall :=
   | .identityRequired | .nodeUnavailable => NextCall.inspect "node"
   | .noDefaultAgent | .agentUnavailable | .sessionAgentMismatch => NextCall.list "agent"
   | .mailboxCause => NextCall.list "mailbox"
+  | .questionCause => NextCall.inspect "session"
   | .conflictingActiveRequests | .reissueNotLatest | .notFound | .ambiguous =>
       NextCall.list "session"
   | .reissueParentState | .reissueNotInteractive | .waitTimedOut
