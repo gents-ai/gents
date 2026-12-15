@@ -15,6 +15,14 @@ pub enum ServiceLifecycleAction {
 }
 
 impl ServiceLifecycleAction {
+    pub fn check_launch(self, same_executable: bool, running: bool) -> bool {
+        self.requires_compatible_home() && same_executable && (self.disrupts() || !running)
+    }
+
+    pub fn requires_compatible_home(self) -> bool {
+        self.contends_with_update() || self == Self::Enable
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Install => "install",

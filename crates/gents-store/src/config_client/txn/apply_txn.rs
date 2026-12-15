@@ -88,6 +88,7 @@ impl RevocationCommitGuard {
     }
 }
 
+#[derive(Clone)]
 pub(super) enum EmbeddedTransactionPurpose {
     Mutation,
     VerifiedClient,

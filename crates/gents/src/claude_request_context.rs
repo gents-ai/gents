@@ -207,12 +207,20 @@ pub(crate) fn compaction_params(context: &ClaudeRequestContext) -> Result<serde_
     with_context(None, &context)
 }
 
-/// Adds `context` to the provider parameters of `config`.
-pub(crate) fn apply(config: &mut LoopConfig, context: Option<&ClaudeRequestContext>) -> Result<()> {
+/// Adds `context` to `additional_params`.
+pub(crate) fn apply_params(
+    additional_params: &mut Option<serde_json::Value>,
+    context: Option<&ClaudeRequestContext>,
+) -> Result<()> {
     if let Some(context) = context {
-        config.additional_params = Some(with_context(config.additional_params.take(), context)?);
+        *additional_params = Some(with_context(additional_params.take(), context)?);
     }
     Ok(())
+}
+
+/// Adds `context` to the provider parameters of `config`.
+pub(crate) fn apply(config: &mut LoopConfig, context: Option<&ClaudeRequestContext>) -> Result<()> {
+    apply_params(&mut config.additional_params, context)
 }
 
 /// `params` with `context` under the reserved parameter.

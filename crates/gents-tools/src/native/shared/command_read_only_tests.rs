@@ -233,8 +233,17 @@ mod kernel {
     use gents_session::workspace::sandbox::SANDBOX_EXEC;
 
     fn contained(network: bool, cwd: &Path, program: &str, args: &[&str]) -> Command {
-        let profile =
-            render_seatbelt_profile(&seatbelt_profile(READ_ONLY_SEATBELT, network).unwrap());
+        let profile = render_seatbelt_profile(
+            &seatbelt_profile(
+                READ_ONLY_SEATBELT,
+                if network {
+                    CommandNetworkMode::Enabled
+                } else {
+                    CommandNetworkMode::Disabled
+                },
+            )
+            .unwrap(),
+        );
         let mut command = Command::new(SANDBOX_EXEC);
         command
             .args(["-p", &profile, "--", program])

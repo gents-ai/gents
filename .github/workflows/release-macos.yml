@@ -338,8 +338,21 @@ jobs:
             echo "::error::Expected ${TARGET_TRIPLE} macOS runner, got ${host_triple}."
             exit 1
           fi
+          cargo_home="${CARGO_HOME:-${HOME}/.cargo}"
+          workspace_root="$(pwd -P)"
+          remap_flags="--remap-path-prefix=${cargo_home}=/cargo --remap-path-prefix=${workspace_root}=/gents --remap-path-prefix=${CARGO_TARGET_DIR}=/target"
+          if [[ -n "${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS:-}" ]]; then
+            export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS} ${remap_flags}"
+          else
+            export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="${remap_flags}"
+          fi
+          echo "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS=${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS}" >> "${GITHUB_ENV}"
           build_started_at="$(date +%s)"
-          cargo build -p gents-cli --release --locked --features vera
+          # Pass -Wl,-no_exported_symbols only to the final gents binary so
+          # /usr/bin/strip does not leave a multi-MiB dead Mach-O export trie
+          # in __LINKEDIT while keeping proc-macros and cdylibs untouched.
+          cargo rustc -p gents-cli --bin gents --release --locked --features vera -- \
+            -C link-arg=-Wl,-no_exported_symbols
           echo "GENTS_RELEASE_BUILD_SECONDS=$(($(date +%s) - build_started_at))" >> "${GITHUB_ENV}"
           file "${CARGO_TARGET_DIR}/release/gents"
 

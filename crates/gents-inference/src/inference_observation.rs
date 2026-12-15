@@ -52,8 +52,27 @@ struct Entry {
     attempt: u32,
     sequence: u64,
     observation: Option<ProviderObservation>,
-    refused_model: Option<String>,
+    /// The refusal that stood when the observed attempt began.
+    carried_refusal: Option<String>,
     tools: RapidHashMap<String, std::time::Instant>,
+}
+
+impl Entry {
+    /// The model the provider refuses this request until the account buys
+    /// usage credits (Lean `ObservationRegistry.Observation.refusal`).
+    fn refusal(&self) -> Option<&str> {
+        match self.observation.as_ref()? {
+            ProviderObservation::Retrying { reason, .. } => reason
+                .as_ref()
+                .map(|RetryReason::CreditsRequired { model }| model.as_str()),
+            ProviderObservation::Attempt { activity, .. } => {
+                let accepted = activity
+                    .as_ref()
+                    .is_some_and(|activity| activity.accepted());
+                self.carried_refusal.as_deref().filter(|_| !accepted)
+            }
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -77,7 +96,7 @@ impl InferenceObservationRegistry {
                 attempt: 0,
                 sequence: 0,
                 observation: None,
-                refused_model: None,
+                carried_refusal: None,
                 tools: Default::default(),
             },
         );
@@ -104,6 +123,10 @@ impl InferenceObservationRegistry {
     pub fn snapshot(&self, key: &InferenceKey) -> Option<InferenceSnapshot> {
         let mut entries = self.0.lock().unwrap_or_else(|p| p.into_inner());
         let entry = entries.get_mut(key)?;
+        let refused_model = entry
+            .refusal()
+            .filter(|_| entry.tools.is_empty())
+            .map(str::to_owned);
         let activity = if !entry.tools.is_empty() {
             if entry
                 .tools
@@ -114,27 +137,17 @@ impl InferenceObservationRegistry {
             } else {
                 InferenceActivity::Waiting
             }
+        } else if refused_model.is_some() {
+            InferenceActivity::CreditsRequired
         } else {
             match entry.observation.as_ref() {
                 None => InferenceActivity::AwaitingProvider,
-                Some(ProviderObservation::Retrying {
-                    reason: Some(RetryReason::CreditsRequired { .. }),
-                    ..
-                }) => InferenceActivity::CreditsRequired,
-                Some(ProviderObservation::Retrying { reason: None, .. }) => {
-                    InferenceActivity::Retrying
-                }
+                Some(ProviderObservation::Retrying { .. }) => InferenceActivity::Retrying,
                 Some(ProviderObservation::Attempt { activity, .. }) => {
                     match activity.as_ref().map(|activity| activity.phase()) {
-                        Some(ActivityPhase::Active(last)) => {
-                            entry.refused_model = None;
-                            if last.elapsed() < SILENT_AFTER {
-                                InferenceActivity::Working
-                            } else {
-                                InferenceActivity::Waiting
-                            }
+                        Some(ActivityPhase::Active(last)) if last.elapsed() < SILENT_AFTER => {
+                            InferenceActivity::Working
                         }
-                        _ if entry.refused_model.is_some() => InferenceActivity::CreditsRequired,
                         _ => InferenceActivity::Waiting,
                     }
                 }
@@ -149,9 +162,7 @@ impl InferenceObservationRegistry {
             turn: entry.turn,
             attempt: entry.attempt,
             sequence: entry.sequence,
-            refused_model: matches!(activity, InferenceActivity::CreditsRequired)
-                .then(|| entry.refused_model.clone())
-                .flatten(),
+            refused_model,
             activity,
         })
     }
@@ -196,16 +207,10 @@ impl InferenceObservationGuard {
             | ProviderObservation::Retrying { turn, attempt, .. } => (*turn, *attempt),
         };
         if (turn, attempt) >= (entry.turn, entry.attempt) {
-            entry.refused_model = match &observation {
-                ProviderObservation::Retrying {
-                    reason: Some(RetryReason::CreditsRequired { model }),
-                    ..
-                } => Some(model.clone()),
-                ProviderObservation::Retrying { reason: None, .. } => None,
-                ProviderObservation::Attempt { .. } => {
-                    entry.refused_model.take().filter(|_| turn == entry.turn)
-                }
-            };
+            entry.carried_refusal = entry
+                .refusal()
+                .filter(|_| turn == entry.turn)
+                .map(str::to_owned);
             entry.turn = turn;
             entry.attempt = attempt;
             entry.observation = Some(observation);
@@ -225,6 +230,8 @@ impl Drop for InferenceObservationGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gents_lean_vocab::families::inference_observation_registry_activity as wire;
+    use gents_loop::provider_activity::ProviderActivity;
 
     fn key() -> InferenceKey {
         InferenceKey {
@@ -239,7 +246,7 @@ mod tests {
     fn retry_and_turn_observations_are_fenced_and_removed_on_drop() {
         let registry = InferenceObservationRegistry::default();
         let guard = registry.begin(key()).unwrap();
-        let activity = Arc::new(gents_loop::provider_activity::ProviderActivity::default());
+        let activity = Arc::new(ProviderActivity::default());
         activity.touch();
         guard.observe(ProviderObservation::Attempt {
             turn: 0,
@@ -256,45 +263,6 @@ mod tests {
         let retry = registry.snapshot(&key()).unwrap();
         assert!(matches!(retry.activity, InferenceActivity::Retrying));
         assert!(retry.sequence > first.sequence);
-        guard.observe(ProviderObservation::Retrying {
-            turn: 0,
-            attempt: 1,
-            reason: Some(RetryReason::CreditsRequired {
-                model: "claude-fable-5-2".into(),
-            }),
-        });
-        let refused = registry.snapshot(&key()).unwrap();
-        assert!(matches!(
-            refused.activity,
-            InferenceActivity::CreditsRequired
-        ));
-        assert_eq!(
-            serde_json::to_value(refused.activity).unwrap(),
-            "credits_required"
-        );
-        assert_eq!(refused.refused_model.as_deref(), Some("claude-fable-5-2"));
-        let retried = Arc::new(gents_loop::provider_activity::ProviderActivity::default());
-        guard.observe(ProviderObservation::Attempt {
-            turn: 0,
-            attempt: 2,
-            activity: Some(retried.clone()),
-        });
-        let still_refused = registry.snapshot(&key()).unwrap();
-        assert!(matches!(
-            still_refused.activity,
-            InferenceActivity::CreditsRequired
-        ));
-        retried.touch();
-        let answered = registry.snapshot(&key()).unwrap();
-        assert!(matches!(answered.activity, InferenceActivity::Working));
-        assert_eq!(answered.refused_model, None);
-        guard.observe(ProviderObservation::Retrying {
-            turn: 0,
-            attempt: 3,
-            reason: Some(RetryReason::CreditsRequired {
-                model: "claude-fable-5-2".into(),
-            }),
-        });
         guard.observe(ProviderObservation::Attempt {
             turn: 1,
             attempt: 0,
@@ -302,7 +270,7 @@ mod tests {
         });
         guard.observe(ProviderObservation::Retrying {
             turn: 0,
-            attempt: 4,
+            attempt: 1,
             reason: None,
         });
         let next = registry.snapshot(&key()).unwrap();
@@ -312,22 +280,27 @@ mod tests {
         assert!(registry.snapshot(&key()).is_none());
     }
 
-    fn activity_of(registry: &InferenceObservationRegistry) -> Option<String> {
-        registry
-            .snapshot(&key())
-            .and_then(|snapshot| serde_json::to_value(snapshot.activity).ok())
-            .and_then(|value| value.as_str().map(str::to_owned))
+    fn report_of(registry: &InferenceObservationRegistry) -> Option<wire::Report<String>> {
+        let snapshot = registry.snapshot(&key())?;
+        let activity = serde_json::to_value(snapshot.activity).unwrap();
+        Some(wire::Report {
+            activity: activity.as_str().unwrap().to_owned(),
+            refused_model: snapshot.refused_model,
+        })
     }
 
-    fn observe_run(
-        run: &gents_lean_vocab::families::inference_observation_registry_activity::Run<String>,
-    ) -> gents_lean_vocab::families::inference_observation_registry_activity::Outcome<String> {
+    fn observe_run(run: &wire::Run<String>) -> wire::Outcome<String> {
         let registry = InferenceObservationRegistry::default();
         let mut requests: RapidHashMap<u64, Arc<InferenceObservationGuard>> =
             RapidHashMap::default();
         let mut tools: RapidHashMap<(u64, String), ToolObservationGuard> = RapidHashMap::default();
-        let mut activities = Vec::with_capacity(run.steps.len());
+        let mut attempts: RapidHashMap<(u64, usize, u32), Arc<ProviderActivity>> =
+            RapidHashMap::default();
+        let mut reports = Vec::with_capacity(run.steps.len());
         for step in &run.steps {
+            let turn = step.turn as usize;
+            let attempt = step.attempt as u32;
+            let position = (step.request, turn, attempt);
             match step.kind.as_str() {
                 "open_request" => {
                     if let Some(guard) = registry.begin(key()) {
@@ -346,17 +319,37 @@ mod tests {
                 "close_tool" => {
                     tools.remove(&(step.request, step.tool.clone()));
                 }
+                "attempt" => {
+                    let activity = Arc::new(ProviderActivity::default());
+                    attempts.insert(position, activity.clone());
+                    requests[&step.request].observe(ProviderObservation::Attempt {
+                        turn,
+                        attempt,
+                        activity: Some(activity),
+                    });
+                }
+                "send" => attempts[&position].touch(),
+                "accept" => attempts[&position].accept(),
+                "settle" => attempts[&position].settle(),
+                "retry" => {
+                    requests[&step.request].observe(ProviderObservation::Retrying {
+                        turn,
+                        attempt,
+                        reason: step
+                            .refused
+                            .clone()
+                            .map(|model| RetryReason::CreditsRequired { model }),
+                    });
+                }
                 other => unreachable!("unknown step kind {other}"),
             }
-            activities.push(activity_of(&registry));
+            reports.push(report_of(&registry));
         }
-        gents_lean_vocab::families::inference_observation_registry_activity::Outcome { activities }
+        wire::Outcome { reports }
     }
 
     #[test]
     fn observation_registry_matches_the_lean_model() {
-        gents_lean_vocab::families::inference_observation_registry_activity::replay::<String, String>(
-            observe_run,
-        );
+        wire::replay::<String, String>(observe_run);
     }
 }

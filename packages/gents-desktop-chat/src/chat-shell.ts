@@ -274,9 +274,9 @@ export function inferenceActivityStatus(
     case "credits_required":
       return {
         kind: "blocked",
-        label: "This model needs usage credits",
+        label: "Usage credits required",
         detail:
-          "The provider won't serve this model until the account buys usage credits. Change the model to continue.",
+          "The provider won't serve this request's model until the account buys usage credits. To use another model, change the agent's model, then stop this request and send it again.",
         animated: false,
       };
     case "unavailable":

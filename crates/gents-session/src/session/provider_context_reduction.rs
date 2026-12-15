@@ -135,6 +135,11 @@ pub struct ProviderContextReduction {
 }
 
 impl ProviderContextReduction {
+    pub fn compacted_prefix_messages(&self) -> Result<Vec<Message>> {
+        serde_json::from_str(&self.compacted_prefix_json)
+            .context("decoding ProviderContextReduction compacted_prefix_json")
+    }
+
     pub fn checkpoint_messages(&self) -> Result<Vec<Message>> {
         let suffix: Vec<Message> = serde_json::from_str(&self.retained_suffix_json)
             .context("decoding ProviderContextReduction retained_suffix_json")?;

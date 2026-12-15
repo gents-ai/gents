@@ -1,3 +1,4 @@
+import Proofs.Store.StoreHandoff
 import Proofs.Store.Identity.Household
 import Proofs.Store.Identity.ClientDelegation
 import Proofs.Clients.ClientShell.ObservationOrdering
@@ -328,5 +329,15 @@ theorem standing_matches_phase (state : Identity.Household.State)
       standing answer (some Status.refused) = .revoked) := by
   rcases answer with _ | _ | _ | _ | _ <;>
     simp [observe, standing, neverHeld, notRevoked, notDeclined, refused]
+
+/-- A failed public readiness probe is inconclusive. When the store belongs
+to another process, use the recorded endpoint with the home's Node binding.
+The signed endpoint checks that binding before any document access. -/
+def useRecorded (recorded ready held : Bool) : Bool :=
+  let observation := if held then StoreHandoff.Observation.held false else .free
+  recorded && (ready || StoreHandoff.decide observation == .refuse)
+
+theorem held_store_uses_recorded_endpoint (ready : Bool) :
+    useRecorded true ready true = true := by cases ready <;> rfl
 
 end ClientRuntimeAccess

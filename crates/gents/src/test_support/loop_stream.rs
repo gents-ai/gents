@@ -302,6 +302,7 @@ pub fn config(max_turns: usize) -> LoopConfig {
         structured_output: None,
         tool_choice: None,
         configuration_guard: None,
+        turn_selection_refresh: None,
         tool_rebinding: None,
         on_rendered_request: None,
         turn_compactor: None,

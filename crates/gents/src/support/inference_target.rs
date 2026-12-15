@@ -14,7 +14,24 @@ pub const EVAL_TARGET_VARIABLE: &str = "GENTS_EVAL_TARGET";
 const TARGET_VALIDATION_OWNER: &str = "did:key:inference-target-validation";
 
 fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    let candidates = ["NEXTEST_WORKSPACE_ROOT", "CARGO_MANIFEST_DIR"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .chain(std::env::current_dir().ok())
+        .chain(
+            std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(Path::to_path_buf)),
+        );
+    for root in candidates {
+        for ancestor in root.ancestors() {
+            if ancestor.join("scripts/evals/targets").is_dir() {
+                return ancestor.to_path_buf();
+            }
+        }
+    }
+    panic!("could not locate workspace root containing scripts/evals/targets");
 }
 
 pub fn targets_dir() -> PathBuf {

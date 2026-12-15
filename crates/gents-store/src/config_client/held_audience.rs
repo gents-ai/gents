@@ -409,22 +409,46 @@ impl GraphqlEndpoint {
         Ok(self.send_counting_resends(build).await?.response)
     }
 
+    #[inline(never)]
+    async fn authenticate_for_send(&self) -> Result<HeldRecord, ConfigClientError> {
+        self.runtime_authentication().await?;
+        Ok(self.delegation_audience.record())
+    }
+
+    #[inline(never)]
+    async fn send_and_check_refusal(
+        &self,
+        request: net::http::RequestBuilder,
+        presented: &HeldRecord,
+    ) -> Result<(Result<net::http::Response, net::Error>, bool), ConfigClientError> {
+        let response = request.send().await;
+        let recovered = match &response {
+            Ok(answered) => self.recovers_refusal(answered.status(), presented).await?,
+            Err(_) => false,
+        };
+        Ok((response, recovered))
+    }
+
+    #[inline(never)]
+    async fn send_request(
+        request: net::http::RequestBuilder,
+    ) -> Result<net::http::Response, net::Error> {
+        request.send().await
+    }
+
     /// `send_resolving`, and whether the request was sent once more.
     pub(super) async fn send_counting_resends<F>(&self, build: F) -> Result<Sent, ConfigClientError>
     where
         F: Fn(&Self) -> Result<net::http::RequestBuilder, ConfigClientError>,
     {
-        self.runtime_authentication().await?;
-        let presented = self.delegation_audience.record();
-        let response = build(self)?.send().await;
-        let recovered = match &response {
-            Ok(answered) => self.recovers_refusal(answered.status(), &presented).await?,
-            Err(_) => false,
-        };
+        let presented = self.authenticate_for_send().await?;
+        let request = build(self)?;
+        let (response, recovered) = self.send_and_check_refusal(request, &presented).await?;
         if recovered {
             let presented = self.delegation_audience.record();
+            let request = build(self)?;
             Ok(Sent {
-                response: build(self)?.send().await,
+                response: Self::send_request(request).await,
                 resent: true,
                 presented,
             })

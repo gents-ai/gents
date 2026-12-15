@@ -16,7 +16,33 @@ pub struct ToolCallEnvelope {
     extensions: ToolCallExtensions,
 }
 
+#[derive(Default)]
+struct DefinitionGroups(crate::rt::sync::Mutex<RapidHashMap<String, ToolCallExtensions>>);
+
 impl ToolCallEnvelope {
+    pub(crate) fn for_definitions(&self) -> Self {
+        self.clone().with_extension(DefinitionGroups::default())
+    }
+
+    /// Definitions in one provider request can share a discovery result,
+    /// including a failure. The next request gets a new group.
+    pub async fn definition_group<T>(&self, key: &str) -> Arc<T>
+    where
+        T: Any + Send + Sync + Default,
+    {
+        let Some(groups) = self.extensions.get::<DefinitionGroups>() else {
+            return Arc::<T>::default();
+        };
+        let mut groups = groups.0.lock().await;
+        let entry = groups.entry(key.to_owned()).or_default();
+        if let Some(cell) = entry.get::<Arc<T>>() {
+            return cell.clone();
+        }
+        let cell = Arc::<T>::default();
+        *entry = std::mem::take(entry).with(cell.clone());
+        cell
+    }
+
     pub fn new(runtime: Option<CurrentToolRuntimeContext>) -> Self {
         Self::default().with_runtime(runtime)
     }

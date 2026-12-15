@@ -9,7 +9,8 @@ use crate::turn::provider_input::ProviderInputProfile;
 use gents_inference::compaction;
 use gents_inference::llm::message::Message;
 use gents_loop::loop_stream::{
-    provider_messages_with_time, provider_view_tagged, LoopReplayInput, TaggedMessage,
+    provider_messages_with_time, provider_view_tagged, sanitize_tagged_history, LoopReplayInput,
+    TaggedMessage,
 };
 use gents_loop::provider_call::admission::{AdmissionCallContext, CallKind};
 use gents_observe::observe::runtime_trace::RequestTraceAttrs;
@@ -33,6 +34,8 @@ pub(in crate::runtime::agent::daemon) struct RequestInputs<'a> {
     /// The request's capture scope, which its provider calls are captured in.
     pub(in crate::runtime::agent::daemon) capture:
         Option<&'a std::sync::Arc<gents_inference::rendered_request::scope::RequestCaptureScope>>,
+    pub(in crate::runtime::agent::daemon) in_flight_selection:
+        &'a std::sync::Arc<super::super::in_flight_selection::InFlightSelection>,
     /// The worker lease of this request, so its hook can lend the worker back
     /// while the request only waits on a tool call.
     pub(in crate::runtime::agent::daemon) worker:
@@ -44,6 +47,7 @@ pub(in crate::runtime::agent::daemon) struct PreparedRequestInput {
     pub(in crate::runtime::agent::daemon) request_context_message: Option<Message>,
     pub(in crate::runtime::agent::daemon) built: BuiltPrompt,
     pub(in crate::runtime::agent::daemon) replay: LoopReplayInput,
+    pub(in crate::runtime::agent::daemon) prior_file_activity: compaction::FileActivity,
     pub(in crate::runtime::agent::daemon) consumed_prompts: Vec<FoldedPrompt>,
     pub(in crate::runtime::agent::daemon) folded_prompts: Vec<FoldedPrompt>,
     pub(in crate::runtime::agent::daemon) wake_notifications: Vec<TaggedMessage>,
@@ -68,6 +72,7 @@ struct SessionReduction<'a> {
     compaction_generation: &'a str,
     compaction_generation_is_latest: bool,
     assembly_attempt: i32,
+    prior_file_activity: &'a compaction::FileActivity,
 }
 
 pub(super) struct LoadedAdmission {
@@ -276,7 +281,7 @@ where
                 }
             }
         }
-        let (built, replay) = self
+        let (built, replay, prior_file_activity) = self
             .assemble_prompt(
                 lifecycle,
                 inputs,
@@ -306,6 +311,7 @@ where
             request_context_message,
             built,
             replay,
+            prior_file_activity,
             consumed_prompts,
             folded_prompts,
             wake_notifications,
@@ -317,7 +323,7 @@ where
         lifecycle: &gents_session::request::lifecycle::RequestLifecycle,
         inputs: RequestInputs<'_>,
         assembly: PromptAssembly<'_>,
-    ) -> Result<(BuiltPrompt, LoopReplayInput)> {
+    ) -> Result<(BuiltPrompt, LoopReplayInput, compaction::FileActivity)> {
         let RequestInputs {
             request,
             request_commit_cid,
@@ -580,6 +586,10 @@ where
                 )?;
 
             let history = provider_history;
+            let mut prior_file_activity = compaction::FileActivity {
+                files_read: compaction_state.files_read,
+                files_modified: compaction_state.files_modified,
+            };
             let summaries = compaction_state
                 .summaries
                 .into_iter()
@@ -632,7 +642,7 @@ where
             if may_reduce {
                 let admission =
                     reduction_admission.expect("may_reduce is true only for an admitted reduction");
-                let Some(rebuilt) = self
+                let Some((rebuilt, updated_file_activity)) = self
                     .reduce_and_rebuild(
                         lifecycle,
                         inputs,
@@ -645,6 +655,7 @@ where
                             compaction_generation: &compaction_generation,
                             compaction_generation_is_latest,
                             assembly_attempt,
+                            prior_file_activity: &prior_file_activity,
                         },
                         admission,
                         history,
@@ -655,9 +666,10 @@ where
                     continue;
                 };
                 built = rebuilt;
+                prior_file_activity = updated_file_activity;
             }
 
-            return Ok::<_, anyhow::Error>((built, replay));
+            return Ok::<_, anyhow::Error>((built, replay, prior_file_activity));
         }
         unreachable!("bounded prompt assembly retry returns")
     }
@@ -670,7 +682,7 @@ where
         admission: compaction::ReductionAdmission,
         mut history: Vec<TaggedMessage>,
         mut summaries: Vec<String>,
-    ) -> Result<Option<BuiltPrompt>> {
+    ) -> Result<Option<(BuiltPrompt, compaction::FileActivity)>> {
         let RequestInputs {
             request,
             agent_name,
@@ -690,6 +702,7 @@ where
             compaction_generation,
             compaction_generation_is_latest,
             assembly_attempt,
+            prior_file_activity,
         } = reduction;
         let prior_provider_prefix = 0;
         let mut options = self.compaction_options_for_request(
@@ -699,7 +712,13 @@ where
             context_calibration.clone(),
             self.compaction_provider_params(request).await?,
         );
-        let projected = provider_view_tagged(history)?;
+        options.configuration_guard = inputs.in_flight_selection.configuration_guard();
+        options.prior_file_activity = prior_file_activity.clone();
+        let pre_split = compaction::pre_split_action(options.mode);
+        let projected = match pre_split {
+            compaction::PreSplitAction::StripAll => provider_view_tagged(history)?,
+            compaction::PreSplitAction::KeepToolResults => sanitize_tagged_history(history)?,
+        };
         options.max_compacted_prefix_messages =
             crate::runtime::agent::loop_stream::replay_compaction_prefix_bound(
                 &projected,
@@ -761,11 +780,21 @@ where
             )?;
             suffix.to_vec()
         } else {
+            let expected = result.provider_messages()?;
+            let (repaired, repaired_native) = match pre_split {
+                compaction::PreSplitAction::StripAll => (projected, projected_native),
+                compaction::PreSplitAction::KeepToolResults => {
+                    let stripped = provider_view_tagged(projected)?;
+                    let native =
+                        provider_messages_with_time(provider_profile, message_time_mode, &stripped);
+                    (stripped, native)
+                }
+            };
             anyhow::ensure!(
-                projected_native == result.provider_messages()?,
+                repaired_native == expected,
                 "provider repair changed its sourced projection"
             );
-            projected
+            repaired
         };
         if let Some(exact) = result.exact_reduction() {
             let summary = exact.checkpoint;
@@ -872,7 +901,13 @@ where
                 compacted = true,
             ))
             .await?;
-        Ok(Some(built))
+        Ok(Some((
+            built,
+            compaction::FileActivity {
+                files_read: result.files_read,
+                files_modified: result.files_modified,
+            },
+        )))
     }
 }
 

@@ -206,6 +206,16 @@ def commandPolicyOrderingCases : List CommandPolicyCase :=
       (commandPolicy .readOnly [] [] .inherit ["git"])
       (commandRequest "cat" "cat" ["README.md"])
   , validationCase
+      "loopback_unrestricted_fails_closed"
+      "disabled_network_failure"
+      (commandPolicy .unrestricted [] [] .loopback [])
+      (commandRequest "printf" "printf" ["ok"])
+  , validationCase
+      "loopback_workspace_write_is_bounded"
+      "workspace_write_sandbox_selection"
+      (commandPolicy .workspaceWrite [] [] .loopback [])
+      (commandRequest "printf" "printf" ["ok"])
+  , validationCase
       "disabled_network_unrestricted_fails_closed"
       "disabled_network_failure"
       (commandPolicy .unrestricted [] [] .disabled [])
@@ -536,6 +546,20 @@ def commandSandboxCases : List CommandSandboxCase :=
       "workspace_write_sandbox_selection"
       .workspaceWrite
       .macosSeatbelt
+  , sandboxCase
+      "workspace_write_loopback_only"
+      "workspace_write_sandbox_selection"
+      .workspaceWrite
+      .macosSeatbelt
+      "git"
+      .loopback
+  , sandboxCase
+      "workspace_write_linux_loopback_only"
+      "workspace_write_sandbox_selection"
+      .workspaceWrite
+      .linuxLandlock
+      "git"
+      .loopback
   , sandboxCase
       "workspace_write_enabled_network_reaches_the_network"
       "workspace_write_sandbox_selection"

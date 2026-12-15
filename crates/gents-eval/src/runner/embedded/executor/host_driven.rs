@@ -561,6 +561,14 @@ impl HostDrivenExecutor {
         // before wave teardown wipes the shared server store, so `eval trial --requests`,
         // `eval export`, and recollection remain available after pooled waves finish.
         if cluster.primary().is_running() {
+            let precomputed_usage = rows.as_ref().and_then(|res| {
+                res.as_ref().ok().map(|trial_rows| {
+                    crate::runner::embedded::transcript::token_usage_for_rows(
+                        &trial_rows.requests,
+                        &trial_rows.calls,
+                    )
+                })
+            });
             let fut = persist_pooled_trial_sidecars(
                 &spec.trial_dir,
                 leased_guard.tenant().tenant.primary_access(),
@@ -568,6 +576,7 @@ impl HostDrivenExecutor {
                 &locator.session_id,
                 &stage_request_ids,
                 &final_scope_record,
+                precomputed_usage,
             );
             if cancel.is_cancelled() {
                 let _ = nuclei::time::timeout(CANCEL_TEARDOWN_IO_BUDGET, fut).await;
@@ -1439,6 +1448,7 @@ async fn persist_pooled_trial_sidecars(
     session_id: &str,
     stage_request_ids: &[String],
     scope_record: &crate::runner::executor::TrialScopeRecord,
+    precomputed_usage: Option<crate::runner::embedded::TokenUsage>,
 ) {
     match crate::runner::embedded::inspect::read_requests(access, node_did).await {
         Ok(requests) => {
@@ -1472,6 +1482,7 @@ async fn persist_pooled_trial_sidecars(
         session_id,
         stage_request_ids,
         Some(scope_record),
+        precomputed_usage,
         options,
     )
     .await
@@ -1479,7 +1490,8 @@ async fn persist_pooled_trial_sidecars(
         Ok(transcript) => {
             let path = trial_dir.join(crate::runner::embedded::inspect::POOLED_TRANSCRIPT_FILE);
             nuclei::task::spawn_blocking(move || {
-                if let Err(error) = crate::runner::files::write_json_atomically(&path, &transcript)
+                if let Err(error) =
+                    crate::runner::files::write_compact_json_atomically(&path, &transcript)
                 {
                     tracing::warn!(
                         path = %path.display(),

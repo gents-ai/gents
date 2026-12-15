@@ -107,6 +107,40 @@ pub async fn resolve_pack_config_access(
     resolve_config_access_inner(home, explicit_graphql, true, None).await
 }
 
+fn use_recorded(recorded: bool, ready: bool, held: bool) -> bool {
+    recorded && (ready || held)
+}
+
+async fn recorded_access(home: &Path, held: bool) -> Result<Option<ConfigAccess>> {
+    let state = read_runtime_state(home)?;
+    let ready = match &state {
+        Some(runtime) if !held => graphql_endpoint_available(&runtime.graphql).await,
+        _ => false,
+    };
+    if !use_recorded(state.is_some(), ready, held) {
+        return Ok(None);
+    };
+    let state = state.context("missing runtime state")?;
+    let endpoint = home_graphql_endpoint(home, state.graphql).await?;
+    if let Some(task) = gents_store::config_client::owed::spawn_settlement(
+        endpoint.clone(),
+        state.node_did,
+        |failed| tracing::warn!("{failed}"),
+    ) {
+        task.detach();
+    }
+    Ok(Some(ConfigAccess::Graphql(
+        endpoint.with_client_signed_agent_creates(),
+    )))
+}
+
+#[test]
+fn recorded_runtime_routing_matches_lean() {
+    gents_lean_vocab::families::client_runtime_access_use_recorded::replay(|i| {
+        use_recorded(i.recorded, i.ready, i.held)
+    });
+}
+
 async fn resolve_config_access_inner(
     home: Option<&Path>,
     explicit_graphql: Option<&str>,
@@ -133,22 +167,8 @@ async fn resolve_config_access_inner(
             None,
         ));
     }
-    if let Some(runtime_state) = read_runtime_state(&home_dir)? {
-        if graphql_endpoint_available(&runtime_state.graphql).await {
-            let endpoint = home_graphql_endpoint(&home_dir, runtime_state.graphql).await?;
-            if let Some(task) = gents_store::config_client::owed::spawn_settlement(
-                endpoint.clone(),
-                runtime_state.node_did,
-                |failed| tracing::warn!("{failed}"),
-            ) {
-                task.detach();
-            }
-            return Ok((
-                ConfigAccess::Graphql(endpoint.with_client_signed_agent_creates()),
-                home_dir,
-                None,
-            ));
-        }
+    if let Some(access) = recorded_access(&home_dir, false).await? {
+        return Ok((access, home_dir, None));
     }
 
     let config = read_init_config(&home_dir)?.context("home is not initialized")?;
@@ -162,23 +182,26 @@ async fn resolve_config_access_inner(
         data_dir.display()
     );
     gents_store::local::backend_protection::refuse_other_lineage(&data_dir)?;
-    let claim = gents_store::local::home::acquire_store(
+    let claim = match gents_store::local::home::acquire_store(
         &home_dir,
         &data_dir,
         gents_store::local::home::STORE_RELEASE_WAIT,
     )
     .await
-    .map_err(|error| {
-        let held = error.lock_held().is_some();
-        let error = anyhow::Error::from(error);
-        if held {
-            error.context(
-                "the home's store is in use; to act through the running runtime, rerun with --graphql",
-            )
-        } else {
-            error
+    {
+        Ok(claim) => claim,
+        Err(error) => {
+            if error.lock_held().is_some_and(|lock| !lock.releasing) {
+                if let Some(access) = recorded_access(&home_dir, true).await? {
+                    return Ok((access, home_dir, None));
+                }
+                return Err(anyhow::Error::from(error).context(
+                    "the store holder has not published a runtime endpoint. If it is serving, pass its URL with --graphql",
+                ));
+            }
+            return Err(error.into());
         }
-    })?;
+    };
     let store_key =
         gents_store::local::store_key::open_home_store_key(&home_dir, &data_dir).await?;
     let protected = gents_store::local::backend_protection::ProtectedBackendStore::open(

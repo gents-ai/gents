@@ -20,6 +20,7 @@ import Proofs.Conformance.RepeatedToolFailure
 import Proofs.Conformance.RequestAssembly
 import Proofs.Conformance.SelfConfigStructured
 import Proofs.Conformance.ToolRebinding
+import Proofs.Conformance.InFlightSelection
 import Proofs.Session.Identity.SessionInputEdit
 
 namespace Conformance.Contracts.Shards.S24

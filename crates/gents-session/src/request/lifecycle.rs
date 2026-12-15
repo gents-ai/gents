@@ -30,7 +30,9 @@ use gents_store::graphql::{escape_graphql_string, response_has_documents};
 
 pub mod backend_wait;
 pub mod presentation_origin;
-pub(crate) use backend_wait::{fresh_healthy, repark_expired_resume};
+pub(crate) use backend_wait::{
+    fresh_healthy, repark_expired_resume, wake_backend_allowed, WaitKind,
+};
 mod background_wake_recovery;
 pub use background_wake_recovery::{
     background_wake_next_retry_at, background_wake_retry_delay, load_background_wake_retry,

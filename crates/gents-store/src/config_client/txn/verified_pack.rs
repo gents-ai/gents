@@ -4,8 +4,12 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use serde_json::Value;
 
-use super::apply_txn::{EmbeddedTransactionPurpose, TxnBackend};
-use super::transact::{expect_committed, transact_owned_with_finality, TransactionMode};
+use super::apply_txn::TxnBackend;
+use super::transact::{
+    expect_committed, transact_starter_erased, CallbackFailureInfo, ErasedTransactionError,
+    ErasedTxnCallback, TransactionMode, TransactionOutcome,
+};
+use super::transact_entry::TransactionStarter;
 use super::{ConfigAccess, ConfigApplyTxn, ConfigClientError, Result, TransactionFailure};
 use crate::config_client::client_pack_evidence::{
     apply_pack_evidence, verify_pack_evidence, verify_pack_relationship, PackApprovalScope,
@@ -140,6 +144,74 @@ impl VerifiedPackTxn<'_, '_> {
     }
 }
 
+struct VerifiedPackCallbackAdapter<T, E, F> {
+    callback: F,
+    committed: Option<T>,
+    failed: Option<E>,
+}
+
+impl<T, E, F> VerifiedPackCallbackAdapter<T, E, F> {
+    fn new(callback: F) -> Self {
+        Self {
+            callback,
+            committed: None,
+            failed: None,
+        }
+    }
+
+    fn finish(
+        self,
+        result: Result<TransactionOutcome<()>, ErasedTransactionError>,
+    ) -> Result<TransactionOutcome<T>, E>
+    where
+        E: From<ConfigClientError>,
+    {
+        match result {
+            Ok(TransactionOutcome::Committed(())) => Ok(TransactionOutcome::Committed(
+                self.committed
+                    .expect("committed verified pack transaction stores callback output"),
+            )),
+            Ok(TransactionOutcome::ConflictObserved) => Ok(TransactionOutcome::ConflictObserved),
+            Err(ErasedTransactionError::Access(error)) => Err(E::from(error)),
+            Err(ErasedTransactionError::Callback) => Err(self
+                .failed
+                .expect("callback verified pack failure stores callback error")),
+        }
+    }
+}
+
+impl<'a, T, E, F> ErasedTxnCallback<'a> for VerifiedPackCallbackAdapter<T, E, F>
+where
+    T: Send + 'a,
+    E: TransactionFailure + From<ConfigClientError> + Send + 'a,
+    F: for<'txn> Fn(&'txn VerifiedPackTxn<'txn, 'a>) -> BoxFuture<'txn, Result<T, E>>
+        + Send
+        + Sync
+        + 'a,
+{
+    fn call<'txn>(
+        &'txn mut self,
+        txn: &'txn ConfigApplyTxn<'a>,
+    ) -> BoxFuture<'txn, Result<(), CallbackFailureInfo>> {
+        Box::pin(async move {
+            self.committed = None;
+            self.failed = None;
+            let verified = VerifiedPackTxn { inner: txn };
+            match (self.callback)(&verified).await {
+                Ok(value) => {
+                    self.committed = Some(value);
+                    Ok(())
+                }
+                Err(error) => {
+                    let info = CallbackFailureInfo::from_error(&error);
+                    self.failed = Some(error);
+                    Err(info)
+                }
+            }
+        })
+    }
+}
+
 impl ConfigAccess {
     /// Run only verified client graphs under the selected non-Node actor.
     /// The unconfirmed flag reports native commit finality, not a client receipt.
@@ -180,6 +252,35 @@ impl ConfigAccess {
             .await
     }
 
+    fn verified_pack_starter(
+        &self,
+        approval: Option<Arc<super::super::pack_effect::PackInterpreterApproval>>,
+    ) -> Result<(TransactionMode, TransactionStarter<'_>)> {
+        let Self::Local(local) = self else {
+            return Err(ConfigClientError::EmbeddedAccessRequired);
+        };
+        let Some(actor) = local.identity().cloned() else {
+            return Err(ConfigClientError::RelationshipActorRequired);
+        };
+        if local.node().node_identity_did() == Some(actor.as_str()) {
+            return Err(ConfigClientError::TransactionActorMismatch);
+        }
+        let mode = if approval.is_some() {
+            TransactionMode::SingleAttempt
+        } else {
+            TransactionMode::ConflictRetry
+        };
+        Ok((
+            mode,
+            TransactionStarter::VerifiedPack {
+                node: local.node(),
+                actor,
+                approval,
+                presented: local.presented_delegation(),
+            },
+        ))
+    }
+
     async fn transact_verified_pack_inner<'a, T, E, F>(
         &'a self,
         operation: &'static str,
@@ -194,65 +295,28 @@ impl ConfigAccess {
             + Sync
             + 'a,
     {
-        let Self::Local(local) = self else {
-            return Err(VerifiedPackTransactionError {
-                error: E::from(ConfigClientError::EmbeddedAccessRequired),
-                unconfirmed: false,
-            });
+        let (mode, mut starter) = match self.verified_pack_starter(approval) {
+            Ok(started) => started,
+            Err(error) => {
+                return Err(VerifiedPackTransactionError {
+                    error: E::from(error),
+                    unconfirmed: false,
+                });
+            }
         };
-        let Some(actor) = local.identity().cloned() else {
-            return Err(VerifiedPackTransactionError {
-                error: E::from(ConfigClientError::RelationshipActorRequired),
-                unconfirmed: false,
-            });
-        };
-        if local.node().node_identity_did() == Some(actor.as_str()) {
-            return Err(VerifiedPackTransactionError {
-                error: E::from(ConfigClientError::TransactionActorMismatch),
-                unconfirmed: false,
-            });
-        }
-        let presented = local.presented_delegation();
         let unconfirmed = Arc::new(AtomicBool::new(false));
-        let mode = if approval.is_some() {
-            TransactionMode::SingleAttempt
-        } else {
-            TransactionMode::ConflictRetry
-        };
-        let callback = Arc::new(callback);
-        let result = transact_owned_with_finality(
+        let mut adapter = VerifiedPackCallbackAdapter::new(callback);
+        let result = transact_starter_erased(
             operation,
             WriteBackend::Embedded,
             mode,
-            move |operation, rollback| {
-                let actor = actor.clone();
-                let approval = approval.clone();
-                let presented = presented.clone();
-                Box::pin(async move {
-                    let mut txn = ConfigApplyTxn::begin_local_owned(
-                        local.node(),
-                        Some(actor),
-                        operation,
-                        rollback,
-                        EmbeddedTransactionPurpose::VerifiedClient,
-                    )
-                    .await?;
-                    txn.pack_approval = approval;
-                    txn.presented_delegation = presented.clone();
-                    Ok(txn)
-                })
-            },
-            move |txn| {
-                let callback = Arc::clone(&callback);
-                Box::pin(async move {
-                    let verified = VerifiedPackTxn { inner: txn };
-                    callback(&verified).await
-                })
-            },
-            Some(unconfirmed.clone()),
+            &mut starter,
+            &mut adapter,
+            Some(Arc::clone(&unconfirmed)),
         )
         .await;
-        result
+        adapter
+            .finish(result)
             .map(expect_committed)
             .map_err(|error| VerifiedPackTransactionError {
                 error,

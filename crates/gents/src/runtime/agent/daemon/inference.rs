@@ -228,6 +228,7 @@ where
             resume_from_history,
             admission,
             capture,
+            in_flight_selection,
             worker,
             ..
         } = inputs;
@@ -236,6 +237,7 @@ where
             request_context_message,
             built,
             replay,
+            prior_file_activity,
             consumed_prompts,
             folded_prompts,
             wake_notifications,
@@ -310,6 +312,7 @@ where
                 self.slot_generation,
                 self.loop_tools.as_slice(),
                 lifecycle.claimed_tool_context()?,
+                in_flight_selection.clone(),
             ))),
             None => None,
         };
@@ -364,7 +367,9 @@ where
                         consumed_prompts: &consumed_prompts,
                         folded_prompts: &folded_prompts,
                         history: &built.messages,
+                        prior_file_activity: &prior_file_activity,
                         wake_notifications: &wake_notifications,
+                        in_flight_selection,
                         worker,
                     },
                     replay,
@@ -383,9 +388,10 @@ where
                     loop_config,
                     loop_history,
                     loop_prompt,
-                    max_turns_provenance,
                 } = prepared?;
                 let mut loop_config = loop_config;
+                loop_config.configuration_guard = in_flight_selection.configuration_guard();
+                loop_config.turn_selection_refresh = in_flight_selection.turn_selection_refresh();
                 loop_config.tool_context = tool_context.clone();
                 loop_config.tool_rebinding = rebinding
                     .as_ref()
@@ -449,7 +455,7 @@ where
                             request_deadline,
                             driven_deadline: self.driven_deadline(),
                             terminal_failure_reason: &terminal_failure_reason,
-                            max_turns_provenance,
+                            in_flight_selection,
                             capture,
                         },
                         stream,

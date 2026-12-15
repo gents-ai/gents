@@ -37,7 +37,7 @@ tower-service.workspace = true
 url.workspace = true
 async-stream = "0.3"
 async-trait = "0.1"
-ring = "0.17"
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 base64.workspace = true
 bytes.workspace = true
 chrono.workspace = true

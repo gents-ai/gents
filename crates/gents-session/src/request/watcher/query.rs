@@ -71,6 +71,7 @@ fn scan_failure(failure: ScopedScanFailure<WatcherScanError>) -> WatcherScanErro
 pub struct PendingRequestScan {
     pub requests: Vec<AgentRequest>,
     pub failures: Vec<WatcherScanError>,
+    pub terminalized_incoherent: Vec<String>,
 }
 
 /// One actor's read phase: its `AgentRequest` view plus everything the merge
@@ -101,7 +102,9 @@ impl DefraWatcher {
     }
 
     pub async fn pending_requests(&self) -> anyhow::Result<Vec<AgentRequest>> {
-        let PendingRequestScan { requests, failures } = self.scan_pending_requests().await?;
+        let PendingRequestScan {
+            requests, failures, ..
+        } = self.scan_pending_requests().await?;
         match failures.into_iter().next() {
             Some(failure) if requests.is_empty() => Err(failure.into()),
             _ => Ok(requests),
@@ -299,10 +302,15 @@ impl DefraWatcher {
         let due_parked = self
             .due_parked_rows(&rows, &wait_metadata, now, &mut health_cache)
             .await;
+        let mut terminalized_incoherent = Vec::new();
         let requests = self
-            .hydrate_and_validate_candidates(&rows, &due_parked, now)
+            .hydrate_and_validate_candidates(&rows, &due_parked, now, &mut terminalized_incoherent)
             .await?;
-        Ok(PendingRequestScan { requests, failures })
+        Ok(PendingRequestScan {
+            requests,
+            failures,
+            terminalized_incoherent,
+        })
     }
 
     /// One actor's read phase, as that Agent: its `AgentRequest` view and the
@@ -698,6 +706,7 @@ impl DefraWatcher {
         rows: &[AgentRequestRow],
         due_parked: &[AgentRequestRow],
         now: chrono::DateTime<chrono::Utc>,
+        terminalized_incoherent: &mut Vec<String>,
     ) -> Result<Vec<AgentRequest>, AgentRequestRowError> {
         let mut quarantined_doc_ids = RapidHashSet::new();
         let mut hydrated_cache = RapidHashMap::new();
@@ -708,7 +717,11 @@ impl DefraWatcher {
             for row in malformed {
                 let Some(doc_id) = &row.doc_id else { continue };
                 if self
-                    .terminalize_incoherent_pending_request(row, "malformed valid_until")
+                    .terminalize_incoherent_pending_request(
+                        row,
+                        "malformed valid_until",
+                        terminalized_incoherent,
+                    )
                     .await
                 {
                     quarantined_doc_ids.insert(doc_id.clone());
@@ -766,6 +779,7 @@ impl DefraWatcher {
                         self.terminalize_incoherent_pending_request(
                             hydrated,
                             &format!("incoherent durable lineage ({error})"),
+                            terminalized_incoherent,
                         )
                         .await;
                         quarantined_doc_ids.insert(doc_id.to_owned());
@@ -796,6 +810,7 @@ impl DefraWatcher {
         &self,
         row: &AgentRequestRow,
         error: &str,
+        terminalized_incoherent: &mut Vec<String>,
     ) -> bool {
         let Some(agent_did) = row.agent_did.as_deref().filter(|did| !did.is_empty()) else {
             tracing::warn!(
@@ -829,8 +844,8 @@ impl DefraWatcher {
                 error = %gents_protocol::error_chain::ErrorChain(&persist_error),
                 "failed to terminalize incoherent AgentRequest",
             ),
-            Ok(crate::request::admission::PendingRejectionOutcome::NotMatched) => {}
-            Ok(crate::request::admission::PendingRejectionOutcome::Terminalized) => {
+            Ok(outcome) if outcome.report() => {
+                terminalized_incoherent.push(row.request_id.clone());
                 tracing::warn!(
                     doc_id = row.doc_id.as_deref().unwrap_or_default(),
                     request_id = %row.request_id,
@@ -839,6 +854,7 @@ impl DefraWatcher {
                 );
                 return true;
             }
+            Ok(_) => {}
         }
         false
     }

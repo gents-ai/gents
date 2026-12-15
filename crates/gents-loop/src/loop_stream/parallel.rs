@@ -34,7 +34,7 @@ where
     })
 }
 
-use super::{tool_dispatch, SessionHook, ToolCall, ToolCallHookAction, ToolDyn};
+use super::{tool_dispatch, DynSessionHook, ToolCall, ToolCallHookAction, ToolDyn};
 use crate::session_hook::ForegroundResult;
 use crate::tool_call_lifecycle::runtime::{CurrentToolRuntimeContext, ToolOutcome};
 use futures::{stream::FuturesUnordered, StreamExt};
@@ -56,18 +56,16 @@ struct Admitted {
     skipped: Option<String>,
 }
 
-pub(super) async fn run_batch<H>(
+#[inline(never)]
+pub(super) async fn run_batch(
     calls: Vec<(ToolCall, String)>,
     tools: Arc<Vec<Box<dyn ToolDyn>>>,
-    hook: Option<Arc<H>>,
+    hook: Option<Arc<dyn DynSessionHook>>,
     scope: Option<CurrentToolRuntimeContext>,
     context: crate::tool::ToolCallEnvelope,
     token_limit: bool,
     handoff: Option<crate::rt::sync::mpsc::UnboundedSender<super::AdmissionWork>>,
-) -> (Vec<BatchResult>, Option<String>)
-where
-    H: SessionHook + 'static,
-{
+) -> (Vec<BatchResult>, Option<String>) {
     let mut admitted = Vec::new();
     for (call, internal_id) in calls {
         let args = super::value_to_json_string(&call.function.arguments);
@@ -457,7 +455,7 @@ mod control_tests {
                 run_batch(
                     calls(actions.len()),
                     tools,
-                    Some(hook.clone()),
+                    Some(hook.clone() as Arc<dyn DynSessionHook>),
                     None,
                     crate::tool::ToolCallEnvelope::default(),
                     false,
@@ -502,7 +500,7 @@ mod control_tests {
         let work = run_batch(
             calls(3),
             tools,
-            Some(hook.clone()),
+            Some(hook.clone() as Arc<dyn DynSessionHook>),
             None,
             crate::tool::ToolCallEnvelope::default(),
             false,
@@ -569,7 +567,7 @@ mod control_tests {
             run_batch(
                 calls(2),
                 tools,
-                Some(hook.clone()),
+                Some(hook.clone() as Arc<dyn DynSessionHook>),
                 None,
                 crate::tool::ToolCallEnvelope::default(),
                 false,
@@ -641,7 +639,7 @@ mod control_tests {
             let (results, termination) = run_batch(
                 calls(actions.len()),
                 tools,
-                Some(hook.clone()),
+                Some(hook.clone() as Arc<dyn DynSessionHook>),
                 None,
                 crate::tool::ToolCallEnvelope::default(),
                 false,

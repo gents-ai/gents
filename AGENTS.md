@@ -147,7 +147,7 @@ an exception names its file, its exact count and its reason.
 | Every Rust file under `src/` or `tests/` is compiled by a target (no dead source). | `every_rust_source_is_compiled` |
 | Tests never touch the host's service manager: whatever reaches `gents-service` or spawns `gents` enables its `test-home-guard` from dev-dependencies. | `service_isolation_stays_test_only`, `tests_reaching_the_service_manager_are_isolated` |
 | One integration binary per crate (`tests/integration.rs` with `#[path]` modules); separate binaries only for process-wide state, listed with the reason. | `integration_tests_share_one_binary_per_crate` |
-| TLS and crypto stay unified on `ring`; duplicate crypto and Wasmtime/Cranelift majors in `Cargo.lock` only shrink. | `single_tls_crypto_provider`, `crypto_major_versions_only_shrink`, `wasmtime_and_cranelift_duplicates_only_shrink` |
+| TLS and crypto stay unified on `aws-lc-rs`; duplicate crypto and Wasmtime/Cranelift majors in `Cargo.lock` only shrink. | `single_tls_crypto_provider`, `crypto_major_versions_only_shrink`, `wasmtime_and_cranelift_duplicates_only_shrink` |
 | Log with `tracing`, never `println!`. | review |
 
 DefraDB's execution boundaries hold: autocommit prepares remote inputs on the

@@ -178,6 +178,8 @@ export function PluginAccessPrompt() {
                   {shortPath(question.subject.cwd, { home })}
                 </span>
                 .
+                {question.subject.networkMode === "loopback" &&
+                  " Network access is limited to localhost. On macOS, servers listening on all interfaces may accept LAN connections."}
               </>
             ) : null}
           </DialogDescription>

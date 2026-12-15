@@ -45,10 +45,7 @@ import {
 } from "@gents/ui/components/collapsible";
 
 import { ActivityLine } from "./Thinking";
-import {
-  CreditsRequiredNotice,
-  useAgentInference,
-} from "./session/CreditsRequiredNotice";
+import { CreditsRequiredNotice } from "./session/CreditsRequiredNotice";
 import { activityStatus } from "./activity-status";
 import { AgentInitials } from "./parts";
 import { AnswerText } from "./AnswerText";
@@ -785,21 +782,9 @@ export const TranscriptPanel = memo(function TranscriptPanel({
 
   const latest = session?.latestRequestOutcome;
   const running = inFlight && rows.joined;
-  const { profile: agentProfile } = useAgentInference(
-    session?.nodeDid ?? null,
-    session?.agentDid ?? null,
-  );
   const creditsRequired =
-    running &&
-    !stopping &&
-    session?.inferenceActivity === "credits_required" &&
-    (session.inferenceRefusedModel ?? agentProfile?.model_name) ===
-      agentProfile?.model_name;
-  const observed = inferenceActivityStatus(
-    session?.inferenceActivity === "credits_required" && !creditsRequired
-      ? "awaiting_provider"
-      : session?.inferenceActivity,
-  );
+    running && !stopping && session?.inferenceActivity === "credits_required";
+  const observed = inferenceActivityStatus(session?.inferenceActivity);
   const status = running
     ? stopping
       ? "Stopping…"
@@ -1407,6 +1392,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                           <CreditsRequiredNotice
                             nodeDid={session?.nodeDid ?? null}
                             agentDid={session?.agentDid ?? null}
+                            refusedModel={session?.inferenceRefusedModel ?? null}
                           />
                         ) : (
                           <ActivityLine status={status} />
