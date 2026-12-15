@@ -55,9 +55,87 @@ pub enum QuestionError {
     PromptNotAllowed,
     #[error("recommended_order needs multi_select and lists every option id exactly once")]
     RecommendedOrder,
+    #[error("answer names unknown option {0:?}")]
+    UnknownOption(String),
+    #[error("answer repeats option {0:?}")]
+    RepeatedSelection(String),
+    #[error("answer selects more than one option of a single-select question")]
+    MultipleSelected,
+    #[error("question does not accept a free-text answer")]
+    FreeTextNotAllowed,
+    #[error("answer selects nothing; choose an option or write an answer")]
+    Empty,
+    #[error("answer this question; only an optional question can be skipped")]
+    SkipNotAllowed,
+    #[error("send either Skip or an answer, not both")]
+    SkipHasAnswer,
+    #[error("payload is not a question: {0}")]
+    Decode(String),
 }
 
 impl Question {
+    pub fn from_payload(payload: &str) -> Result<Self, QuestionError> {
+        let question: Self = serde_json::from_str(payload)
+            .map_err(|error| QuestionError::Decode(error.to_string()))?;
+        question.validate()?;
+        Ok(question)
+    }
+
+    pub fn reply_content(
+        &self,
+        title: &str,
+        answer: &QuestionResponse,
+    ) -> Result<String, QuestionError> {
+        self.validate()?;
+        let free_text = answer
+            .free_text
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty());
+        if answer.skip {
+            if !self.optional {
+                return Err(QuestionError::SkipNotAllowed);
+            }
+            if !answer.option_ids.is_empty() || free_text.is_some() {
+                return Err(QuestionError::SkipHasAnswer);
+            }
+            return Ok(format!("Skipped optional decision on {}.", title.trim()));
+        }
+        if free_text.is_some() && !self.allow_free_text {
+            return Err(QuestionError::FreeTextNotAllowed);
+        }
+        if answer.option_ids.len() > 1 && !self.multi_select {
+            return Err(QuestionError::MultipleSelected);
+        }
+        let mut chosen: Vec<&QuestionOption> = Vec::with_capacity(answer.option_ids.len());
+        for id in &answer.option_ids {
+            let option = self
+                .options
+                .iter()
+                .find(|option| option.id.trim() == id.trim())
+                .ok_or_else(|| QuestionError::UnknownOption(id.clone()))?;
+            if chosen.iter().any(|seen| seen.id == option.id) {
+                return Err(QuestionError::RepeatedSelection(id.clone()));
+            }
+            chosen.push(option);
+        }
+        let choice = match (chosen.is_empty(), free_text) {
+            (true, None) => return Err(QuestionError::Empty),
+            (true, Some(_)) => "Other".to_owned(),
+            (false, _) => chosen
+                .iter()
+                .map(|option| format!("{} ({})", option.label.trim(), option.id.trim()))
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        let mut content = format!("Decision on {}: {choice}", title.trim());
+        if let Some(note) = free_text {
+            content.push_str("\n\n");
+            content.push_str(note);
+        }
+        Ok(content)
+    }
+
     pub fn validate(&self) -> Result<(), QuestionError> {
         if self.prompt.trim().is_empty() {
             return Err(QuestionError::EmptyPrompt);
