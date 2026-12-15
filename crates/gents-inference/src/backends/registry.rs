@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
+use futures::future::BoxFuture;
 
 pub const HEALTHY_PROBE_STATUS: &str = "healthy";
 
@@ -862,96 +863,107 @@ pub async fn discover_runtime_backend_models(
     access: &gents_store::config_client::ConfigAccess,
     backend: &InferenceBackend,
 ) -> Result<Vec<AdvertisedModel>> {
-    let current = access
-        .transact_readonly("backend_registry.discovery_authorize", |txn| {
-            Box::pin(async move {
-                gents_documents::load_inference_backend_in_txn(
-                    txn,
-                    &backend.node_did,
-                    &backend.backend_id,
-                )
-                .await?
-                .context("selected backend is unavailable")
+    discover_runtime_backend_models_boxed(access, backend).await
+}
+
+#[inline(never)]
+fn discover_runtime_backend_models_boxed<'a>(
+    access: &'a gents_store::config_client::ConfigAccess,
+    backend: &'a InferenceBackend,
+) -> BoxFuture<'a, Result<Vec<AdvertisedModel>>> {
+    Box::pin(async move {
+        let current = access
+            .transact_readonly("backend_registry.discovery_authorize", |txn| {
+                Box::pin(async move {
+                    gents_documents::load_inference_backend_in_txn(
+                        txn,
+                        &backend.node_did,
+                        &backend.backend_id,
+                    )
+                    .await?
+                    .context("selected backend is unavailable")
+                })
             })
-        })
-        .await?;
-    anyhow::ensure!(
-        current.provider_kind == backend.provider_kind
-            && current.endpoint == backend.endpoint
-            && current.auth == backend.auth
-            && current.enabled,
-        "selected backend changed or is unavailable"
-    );
-    let node = access
-        .local_node()
-        .context("runtime credential resolver unavailable")?;
-    if let Some(actor_did) = access.actor_did() {
-        let active = gents_store::identity::agent_dispatch_tenant_active(
+            .await?;
+        anyhow::ensure!(
+            current.provider_kind == backend.provider_kind
+                && current.endpoint == backend.endpoint
+                && current.auth == backend.auth
+                && current.enabled,
+            "selected backend changed or is unavailable"
+        );
+        let node = access
+            .local_node()
+            .context("runtime credential resolver unavailable")?;
+        if let Some(actor_did) = access.actor_did() {
+            let active = gents_store::identity::agent_dispatch_tenant_active(
+                node,
+                &backend.node_did,
+                &actor_did,
+            )
+            .await
+            .context("verifying active tenant for backend discovery")?;
+            anyhow::ensure!(
+                active,
+                "TenantSuspended: caller {actor_did} belongs to a suspended or unregistered tenant"
+            );
+        }
+        backend.validate()?;
+        let discovery_timeout =
+            std::time::Duration::from_secs(backend.effective_discovery_timeout_secs() as u64);
+        let connect_timeout =
+            std::time::Duration::from_secs(backend.effective_connect_timeout_secs() as u64)
+                .min(discovery_timeout);
+        let client = gents_protocol::graphql::http_client_builder()?
+            .no_redirect()
+            .connect_timeout(connect_timeout)
+            .timeout(discovery_timeout)
+            .build()?;
+        let oauth_credential = if backend.auth.uses_node_oauth() {
+            let context = crate::backends::health::OAuthProbeContext {
+                node: node.clone(),
+                node_did: &backend.node_did,
+            };
+            Some(
+                crate::backends::health::oauth::oauth_credential_for_probe(&context, backend)
+                    .await
+                    .map_err(|_| anyhow::anyhow!("subscription credential is unavailable"))?,
+            )
+        } else {
+            None
+        };
+        let auth = crate::auth::credential::resolve_runtime_backend_auth(
             node,
             &backend.node_did,
-            &actor_did,
+            backend.provider_kind,
+            &backend.endpoint,
+            &backend.auth,
+        )
+        .await?;
+        let api_key = if oauth_credential.is_some() {
+            None
+        } else {
+            auth.probe_key()?
+        };
+        let models = crate::backends::provider::discover_models(
+            &client,
+            backend.provider_kind,
+            &backend.endpoint,
+            api_key.as_deref(),
+            oauth_credential.as_ref(),
+            backend.client_version.as_deref(),
         )
         .await
-        .context("verifying active tenant for backend discovery")?;
-        anyhow::ensure!(
-            active,
-            "TenantSuspended: caller {actor_did} belongs to a suspended or unregistered tenant"
-        );
-    }
-    backend.validate()?;
-    let discovery_timeout =
-        std::time::Duration::from_secs(backend.effective_discovery_timeout_secs() as u64);
-    let connect_timeout =
-        std::time::Duration::from_secs(backend.effective_connect_timeout_secs() as u64)
-            .min(discovery_timeout);
-    let client = gents_protocol::graphql::http_client_builder()?
-        .no_redirect()
-        .connect_timeout(connect_timeout)
-        .timeout(discovery_timeout)
-        .build()?;
-    let oauth_credential = if backend.auth.uses_node_oauth() {
-        let context = crate::backends::health::OAuthProbeContext {
-            node: node.clone(),
-            node_did: &backend.node_did,
-        };
-        Some(
-            crate::backends::health::oauth::oauth_credential_for_probe(&context, backend)
-                .await
-                .map_err(|_| anyhow::anyhow!("subscription credential is unavailable"))?,
-        )
-    } else {
-        None
-    };
-    let auth = crate::auth::credential::resolve_runtime_backend_auth(
-        node,
-        &backend.node_did,
-        backend.provider_kind,
-        &backend.endpoint,
-        &backend.auth,
-    )
-    .await?;
-    let api_key = if oauth_credential.is_some() {
-        None
-    } else {
-        auth.probe_key()?
-    };
-    let models = crate::backends::provider::discover_models(
-        &client,
-        backend.provider_kind,
-        &backend.endpoint,
-        api_key.as_deref(),
-        oauth_credential.as_ref(),
-        backend.client_version.as_deref(),
-    )
-    .await
-    .map_err(|error| {
-        if matches!(&backend.auth, BackendAuth::Credential { .. }) || oauth_credential.is_some() {
-            anyhow::anyhow!("backend discovery failed")
-        } else {
-            error
-        }
-    })?;
-    Ok(models)
+        .map_err(|error| {
+            if matches!(&backend.auth, BackendAuth::Credential { .. }) || oauth_credential.is_some()
+            {
+                anyhow::anyhow!("backend discovery failed")
+            } else {
+                error
+            }
+        })?;
+        Ok(models)
+    })
 }
 
 #[derive(Debug, thiserror::Error)]

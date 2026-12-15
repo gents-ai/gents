@@ -271,61 +271,74 @@ impl ConfigApplyTxn<'_> {
         change: &OwnerStagedChange,
         grant: bool,
     ) -> Result<()> {
-        let staged = StagedRelation::of(change)?;
-        match &self.backend {
-            TxnBackend::Embedded { .. } if !self.has_pack_interpreter() => {
-                self.change_owner_staged(
-                    staged.collection,
-                    &staged.doc_id,
-                    staged.relation,
-                    &staged.target,
-                    !grant,
-                    &staged.authority,
-                )
-                .await
-            }
-            TxnBackend::Http { endpoint, .. } if !endpoint.replays_pack() => {
-                if grant {
-                    return self.queue_relationship_grant(ConfigRelationshipGrant::OwnerStaged {
-                        change: change.clone(),
-                    });
+        self.request_owner_staged_boxed(change, grant).await
+    }
+
+    #[inline(never)]
+    fn request_owner_staged_boxed<'a>(
+        &'a self,
+        change: &'a OwnerStagedChange,
+        grant: bool,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let staged = StagedRelation::of(change)?;
+            match &self.backend {
+                TxnBackend::Embedded { .. } if !self.has_pack_interpreter() => {
+                    self.change_owner_staged(
+                        staged.collection,
+                        &staged.doc_id,
+                        staged.relation,
+                        &staged.target,
+                        !grant,
+                        &staged.authority,
+                    )
+                    .await
                 }
-                {
-                    let mut revocations = self
-                        .owner_staged_revocations
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    match &mut *revocations {
-                        OwnerStagedRevocations::Send => {}
-                        OwnerStagedRevocations::Plan(planned) => {
-                            planned.push(change.clone());
-                            return Ok(());
-                        }
-                        OwnerStagedRevocations::Write { derived, .. } => {
-                            derived.push(change.clone());
-                            return Ok(());
+                TxnBackend::Http { endpoint, .. } if !endpoint.replays_pack() => {
+                    if grant {
+                        return self.queue_relationship_grant(
+                            ConfigRelationshipGrant::OwnerStaged {
+                                change: change.clone(),
+                            },
+                        );
+                    }
+                    {
+                        let mut revocations = self
+                            .owner_staged_revocations
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        match &mut *revocations {
+                            OwnerStagedRevocations::Send => {}
+                            OwnerStagedRevocations::Plan(planned) => {
+                                planned.push(change.clone());
+                                return Ok(());
+                            }
+                            OwnerStagedRevocations::Write { derived, .. } => {
+                                derived.push(change.clone());
+                                return Ok(());
+                            }
                         }
                     }
+                    super::super::owner_staged_route::request(endpoint, change, false).await
                 }
-                super::super::owner_staged_route::request(endpoint, change, false).await
+                // A hosted pack's relationship changes are replayed through its
+                // interpreter on the runtime, which native ACP decides as the
+                // requester; pairing readers are never pack relationships.
+                _ if staged.authority == Authority::PairingNode => {
+                    Err(ConfigClientError::LocalAccessRequired)
+                }
+                _ => {
+                    self.change_document_relationship(
+                        staged.collection,
+                        &staged.doc_id,
+                        staged.relation,
+                        &staged.target,
+                        !grant,
+                    )
+                    .await
+                }
             }
-            // A hosted pack's relationship changes are replayed through its
-            // interpreter on the runtime, which native ACP decides as the
-            // requester; pairing readers are never pack relationships.
-            _ if staged.authority == Authority::PairingNode => {
-                Err(ConfigClientError::LocalAccessRequired)
-            }
-            _ => {
-                self.change_document_relationship(
-                    staged.collection,
-                    &staged.doc_id,
-                    staged.relation,
-                    &staged.target,
-                    !grant,
-                )
-                .await
-            }
-        }
+        })
     }
 
     pub(super) async fn change_owner_staged(

@@ -1,3 +1,4 @@
+use futures::future::BoxFuture;
 use serde_json::Value;
 use std::sync::atomic::Ordering;
 
@@ -54,48 +55,51 @@ impl ConfigApplyTxn<'_> {
             || matches!(&self.backend, TxnBackend::Http { endpoint, .. } if endpoint.pack_replay.is_some())
     }
 
-    pub(super) async fn apply_pack_interpreter_effect(
-        &self,
+    #[inline(never)]
+    pub(super) fn apply_pack_interpreter_effect<'a>(
+        &'a self,
         mutation: PackMutation,
-    ) -> Result<Value> {
-        self.client_signed_write_dispatched
-            .store(true, Ordering::Release);
-        if let Some(approval) = &self.pack_approval {
-            let history = match &mutation {
-                PackMutation::Create { .. } => None,
-                PackMutation::Update { doc_id, .. } | PackMutation::Delete { doc_id, .. } => {
-                    let request = db::stream::signing::update::history_request(doc_id);
-                    Some(
-                        self.execute_with_variables(
-                            &request.query,
-                            &request.variables.unwrap_or_else(|| serde_json::json!({})),
+    ) -> BoxFuture<'a, Result<Value>> {
+        Box::pin(async move {
+            self.client_signed_write_dispatched
+                .store(true, Ordering::Release);
+            if let Some(approval) = &self.pack_approval {
+                let history = match &mutation {
+                    PackMutation::Create { .. } => None,
+                    PackMutation::Update { doc_id, .. } | PackMutation::Delete { doc_id, .. } => {
+                        let request = db::stream::signing::update::history_request(doc_id);
+                        Some(
+                            self.execute_with_variables(
+                                &request.query,
+                                &request.variables.unwrap_or_else(|| serde_json::json!({})),
+                            )
+                            .await?,
                         )
-                        .await?,
-                    )
-                }
-            };
-            let evidence = approval
-                .approver
-                .approve_graph(self, &mutation, history)
-                .await?;
-            let actor = self
-                .actor_did()
-                .ok_or(ConfigClientError::RelationshipActorRequired)?;
-            let graph = verify_pack_evidence(self, actor, &approval.scope, &mutation, evidence)
-                .await
-                .map_err(|error| ConfigClientError::PackEvidence(Box::new(error)))?;
-            let value = apply_pack_evidence(self, &mutation, graph)
-                .await
-                .map_err(|error| ConfigClientError::PackEvidence(Box::new(error)))?;
-            approval.approver.graph_applied(&value).await?;
-            return Ok(value);
-        }
-        if let TxnBackend::Http { endpoint, .. } = &self.backend {
-            if let Some(replay) = &endpoint.pack_replay {
-                return Ok(replay.0.apply_graph(&mutation).await?);
+                    }
+                };
+                let evidence = approval
+                    .approver
+                    .approve_graph(self, &mutation, history)
+                    .await?;
+                let actor = self
+                    .actor_did()
+                    .ok_or(ConfigClientError::RelationshipActorRequired)?;
+                let graph = verify_pack_evidence(self, actor, &approval.scope, &mutation, evidence)
+                    .await
+                    .map_err(|error| ConfigClientError::PackEvidence(Box::new(error)))?;
+                let value = apply_pack_evidence(self, &mutation, graph)
+                    .await
+                    .map_err(|error| ConfigClientError::PackEvidence(Box::new(error)))?;
+                approval.approver.graph_applied(&value).await?;
+                return Ok(value);
             }
-        }
-        Err(ConfigClientError::EmbeddedAccessRequired)
+            if let TxnBackend::Http { endpoint, .. } = &self.backend {
+                if let Some(replay) = &endpoint.pack_replay {
+                    return Ok(replay.0.apply_graph(&mutation).await?);
+                }
+            }
+            Err(ConfigClientError::EmbeddedAccessRequired)
+        })
     }
 
     pub(super) async fn apply_pack_interpreter_relationship(

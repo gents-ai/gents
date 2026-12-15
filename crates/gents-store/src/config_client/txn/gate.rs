@@ -272,9 +272,7 @@ impl LocalConfigAccess {
                     .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(result);
             })
         }));
-        receive
-            .await
-            .map_err(|error| E::from(ConfigClientError::OwnedOperationEnded(error)))?;
+        await_owned_erased(receive).await.map_err(E::from)?;
         let result = slot
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -320,6 +318,18 @@ impl LocalConfigAccess {
         .detach();
         receive
     }
+}
+
+#[inline(never)]
+fn await_owned_erased(
+    receive: nuclei::sync::oneshot::Receiver<()>,
+) -> std::pin::Pin<Box<dyn Future<Output = std::result::Result<(), ConfigClientError>> + Send + Sync>>
+{
+    Box::pin(async move {
+        receive
+            .await
+            .map_err(ConfigClientError::OwnedOperationEnded)
+    })
 }
 
 pub(super) fn require_mutation_signer(

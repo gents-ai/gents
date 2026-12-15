@@ -1,3 +1,4 @@
+use futures::future::BoxFuture;
 use gents_protocol::delegation_audience::HeldRecord;
 use gents_protocol::graphql::GraphqlRequestOptions;
 use serde_json::Value;
@@ -32,29 +33,32 @@ pub(super) async fn http_client() -> Result<&'static net::http::Client> {
         .await
 }
 
-pub(super) async fn auto_commit(
-    endpoint: &GraphqlEndpoint,
-    mutation: &str,
-    variables: Option<&Value>,
-) -> Result<Value> {
-    if !super::client_signed_agent::ordinary_mutation_allowed(
-        endpoint.client_signed_agent_creates,
-        true,
-    ) {
-        return Err(ConfigClientError::ClientUnsignedMutationUnsupported);
-    }
-    let body = match variables {
-        Some(variables) => serde_json::json!({"query": mutation, "variables": variables}),
-        None => serde_json::json!({"query": mutation}),
-    };
-    match auto_commit_once(endpoint, &body).await? {
-        (Err(refused), false, presented)
-            if recovers_window(endpoint, &refused, &presented).await? =>
-        {
-            auto_commit_once(endpoint, &body).await?.0
+#[inline(never)]
+pub(super) fn auto_commit<'a>(
+    endpoint: &'a GraphqlEndpoint,
+    mutation: &'a str,
+    variables: Option<&'a Value>,
+) -> BoxFuture<'a, Result<Value>> {
+    Box::pin(async move {
+        if !super::client_signed_agent::ordinary_mutation_allowed(
+            endpoint.client_signed_agent_creates,
+            true,
+        ) {
+            return Err(ConfigClientError::ClientUnsignedMutationUnsupported);
         }
-        (answered, _, _) => answered,
-    }
+        let body = match variables {
+            Some(variables) => serde_json::json!({"query": mutation, "variables": variables}),
+            None => serde_json::json!({"query": mutation}),
+        };
+        match auto_commit_once(endpoint, &body).await? {
+            (Err(refused), false, presented)
+                if recovers_window(endpoint, &refused, &presented).await? =>
+            {
+                auto_commit_once(endpoint, &body).await?.0
+            }
+            (answered, _, _) => answered,
+        }
+    })
 }
 
 /// Whether `error` is a delegation DefraDB refused for its window, which the

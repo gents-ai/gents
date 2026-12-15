@@ -187,51 +187,54 @@ impl ConfigAccess {
         .await
     }
 
-    async fn execute_local_read(
-        node: &EmbeddedNode,
-        document: &str,
+    #[inline(never)]
+    fn execute_local_read<'a>(
+        node: &'a EmbeddedNode,
+        document: &'a str,
         variables: Option<Value>,
-        operation: &str,
+        operation: &'a str,
         context: defra_core::RequestContext,
         managed_agent: bool,
-    ) -> Result<defra_node::QueryResponse> {
-        let started = Instant::now();
-        let actor = context
-            .identity()
-            .map(identity::Did::new)
-            .transpose()
-            .map_err(ConfigClientError::RelationshipTargetIdentity)?;
-        let mut request = query::QueryRequest::new(document)
-            .with_identity(actor)
-            .with_context(context);
-        if let Some(variables) = variables {
-            request = request.with_variables(variables);
-        }
-        if managed_agent {
-            request = crate::identity::ManagedAgentSigner::deny_dac_bypass(request);
-        }
-        let (acp_timer, acp_collection) =
-            crate::acp_telemetry::AcpOpTimer::start_graphql(&request.query);
-        let acp_collection = acp_collection.to_owned();
-        let response = node.execute_request(request).await;
-        acp_timer.finish_for_node(node, &acp_collection, "", !response.has_errors());
-        let elapsed = started.elapsed();
-        if elapsed > Duration::from_secs(1) {
-            tracing::warn!(
-                target: super::TRACING_TARGET,
-                operation,
-                elapsed_ms = elapsed.as_millis() as u64,
-                "DefraDB GraphQL completed"
-            );
-        } else {
-            tracing::debug!(
-                target: super::TRACING_TARGET,
-                operation,
-                elapsed_ms = elapsed.as_millis() as u64,
-                "DefraDB GraphQL completed"
-            );
-        }
-        Ok(response)
+    ) -> BoxFuture<'a, Result<defra_node::QueryResponse>> {
+        Box::pin(async move {
+            let started = Instant::now();
+            let actor = context
+                .identity()
+                .map(identity::Did::new)
+                .transpose()
+                .map_err(ConfigClientError::RelationshipTargetIdentity)?;
+            let mut request = query::QueryRequest::new(document)
+                .with_identity(actor)
+                .with_context(context);
+            if let Some(variables) = variables {
+                request = request.with_variables(variables);
+            }
+            if managed_agent {
+                request = crate::identity::ManagedAgentSigner::deny_dac_bypass(request);
+            }
+            let (acp_timer, acp_collection) =
+                crate::acp_telemetry::AcpOpTimer::start_graphql(&request.query);
+            let acp_collection = acp_collection.to_owned();
+            let response = node.execute_request(request).await;
+            acp_timer.finish_for_node(node, &acp_collection, "", !response.has_errors());
+            let elapsed = started.elapsed();
+            if elapsed > Duration::from_secs(1) {
+                tracing::warn!(
+                    target: super::TRACING_TARGET,
+                    operation,
+                    elapsed_ms = elapsed.as_millis() as u64,
+                    "DefraDB GraphQL completed"
+                );
+            } else {
+                tracing::debug!(
+                    target: super::TRACING_TARGET,
+                    operation,
+                    elapsed_ms = elapsed.as_millis() as u64,
+                    "DefraDB GraphQL completed"
+                );
+            }
+            Ok(response)
+        })
     }
 
     pub async fn write(&self, operation: &'static str, mutation: &str) -> Result<Value> {
