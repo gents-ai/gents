@@ -26,7 +26,7 @@ impl ClientRuntime {
             .iter()
             .find(|connection| connection.node_did == node_did)
             .is_some_and(|connection| {
-                gents::client_runtime::hosted_runtime_home(connection).is_ok()
+                gents_observe::client_runtime::hosted_runtime_home(connection).is_ok()
             });
         gents_observe::session_review::undo::undo_file(
             &self.review_access(node_did)?,
