@@ -844,3 +844,50 @@ async fn an_unread_status_holds_back_only_files() -> Result<()> {
     );
     studio.shutdown().await
 }
+
+const TAKEN_BACK: &str = "This was taken back before it was sent.";
+
+/// Taking a message back before this device saved it keeps it from going out.
+#[nuclei::test(threads = 4)]
+async fn a_message_taken_back_before_it_is_saved_never_goes_out() -> Result<()> {
+    let studio = Studio::start().await?;
+    let core = &studio.core;
+    studio.online(Some(4)).await?;
+    assert_eq!(
+        core.withdraw_submission(studio.node(), "early-session", "early")
+            .await?,
+        SubmissionWithdrawal::Withdrawn
+    );
+    let sent = core
+        .send_message(studio.message("early", Default::default()))
+        .await
+        .expect_err("a message taken back is not sent");
+    assert!(format!("{sent:#}").contains(TAKEN_BACK), "{sent:#}");
+    assert!(studio.arrived().await?.is_empty());
+    assert!(studio.pending().await?.is_empty());
+    studio.shutdown().await
+}
+
+/// A send whose signed create was handed on may land after the runtime said it
+/// does not have it, so taking it back cannot promise it never arrives.
+#[nuclei::test(threads = 4)]
+async fn a_send_that_may_be_on_its_way_is_not_reported_taken_back() -> Result<()> {
+    let studio = Studio::start().await?;
+    let core = &studio.core;
+    saved(
+        core.send_message(studio.message("sent", Default::default()))
+            .await,
+    );
+    let record = studio.pending().await?.remove(0);
+    outbox::prepare(&core.node_arc(), &record, "a signed create on its way").await?;
+    studio.online(Some(4)).await?;
+    assert_eq!(
+        core.withdraw_submission(studio.node(), "sent-session", "sent")
+            .await?,
+        SubmissionWithdrawal::WithdrawnUnasked
+    );
+    assert!(studio.pending().await?.is_empty());
+    core.deliver_authored_for(studio.node()).await?;
+    assert!(studio.arrived().await?.is_empty());
+    studio.shutdown().await
+}

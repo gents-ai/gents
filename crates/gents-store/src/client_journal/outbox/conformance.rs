@@ -10,15 +10,15 @@ fn token(reservation: Reservation) -> String {
 
 #[test]
 fn authored_outbox_transitions_follow_the_model() {
-    for case in gents_lean_vocab::families::client_delegation_outbox_reservation::cases() {
-        let input = &case.input;
-        case.check(token(reserve_decision(
+    gents_lean_vocab::families::client_authored_outbox_reserve::replay(|input| {
+        reserve_decision(
             input.local_signer,
             input.binding_valid,
             input.retained_exists,
             input.same,
-        )));
-    }
+            input.taken_back,
+        )
+    });
     for case in gents_lean_vocab::families::client_delegation_outbox_preparation::cases() {
         let input = &case.input;
         case.check(token(prepare_decision(
@@ -54,6 +54,12 @@ fn authored_outbox_transitions_follow_the_model() {
         case.check(select(&pending, input.takes_files, input.steer.as_deref()).map(str::to_owned));
     }
     gents_lean_vocab::families::client_authored_outbox_withdraw::replay(|input| {
-        withdraw_decision(input.binding_matches, input.retained_exists, input.pending)
+        withdraw_decision(
+            input.binding_matches,
+            input.retained_exists,
+            input.pending,
+            input.taken_back,
+            input.sent,
+        )
     });
 }

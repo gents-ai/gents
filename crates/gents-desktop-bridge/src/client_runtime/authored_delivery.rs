@@ -32,8 +32,8 @@ impl SavedForDelivery {
 pub enum SubmissionWithdrawal {
     /// Taken back; the runtime was asked and does not have it.
     Withdrawn,
-    /// Taken back while the runtime could not be asked: it may have it, when
-    /// only its reply was lost.
+    /// Taken back, but it may still arrive: the runtime could not be asked, or
+    /// a send of it was already on its way.
     WithdrawnUnasked,
     /// The runtime has it; nothing was removed.
     Delivered,
@@ -218,11 +218,11 @@ impl ClientRuntime {
             return Ok(receipt);
         }
         match outbox::lookup(&self.node, &record.client_did, &record.node_did, id).await? {
-            None => anyhow::bail!("This was taken back before it was sent."),
             Some(saved) if saved.pending => {
                 Err(unread.unwrap_or_else(|| self.files_refused(&record.node_did).into()))
             }
-            Some(_) => self.deliver_authored_record(record).await,
+            Some(saved) if saved.withdrawn.is_none() => self.deliver_authored_record(record).await,
+            _ => Err(outbox::OutboxError::Withdrawn.into()),
         }
     }
 
@@ -353,7 +353,9 @@ impl ClientRuntime {
         Ok(
             match outbox::withdraw(&self.node, client, node_did, submission_id).await? {
                 outbox::Withdrawal::Withdrawn if asked.is_some() => SubmissionWithdrawal::Withdrawn,
-                outbox::Withdrawal::Withdrawn => SubmissionWithdrawal::WithdrawnUnasked,
+                outbox::Withdrawal::Withdrawn | outbox::Withdrawal::InDoubt => {
+                    SubmissionWithdrawal::WithdrawnUnasked
+                }
                 outbox::Withdrawal::Delivered => SubmissionWithdrawal::Delivered,
                 outbox::Withdrawal::Refused => return Err(outbox::OutboxError::Binding.into()),
             },

@@ -118,23 +118,6 @@ def accessStanding : Family AccessStandingInput String where
     ClientRuntimeAccess.standing (savedAnswer i.saved) (connectionStatus i.status)
 
 
-structure OutboxReservationInput where
-  localSigner : Bool
-  bindingValid : Bool
-  retainedExists : Bool
-  same : Bool
-  deriving ToJson
-
-@[conformance_family]
-def outboxReservation : Family OutboxReservationInput String where
-  inputs := [false, true].flatMap fun localSigner =>
-    [false, true].flatMap fun bindingValid =>
-        [false, true].flatMap fun retainedExists =>
-            [false, true].map fun same =>
-                { localSigner, bindingValid, retainedExists, same }
-  model := fun i => ClientAuthoredOutbox.reservationToken <|
-    ClientAuthoredOutbox.reserve i.localSigner i.bindingValid i.retainedExists i.same
-
 structure OutboxPreparationInput where
   bindingMatches : Bool
   pending : Bool

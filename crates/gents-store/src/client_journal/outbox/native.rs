@@ -140,12 +140,31 @@ async fn offline_authored_intents_retain_order_binding_and_preparation_after_reo
     for _ in 0..2 {
         assert_eq!(
             take_back(client.did(), "offline-goal").await?,
+            Withdrawal::InDoubt
+        );
+        let tombstone = kept("offline-goal")
+            .await?
+            .expect("the identity stays taken back");
+        assert!(!tombstone.pending && tombstone.payload.is_none());
+    }
+    assert!(matches!(
+        reserve(&node, client.did(), &goal).await,
+        Err(OutboxError::Withdrawn)
+    ));
+    let mut early = chat.clone();
+    if let AuthoredSubmission::Chat(input) = &mut early {
+        input.request_id = Some("never-saved".into());
+    }
+    for _ in 0..2 {
+        assert_eq!(
+            take_back(client.did(), "never-saved").await?,
             Withdrawal::Withdrawn
         );
-        assert!(kept("offline-goal").await?.is_none());
     }
-    let again = reserve(&node, client.did(), &goal).await?;
-    assert!(again.pending && again.prepared.is_none());
+    assert!(matches!(
+        reserve(&node, client.did(), &early).await,
+        Err(OutboxError::Withdrawn)
+    ));
     node.shutdown().await?;
     Ok(())
 }

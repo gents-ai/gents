@@ -12,18 +12,80 @@ acknowledge_table ==
 acknowledge(binding_matches, runtime_confirmed) ==
   acknowledge_table[<<binding_matches, runtime_confirmed>>]
 
+\* Lean `ClientAuthoredOutbox.reserve`.
+reserve_table ==
+  (((((<<FALSE, FALSE, FALSE, FALSE, FALSE>> :> "refused"
+       @@ <<FALSE, FALSE, FALSE, FALSE, TRUE>> :> "refused")
+      @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE>> :> "refused"
+          @@ <<FALSE, FALSE, FALSE, TRUE, TRUE>> :> "refused"))
+     @@ ((<<FALSE, FALSE, TRUE, FALSE, FALSE>> :> "refused"
+          @@ <<FALSE, FALSE, TRUE, FALSE, TRUE>> :> "refused")
+         @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE>> :> "refused"
+             @@ <<FALSE, FALSE, TRUE, TRUE, TRUE>> :> "refused")))
+    @@ (((<<FALSE, TRUE, FALSE, FALSE, FALSE>> :> "refused"
+          @@ <<FALSE, TRUE, FALSE, FALSE, TRUE>> :> "refused")
+         @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE>> :> "refused"
+             @@ <<FALSE, TRUE, FALSE, TRUE, TRUE>> :> "refused"))
+        @@ ((<<FALSE, TRUE, TRUE, FALSE, FALSE>> :> "refused"
+             @@ <<FALSE, TRUE, TRUE, FALSE, TRUE>> :> "refused")
+            @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE>> :> "refused"
+                @@ <<FALSE, TRUE, TRUE, TRUE, TRUE>> :> "refused"))))
+   @@ ((((<<TRUE, FALSE, FALSE, FALSE, FALSE>> :> "refused"
+          @@ <<TRUE, FALSE, FALSE, FALSE, TRUE>> :> "refused")
+         @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE>> :> "refused"
+             @@ <<TRUE, FALSE, FALSE, TRUE, TRUE>> :> "refused"))
+        @@ ((<<TRUE, FALSE, TRUE, FALSE, FALSE>> :> "refused"
+             @@ <<TRUE, FALSE, TRUE, FALSE, TRUE>> :> "refused")
+            @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE>> :> "refused"
+                @@ <<TRUE, FALSE, TRUE, TRUE, TRUE>> :> "refused")))
+       @@ (((<<TRUE, TRUE, FALSE, FALSE, FALSE>> :> "insert"
+             @@ <<TRUE, TRUE, FALSE, FALSE, TRUE>> :> "withdrawn")
+            @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE>> :> "insert"
+                @@ <<TRUE, TRUE, FALSE, TRUE, TRUE>> :> "withdrawn"))
+           @@ ((<<TRUE, TRUE, TRUE, FALSE, FALSE>> :> "refused"
+                @@ <<TRUE, TRUE, TRUE, FALSE, TRUE>> :> "withdrawn")
+               @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE>> :> "retained"
+                   @@ <<TRUE, TRUE, TRUE, TRUE, TRUE>> :> "withdrawn")))))
+
+reserve(local_signer, binding_valid, retained_exists, same, taken_back) ==
+  reserve_table[<<local_signer, binding_valid, retained_exists, same, taken_back>>]
+
 \* Lean `ClientAuthoredOutbox.withdraw`.
 withdraw_table ==
-  (((<<FALSE, FALSE, FALSE>> :> "refused"
-     @@ <<FALSE, FALSE, TRUE>> :> "refused")
-    @@ (<<FALSE, TRUE, FALSE>> :> "refused"
-        @@ <<FALSE, TRUE, TRUE>> :> "refused"))
-   @@ ((<<TRUE, FALSE, FALSE>> :> "withdrawn"
-        @@ <<TRUE, FALSE, TRUE>> :> "withdrawn")
-       @@ (<<TRUE, TRUE, FALSE>> :> "delivered"
-           @@ <<TRUE, TRUE, TRUE>> :> "withdrawn")))
+  (((((<<FALSE, FALSE, FALSE, FALSE, FALSE>> :> "refused"
+       @@ <<FALSE, FALSE, FALSE, FALSE, TRUE>> :> "refused")
+      @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE>> :> "refused"
+          @@ <<FALSE, FALSE, FALSE, TRUE, TRUE>> :> "refused"))
+     @@ ((<<FALSE, FALSE, TRUE, FALSE, FALSE>> :> "refused"
+          @@ <<FALSE, FALSE, TRUE, FALSE, TRUE>> :> "refused")
+         @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE>> :> "refused"
+             @@ <<FALSE, FALSE, TRUE, TRUE, TRUE>> :> "refused")))
+    @@ (((<<FALSE, TRUE, FALSE, FALSE, FALSE>> :> "refused"
+          @@ <<FALSE, TRUE, FALSE, FALSE, TRUE>> :> "refused")
+         @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE>> :> "refused"
+             @@ <<FALSE, TRUE, FALSE, TRUE, TRUE>> :> "refused"))
+        @@ ((<<FALSE, TRUE, TRUE, FALSE, FALSE>> :> "refused"
+             @@ <<FALSE, TRUE, TRUE, FALSE, TRUE>> :> "refused")
+            @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE>> :> "refused"
+                @@ <<FALSE, TRUE, TRUE, TRUE, TRUE>> :> "refused"))))
+   @@ ((((<<TRUE, FALSE, FALSE, FALSE, FALSE>> :> "withdrawn"
+          @@ <<TRUE, FALSE, FALSE, FALSE, TRUE>> :> "in_doubt")
+         @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE>> :> "withdrawn"
+             @@ <<TRUE, FALSE, FALSE, TRUE, TRUE>> :> "in_doubt"))
+        @@ ((<<TRUE, FALSE, TRUE, FALSE, FALSE>> :> "withdrawn"
+             @@ <<TRUE, FALSE, TRUE, FALSE, TRUE>> :> "in_doubt")
+            @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE>> :> "withdrawn"
+                @@ <<TRUE, FALSE, TRUE, TRUE, TRUE>> :> "in_doubt")))
+       @@ (((<<TRUE, TRUE, FALSE, FALSE, FALSE>> :> "delivered"
+             @@ <<TRUE, TRUE, FALSE, FALSE, TRUE>> :> "delivered")
+            @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE>> :> "withdrawn"
+                @@ <<TRUE, TRUE, FALSE, TRUE, TRUE>> :> "in_doubt"))
+           @@ ((<<TRUE, TRUE, TRUE, FALSE, FALSE>> :> "withdrawn"
+                @@ <<TRUE, TRUE, TRUE, FALSE, TRUE>> :> "in_doubt")
+               @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE>> :> "withdrawn"
+                   @@ <<TRUE, TRUE, TRUE, TRUE, TRUE>> :> "in_doubt")))))
 
-withdraw(binding_matches, retained_exists, pending) ==
-  withdraw_table[<<binding_matches, retained_exists, pending>>]
+withdraw(binding_matches, retained_exists, pending, taken_back, sent) ==
+  withdraw_table[<<binding_matches, retained_exists, pending, taken_back, sent>>]
 
 ====
