@@ -10,6 +10,7 @@ use std::process::Stdio;
 use nuclei::process::{Child, Command};
 
 use super::super::native_spawn::spawn_nuclei;
+use super::native_pipe::OutputWriters;
 use crate::workspace::sandbox::LinuxSandboxConfig;
 
 #[cfg(test)]
@@ -17,7 +18,8 @@ mod tests;
 
 /// Rust's supplied-PATH fallback forks on macOS, retaining unrelated writers
 /// until exec. Resolve each native spawn attempt without that fallback, retaining
-/// Darwin's execvP search errors and ENOEXEC shell handling.
+/// Darwin's execvP search errors and ENOEXEC shell handling. Without `output`,
+/// stdout and stderr are the driver's pipes on the returned child.
 pub(super) fn spawn_child(
     program: &str,
     args: &[String],
@@ -25,6 +27,7 @@ pub(super) fn spawn_child(
     environment: Option<&RapidHashMap<String, String>>,
     piped_stdin: bool,
     linux_sandbox: Option<&LinuxSandboxConfig>,
+    output: Option<OutputWriters>,
 ) -> io::Result<Child> {
     #[cfg(target_os = "linux")]
     let prepared_sandbox = linux_sandbox
@@ -35,6 +38,13 @@ pub(super) fn spawn_child(
     let _ = linux_sandbox;
 
     let spawn = |executable: &OsStr, script: Option<&OsStr>| {
+        let (stdout, stderr) = match &output {
+            Some(writers) => (
+                Stdio::from(writers.stdout.try_clone()?),
+                Stdio::from(writers.stderr.try_clone()?),
+            ),
+            None => (Stdio::piped(), Stdio::piped()),
+        };
         let mut command = Command::new(executable);
         if let Some(script) = script {
             command.arg(script);
@@ -47,8 +57,8 @@ pub(super) fn spawn_child(
             } else {
                 Stdio::null()
             })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stdout(stdout)
+            .stderr(stderr)
             .kill_on_drop(true);
         command.as_std_mut().process_group(0);
         command.as_std_mut().arg0(program);
