@@ -92,12 +92,11 @@ function decode(value: unknown): ChatDraft {
     };
   }
   if (value.confirmed === true) draft.confirmed = true;
-  else if (value.locallyRetained === true) draft.locallyRetained = true;
-  else if (
-    typeof value.pendingUntil === "number" &&
-    Number.isFinite(value.pendingUntil)
-  )
-    draft.pendingUntil = value.pendingUntil;
+  else {
+    if (value.locallyRetained === true) draft.locallyRetained = true;
+    if (typeof value.pendingUntil === "number" && Number.isFinite(value.pendingUntil))
+      draft.pendingUntil = value.pendingUntil;
+  }
   if (typeof value.composedAt === "number" && Number.isFinite(value.composedAt))
     draft.composedAt = value.composedAt;
   if (object(value.failure) && typeof value.failure.message === "string")

@@ -276,7 +276,7 @@ export function createChatDelivery(
     async retry(requestId: string, applied: Applied) {
       const draft = original(requestId);
       const status = sendStatus(draft, now());
-      if (status === "pending" && !draft.locallyRetained)
+      if (status === "pending" && draft.pendingUntil !== undefined)
         throw new Error("This message is still being sent.");
       if (status === "confirmed")
         throw new Error("This message was already delivered.");

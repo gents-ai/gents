@@ -57,6 +57,7 @@ function leanCases() {
     views: ViewCase[];
     rows: RowCase[];
     traces: Trace[];
+    savedTraces: Trace[];
   }>(
     "Proofs.Conformance.ClientOptimisticSend:olean",
     "Proofs/Conformance/ClientOptimisticSend.lean",
@@ -161,6 +162,11 @@ async function replay(trace: Trace, mailbox: boolean) {
         });
         break;
       }
+      case "save": {
+        const create = wire.shift()!;
+        create.resolve({ ...acceptedChat(create.request), publication: "retained" });
+        break;
+      }
       case "loseReply":
         take(action.ok!);
         break;
@@ -171,6 +177,7 @@ async function replay(trace: Trace, mailbox: boolean) {
         await vi.advanceTimersByTimeAsync(CHAT_SEND_DEADLINE_MS);
         break;
       case "retry":
+      case "resend":
         void delivery.retry(requestId!, applied).catch(() => {});
         break;
       case "discard":
@@ -196,7 +203,7 @@ async function replay(trace: Trace, mailbox: boolean) {
     expect(observed(), JSON.stringify(trace.actions.slice(0, index + 1))).toEqual(
       expected,
     );
-    if (action.kind === "compose" || action.kind === "retry")
+    if (["compose", "retry", "resend"].includes(action.kind))
       expect(wire.at(-1)?.request.requestId).toBe(requestId);
   }
   stopObserving();
@@ -225,9 +232,11 @@ it("draws a kept message's transcript row from the Lean optimistic send owner", 
 }, 300_000);
 
 it("runs chatDelivery through every Lean optimistic send trace", async () => {
-  const { traces } = await leanCases();
+  const { traces, savedTraces } = await leanCases();
   expect(traces.length).toBeGreaterThan(100);
-  const kinds = new Set(traces.flatMap((trace) => trace.actions.map((a) => a.kind)));
+  expect(savedTraces.length).toBeGreaterThan(100);
+  const all = [...traces, ...savedTraces];
+  const kinds = new Set(all.flatMap((trace) => trace.actions.map((a) => a.kind)));
   expect([...kinds].sort()).toEqual(
     [
       "commit",
@@ -238,10 +247,12 @@ it("runs chatDelivery through every Lean optimistic send trace", async () => {
       "observe",
       "receive",
       "refuse",
+      "resend",
       "retry",
+      "save",
       "timeout",
     ].sort(),
   );
-  for (const trace of traces)
+  for (const trace of all)
     for (const mailbox of [false, true]) await replay(trace, mailbox);
 }, 900_000);

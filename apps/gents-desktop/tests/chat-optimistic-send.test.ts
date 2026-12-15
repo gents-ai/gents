@@ -13,7 +13,11 @@ import {
 } from "../src/hooks/chatDelivery";
 import { createChatStore } from "../src/hooks/chatStore";
 import { loadChatDrafts } from "../src/hooks/chatDrafts";
-import { sendStatus } from "../src/hooks/chatDeliveryView";
+import {
+  deliveryAffordances,
+  resendRefused,
+  sendStatus,
+} from "../src/hooks/chatDeliveryView";
 import { admittingProjection, shellStores } from "./shell-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import { acceptedChat } from "./chat-delivery-fixture";
@@ -102,6 +106,42 @@ it("shows every window the same status and lets no window discard another window
   hung.reject(new Error("late failure"));
   await vi.advanceTimersByTimeAsync(0);
   expect(loadChatDrafts().chatDrafts).toEqual([]);
+});
+
+it("fails a resent saved message whose create never answers, with Retry and Discard", async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  f.send.mockImplementationOnce(async (original) => ({
+    ...acceptedChat(original),
+    publication: "retained",
+  }));
+  const delivery = createChatDelivery(
+    { sendChatMessage: f.send } as unknown as DesktopApiAdapter,
+    f.stores,
+    memorySendAttachments(),
+  );
+  await delivery.submit(
+    { clientDid: "client", nodeDid: "node", sessionId: "session", content: "Original" },
+    "session",
+    false,
+    async () => true,
+  );
+  await vi.advanceTimersByTimeAsync(CHAT_SEND_DEADLINE_MS);
+  const [saved] = loadChatDrafts().chatDrafts;
+  expect(sendStatus(saved, Date.now())).toBe("pending");
+  f.send.mockImplementationOnce(() => deferred<ChatSendResult>().promise);
+  const resent = expect(
+    delivery.retry(saved.requestId, async () => true),
+  ).rejects.toThrow(/No reply arrived/);
+  await vi.advanceTimersByTimeAsync(CHAT_SEND_DEADLINE_MS);
+  await resent;
+  const [timedOut] = loadChatDrafts().chatDrafts;
+  const status = sendStatus(timedOut, Date.now());
+  expect(status).toBe("failed");
+  expect(deliveryAffordances(status, false, resendRefused(timedOut))).toMatchObject({
+    retry: true,
+    discard: true,
+  });
 });
 
 it("clears the composer error about a hung send when its late confirmation arrives", async () => {

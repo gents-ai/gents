@@ -226,7 +226,13 @@ it("says why a saved file waits once its runtime returns, and takes it back", as
   const key = f.app.view.getState().draftKey;
   studio(f.app, "disconnected");
   const [draft] = loadChatDrafts().chatDrafts;
-  act(() => saveChatDraft(f.app.stores.chat, { ...draft, locallyRetained: true }));
+  act(() =>
+    saveChatDraft(f.app.stores.chat, {
+      ...draft,
+      locallyRetained: true,
+      pendingUntil: undefined,
+    }),
+  );
   screen.getByText("Sending the message…");
   expect(f.control).not.toHaveBeenCalled();
 
@@ -270,7 +276,13 @@ it("asks once per connection for a file the runtime still keeps waiting", async 
   const f = await fixture(true, null, [notes]);
   studio(f.app, "disconnected");
   const [draft] = loadChatDrafts().chatDrafts;
-  act(() => saveChatDraft(f.app.stores.chat, { ...draft, locallyRetained: true }));
+  act(() =>
+    saveChatDraft(f.app.stores.chat, {
+      ...draft,
+      locallyRetained: true,
+      pendingUntil: undefined,
+    }),
+  );
   f.control.mockImplementation(async (request) => ({
     ...acceptedChat(request),
     publication: "retained",
