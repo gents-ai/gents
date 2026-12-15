@@ -33,6 +33,7 @@ pub mod output_render;
 mod preview;
 pub mod provider_context_reduction;
 mod prune_entries;
+pub mod question;
 pub(crate) use preview::{request_preview_in_txn, visible_reply_preview};
 #[cfg(test)]
 mod output_replay_tests;

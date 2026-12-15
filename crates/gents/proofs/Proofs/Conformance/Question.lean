@@ -1,6 +1,8 @@
 import Proofs.Session.Question.Question
 import Proofs.Conformance.Family
 
+attribute [conformance_vocabulary] Question.Status.toDefraDB
+
 namespace Conformance.QuestionContracts
 open Lean Question
 

@@ -1,0 +1,53 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuestionStatus {
+    Open,
+    Answered,
+    Withdrawn,
+}
+
+impl QuestionStatus {
+    pub const ALL: [Self; 3] = [Self::Open, Self::Answered, Self::Withdrawn];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Answered => "answered",
+            Self::Withdrawn => "withdrawn",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|status| status.as_str() == value)
+    }
+
+    pub const fn is_terminal(self) -> bool {
+        !matches!(self, Self::Open)
+    }
+}
+
+#[cfg(test)]
+mod conformance {
+    use super::*;
+
+    #[test]
+    fn question_statuses_are_the_lean_question_statuses() {
+        gents_lean_vocab::families::question_status_vocabulary::replay(&QuestionStatus::ALL);
+    }
+
+    #[test]
+    fn a_stored_status_reads_back_as_itself() {
+        for status in QuestionStatus::ALL {
+            assert_eq!(
+                serde_json::to_value(status).unwrap(),
+                serde_json::Value::from(status.as_str())
+            );
+            assert_eq!(QuestionStatus::parse(status.as_str()), Some(status));
+        }
+        assert_eq!(QuestionStatus::parse("acted"), None);
+    }
+}
