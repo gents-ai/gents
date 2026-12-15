@@ -181,51 +181,7 @@ pub struct PluginService {
     pub skip_when: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Serialize,
-    Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum BindAccess {
-    #[default]
-    Read,
-    ReadWrite,
-}
-
-impl BindAccess {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Read => "read",
-            Self::ReadWrite => "read_write",
-        }
-    }
-
-    fn is_read(&self) -> bool {
-        *self == Self::Read
-    }
-}
-
-impl std::str::FromStr for BindAccess {
-    type Err = anyhow::Error;
-
-    fn from_str(text: &str) -> anyhow::Result<Self> {
-        match text {
-            "read" => Ok(Self::Read),
-            "read_write" => Ok(Self::ReadWrite),
-            other => anyhow::bail!("{other:?} is not an access; use read or read_write"),
-        }
-    }
-}
+pub use gents_protocol::operations::pack::BindAccess;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]

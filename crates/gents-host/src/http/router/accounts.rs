@@ -11,7 +11,7 @@ use super::RuntimeHttpState;
 pub(super) async fn account_usage_read_handler(
     State(state): State<RuntimeHttpState>,
     actor: defra_http::ExtractIdentity,
-    axum::Json(command): axum::Json<crate::usage_read::UsageReadCommand>,
+    axum::Json(command): axum::Json<gents_inference::usage_read::UsageReadCommand>,
 ) -> Response {
     let error = |status: StatusCode, error: String| {
         (status, axum::Json(json!({ "error": error }))).into_response()

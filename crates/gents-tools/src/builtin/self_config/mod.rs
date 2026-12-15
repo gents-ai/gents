@@ -1,18 +1,22 @@
 //! Raw API keys cannot be changed or returned.
 
-pub mod agent;
-mod agent_admission;
-mod agent_clone;
+pub use gents_session::agent_operations::agent;
 mod agent_entry;
-pub mod agent_management;
-mod agent_params;
+pub mod agent_management {
+    pub(crate) use super::agent_entry::{
+        model_agent_apply, model_agent_create, model_agent_create_preview, model_agent_outcome,
+    };
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub use super::agent_entry::{model_agent_mutate, model_agent_preview};
+    pub use gents_session::agent_operations::agent_management::*;
+    pub use gents_session::agent_operations::{recovery_for, requested_operation};
+}
 mod agent_queries;
-pub use agent_admission::holds_agent_catalog;
-use agent_admission::load_agent_catalog;
 pub use agent_entry::{apply_agent_in_txn, observe_admission, ObservedAdmission};
 pub use agent_management::{apply_agent, configure_agent, create_agent, preview_agent};
-use agent_queries::{agent_inspect, agent_list, guard_agent_profile_choice};
+use agent_queries::{agent_inspect, agent_list};
 use gents_protocol::tool_names::CONFIG_TOOL_NAME;
+pub use gents_session::agent_operations::holds_agent_catalog;
 pub mod command;
 pub use command::{is_help_call, ConfigCommandParams};
 pub mod configuration_discovery;
@@ -36,7 +40,7 @@ mod rebinding;
 mod requests;
 pub mod source_admission;
 pub(crate) mod source_install;
-pub mod tools_operation;
+pub use gents_session::agent_operations::tools_operation;
 use requests::{
     anchored_request, automation_request, automation_target, backend_request,
     local_backend_create_request, outcome_text, profile_create_request, profile_target_request,
@@ -71,7 +75,7 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 
-use crate::surface::presets::{builtin_preset_names, preset_fields};
+use crate::surface::presets::builtin_preset_names;
 use crate::surface::SelfConfigToolConfig;
 use defra_node::Node as EmbeddedNode;
 use gents_documents::patch::{SelfConfigPatch, SelfConfigTarget};
@@ -124,58 +128,7 @@ impl From<anyhow::Error> for SelfConfigError {
     }
 }
 
-#[derive(Debug, Clone, Default, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConfigureAgentParams {
-    pub action: String,
-    #[serde(default)]
-    pub identity_binding: Option<gents_protocol::agent_identity::AgentIdentityBinding>,
-    #[serde(default)]
-    pub operation: Option<String>,
-    #[serde(default)]
-    pub display_name: StringUpdate,
-    #[serde(default)]
-    pub description: StringUpdate,
-    #[serde(default)]
-    pub system_prompt: StringUpdate,
-    #[serde(default)]
-    pub agent_did: Option<String>,
-    #[serde(default)]
-    pub clone_from: Option<String>,
-    #[serde(default)]
-    pub root: StringUpdate,
-    #[serde(default)]
-    pub preset: StringUpdate,
-    #[serde(default)]
-    pub profile_id: StringUpdate,
-    /// `Clear` selects no Context. On create it selects an existing Context
-    /// instead of generating one.
-    #[serde(default)]
-    pub context_id: StringUpdate,
-    #[serde(default)]
-    pub enabled: Option<bool>,
-    /// Replaces the whole list; an empty list clears it.
-    #[serde(default)]
-    pub tags: Option<Vec<String>>,
-    #[serde(default)]
-    pub make_default: bool,
-    #[serde(default)]
-    pub enable_lsp: Option<bool>,
-    #[serde(default)]
-    pub network_mode: Option<crate::native::CommandNetworkMode>,
-    /// A whole Agent document to write (`operations::agent::put`): the edit
-    /// of its changed writable fields when it exists, else a create.
-    #[serde(skip)]
-    pub put: Option<Box<gents_documents::Agent>>,
-    /// Set only by an operator write; an Agent's own tool input cannot carry
-    /// it, so an Agent never changes its own worker count. `Some(None)` clears.
-    #[serde(skip)]
-    pub request_workers: Option<Option<i64>>,
-    /// Operator only, like `request_workers`: the Agent cannot set its own cap
-    /// on workerless waits. `Some(None)` clears.
-    #[serde(skip)]
-    pub wait_cap: Option<Option<i64>>,
-}
+pub use gents_session::agent_operations::ConfigureAgentParams;
 
 pub fn build_self_config_tools(
     usage_cache: Arc<gents_inference::usage_observation::UsageCache>,

@@ -1,9 +1,9 @@
 use anyhow::Result;
 use gents_protocol::operations::task::TaskOperationError;
-use gents_tools::task_run::TaskRunOptions;
+use gents_session::task_run::TaskRunOptions;
 
 use super::{ensure_runtime_connection, observe_submitted_request, ClientRuntime};
-use gents::client_operations::SubmittedRequest;
+use gents_observe::client_operations::SubmittedRequest;
 
 impl ClientRuntime {
     pub async fn fire_task_now_for_node(
@@ -17,13 +17,13 @@ impl ClientRuntime {
         let access = self.operator_access(node_did)?;
         let fired = async {
             let task =
-                gents_automation::operations::task::runnable(&access, node_did, task_id).await?;
+                gents_observe::operations::task::runnable(&access, node_did, task_id).await?;
             let session_id = task
                 .task
                 .goal_objective_template
                 .is_some()
                 .then(|| uuid::Uuid::new_v4().to_string());
-            gents_automation::operations::task::fire(
+            gents_observe::operations::task::fire(
                 &access,
                 node_did,
                 &self.node_identity,
@@ -76,7 +76,7 @@ impl ClientRuntime {
     ) -> Result<SubmittedRequest> {
         let access = self.operator_access(node_did)?;
         let task_id =
-            gents_automation::operations::task::scheduled_task(&access, node_did, schedule_id)
+            gents_observe::operations::task::scheduled_task(&access, node_did, schedule_id)
                 .await
                 .map_err(|error| self.record_mutation_error("resolve schedule", failure(error)))?;
         self.fire_task_now_for_node(node_did, &task_id, serde_json::json!({}))

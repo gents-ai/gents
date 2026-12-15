@@ -1,7 +1,7 @@
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::tool_service_health::{ToolServiceHealthProjection, ToolServiceHealthState};
 
@@ -288,78 +288,7 @@ fn apply_effective_bash(
     policy
 }
 
-pub fn resolve_effective_tool_root(
-    agent_name: &str,
-    selection_root: Option<&Path>,
-    ceiling_root: Option<&Path>,
-) -> Result<Option<PathBuf>> {
-    match (selection_root, ceiling_root) {
-        (Some(selection_root), Some(ceiling_root)) => {
-            let decision = gents_session::workspace::root_resolution::resolve_admitted_tool_root(
-                selection_root,
-                [ceiling_root],
-            )
-            .with_context(|| {
-                format!(
-                    "resolving agent {agent_name} file tool root {}",
-                    selection_root.display()
-                )
-            })?;
-            match decision {
-                gents_session::workspace::root_resolution::RootAdmission::Admitted(root) => {
-                    Ok(Some(root))
-                }
-                denied @ gents_session::workspace::root_resolution::RootAdmission::Denied {
-                    ..
-                } => {
-                    // The operator root moves independently of the authored
-                    // grant: a grant that still contains the narrowed operator
-                    // root clamps to it, only a disjoint grant is refused.
-                    let operator_narrowed =
-                        gents_session::workspace::root_resolution::resolve_admitted_tool_root(
-                            ceiling_root,
-                            [selection_root],
-                        )
-                        .ok()
-                        .and_then(|decision| decision.admitted());
-                    match operator_narrowed {
-                        Some(_) => {
-                            tracing::warn!(
-                                agent_did = %agent_name,
-                                selection_root = %selection_root.display(),
-                                operator_root = %ceiling_root.display(),
-                                "clamping file tool root to the narrowed operator tool root"
-                            );
-                            gents_session::workspace::root_resolution::resolve_configured_tool_root(ceiling_root)
-                                .map(Some)
-                        }
-                        None => Err(anyhow!(
-                            "agent {agent_name} file tool root {} escapes operator tool root {}: {}",
-                            selection_root.display(),
-                            ceiling_root.display(),
-                            denied.denial_reason().expect("denied outcome has a reason")
-                        )),
-                    }
-                }
-            }
-        }
-        (Some(selection_root), None) => {
-            gents_session::workspace::root_resolution::resolve_configured_tool_root(selection_root)
-                .with_context(|| {
-                    format!(
-                        "resolving agent {agent_name} file tool root {}",
-                        selection_root.display()
-                    )
-                })
-                .map(Some)
-        }
-        (None, Some(ceiling_root)) => {
-            gents_session::workspace::root_resolution::resolve_configured_tool_root(ceiling_root)
-                .map(Some)
-        }
-        (None, None) => Ok(None),
-    }
-}
+pub use gents_session::surface_root::resolve_effective_tool_root;
 
 pub(super) fn dedupe_agent_targets(
     values: Vec<gents_documents::AgentTargetDocument>,

@@ -49,6 +49,19 @@ fn every_session_owner_variant_preserves_the_access_classification() {
                     source: access,
                 },
             ),
+            "query_command_error_access" => classify_erased(
+                erasure,
+                crate::defra_tools::defra_query::QueryCommandError::Access(access),
+            ),
+            "registry_read_error_view" => classify_erased(
+                erasure,
+                crate::mcp::registry::RegistryReadError::View(
+                    gents_store::views::ViewError::Execute(access),
+                ),
+            ),
+            "title_usage_error_read" => {
+                classify_erased(erasure, crate::usage::TitleUsageError::Read(access))
+            }
             other => panic!(
                 "session owner variant {other} has no constructor here; add it with its \
                  `AccessClassification.SessionWrapper` constructor"

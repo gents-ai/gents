@@ -1419,7 +1419,7 @@ impl UsageServer {
 
     async fn post(
         &self,
-        command: crate::usage_read::UsageReadCommand,
+        command: gents_inference::usage_read::UsageReadCommand,
         bearer: Option<&dyn gents_store::identity::NodeIdentity>,
     ) -> (StatusCode, Value) {
         let request = self
@@ -1445,8 +1445,8 @@ impl UsageServer {
     }
 }
 
-fn usage_command(signer_did: &str) -> crate::usage_read::UsageReadCommand {
-    crate::usage_read::UsageReadCommand {
+fn usage_command(signer_did: &str) -> gents_inference::usage_read::UsageReadCommand {
+    gents_inference::usage_read::UsageReadCommand {
         trigger: gents_inference::usage_observation::UsageTrigger::Open,
         provider: None,
         signer_did: signer_did.to_string(),
@@ -1489,7 +1489,7 @@ async fn account_usage_route_refuses_unsigned_and_foreign_signers() {
     let signed = |identity: &Arc<dyn gents_store::identity::NodeIdentity>| {
         let identity = identity.clone();
         async move {
-            crate::usage_read::UsageReadCommand::signed(
+            gents_inference::usage_read::UsageReadCommand::signed(
                 identity.as_ref(),
                 gents_inference::usage_observation::UsageTrigger::Open,
                 None,

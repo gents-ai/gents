@@ -45,7 +45,7 @@ impl ClientRuntime {
                     .context("Goal signed preparation is unavailable")?;
                 let peer = self.connection_for_write(node_did)?;
                 let (signer, _, _) = self.request_authority(node_did, peer.as_ref()).await?;
-                if let Some(receipt) = gents_automation::goal::recover_session_goal_control(
+                if let Some(receipt) = gents_observe::goal::recover_session_goal_control(
                     &self.session_queue_access(node_did)?,
                     signer.as_ref(),
                     command,
@@ -137,7 +137,7 @@ impl ClientRuntime {
         let peer = self.connection_for_write(node_did)?;
         super::ensure_runtime_connection(node_did, peer.as_ref())?;
         let (signer, _, _) = self.request_authority(node_did, peer.as_ref()).await?;
-        let receipt = gents_automation::goal::submit_prepared_session_goal_control(
+        let receipt = gents_observe::goal::submit_prepared_session_goal_control(
             &self.session_queue_access(node_did)?,
             signer.as_ref(),
             command,

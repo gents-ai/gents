@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::{
     inference_slot_reference, PackInferenceBindings, PackInferenceSlot, PackManifest,
@@ -11,19 +11,7 @@ use gents_documents::{InferenceBackend, InferenceProfile, PackConfig};
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-pub struct PackInferenceProfileOption {
-    pub profile_id: String,
-    pub display_name: Option<String>,
-    pub model_name: String,
-    pub reasoning_effort: Option<gents_documents::inference_defaults::ReasoningEffort>,
-    pub backend_id: String,
-    pub backend_name: Option<String>,
-    pub provider_kind: Option<gents_loop::backend_provider::BackendProviderKind>,
-    pub usable: bool,
-    pub unavailable_reason: Option<String>,
-}
+pub use gents_documents::pack_origin::PackInferenceProfileOption;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SlotBindingError {

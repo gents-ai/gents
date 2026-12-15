@@ -2,12 +2,13 @@ use gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-mod context_details;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod discovery;
 #[cfg(not(any(test, feature = "test-fixtures")))]
 mod discovery;
-pub use context_details::{load_session_context_details, SessionContextDetails};
+pub use gents_session::usage::context_details::{
+    load_session_context_details, SessionContextDetails,
+};
 mod inference;
 mod investigation;
 pub use investigation::load_session_investigation;

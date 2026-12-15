@@ -1,104 +1,15 @@
+pub use gents_observe::client_operations::manage::behavior::*;
+#[cfg(test)]
+mod client_signed_tests;
+#[cfg(test)]
 use anyhow::Result;
 #[cfg(test)]
-use gents_documents::apply_desired_state_plan;
+use gents_documents::{
+    apply_desired_state_plan, read_desired_state_record_in_txn, DesiredStateApplyDocument,
+    DesiredStateApplyPlan,
+};
 #[cfg(test)]
-use gents_documents::read_desired_state_record_in_txn;
-use gents_documents::Agent as AgentDocument;
-#[cfg(test)]
-use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_store::collection::Collection;
-use gents_store::config_client::ConfigAccess;
-
-#[cfg(test)]
-#[path = "behavior/client_signed_tests.rs"]
-mod client_signed_tests;
-
-#[cfg(test)]
-pub async fn upsert_agent_on(access: &ConfigAccess, document: &AgentDocument) -> Result<()> {
-    let value = serde_json::to_value(document)?;
-    let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
-        collection: Collection::Agent,
-        add: value.clone(),
-        update: value,
-    }])?;
-    super::apply_plan(access, "desktop.agent.save", plan).await
-}
-
-/// Saves an Agent document through the operations layer's admission
-/// (`operations::agent::put_in_txn`) inside the publication transaction, so a
-/// new Agent's post-commit grants are journaled by `observer`.
-pub async fn upsert_agent_with_publication_on(
-    access: &ConfigAccess,
-    document: &AgentDocument,
-    context_patch: Option<&gents_protocol::operations::agent::AgentContextPatch>,
-    observer: std::sync::Arc<dyn gents_store::config_client::AgentPublicationObserver>,
-) -> Result<()> {
-    use crate::operations::agent::{observe, put_in_txn};
-    use gents_protocol::agent_identity::AgentIdentityBinding;
-    use gents_tools::surface::SelfConfigProcessCeiling;
-
-    use super::principal::agent_failure;
-
-    let ceiling = SelfConfigProcessCeiling::default();
-    let binding = AgentIdentityBinding {
-        creation_nonce: document.creation_nonce.clone(),
-        agent_did: document.agent_did.clone(),
-    };
-    let owner = document.node_did.as_str();
-    let admission = observe(
-        access,
-        owner,
-        std::slice::from_ref(&document.agent_did),
-        None,
-    )
-    .await
-    .map_err(agent_failure)?;
-    access
-        .transact_write_with_agent_publication("desktop.agent.save", observer, |txn| {
-            let (admission, binding, ceiling) = (&admission, &binding, &ceiling);
-            Box::pin(async move {
-                put_in_txn(
-                    txn,
-                    owner,
-                    admission,
-                    document,
-                    Some(binding.clone()),
-                    context_patch,
-                    ceiling,
-                )
-                .await
-                .map_err(agent_failure)?;
-                Ok(())
-            })
-        })
-        .await
-}
-
-pub async fn delete_agent_on(access: &ConfigAccess, node_did: &str, id: &str) -> Result<usize> {
-    super::delete_scoped_document(
-        access,
-        "desktop.agent.delete",
-        Collection::Agent,
-        node_did,
-        id,
-    )
-    .await
-}
-
-pub async fn delete_agent_context_on(
-    access: &ConfigAccess,
-    node_did: &str,
-    id: &str,
-) -> Result<usize> {
-    super::delete_scoped_document(
-        access,
-        "desktop.context.delete",
-        Collection::AgentContext,
-        node_did,
-        id,
-    )
-    .await
-}
 
 #[cfg(test)]
 mod tests {

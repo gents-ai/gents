@@ -214,7 +214,7 @@ impl Fixture {
             reason,
         )
         .await;
-        gents_automation::goal::seed_goal_from_access(
+        gents_observe::goal::seed_goal_from_access(
             &self.access,
             &owner,
             session_id,
@@ -225,7 +225,7 @@ impl Fixture {
         )
         .await
         .unwrap();
-        gents_automation::goal::seed_goal_from_access(
+        gents_observe::goal::seed_goal_from_access(
             &self.access,
             &owner,
             session_id,

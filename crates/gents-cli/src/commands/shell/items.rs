@@ -18,6 +18,7 @@ use gents_protocol::node_readiness::{
 use gents_protocol::output::{
     MessageBlock, MessagePublication, MessageRole, PayloadPresentation, TranscriptMessage,
 };
+use gents_protocol::rendering::{command_streams, completion_metadata, CompletionMetadata};
 use gents_protocol::row::{AgentRequestRow, AgentToolCallRow, CompactionEntryRow};
 use gents_protocol::tool_call::ToolCallState;
 use gents_protocol::tool_names::{
@@ -29,7 +30,6 @@ use gents_shell::sample::{Opens, RunState, Running, Tone};
 use gents_shell::source::{
     Agent, Change, ChangeKind, Day, ItemSession, Readiness, Session, SessionState,
 };
-use gents_tools::rendering::{command_streams, completion_metadata, CompletionMetadata};
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde_json::Value;
 
@@ -1398,7 +1398,7 @@ mod tests {
             reason: Option<&str>,
             output: &str,
         ) {
-            use gents_tools::rendering::{
+            use gents_protocol::rendering::{
                 tool_completion_presentation, NOTIFICATION_SUMMARY_BYTES,
             };
             let source = OutputSource::ToolCall {

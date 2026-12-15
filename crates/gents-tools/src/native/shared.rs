@@ -8,7 +8,6 @@ pub(crate) use command::apply_workspace_authority;
 pub(super) use command::command_env::{build_shell_env_from_vars, FALLBACK_PATH};
 pub(crate) use command::command_host_executable::admit_host_executable;
 pub(crate) use command::command_launch::prepare_declared_cli_command;
-pub(crate) use command::command_output::shell_join;
 pub(super) use command::command_output::{captured_channel, stopped_stream, truncate_stream};
 pub(super) use command::command_run::run_command;
 #[cfg(any(test, feature = "test-fixtures"))]

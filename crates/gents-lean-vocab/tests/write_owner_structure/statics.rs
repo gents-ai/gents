@@ -240,7 +240,7 @@ fn ambient_context_skips_only_named_documented_statics() {
 const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("apps/gents-desktop/src-tauri/src/bridge/browser.rs", 2, "the desktop window's one embedded browser and its applied-generation counter: a process-global UI resource; stays"),
     ("apps/gents-desktop/src-tauri/src/bridge/windows.rs", 1, "next window label of the one desktop process; stays"),
-    ("crates/gents-automation/src/lifecycle_hooks.rs", 2, "the bundled hook registry and composition built once: an immutable value built once on first use, the same for every node and Agent; stays"),
+    ("crates/gents-observe/src/lifecycle_hooks.rs", 2, "the bundled hook registry and composition built once: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-cli/src/interactive_backend.rs", 1, "whether the process's one terminal can draw the onboarding picker, learned at the first choice so later choices do not wait on it again: a fact about a process-global resource; stays"),
     ("crates/gents-desktop-bridge/src/runtime_setup.rs", 2, "the desktop's Tokio IPC runtime and EdgeRuntime, built at its entry point; stays"),
     ("crates/gents-desktop-bridge/src/tauri_commands/service_executable.rs", 2, "lock and attempt counter serialising installs of the one service executable a host has; process-global resource, stays"),
@@ -253,7 +253,7 @@ const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-lean-vocab/src/lib.rs", 1, "the Lean contract snapshot in a crate that links only into tests: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-pack/src/pack/registry.rs", 1, "one registry download at a time per process, an external premise of the registry's throttle; stays"),
     ("crates/gents-pack/src/plugin/allowed.rs", 1, "embedded release digests: an immutable value built once on first use, the same for every node and Agent; stays"),
-    ("crates/gents-pack/src/plugin/allowed/protected.rs", 1, "the permission files of every home this process serves: a plugin of any node must mount none of them, so the guard is their union across the process, not one home's; stays"),
+    ("crates/gents-documents/src/plugin_allowed/protected.rs", 1, "the permission files of every home this process serves: a plugin of any node must mount none of them, so the guard is their union across the process, not one home's; stays"),
     ("crates/gents-pack/src/plugin/script_engine.rs", 1, "the script engine, compiled once, with the count of holders of each script registered on it: the engine and its bytecode cache are the process's, the same for every node and Agent; stays"),
     ("crates/gents-pack/src/plugin/ux/lint.rs", 9, "UX lint rules: compiled regular expressions, immutable once built; stay"),
     ("crates/gents-pack/src/source/lens/cases.rs", 1, "the lens engine every dry run shares and the bound on the calls that compile and run on it: the process's cores are the resource it bounds, so the bound is the process's, not one home's; stays"),

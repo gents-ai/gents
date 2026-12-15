@@ -24,20 +24,19 @@ pub mod edit_match;
 pub mod file_tools;
 #[cfg(not(any(test, feature = "test-fixtures")))]
 mod file_tools;
-mod goal;
+use gents_session::usage::goal_command as goal;
 pub mod lsp;
 mod native_runner;
 mod plugin_build;
 pub use native_runner::NativeExecutables;
 pub use plugin_build::{run_plugin_build, PluginBuildOutcome, PLUGIN_BUILD_COMMAND};
 pub mod session_history;
-mod title_audit_usage;
-pub use title_audit_usage::load_parent_inclusive_budget_usage;
-pub use title_audit_usage::{
+pub use gents_session::usage::title_audit_usage::load_parent_inclusive_budget_usage;
+pub use gents_session::usage::title_audit_usage::{
     load_session_goal_usage, session_goal_usage_from_rows, TitleUsageError,
 };
-pub use title_audit_usage::{register_lifecycle_reads, SESSION_TOKEN_USAGE};
-pub use title_audit_usage::{ParentAuditUsage, ParentAuditUsageObservation};
+pub use gents_session::usage::title_audit_usage::{register_lifecycle_reads, SESSION_TOKEN_USAGE};
+pub use gents_session::usage::title_audit_usage::{ParentAuditUsage, ParentAuditUsageObservation};
 mod session_message;
 pub use session_message::{render_agent_help, render_process_help};
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -112,7 +111,6 @@ pub(crate) use shared::apply_workspace_authority;
 pub use shared::background_command_timeout;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use shared::run_command_for_test;
-pub(crate) use shared::shell_join;
 #[cfg(test)]
 pub(crate) use shared::validate_command_policy;
 pub use shared::CommandRequest;
@@ -126,22 +124,16 @@ pub use shared::{
     WorkspaceAuthority,
 };
 
-pub fn default_read_only_command_policy() -> CommandExecutionPolicy {
-    CommandExecutionPolicy::read_only(default_read_only_commands())
-}
+pub use gents_session::command_policy::{
+    default_read_only_command_policy, default_read_only_commands,
+};
 
-/// Unset default of `FileTools.max_read_chars`.
-pub(crate) const DEFAULT_MAX_FILE_CHARS: usize = 32_000;
+pub(crate) use gents_session::command_policy::{
+    BACKGROUND_COMMAND_TIMEOUT_SECS, DEFAULT_MAX_FILE_CHARS, DEFAULT_MAX_LIST_ENTRIES,
+    DEFAULT_MAX_MATCHES,
+};
 /// Unset default of `BashTools.max_output_chars`, and the budget of every built-in CLI registration (`CliTool.max_output_chars` overrides it).
 pub const DEFAULT_MAX_COMMAND_CHARS: usize = 16_000;
-/// Unset default of `FileTools.max_list_entries`.
-pub(crate) const DEFAULT_MAX_LIST_ENTRIES: usize = 200;
-/// Unset default of `FileTools.max_matches`.
-pub(crate) const DEFAULT_MAX_MATCHES: usize = 200;
-/// Bound detached bash lifetime even if its caller no longer waits. A Tools
-/// document may choose a shorter background timeout; foreground host timeout
-/// flags do not raise this ceiling.
-pub(crate) const BACKGROUND_COMMAND_TIMEOUT_SECS: u64 = 36_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliToolConfig {
@@ -405,26 +397,7 @@ pub enum NativeTool {
     Cli(CliToolConfig),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FileToolLimits {
-    pub max_read_chars: usize,
-    pub max_list_entries: usize,
-    pub max_matches: usize,
-}
-
-impl Default for FileToolLimits {
-    fn default() -> Self {
-        Self {
-            max_read_chars: DEFAULT_MAX_FILE_CHARS,
-            max_list_entries: DEFAULT_MAX_LIST_ENTRIES,
-            max_matches: DEFAULT_MAX_MATCHES,
-        }
-    }
-}
-
-pub fn is_bash_tool_name(name: &str) -> bool {
-    name == NativeTool::BASH_NAME
-}
+pub use gents_session::command_policy::{is_bash_tool_name, FileToolLimits};
 
 impl NativeTool {
     const LIST_FILES_NAME: &'static str = <ListFilesTool as gents_loop::tool::Tool>::NAME;
@@ -695,35 +668,4 @@ pub fn build_background_tools(config: BackgroundToolConfig) -> Vec<Box<dyn ToolD
         return Vec::new();
     }
     vec![Box::new(ProcessTool::new(config))]
-}
-
-fn default_read_only_commands() -> Vec<String> {
-    [
-        "pwd",
-        "ls",
-        "find",
-        "cat",
-        "head",
-        "tail",
-        "sed",
-        "grep",
-        "rg",
-        "wc",
-        "stat",
-        "cmp",
-        "sha256sum",
-        "file",
-        "git",
-        "date",
-        "hostname",
-        "uptime",
-        "df",
-        "vm_stat",
-        "lsof",
-        "curl",
-        "tailscale",
-    ]
-    .into_iter()
-    .map(str::to_string)
-    .collect()
 }

@@ -55,6 +55,70 @@ impl ServiceExecutable {
     }
 }
 
+fn discover_gents_executable<R>(
+    app: &AppHandle<R>,
+    explicit: Option<&Path>,
+    allow_fallback: bool,
+) -> Result<PathBuf, BridgeError>
+where
+    R: Runtime,
+{
+    let mut candidates = Vec::new();
+    if let Some(path) = explicit {
+        if !path.is_absolute() {
+            return Err(BridgeError::new(
+                BridgeErrorCode::InvalidArgument,
+                "--gents-bin must be an absolute path",
+            ));
+        }
+        return executable_file(path)
+            .then(|| std::fs::canonicalize(path).ok())
+            .flatten()
+            .ok_or_else(|| {
+                BridgeError::new(
+                    BridgeErrorCode::InvalidArgument,
+                    "--gents-bin must name an existing executable file",
+                )
+            });
+    }
+    if let Ok(current) = std::env::current_exe() {
+        if let Some(parent) = current.parent() {
+            candidates.push(parent.join(gents_executable_name()));
+        }
+    }
+    if let Ok(resources) = app.path().resource_dir() {
+        candidates.push(resources.join(gents_executable_name()));
+    }
+    if let Some(search) = std::env::var_os("PATH") {
+        candidates
+            .extend(std::env::split_paths(&search).map(|dir| dir.join(gents_executable_name())));
+    }
+    let fallback = allow_fallback
+        .then(|| candidates.first().cloned())
+        .flatten();
+    candidates
+        .into_iter()
+        .find(|path| executable_file(path))
+        .and_then(|path| std::fs::canonicalize(path).ok())
+        .or(fallback)
+        .ok_or_else(|| {
+            BridgeError::new(
+                BridgeErrorCode::Unsupported,
+                "Could not find the Gents runtime executable. Reinstall Gents or launch it with --gents-bin and the executable's absolute path.",
+            )
+        })
+}
+
+pub(crate) fn resolve_gents_executable<R>(
+    app: &AppHandle<R>,
+    explicit: Option<&Path>,
+) -> Result<PathBuf, BridgeError>
+where
+    R: Runtime,
+{
+    discover_gents_executable(app, explicit, false)
+}
+
 pub(crate) fn resolve_service_executable<R>(
     app: &AppHandle<R>,
     desktop_home: &Path,
@@ -69,49 +133,7 @@ where
             "native Gents services are supported only on macOS and Linux",
         ));
     }
-    let mut candidates = Vec::new();
-    if let Some(path) = explicit {
-        if !path.is_absolute() {
-            return Err(BridgeError::new(
-                BridgeErrorCode::InvalidArgument,
-                "--gents-bin must be an absolute path",
-            ));
-        }
-        let executable = executable_file(path)
-            .then(|| std::fs::canonicalize(path).ok())
-            .flatten()
-            .ok_or_else(|| {
-                BridgeError::new(
-                    BridgeErrorCode::InvalidArgument,
-                    "--gents-bin must name an existing executable file",
-                )
-            })?;
-        return Ok(classify(executable, desktop_home));
-    }
-    if let Ok(current) = std::env::current_exe() {
-        if let Some(parent) = current.parent() {
-            candidates.push(parent.join(gents_executable_name()));
-        }
-    }
-    if let Ok(resources) = app.path().resource_dir() {
-        candidates.push(resources.join(gents_executable_name()));
-    }
-    if let Some(search) = std::env::var_os("PATH") {
-        candidates
-            .extend(std::env::split_paths(&search).map(|dir| dir.join(gents_executable_name())));
-    }
-    let fallback = candidates.first().cloned();
-    let executable = candidates
-        .into_iter()
-        .find(|path| executable_file(path))
-        .and_then(|path| std::fs::canonicalize(path).ok())
-        .or(fallback)
-        .ok_or_else(|| {
-            BridgeError::new(
-                BridgeErrorCode::Unsupported,
-                "Could not find the Gents runtime executable. Reinstall Gents or launch it with --gents-bin and the executable's absolute path.",
-            )
-        })?;
+    let executable = discover_gents_executable(app, explicit, true)?;
     Ok(classify(executable, desktop_home))
 }
 

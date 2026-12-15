@@ -2,14 +2,7 @@ use super::{CallToolArgs, CallToolTool, MetaToolContext};
 use gents_documents::{RemoteToolStyle, RemoteTools};
 use gents_loop::tool::{BoxFuture, Tool, ToolDefinition, ToolDyn, ToolError};
 
-pub fn flat_tool_name(service: &str, tool: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hash = Sha256::new();
-    hash.update((service.len() as u64).to_be_bytes());
-    hash.update(service.as_bytes());
-    hash.update(tool.as_bytes());
-    format!("mcp_{:x}", hash.finalize())[..64].to_string()
-}
+pub use gents_session::mcp::flat_tool_name;
 
 pub fn selected_remote_identity(
     name: &str,
@@ -90,7 +83,7 @@ impl FlatRemoteTool {
             .flat_catalog(
                 &self.service_id,
                 &service.endpoint,
-                service.outbound_node_did(ctx),
+                super::shared::outbound_node_did(&service, ctx),
             )
             .await
         {

@@ -1,6 +1,6 @@
-use gents_pack::pack::BindAccess;
-use gents_pack::plugin::allowed;
-use gents_tools::plugin::approval;
+use gents_documents::plugin_allowed as allowed;
+use gents_protocol::operations::pack::BindAccess;
+use gents_session::plugin_approval as approval;
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -44,9 +44,9 @@ pub enum ApprovalSubjectView {
         cwd: std::path::PathBuf,
         root: std::path::PathBuf,
         #[serde(rename = "executionMode")]
-        execution_mode: gents_tools::native::CommandExecutionMode,
+        execution_mode: gents_loop::tool_policy::CommandExecutionMode,
         #[serde(rename = "networkMode")]
-        network_mode: gents_tools::native::CommandNetworkMode,
+        network_mode: gents_loop::tool_policy::CommandNetworkMode,
     },
 }
 

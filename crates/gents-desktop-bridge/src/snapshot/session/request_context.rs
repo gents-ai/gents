@@ -9,7 +9,7 @@ pub async fn load_session_context_details(
     session_id: &str,
     request_id: &str,
     call_id: &str,
-) -> anyhow::Result<Option<gents_tools::native::SessionContextDetails>> {
+) -> anyhow::Result<Option<gents_session::usage::SessionContextDetails>> {
     let calls = access
         .read_view(
             &gents_inference::views::activity::InferenceCalls::new(node_did)
@@ -54,7 +54,7 @@ pub async fn load_session_context_details(
         requester_did,
         session_id,
         physical_id,
-        &gents_tools::native::LastRequestContextSnapshot {
+        &gents_session::usage::LastRequestContextSnapshot {
             request_id: context.request_id.clone(),
             call_id: context.call_id.clone(),
             call_sequence: context.call_sequence,

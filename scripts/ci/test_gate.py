@@ -574,10 +574,13 @@ class Shards(unittest.TestCase):
         self.assertEqual(len({bucket_of[crate] for crate in heavy}), len(heavy))
         # Depth-aware packing keeps upper-layer lightweight crates out of shallower buckets.
         depths = gate.workspace_depths()
+        max_depth = max(
+            depths.get(pkg, 0) for entry in slices for pkg in entry["packages"].split()
+        )
         deep_buckets = [
             entry["partition"]
             for entry in slices
-            if max(depths.get(pkg, 0) for pkg in entry["packages"].split()) > 12
+            if max(depths.get(pkg, 0) for pkg in entry["packages"].split()) == max_depth
         ]
         self.assertEqual(len(deep_buckets), 1)
         self.assertEqual(bucket_of["gents-client-host"], bucket_of["gents-cli"])

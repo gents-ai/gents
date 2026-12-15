@@ -337,7 +337,8 @@ def InferenceWrapper.wrap : InferenceWrapper → Failure → Error
       .wrapper .transparent (StoreWrapper.viewErrorExecute.wrap failure)
   | _, failure => .wrapper .sourced (.owner failure)
 
-/-- `gents-session`. -/
+/-- `gents-session`. `registryReadErrorView` holds the store's `ViewError`
+transparently, as `InferenceWrapper.inventoryErrorView` does. -/
 inductive SessionWrapper where
   | commitErrorAccess
   | sessionControlErrorAccess
@@ -348,9 +349,14 @@ inductive SessionWrapper where
   | watcherScanErrorQuery
   | positionErrorAccess
   | renewalErrorAccess
+  | registryReadErrorView
+  | queryCommandErrorAccess
+  | titleUsageErrorRead
   deriving DecidableEq, Repr
 
-def SessionWrapper.holding (_ : SessionWrapper) : Holding := .sourced
+def SessionWrapper.wrap : SessionWrapper → Failure → Error
+  | .registryReadErrorView, failure => .wrapper .transparent (StoreWrapper.viewErrorExecute.wrap failure)
+  | _, failure => .wrapper .sourced (.owner failure)
 
 /-- `gents-p2p`. -/
 inductive P2pWrapper where
@@ -369,28 +375,20 @@ inductive ServiceWrapper where
 def ServiceWrapper.holding : ServiceWrapper → Holding
   | .controlFailureAuthorization => .boxed
 
-/-- `gents-tools`. `registryReadErrorView` holds the store's `ViewError`
-transparently, as `InferenceWrapper.inventoryErrorView` does. -/
+/-- `gents-tools`. -/
 inductive ToolsWrapper where
   | schemaIdentityErrorConfigClient
-  | registryReadErrorView
-  | queryCommandErrorAccess
-  | titleUsageErrorRead
   deriving DecidableEq, Repr
 
-def ToolsWrapper.wrap : ToolsWrapper → Failure → Error
-  | .registryReadErrorView, failure => .wrapper .transparent (StoreWrapper.viewErrorExecute.wrap failure)
-  | .schemaIdentityErrorConfigClient, failure => .wrapper .sourced (.owner failure)
-  | .queryCommandErrorAccess, failure => .wrapper .sourced (.owner failure)
-  | .titleUsageErrorRead, failure => .wrapper .sourced (.owner failure)
+def ToolsWrapper.holding (_ : ToolsWrapper) : Holding := .sourced
 
-/-- `gents-automation`. -/
-inductive AutomationWrapper where
+/-- `gents-observe`. -/
+inductive ObserveWrapper where
   | goalApplicationErrorAccess
   | goalApplicationErrorView
   deriving DecidableEq, Repr
 
-def AutomationWrapper.holding (_ : AutomationWrapper) : Holding := .sourced
+def ObserveWrapper.holding (_ : ObserveWrapper) : Holding := .sourced
 
 /-- `gents-desktop-bridge`. -/
 inductive DesktopBridgeWrapper where
@@ -446,7 +444,7 @@ def inferenceWrapped (wrapper : InferenceWrapper) (failure : Failure) (erasure :
 
 def sessionWrapped (wrapper : SessionWrapper) (failure : Failure) (erasure : Erasure) :
     Classification :=
-  Error.held wrapper.holding failure erasure
+  (wrapper.wrap failure).classify erasure
 
 def p2pWrapped (wrapper : P2pWrapper) (failure : Failure) (erasure : Erasure) : Classification :=
   Error.held wrapper.holding failure erasure
@@ -457,9 +455,9 @@ def serviceWrapped (wrapper : ServiceWrapper) (failure : Failure) (erasure : Era
 
 def toolsWrapped (wrapper : ToolsWrapper) (failure : Failure) (erasure : Erasure) :
     Classification :=
-  (wrapper.wrap failure).classify erasure
+  Error.held wrapper.holding failure erasure
 
-def automationWrapped (wrapper : AutomationWrapper) (failure : Failure) (erasure : Erasure) :
+def observeWrapped (wrapper : ObserveWrapper) (failure : Failure) (erasure : Erasure) :
     Classification :=
   Error.held wrapper.holding failure erasure
 
@@ -516,8 +514,8 @@ theorem inference_wrapping_preserves_classification (wrapper : InferenceWrapper)
   cases wrapper <;> cases erasure <;> cases failure <;> rfl
 
 theorem session_wrapping_preserves_classification (wrapper : SessionWrapper) (failure : Failure)
-    (erasure : Erasure) : sessionWrapped wrapper failure erasure = failure.classification :=
-  Error.held_preserves_classification wrapper.holding (by cases wrapper <;> decide) failure erasure
+    (erasure : Erasure) : sessionWrapped wrapper failure erasure = failure.classification := by
+  cases wrapper <;> cases erasure <;> cases failure <;> rfl
 
 theorem p2p_wrapping_preserves_classification (wrapper : P2pWrapper) (failure : Failure)
     (erasure : Erasure) : p2pWrapped wrapper failure erasure = failure.classification :=
@@ -528,12 +526,12 @@ theorem service_wrapping_preserves_classification (wrapper : ServiceWrapper) (fa
   Error.held_preserves_classification wrapper.holding (by cases wrapper <;> decide) failure erasure
 
 theorem tools_wrapping_preserves_classification (wrapper : ToolsWrapper) (failure : Failure)
-    (erasure : Erasure) : toolsWrapped wrapper failure erasure = failure.classification := by
-  cases wrapper <;> cases erasure <;> cases failure <;> rfl
+    (erasure : Erasure) : toolsWrapped wrapper failure erasure = failure.classification :=
+  Error.held_preserves_classification wrapper.holding (by cases wrapper <;> decide) failure erasure
 
-theorem automation_wrapping_preserves_classification (wrapper : AutomationWrapper)
+theorem observe_wrapping_preserves_classification (wrapper : ObserveWrapper)
     (failure : Failure) (erasure : Erasure) :
-    automationWrapped wrapper failure erasure = failure.classification :=
+    observeWrapped wrapper failure erasure = failure.classification :=
   Error.held_preserves_classification wrapper.holding (by cases wrapper <;> decide) failure erasure
 
 theorem desktop_bridge_wrapping_preserves_classification (wrapper : DesktopBridgeWrapper)

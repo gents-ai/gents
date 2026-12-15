@@ -542,7 +542,7 @@ pub async fn session_rows(
 pub async fn session_context_details(
     core: &std::sync::Arc<crate::client_runtime::ClientRuntime>,
     request: crate::types::SessionContextDetailsRequest,
-) -> Result<Option<gents_tools::native::SessionContextDetails>, BridgeError> {
+) -> Result<Option<gents_session::usage::SessionContextDetails>, BridgeError> {
     if core.session_unreadable_reason(&request.node_did).is_some() {
         return Ok(None);
     }
@@ -608,7 +608,7 @@ mod snapshot_goal_tests {
     #[test]
     fn a_completed_goal_read_is_carried() {
         let state = crate::types::SessionGoalState::NoReadableSession {
-            next: gents_automation::goal::SessionGoalNextAction::Send,
+            next: gents_observe::goal::SessionGoalNextAction::Send,
         };
         assert!(matches!(
             snapshot_goal("chat", Ok(state)),

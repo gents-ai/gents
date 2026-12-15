@@ -127,7 +127,7 @@ async fn assert_native_pages(
                 .find(|row| row.doc_id == message.message.request_doc_id)
                 .expect("the opening page retains its exact physical request");
             assert_eq!(
-                gents_automation::goal::load_applied_opening_goal_id(access, request)
+                gents_observe::goal::load_applied_opening_goal_id(access, request)
                     .await
                     .unwrap()
                     .as_deref(),

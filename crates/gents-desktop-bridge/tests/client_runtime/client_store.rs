@@ -30,7 +30,13 @@ async fn local_request_refresh_preserves_projection_boundaries_and_database_trut
     ))
     .await;
     runtime.publish_node(serde_json::json!({})).await;
-    gents_desktop_bridge::client_test_support::connect_runtime(&runtime, &core).await;
+    gents_desktop_bridge::client_test_support::connect_runtime_endpoint(
+        runtime.node_did(),
+        runtime.graphql(),
+        runtime.home_path(),
+        &core,
+    )
+    .await;
     let node_did = runtime.node_did().to_owned();
     core.save_backend(&serde_json::from_value(serde_json::json!({
         "node_did": node_did, "backend_id": "backend", "name": "Backend",
@@ -541,7 +547,13 @@ async fn served_core() -> Result<(tempfile::TempDir, ClientRuntime, ServedRuntim
     let runtime =
         ServedRuntimeHome::start_unpublished_for(Arc::new(core.node_identity().clone())).await;
     runtime.publish_node(serde_json::json!({})).await;
-    gents_desktop_bridge::client_test_support::connect_runtime(&runtime, &core).await;
+    gents_desktop_bridge::client_test_support::connect_runtime_endpoint(
+        runtime.node_did(),
+        runtime.graphql(),
+        runtime.home_path(),
+        &core,
+    )
+    .await;
     Ok((tempdir, core, runtime))
 }
 

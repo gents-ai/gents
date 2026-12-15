@@ -9,7 +9,8 @@ use anyhow::{bail, Context, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_loop::live_output::LiveToolOutputRegistry;
 use gents_plugin_exec::data::{Invocation, Stamp, StampContext};
-use gents_plugin_exec::job_calls::{job_state, result_offer, JobRoundHost};
+use gents_plugin_exec::job_calls::{result_offer, JobRoundHost};
+use gents_protocol::job::job_state;
 use gents_protocol::job::{
     ChildOutputRequest, ChildOutputResponse, ChildOutputSlice, JobCall, JobChildView, JobPin,
     JobProgress, JobResultRequest, JobResultResponse, RoundResult,

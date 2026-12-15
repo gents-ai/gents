@@ -5,8 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use gents_protocol::job::{JobCall, JobProgress, JobState};
-use gents_protocol::tool_call::ToolCallState;
+use gents_protocol::job::JobCall;
 use serde_json::{Map, Value};
 
 use super::data::{Invocation, StampContext};
@@ -20,23 +19,6 @@ pub fn result_offer(invocation: &StampContext) -> bool {
         invocation.invocation(),
         Invocation::ToolCall | Invocation::JobStep
     )
-}
-
-/// The job state of a plugin job row: the native mirror of Lean
-/// `JobState.of` (`Proofs/ToolCalls/PluginJob/Types.lean`). `job_progress.state` alone
-/// is not the state of an ended row, because a settle rewrites it only for a
-/// pause or an await.
-pub fn job_state(lifecycle: ToolCallState, progress: Option<&JobProgress>) -> JobState {
-    match lifecycle {
-        ToolCallState::Pending | ToolCallState::Running => JobState::Running,
-        ToolCallState::Completed => progress
-            .map(|progress| progress.state)
-            .filter(|state| matches!(state, JobState::Paused | JobState::AwaitingUser))
-            .unwrap_or(JobState::Completed),
-        ToolCallState::Failed => JobState::Failed,
-        ToolCallState::TimedOut => JobState::TimedOut,
-        ToolCallState::Cancelled => JobState::Cancelled,
-    }
 }
 
 /// The requests of one `job_calls` round.

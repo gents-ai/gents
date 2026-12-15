@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use super::installation::PackSourceExt as _;
 use super::{InstalledPackPlugin, PackSource, PackSourceHistory};
 use crate::pack::archive::PackArchive;
 use gents_documents::pack_spec::is_valid_pack_name;

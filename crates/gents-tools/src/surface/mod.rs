@@ -6,29 +6,29 @@ mod modes;
 mod output_budget;
 mod pack_readers;
 mod policy;
-pub mod presets;
+pub use gents_session::surface_root::presets;
 mod publication;
-mod root_admission;
-mod root_publication;
-pub mod root_selection;
+pub use gents_session::surface_root::root_admission;
+pub use gents_session::surface_root::root_publication;
+pub use gents_session::surface_root::root_selection;
 mod runtime_context;
-mod selection;
+pub use gents_session::surface_root::selection;
 mod source_policy;
 pub mod starter_recipes;
 pub mod tenant_ceiling;
-mod timeouts;
+pub use gents_session::surface_root::timeouts;
 
 pub use agent_with_tools::AgentWithTools;
 pub use behavior_config::AgentToolSurfaceConfig;
 pub use build::measured_available_mcp_service_ids;
 pub use build::measured_mcp_services_for_access;
-#[doc(hidden)]
-pub use build::resolve_effective_tool_root;
 pub use explain::{ToolSurfaceExplanation, ToolSurfaceWarning};
 use gents_protocol::tool_names::{
     CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, EXTERNAL_IMPORT_TOOL_NAME, MEMORY_TOOL_NAME,
     SESSION_HISTORY_TOOL_NAME,
 };
+#[doc(hidden)]
+pub use gents_session::surface_root::resolve_effective_tool_root;
 pub use modes::ToolCeiling;
 pub use output_budget::configured_output_budget;
 pub use policy::configured_self_config_category_set;
@@ -107,7 +107,7 @@ pub use root_admission::{
 };
 pub(crate) use root_admission::{
     load_workspace_root_policy_in_txn, published_root_docs_covering_in_txn, reader_grant_step,
-    reader_grant_step_for, tools_root_reader_in_txn, RootAccessVisibility,
+    reader_grant_step_for, RootAccessVisibility,
 };
 pub(crate) use root_publication::ensure_workspace_root_if_absent_with_readers;
 pub use root_publication::{
@@ -126,6 +126,7 @@ use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+#[cfg(test)]
 use gents_documents::{BashMode, FileToolMode};
 use gents_loop::tool::ToolDyn;
 
@@ -227,12 +228,7 @@ pub struct SelfConfigToolConfig {
     pub tenant_catalog_acp: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
-pub struct SelfConfigProcessCeiling {
-    pub file_mode: FileToolMode,
-    pub bash_mode: BashMode,
-    pub root: Option<PathBuf>,
-}
+pub use gents_session::surface_root::SelfConfigProcessCeiling;
 
 impl ToolSurface {
     pub fn root_execution_guard(&self) -> Option<&RootExecutionGuard> {

@@ -896,7 +896,7 @@ mod tests {
     #[test]
     fn next_calls_takes_pure_inputs_through_the_jobs_facade() {
         assert_eq!(
-            gents_client_ops::jobs::next_calls(JobState::Completed, "s:t"),
+            gents_protocol::job::next_calls(JobState::Completed, "s:t"),
             ["gents automation job show s:t"]
         );
         assert_eq!(

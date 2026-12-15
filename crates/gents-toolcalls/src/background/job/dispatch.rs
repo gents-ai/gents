@@ -480,12 +480,7 @@ pub fn unique_handle(taken: &[String], handle: &str) -> String {
         .expect("a finite list leaves a free suffix")
 }
 
-/// Lean `splitAddress`: `(session_id, tool_call_id)` at the last `:`.
-pub fn split_address(address: &str) -> Option<(String, String)> {
-    address
-        .rsplit_once(':')
-        .map(|(session, call)| (session.to_owned(), call.to_owned()))
-}
+pub use gents_observe::job_view::split_address;
 
 /// What the adoption transaction decided.
 enum Adopted {

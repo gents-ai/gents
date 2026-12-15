@@ -11,7 +11,7 @@ const RULE: &str = "session binding (Lean `TransactionFence.DeclaredFence.immuta
 /// it is a create and never re-pends a session's published relationships.
 #[rustfmt::skip]
 const PENDING_WRITES: &[(&str, usize, &str)] = &[
-    ("crates/gents-automation/src/goal/session_goal_control.rs", 1, "creates an AgentSessionGoalReceipt, never a session"),
+    ("crates/gents-observe/src/goal/session_goal_control.rs", 1, "creates an AgentSessionGoalReceipt, never a session"),
     ("crates/gents-protocol/src/request_admission.rs", 1, "creates a client AgentRequest (`graphql_client_publication_mutation`), never a session"),
     ("crates/gents-session/src/session/sessions.rs", 1, "creates an Agent's new child AgentSession after reading that none exists in the same transaction"),
 ];

@@ -103,7 +103,7 @@ impl ClientRuntime {
         home: &std::path::Path,
         label: &str,
     ) -> Result<RuntimeConnection> {
-        let discovery = gents::client_runtime::discover_standard_runtime(home).await?;
+        let discovery = gents_observe::client_runtime::discover_standard_runtime(home).await?;
         let mut connection = RuntimeConnection {
             node_did: discovery.node_did,
             label: label.to_owned(),

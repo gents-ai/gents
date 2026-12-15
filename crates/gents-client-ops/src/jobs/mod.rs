@@ -14,6 +14,7 @@ use crate::args::{JobPromoteArgs, OutputFormat};
 use crate::report::print_json;
 
 pub mod promote;
+pub use gents_protocol::job::next_calls;
 
 pub const ACTIVE_STATES: [JobState; 3] =
     [JobState::Running, JobState::Paused, JobState::AwaitingUser];
@@ -134,24 +135,6 @@ fn ambiguous(selector: &str, candidates: &[&JobView]) -> anyhow::Error {
         "`{selector}` matches more than one job; show one with:\n{}",
         calls.join("\n")
     )
-}
-
-/// The `gents automation job` calls that follow a job in `state`. How a paused or failed
-/// run is resumed is the plugin's own contract (its TOOL.md), not the host's.
-pub fn next_calls(state: JobState, address: &str) -> Vec<String> {
-    match state {
-        JobState::Running => vec![
-            format!("gents automation job watch {address}"),
-            format!("gents automation job stop {address}"),
-        ],
-        JobState::Paused | JobState::AwaitingUser => vec![
-            format!("gents automation job show {address}"),
-            format!("gents automation job stop {address}"),
-        ],
-        JobState::Completed | JobState::Failed | JobState::Cancelled | JobState::TimedOut => {
-            vec![format!("gents automation job show {address}")]
-        }
-    }
 }
 
 pub async fn job_promote_value(args: JobPromoteArgs) -> Result<serde_json::Value> {

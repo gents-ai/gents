@@ -1,5 +1,5 @@
 use anyhow::Result;
-use gents_automation::goal::SessionGoalObservationState;
+use gents_observe::goal::SessionGoalObservationState;
 use gents_protocol::authored_submission::AuthoredGoal;
 use gents_protocol::goal_control::{
     GoalOperation, SessionGoalControl, SESSION_GOAL_CONTROL_VERSION,
@@ -11,7 +11,7 @@ use super::ClientRuntime;
 
 mod delivery;
 pub use delivery::RetainedGoalSubmission;
-use gents::client_operations::{
+use gents_observe::client_operations::{
     prepare_request_submission, RequestSubmission, SubmitRequestOptions,
 };
 
@@ -22,7 +22,7 @@ impl ClientRuntime {
         session_id: &str,
         input: RequestInput,
     ) -> Result<RequestInput> {
-        gents_automation::goal::prepare_client_goal_input(
+        gents_observe::goal::prepare_client_goal_input(
             &self.session_queue_access(node_did)?,
             &self.node_identity,
             node_did,
@@ -39,7 +39,7 @@ impl ClientRuntime {
         node_did: &str,
         session_id: &str,
     ) -> Result<SessionGoalObservationState> {
-        gents_automation::goal::load_client_session_goal_observation_state(
+        gents_observe::goal::load_client_session_goal_observation_state(
             &self.session_queue_access(node_did)?,
             &self.node_identity,
             node_did,
@@ -82,7 +82,7 @@ impl ClientRuntime {
         let mut session_doc_id = session_doc_id;
         let initial_request = if let GoalOperation::Create { objective, .. } = &operation {
             let goal_id = if expected.is_some() {
-                gents_automation::goal::replacement_goal_identity(node_did, session_id, &command_id)
+                gents_observe::goal::replacement_goal_identity(node_did, session_id, &command_id)
                     .goal_id
             } else {
                 gents_protocol::goal::deterministic_goal_id(node_did, session_id)
@@ -190,7 +190,7 @@ impl ClientRuntime {
             signature: Vec::new(),
         };
         let command =
-            gents_automation::goal::prepare_session_goal_control(&access, signer.as_ref(), command)
+            gents_observe::goal::prepare_session_goal_control(&access, signer.as_ref(), command)
                 .await?;
         Ok((signer, command))
     }
@@ -251,7 +251,7 @@ mod tests {
         let agent =
             gents_store::identity::resolve_agent_identity(runtime.runtime().as_ref(), &binding)?;
         let project = || {
-            gents_automation::goal::project_session_goal(
+            gents_observe::goal::project_session_goal(
                 runtime.node(),
                 runtime.runtime(),
                 &agent,
@@ -268,10 +268,10 @@ mod tests {
             )
         };
         let refused = |result: Result<RequestInput>,
-                       expected: gents_automation::goal::GoalInputRefused| {
+                       expected: gents_observe::goal::GoalInputRefused| {
             let error = result.expect_err("an unknown Goal state refuses the send");
             assert_eq!(
-                gents_protocol::error_chain::find_source::<gents_automation::goal::GoalInputRefused>(
+                gents_protocol::error_chain::find_source::<gents_observe::goal::GoalInputRefused>(
                     error.as_ref()
                 )
                 .copied(),
@@ -282,7 +282,7 @@ mod tests {
 
         refused(
             send().await,
-            gents_automation::goal::GoalInputRefused::ProjectionMissing,
+            gents_observe::goal::GoalInputRefused::ProjectionMissing,
         );
 
         project().await?;
@@ -290,7 +290,7 @@ mod tests {
         assert_eq!(input.goal_assignment, None, "verified absence");
         assert!(input.queue.is_some(), "verified absence queues");
 
-        let goal = gents_automation::goal::seed_goal_from_access(
+        let goal = gents_observe::goal::seed_goal_from_access(
             &agent_access,
             &node_did,
             "chat",
@@ -344,7 +344,7 @@ mod tests {
             .await?;
         refused(
             send().await,
-            gents_automation::goal::GoalInputRefused::ProjectionUnverified,
+            gents_observe::goal::GoalInputRefused::ProjectionUnverified,
         );
 
         let opening = RequestInput {

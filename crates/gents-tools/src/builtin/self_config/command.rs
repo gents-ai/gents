@@ -12,9 +12,9 @@ mod automation;
 mod automation_inventory;
 mod cleanup;
 #[cfg(any(test, feature = "test-fixtures"))]
-pub mod contracts;
+pub use gents_session::agent_operations::contracts;
 #[cfg(not(any(test, feature = "test-fixtures")))]
-pub(super) mod contracts;
+pub(super) use gents_session::agent_operations::contracts;
 mod crud;
 mod datastore;
 mod discovery;

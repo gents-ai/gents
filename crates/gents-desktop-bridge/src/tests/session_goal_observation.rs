@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gents_automation::goal::SessionGoalObservationState;
+use gents_observe::goal::SessionGoalObservationState;
 use gents_protocol::goal_status::GoalStatus;
 use gents_store::identity::NodeIdentity as _;
 use nuclei::sync::CancellationToken;
@@ -94,7 +94,7 @@ async fn session_goal_observation_projects_verified_transitions_over_snapshot_an
         rows["data"]["Goal"].clone()
     };
     let project = || {
-        gents_automation::goal::project_session_goal(
+        gents_observe::goal::project_session_goal(
             runtime.node(),
             runtime.runtime(),
             &agent,
@@ -129,7 +129,7 @@ async fn session_goal_observation_projects_verified_transitions_over_snapshot_an
     assert_eq!(missing["next"], "await_publication", "{missing}");
     assert_eq!(
         missing["reason"],
-        gents_automation::goal::GoalInputRefused::ProjectionMissing.to_string(),
+        gents_observe::goal::GoalInputRefused::ProjectionMissing.to_string(),
         "the shown cause is the refusal a send returns: {missing}"
     );
 
@@ -140,7 +140,7 @@ async fn session_goal_observation_projects_verified_transitions_over_snapshot_an
     assert_eq!(absent["observation"]["sessionId"], "chat", "{absent}");
     assert!(absent["observation"]["goal"].is_null(), "{absent}");
 
-    let goal = gents_automation::goal::seed_goal_from_access(
+    let goal = gents_observe::goal::seed_goal_from_access(
         &agent_access,
         &node_did,
         "chat",
@@ -185,7 +185,7 @@ async fn session_goal_observation_projects_verified_transitions_over_snapshot_an
     );
     assert_observed(&read_goal().await, "active");
 
-    let paused = gents_automation::goal::seed_goal_from_access(
+    let paused = gents_observe::goal::seed_goal_from_access(
         &agent_access,
         &node_did,
         "chat",
@@ -210,7 +210,7 @@ async fn session_goal_observation_projects_verified_transitions_over_snapshot_an
     assert_observed(&read_goal().await, "paused");
 
     assert!(
-        gents_automation::goal::update_goal_fields_if_status_from_access(
+        gents_observe::goal::update_goal_fields_if_status_from_access(
             &agent_access,
             &paused,
             GoalStatus::Paused,
@@ -237,7 +237,7 @@ async fn session_goal_observation_projects_verified_transitions_over_snapshot_an
             .with_client_signing_capability(actor.client_signing_capability().unwrap())
             .unwrap(),
         );
-        gents_automation::goal::load_client_session_goal_observation_state(
+        gents_observe::goal::load_client_session_goal_observation_state(
             &access, &actor, &node_did, "chat",
         )
         .await

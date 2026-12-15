@@ -1,5 +1,5 @@
 use crate::client_runtime::ClientRuntime;
-use gents_tools::plugin::approval::workspace::{self, Mode, Support, WorkspaceKey};
+use gents_session::plugin_approval::workspace::{self, Mode, Support, WorkspaceKey};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -253,7 +253,7 @@ async fn target(
         ));
     }
     let record = super::approvals::peer(core, &request.node_did).await?;
-    let support = gents::client_runtime::workspace_permission_support(&record)
+    let support = gents_observe::client_runtime::workspace_permission_support(&record)
         .await
         .map_err(super::backend_error)?;
     if !record.validate() || record.local_node_home.is_none() {
@@ -266,7 +266,7 @@ async fn target(
             WorkspacePermissionsState::UnsupportedRuntime,
         ));
     };
-    let home = gents::client_runtime::hosted_runtime_home(&record)
+    let home = gents_observe::client_runtime::hosted_runtime_home(&record)
         .map_err(super::backend_error)?
         .to_owned();
     let requester = core.node_identity().did().to_owned();
