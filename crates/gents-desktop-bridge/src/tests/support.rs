@@ -210,7 +210,7 @@ impl RunningDesktop {
                     ],
                 )
                 .await;
-            gents_tools::surface::set_workspace_root_with_readers(
+            gents_session::surface_root::root_publication::set_workspace_root_with_readers(
                 &runtime.user_access(),
                 runtime.node_did(),
                 root.to_str().unwrap(),
