@@ -1,6 +1,9 @@
 use anyhow::{ensure, Context, Result};
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, StreamResponse};
-use gents_protocol::{request_input::RequestAttachment, request_lifecycle::RequestLifecycleState};
+use gents_protocol::{
+    request_input::{RequestAttachment, RequestInput},
+    request_lifecycle::RequestLifecycleState,
+};
 use gents_store::config_client::ConfigAccess;
 use serde_json::{json, Value};
 use std::path::Path;
