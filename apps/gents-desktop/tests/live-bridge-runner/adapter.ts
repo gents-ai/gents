@@ -86,6 +86,7 @@ export function createBridgeHttpAdapter(
     recoverGoalSubmission: unsupported("recoverGoalSubmission"),
     resumeGoalSubmission: unsupported("resumeGoalSubmission"),
     acknowledgeGoalSubmission: unsupported("acknowledgeGoalSubmission"),
+    withdrawSubmission: unsupported("withdrawSubmission"),
     observeMailboxItem: unsupported("observeMailboxItem"),
     startMailboxRequest: unsupported("startMailboxRequest"),
     dismissMailboxItem: unsupported("dismissMailboxItem"),

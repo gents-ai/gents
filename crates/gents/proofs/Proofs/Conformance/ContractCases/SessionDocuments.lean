@@ -3,6 +3,7 @@ import Proofs.Session.SessionFork
 import Proofs.Session.SessionRecovery
 import Proofs.Conformance.Family
 import Proofs.Conformance.Functions.Session
+import Proofs.Conformance.ContractCases.RequestInput
 import Proofs.Conformance.ContractCases.SessionRecovery
 
 namespace Conformance.SessionDocuments
@@ -231,10 +232,10 @@ def childKeyPrefix := "child:"
 def childKey (key : String) := childKeyPrefix ++ key
 def sourceAuthorization : SessionFork.SourceAuthorization :=
   ⟨scope, history.messages.map (·.header.id), history.compactions.map (·.id),
-    history.closures.map (·.id)⟩
+    history.closures.map (·.id), []⟩
 def wrongAgentAuthorization : SessionFork.SourceAuthorization :=
   ⟨{ scope with node := 99 }, history.messages.map (·.header.id),
-    history.compactions.map (·.id), history.closures.map (·.id)⟩
+    history.compactions.map (·.id), history.closures.map (·.id), []⟩
 
 def copied := copyPrefix history child remap childKey 1
 example : publish history scope child remap childKey 1 sourceAuthorization true true = some copied := by decide
@@ -258,7 +259,7 @@ def grandchild : Scope := { scope with session := 30 }
 def regrant (id : Nat) := id + 2000
 def nestedAuthorization : SessionFork.SourceAuthorization :=
   ⟨child, copied.messages.map (·.header.id), copied.compactions.map (·.id),
-    copied.closures.map (·.id)⟩
+    copied.closures.map (·.id), []⟩
 example : (publish copied child grandchild regrant childKey 1 nestedAuthorization true true).map
     (·.closures) = some [⟨3101, grandchild.session, 101⟩] := by decide
 /-- A fork's child takes the fork caller's requester, and the fork refuses a
@@ -277,7 +278,7 @@ theorem fork_of_incoherent_source_is_refused :
     publish history scope child remap childKey 1 sourceAuthorization true false = none := by decide
 example : publish history scope child remap childKey 1 wrongAgentAuthorization true true = none := by decide
 example : publish history scope { child with node := 99 } remap childKey 1 sourceAuthorization true true = none := by decide
-example : (copyPrefix history child remap childKey 0) = ⟨[], [], []⟩ := by decide
+example : (copyPrefix history child remap childKey 0) = ⟨[], [], [], []⟩ := by decide
 example : publish { history with compactions := [⟨4, scope.session, 2, 0⟩] }
     scope child remap childKey 1 sourceAuthorization true true = none := by decide
 /-- A fork's cut is the sequence of a source user turn or one past the last
@@ -298,9 +299,40 @@ theorem fork_of_duplicate_message_sequence_is_refused : publish duplicateSequenc
     (SessionFork.SourceAuthorization.mk scope
       (duplicateSequenceHistory.messages.map (·.header.id))
       (duplicateSequenceHistory.compactions.map (·.id))
-      (duplicateSequenceHistory.closures.map (·.id)))
+      (duplicateSequenceHistory.closures.map (·.id)) [])
     true true = none := by decide
 example : publish history scope child (fun _ => 1000) childKey 1 sourceAuthorization true true = none := by decide
+
+open ContractCases (pixel note)
+
+def attachingMessage (id sequence : Nat) (attached : List Enrollment.AttachmentReference) :
+    MessageEnvelope :=
+  { sourceMessage id sequence with
+    header := { (sourceMessage id sequence).header with role := .user }
+    nativeId := none
+    blocks := (sourceMessage id sequence).blocks ++ attached.map fun file =>
+      .media { kind := .document, data := .url file.url } }
+
+/-- The first message names one file twice and the second names it again; only the
+last message names the other file. -/
+def attachedFilesHistory : History :=
+  { messages := [attachingMessage 1 0 [pixel, pixel], attachingMessage 2 1 [pixel],
+      attachingMessage 3 2 [note]]
+    compactions := []
+    closures := [1, 2, 3].map fun id => ⟨100 + id, scope.session, 100 + id⟩
+    files := [⟨201, scope.session, pixel.digest⟩, ⟨202, scope.session, note.digest⟩] }
+
+/-- A message names a file its session does not hold. -/
+def missingFileHistory : History :=
+  { attachedFilesHistory with files := [⟨202, scope.session, note.digest⟩] }
+
+example : attachedFilesHistory.messages.all validNativeShape = true := by native_decide
+example : (copyPrefix attachedFilesHistory child remap childKey 2).files =
+    [⟨1201, child.session, pixel.digest⟩] := by native_decide
+example : selfContained (copyPrefix attachedFilesHistory child remap childKey 2)
+    child.session = true := by native_decide
+example : selfContained (copyPrefix missingFileHistory child remap childKey 2)
+    child.session = false := by native_decide
 
 def editUser (id sequence : Nat) : MessageEnvelope :=
   { sourceMessage id sequence with

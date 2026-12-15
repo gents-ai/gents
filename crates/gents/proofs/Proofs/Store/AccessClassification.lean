@@ -352,6 +352,7 @@ inductive SessionWrapper where
   | registryReadErrorView
   | queryCommandErrorAccess
   | titleUsageErrorRead
+  | attachmentStorageErrorStore
   deriving DecidableEq, Repr
 
 def SessionWrapper.wrap : SessionWrapper → Failure → Error

@@ -393,7 +393,7 @@ async fn drive_redrive(
             .to_rfc3339()
     });
     let before = canonical_goal(&access, did, session).await;
-    let input = RequestInput {
+    let input: RequestInput = RequestInput {
         queue: Some(RequestQueue {
             delivery: Default::default(),
             position: None,
@@ -1241,7 +1241,7 @@ async fn an_over_bound_wake_that_never_ran_is_not_redriven() {
     );
     assert!(!gents_protocol::request_lifecycle::request_hop_within_bound(Some(bound), over_bound));
     let refused_wake = "refused-over-bound-wake";
-    let input = RequestInput {
+    let input: RequestInput = RequestInput {
         queue: Some(RequestQueue {
             delivery: Default::default(),
             position: None,

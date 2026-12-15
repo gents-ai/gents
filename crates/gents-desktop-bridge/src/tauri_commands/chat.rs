@@ -75,6 +75,21 @@ pub async fn desktop_goal_submission_acknowledge(
     })
     .await
 }
+
+#[tauri::command]
+pub async fn desktop_submission_withdraw(
+    request: crate::types::SubmissionWithdrawRequest,
+    state: State<'_, DesktopAppState>,
+) -> Result<crate::types::SubmissionWithdrawal, BridgeError> {
+    let core = current_core(&state)
+        .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
+    run_bridge_on_edge(async move {
+        crate::commands::withdraw_submission(&core, request)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await
+}
 use crate::snapshot::build_session_live_delta;
 use crate::state::{current_core, DesktopAppState};
 use crate::types::{

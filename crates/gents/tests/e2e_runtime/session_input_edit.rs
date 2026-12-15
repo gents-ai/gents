@@ -461,7 +461,7 @@ impl EndpointEdits {
     }
 
     async fn publish(&self, command: &SessionInputEdit) -> anyhow::Result<String> {
-        gents_session::request::lifecycle::publish_edit_command(&self.client, command).await
+        gents_session::request::lifecycle::publish_edit_command(&self.client, command, &[]).await
     }
 
     async fn command_rows(&self, command_id: &str) -> Vec<serde_json::Value> {
@@ -1092,7 +1092,7 @@ async fn persisted_edit_survives_database_reopen_and_receipt_replay_is_idempoten
         signature: vec![],
     };
     command.signature = user.sign(&command.signing_payload()).await.unwrap();
-    gents_session::request::lifecycle::publish_edit_command(&client, &command)
+    gents_session::request::lifecycle::publish_edit_command(&client, &command, &[])
         .await
         .unwrap();
     db.simulate_process_crash().await.unwrap();
@@ -1176,7 +1176,7 @@ async fn persisted_edit_survives_database_reopen_and_receipt_replay_is_idempoten
             .await
             .3;
     stale.signature = user.sign(&stale.signing_payload()).await.unwrap();
-    gents_session::request::lifecycle::publish_edit_command(&client, &stale)
+    gents_session::request::lifecycle::publish_edit_command(&client, &stale, &[])
         .await
         .unwrap();
     let cancel = CancellationToken::new();

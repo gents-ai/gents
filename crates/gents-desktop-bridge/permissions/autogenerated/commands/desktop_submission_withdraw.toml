@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-desktop-submission-withdraw"
+description = "Enables the desktop_submission_withdraw command without any pre-configured scope."
+commands.allow = ["desktop_submission_withdraw"]
+
+[[permission]]
+identifier = "deny-desktop-submission-withdraw"
+description = "Denies the desktop_submission_withdraw command without any pre-configured scope."
+commands.deny = ["desktop_submission_withdraw"]

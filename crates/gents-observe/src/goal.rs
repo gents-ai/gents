@@ -52,7 +52,7 @@ pub(crate) use client_control::{
     attach_client_goal_graphs, prepare_goal_control, stage_goal_control,
 };
 pub use client_submission::{
-    load_applied_opening_goal_id, load_applied_opening_goal_ids,
+    holds_session_goal_control, load_applied_opening_goal_id, load_applied_opening_goal_ids,
     load_applied_opening_goal_provenance, prepare_session_goal_control,
     recover_session_goal_control, submit_prepared_session_goal_control, OpeningGoalProvenance,
 };

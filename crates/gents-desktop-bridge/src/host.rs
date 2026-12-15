@@ -707,6 +707,11 @@ impl ClientHost {
                     .await
                     .map_err(backend_error)?,
             ),
+            ClientCommand::WithdrawSubmission { request } => encode(
+                crate::commands::withdraw_submission(&self.core, request)
+                    .await
+                    .map_err(backend_error)?,
+            ),
             ClientCommand::SteerPending { request } => encode(
                 crate::commands::steer_pending_message(&self.core, request)
                     .await

@@ -20,19 +20,23 @@ private def capturedNativeBlockJson : CanonicalOutput.MessageBlock (List UInt8) 
       ",\"captured_context\":" ++ metadata.compress ++ "}"
   | _ => panic! "captured input must contain only prose and documents"
 
-private def attachmentNativeJson (a : RequestAttachment) (metadata : Bool) : String :=
-  let image := a.mediaType.startsWith "image/"
-  let media := if image then a.mediaType.drop 6 else if a.mediaType == "application/pdf" then "pdf" else "txt"
+private def mediaBlockJson (mediaType source value : String) (name : Option String) : String :=
+  let image := mediaType.startsWith "image/"
+  let media := if image then mediaType.drop 6 else if mediaType == "application/pdf" then "pdf" else "txt"
   "{\"type\":" ++ jsonString (if image then "image" else "document") ++
-    ",\"data\":{\"type\":\"base64\",\"value\":" ++ jsonString a.data ++ "},\"media_type\":" ++ jsonString media ++
+    ",\"data\":{\"type\":" ++ jsonString source ++ ",\"value\":" ++ jsonString value ++
+    "},\"media_type\":" ++ jsonString media ++
     (if image then ",\"detail\":" ++ jsonString attachmentImageDetail else "") ++
-    (if metadata then ",\"gents_attachment\":" ++ jsonString a.name else "") ++ "}"
+    (name.map fun name => ",\"gents_attachment\":" ++ jsonString name).getD "" ++ "}"
+
+private def attachmentNativeJson (a : AttachmentReference) : String :=
+  mediaBlockJson a.mediaType "url" a.url (some a.name)
 
 private def attachmentProviderJson (a : RequestAttachment) : String :=
   if a.providerKind == "text" then
     "{\"type\":\"text\",\"prefix\":" ++ jsonString (attachmentTextHeader (jsonString a.name)) ++
       ",\"encoded_text\":" ++ jsonString a.data ++ "}"
-  else attachmentNativeJson a false
+  else mediaBlockJson a.mediaType "base64" a.data none
 
 private def attachmentClaudeJson (a : RequestAttachment) : String :=
   match a.claudeBlock with
@@ -44,7 +48,7 @@ private def attachmentClaudeJson (a : RequestAttachment) : String :=
 private def capturedNativeMessageJson (c : RequestInputCase) : String :=
   let message := PromptAssembly.CapturedContext.authoredMessage c.authoredText c.input.capturedContext
   let blocks := if c.authoredText.isEmpty && !c.input.attachments.isEmpty && c.input.capturedContext.isEmpty then [] else message.blocks.map capturedNativeBlockJson
-  "{\"role\":\"user\",\"content\":" ++ jsonArray (blocks ++ c.input.attachments.map (fun a => attachmentNativeJson a true)) ++ "}"
+  "{\"role\":\"user\",\"content\":" ++ jsonArray (blocks ++ c.input.attachments.map attachmentNativeJson) ++ "}"
 
 end Conformance.Contracts
 
@@ -109,7 +113,8 @@ structure AssignmentWire where
 structure AttachmentWire where
   name : String
   mediaType : String
-  data : String
+  digest : String
+  size : Nat
   deriving ToJson
 
 structure InputWire where
@@ -156,7 +161,7 @@ def InputWire.ofModel (input : RequestInput) : InputWire :=
     goalContinuation := input.goalContinuation.map GoalWire.ofModel
     capturedContext := input.capturedContext.map CapturedWire.ofModel
     goalAssignment := input.goalAssignment.map fun r => ⟨r.goalId, r.rootRequestDocId⟩
-    attachments := input.attachments.map fun a => ⟨a.name, a.mediaType, a.data⟩
+    attachments := input.attachments.map fun a => ⟨a.name, a.mediaType, a.digest, a.size⟩
     unrestrictedRun := input.unrestrictedRun }
 
 def WorkspaceWire.ofModel (workspace : RequestWorkspace) : WorkspaceWire :=
@@ -181,6 +186,11 @@ def nativeInput (c : RequestInputCase) : Json := parsed (capturedNativeMessageJs
 
 def providerAccepted (c : RequestInputCase) : Bool :=
   attachmentsWellFormed c.input.attachments && c.input.capturedContext.all CapturedContext.wellFormed
+
+/-- The cases whose files are at hand: only those can be restored for a provider
+or stored in a session. -/
+def restorableCases : List RequestInputCase :=
+  requestInputCases.filter fun c => c.attachmentData.length == c.input.attachments.length
 
 structure DerivationInput where
   name : String
@@ -258,7 +268,12 @@ structure ProviderInput where
   name : String
   input : InputWire
   authoredText : String
+  attachmentData : List String
   deriving ToJson
+
+def RequestInputCase.providerInput (c : RequestInputCase) : ProviderInput :=
+  { name := c.name, input := .ofModel c.input, authoredText := c.authoredText
+    attachmentData := c.attachmentData }
 
 structure ProviderParts where
   chatAttachmentsSupported : Bool
@@ -267,20 +282,20 @@ structure ProviderParts where
   claudeAttachmentParts : Json
   deriving ToJson
 
-/-- The provider boundary converts only inputs whose attachments and captures
-are well formed; `providerRefusal` replays the rest. -/
+/-- The provider boundary receives the files with their bytes, which the caller
+restores from `attachmentData`, and converts only inputs whose attachments and
+captures are well formed; `providerRefusal` replays the rest. -/
 @[conformance_family]
 def provider : Family ProviderInput ProviderParts where
-  inputs := (requestInputCases.filter providerAccepted).map fun c =>
-    { name := c.name, input := .ofModel c.input, authoredText := c.authoredText }
+  inputs := (restorableCases.filter providerAccepted).map RequestInputCase.providerInput
   model := fun i =>
     let c := caseNamed i.name
-    { chatAttachmentsSupported := c.input.attachments.all RequestAttachment.chatCompletionsSupported
+    { chatAttachmentsSupported := c.files.all RequestAttachment.chatCompletionsSupported
       providerParts :=
         if c.authoredText.isEmpty && !c.input.attachments.isEmpty && c.input.capturedContext.isEmpty
         then [] else PromptAssembly.CapturedContext.providerParts c.authoredText c.input.capturedContext
-      attachmentParts := parsed (jsonArray (c.input.attachments.map attachmentProviderJson))
-      claudeAttachmentParts := parsed (jsonArray (c.input.attachments.map attachmentClaudeJson)) }
+      attachmentParts := parsed (jsonArray (c.files.map attachmentProviderJson))
+      claudeAttachmentParts := parsed (jsonArray (c.files.map attachmentClaudeJson)) }
 
 structure ProviderRefused where
   chatAttachmentsSupported : Bool
@@ -289,11 +304,10 @@ structure ProviderRefused where
 
 @[conformance_family]
 def providerRefusal : Family ProviderInput ProviderRefused where
-  inputs := (requestInputCases.filter (!providerAccepted ·)).map fun c =>
-    { name := c.name, input := .ofModel c.input, authoredText := c.authoredText }
+  inputs := (restorableCases.filter (!providerAccepted ·)).map RequestInputCase.providerInput
   model := fun i =>
     let c := caseNamed i.name
-    { chatAttachmentsSupported := c.input.attachments.all RequestAttachment.chatCompletionsSupported
+    { chatAttachmentsSupported := c.files.all RequestAttachment.chatCompletionsSupported
       providerAccepted := providerAccepted c }
 
 structure BindingInput where
@@ -415,6 +429,7 @@ def admittedCaptureCases : List RequestInputCase :=
 structure AdmissionInput where
   name : String
   input : InputWire
+  attachmentData : List String
   deriving ToJson
 
 structure Admission where
@@ -423,14 +438,15 @@ structure Admission where
 
 @[conformance_family]
 def admittedCapture : Family AdmissionInput Admission where
-  inputs := admittedCaptureCases.map fun c => { name := c.name, input := .ofModel c.input }
+  inputs := admittedCaptureCases.map fun c =>
+    { name := c.name, input := .ofModel c.input, attachmentData := c.attachmentData }
   model := fun i => { accepted := (caseNamed i.name).accepted }
 
 /-- Publication stores the native authored message of each input the provider
 boundary accepts and that carries captures or attachments; plain text has no
 sealed document to reconstruct. -/
 def publishedCaptureCases : List RequestInputCase :=
-  requestInputCases.filter fun c =>
+  restorableCases.filter fun c =>
     (!c.input.capturedContext.isEmpty || !c.input.attachments.isEmpty) && providerAccepted c
 
 structure Publication where
@@ -439,8 +455,7 @@ structure Publication where
 
 @[conformance_family]
 def publishedCapture : Family ProviderInput Publication where
-  inputs := publishedCaptureCases.map fun c =>
-    { name := c.name, input := .ofModel c.input, authoredText := c.authoredText }
+  inputs := publishedCaptureCases.map RequestInputCase.providerInput
   model := fun i => { nativeInput := nativeInput (caseNamed i.name) }
 
 structure BytesInput where

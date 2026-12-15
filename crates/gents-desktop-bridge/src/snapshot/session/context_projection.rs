@@ -134,6 +134,16 @@ pub(super) fn build_session_context_view(
             .then_with(|| left.compaction_key.cmp(&right.compaction_key))
     });
 
+    let durable_messages = durable_messages
+        .into_iter()
+        .map(|(sequence, message)| {
+            let sized = match gents_loop::provider_input::stand_in(&message) {
+                std::borrow::Cow::Owned(sized) => Some(sized),
+                std::borrow::Cow::Borrowed(_) => None,
+            };
+            (sequence, sized.unwrap_or(message))
+        })
+        .collect::<Vec<_>>();
     let durable_message_count = durable_messages.len();
     let durable_message_refs = durable_messages
         .iter()
@@ -303,6 +313,36 @@ pub fn attach_last_request_context(
 #[cfg(test)]
 mod order_profile_tests {
     use super::*;
+
+    #[test]
+    fn the_meter_counts_a_stored_file_by_its_own_length() {
+        use base64::Engine;
+        let file = gents_protocol::request_input::RequestAttachment {
+            name: "file.png".into(),
+            media_type: "image/png".into(),
+            data: base64::engine::general_purpose::STANDARD.encode([b'y'; 60_000]),
+        };
+        let meter = |part| {
+            let store = ClientStore::default();
+            let message = Message::User {
+                content: vec![gents_protocol::message::UserContent::text("look"), part],
+            };
+            let messages = vec![(Some(1), message)];
+            let view =
+                build_session_context_view(&store, &store, None, None, "session", messages, true);
+            (
+                view.estimated_durable_tokens,
+                view.estimated_conversation_tokens,
+            )
+        };
+        let inline = meter(file.to_content());
+        assert!(inline.0 > 20_000);
+        assert_eq!(
+            meter(file.freeze().unwrap().reference().to_content()),
+            inline
+        );
+    }
+
     use gents_observe::client_projection::store::ClientStoreRows;
     use gents_protocol::message::{AssistantContent, Reasoning, ReasoningContent};
 

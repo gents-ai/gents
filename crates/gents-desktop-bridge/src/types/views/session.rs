@@ -45,7 +45,7 @@ pub struct MessageView {
     pub captured_context: Option<Vec<gents_protocol::request_input::CapturedContext>>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[ts(optional = nullable)]
-    pub attachments: Option<Vec<gents_protocol::request_input::AttachmentView>>,
+    pub attachments: Option<Vec<gents_protocol::request_input::AttachmentReference>>,
     /// The skills its request selected, which gents takes from the opening
     /// `/name` lines and strips from the text; shown so a sent message still
     /// says which skills shaped the reply.
@@ -409,7 +409,7 @@ pub struct PendingQueueEntryView {
     pub captured_context: Option<Vec<gents_protocol::request_input::CapturedContext>>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[ts(optional = nullable)]
-    pub attachments: Option<Vec<gents_protocol::request_input::AttachmentView>>,
+    pub attachments: Option<Vec<gents_protocol::request_input::AttachmentReference>>,
     pub editable: bool,
     pub steerable: bool,
     pub edit_group: Option<String>,
@@ -434,7 +434,7 @@ pub struct PendingTurnView {
     pub captured_context: Option<Vec<gents_protocol::request_input::CapturedContext>>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[ts(optional = nullable)]
-    pub attachments: Option<Vec<gents_protocol::request_input::AttachmentView>>,
+    pub attachments: Option<Vec<gents_protocol::request_input::AttachmentReference>>,
     pub selected_skill_ids: Vec<String>,
     pub lifecycle_state: Option<gents_protocol::request_lifecycle::RequestLifecycleState>,
     /// The request whose transcript published this as a folded entry; it is
@@ -491,7 +491,7 @@ pub enum RenderedTimelineItem {
         captured_context: Option<Vec<gents_protocol::request_input::CapturedContext>>,
         #[serde(skip_serializing_if = "Option::is_none", default)]
         #[ts(optional = nullable)]
-        attachments: Option<Vec<gents_protocol::request_input::AttachmentView>>,
+        attachments: Option<Vec<gents_protocol::request_input::AttachmentReference>>,
         /// The skills its request selected, which gents takes from the opening
         /// `/name` lines and strips from the text; shown so a sent message still
         /// says which skills shaped the reply.
@@ -572,7 +572,7 @@ pub enum RenderedTimelineItem {
         captured_context: Option<Vec<gents_protocol::request_input::CapturedContext>>,
         #[serde(skip_serializing_if = "Option::is_none", default)]
         #[ts(optional = nullable)]
-        attachments: Option<Vec<gents_protocol::request_input::AttachmentView>>,
+        attachments: Option<Vec<gents_protocol::request_input::AttachmentReference>>,
         selected_skill_ids: Vec<String>,
         lifecycle_state: Option<gents_protocol::request_lifecycle::RequestLifecycleState>,
         folded_into_request_id: Option<String>,

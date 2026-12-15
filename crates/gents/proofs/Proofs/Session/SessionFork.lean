@@ -2,6 +2,7 @@ import Proofs.Session.AgentSession
 import Proofs.Session.CanonicalOutput.Message
 import Proofs.Session.CanonicalOutput.Hydration
 import Proofs.Session.Compaction.Cursor
+import Proofs.Session.Enrollment.RequestInput
 import Mathlib.Data.List.Basic
 import Mathlib.Data.List.Dedup
 
@@ -27,11 +28,28 @@ structure Closure where
   logical : DocId
   deriving DecidableEq, Repr
 
+/-- One `Attachment` document: the bytes of one attached file, which the
+messages of its session name by digest (`Enrollment.AttachmentReference.url`). -/
+structure StoredFile where
+  id : DocId
+  session : SessionId
+  digest : String
+  deriving DecidableEq, Repr
+
 structure History where
   messages : List MessageEnvelope
   compactions : List Compaction
   closures : List Closure := []
+  files : List StoredFile := []
   deriving DecidableEq, Repr
+
+def namedFile : MessageBlock PayloadSpec → Option String
+  | .media { data := .url url, .. } => Enrollment.referencedDigest url
+  | _ => none
+
+/-- The digest of each attached file a message names, in block order. -/
+def namedFiles (message : MessageEnvelope) : List String :=
+  message.blocks.filterMap namedFile
 
 /-- The runtime's per-request `<context>` row, `authored:<request>:context`.
 A fork copy keeps the key and drops the request (`forkHeader`), so the key
@@ -120,6 +138,17 @@ def sourceClosure (source : History) (logical : DocId) : Option Closure :=
   | [closure] => some closure
   | _ => none
 
+/-- The document that holds a file for a reader of `session`. Like a closure, it
+is never looked for in another session. -/
+def fileIn (files : List StoredFile) (session : SessionId) (digest : String) :
+    Option StoredFile :=
+  match files.filter (fun file => file.session == session && file.digest == digest) with
+  | [file] => some file
+  | _ => none
+
+def namedDigests (messages : List MessageEnvelope) : List String :=
+  (messages.flatMap namedFiles).dedup
+
 def referencedLogicals (messages : List MessageEnvelope) : List DocId :=
   (messages.flatMap fun message => message.header.refs.map (·.closeId)).dedup
 
@@ -142,12 +171,45 @@ def copyPrefix (source : History) (child : AgentSession.Scope)
       (fun c => { c with id := childDocumentId c.id, session := child.session })
   , closures := (referencedLogicals (retainedMessages source cut)).filterMap fun logical =>
       (sourceClosure source logical).map fun closure =>
-        { id := childDocumentId closure.id, session := child.session, logical } }
+        { id := childDocumentId closure.id, session := child.session, logical }
+  , files := (namedDigests (retainedMessages source cut)).filterMap fun digest =>
+      (source.files.find? (·.digest == digest)).map fun file =>
+        { id := childDocumentId file.id, session := child.session, digest } }
 
 theorem copied_header_satisfies_reader_provenance (child : AgentSession.Scope)
     (id : DocId) (key : String → String) (origin : MessageEnvelope) :
     Hydration.forkMetadataMatches (copyMessage child id key origin) origin = true := by
   simp [Hydration.forkMetadataMatches, copyMessage, forkHeader]
+
+theorem mem_namedDigests {messages : List MessageEnvelope} {digest : String} :
+    digest ∈ namedDigests messages ↔ ∃ message ∈ messages, digest ∈ namedFiles message := by
+  simp [namedDigests]
+
+/-- A fork copies a file only when a message it keeps names it. -/
+theorem copied_file_is_named_by_a_retained_message (source : History) (child : AgentSession.Scope)
+    (ids : DocId → DocId) (keys : String → String) (cut : Nat) (file : StoredFile)
+    (copied : file ∈ (copyPrefix source child ids keys cut).files) :
+    ∃ message ∈ retainedMessages source cut, file.digest ∈ namedFiles message := by
+  simp only [copyPrefix, List.mem_filterMap, Option.map_eq_some'] at copied
+  obtain ⟨digest, named, _, _, rfl⟩ := copied
+  exact mem_namedDigests.mp named
+
+/-- A file named many times is copied once. -/
+theorem fork_copies_each_file_once (source : History) (child : AgentSession.Scope)
+    (ids : DocId → DocId) (keys : String → String) (cut : Nat) :
+    ((copyPrefix source child ids keys cut).files.map (·.digest)).Nodup := by
+  have kept : ∀ digests : List String,
+      ((digests.filterMap fun digest => (source.files.find? (·.digest == digest)).map
+        fun file => (⟨ids file.id, child.session, digest⟩ : StoredFile)).map (·.digest)).Sublist
+        digests := by
+    intro digests
+    induction digests with
+    | nil => simp
+    | cons digest rest ih =>
+        cases found : source.files.find? (·.digest == digest) with
+        | none => simpa [found] using ih.trans (List.sublist_cons_self digest rest)
+        | some file => simpa [found] using ih
+  exact (kept _).nodup (List.nodup_dedup _)
 
 theorem copied_prefix_preserves_order (source : History) (child : AgentSession.Scope)
     (ids : DocId → DocId) (keys : String → String) (cut : Nat) :
@@ -168,19 +230,23 @@ def cursorPrefixesExist (history : History) : Bool :=
 
 def allInSession (history : History) (session : SessionId) : Bool :=
   history.messages.all (·.header.session == session) &&
-    history.compactions.all (·.session == session)
+    history.compactions.all (·.session == session) &&
+    history.files.all (·.session == session)
 
 def documentIds (history : History) : List DocId :=
   history.messages.map (·.header.id) ++ history.compactions.map (·.id) ++
-    history.closures.map (·.id)
+    history.closures.map (·.id) ++ history.files.map (·.id)
 
 /-- Every document a reader of `session` needs to reconstruct the transcript is
-owned by that session: headers, compaction cursors and the closure each payload
-reference resolves to there. Origin provenance is not consulted. -/
+owned by that session: headers, compaction cursors, the closure each payload
+reference resolves to there and each file a message names. Origin provenance is
+not consulted. -/
 def selfContained (history : History) (session : SessionId) : Bool :=
   allInSession history session && history.closures.all (·.session == session) &&
-    history.messages.all fun message => message.header.refs.all fun ref =>
-      (resolveIn history.closures session ref.closeId).isSome
+    (history.messages.all fun message => message.header.refs.all fun ref =>
+      (resolveIn history.closures session ref.closeId).isSome) &&
+    history.messages.all fun message => (namedFiles message).all fun digest =>
+      (fileIn history.files session digest).isSome
 
 /-- Household ACP `children`: a session's documents are read through that
 session's grant (`reader + working_agent + parent->read`). A direct session
@@ -190,13 +256,18 @@ def readableUnder (grant session : SessionId) : Bool := session == grant
 def readerSessions (history : History) (session : SessionId) : List SessionId :=
   history.messages.map (·.header.session) ++ history.compactions.map (·.session) ++
     (history.messages.flatMap fun message => message.header.refs.filterMap fun ref =>
-      (resolveIn history.closures session ref.closeId).map (·.session))
+      (resolveIn history.closures session ref.closeId).map (·.session)) ++
+    (history.messages.flatMap fun message => (namedFiles message).filterMap fun digest =>
+      (fileIn history.files session digest).map (·.session))
 
-/-- A grant on `grant` reads the transcript of `session` exactly when every
-payload reference resolves and every needed document is readable under it. -/
+/-- A grant on `grant` reads the transcript of `session`, its files included,
+exactly when every payload reference and every named file resolves and every
+needed document is readable under it. -/
 def readsTranscript (grant : SessionId) (history : History) (session : SessionId) : Bool :=
   (history.messages.all fun message => message.header.refs.all fun ref =>
       (resolveIn history.closures session ref.closeId).isSome) &&
+    (history.messages.all fun message => (namedFiles message).all fun digest =>
+      (fileIn history.files session digest).isSome) &&
     (readerSessions history session).all (readableUnder grant)
 
 def structurallyValid (history : History) : Bool :=
@@ -212,6 +283,7 @@ structure SourceAuthorization where
   messageDocuments : List DocId
   compactionDocuments : List DocId
   closureDocuments : List DocId
+  fileDocuments : List DocId
   deriving DecidableEq, Repr
 
 def authorizes (authorization : SourceAuthorization) (parent : AgentSession.Scope)
@@ -219,13 +291,14 @@ def authorizes (authorization : SourceAuthorization) (parent : AgentSession.Scop
   authorization.owner == parent &&
     source.messages.all (fun message => authorization.messageDocuments.contains message.header.id) &&
     source.compactions.all (fun compaction => authorization.compactionDocuments.contains compaction.id) &&
-    source.closures.all (fun closure => authorization.closureDocuments.contains closure.id)
+    source.closures.all (fun closure => authorization.closureDocuments.contains closure.id) &&
+    source.files.all (fun file => authorization.fileDocuments.contains file.id)
 
 /-- Revision, authorization and source idleness remain inputs from existing
-owners; allocators apply only to child messages/compactions/closure copies and
-message keys. Logical payload references and tool identities are never
-remapped; the referenced closures are copied into the child so the published
-child is `selfContained`. -/
+owners; allocators apply only to child messages/compactions/closure copies/file
+copies and message keys. Logical payload references, file digests and tool
+identities are never remapped; the referenced closures and the named files are
+copied into the child so the published child is `selfContained`. -/
 def publish (source : History) (parent child : AgentSession.Scope)
     (childDocumentId : DocId → DocId) (childKey : String → String) (cut : Nat)
     (authorization : SourceAuthorization) (idle coherent : Bool) : Option History :=
@@ -322,7 +395,15 @@ theorem publish_postconditions
         (fun id => !(documentIds source).contains id) = true := by
       aesop
     refine ⟨?_, hfresh, ?_⟩
-    · simp [allInSession, copyPrefix, copyMessage, forkHeader]
+    · simp only [allInSession, copyPrefix, Bool.and_eq_true, List.all_eq_true]
+      refine ⟨⟨?_, ?_⟩, ?_⟩
+      · simp [copyMessage, forkHeader]
+      · simp only [List.mem_map]
+        rintro _ ⟨_, _, rfl⟩
+        simp
+      · simp only [List.mem_filterMap, Option.map_eq_some']
+        rintro _ ⟨_, _, _, _, rfl⟩
+        simp
     intro message hmessage
     obtain ⟨origin, horigin, _, hcopy, _, _, _⟩ :=
       copied_message_carries_exact_origin source child childDocumentId childKey cut message hmessage
@@ -356,24 +437,51 @@ theorem resolveIn_mem {closures : List Closure} {session logical : DocId} {closu
     exact (List.mem_filter.mp hmem).1
   · contradiction
 
+theorem fileIn_mem {files : List StoredFile} {session : SessionId} {digest : String}
+    {file : StoredFile} (h : fileIn files session digest = some file) :
+    file ∈ files ∧ file.session = session ∧ file.digest = digest := by
+  unfold fileIn at h
+  split at h
+  · rename_i found hfilter
+    simp only [Option.some.injEq] at h
+    subst h
+    have hmem : found ∈ files.filter
+        (fun file => file.session == session && file.digest == digest) := by
+      rw [hfilter]; simp
+    simpa only [List.mem_filter, Bool.and_eq_true, beq_iff_eq] using hmem
+  · contradiction
+
 theorem self_contained_reads_with_own_grant (history : History) (session : SessionId)
     (h : selfContained history session = true) :
     readsTranscript session history session = true := by
   simp only [selfContained, allInSession, Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨⟨⟨hmessages, hcompactions⟩, _⟩, hrefs⟩ := h
+  obtain ⟨⟨⟨⟨⟨hmessages, hcompactions⟩, _⟩, _⟩, hrefs⟩, hfiles⟩ := h
   simp only [readsTranscript, Bool.and_eq_true, List.all_eq_true]
-  refine ⟨hrefs, ?_⟩
+  refine ⟨⟨hrefs, hfiles⟩, ?_⟩
   intro observed hobserved
   simp only [readerSessions, List.mem_append, List.mem_map, List.mem_flatMap,
     List.mem_filterMap] at hobserved
   simp only [readableUnder, beq_iff_eq]
-  rcases hobserved with (⟨message, hmessage, rfl⟩ | ⟨compaction, hcompaction, rfl⟩) |
-      ⟨message, _, ref, _, hresolved⟩
+  rcases hobserved with ((⟨message, hmessage, rfl⟩ | ⟨compaction, hcompaction, rfl⟩) |
+      ⟨message, _, ref, _, hresolved⟩) | ⟨message, _, digest, _, hfile⟩
   · simpa using hmessages message hmessage
   · simpa using hcompactions compaction hcompaction
   · simp only [Option.map_eq_some'] at hresolved
     obtain ⟨closure, hcase, rfl⟩ := hresolved
     exact resolveIn_session hcase
+  · simp only [Option.map_eq_some'] at hfile
+    obtain ⟨file, hcase, rfl⟩ := hfile
+    exact (fileIn_mem hcase).2.1
+
+theorem self_contained_holds_each_named_file (history : History) (session : SessionId)
+    (h : selfContained history session = true) (message : MessageEnvelope)
+    (hmessage : message ∈ history.messages) (digest : String)
+    (named : digest ∈ namedFiles message) :
+    ∃ file ∈ history.files, file.session = session ∧ file.digest = digest := by
+  simp only [selfContained, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨file, held⟩ := Option.isSome_iff_exists.mp (h.2 message hmessage digest named)
+  obtain ⟨member, session, digest⟩ := fileIn_mem held
+  exact ⟨file, member, session, digest⟩
 
 /-- The read-side fork contract: a published fork is self-contained, so a
 direct reader granted only the child session reads its whole retained
@@ -406,7 +514,7 @@ theorem other_grant_cannot_read_fork (history : History) (session grant : Sessio
     readsTranscript grant history session = false := by
   have hmem : session ∈ readerSessions history session := by
     simp only [readerSessions, List.mem_append, List.mem_map]
-    exact Or.inl (Or.inl ⟨message, hmessage, hsession⟩)
+    exact Or.inl (Or.inl (Or.inl ⟨message, hmessage, hsession⟩))
   have hdenied : readableUnder grant session = false := by
     simp [readableUnder, beq_iff_eq, Ne.symm different]
   cases hread : readsTranscript grant history session with
@@ -419,16 +527,19 @@ theorem other_grant_cannot_read_fork (history : History) (session grant : Sessio
 structure RetentionDependencies where
   originMessages : List DocId
   closingRecords : List DocId
+  files : List DocId
   deriving DecidableEq, Repr
 
-/-- Origin messages are provenance only. Closing records are the physical
-closures this history's references resolve to in their own session, so a
+/-- Origin messages are provenance only. Closing records and files are the
+documents this history's references resolve to in their own session, so a
 fork depends on its destination-owned copies and never on source content. -/
 def retentionDependencies (history : History) : RetentionDependencies :=
   { originMessages := (history.messages.filterMap (·.header.origin)).dedup
   , closingRecords := (history.messages.flatMap fun message =>
       message.header.refs.filterMap fun ref =>
-        (resolveIn history.closures message.header.session ref.closeId).map (·.id)).dedup }
+        (resolveIn history.closures message.header.session ref.closeId).map (·.id)).dedup
+  , files := (history.messages.flatMap fun message => (namedFiles message).filterMap fun digest =>
+      (fileIn history.files message.header.session digest).map (·.id)).dedup }
 
 theorem closing_record_is_closure (history : History) (id : DocId)
     (h : id ∈ (retentionDependencies history).closingRecords) :
@@ -440,8 +551,16 @@ theorem closing_record_is_closure (history : History) (id : DocId)
   obtain ⟨closure, hcase, rfl⟩ := hresolved
   exact List.mem_map.mpr ⟨closure, resolveIn_mem hcase, rfl⟩
 
-/-- Copied content is owned by the child: no closing record the published fork
-depends on is a source document, so deleting source documents never removes one. -/
+theorem retained_file_is_stored (history : History) (id : DocId)
+    (h : id ∈ (retentionDependencies history).files) : id ∈ history.files.map (·.id) := by
+  simp only [retentionDependencies, List.mem_dedup, List.mem_flatMap, List.mem_filterMap,
+    Option.map_eq_some'] at h
+  obtain ⟨message, _, digest, _, file, hcase, rfl⟩ := h
+  exact List.mem_map.mpr ⟨file, (fileIn_mem hcase).1, rfl⟩
+
+/-- Copied content is owned by the child: no closing record or file the published
+fork depends on is a source document, so deleting source documents never removes
+one. -/
 theorem source_deletion_preserves_fork_content
     (source : History) (parent child : AgentSession.Scope)
     (childDocumentId : DocId → DocId) (childKey : String → String) (cut : Nat)
@@ -449,17 +568,17 @@ theorem source_deletion_preserves_fork_content
     (hpub : publish source parent child childDocumentId childKey cut
       authorization idle coherent = some copied)
     (id : DocId) (hsource : id ∈ documentIds source) :
-    id ∉ (retentionDependencies copied).closingRecords := by
+    id ∉ (retentionDependencies copied).closingRecords ∧
+      id ∉ (retentionDependencies copied).files := by
   obtain ⟨_, hfresh, _⟩ := publish_postconditions source parent child childDocumentId
     childKey cut authorization idle coherent copied hpub
-  intro hdep
-  have hmem := closing_record_is_closure copied id hdep
-  have hcopied : id ∈ documentIds copied := by
-    simp only [documentIds, List.mem_append]
-    exact Or.inr hmem
   simp only [List.all_eq_true] at hfresh
-  have := hfresh id hcopied
-  simp [List.contains_eq_mem, hsource] at this
+  have absent : id ∉ documentIds copied := fun hcopied => by
+    have := hfresh id hcopied
+    simp [List.contains_eq_mem, hsource] at this
+  simp only [documentIds, List.mem_append, not_or] at absent
+  exact ⟨fun hdep => absent.1.2 (closing_record_is_closure copied id hdep),
+    fun hdep => absent.2 (retained_file_is_stored copied id hdep)⟩
 
 /-- The caller saves the child identity before requesting an edit fork. The
 existing AgentSession owner persists its exact source-message binding with the

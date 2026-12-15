@@ -1,6 +1,7 @@
 use super::*;
 use crate::session::client_requester_scope;
 use gents_protocol::request_admission::AgentRequestAdmissionRecord;
+use gents_protocol::request_input::{AttachmentFile, RequestAttachment};
 use gents_protocol::schemas::{AGENT_REQUEST_NAME, AGENT_SESSION_INPUT_EDIT_NAME};
 use gents_protocol::session_input_edit::{
     PendingQueueEdit, SessionInputEdit, SessionInputEditOutcome, SessionInputEditReceipt,
@@ -21,8 +22,9 @@ pub async fn submit_pending_user_edit(
     admission: AgentRequestAdmissionRecord,
     node_did: &str,
     session_id: &str,
-    edit: PendingQueueEdit,
+    edit: PendingQueueEdit<RequestAttachment>,
 ) -> Result<SessionInputEditReceipt> {
+    let (edit, files) = edit.freeze()?;
     let requester_did = client_requester_scope(access, node_did, session_id, signer.did()).await?;
     let replacements = super::prepare_pending_user_edit(
         access,
@@ -34,7 +36,16 @@ pub async fn submit_pending_user_edit(
         &edit,
     )
     .await?;
-    submit_prepared_edit(access, signer, node_did, session_id, edit, replacements).await
+    submit_prepared_edit(
+        access,
+        signer,
+        node_did,
+        session_id,
+        edit,
+        replacements,
+        &files,
+    )
+    .await
 }
 
 /// The queued message a steer delivers first, and the request id its
@@ -50,9 +61,10 @@ pub async fn submit_pending_user_steer(
     admission: AgentRequestAdmissionRecord,
     node_did: &str,
     session_id: &str,
-    edit: PendingQueueEdit,
+    edit: PendingQueueEdit<RequestAttachment>,
     steered: SteeredMessage<'_>,
 ) -> Result<SessionInputEditReceipt> {
+    let (edit, files) = edit.freeze()?;
     let SteeredMessage {
         request_doc_id,
         request_id,
@@ -89,7 +101,16 @@ pub async fn submit_pending_user_steer(
         request_id,
     )
     .await?;
-    submit_prepared_edit(access, signer, node_did, session_id, edit, replacements).await
+    submit_prepared_edit(
+        access,
+        signer,
+        node_did,
+        session_id,
+        edit,
+        replacements,
+        &files,
+    )
+    .await
 }
 
 async fn submit_prepared_edit(
@@ -99,6 +120,7 @@ async fn submit_prepared_edit(
     session_id: &str,
     edit: PendingQueueEdit,
     replacements: Vec<gents_protocol::request_admission::AgentRequestCreate>,
+    files: &[AttachmentFile],
 ) -> Result<SessionInputEditReceipt> {
     let requester_did = signer.did();
     anyhow::ensure!(
@@ -171,7 +193,7 @@ async fn submit_prepared_edit(
     };
     command.signature = signer.sign(&command.signing_payload()).await?;
     command.validate_shape()?;
-    let doc_id = publish_edit_command(access, &command).await?;
+    let doc_id = publish_edit_command(access, &command, files).await?;
     match nuclei::time::timeout(RECEIPT_WAIT, answered(access, &doc_id, &command)).await {
         Ok(receipt) => receipt,
         Err(_) => anyhow::bail!(
@@ -181,10 +203,12 @@ async fn submit_prepared_edit(
     }
 }
 
-/// Publish the exact signed edit and its native session and Agent relationships atomically.
+/// Publish the exact signed edit, its native session and Agent relationships
+/// and the files its replacements name atomically.
 pub async fn publish_edit_command(
     access: &ConfigAccess,
     command: &SessionInputEdit,
+    files: &[AttachmentFile],
 ) -> Result<String> {
     command.validate_shape()?;
     anyhow::ensure!(
@@ -194,10 +218,23 @@ pub async fn publish_edit_command(
     let input = serde_json::json!({"command_id":command.command_id, "requester_did":command.requester_did,
         "requester_peer_id":command.requester_peer_id, "node_did":command.node_did,
         "session_id":command.session_id, "intent_json":serde_json::to_string(&command)?});
-    access.transact_write_with_finality("queue.submit_pending_edit", |txn| {
+    let references = command
+        .replacements
+        .iter()
+        .flat_map(|create| create.input.attachments.iter().cloned())
+        .collect::<Vec<_>>();
+    access.transact_signed_conflict_rebuild_with_finality("queue.submit_pending_edit", |txn| {
         let input = &input;
         let command = &command;
+        let references = &references;
         Box::pin(async move {
+            crate::session::attachments::stage_attachments_in_txn(
+                txn,
+                &command.session_doc_id,
+                references,
+                files,
+            )
+            .await?;
             let response = txn.execute_client_signed_create(
                 "mutation($input: AgentSessionInputEditMutationInputArg!) { create_AgentSessionInputEdit(input: $input) { _docID } }",
                 &serde_json::json!({"input":input}), gents_protocol::schemas::AGENT_SESSION_INPUT_EDIT,

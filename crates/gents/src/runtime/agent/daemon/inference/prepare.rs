@@ -178,6 +178,7 @@ fn compact_turn(
             .for_call(CallKind::Compaction, 1);
         options.provider_call.admission = Some(call_admission.clone());
         options.provider_call.capture = compaction_request.provider_call.capture.clone();
+        options.provider_call.files = compaction_request.provider_call.files.clone();
         let result = compactor
             .reduce(
                 native_messages,

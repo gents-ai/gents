@@ -11,6 +11,7 @@ use gents_protocol::operations::request::{
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose,
 };
+use gents_protocol::request_input::AttachmentFile;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_protocol::schemas::{
@@ -254,6 +255,9 @@ where
     if !request_input.has_authored_input(&content) {
         return Err(RequestOperationError::ContentRequired);
     }
+    let (request_input, files) = request_input
+        .freeze()
+        .map_err(RequestOperationError::passthrough_error)?;
     let (content, request_input) =
         gents_documents::skills::content_and_input_with_prompt_selected_skill_ids(
             Some(request_input),
@@ -326,13 +330,14 @@ where
     .await
     .map_err(RequestOperationError::passthrough)?;
     retain(create.clone()).await?;
-    send_prepared(access, signer, &create).await
+    send_prepared(access, signer, &create, &files).await
 }
 
 pub async fn send_prepared(
     access: &ConfigAccess,
     signer: &dyn NodeIdentity,
     create: &AgentRequestCreate,
+    files: &[AttachmentFile],
 ) -> Result<RequestReceipt, RequestOperationError> {
     let actor = target::client_actor(access, signer)?;
     if create.admission.signer_did != actor {
@@ -340,7 +345,7 @@ pub async fn send_prepared(
             "the prepared request belongs to another client"
         )));
     }
-    let held = send_client_request(access, create)
+    let held = send_client_request(access, create, files)
         .await
         .map_err(|error| target::submission_error(&create.request_id, error))?;
     read::receipt(

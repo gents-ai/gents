@@ -44,7 +44,7 @@ digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["m
 digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "zeroize"] }
 ed25519 = { version = "3", default-features = false, features = ["alloc", "serde"] }
 ed25519-dalek = { version = "3", features = ["alloc", "serde"] }
-edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "40b46ef0f52497c463d00cbb14e002a2f087cadc", default-features = false, features = ["testing"] }
+edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf", default-features = false, features = ["testing"] }
 either = { version = "1", features = ["use_std"] }
 fastrand = { version = "2" }
 foldhash = { version = "0.2" }
@@ -103,7 +103,6 @@ semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["alloc", "derive", "rc"] }
 serde_core = { version = "1", features = ["alloc", "rc"] }
 serde_json = { version = "1", features = ["alloc", "float_roundtrip", "raw_value"] }
-sha2-a6292c17cd707f01 = { package = "sha2", version = "0.11" }
 simd-adler32 = { version = "0.3" }
 slab = { version = "0.4" }
 smallvec = { version = "1", default-features = false, features = ["const_new", "serde", "union"] }
@@ -171,7 +170,6 @@ semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["alloc", "derive"] }
 serde_core = { version = "1", features = ["alloc"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value", "unbounded_depth"] }
-sha2-a6292c17cd707f01 = { package = "sha2", version = "0.11" }
 simd-adler32 = { version = "0.3" }
 smallvec = { version = "1", default-features = false, features = ["const_generics", "serde", "union"] }
 stable_deref_trait = { version = "1" }
@@ -193,7 +191,6 @@ core-foundation-sys = { version = "0.8" }
 errno = { version = "0.3" }
 futures-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "logging", "tls12"] }
 getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng"] }
-mimalloc = { version = "0.1" }
 mio = { version = "1", features = ["net", "os-ext"] }
 objc2 = { version = "0.6", features = ["disable-encoding-assertions", "exception"] }
 objc2-core-foundation = { version = "0.3", features = ["CFBase"] }
@@ -202,7 +199,6 @@ rustix = { version = "1", features = ["event", "fs", "mm", "net", "param", "pipe
 rustls = { version = "0.23", default-features = false, features = ["prefer-post-quantum"] }
 security-framework = { version = "3", features = ["OSX_10_15"] }
 security-framework-sys = { version = "2", features = ["OSX_10_15"] }
-sha2-93f6ce9d446188ac = { package = "sha2", version = "0.10", features = ["asm"] }
 
 [target.aarch64-apple-darwin.build-dependencies]
 bitflags = { version = "2", default-features = false, features = ["std"] }
@@ -211,7 +207,6 @@ libc = { version = "0.2" }
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSProcessInfo", "std"] }
 rustix = { version = "1", features = ["fs"] }
-sha2-93f6ce9d446188ac = { package = "sha2", version = "0.10" }
 
 [target.x86_64-unknown-linux-gnu.dependencies]
 event-listener = { version = "5" }
@@ -219,11 +214,9 @@ event-listener-strategy = { version = "0.5" }
 futures-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "logging", "tls12"] }
 getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng"] }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "xdp"] }
-mimalloc = { version = "0.1" }
 mio = { version = "1", features = ["net", "os-ext"] }
 rustix = { version = "1", features = ["event", "mm", "net", "param", "pipe", "process", "pty", "stdio", "termios", "time"] }
 rustls = { version = "0.23", default-features = false, features = ["prefer-post-quantum"] }
-sha2-93f6ce9d446188ac = { package = "sha2", version = "0.10", features = ["asm"] }
 spin = { version = "0.9" }
 syn-f595c2ba2a3f28df = { package = "syn", version = "2", default-features = false, features = ["extra-traits"] }
 winnow-ca01ad9e24f5d932 = { package = "winnow", version = "0.7" }
@@ -233,7 +226,6 @@ bitflags = { version = "2", default-features = false, features = ["std"] }
 libc = { version = "0.2" }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "ioctl", "no_std"] }
 rustix = { version = "1", features = ["fs"] }
-sha2-93f6ce9d446188ac = { package = "sha2", version = "0.10" }
 winnow-ca01ad9e24f5d932 = { package = "winnow", version = "0.7" }
 
 ### END HAKARI SECTION

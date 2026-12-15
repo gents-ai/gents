@@ -334,7 +334,7 @@ pub async fn message_attachments(
     session_id: &str,
     node_did: &str,
     message_key: &str,
-) -> Result<Vec<gents_protocol::request_input::RequestAttachment>, BridgeError> {
+) -> Result<Vec<gents_protocol::request_input::AttachmentReference>, BridgeError> {
     if let Some(reason) = core.session_unreadable_reason(node_did) {
         return Err(BridgeError::untyped(reason));
     }
@@ -377,7 +377,7 @@ pub async fn message_attachments(
             "The attachment message belongs to another session",
         ));
     }
-    Ok(gents_protocol::request_input::RequestAttachment::from_message(&message))
+    Ok(gents_protocol::request_input::AttachmentReference::from_message(&message))
 }
 
 /// A stretch of a session's display rows by message number, read without

@@ -2071,9 +2071,8 @@ pub(super) fn project_transcript_rows(
                 captured_context: (!captured_context.is_empty()).then_some(captured_context),
                 attachments: reconstructed
                     .as_ref()
-                    .map(gents_protocol::request_input::RequestAttachment::from_message)
-                    .map(|v| v.iter().map(|a| a.view()).collect())
-                    .filter(|v: &Vec<_>| !v.is_empty()),
+                    .map(gents_protocol::request_input::AttachmentReference::from_message)
+                    .filter(|v| !v.is_empty()),
                 /* the skills of the request that wrote this message: its own
                 prompt, or a message folded into another request's turn */
                 selected_skill_ids: input_request_for_message(row)

@@ -8,6 +8,7 @@ use nuclei::task::JoinError;
 /// Tracing target of the daemon's request interruption events; tests observe it by this name.
 pub(crate) const TRACING_TARGET: &str = module_path!();
 
+mod attachment_source;
 mod auxiliary_tasks;
 mod construction;
 #[cfg(test)]

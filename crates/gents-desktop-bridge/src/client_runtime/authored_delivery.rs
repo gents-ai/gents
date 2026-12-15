@@ -1,11 +1,14 @@
 use super::ClientRuntime;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use gents_observe::client_projection::observe::RuntimeConnectionStatus;
 use gents_protocol::{
     authored_submission::AuthoredSubmission,
-    operations::request::{MessageSendInput, RequestOperationError},
+    operations::request::{MessageSendInput, MessageSendRoute, RequestOperationError},
+    request_admission::AgentRequestCreate,
+    request_input::{AttachmentFile, RequestAttachment, RequestInput},
 };
 use gents_store::client_journal::outbox;
+use gents_store::runtime_status::FilesRefused;
 use std::sync::{atomic::Ordering, Arc};
 
 #[derive(Debug, thiserror::Error)]
@@ -21,6 +24,33 @@ impl SavedForDelivery {
     pub fn in_error<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a Self> {
         gents_protocol::error_chain::find_source::<Self>(error)
     }
+}
+
+/// What became of a saved submission the person took back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub enum SubmissionWithdrawal {
+    /// Taken back; the runtime was asked and does not have it.
+    Withdrawn,
+    /// Taken back, but it may still arrive: the runtime could not be asked, or
+    /// a send of it was already on its way.
+    WithdrawnUnasked,
+    /// The runtime has it; nothing was removed.
+    Delivered,
+}
+
+/// The files a saved submission goes out with: the ones the person attached,
+/// when they are the ones the request was signed over.
+pub(super) fn signed_files(
+    input: RequestInput<RequestAttachment>,
+    signed: &RequestInput,
+) -> Result<Vec<AttachmentFile>> {
+    let (original, files) = input.freeze()?;
+    anyhow::ensure!(
+        original.attachments == signed.attachments,
+        "The saved files are not the ones that were signed, so nothing was sent. Discard this and attach the files again."
+    );
+    Ok(files)
 }
 
 impl ClientRuntime {
@@ -164,15 +194,192 @@ impl ClientRuntime {
 
     pub async fn deliver_authored_for(&self, node_did: &str) -> Result<()> {
         let _delivery = self.delivery_lock.lock().await;
-        while let Some(record) =
-            outbox::next(&self.node, self.node_identity.did(), node_did, None).await?
-        {
-            nuclei::select! {
-                () = self.delivery_cancel.cancelled() => return Ok(()),
-                result = self.deliver_authored_record(&record) => { result?; }
+        nuclei::select! {
+            () = self.delivery_cancel.cancelled() => Ok(()),
+            result = self.deliver_saved(node_did, None, false) => {
+                result.and_then(|(_, unread)| unread.map_or(Ok(()), Err))
             }
         }
-        Ok(())
+    }
+
+    /// Delivers `record` after everything saved before it, or alone when it
+    /// steers a turn.
+    pub(super) async fn deliver_through(
+        &self,
+        record: &outbox::Record,
+        steer: bool,
+    ) -> Result<gents_observe::client_operations::SubmittedRequest> {
+        let _delivery = self.delivery_lock.lock().await;
+        let id = record.submission_id.as_str();
+        let (receipt, unread) = self
+            .deliver_saved(&record.node_did, Some(id), steer)
+            .await?;
+        if let Some(receipt) = receipt {
+            return Ok(receipt);
+        }
+        match outbox::lookup(&self.node, &record.client_did, &record.node_did, id).await? {
+            Some(saved) if saved.pending => {
+                Err(unread.unwrap_or_else(|| self.files_refused(&record.node_did).into()))
+            }
+            Some(saved) if saved.withdrawn.is_none() => self.deliver_authored_record(record).await,
+            _ => Err(outbox::OutboxError::Withdrawn.into()),
+        }
+    }
+
+    /// Delivers what is saved for `node_did` in the order it was written, up to
+    /// `until`. Files the runtime cannot take, or whose answer cannot be read,
+    /// stay saved and the rest goes on; the error of an unread answer comes
+    /// back. The caller holds the delivery lock.
+    async fn deliver_saved(
+        &self,
+        node_did: &str,
+        until: Option<&str>,
+        steer: bool,
+    ) -> Result<(
+        Option<gents_observe::client_operations::SubmittedRequest>,
+        Option<anyhow::Error>,
+    )> {
+        let steer = until.filter(|_| steer);
+        let (mut takes_files, mut unread) = (None, None);
+        loop {
+            let pending = outbox::pending(&self.node, self.node_identity.did(), node_did).await?;
+            if takes_files.is_none()
+                && outbox::next(&pending, Some(true), steer).is_some_and(outbox::Record::has_files)
+            {
+                takes_files = Some(match self.takes_files(node_did).await {
+                    Ok(takes) => Some(takes),
+                    Err(error) => {
+                        unread = Some(error);
+                        None
+                    }
+                });
+            }
+            let Some(record) = outbox::next(&pending, takes_files.unwrap_or(Some(true)), steer)
+            else {
+                return Ok((None, unread));
+            };
+            let receipt = self.deliver_authored_record(record).await?;
+            if until == Some(record.submission_id.as_str()) {
+                return Ok((Some(receipt), None));
+            }
+        }
+    }
+
+    pub(super) async fn takes_files(&self, node_did: &str) -> Result<bool> {
+        let endpoint = self
+            .operator_graphql(node_did)
+            .with_context(|| format!("runtime {node_did} has no authenticated endpoint"))?;
+        gents_store::runtime_status::takes_files(&endpoint, node_did).await
+    }
+
+    pub(super) fn files_refused(&self, node_did: &str) -> FilesRefused {
+        let connections = self.runtime_connections();
+        let saved = connections
+            .into_iter()
+            .find(|connection| connection.node_did == node_did);
+        FilesRefused {
+            runtime: saved.map_or_else(|| node_did.to_owned(), |connection| connection.label),
+        }
+    }
+
+    /// Why the runtime takes none of these files, by its answer now. A runtime
+    /// that cannot be reached or read refuses nothing.
+    pub(crate) async fn files_refusal(
+        &self,
+        node_did: &str,
+        files: &[RequestAttachment],
+    ) -> Option<FilesRefused> {
+        if files.is_empty() || !self.reachable(node_did) {
+            return None;
+        }
+        match self.takes_files(node_did).await {
+            Ok(takes) => (!takes).then(|| self.files_refused(node_did)),
+            Err(error) => {
+                tracing::debug!(node_did, error = %format!("{error:#}"), "the runtime's request version is unknown");
+                None
+            }
+        }
+    }
+
+    /// Refuses a submission's files before it is saved. One already delivered
+    /// keeps its receipt.
+    pub(super) async fn refuse_files(
+        &self,
+        node_did: &str,
+        submission_id: Option<&str>,
+        files: &[RequestAttachment],
+    ) -> Result<()> {
+        let Some(refused) = self.files_refusal(node_did, files).await else {
+            return Ok(());
+        };
+        if let Some(id) = submission_id {
+            let saved = outbox::lookup(&self.node, self.node_identity.did(), node_did, id).await?;
+            if saved.is_some_and(|saved| !saved.pending) {
+                return Ok(());
+            }
+        }
+        Err(refused.into())
+    }
+
+    /// Takes a saved submission back, unless the runtime has it.
+    pub async fn withdraw_submission(
+        &self,
+        node_did: &str,
+        session_id: &str,
+        submission_id: &str,
+    ) -> Result<SubmissionWithdrawal> {
+        let _delivery = self.delivery_lock.lock().await;
+        let asked = if self.reachable(node_did) {
+            // A runtime that stops answering must not hold the delivery lock.
+            let answer = nuclei::time::timeout(
+                super::access::ACCESS_STATUS_BOUND,
+                self.runtime_holds(node_did, session_id, submission_id),
+            );
+            match answer.await {
+                Ok(Ok(held)) => Some(held),
+                Ok(Err(error)) => {
+                    tracing::debug!(node_did, submission_id, error = %format!("{error:#}"), "the runtime could not be asked for a saved submission");
+                    None
+                }
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+        if asked == Some(true) {
+            return Ok(SubmissionWithdrawal::Delivered);
+        }
+        let client = self.node_identity.did();
+        Ok(
+            match outbox::withdraw(&self.node, client, node_did, submission_id).await? {
+                outbox::Withdrawal::Withdrawn if asked.is_some() => SubmissionWithdrawal::Withdrawn,
+                outbox::Withdrawal::Withdrawn | outbox::Withdrawal::InDoubt => {
+                    SubmissionWithdrawal::WithdrawnUnasked
+                }
+                outbox::Withdrawal::Delivered => SubmissionWithdrawal::Delivered,
+                outbox::Withdrawal::Refused => return Err(outbox::OutboxError::Binding.into()),
+            },
+        )
+    }
+
+    /// Whether the runtime has the message or the Goal command of this identity.
+    async fn runtime_holds(
+        &self,
+        node_did: &str,
+        session_id: &str,
+        submission_id: &str,
+    ) -> Result<bool> {
+        let access = self.session_queue_access(node_did)?;
+        let route = MessageSendRoute {
+            node_did: node_did.to_owned(),
+            session_id: Some(session_id.to_owned()),
+            request_id: Some(submission_id.to_owned()),
+        };
+        let message =
+            gents_session::operations::request::recover_send(&access, &self.node_identity, &route)
+                .await?;
+        Ok(message.is_some()
+            || gents_observe::goal::holds_session_goal_control(&access, submission_id).await?)
     }
 
     pub(super) async fn deliver_authored_record(
@@ -184,11 +391,13 @@ impl ClientRuntime {
             AuthoredSubmission::Chat(input) => {
                 let access = self.session_queue_access(&record.node_did)?;
                 let receipt = if let Some(prepared) = &record.prepared {
-                    let create = serde_json::from_str(prepared)?;
+                    let create: AgentRequestCreate = serde_json::from_str(prepared)?;
+                    let files = signed_files(input.input, &create.input)?;
                     gents_session::operations::request::send_prepared(
                         &access,
                         &self.node_identity,
                         &create,
+                        &files,
                     )
                     .await?
                 } else {
@@ -291,15 +500,19 @@ impl ClientRuntime {
         .map_err(Into::into)
     }
 
-    pub(super) fn require_reachable(&self, record: &outbox::Record) -> Result<()> {
-        if matches!(
-            self.stores.runtime_connection(&record.node_did),
+    fn reachable(&self, node_did: &str) -> bool {
+        !matches!(
+            self.stores.runtime_connection(node_did),
             None | Some(
                 RuntimeConnectionStatus::Connecting
                     | RuntimeConnectionStatus::Disconnected
                     | RuntimeConnectionStatus::NoEndpoint
             )
-        ) {
+        )
+    }
+
+    pub(super) fn require_reachable(&self, record: &outbox::Record) -> Result<()> {
+        if !self.reachable(&record.node_did) {
             let authored = record.authored()?;
             let agent_did = match &authored {
                 AuthoredSubmission::Chat(input) => input.agent_did.clone(),

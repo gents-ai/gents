@@ -34,6 +34,7 @@ const PROD_PARSE_400_BODY: &str = r#"{"object":"error","message":"BadRequestErro
 
 #[nuclei::test]
 async fn attached_image_reaches_the_provider_and_survives_the_next_turn() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
     use gents_protocol::request_input::{RequestAttachment, RequestInput};
     let image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==";
     let backend = ScriptedBackend::start(
@@ -92,9 +93,17 @@ async fn attached_image_reaches_the_provider_and_survives_the_next_turn() {
     assert!(followup.contains("note from file"));
     assert!(!followup.contains("bm90ZSBmcm9tIGZpbGU="));
     let rendered = fixture.rendered_requests("image-first").await;
+    let key = RequestAttachment::from_bytes("pixel.png", &STANDARD.decode(image).unwrap())
+        .unwrap()
+        .freeze()
+        .unwrap()
+        .reference()
+        .key();
+    let sent = bodies[0].to_string().replace(image, &key.url());
     assert_eq!(
         parse_json(&rendered[0]["request_json"]),
-        canonical(&bodies[0])
+        canonical(&serde_json::from_str(&sent).unwrap()),
+        "the record differs from the sent body in more than the named file"
     );
     fixture
         .submit_with_input(
@@ -1785,7 +1794,7 @@ async fn compaction_entries(
 
 /// Rendered requests as `reader` sees them, payloads decoded through that
 /// reader.
-async fn rendered_requests_as(
+pub(super) async fn rendered_requests_as(
     reader: &gents_store::config_client::ConfigAccess,
     request_id: &str,
 ) -> Vec<Value> {
@@ -2221,12 +2230,14 @@ impl OwnedCaptureFixture {
         request_id: &str,
         session_id: &str,
         content: &str,
-        input: gents_protocol::request_input::RequestInput,
+        input: gents_protocol::request_input::RequestInput<
+            gents_protocol::request_input::RequestAttachment,
+        >,
     ) -> String {
         use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
         use gents_session::request::lifecycle::{
-            build_signed_client_request, submit_client_request, ExecutionOrigin, RequestIdentity,
-            RequestSigner, RequestSpec,
+            build_signed_client_request, submit_client_request_with_files, ExecutionOrigin,
+            RequestIdentity, RequestSigner, RequestSpec,
         };
         let mut spec = RequestSpec::new(
             RequestPurpose::Normal,
@@ -2242,12 +2253,15 @@ impl OwnedCaptureFixture {
             },
             AgentRequestAdmissionRecord::client(self.user.did()),
         );
+        let (input, files) = input.freeze().unwrap();
         spec.input = input;
         let create =
             build_signed_client_request(&self.access, spec, RequestSigner::Identity(&self.user))
                 .await
                 .unwrap();
-        submit_client_request(&self.access, &create).await.unwrap();
+        submit_client_request_with_files(&self.access, &create, &files)
+            .await
+            .unwrap();
         self.assert_native_signer(create.session_doc_id.as_deref().unwrap(), self.user.did())
             .await;
         let query = format!(

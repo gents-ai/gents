@@ -115,10 +115,12 @@ pub(super) async fn exercise(
         .initial_request
         .as_ref()
         .context("retained first request")?;
-    ensure!(first.input.attachments.len() == 1);
-    ensure!(first.input.attachments[0].name == "goal.png");
-    ensure!(first.input.attachments[0].media_type == "image/png");
-    ensure!(first.input.attachments[0].data == IMAGE_DATA);
+    let image = gents_protocol::request_input::RequestAttachment {
+        name: "goal.png".into(),
+        media_type: "image/png".into(),
+        data: IMAGE_DATA.into(),
+    };
+    ensure!(first.input.attachments == [image.freeze()?.reference().clone()]);
     ensure!(first.input.captured_context[0].unsaved);
     ensure!(first.input.captured_context[0].content == CAPTURED_CONTENT);
     let requests = admitted["data"]["AgentRequest"]

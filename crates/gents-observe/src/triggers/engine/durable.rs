@@ -991,7 +991,7 @@ async fn stage_task_delivery_with_receipt(
                 .actor_did()
                 .context("client Task admission requires its signer")?
                 .to_owned();
-            admit_client_request_in_txn(txn, create, &actor).await?;
+            admit_client_request_in_txn(txn, create, &[], &actor).await?;
         } else {
             refuse_retired_reserved_cause(create)?;
             gents_session::request::lifecycle::runtime_publication::publish(txn, create).await?;

@@ -1,5 +1,6 @@
 use anyhow::Context;
 use gents_protocol::request_admission::{AgentRequestAdmissionKind, AgentRequestCreate};
+use gents_protocol::request_input::AttachmentFile;
 
 use gents_store::config_client::ConfigAccess;
 
@@ -133,7 +134,7 @@ pub async fn stage_client_request_in_txn(
     session: &str,
     agent: &str,
 ) -> anyhow::Result<String> {
-    stage_client_request_checked_in_txn(txn, create, session, agent, true).await
+    stage_client_request_checked_in_txn(txn, create, session, agent, &[], true).await
 }
 
 /// `check_session` false: the caller read the session's binding outside the
@@ -144,6 +145,7 @@ async fn stage_client_request_checked_in_txn(
     create: &AgentRequestCreate,
     session: &str,
     agent: &str,
+    files: &[AttachmentFile],
     check_session: bool,
 ) -> anyhow::Result<String> {
     anyhow::ensure!(
@@ -208,6 +210,13 @@ async fn stage_client_request_checked_in_txn(
         "client request identity {} is already held",
         create.request_id
     );
+    crate::session::attachments::stage_attachments_in_txn(
+        txn,
+        session,
+        &create.input.attachments,
+        files,
+    )
+    .await?;
     let input = gents_store::config_client::client_request_input(create)?;
     let response = txn.execute_client_signed_create(
         "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
@@ -750,6 +759,7 @@ async fn bind_existing_targets_in_txn(
 pub async fn admit_client_request_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     create: &AgentRequestCreate,
+    files: &[AttachmentFile],
     actor: &str,
 ) -> anyhow::Result<String> {
     let (session, agent, _created) = ensure_request_session_in_txn(txn, create, actor).await?;
@@ -758,7 +768,7 @@ pub async fn admit_client_request_in_txn(
             && create.agent_doc_id.as_deref() == Some(agent.as_str()),
         "client request physical targets changed before publication"
     );
-    stage_client_request_in_txn(txn, create, &session, &agent).await
+    stage_client_request_checked_in_txn(txn, create, &session, &agent, files, true).await
 }
 
 /// Create the request in a published session whose binding
@@ -769,6 +779,7 @@ pub async fn admit_client_request_in_txn(
 async fn admit_published_client_request_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     create: &AgentRequestCreate,
+    files: &[AttachmentFile],
     session: &str,
 ) -> anyhow::Result<String> {
     let (agent, _) = gents_documents::read_desired_state_record_in_txn(
@@ -784,7 +795,7 @@ async fn admit_published_client_request_in_txn(
             && create.agent_doc_id.as_deref() == Some(agent.as_str()),
         "client request physical targets changed before publication"
     );
-    stage_client_request_checked_in_txn(txn, create, session, &agent, false).await
+    stage_client_request_checked_in_txn(txn, create, session, &agent, files, false).await
 }
 
 /// Admits a signed request in one transaction: the session when its scope has
@@ -795,6 +806,16 @@ async fn admit_published_client_request_in_txn(
 pub async fn submit_client_request(
     access: &ConfigAccess,
     create: &AgentRequestCreate,
+) -> Result<(), ClientSubmissionError> {
+    submit_client_request_with_files(access, create, &[]).await
+}
+
+/// [`submit_client_request`] for a request that names files: each one the
+/// session does not hold yet is stored in the same transaction.
+pub async fn submit_client_request_with_files(
+    access: &ConfigAccess,
+    create: &AgentRequestCreate,
+    files: &[AttachmentFile],
 ) -> Result<(), ClientSubmissionError> {
     let actor = request_actor(access, create).map_err(ClientSubmissionError::Rejected)?;
     if !publication_admission_allowed(create, &actor) {
@@ -825,9 +846,9 @@ pub async fn submit_client_request(
             Box::pin(async move {
                 match bound {
                     Some(session) => {
-                        admit_published_client_request_in_txn(txn, create, session).await?
+                        admit_published_client_request_in_txn(txn, create, files, session).await?
                     }
-                    None => admit_client_request_in_txn(txn, create, actor).await?,
+                    None => admit_client_request_in_txn(txn, create, files, actor).await?,
                 };
                 Ok::<_, anyhow::Error>(())
             })
@@ -939,6 +960,7 @@ pub struct HeldClientRequest {
 pub async fn send_client_request(
     access: &ConfigAccess,
     create: &AgentRequestCreate,
+    files: &[AttachmentFile],
 ) -> Result<String, ClientSubmissionError> {
     let key = client_request_key(&create.admission.signer_did, &create.request_id);
     if create.retry_key.as_deref() != Some(key.as_str()) {
@@ -950,7 +972,7 @@ pub async fn send_client_request(
     if let Some(held) = held_client_request(access, scope).await? {
         return Ok(held.request_id);
     }
-    let error = match submit_client_request(access, create).await {
+    let error = match submit_client_request_with_files(access, create, files).await {
         Ok(()) => return Ok(create.request_id.clone()),
         Err(error) => error,
     };
@@ -1814,6 +1836,8 @@ mod tests {
 
     #[path = "admission_tests.rs"]
     mod admission_tests;
+    #[path = "attachment_tests.rs"]
+    mod attachment_tests;
     #[path = "claim_tests.rs"]
     mod claim_tests;
     #[path = "mailbox_claim_tests.rs"]
@@ -2618,12 +2642,18 @@ mod tests {
             }
         };
         let first = signed("first", "2026-11-04T00:00:00Z").await;
-        assert_eq!(send_client_request(&access, &first).await.unwrap(), "first");
-        assert_eq!(send_client_request(&access, &first).await.unwrap(), "first");
+        assert_eq!(
+            send_client_request(&access, &first, &[]).await.unwrap(),
+            "first"
+        );
+        assert_eq!(
+            send_client_request(&access, &first, &[]).await.unwrap(),
+            "first"
+        );
         let rebuilt = signed("first", "2026-11-04T00:00:07Z").await;
         assert_ne!(rebuilt.admission.signature, first.admission.signature);
         assert_eq!(
-            send_client_request(&access, &rebuilt).await.unwrap(),
+            send_client_request(&access, &rebuilt, &[]).await.unwrap(),
             "first"
         );
         assert_eq!(count("first").await, 1);
@@ -2631,8 +2661,8 @@ mod tests {
         let left = signed("raced", "2026-11-04T00:01:00Z").await;
         let right = signed("raced", "2026-11-04T00:01:01Z").await;
         let (left, right) = nuclei::join!(
-            send_client_request(&access, &left),
-            send_client_request(&access, &right)
+            send_client_request(&access, &left, &[]),
+            send_client_request(&access, &right, &[])
         );
         assert_eq!(left.unwrap(), "raced");
         assert_eq!(right.unwrap(), "raced");
@@ -2644,7 +2674,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            send_client_request(&access, &keyless).await,
+            send_client_request(&access, &keyless, &[]).await,
             Err(ClientSubmissionError::Rejected(_))
         ));
         assert_eq!(count("keyless").await, 0);
@@ -2653,7 +2683,9 @@ mod tests {
         crate::request::admission::sign_agent_request_create(&user, &mut foreign_key)
             .await
             .unwrap();
-        assert!(send_client_request(&access, &foreign_key).await.is_err());
+        assert!(send_client_request(&access, &foreign_key, &[])
+            .await
+            .is_err());
         assert_eq!(count("keyless").await, 0);
 
         // A create committed before the key existed is the held request.
@@ -2661,7 +2693,7 @@ mod tests {
         assert_eq!(count("keyless").await, 1);
         let keyed = signed("keyless", "2026-11-04T00:02:02Z").await;
         assert_eq!(
-            send_client_request(&access, &keyed).await.unwrap(),
+            send_client_request(&access, &keyed, &[]).await.unwrap(),
             "keyless"
         );
         assert_eq!(count("keyless").await, 1);
@@ -2673,7 +2705,7 @@ mod tests {
 
         let elsewhere = signed_in("other-session", "first", "2026-11-04T00:03:00Z").await;
         assert!(matches!(
-            send_client_request(&access, &elsewhere).await,
+            send_client_request(&access, &elsewhere, &[]).await,
             Err(ClientSubmissionError::IdentityConflict(_))
         ));
         assert_eq!(count("first").await, 1);
@@ -2957,7 +2989,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            send_client_request(&access, &turn1).await.unwrap(),
+            send_client_request(&access, &turn1, &[]).await.unwrap(),
             "turn-1"
         );
 

@@ -32,6 +32,9 @@ export function chatDeliveryFixture(
   stores.client.setState({
     snapshot: { client: { clientDid: "client" } } as DesktopClientSnapshot,
   });
-  const api = { sendChatMessage } as DesktopApiAdapter;
+  const api = {
+    sendChatMessage,
+    withdrawSubmission: async () => "withdrawn",
+  } as Partial<DesktopApiAdapter> as DesktopApiAdapter;
   return { stores, delivery: createChatDelivery(api, stores, memorySendAttachments()) };
 }

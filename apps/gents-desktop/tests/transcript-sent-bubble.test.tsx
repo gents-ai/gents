@@ -213,7 +213,9 @@ describe("a send drawn in its transcript", () => {
 
   it("shows a failed send in its row with its cause, Retry and Discard", async () => {
     const send = vi.fn(async (input: ChatSendRequest) => acceptedChat(input));
-    const { app } = fixture({ api: { sendChatMessage: send } });
+    const { app } = fixture({
+      api: { sendChatMessage: send, withdrawSubmission: async () => "withdrawn" },
+    });
     keep(app, request(), { failed: true });
     const row = rowsOf("sent-request")[0] as HTMLElement;
     expect(row).toHaveTextContent("Sent from here");

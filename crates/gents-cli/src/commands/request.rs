@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use gents_protocol::operations::request::{
     DeliveryChoice, MessageSendInput, ReissueKind, RequestReissueInput,
 };
-use gents_protocol::request_input::RequestInput;
+use gents_protocol::request_input::{RequestAttachment, RequestInput};
 use gents_store::config_client::ConfigAccess;
 use serde_json::json;
 
@@ -97,7 +97,7 @@ async fn request_submit(args: RequestSubmitArgs) -> Result<()> {
     let input = args
         .input
         .as_deref()
-        .map(serde_json::from_str::<RequestInput>)
+        .map(serde_json::from_str::<RequestInput<RequestAttachment>>)
         .transpose()
         .context("--input must be canonical RequestInput JSON")?
         .unwrap_or_default();
