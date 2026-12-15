@@ -3,6 +3,7 @@ import { FileDiff } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import type { SurfaceContext } from "@/app/surfaces";
 import { useSelectedSessionValue } from "@/hooks/useSelectedSession";
+import { useFlag } from "@/preferences";
 import { changesView, useShownChanges } from "./changes";
 import { PanelEmpty } from "./PanelEmpty";
 import { ReviewSurface } from "./ReviewSurface";
@@ -17,10 +18,17 @@ export function ChangesSurface({ sessionId }: SurfaceContext) {
     [nodeDid, sessionId],
   );
   const shown = useShownChanges(scope);
+  const reviewing = useFlag("review-changes");
   if (!scope)
     return (
       <PanelEmpty icon={FileDiff} title="No chat open">
         Open a chat to see the files it changed.
+      </PanelEmpty>
+    );
+  if (!shown && !reviewing)
+    return (
+      <PanelEmpty icon={FileDiff} title="No file chosen">
+        Choose a file under a reply to see what that turn changed.
       </PanelEmpty>
     );
   if (!shown)
@@ -34,9 +42,11 @@ export function ChangesSurface({ sessionId }: SurfaceContext) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
         <span className="min-w-0 truncate">Changes from one turn</span>
-        <Button variant="ghost" size="sm" onClick={() => changesView.review(scope)}>
-          Review all changes
-        </Button>
+        {reviewing && (
+          <Button variant="ghost" size="sm" onClick={() => changesView.review(scope)}>
+            Review all changes
+          </Button>
+        )}
       </div>
       <div className="min-h-0 flex-1">
         <TurnDiffs

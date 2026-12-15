@@ -41,6 +41,7 @@ import { SessionContext } from "../SessionContextMeter";
 import { StartedSessionsButton } from "../StartedSessionsButton";
 import { BackgroundButton } from "../BackgroundButton";
 import { ReviewButton } from "../ReviewButton";
+import { useFlag } from "@/preferences";
 import { ParentLine, StartedByAutomation, Title } from "../SessionHeader";
 import { DROPDOWN_MENU, SessionItems, useRenameFromMenu } from "../SessionMenu";
 import { MOD } from "../shortcutKeys";
@@ -112,6 +113,7 @@ export function OpenSession() {
     },
     [session?.sessionId, session?.nodeDid],
   );
+  const reviewing = useFlag("review-changes");
   const reviewScope = useMemo(
     () =>
       session?.nodeDid
@@ -268,7 +270,7 @@ export function OpenSession() {
                     className="max-md:hidden"
                   />
                 )}
-                {reviewScope && (
+                {reviewing && reviewScope && (
                   <ReviewButton scope={reviewScope} className="max-md:hidden" />
                 )}
                 {session && (

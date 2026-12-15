@@ -268,7 +268,9 @@ test("a right-click on a file's header or its row in the list gives the file's m
 test("a session's changes are kept or undone, and an undo is drafted for the agent", async ({
   page,
 }) => {
-  await gotoHarness(page, "coding");
+  await page.goto(
+    "/tests/ui-harness/harness.html?scenario=coding&flags=review-changes",
+  );
   await page
     .getByTestId("sessions-screen")
     .getByRole("link", { name: /introduction-and-greetings/ })

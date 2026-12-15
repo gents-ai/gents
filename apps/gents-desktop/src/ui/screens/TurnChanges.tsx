@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "@gents/ui/lib/utils";
 import { useDock } from "@/app/workspace";
+import { useFlag } from "@/preferences";
 import { CARD_FILES } from "@/lib/rowHeights";
 import type { SessionScope } from "../../lib/recordedFiles";
 import {
@@ -105,6 +106,7 @@ export function TurnChanges({
   files: readonly ChangedFile[];
 }) {
   const { openSurface } = useDock();
+  const reviewing = useFlag("review-changes");
   const chosen = useChosenPath(scope, turn);
   const listed = files.slice(0, SHOWN);
   const nets = files.map(netCounts);
@@ -141,16 +143,18 @@ export function TurnChanges({
         ) : (
           total && <Counts {...total} />
         )}
-        <button
-          type="button"
-          onClick={() => {
-            changesView.review(scope);
-            openSurface("changes");
-          }}
-          className="shrink-0 text-foreground underline-offset-2 outline-none hover:underline focus-visible:underline"
-        >
-          Review
-        </button>
+        {reviewing && (
+          <button
+            type="button"
+            onClick={() => {
+              changesView.review(scope);
+              openSurface("changes");
+            }}
+            className="shrink-0 text-foreground underline-offset-2 outline-none hover:underline focus-visible:underline"
+          >
+            Review
+          </button>
+        )}
       </header>
       <ul>
         {listed.map((file) => (
