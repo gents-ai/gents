@@ -1,4 +1,5 @@
 use gents_protocol::goal_control::{SessionGoalControl, SessionGoalControlReceipt};
+use gents_protocol::request_input::AttachmentFile;
 
 use super::*;
 use gents_store::config_client::ConfigAccess;
@@ -131,6 +132,22 @@ async fn retained_control(
     Ok(Some(row.clone()))
 }
 
+/// Whether the home holds the Goal command of this identity, answered or not.
+pub async fn holds_session_goal_control(access: &ConfigAccess, command_id: &str) -> Result<bool> {
+    use gents_protocol::document_query::{
+        fields::agent_session_goal_control as fields, Filter, Query, Selection,
+    };
+    let query = Query::select(Selection::<fields::Doc>::doc_id())
+        .filter(Filter::eq(fields::COMMAND_ID, command_id))
+        .limit(1)
+        .render();
+    let response = access.read(&query).await?;
+    let rows = response["data"]["AgentSessionGoalControl"]
+        .as_array()
+        .context("goal command observation omitted its records")?;
+    Ok(!rows.is_empty())
+}
+
 async fn verified_receipt(
     row: &serde_json::Value,
     signer: &dyn NodeIdentity,
@@ -206,12 +223,13 @@ pub async fn submit_prepared_session_goal_control(
     access: &ConfigAccess,
     signer: &dyn NodeIdentity,
     command: &SessionGoalControl,
+    files: &[AttachmentFile],
 ) -> Result<SessionGoalControlReceipt> {
     validate_prepared(signer, command).await?;
     let document = if let Some(row) = retained_control(access, command).await? {
         document_id(&row)?
     } else {
-        match publish(access, command).await {
+        match publish(access, command, files).await {
             Ok(document) => document,
             Err(error) => match retained_control(access, command).await? {
                 Some(row) => document_id(&row)?,
@@ -388,7 +406,11 @@ fn document_id(row: &serde_json::Value) -> Result<String> {
         .context("retained goal command has no document identity")
 }
 
-pub(super) async fn publish(access: &ConfigAccess, command: &SessionGoalControl) -> Result<String> {
+pub(super) async fn publish(
+    access: &ConfigAccess,
+    command: &SessionGoalControl,
+    files: &[AttachmentFile],
+) -> Result<String> {
     let session = command
         .session_doc_id
         .as_deref()
@@ -403,9 +425,17 @@ pub(super) async fn publish(access: &ConfigAccess, command: &SessionGoalControl)
         "session_doc_id": session,
         "intent_json": serde_json::to_string(command)?,
     });
-    let response = access.transact_write("goal.submit_session_control", |txn| {
+    let references = command
+        .initial_request
+        .as_ref()
+        .map_or(&[][..], |create| create.input.attachments.as_slice());
+    let response = access.transact_signed_conflict_rebuild("goal.submit_session_control", |txn| {
         let input = input.clone();
         Box::pin(async move {
+            gents_session::session::attachments::stage_attachments_in_txn(
+                txn, session, references, files,
+            )
+            .await?;
             let response = txn.execute_client_signed_create(
                 "mutation($input: AgentSessionGoalControlMutationInputArg!) { create_AgentSessionGoalControl(input: $input) { _docID } }",
                 &serde_json::json!({"input": input}),

@@ -212,6 +212,7 @@ fn fork_failure(error: ForkError, found: &AgentSession) -> SessionOperationError
             SessionOperationError::ForkRecoveryIntentRequired { session_id }
         }
         ForkError::ForkCopyFailed(source) => SessionOperationError::passthrough(source),
+        error @ ForkError::ForkFilesTooLarge(_) => SessionOperationError::passthrough_error(error),
     }
 }
 

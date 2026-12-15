@@ -1,6 +1,8 @@
 use super::*;
 use gents_protocol::graphql::graphql_input_literal;
-use gents_protocol::request_input::{QueuePolicy, QueueSource, RequestInput, RequestQueue};
+use gents_protocol::request_input::{
+    AttachmentReference, QueuePolicy, QueueSource, RequestInput, RequestQueue,
+};
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use rapidhash::{HashMapExt, RapidHashMap};
@@ -27,7 +29,9 @@ async fn seed_modeled_rows(
             "terminal" => "failed",
             other => panic!("unknown modeled state {other}"),
         };
-        let input = (row.queued_after.is_some() || row.background_wake).then(|| RequestInput {
+        let input = (row.queued_after.is_some() || row.background_wake).then(|| RequestInput::<
+            AttachmentReference,
+        > {
             queue: Some(RequestQueue {
                 delivery: Default::default(),
                 position: None,

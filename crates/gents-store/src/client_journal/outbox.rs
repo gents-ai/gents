@@ -3,8 +3,11 @@ use std::sync::Arc;
 use gents_protocol::{
     authored_submission::AuthoredSubmission,
     document_query::{
-        fields::{client_authored_submission as fields, client_outbox_sequence as sequence},
-        Create, Direction, Filter, Input, Query, Rendered, Selection, Update,
+        fields::{
+            client_authored_submission as fields, client_outbox_sequence as sequence,
+            pending_chat_submission as pending_goal,
+        },
+        Create, Delete, Direction, Filter, Input, Query, Rendered, Selection, Update,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -29,6 +32,8 @@ pub enum OutboxError {
     Record,
     #[error("the client outbox sequence is exhausted")]
     SequenceExhausted,
+    #[error("This was taken back before it was sent.")]
+    Withdrawn,
 }
 
 impl TransactionFailure for OutboxError {
@@ -46,11 +51,20 @@ pub enum Reservation {
     Insert,
     Retained,
     Refused,
+    Withdrawn,
 }
 
-pub fn reserve_decision(local_signer: bool, valid: bool, exists: bool, same: bool) -> Reservation {
+pub fn reserve_decision(
+    local_signer: bool,
+    valid: bool,
+    exists: bool,
+    same: bool,
+    taken_back: bool,
+) -> Reservation {
     if !local_signer || !valid {
         Reservation::Refused
+    } else if taken_back {
+        Reservation::Withdrawn
     } else if !exists {
         Reservation::Insert
     } else if same {
@@ -82,13 +96,57 @@ pub fn requires_retained_chat_binding(ordinary: bool, local_binding: bool) -> bo
     ordinary && local_binding
 }
 
-pub fn select<'a>(pending: &'a [String], steer: Option<&str>) -> Option<&'a str> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Withdrawal {
+    Withdrawn,
+    InDoubt,
+    Delivered,
+    Refused,
+}
+
+pub fn withdraw_decision(
+    binding: bool,
+    exists: bool,
+    pending: bool,
+    taken_back: bool,
+    sent: bool,
+) -> Withdrawal {
+    if !binding {
+        Withdrawal::Refused
+    } else if taken_back {
+        if sent {
+            Withdrawal::InDoubt
+        } else {
+            Withdrawal::Withdrawn
+        }
+    } else if exists && !pending {
+        Withdrawal::Delivered
+    } else if sent {
+        Withdrawal::InDoubt
+    } else {
+        Withdrawal::Withdrawn
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SavedSend {
+    pub id: String,
+    pub has_files: bool,
+}
+
+pub fn select<'a>(
+    pending: &'a [SavedSend],
+    takes_files: Option<bool>,
+    steer: Option<&str>,
+) -> Option<&'a str> {
+    let mut ready = pending
+        .iter()
+        .filter(|send| takes_files == Some(true) || !send.has_files)
+        .map(|send| send.id.as_str());
     match steer {
-        None => pending.first().map(String::as_str),
-        Some(id) => pending
-            .iter()
-            .find(|pending| pending.as_str() == id)
-            .map(String::as_str),
+        None => ready.next(),
+        Some(id) => ready.find(|ready| *ready == id),
     }
 }
 
@@ -104,6 +162,7 @@ pub struct Record {
     pub pending: bool,
     pub payload: Option<String>,
     pub prepared: Option<String>,
+    pub withdrawn: Option<Withdrawal>,
 }
 
 impl Record {
@@ -120,6 +179,12 @@ impl Record {
         }
         Ok(authored)
     }
+
+    /// An unreadable record has none: its own delivery reports it.
+    pub fn has_files(&self) -> bool {
+        self.authored()
+            .is_ok_and(|authored| !authored.input().attachments.is_empty())
+    }
 }
 
 fn selection() -> Selection<fields::Doc> {
@@ -132,6 +197,7 @@ fn selection() -> Selection<fields::Doc> {
         .field(fields::PENDING)
         .field(fields::PAYLOAD)
         .field(fields::PREPARED)
+        .field(fields::WITHDRAWN)
 }
 
 fn bound_query(client: &str, node: &str, id: &str) -> Rendered {
@@ -258,8 +324,12 @@ pub async fn reserve(
                 let same = existing
                     .as_ref()
                     .is_some_and(|record| record.digest == *digest);
-                match reserve_decision(local_signer, valid, existing.is_some(), same) {
+                let taken_back = existing
+                    .as_ref()
+                    .is_some_and(|record| record.withdrawn.is_some());
+                match reserve_decision(local_signer, valid, existing.is_some(), same, taken_back) {
                     Reservation::Refused => Err(OutboxError::Binding),
+                    Reservation::Withdrawn => Err(OutboxError::Withdrawn),
                     Reservation::Retained => existing.ok_or(OutboxError::Record),
                     Reservation::Insert => {
                         let ordinal = allocate(txn, client, runtime).await?;
@@ -340,6 +410,7 @@ pub async fn prepare(
                     existing.prepared.as_deref() == Some(prepared),
                 ) {
                     Reservation::Refused => Err(OutboxError::Binding),
+                    Reservation::Withdrawn => Err(OutboxError::Withdrawn),
                     Reservation::Retained => Ok(existing),
                     Reservation::Insert => {
                         let update = Update::doc(
@@ -408,20 +479,107 @@ pub async fn acknowledge(
     .await
 }
 
-pub async fn next(
+/// The record delivery attempts next out of `pending`, in the order they were
+/// written.
+pub fn next<'a>(
+    pending: &'a [Record],
+    takes_files: Option<bool>,
+    steer: Option<&str>,
+) -> Option<&'a Record> {
+    let sends = pending
+        .iter()
+        .map(|record| SavedSend {
+            id: record.submission_id.clone(),
+            has_files: record.has_files(),
+        })
+        .collect::<Vec<_>>();
+    let id = select(&sends, takes_files, steer)?;
+    pending.iter().find(|record| record.submission_id == id)
+}
+
+/// Takes a submission back, saved or not yet saved. The caller holds the
+/// delivery lock. The record stays, marked with the answer, so no later send of
+/// the identity is saved; a saved Goal's signed command goes.
+pub async fn withdraw(
     node: &Arc<defra_node::Node>,
     client: &str,
     runtime: &str,
-    steer: Option<&str>,
-) -> Result<Option<Record>, OutboxError> {
-    let pending = pending(node, client, runtime).await?;
-    let ids = pending
-        .iter()
-        .map(|record| record.submission_id.clone())
-        .collect::<Vec<_>>();
-    Ok(select(&ids, steer)
-        .and_then(|id| pending.iter().find(|record| record.submission_id == id))
-        .cloned())
+    submission: &str,
+) -> Result<Withdrawal, OutboxError> {
+    ConfigAccess::transact_local_idempotent(
+        node,
+        Some(client.parse()?),
+        IdempotentTransactionRetry::Standard,
+        "client.outbox.withdraw",
+        |txn| {
+            Box::pin(async move {
+                let existing = retained(txn, client, runtime, submission).await?;
+                let commands = Query::select(Selection::doc_id())
+                    .filter(Filter::eq(pending_goal::REQUEST_ID, submission))
+                    .limit(1)
+                    .render();
+                let signed = txn.run(&commands).await?["data"]["PendingChatSubmission"]
+                    .as_array()
+                    .is_some_and(|rows| !rows.is_empty());
+                let taken_back = existing.as_ref().and_then(|record| record.withdrawn);
+                let sent = match taken_back {
+                    Some(answer) => answer == Withdrawal::InDoubt,
+                    None => {
+                        signed
+                            || existing
+                                .as_ref()
+                                .is_some_and(|record| record.prepared.is_some())
+                    }
+                };
+                let decision = withdraw_decision(
+                    node.node_identity_did() == Some(client),
+                    existing.is_some(),
+                    existing.as_ref().is_some_and(|record| record.pending),
+                    taken_back.is_some(),
+                    sent,
+                );
+                if taken_back.is_none()
+                    && matches!(decision, Withdrawal::Withdrawn | Withdrawal::InDoubt)
+                {
+                    let answer = serde_json::to_value(decision)?;
+                    let answer = answer.as_str().ok_or(OutboxError::Record)?;
+                    if let Some(record) = existing {
+                        let update = Update::doc(
+                            record.doc_id,
+                            Input::new()
+                                .set(fields::PENDING, false)
+                                .set(fields::WITHDRAWN, answer)
+                                .set_null(fields::PAYLOAD)
+                                .set_null(fields::PREPARED),
+                        )
+                        .render();
+                        written(&txn.run(&update).await?, "update_ClientAuthoredSubmission")?;
+                    } else {
+                        let ordinal = allocate(txn, client, runtime).await?;
+                        let create = Create::new(
+                            Input::new()
+                                .set(fields::SUBMISSION_ID, submission)
+                                .set(fields::CLIENT_DID, client)
+                                .set(fields::NODE_DID, runtime)
+                                .set(fields::ORDINAL, ordinal)
+                                .set(fields::DIGEST, "")
+                                .set(fields::PENDING, false)
+                                .set_null(fields::PAYLOAD)
+                                .set_null(fields::PREPARED)
+                                .set(fields::WITHDRAWN, answer),
+                        )
+                        .render();
+                        written(&txn.run(&create).await?, "create_ClientAuthoredSubmission")?;
+                    }
+                    let command =
+                        Delete::matching(Filter::eq(pending_goal::REQUEST_ID, submission)).render();
+                    txn.run(&command).await?;
+                }
+                Ok(decision)
+            })
+        },
+    )
+    .await
 }
 
 pub async fn lookup(

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     goal_control::{GoalOperation, GoalRevision},
     operations::request::MessageSendInput,
-    request_input::RequestInput,
+    request_input::{RequestAttachment, RequestInput},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -16,7 +16,7 @@ pub struct AuthoredGoal {
     pub expected: Option<GoalRevision>,
     pub operation: GoalOperation,
     pub agent_did: Option<String>,
-    pub input: RequestInput,
+    pub input: RequestInput<RequestAttachment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,6 +50,13 @@ impl AuthoredSubmission {
         match self {
             Self::Chat(input) => input.session_id.as_deref(),
             Self::Goal(input) => Some(&input.session_id),
+        }
+    }
+
+    pub fn input(&self) -> &RequestInput<RequestAttachment> {
+        match self {
+            Self::Chat(submission) => &submission.input,
+            Self::Goal(submission) => &submission.input,
         }
     }
 }

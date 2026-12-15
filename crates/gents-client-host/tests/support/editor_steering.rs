@@ -79,7 +79,7 @@ pub async fn verify(
         let input = row.input.as_ref().context("image-bearing steering input")?;
         input.validate_attachments()?;
         ensure!(
-            input.attachments == [image.clone()],
+            input.attachments == [image.clone().freeze()?.reference().clone()],
             "Steer changed or dropped the frozen image"
         );
     }

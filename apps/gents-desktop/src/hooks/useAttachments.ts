@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 import type {
-  AttachmentView,
+  AttachmentReference,
   RequestAttachment,
 } from "@source-inc/gents-desktop-client";
 import { useApp, useView } from "../ui/app/AppContext";
@@ -288,7 +288,7 @@ export function useRequestAttachments() {
 }
 
 export function useSentAttachmentPreviews(
-  items?: AttachmentView[] | null,
+  items?: AttachmentReference[] | null,
   requestId?: string | null,
   messageKey?: string,
 ) {

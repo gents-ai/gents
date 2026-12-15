@@ -20,6 +20,8 @@ import type { GoalControlRequest } from "../generated/GoalControlRequest.js";
 import type { GoalControlResult } from "../generated/GoalControlResult.js";
 import type { GoalSubmissionQuery } from "../generated/GoalSubmissionQuery.js";
 import type { GoalSubmissionReceipt } from "../generated/GoalSubmissionReceipt.js";
+import type { SubmissionWithdrawRequest } from "../generated/SubmissionWithdrawRequest.js";
+import type { SubmissionWithdrawal } from "../generated/SubmissionWithdrawal.js";
 import type { GoalSubmissionRecovery } from "../generated/GoalSubmissionRecovery.js";
 import type { SessionGoalState } from "../generated/SessionGoalState.js";
 import type { OauthProvider } from "../transport.js";
@@ -174,6 +176,9 @@ export type DesktopApiAdapter = {
     receipt: GoalSubmissionReceipt,
   ) => Promise<GoalControlResult>;
   acknowledgeGoalSubmission: (receipt: GoalSubmissionReceipt) => Promise<void>;
+  withdrawSubmission: (
+    request: SubmissionWithdrawRequest,
+  ) => Promise<SubmissionWithdrawal>;
   fetchDesktopSnapshot: () => Promise<DesktopClientSnapshot>;
   initLocalStandardRuntime: (request: {
     label: string;

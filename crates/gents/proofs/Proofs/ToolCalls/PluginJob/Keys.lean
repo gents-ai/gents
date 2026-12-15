@@ -1,12 +1,9 @@
-import Batteries.Tactic.OpenPrivate
 import Proofs.ToolCalls.PluginJob.Types
 import Proofs.ToolCalls.Triggers.Identity
 
-open private decimalValue repr_no_colon from Proofs.ToolCalls.Triggers.Identity
-
 namespace PluginJob
 
-open Triggers.Durable
+open Triggers.Durable Decimal
 
 def SpawnKey.suffix (k : SpawnKey) : String :=
   component k.root ++ component k.slot ++ component (toString k.attempt)
@@ -57,11 +54,6 @@ private theorem takeComponent_component (v : String) (rest : List Char) :
   have ht : (v.data ++ rest).take v.length = v.data := List.take_left' rfl
   have hr : (v.data ++ rest).drop v.length = rest := List.drop_left' rfl
   simp only [takeComponent, hc, hd, h1, repr_value, ht, hr]
-
-private theorem toString_nat_injective (a b : Nat) (h : toString a = toString b) : a = b := by
-  have := congrArg (fun s : String => decimalValue s.data) h
-  change decimalValue (Nat.toDigits 10 a) = decimalValue (Nat.toDigits 10 b) at this
-  rwa [repr_value, repr_value] at this
 
 private theorem suffix_append_injective (a b : SpawnKey) (x y : String)
     (h : a.suffix ++ x = b.suffix ++ y) : a = b ∧ x = y := by

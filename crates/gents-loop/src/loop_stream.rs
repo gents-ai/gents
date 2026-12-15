@@ -1944,7 +1944,7 @@ pub async fn build_request(
     let tool_defs = tool_definitions(tools, &rag_text, &config.tool_context).await;
 
     Ok(CompletionRequest {
-        chat_history: assemble_chat_history(config, &prompt, history, prior)?,
+        chat_history: assemble_chat_history(config, &prompt, history, prior).await?,
         tools: tool_defs,
         temperature: config.temperature,
         max_tokens: config.max_tokens,
@@ -1957,18 +1957,21 @@ pub async fn build_request(
     })
 }
 
-fn assemble_chat_history(
+async fn assemble_chat_history(
     config: &LoopConfig,
     prompt: &Message,
     history: &[Message],
     prior: &[Message],
 ) -> Result<Vec<Message>, StreamingError> {
-    let messages = history
+    let mut messages = history
         .iter()
         .chain(prior)
         .chain(std::iter::once(prompt))
         .cloned()
-        .collect();
+        .collect::<Vec<_>>();
+    crate::request_files::restore(config.provider_call.files.as_deref(), &mut messages)
+        .await
+        .map_err(|error| StreamingError::Completion(CompletionError::RequestError(error.into())))?;
     let ordered = request_assembly::tagged_history::provider_order(
         config.provider_input_counter.profile(),
         messages,
@@ -1991,7 +1994,7 @@ fn assemble_chat_history(
     Ok(projected)
 }
 
-fn replace_core_chat_history(
+async fn replace_core_chat_history(
     request: &mut CompletionRequest,
     config: &LoopConfig,
     history: &[TaggedMessage],
@@ -2000,7 +2003,7 @@ fn replace_core_chat_history(
     let mut prior = request_assembly::provider_rows(config, new_messages);
     let prompt = prior.pop().expect("new messages retain a prompt");
     let history = request_assembly::provider_rows(config, history);
-    request.chat_history = assemble_chat_history(config, &prompt, &history, &prior)?;
+    request.chat_history = assemble_chat_history(config, &prompt, &history, &prior).await?;
     Ok(())
 }
 

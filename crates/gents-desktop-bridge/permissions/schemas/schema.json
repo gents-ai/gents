@@ -1843,6 +1843,18 @@
           "markdownDescription": "Denies the desktop_skill_save command without any pre-configured scope."
         },
         {
+          "description": "Enables the desktop_submission_withdraw command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-submission-withdraw",
+          "markdownDescription": "Enables the desktop_submission_withdraw command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_submission_withdraw command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-submission-withdraw",
+          "markdownDescription": "Denies the desktop_submission_withdraw command without any pre-configured scope."
+        },
+        {
           "description": "Enables the desktop_task_delete command without any pre-configured scope.",
           "type": "string",
           "const": "allow-desktop-task-delete",
@@ -2131,10 +2143,10 @@
           "markdownDescription": "Request timeline read\n#### This permission set includes:\n\n- `allow-desktop-request-timeline`"
         },
         {
-          "description": "Chat submission, branching, rename and archive\n#### This permission set includes:\n\n- `allow-desktop-chat-send`\n- `allow-desktop-pending-queue-edit`\n- `allow-desktop-pending-message-steer`\n- `allow-desktop-goal-control`\n- `allow-desktop-goal-submission-recover`\n- `allow-desktop-goal-submission-resume`\n- `allow-desktop-goal-submission-acknowledge`\n- `allow-desktop-session-fork-before-message`\n- `allow-desktop-session-rename`\n- `allow-desktop-session-archive`",
+          "description": "Chat submission, branching, rename and archive\n#### This permission set includes:\n\n- `allow-desktop-chat-send`\n- `allow-desktop-pending-queue-edit`\n- `allow-desktop-pending-message-steer`\n- `allow-desktop-goal-control`\n- `allow-desktop-goal-submission-recover`\n- `allow-desktop-goal-submission-resume`\n- `allow-desktop-goal-submission-acknowledge`\n- `allow-desktop-submission-withdraw`\n- `allow-desktop-session-fork-before-message`\n- `allow-desktop-session-rename`\n- `allow-desktop-session-archive`",
           "type": "string",
           "const": "chat-write",
-          "markdownDescription": "Chat submission, branching, rename and archive\n#### This permission set includes:\n\n- `allow-desktop-chat-send`\n- `allow-desktop-pending-queue-edit`\n- `allow-desktop-pending-message-steer`\n- `allow-desktop-goal-control`\n- `allow-desktop-goal-submission-recover`\n- `allow-desktop-goal-submission-resume`\n- `allow-desktop-goal-submission-acknowledge`\n- `allow-desktop-session-fork-before-message`\n- `allow-desktop-session-rename`\n- `allow-desktop-session-archive`"
+          "markdownDescription": "Chat submission, branching, rename and archive\n#### This permission set includes:\n\n- `allow-desktop-chat-send`\n- `allow-desktop-pending-queue-edit`\n- `allow-desktop-pending-message-steer`\n- `allow-desktop-goal-control`\n- `allow-desktop-goal-submission-recover`\n- `allow-desktop-goal-submission-resume`\n- `allow-desktop-goal-submission-acknowledge`\n- `allow-desktop-submission-withdraw`\n- `allow-desktop-session-fork-before-message`\n- `allow-desktop-session-rename`\n- `allow-desktop-session-archive`"
         },
         {
           "description": "Owner-scoped mailbox envelope reads\n#### This permission set includes:\n\n- `allow-desktop-mailbox-observe`",

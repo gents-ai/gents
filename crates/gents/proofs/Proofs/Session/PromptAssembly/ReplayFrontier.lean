@@ -37,6 +37,11 @@ accepted request capture, so every rewrite (compaction, repair, strip-and-retry,
 a tool or issuer change) becomes a frontier by construction: the next accepted
 turn's capture no longer carries the earlier reasoning or no longer shares the
 prefix. No retirement record is written.
+
+A capture names each attached file by its reference (`RenderedCapture.recorded`),
+and the current request is named the same way before the comparison, so an item
+may hold a reference and two equal references stand for equal bytes. External
+premise: BLAKE3, the digest in a reference, has no collisions.
 -/
 
 namespace PromptAssembly.ReplayFrontier

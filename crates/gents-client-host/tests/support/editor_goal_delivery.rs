@@ -205,7 +205,7 @@ pub async fn verify(
             let first = signed.initial_request.as_ref().context("opening request")?;
             ensure!(first.input.captured_context.len() == 1);
             ensure!(
-                first.input.attachments == [image()],
+                first.input.attachments == [image().freeze()?.reference().clone()],
                 "saved Goal image changed after recovery"
             );
             let capture = &first.input.captured_context[0];

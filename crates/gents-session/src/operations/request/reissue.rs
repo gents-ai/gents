@@ -3,7 +3,7 @@ use gents_protocol::operations::request::{
     ReissueDecision, ReissueKind, ReissueParent, ReissueReceipt, RequestOperationError,
 };
 use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
-use gents_protocol::request_input::RequestInput;
+use gents_protocol::request_input::{AttachmentFile, RequestInput};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_store::config_client::ConfigAccess;
@@ -15,6 +15,7 @@ use crate::request::lifecycle::{
     send_client_request, send_client_retry, ClientRequestScope, ExecutionOrigin, RequestIdentity,
     RequestSigner, RequestSpec, RetryLink,
 };
+use crate::session::attachments::read_attachment;
 
 pub(super) struct Lineage {
     pub(super) node_did: String,
@@ -233,6 +234,7 @@ pub(super) async fn resend(
         .map(RequestInput::for_fresh_session)
         .unwrap_or_default();
     let content = reissued_content(parent, &input)?;
+    let files = held_files(access, parent, &input).await?;
     let create = build_signed_client_request(
         access,
         RequestSpec {
@@ -259,10 +261,36 @@ pub(super) async fn resend(
     )
     .await
     .map_err(RequestOperationError::passthrough)?;
-    let held = send_client_request(access, &create)
+    let held = send_client_request(access, &create, &files)
         .await
         .map_err(|error| target::submission_error(&successor, error))?;
     Ok(lineage.receipt(held, session_id, Some(agent_did)))
+}
+
+/// The files `input` names, read from the session of `parent`.
+async fn held_files(
+    access: &ConfigAccess,
+    parent: &AgentRequestRow,
+    input: &RequestInput,
+) -> Result<Vec<AttachmentFile>, RequestOperationError> {
+    if input.attachments.is_empty() {
+        return Ok(Vec::new());
+    }
+    let session = target::row_field("session_doc_id", parent.session_doc_id.clone())?;
+    let mut files = Vec::with_capacity(input.attachments.len());
+    for reference in &input.attachments {
+        let data = read_attachment(access, &session, &reference.key(), &reference.name)
+            .await
+            .map_err(RequestOperationError::passthrough_error)?;
+        files.push(
+            reference
+                .clone()
+                .open(data)
+                .freeze()
+                .map_err(RequestOperationError::passthrough_error)?,
+        );
+    }
+    Ok(files)
 }
 
 fn refuse(

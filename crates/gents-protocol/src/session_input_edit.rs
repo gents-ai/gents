@@ -1,5 +1,12 @@
 //! Immutable signed pending-input commands and runtime-owned terminal receipts.
-use crate::{enrollment::canonical_domain_payload, request_admission::AgentRequestCreate};
+use crate::{
+    enrollment::canonical_domain_payload,
+    request_admission::AgentRequestCreate,
+    request_input::{
+        AttachmentError, AttachmentFile, AttachmentReference, AuthoredRequestInput,
+        RequestAttachment,
+    },
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -49,19 +56,54 @@ type Result<T, E = SessionInputEditError> = std::result::Result<T, E>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PendingMessageEdit {
+pub struct PendingMessageEdit<A = AttachmentReference> {
     pub request_doc_id: String,
     pub content: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub authored_input: Option<crate::request_input::AuthoredRequestInput>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authored_input: Option<AuthoredRequestInput<A>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PendingQueueEdit {
+pub struct PendingQueueEdit<A = AttachmentReference> {
     pub expected_request_doc_ids: Vec<String>,
     pub selected_request_doc_ids: Vec<String>,
-    pub messages: Vec<PendingMessageEdit>,
+    pub messages: Vec<PendingMessageEdit<A>>,
+}
+
+impl PendingQueueEdit<RequestAttachment> {
+    /// Splits the edit into the form its author signs and the files its session
+    /// stores.
+    pub fn freeze(
+        self,
+    ) -> std::result::Result<(PendingQueueEdit, Vec<AttachmentFile>), AttachmentError> {
+        let mut files = Vec::new();
+        let messages = self
+            .messages
+            .into_iter()
+            .map(|message| {
+                let authored_input = match message.authored_input {
+                    Some(authored) => {
+                        let (authored, attached) = authored.freeze()?;
+                        files.extend(attached);
+                        Some(authored)
+                    }
+                    None => None,
+                };
+                Ok(PendingMessageEdit {
+                    request_doc_id: message.request_doc_id,
+                    content: message.content,
+                    authored_input,
+                })
+            })
+            .collect::<std::result::Result<_, AttachmentError>>()?;
+        let edit = PendingQueueEdit {
+            expected_request_doc_ids: self.expected_request_doc_ids,
+            selected_request_doc_ids: self.selected_request_doc_ids,
+            messages,
+        };
+        Ok((edit, files))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

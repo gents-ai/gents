@@ -39,6 +39,8 @@ export function createDesktopApiAdapter(
       invokeDesktop("desktop_goal_submission_resume", { request, receipt }),
     acknowledgeGoalSubmission: (receipt) =>
       invokeDesktop("desktop_goal_submission_acknowledge", { receipt }),
+    withdrawSubmission: (request) =>
+      invokeDesktop("desktop_submission_withdraw", { request }),
     fetchDesktopSnapshot: () => invokeDesktop("desktop_client_snapshot"),
     initLocalStandardRuntime: (request) =>
       invokeDesktop("desktop_init_local_standard", { request }),

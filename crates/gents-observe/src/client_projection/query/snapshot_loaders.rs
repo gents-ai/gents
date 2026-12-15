@@ -87,7 +87,13 @@ pub(super) async fn complete_access_snapshot_requests<'a>(
 ) -> Result<Vec<AgentRequestRow>> {
     let mut execute =
         move |views: Vec<RequestRows>| -> BoxFuture<'a, Result<Vec<Vec<AgentRequestRow>>>> {
-            Box::pin(async move { Ok(access.read_views(&views).await?) })
+            Box::pin(async move {
+                let views = views
+                    .into_iter()
+                    .map(RequestRows::show_unreadable)
+                    .collect::<Vec<_>>();
+                Ok(access.read_views(&views).await?)
+            })
         };
     let mut walk = super::request_closure::RequestClosure::default();
     let mut seen = RapidHashSet::new();
@@ -274,7 +280,9 @@ pub async fn read_node_snapshot_root<'a>(
             root::Agents::view(node_did),
             root::Runtimes::view(node_did),
             root::NodeReadiness::view(node_did),
-            RequestRows::new(Scope::Node(node_did.to_owned())).nonterminal(),
+            RequestRows::new(Scope::Node(node_did.to_owned()))
+                .nonterminal()
+                .show_unreadable(),
             root::MailboxItems::view(node_did),
             root::Goals::view(node_did),
             gents_session::views::SessionList {

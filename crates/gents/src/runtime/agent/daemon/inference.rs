@@ -228,6 +228,7 @@ where
             resume_from_history,
             admission,
             capture,
+            files,
             in_flight_selection,
             worker,
             ..
@@ -406,6 +407,7 @@ where
                 let hook_for_start_interrupt = persistence_hook.clone();
                 let provider_profile = loop_config.provider_input_counter.profile();
                 loop_config.provider_call.capture = capture.cloned();
+                loop_config.provider_call.files = Some(files.clone());
                 loop_config.provider_call.admission = Some(
                     admission
                         .for_call(CallKind::Inference, attempt_index)

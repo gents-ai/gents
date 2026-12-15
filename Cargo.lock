@@ -11,7 +11,7 @@ checksum = "fe438c63458706e03479442743baae6c88256498e6431708f6dfc520a26515d3"
 [[package]]
 name = "acp"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "async-trait",
  "datastore",
@@ -24,7 +24,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "storage",
  "thiserror 2.0.21",
  "tracing",
@@ -1564,7 +1564,7 @@ dependencies = [
 [[package]]
 name = "blockstore"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1573,7 +1573,7 @@ dependencies = [
  "defra-core",
  "multihash",
  "multihash-codetable",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "storage",
  "thiserror 2.0.21",
  "tracing",
@@ -1962,11 +1962,11 @@ dependencies = [
 [[package]]
 name = "chunk-split"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "hex",
  "rapidhash",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "unicode-segmentation",
 ]
@@ -3000,7 +3000,7 @@ dependencies = [
 [[package]]
 name = "crdt"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "ciborium",
  "defra-core",
@@ -3131,7 +3131,7 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 [[package]]
 name = "crypto"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "aes-gcm",
  "blst",
@@ -3139,8 +3139,8 @@ dependencies = [
  "defra-core",
  "ed25519-dalek",
  "hex",
- "hkdf 0.12.4",
- "hmac 0.12.1",
+ "hkdf 0.13.0",
+ "hmac 0.13.0",
  "hpke",
  "k256 0.14.0",
  "ml-dsa",
@@ -3149,7 +3149,7 @@ dependencies = [
  "rand 0.10.3",
  "serde",
  "serde_bytes",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "subtle",
  "thiserror 2.0.21",
  "unsigned-varint",
@@ -3283,7 +3283,7 @@ dependencies = [
 [[package]]
 name = "cursor"
 version = "0.1.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -3485,7 +3485,7 @@ dependencies = [
 [[package]]
 name = "datastore"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3499,7 +3499,7 @@ dependencies = [
 [[package]]
 name = "db"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "acp",
  "async-stream",
@@ -3540,7 +3540,7 @@ dependencies = [
  "serde_bytes",
  "serde_ipld_dagcbor",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "storage",
  "telemetry",
  "thiserror 2.0.21",
@@ -3564,7 +3564,7 @@ dependencies = [
 [[package]]
 name = "defra-core"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3582,7 +3582,7 @@ dependencies = [
  "serde_bytes",
  "serde_ipld_dagcbor",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tracing",
  "uuid",
@@ -3592,7 +3592,7 @@ dependencies = [
 [[package]]
 name = "defra-http"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "acp",
  "async-stream",
@@ -3637,7 +3637,7 @@ dependencies = [
 [[package]]
 name = "defra-node"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "acp",
  "async-trait",
@@ -3658,7 +3658,6 @@ dependencies = [
  "kms",
  "kovan-queue",
  "lens",
- "mimalloc",
  "net",
  "p2p",
  "query",
@@ -3681,7 +3680,7 @@ dependencies = [
 [[package]]
 name = "defra-p2p-adapter"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "acp",
  "async-trait",
@@ -3715,7 +3714,7 @@ dependencies = [
  "serde_bytes",
  "serde_ipld_dagcbor",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "storage",
  "thiserror 2.0.21",
  "tracing",
@@ -3727,7 +3726,7 @@ dependencies = [
 [[package]]
 name = "defra-pinc"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -3753,8 +3752,8 @@ dependencies = [
  "rapidhash",
  "regolith",
  "serde",
- "sha1 0.10.6",
- "sha2 0.10.9",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
  "telemetry",
  "thiserror 2.0.21",
  "tracing",
@@ -3766,7 +3765,7 @@ dependencies = [
 [[package]]
 name = "defra-version"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "serde",
 ]
@@ -4031,7 +4030,7 @@ dependencies = [
 [[package]]
 name = "document"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -4199,7 +4198,7 @@ dependencies = [
 [[package]]
 name = "edge"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "async-compat",
  "defra-core",
@@ -4446,7 +4445,7 @@ dependencies = [
 [[package]]
 name = "events"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "async-channel",
  "async-trait",
@@ -6229,6 +6228,7 @@ dependencies = [
  "async-stream",
  "axum",
  "base64 0.23.1",
+ "blake3",
  "bs58",
  "bytes",
  "chrono",
@@ -6701,7 +6701,6 @@ dependencies = [
  "linux-raw-sys",
  "log",
  "memchr",
- "mimalloc",
  "miniz_oxide 0.8.9",
  "mio",
  "nom",
@@ -6739,8 +6738,6 @@ dependencies = [
  "serde",
  "serde_core",
  "serde_json",
- "sha2 0.10.9",
- "sha2 0.11.3",
  "simd-adler32",
  "slab",
  "smallvec",
@@ -7541,7 +7538,7 @@ checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 [[package]]
 name = "identity"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "base64 0.23.1",
  "crypto",
@@ -7767,7 +7764,7 @@ dependencies = [
 [[package]]
 name = "inputs"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "defra-core",
  "edge",
@@ -8276,7 +8273,7 @@ dependencies = [
 [[package]]
 name = "keyring"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "aes-gcm",
  "aes-kw",
@@ -8284,7 +8281,7 @@ dependencies = [
  "pbkdf2",
  "rand 0.10.3",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
@@ -8294,7 +8291,7 @@ dependencies = [
 [[package]]
 name = "kms"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "acp",
  "async-channel",
@@ -8420,7 +8417,7 @@ checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 [[package]]
 name = "lens"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -8431,7 +8428,7 @@ dependencies = [
  "regolith",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tracing",
  "wasmtime",
@@ -9087,7 +9084,7 @@ dependencies = [
 [[package]]
 name = "net"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "bytes",
  "edge",
@@ -10310,7 +10307,7 @@ dependencies = [
 [[package]]
 name = "p2p"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "acp",
  "async-trait",
@@ -10345,7 +10342,7 @@ dependencies = [
  "serde_bytes",
  "serde_ipld_dagcbor",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "storage",
  "thiserror 2.0.21",
  "tracing",
@@ -10500,12 +10497,12 @@ checksum = "df94ce210e5bc13cb6651479fa48d14f601d9858cfe0467f43ae157023b938d3"
 
 [[package]]
 name = "pbkdf2"
-version = "0.12.2"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8ed6a7761f76e3b9f92dfb0a60a6a6477c61024b775147ff0973a02653abaf2"
+checksum = "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
 dependencies = [
- "digest 0.10.7",
- "hmac 0.12.1",
+ "digest 0.11.3",
+ "hmac 0.13.0",
 ]
 
 [[package]]
@@ -11240,10 +11237,10 @@ dependencies = [
 [[package]]
 name = "prolly"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "rapidhash",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
 ]
 
@@ -11370,7 +11367,7 @@ dependencies = [
 [[package]]
 name = "query"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "acp",
  "async-graphql",
@@ -11401,7 +11398,7 @@ dependencies = [
  "schema",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "storage",
  "sync_wrapper",
  "thiserror 2.0.21",
@@ -11897,7 +11894,7 @@ dependencies = [
 [[package]]
 name = "replication-filter"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "kovan-map",
  "p2p",
@@ -12459,7 +12456,7 @@ dependencies = [
 [[package]]
 name = "schema"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "cid",
  "defra-core",
@@ -12468,7 +12465,7 @@ dependencies = [
  "serde",
  "serde_ipld_dagcbor",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -13004,7 +13001,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
  "digest 0.10.7",
- "sha2-asm",
 ]
 
 [[package]]
@@ -13016,15 +13012,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "digest 0.11.3",
-]
-
-[[package]]
-name = "sha2-asm"
-version = "0.6.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b845214d6175804686b2bd482bcffe96651bb2d1200742b712003504a2dac1ab"
-dependencies = [
- "cc",
 ]
 
 [[package]]
@@ -13433,7 +13420,7 @@ dependencies = [
 [[package]]
 name = "storage"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "async-trait",
  "bm25",
@@ -13455,7 +13442,7 @@ dependencies = [
  "schema",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "stop-words",
  "telemetry",
  "thiserror 2.0.21",
@@ -14166,7 +14153,7 @@ dependencies = [
 [[package]]
 name = "telemetry"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "rapidhash",
  "regolith",
@@ -15236,7 +15223,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "vera"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "acp",
  "alloy-primitives",
@@ -15412,7 +15399,7 @@ dependencies = [
 [[package]]
 name = "vera-delegation"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "acp",
  "alloy-primitives",
@@ -15422,13 +15409,12 @@ dependencies = [
  "crypto",
  "defra-core",
  "ed25519-dalek",
- "getrandom 0.2.17",
  "hex",
  "k256 0.14.0",
  "p256",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "vera-crypto",
  "vera-identity",
@@ -15461,7 +15447,7 @@ dependencies = [
 [[package]]
 name = "vera-embedded"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
@@ -17032,7 +17018,7 @@ dependencies = [
 [[package]]
 name = "workers"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "libc",
  "rapidhash",
@@ -17187,7 +17173,7 @@ dependencies = [
 [[package]]
 name = "zanzibar"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=40b46ef0f52497c463d00cbb14e002a2f087cadc#40b46ef0f52497c463d00cbb14e002a2f087cadc"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=9c9d52ae78eb5075aac63994ddff08d16b6c9fdf#9c9d52ae78eb5075aac63994ddff08d16b6c9fdf"
 dependencies = [
  "async-trait",
  "identity",

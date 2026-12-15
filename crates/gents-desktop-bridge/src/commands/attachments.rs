@@ -1,7 +1,10 @@
 use crate::client_runtime::ClientRuntime;
+use gents_observe::client_projection::query::{load_chat_patch, SelectedSessionRead};
 use gents_protocol::request_input::RequestAttachment;
-
+use gents_session::session::attachments::read_attachment;
 use gents_store::client_error::BridgeError;
+use gents_store::config_client::agent_session::load_agent_session_owner;
+use gents_store::config_client::ConfigAccess;
 
 /// Attachment names are display metadata. Reads use the authorized retained
 /// message or request, never a host filesystem path supplied by a client.
@@ -16,17 +19,20 @@ pub async fn request_attachments(
     if let Some(reason) = core.session_unreadable_reason(node_did) {
         return Err(BridgeError::untyped(reason));
     }
-    let attachments = if let Some(message_key) = message_key {
+    let access = core
+        .operator_observation_graphql(node_did)
+        .map(ConfigAccess::Graphql)
+        .ok_or_else(|| BridgeError::untyped("Connect to the runtime to read this session."))?;
+    let references = if let Some(message_key) = message_key {
         super::message_attachments(core, session_id, node_did, message_key).await?
     } else {
-        let projection = core
-            .refresh_local_request(node_did, session_id, Some(request_id), None, &[])
+        let read = load_chat_patch(&access, node_did, session_id, Some(request_id), None, &[])
             .await
-            .map_err(BridgeError::classify_transport_error)?
-            .ok_or_else(|| {
-                BridgeError::untyped("Attachment session is unavailable or unreadable")
-            })?;
-        let mut rows = projection.requests.into_iter().filter(|row| {
+            .map_err(BridgeError::classify_transport_error)?;
+        let SelectedSessionRead::Visible(read) = read else {
+            return Err(unavailable());
+        };
+        let mut rows = read.requests.iter().filter(|row| {
             row.request_id == request_id
                 && row.session_id.as_deref() == Some(session_id)
                 && row.node_did.as_deref() == Some(node_did)
@@ -39,17 +45,39 @@ pub async fn request_attachments(
                 "Attachment request identity is ambiguous",
             ));
         }
-        row.input.unwrap_or_default().attachments
+        row.input
+            .as_ref()
+            .map(|input| input.attachments.clone())
+            .unwrap_or_default()
     };
-    select_attachments(attachments, index)
+    let references = select_attachments(references, index)?;
+    if references.is_empty() {
+        return Ok(Vec::new());
+    }
+    let session = load_agent_session_owner(&access, node_did, session_id)
+        .await
+        .map_err(BridgeError::classify_transport_error)?
+        .ok_or_else(unavailable)?;
+    let mut attachments = Vec::with_capacity(references.len());
+    for reference in references {
+        let data = read_attachment(&access, &session.doc_id, &reference.key(), &reference.name)
+            .await
+            .map_err(|error| BridgeError::classify_transport_error(error.into()))?;
+        attachments.push(reference.open(data));
+    }
+    Ok(attachments)
+}
+
+fn unavailable() -> BridgeError {
+    BridgeError::untyped("Attachment session is unavailable or unreadable")
 }
 
 /// Native requests can hold more encoded bytes than a client-host frame. A
 /// reader can select one attachment without terminating its shared connection.
-fn select_attachments(
-    mut attachments: Vec<RequestAttachment>,
+fn select_attachments<A>(
+    mut attachments: Vec<A>,
     index: Option<u32>,
-) -> Result<Vec<RequestAttachment>, BridgeError> {
+) -> Result<Vec<A>, BridgeError> {
     if let Some(index) = index {
         let index = index as usize;
         if index >= attachments.len() {
@@ -122,7 +150,8 @@ mod tests {
             "2026-10-28T00:00:00Z",
             gents_protocol::request_admission::AgentRequestAdmissionRecord::client(&requester),
         );
-        create.input.attachments = vec![image.clone()];
+        let file = image.clone().freeze().unwrap();
+        create.input.attachments = vec![file.reference().clone()];
         create.session_doc_id = Some(
             gents_session::request::lifecycle::reserve_goal_session(&access, &create)
                 .await
@@ -135,9 +164,13 @@ mod tests {
         )
         .await
         .unwrap();
-        gents_session::request::lifecycle::submit_client_request(&access, &create)
-            .await
-            .unwrap();
+        gents_session::request::lifecycle::submit_client_request_with_files(
+            &access,
+            &create,
+            &[file],
+        )
+        .await
+        .unwrap();
         core.refresh_node(&node_did).await.unwrap();
         assert_eq!(
             request_attachments(
@@ -198,6 +231,8 @@ mod tests {
             );
         }
         assert!(select_attachments(files, Some(2)).is_err());
-        assert_eq!(select_attachments(vec![], None).unwrap(), vec![]);
+        assert!(select_attachments::<RequestAttachment>(vec![], None)
+            .unwrap()
+            .is_empty());
     }
 }

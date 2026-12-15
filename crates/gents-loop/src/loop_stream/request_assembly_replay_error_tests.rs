@@ -240,6 +240,7 @@ async fn assembled_history_keeps_the_request_ids_and_raw_tool_text() {
         &[TaggedMessage::unassociated(Message::user("summary"))],
         &[TaggedMessage::unassociated(Message::user("three"))],
     )
+    .await
     .unwrap();
     assert_eq!(
         request_ids_and_raw_tool_text(&rebuilt),
@@ -315,6 +316,7 @@ async fn cross_provider_tool_identity_reaches_dispatch_and_rebuilt_history() {
                     .collect::<Vec<_>>(),
                 &[TaggedMessage::unassociated(prompt.clone())],
             )
+            .await
             .unwrap();
             assert_eq!(
                 body_identities(&dispatch_body(&request)),
@@ -474,6 +476,106 @@ async fn a_seeded_dispatch_assembles_the_same_request_as_a_fresh_resolution() {
         )),
         "the fixture keeps the replayed reasoning so the comparison is not vacuous"
     );
+}
+
+/// Whether Claude still receives the reasoning of the turn that answered
+/// `earlier`, once `next` is asked. Each turn is a request of its own.
+async fn reasoning_survives(
+    file: &gents_protocol::request_input::RequestAttachment,
+    earlier: &[Message],
+    next: Message,
+) -> bool {
+    use crate::claude_messages_body::ReplayWire;
+    use crate::request_files::RequestFiles;
+    use crate::test_support::doubles::StoredFiles;
+    let turn = || {
+        let mut config = replay_assembly_config();
+        let stored = StoredFiles::new(vec![file.clone().freeze().unwrap()]);
+        config.provider_call.files = Some(Arc::new(RequestFiles::new(stored)));
+        config
+    };
+    let (prompt, history) = earlier.split_last().unwrap();
+    let answered = turn();
+    let request = super::build_request(prompt.clone(), history, &[], &[], &answered)
+        .await
+        .unwrap();
+    let counter = &answered.provider_input_counter;
+    let mut record = counter.project_body(&request).unwrap();
+    answered
+        .provider_call
+        .files
+        .unwrap()
+        .name_known(&mut record);
+    let captured =
+        crate::provider_input::replay_frontier::flatten(&record, ReplayWire::ClaudeMessages);
+
+    let tag = provider_tag(0);
+    let config = turn();
+    let evidence = ResolvedReplayEvidence {
+        captured: Some(captured.unwrap()),
+        ..producing_capture(&config, &replay_assembly_content()).await
+    };
+    let replay = LoopReplayInput {
+        issuer: Some(evidence.issuer.clone()),
+        wire: Some(ReplayWire::ClaudeMessages),
+        resolve: Some(counting_resolver(
+            vec![ReplayEvidenceRow {
+                tag: tag.clone(),
+                evidence,
+            }],
+            vec![tag.clone()],
+            Arc::default(),
+        )),
+        ..LoopReplayInput::default()
+    };
+    let mut history = earlier
+        .iter()
+        .cloned()
+        .map(TaggedMessage::unassociated)
+        .chain(replay_assembly_history(&tag).pop())
+        .collect();
+    let mut new_messages = vec![TaggedMessage::unassociated(next)];
+    let request = assemble_provider_request(&mut history, &mut new_messages, &[], &config, &replay)
+        .await
+        .unwrap();
+    let body = config
+        .provider_input_counter
+        .project_body(&request)
+        .unwrap()
+        .to_string();
+    assert!(body.contains(&file.data) && !body.contains("gents-attachment:"));
+    body.contains("\"signature\":\"sig\"")
+}
+
+#[nuclei::test]
+async fn a_tool_image_equal_to_a_later_attachment_stays_in_full() {
+    use base64::Engine;
+    use gents_protocol::message::{
+        DocumentSourceKind, Image, ImageMediaType, ToolResultContent, UserContent,
+    };
+    let file = gents_protocol::request_input::RequestAttachment {
+        name: "shot.png".into(),
+        media_type: "image/png".into(),
+        data: base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nthe pixels"),
+    };
+    let attached = Message::User {
+        content: vec![file.clone().freeze().unwrap().reference().to_content()],
+    };
+    let shown = ToolResultContent::Image(Image {
+        data: DocumentSourceKind::Base64(file.data.clone()),
+        media_type: Some(ImageMediaType::Png),
+        detail: None,
+        additional_params: None,
+    });
+    let by_tool = [
+        Message::user("show it"),
+        assistant_with(None, Some(("c1", "{}"))),
+        Message::User {
+            content: vec![UserContent::tool_result("c1", vec![shown])],
+        },
+    ];
+    assert!(reasoning_survives(&file, &by_tool, attached.clone()).await);
+    assert!(reasoning_survives(&file, &[attached], Message::user("next")).await);
 }
 
 #[nuclei::test]

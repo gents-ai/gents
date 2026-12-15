@@ -733,3 +733,75 @@ test.describe("each session's dock", { tag: OWN_VIEWPORT }, () => {
     await expect(resize).toHaveCount(0);
   });
 });
+
+test.describe("exclusive shell popovers", { tag: OWN_VIEWPORT }, () => {
+  test("opening Search immediately after the agent filter combobox never stacks dialogs", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await gotoHarness(page);
+    await expect(page.getByTestId("sessions-screen")).toBeVisible();
+
+    await page.evaluate(() => {
+      const stacked: string[][] = [];
+      (window as unknown as { __stackedDialogs: string[][] }).__stackedDialogs =
+        stacked;
+      const observer = new MutationObserver(() => {
+        const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
+        if (dialogs.length > 1) {
+          stacked.push(
+            dialogs.map(
+              (dialog) =>
+                `${dialog.getAttribute("data-slot") ?? dialog.tagName.toLowerCase()} ${dialog.getAttribute("data-open") === null ? "closing" : "open"}`,
+            ),
+          );
+        }
+      });
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["role", "data-open", "data-closed"],
+      });
+    });
+
+    const agentBox = await page.getByRole("combobox", { name: "Agent" }).boundingBox();
+    const searchBox = await page
+      .getByRole("button", { name: "Search", exact: true })
+      .boundingBox();
+    expect(agentBox).not.toBeNull();
+    expect(searchBox).not.toBeNull();
+
+    await page.mouse.click(
+      agentBox!.x + agentBox!.width / 2,
+      agentBox!.y + agentBox!.height / 2,
+    );
+    await page.mouse.click(
+      searchBox!.x + searchBox!.width / 2,
+      searchBox!.y + searchBox!.height / 2,
+    );
+
+    /* Base UI's combobox trigger defers open to rAF while Search opens in an
+       effect, so either owner may request last on a zero-gap click. Whichever
+       wins, at most one dialog is ever mounted and no closing popup lingers. */
+    await expect(page.locator('[role="dialog"][data-open]')).toHaveCount(1);
+    await expect(page.locator('[role="dialog"]')).toHaveCount(1);
+
+    /* If the combobox's rAF fired after Search, clicking Search now exercises
+       the open-combobox -> Search handoff as well. */
+    if ((await page.getByTestId("search-palette").count()) === 0) {
+      await page.mouse.click(
+        searchBox!.x + searchBox!.width / 2,
+        searchBox!.y + searchBox!.height / 2,
+      );
+      await expect(page.getByTestId("search-palette")).toBeVisible();
+      await expect(page.locator('[role="dialog"][data-open]')).toHaveCount(1);
+      await expect(page.locator('[role="dialog"]')).toHaveCount(1);
+    }
+
+    const stacked = await page.evaluate(
+      () => (window as unknown as { __stackedDialogs: string[][] }).__stackedDialogs,
+    );
+    expect(stacked).toEqual([]);
+  });
+});

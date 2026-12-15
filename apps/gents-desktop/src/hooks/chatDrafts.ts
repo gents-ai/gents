@@ -1,5 +1,5 @@
 import type {
-  AttachmentView,
+  AttachmentReference,
   BridgeErrorPayload,
   ChatSendRequest,
   ChatSendResult,
@@ -38,7 +38,7 @@ const identifier = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
-const attachmentView = (value: unknown): value is AttachmentView =>
+const attachmentView = (value: unknown): value is AttachmentReference =>
   object(value) &&
   typeof value.name === "string" &&
   typeof value.mediaType === "string" &&
@@ -46,7 +46,7 @@ const attachmentView = (value: unknown): value is AttachmentView =>
   typeof value.size === "number";
 
 export type SavedChatInput = Omit<ChatSendRequest, "attachments"> & {
-  attachments?: AttachmentView[];
+  attachments?: AttachmentReference[];
 };
 
 export function chatDraftKey(
@@ -92,12 +92,11 @@ function decode(value: unknown): ChatDraft {
     };
   }
   if (value.confirmed === true) draft.confirmed = true;
-  else if (value.locallyRetained === true) draft.locallyRetained = true;
-  else if (
-    typeof value.pendingUntil === "number" &&
-    Number.isFinite(value.pendingUntil)
-  )
-    draft.pendingUntil = value.pendingUntil;
+  else {
+    if (value.locallyRetained === true) draft.locallyRetained = true;
+    if (typeof value.pendingUntil === "number" && Number.isFinite(value.pendingUntil))
+      draft.pendingUntil = value.pendingUntil;
+  }
   if (typeof value.composedAt === "number" && Number.isFinite(value.composedAt))
     draft.composedAt = value.composedAt;
   if (object(value.failure) && typeof value.failure.message === "string")
@@ -144,7 +143,7 @@ export function chatDraftOf(
   selectedSessionId: string | null,
   queued = false,
   mailbox?: ChatDraft["mailbox"],
-  attachments: AttachmentView[] = [],
+  attachments: AttachmentReference[] = [],
 ): ChatDraft {
   const { attachments: files, ...input } = request;
   if ((files?.length ?? 0) !== attachments.length)
