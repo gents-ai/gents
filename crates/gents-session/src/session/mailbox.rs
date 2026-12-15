@@ -32,7 +32,7 @@ mod native_policy_conformance;
 #[cfg(feature = "embedded-node")]
 mod notification;
 #[cfg(feature = "embedded-node")]
-pub(crate) mod recipient;
+mod recipient;
 #[cfg(feature = "embedded-node")]
 pub use recipient::{resolve_node_owner, resolve_tenant_mailbox_recipient};
 #[cfg(feature = "embedded-node")]

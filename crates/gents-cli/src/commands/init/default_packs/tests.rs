@@ -605,6 +605,7 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
         "bash",
         "agent",
         "process",
+        "ask",
         "script",
         "load_skill",
     ];
@@ -612,7 +613,7 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
         direct_tools
             .iter()
             .all(|name| allowed_turn_zero.contains(name)),
-        "fresh Engineer direct tools must be a subset of the 9 Turn-0 core tools: {direct_tools:?}"
+        "fresh Engineer direct tools must be a subset of the 10 Turn-0 core tools: {direct_tools:?}"
     );
     assert_eq!(
         direct_tools,
@@ -624,6 +625,7 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
             "bash",
             "agent",
             "process",
+            "ask",
             "script",
         ],
         "fresh Engineer direct Turn-0 surface tools (+ load_skill from skills): {direct_tools:?}"

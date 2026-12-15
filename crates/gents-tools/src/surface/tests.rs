@@ -856,6 +856,26 @@ async fn mailbox_surface_registers_stamped_tool_and_captures_owner_lineage() {
 }
 
 #[nuclei::test]
+async fn ask_is_registered_without_a_datastore_surface() {
+    use gents_protocol::tool_names::ASK_TOOL_NAME;
+    let (_db, runtime) = selected_surface_runtime().await;
+    let surface = AgentToolSurfaceConfig::meta_only()
+        .resolve(
+            &runtime.node,
+            &runtime.node_did,
+            &crate::plugin_host::NoPluginHost,
+        )
+        .await
+        .unwrap();
+    assert!(surface.tool_names().contains(&ASK_TOOL_NAME.to_string()));
+    assert!(surface
+        .advertised_tool_names()
+        .contains(&ASK_TOOL_NAME.to_string()));
+    let built = surface.build_tools(&runtime).await.unwrap();
+    assert!(built.iter().any(|tool| tool.name() == ASK_TOOL_NAME));
+}
+
+#[nuclei::test]
 async fn query_tool_is_advertised_and_registered() {
     use gents_documents::{QueryToolDecl, WriteToolField, WriteToolFieldFill};
 
@@ -970,6 +990,7 @@ fn document_tool_config_expands_linked_datastore_surfaces() {
         explanation.tool_names,
         vec![
             gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME,
+            gents_protocol::tool_names::ASK_TOOL_NAME,
             gents_protocol::tool_names::MEMORY_TOOL_NAME,
             "read_research_source"
         ]
@@ -2092,6 +2113,7 @@ fn flat_presentation_explanation_matches_selected_names_and_ceiling() {
         vec![
             name.clone(),
             gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME.to_string(),
+            gents_protocol::tool_names::ASK_TOOL_NAME.to_string(),
             gents_protocol::tool_names::MEMORY_TOOL_NAME.to_string(),
         ]
     );
