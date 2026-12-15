@@ -232,11 +232,13 @@ async fn a_queued_file_opens_while_updates_arrive() {
 }
 
 /// Submits a message with a file as an earlier version writes it: the bytes
-/// inside the request's input. Returns the request's document.
+/// inside the request's input; `retry_of` names the request and document it
+/// retries. Returns the request's document.
 async fn send_as_an_earlier_version(
     desktop: &RunningDesktop,
     request_id: &str,
     content: &str,
+    retry_of: Option<(&str, &str)>,
 ) -> String {
     use gents_protocol::request_admission::{
         AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
@@ -258,6 +260,11 @@ async fn send_as_an_earlier_version(
     let agent = desktop.runtime.agent_doc_id(&desktop.lead).await;
     create.session_doc_id = Some(session.clone());
     create.agent_doc_id = Some(agent.clone());
+    if let Some((parent, parent_doc)) = retry_of {
+        create.retry_parent_request = Some(parent.into());
+        create.retry_parent_request_doc_id = Some(parent_doc.into());
+        create.retry_root_request = Some(parent.into());
+    }
     gents_session::request::admission::sign_agent_request_create(
         desktop.core.node_identity(),
         &mut create,
@@ -322,7 +329,7 @@ async fn a_file_message_of_an_earlier_version_hides_and_stops_nothing_else() {
     let held = desktop.provider.hold("running-message");
     let running = send(&desktop, "running", "running-message", Vec::new()).await;
     held.entered().await;
-    let older = send_as_an_earlier_version(&desktop, "older", "Read this").await;
+    let older = send_as_an_earlier_version(&desktop, "older", "Read this", None).await;
 
     core.refresh_node(node).await.unwrap();
     let mut sessions = core
@@ -404,7 +411,7 @@ async fn stop_leaves_no_file_message_of_an_earlier_version_waiting() {
     let held = desktop.provider.hold("running-message");
     let running = send(&desktop, "running", "running-message", Vec::new()).await;
     held.entered().await;
-    let older = send_as_an_earlier_version(&desktop, "older", "Read this").await;
+    let older = send_as_an_earlier_version(&desktop, "older", "Read this", None).await;
     crate::interrupt::interrupt_request(
         &desktop.core,
         &crate::types::DesktopInterruptRequest {
@@ -512,4 +519,57 @@ async fn an_offline_send_with_a_file_arrives_after_a_restart() {
     );
     core.shutdown().await.unwrap();
     runtime.shutdown().await;
+}
+
+/// An earlier version retries its file message that failed here; the failed
+/// message still opens.
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn a_retry_by_an_earlier_version_leaves_its_message_readable() {
+    let desktop = RunningDesktop::start(replies()).await;
+    let (core, node) = (&desktop.core, desktop.node_did());
+    let first = send(&desktop, "first", "Hello", Vec::new()).await;
+    desktop.wait_for_request_state(&first, "completed").await;
+    let older = send_as_an_earlier_version(&desktop, "older", "Read this", None).await;
+    desktop.wait_for_request_state(&older, "failed").await;
+    let again = send_as_an_earlier_version(
+        &desktop,
+        "older-again",
+        "Read this",
+        Some(("older", &older)),
+    )
+    .await;
+    desktop.wait_for_request_state(&again, "failed").await;
+    core.refresh_local_request(node, SESSION, Some("older"), None, &[])
+        .await
+        .unwrap();
+    let turns = snapshot(&desktop)
+        .await
+        .timeline_items
+        .iter()
+        .filter_map(|item| match item {
+            RenderedTimelineItem::PendingUserTurn {
+                request_id,
+                content,
+                attachments,
+                lifecycle_state,
+                ..
+            } => Some((
+                request_id.clone(),
+                content.clone(),
+                attachments.clone(),
+                *lifecycle_state,
+            )),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        turns,
+        [(
+            "older".into(),
+            "Read this".into(),
+            None,
+            Some(RequestLifecycleState::Failed)
+        )]
+    );
+    desktop.shutdown().await;
 }
