@@ -5,6 +5,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures::StreamExt as _;
 use vera::vera_rs::RpcTransport as _;
 use vera_embedded::{DeviceKey, DeviceRefusal, HostError};
 use vera_node::{EmbedError, EmbeddedConfig, EmbeddedNode, Switching};
@@ -167,9 +168,27 @@ async fn assert_idle_height(node: &defra_node::Node) {
             .as_u64()
             .expect("finalized height")
     };
+    let mut headers = vera::vera_rs::AcpTransport::subscribe_headers(&transport)
+        .await
+        .expect("subscribe to finalized headers");
     let idle = height().await;
     assert!(idle > 0);
-    nuclei::time::sleep(Duration::from_secs(12)).await;
+    // The subscription can begin with the current head.
+    let next = async {
+        loop {
+            let header = headers
+                .next()
+                .await
+                .expect("header stream closed")
+                .expect("finalized header");
+            if header.height > idle {
+                return header.height;
+            }
+        }
+    };
+    if let Ok(revision) = nuclei::time::timeout(Duration::from_secs(12), next).await {
+        panic!("idle home advanced from {idle} to {revision}");
+    }
     assert_eq!(height().await, idle, "idle home finalized an empty block");
 }
 
