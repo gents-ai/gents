@@ -22,6 +22,7 @@ use crate::support::interrupt::BootedAgent;
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamChunk, StreamPlan, StreamResponse,
 };
+use gents_loop::loop_stream::WRAP_UP_REMINDER;
 use gents_store::test_support::STALL_CEILING;
 
 use crate::support::trial_store;
@@ -530,7 +531,53 @@ async fn started_session_loop_enforces_its_execution_documents_turn_limit() {
         "a document-bound limit must not report the built-in default: {reason}"
     );
     assert_session_reports_the_run(&db, &access, &child.session_id, &reason).await;
+    assert_wrap_up_offers_no_tools(&runtime).await;
     runtime.runtime.shutdown().await;
+}
+
+/// The wrap-up spends the budget's last turn on a reply, so the request the
+/// provider receives offers no tool and forbids calling one. Only the recorded
+/// provider bodies show that decision.
+async fn assert_wrap_up_offers_no_tools(runtime: &AcceptedTurnRuntime) {
+    let bodies = runtime
+        .backend
+        .wait_for_completion_bodies("the wrap-up turn's request", |bodies| {
+            bodies
+                .iter()
+                .any(|body| body.to_string().contains(WRAP_UP_REMINDER))
+                .then(|| bodies.to_vec())
+        })
+        .await;
+    let offered = |body: &serde_json::Value| {
+        body["tools"]
+            .as_array()
+            .is_some_and(|tools| !tools.is_empty())
+    };
+    assert!(
+        bodies
+            .iter()
+            .any(|body| offered(body) && !body.to_string().contains(WRAP_UP_REMINDER)),
+        "the run's earlier turns offer the tools its wrap-up withholds: {bodies:?}"
+    );
+    let wrap_up: Vec<_> = bodies
+        .iter()
+        .filter(|body| body.to_string().contains(WRAP_UP_REMINDER))
+        .collect();
+    assert_eq!(
+        wrap_up.len(),
+        1,
+        "the budget offers exactly one wrap-up turn: {bodies:?}"
+    );
+    let body = wrap_up[0];
+    assert!(
+        body.get("tools")
+            .is_none_or(|tools| tools.as_array().is_some_and(Vec::is_empty)),
+        "the wrap-up request must offer no tool: {body}"
+    );
+    assert_eq!(
+        body["tool_choice"], "none",
+        "the wrap-up request must forbid tool calls: {body}"
+    );
 }
 
 /// The session surface reports the same run the request records: the budget the
