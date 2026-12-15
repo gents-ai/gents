@@ -14,13 +14,13 @@ async fn switching_the_agent_profile_keeps_its_running_request() {
         vec![StreamPlan::new(
             marker,
             vec![
-                StreamResponse::tool_call("call-1", "no_such_tool", "{}").after("first-turn"),
+                StreamResponse::tool_call("call-1", "no_such_tool", "{}"),
                 StreamResponse::text("finished under the switch"),
             ],
         )],
     )
     .unwrap();
-    let first_turn = backend.hold("first-turn");
+    let first_turn = backend.hold(marker);
     let home = AgentRuntimeHome::start(
         marker,
         None,

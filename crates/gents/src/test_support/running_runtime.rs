@@ -378,8 +378,19 @@ impl AgentRuntimeHome {
             "node_did": node_did, "profile_id": profile_id,
             "backend_id": self.backend_id, "model_name": "default"
         });
+        let agent_did = escape_graphql_string(&self.binding.agent_did);
+        let current = self
+            .home
+            .user_access
+            .execute(&format!(
+                r#"{{ Agent(filter: {{agent_did: {{_eq: "{agent_did}"}}}}) {{context_id}} }}"#
+            ))
+            .await
+            .unwrap();
         let agent = serde_json::json!({
             "node_did": node_did, "agent_did": self.binding.agent_did,
+            "creation_nonce": self.binding.creation_nonce,
+            "context_id": current["data"]["Agent"][0]["context_id"],
             "inference_profile_id": profile_id
         });
         let plan = DesiredStateApplyPlan::new(vec![
