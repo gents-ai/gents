@@ -14,7 +14,7 @@ use gents_session::plugin_approval::{
     Decision, Queue,
 };
 #[cfg(test)]
-use std::path::{Path, PathBuf};
+use std::path::Path;
 #[cfg(test)]
 use std::time::Duration;
 

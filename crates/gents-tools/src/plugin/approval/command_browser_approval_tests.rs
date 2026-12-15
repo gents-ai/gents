@@ -1,5 +1,6 @@
 use super::*;
 use gents_loop::tool_policy::workspace_permissions as policy;
+use std::path::PathBuf;
 
 #[nuclei::test]
 #[ignore = "requires GENTS_APPROVED_BROWSER_WORKSPACE and GENTS_APPROVED_BROWSER_CACHE"]
