@@ -917,6 +917,7 @@ async fn start_routing_mode(tag: &str, mode: RoutingMode, supervised: bool) -> U
                 awaiting_first_probe: false,
                 watcher_identity: None,
                 publication_busy: false,
+                tool_surface_build_failure: false,
             },
         )]);
     }
