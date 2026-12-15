@@ -6,6 +6,41 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+## 1.0.0-rc7 - 2026-12-15
+
+- Desktop release compatibility on Rust 1.100 and startup resilience: upgraded
+  Tauri to 2.12.7 / `tauri-build` 2.7.6 (−22 workspace crates) and aligned mock
+  IPC origins so signed macOS `.dmg` and Linux `.deb`/`.AppImage` release
+  installers build cleanly (#4872), and allowed desktop startup to proceed when
+  a system tray is unavailable (#4884).
+- Major release binary size and compile-time reductions across CLI and desktop:
+  - Switched `[profile.release]` to `opt-level = "s"` with `opt-level = 3`
+    overrides on 9 hot crypto and embedding crates while keeping
+    `overflow-checks = true`, `lto = "off"`, and `codegen-units = 16` (#4880).
+  - De-monomorphized `gents-store` transaction retry engines and the
+    `gents-loop` completion loop (−25 MiB `__TEXT,__text`, −131.9 MiB `.rlib`
+    across workspace crates) (#4877).
+  - Consolidated workspace crypto off `ring` onto `aws-lc-rs`, eliminated the
+    dead macOS `__LINKEDIT` export trie (`-Wl,-no_exported_symbols`) across
+    both `gents` CLI and `gents-desktop-tauri`, enabled release-only
+    `-Wl,--icf=all` in `lld`/`mold` linker wrappers, boxed hot cross-crate
+    `async fn` boundaries, and added `--remap-path-prefix` across release
+    workflows (#4875, #4894).
+  - Slimmed the desktop shell (`gents-desktop-tauri` / `gents-desktop-bridge`)
+    by gating `gents-memory-embed` (68 MiB) behind the `memory-embed` feature,
+    decoupling `account_recovery` from `vera-node`/`commonware`/`blst`,
+    removing `__plugin-build` from desktop builds, and gating `bridge_runner`
+    behind `live-runner` (#4881).
+  - Bumped `defradb.rs` to `40b46ef0f524`, picking up `DynStore` erasure
+    (`defradb.rs#4281`), `net` dropping `ring` (`defradb.rs#4274`), `bm25` /
+    `async-graphql` slimming (`defradb.rs#4277`), and `ecdsa 0.17.1`
+    (`defradb.rs#4282`) (−18 normal crates) (#4893).
+- Faster developer, eval, and CI workflows: opt-in `cranelift-dev` Cargo
+  profile (#4871), workspace `kache` unblocking across runners and
+  `lint-variants` (#4873, #4874), single-pass check + unified native/macOS test
+  builds (#4873), pooled-suite test stabilization (#4876), and batched/parallel
+  eval transcript export (#4885).
+
 ## 1.0.0-rc6 - 2026-12-14
 
 - End-to-end hands-free voice conversation stack: packs ship `VoiceProfile`
