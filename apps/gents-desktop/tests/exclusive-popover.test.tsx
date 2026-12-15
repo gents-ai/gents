@@ -76,7 +76,7 @@ describe("exclusive shell popovers", () => {
     unmount();
   });
 
-  it("keeps the lease of an owner whose open committed before its popup attached", () => {
+  it("keeps the lease and defers closing until an owner whose open committed attaches", () => {
     const { result, unmount } = renderHook(() => ({
       first: useExclusivePopover(),
       second: useExclusivePopover(),
@@ -84,13 +84,77 @@ describe("exclusive shell popovers", () => {
     act(() => result.current.first.onOpenChange(true));
     expect(result.current.first.open).toBe(true);
     act(() => result.current.second.onOpenChange(true));
-    expect(result.current.first.open).toBe(false);
+    expect(result.current.first.open).toBe(true);
     expect(result.current.second.open).toBe(false);
     act(() => result.current.first.popupRef(document.createElement("div")));
+    expect(result.current.first.open).toBe(false);
     expect(result.current.second.open).toBe(false);
     act(() => result.current.first.onOpenChangeComplete(false));
     act(() => result.current.first.popupRef(null));
     expect(result.current.second.open).toBe(true);
+    unmount();
+  });
+
+  it("ignores a transient connected ref bounce while closing", async () => {
+    const { result, unmount } = renderHook(() => ({
+      first: useExclusivePopover(),
+      second: useExclusivePopover(),
+    }));
+    const element = document.createElement("div");
+    document.body.appendChild(element);
+    try {
+      act(() => result.current.first.onOpenChange(true));
+      act(() => result.current.second.onOpenChange(true));
+      await act(async () => {
+        result.current.first.popupRef(element);
+        result.current.first.popupRef(null);
+        result.current.first.popupRef(element);
+      });
+      expect(result.current.first.open).toBe(false);
+      expect(result.current.second.open).toBe(false);
+
+      element.remove();
+      act(() => result.current.first.popupRef(null));
+      expect(result.current.second.open).toBe(true);
+    } finally {
+      element.remove();
+      unmount();
+    }
+  });
+
+  it("releases a popup that disconnects synchronously after its ref detaches", async () => {
+    const { result, unmount } = renderHook(() => ({
+      first: useExclusivePopover(),
+      second: useExclusivePopover(),
+    }));
+    const element = document.createElement("div");
+    document.body.appendChild(element);
+    try {
+      act(() => result.current.first.onOpenChange(true));
+      act(() => result.current.first.popupRef(element));
+      act(() => result.current.second.onOpenChange(true));
+      await act(async () => {
+        result.current.first.popupRef(null);
+        element.remove();
+      });
+      expect(result.current.second.open).toBe(true);
+    } finally {
+      element.remove();
+      unmount();
+    }
+  });
+
+  it("cancels a deferred close when the active owner reopens before attach", () => {
+    const { result, unmount } = renderHook(() => ({
+      first: useExclusivePopover(),
+      second: useExclusivePopover(),
+    }));
+    act(() => result.current.first.onOpenChange(true));
+    act(() => result.current.second.onOpenChange(true));
+    act(() => result.current.first.onOpenChange(true));
+    act(() => result.current.first.popupRef(document.createElement("div")));
+    expect(result.current.first.open).toBe(true);
+    expect(result.current.second.open).toBe(false);
     unmount();
   });
 
