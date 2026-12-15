@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::client_runtime::ClientRuntime;
@@ -666,6 +666,7 @@ pub struct ServingStatusProxy {
     url: String,
     status: Arc<Mutex<serde_json::Value>>,
     asked: Arc<AtomicUsize>,
+    failing: Arc<AtomicBool>,
     task: nuclei::Task<()>,
 }
 
@@ -688,12 +689,13 @@ impl ServingStatusProxy {
         });
         let status = Arc::new(Mutex::new(status));
         let asked = Arc::new(AtomicUsize::new(0));
-        let (answer, count) = (status.clone(), asked.clone());
+        let failing = Arc::new(AtomicBool::new(false));
+        let (answer, count, fails) = (status.clone(), asked.clone(), failing.clone());
         let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
         let task = nuclei::spawn(async move {
             while let Ok((mut client, _)) = listener.accept().await {
-                let (answer, count) = (answer.clone(), count.clone());
+                let (answer, count, fails) = (answer.clone(), count.clone(), fails.clone());
                 nuclei::spawn(async move {
                     let mut head = Vec::new();
                     let mut byte = [0_u8; 1];
@@ -705,6 +707,12 @@ impl ServingStatusProxy {
                     }
                     if head.starts_with(b"GET /status ") {
                         count.fetch_add(1, Ordering::SeqCst);
+                        if fails.load(Ordering::SeqCst) {
+                            let _ = client
+                                .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                                .await;
+                            return;
+                        }
                         let status = answer.lock().unwrap().to_string();
                         let response = format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{status}",
@@ -733,6 +741,7 @@ impl ServingStatusProxy {
             url,
             status,
             asked,
+            failing,
             task,
         }
     }
@@ -744,6 +753,11 @@ impl ServingStatusProxy {
     /// The request-input version the status gives from now on, or none.
     pub fn set_input_version(&self, version: Option<u64>) {
         self.status.lock().unwrap()["request_input_contract_version"] = version.into();
+    }
+
+    /// Whether the public status answers with an error from now on.
+    pub fn fail_status(&self, failing: bool) {
+        self.failing.store(failing, Ordering::SeqCst);
     }
 
     /// How often the public status was read.

@@ -806,3 +806,41 @@ async fn taking_back_says_whether_the_runtime_was_asked() -> Result<()> {
     );
     studio.shutdown().await
 }
+
+/// A runtime whose status cannot be read still gets the messages without files;
+/// a file waits until the status answers.
+#[nuclei::test(threads = 4)]
+async fn an_unread_status_holds_back_only_files() -> Result<()> {
+    let studio = Studio::start().await?;
+    let core = &studio.core;
+    saved(
+        core.send_message(studio.message("file", with_file(NOTE)))
+            .await,
+    );
+    saved(
+        core.send_message(studio.message("plain", Default::default()))
+            .await,
+    );
+    studio.online(Some(4)).await?;
+    studio.front.fail_status(true);
+    let asked = studio.front.asked();
+    let _file_waits = core.deliver_authored_for(studio.node()).await;
+    assert_eq!(studio.front.asked() - asked, 1);
+    assert_eq!(studio.arrived().await?, ["plain".to_owned()].into());
+    let waiting = studio.pending().await?;
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].submission_id, "file");
+
+    let live = core
+        .send_message(studio.message("live", with_file(NOTE)))
+        .await
+        .expect_err("a file waits while the status cannot be read");
+    assert!(live.downcast_ref::<FilesRefused>().is_none(), "{live:#}");
+    studio.front.fail_status(false);
+    core.deliver_authored_for(studio.node()).await?;
+    assert_eq!(
+        studio.arrived().await?,
+        ["file".to_owned(), "live".to_owned(), "plain".to_owned()].into()
+    );
+    studio.shutdown().await
+}

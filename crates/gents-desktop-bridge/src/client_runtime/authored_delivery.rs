@@ -196,7 +196,9 @@ impl ClientRuntime {
         let _delivery = self.delivery_lock.lock().await;
         nuclei::select! {
             () = self.delivery_cancel.cancelled() => Ok(()),
-            result = self.deliver_saved(node_did, None, false) => result.map(drop),
+            result = self.deliver_saved(node_did, None, false) => {
+                result.and_then(|(_, unread)| unread.map_or(Ok(()), Err))
+            }
         }
     }
 
@@ -209,43 +211,56 @@ impl ClientRuntime {
     ) -> Result<gents::client_operations::SubmittedRequest> {
         let _delivery = self.delivery_lock.lock().await;
         let id = record.submission_id.as_str();
-        if let Some(receipt) = self
+        let (receipt, unread) = self
             .deliver_saved(&record.node_did, Some(id), steer)
-            .await?
-        {
+            .await?;
+        if let Some(receipt) = receipt {
             return Ok(receipt);
         }
         match outbox::lookup(&self.node, &record.client_did, &record.node_did, id).await? {
             None => anyhow::bail!("This was taken back before it was sent."),
-            Some(saved) if saved.pending => Err(self.files_refused(&record.node_did).into()),
+            Some(saved) if saved.pending => {
+                Err(unread.unwrap_or_else(|| self.files_refused(&record.node_did).into()))
+            }
             Some(_) => self.deliver_authored_record(record).await,
         }
     }
 
     /// Delivers what is saved for `node_did` in the order it was written, up to
-    /// `until`. Files the runtime cannot take stay saved and the rest goes on.
-    /// The caller holds the delivery lock.
+    /// `until`. Files the runtime cannot take, or whose answer cannot be read,
+    /// stay saved and the rest goes on; the error of an unread answer comes
+    /// back. The caller holds the delivery lock.
     async fn deliver_saved(
         &self,
         node_did: &str,
         until: Option<&str>,
         steer: bool,
-    ) -> Result<Option<gents::client_operations::SubmittedRequest>> {
+    ) -> Result<(
+        Option<gents::client_operations::SubmittedRequest>,
+        Option<anyhow::Error>,
+    )> {
         let steer = until.filter(|_| steer);
-        let mut takes_files = None;
+        let (mut takes_files, mut unread) = (None, None);
         loop {
             let pending = outbox::pending(&self.node, self.node_identity.did(), node_did).await?;
             if takes_files.is_none()
-                && outbox::next(&pending, true, steer).is_some_and(outbox::Record::has_files)
+                && outbox::next(&pending, Some(true), steer).is_some_and(outbox::Record::has_files)
             {
-                takes_files = Some(self.takes_files(node_did).await?);
+                takes_files = Some(match self.takes_files(node_did).await {
+                    Ok(takes) => Some(takes),
+                    Err(error) => {
+                        unread = Some(error);
+                        None
+                    }
+                });
             }
-            let Some(record) = outbox::next(&pending, takes_files.unwrap_or(true), steer) else {
-                return Ok(None);
+            let Some(record) = outbox::next(&pending, takes_files.unwrap_or(Some(true)), steer)
+            else {
+                return Ok((None, unread));
             };
             let receipt = self.deliver_authored_record(record).await?;
             if until == Some(record.submission_id.as_str()) {
-                return Ok(Some(receipt));
+                return Ok((Some(receipt), None));
             }
         }
     }

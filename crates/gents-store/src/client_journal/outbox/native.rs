@@ -70,7 +70,7 @@ async fn offline_authored_intents_retain_order_binding_and_preparation_after_reo
         vec!["offline-chat", "offline-goal"]
     );
     assert_eq!(
-        next(&before, true, Some("offline-goal"))
+        next(&before, Some(true), Some("offline-goal"))
             .unwrap()
             .submission_id,
         second.submission_id
@@ -110,7 +110,7 @@ async fn offline_authored_intents_retain_order_binding_and_preparation_after_reo
     assert_eq!(
         next(
             &pending(&node, client.did(), chat.node_did()).await?,
-            true,
+            Some(true),
             None
         )
         .unwrap()

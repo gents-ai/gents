@@ -156,7 +156,7 @@ deriving instance ToJson for ClientAuthoredOutbox.SavedSend
 
 structure OutboxSelectionInput where
   pending : List ClientAuthoredOutbox.SavedSend
-  takesFiles : Bool
+  takesFiles : Option Bool
   steer : Option String
   deriving ToJson
 
@@ -168,7 +168,7 @@ def outboxSelection : Family OutboxSelectionInput (Option String) where
     [[], [plain "first"], [file "first"], [plain "first", plain "second"],
       [file "first", plain "second"], [plain "first", file "second"],
       [file "first", file "second"]].flatMap fun pending =>
-    [false, true].flatMap fun takesFiles =>
+    [some false, some true, none].flatMap fun takesFiles =>
     [none, some "first", some "second", some "missing"].map fun steer =>
       { pending, takesFiles, steer }
   model := fun i => ClientAuthoredOutbox.select i.pending i.takesFiles i.steer

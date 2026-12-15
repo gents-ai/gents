@@ -111,12 +111,12 @@ pub struct SavedSend {
 
 pub fn select<'a>(
     pending: &'a [SavedSend],
-    takes_files: bool,
+    takes_files: Option<bool>,
     steer: Option<&str>,
 ) -> Option<&'a str> {
     let mut ready = pending
         .iter()
-        .filter(|send| takes_files || !send.has_files)
+        .filter(|send| takes_files == Some(true) || !send.has_files)
         .map(|send| send.id.as_str());
     match steer {
         None => ready.next(),
@@ -450,7 +450,7 @@ pub async fn acknowledge(
 /// written.
 pub fn next<'a>(
     pending: &'a [Record],
-    takes_files: bool,
+    takes_files: Option<bool>,
     steer: Option<&str>,
 ) -> Option<&'a Record> {
     let sends = pending

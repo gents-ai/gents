@@ -48,15 +48,17 @@ structure SavedSend where
 
 /-- Whether the runtime can take a saved send. `takesFiles` is the runtime's
 answer (`Enrollment.capturedInputCompatible`), asked only when a saved send has
-files. -/
-def SavedSend.deliverable (takesFiles : Bool) (send : SavedSend) : Bool :=
-  takesFiles || !send.hasFiles
+files, and `none` when it could not be read. Only a runtime that answered that
+it takes files gets them; a send without files goes whatever the answer. -/
+def SavedSend.deliverable (takesFiles : Option Bool) (send : SavedSend) : Bool :=
+  takesFiles == some true || !send.hasFiles
 
 /-- Ordinary reconnect delivery selects the earliest retained intent the runtime
 can take, and passes over the others: they stay saved, and one old runtime does
-not hold back messages without files. Explicit steering selects only the named
-pending intent and leaves its neighbours. -/
-def select (pending : List SavedSend) (takesFiles : Bool) (steer : Option String) :
+not hold back messages without files, nor does a runtime whose answer could not
+be read. Explicit steering selects only the named pending intent and leaves its
+neighbours. -/
+def select (pending : List SavedSend) (takesFiles : Option Bool) (steer : Option String) :
     Option String :=
   let ready := (pending.filter (SavedSend.deliverable takesFiles)).map (·.id)
   match steer with
@@ -93,10 +95,10 @@ theorem confirmed_preparation_is_not_replaced (retainedExists same : Bool) :
 /-- A runtime that takes files gets the saved sends in the order they were
 written. -/
 theorem ordinary_delivery_is_fifo (pending : List SavedSend) :
-    select pending true none = pending.head?.map (·.id) := by
+    select pending (some true) none = pending.head?.map (·.id) := by
   cases pending <;> simp [select, SavedSend.deliverable]
 
-theorem sends_without_files_are_fifo (pending : List SavedSend) (takesFiles : Bool)
+theorem sends_without_files_are_fifo (pending : List SavedSend) (takesFiles : Option Bool)
     (plain : ∀ send ∈ pending, send.hasFiles = false) :
     select pending takesFiles none = pending.head?.map (·.id) := by
   cases pending with
@@ -104,20 +106,22 @@ theorem sends_without_files_are_fifo (pending : List SavedSend) (takesFiles : Bo
   | cons first rest => simp [select, SavedSend.deliverable, plain first (by simp)]
 
 theorem send_behind_a_refused_one_is_selected (refused : List SavedSend) (send : SavedSend)
-    (rest : List SavedSend) (files : ∀ other ∈ refused, other.hasFiles = true)
-    (plain : send.hasFiles = false) :
-    select (refused ++ send :: rest) false none = some send.id := by
-  have passed : refused.filter (SavedSend.deliverable false) = [] := by
+    (rest : List SavedSend) (takesFiles : Option Bool) (unanswered : takesFiles ≠ some true)
+    (files : ∀ other ∈ refused, other.hasFiles = true) (plain : send.hasFiles = false) :
+    select (refused ++ send :: rest) takesFiles none = some send.id := by
+  have passed : refused.filter (SavedSend.deliverable takesFiles) = [] := by
     simp only [List.filter_eq_nil_iff]
     intro other member
-    simp [SavedSend.deliverable, files other member]
+    simp [SavedSend.deliverable, files other member, unanswered]
   simp [select, passed, SavedSend.deliverable, plain]
 
 /-- A selected send is one the runtime can take: a refused one is never attempted,
 so it stays pending. -/
-theorem selected_send_is_deliverable (pending : List SavedSend) (takesFiles : Bool)
+theorem selected_send_is_deliverable (pending : List SavedSend) (takesFiles : Option Bool)
     (steer : Option String) (id : String) (selected : select pending takesFiles steer = some id) :
     ∃ send ∈ pending, send.id = id ∧ send.deliverable takesFiles = true := by
+/-- A send without files behind ones with files goes when the runtime refuses
+files or its answer could not be read. -/
   have ready : id ∈ (pending.filter (SavedSend.deliverable takesFiles)).map (·.id) := by
     cases steer with
     | none => exact List.mem_of_mem_head? (by simpa [select] using selected)
@@ -128,12 +132,18 @@ theorem selected_send_is_deliverable (pending : List SavedSend) (takesFiles : Bo
           cases selected
           simpa using present
         · contradiction
+theorem an_unread_answer_holds_back_only_files (held : List SavedSend) (send : SavedSend)
+    (rest : List SavedSend) (files : ∀ other ∈ held, other.hasFiles = true)
+    (plain : send.hasFiles = false) :
+    select (held ++ send :: rest) none none = some send.id :=
+  send_behind_a_refused_one_is_selected held send rest none (by simp) files plain
+
   simp only [List.mem_map, List.mem_filter] at ready
   obtain ⟨send, ⟨member, deliverable⟩, same⟩ := ready
   exact ⟨send, member, same, deliverable⟩
 
 theorem explicit_steer_keeps_queue (pending : List SavedSend) (send : SavedSend)
-    (takesFiles : Bool) (present : send ∈ pending)
+    (takesFiles : Option Bool) (present : send ∈ pending)
     (deliverable : send.deliverable takesFiles = true) :
     select pending takesFiles (some send.id) = some send.id := by
   simp only [select, List.contains_iff_mem, List.mem_map, List.mem_filter, ite_eq_left_iff]
@@ -141,7 +151,7 @@ theorem explicit_steer_keeps_queue (pending : List SavedSend) (send : SavedSend)
 
 /-- A send that was taken back or acknowledged has left the pending queue and is
 never selected, steered to or not. -/
-theorem removed_send_is_never_selected (pending : List SavedSend) (takesFiles : Bool)
+theorem removed_send_is_never_selected (pending : List SavedSend) (takesFiles : Option Bool)
     (steer : Option String) (id : String) :
     select (pending.filter (·.id != id)) takesFiles steer ≠ some id := by
   intro selected
