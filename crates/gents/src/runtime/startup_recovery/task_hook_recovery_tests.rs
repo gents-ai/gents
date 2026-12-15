@@ -705,12 +705,14 @@ async fn recovered_cleanup_outside_an_admitted_root_is_refused() {
         (
             "root-outside-ceiling",
             dir.path().to_path_buf(),
-            Some(gents_tools::surface::RootExecutionGuard {
-                agent_did: fixture.agent_identity.did().to_owned(),
-                selected_root: Some(dir.path().to_path_buf()),
-                ceiling_root: Some(ceiling.path().to_path_buf()),
-                node_home: None,
-            }),
+            Some(
+                gents_session::surface_root::root_admission::RootExecutionGuard {
+                    agent_did: fixture.agent_identity.did().to_owned(),
+                    selected_root: Some(dir.path().to_path_buf()),
+                    ceiling_root: Some(ceiling.path().to_path_buf()),
+                    node_home: None,
+                },
+            ),
         ),
     ];
     for (name, cwd, root_guard) in cases {

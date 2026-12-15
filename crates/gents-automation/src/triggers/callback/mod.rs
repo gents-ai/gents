@@ -363,7 +363,7 @@ pub async fn test_node_builder(name: &str) -> gents_store::test_support::TestSto
     gents_store::test_support::TestStore::start_as(
         name,
         gents_store::test_support::fixture_root().did(),
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await
 }

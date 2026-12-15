@@ -4,7 +4,7 @@ use gents_store::identity::NodeIdentity;
 #[cfg(unix)]
 #[nuclei::test]
 async fn cancelling_while_approval_waits_never_requires_a_process_record() {
-    use gents_tools::plugin::approval::workspace;
+    use gents_session::plugin_approval::workspace;
     if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
         return;
     }
@@ -173,7 +173,7 @@ async fn background_command_consent(
         String,
     >,
 ) -> bool {
-    use gents_tools::plugin::approval::workspace;
+    use gents_session::plugin_approval::workspace;
 
     let mode = match case.input.mode.as_str() {
         "ask" => workspace::Mode::Ask,
@@ -304,7 +304,7 @@ async fn background_command_consent(
         reviews.load(Ordering::SeqCst),
         u64::from(reviewer_available && supported)
     );
-    assert!(gents_tools::plugin::approval::pending(harness._dir.path())
+    assert!(gents_session::plugin_approval::pending(harness._dir.path())
         .unwrap()
         .is_empty());
     hook_execution_fixtures()
@@ -430,8 +430,8 @@ impl DeniedTarget {
                         configuration: gents_inference::resolved::ResolvedConfiguration::Static,
                         actor: identity::Did::new(agent).unwrap(),
                         node: node.clone(),
-                        mcp_pool: gents_tools::mcp::pool::McpPool::new().for_agent(agent),
-                        health: gents_tools::mcp::health::ServiceHealthMap::new(),
+                        mcp_pool: gents_session::mcp::pool::McpPool::new().for_agent(agent),
+                        health: gents_session::mcp::health::ServiceHealthMap::new(),
                         local_hostname: "local".into(),
                         local_subnet: None,
                         node_did: runtime.into(),
@@ -471,7 +471,7 @@ async fn admission_harness(
         "background-admission",
         BackgroundToolRegistry::default(),
         BackgroundExecutionRegistry::default(),
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let gents_toolcalls::test_support::background_hook::BudgetHookFixture {

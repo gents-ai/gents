@@ -190,7 +190,7 @@ async fn production_schedule_materialization_passes_final_exact_config_admission
 async fn production_materializer_rejects_incoherent_source_document_lineage() {
     let node_db = gents_store::test_support::TestStore::start(
         "production-materializer-rejects-incohere",
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -249,7 +249,7 @@ async fn production_materializer_rejects_incoherent_source_document_lineage() {
 async fn production_materializer_rejects_manual_lineage_with_trigger_id() {
     let node_db = gents_store::test_support::TestStore::start(
         "production-materializer-rejects-manual-l",
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();

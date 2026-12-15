@@ -1,4 +1,3 @@
-pub use gents_observe::job_view::final_output;
 pub mod status_projection;
 
 use anyhow::{Context, Result};
@@ -15,9 +14,7 @@ use gents_tools::native::background_args::{
 pub use status_projection::OutputEvidence;
 use status_projection::WaitStatusProjection;
 
-pub use gents_session::tool_control::background_status::{
-    request_foreground_backgrounding, supports_foreground_backgrounding, ProcessControlScope,
-};
+pub(crate) use gents_session::tool_control::background_status::ProcessControlScope;
 
 #[derive(Debug, Deserialize)]
 struct ListBackgroundToolRow {
@@ -343,12 +340,6 @@ fn list_projection_matches(filter: ListStatusFilter, projection: &WaitStatusProj
         ListStatusFilter::All => true,
     }
 }
-
-#[cfg(any(test, feature = "test-fixtures"))]
-pub use final_output::select_folded_outcome;
-pub use final_output::{
-    caused_request_terminals_in_txn, load_caused_request_terminals, load_session_message_terminal,
-};
 
 fn first_row<T>(data: Option<&serde_json::Value>, collection: &str) -> Option<T>
 where

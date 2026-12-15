@@ -1,20 +1,17 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
+use gents_observe::job_view::split_address;
+use gents_observe::job_view::view::{list_jobs, load_job_view, JobFilter, JobKey, StateFilter};
 use gents_protocol::job::{JobReadError, JobState, JobView};
 use gents_service::home_state::resolve_node_did;
 use gents_store::config_client::ConfigAccess;
-use gents_toolcalls::background::job::dispatch::split_address;
-use gents_toolcalls::background::job::view::{
-    list_jobs, load_job_view, JobFilter, JobKey, StateFilter,
-};
 
 use crate::access::resolve_config_access;
 use crate::args::{JobPromoteArgs, OutputFormat};
 use crate::report::print_json;
 
 pub mod promote;
-pub use gents_protocol::job::next_calls;
 
 pub const ACTIVE_STATES: [JobState; 3] =
     [JobState::Running, JobState::Paused, JobState::AwaitingUser];

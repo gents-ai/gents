@@ -424,7 +424,7 @@ async fn event_configuration_publication_rebinding_and_revocation_use_native_gra
         gents_session::request::lifecycle::RequestSigner::Identity(first.as_ref()),
     )
     .await?;
-    let prepared = crate::triggers::engine::durable::PreparedFire {
+    let prepared = gents_observe::triggers::engine::durable::PreparedFire {
         receipt: fire.clone(),
         target_existing: false,
         create_session: false,
@@ -432,7 +432,7 @@ async fn event_configuration_publication_rebinding_and_revocation_use_native_gra
         replace_prior: false,
         event_source_generation: Some(generation.clone()),
     };
-    let admitted = crate::triggers::engine::durable::write_trigger_delivery_with_identity(
+    let admitted = gents_observe::triggers::engine::durable::write_trigger_delivery_with_identity(
         &node,
         identity::Did::new(first.did())?,
         &prepared,
@@ -726,7 +726,8 @@ async fn event_configuration_publication_rebinding_and_revocation_use_native_gra
                 let staged_fire = &staged_fire;
                 let modeled_generation = &modeled_generation;
                 Box::pin(async move {
-                    crate::triggers::engine::durable::stage_fire_receipt(txn, staged_fire).await?;
+                    gents_observe::triggers::engine::durable::stage_fire_receipt(txn, staged_fire)
+                        .await?;
                     gents_documents::event_consumer::validate_event_admission(
                         txn,
                         staged_fire,

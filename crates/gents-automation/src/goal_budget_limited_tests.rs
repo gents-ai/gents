@@ -1,6 +1,6 @@
 #[test]
 fn update_goal_cannot_resume_from_budget_limited() {
-    use crate::goal::{GoalAction, GoalState};
+    use gents_observe::goal::{GoalAction, GoalState};
     use gents_protocol::goal_status::GoalStatus;
 
     // The state machine itself must have no Resume edge out of
@@ -17,7 +17,8 @@ fn update_goal_cannot_resume_from_budget_limited() {
     );
     // And the operator transition helper must reject it too.
     assert!(
-        crate::goal::apply_operator_status_transition(budget_limited, GoalStatus::Active).is_err(),
+        gents_observe::goal::apply_operator_status_transition(budget_limited, GoalStatus::Active)
+            .is_err(),
         "update_goal to active from budget_limited must be rejected"
     );
 }

@@ -9,9 +9,8 @@ use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
 
-pub use gents_session::tool_control::client::{
-    prepare, read_receipt, send, signature_matches, signed_invocation_authorized, submit,
-    ClientControlError, ClientControlObservationError, Invocation,
+use gents_session::tool_control::client::{
+    signature_matches, signed_invocation_authorized, Invocation,
 };
 
 #[derive(Debug, Deserialize)]
@@ -465,7 +464,7 @@ pub async fn apply_claimed(
             } else {
                 gents_protocol::job::JobControlKind::Pause
             };
-            let scope = crate::background::status::ProcessControlScope {
+            let scope = gents_session::tool_control::background_status::ProcessControlScope {
                 request_id: String::new(),
                 session_id: target.session_id.to_owned(),
                 node_did: target.node_did.to_owned(),

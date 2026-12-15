@@ -1,6 +1,6 @@
 #[cfg(test)]
 use gents_documents::list_inference_profiles_in_txn;
-pub use gents_observe::client_operations::manage::profile::*;
+use gents_observe::client_operations::manage::profile::*;
 
 #[cfg(test)]
 mod tests {

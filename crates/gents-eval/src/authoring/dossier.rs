@@ -41,7 +41,10 @@ pub fn runtime_collections() -> &'static BTreeMap<String, BTreeSet<String>> {
                     .fields
                     .into_iter()
                     .filter(|field| {
-                        !gents_tools::builtin::defra_query::is_restricted_field(&name, &field.name)
+                        !gents_session::defra_tools::defra_query::is_restricted_field(
+                            &name,
+                            &field.name,
+                        )
                     })
                     .map(|field| field.name)
                     .collect();

@@ -72,11 +72,11 @@ impl PolicyDeniedOwner {
                         ))
                         .unwrap(),
                         node: node.clone(),
-                        mcp_pool: gents_tools::mcp::pool::McpPool::new().for_agent(
+                        mcp_pool: gents_session::mcp::pool::McpPool::new().for_agent(
                             node.node_identity_did()
                                 .expect("fixture node has an identity"),
                         ),
-                        health: gents_tools::mcp::health::ServiceHealthMap::new(),
+                        health: gents_session::mcp::health::ServiceHealthMap::new(),
                         local_hostname: "local".into(),
                         local_subnet: None,
                         node_did: node

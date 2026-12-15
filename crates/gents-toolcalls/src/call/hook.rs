@@ -62,7 +62,7 @@ pub struct BackgroundToolRegistry {
 struct BackgroundToolRegistryInner {
     tools: RapidHashMap<String, Arc<dyn ToolDyn>>,
     allowlist: Vec<String>,
-    timeouts: gents_tools::surface::BackgroundTimeouts,
+    timeouts: gents_session::surface_root::timeouts::BackgroundTimeouts,
     limit: gents_protocol::job::BackgroundLimit,
 }
 
@@ -95,7 +95,7 @@ impl BackgroundToolRegistry {
 
     pub fn from_config(
         tools: Vec<Box<dyn ToolDyn>>,
-        config: &gents_tools::surface::BackgroundToolConfig,
+        config: &gents_session::surface_root::selection::BackgroundToolConfig,
     ) -> Self {
         let registry = Self::from_tools(tools, &config.allowlist);
         let inner = Arc::into_inner(registry.inner)
@@ -109,7 +109,7 @@ impl BackgroundToolRegistry {
         }
     }
 
-    pub(crate) fn timeouts(&self) -> &gents_tools::surface::BackgroundTimeouts {
+    pub(crate) fn timeouts(&self) -> &gents_session::surface_root::timeouts::BackgroundTimeouts {
         &self.inner.timeouts
     }
 
@@ -822,7 +822,7 @@ impl DefraSessionHook {
         lifecycle: &ToolCallLifecycle,
         receipt: RetainedStopReceipt,
     ) -> bool {
-        if !gents_tools::native::is_bash_tool_name(lifecycle.tool_name()) {
+        if !gents_session::command_policy::is_bash_tool_name(lifecycle.tool_name()) {
             return true;
         }
         let Some(doc) = lifecycle.doc_id() else {

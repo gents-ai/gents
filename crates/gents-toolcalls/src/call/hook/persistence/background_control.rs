@@ -201,7 +201,7 @@ impl DefraSessionHook {
             .doc_id()
             .context("background result requires physical tool identity")?;
         let result = if lifecycle.is_spawned_background()
-            || gents_tools::native::is_bash_tool_name(lifecycle.tool_name())
+            || gents_session::command_policy::is_bash_tool_name(lifecycle.tool_name())
         {
             gents_session::session::tool_output_rows::observe_canonical_tool_output_with_access(
                 &self.actor_access()?,

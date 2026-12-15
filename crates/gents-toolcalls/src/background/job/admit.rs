@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 
 use crate::background::job::origin::call_origin;
-use crate::background::status::ProcessControlScope;
 use gents_protocol::job::keys::job_spawn_key;
 use gents_protocol::job::{
     DynamicMode, JobCeiling, JobChildState, JobControlRequest, JobEffects, JobGuestPin,
@@ -11,6 +10,7 @@ use gents_protocol::job::{
 use gents_protocol::request_lifecycle::next_request_hop;
 use gents_protocol::request_lifecycle::request_hop_within_bound;
 use gents_protocol::request_lifecycle::RequestHopCause;
+use gents_session::tool_control::background_status::ProcessControlScope;
 use gents_tools::surface::EndpointScope;
 
 /// Lean `CallArgs`; Lean types `args` as opaque text.
@@ -30,7 +30,7 @@ pub struct RootCall {
     pub agent_budget: Option<u32>,
 }
 
-pub use gents_observe::job_view::StepChild;
+pub(crate) use gents_observe::job_view::StepChild;
 
 /// Lean `PluginJob.Job`: the row admission reads and returns.
 #[derive(Debug, Clone, PartialEq, Eq)]

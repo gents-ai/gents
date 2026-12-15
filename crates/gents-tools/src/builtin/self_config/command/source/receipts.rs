@@ -6,8 +6,8 @@ use chrono::SecondsFormat;
 use gents_documents::source_workspace::{
     attested_receipts, create_receipt, AttestedReceipts, SourceReceiptDocument, StoredReceipt,
 };
-use gents_pack::pack::PackSource;
 use gents_protocol::file_changes::content_hash;
+use gents_protocol::operations::pack::PackSource;
 
 /// One of the Node's own receipts as a model reads it.
 pub(super) fn summary(row: &StoredReceipt) -> Value {

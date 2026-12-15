@@ -13,7 +13,7 @@ async fn agent_goal_submission_stages_the_session_before_its_goal_and_rolls_back
         let name = case.input.name.as_str();
         let signed_home = gents_documents::test_support::SignedHome::start(
             &format!("runtime-goal-opening-{name}"),
-            crate::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let binding = gents_inference::test_support::default_agent(&signed_home).await;
@@ -56,10 +56,10 @@ async fn agent_goal_submission_stages_the_session_before_its_goal_and_rolls_back
         let opened_doc_id = if case.input.fresh {
             None
         } else {
-            let opened = crate::goal::submit_goal_backed_request_with_identity(
+            let opened = gents_observe::goal::submit_goal_backed_request_with_identity(
                 &node,
                 identity::Did::new(agent.did()).unwrap(),
-                crate::operations::goal::GoalStart {
+                gents_observe::operations::goal::GoalStart {
                     node_did: db.node_identity.did(),
                     session_id: "task-session",
                     objective: "finish work",
@@ -136,10 +136,10 @@ async fn agent_goal_submission_stages_the_session_before_its_goal_and_rolls_back
         } else {
             (agent.did(), agent.as_ref())
         };
-        let submitted = crate::goal::submit_goal_backed_request_with_identity(
+        let submitted = gents_observe::goal::submit_goal_backed_request_with_identity(
             &node,
             identity::Did::new(actor).unwrap(),
-            crate::operations::goal::GoalStart {
+            gents_observe::operations::goal::GoalStart {
                 node_did: db.node_identity.did(),
                 session_id: "task-session",
                 objective: "finish work",
@@ -237,10 +237,10 @@ async fn agent_goal_submission_stages_the_session_before_its_goal_and_rolls_back
                 .as_array()
                 .unwrap()
                 .is_empty());
-            let retry = crate::goal::submit_goal_backed_request_with_identity(
+            let retry = gents_observe::goal::submit_goal_backed_request_with_identity(
                 &node,
                 identity::Did::new(agent.did()).unwrap(),
-                crate::operations::goal::GoalStart {
+                gents_observe::operations::goal::GoalStart {
                     node_did: db.node_identity.did(),
                     session_id: "task-session",
                     objective: "finish work",
@@ -266,7 +266,7 @@ async fn http_client_creates_session_and_grants_only_its_selected_agent() {
     let other_user = KeyIdentity::load_or_create(home.path().join("other.key"), None).unwrap();
     let db = gents_store::test_support::TestStore::start(
         "http-client-session-grants",
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = db.node.clone();
@@ -551,7 +551,7 @@ async fn http_client_creates_session_and_grants_only_its_selected_agent() {
     };
     let task_request_id = identity.request_id();
     let fire = gents_protocol::trigger_delivery::TriggerFire {
-        fire_key: crate::triggers::task_fire_key(&identity),
+        fire_key: gents_observe::triggers::task_fire_key(&identity),
         identity,
         task_id: "task".into(),
         request_id: task_request_id,
@@ -633,7 +633,7 @@ async fn http_client_creates_session_and_grants_only_its_selected_agent() {
             case.input.name
         );
         assert!(case.input.commit, "{}", case.input.name);
-        let delivery = crate::triggers::write_task_delivery(&access, &fire, true, &manual)
+        let delivery = gents_observe::triggers::write_task_delivery(&access, &fire, true, &manual)
             .await
             .unwrap();
         assert_eq!(delivery.duplicate, !case.input.fresh);

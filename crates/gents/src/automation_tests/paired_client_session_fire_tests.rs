@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::SecondsFormat;
-use gents_automation::triggers::engine::durable::PreparedFire;
 use gents_automation::triggers::engine::production_materializer::ProductionMaterializer;
 use gents_automation::triggers::engine::{FireMaterialization, MaterializerHandle};
 use gents_automation::triggers::runtime_snapshot::{
@@ -12,6 +11,7 @@ use gents_documents::automation::{ResolvedAutomation, ResolvedTask};
 use gents_documents::task_delivery::TriggerKind;
 use gents_inference::backends::provider::BackendProviderKind;
 use gents_inference::resolved::{ResolvedAgent, SamplingConfig};
+use gents_observe::triggers::engine::durable::PreparedFire;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::{KeyIdentity, NodeIdentity, RuntimeNode};
 use gents_tools::surface::{AgentToolSurfaceConfig, AgentWithTools};
@@ -28,7 +28,7 @@ async fn signed_materializer_agent(
 ) {
     let signed_home = gents_documents::test_support::SignedHome::start(
         name,
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let binding = gents_inference::test_support::default_agent(&signed_home).await;

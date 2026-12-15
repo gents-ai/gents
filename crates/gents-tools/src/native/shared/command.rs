@@ -75,7 +75,7 @@ pub(crate) fn effective_command_policy(
     }
 }
 
-pub use gents_session::command_policy::{
+pub(crate) use gents_session::command_policy::{
     default_lsp_network_mode, lsp_server_sandbox, CommandConstraints, CommandExecutionPolicy,
 };
 

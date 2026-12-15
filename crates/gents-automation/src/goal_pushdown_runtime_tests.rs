@@ -2,13 +2,6 @@ use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::goal::test_helpers::{
-    grant_node_permissions, update_goal_fields, verified_block_signer_did,
-};
-use crate::goal::{
-    seed_goal_from_access, session_token_usage, CreateGoalForSessionError,
-    CreateGoalForSessionOutcome,
-};
 use crate::test_support::doubles::MockUpdateSubscriptionSource;
 use crate::{
     triggers::engine::goal_source::GoalSource, triggers::engine::FireIntent,
@@ -16,6 +9,13 @@ use crate::{
 };
 use gents_inference::backends::provider::BackendProviderKind;
 use gents_inference::resolved::ResolvedAgent;
+use gents_observe::goal::test_helpers::{
+    grant_node_permissions, update_goal_fields, verified_block_signer_did,
+};
+use gents_observe::goal::{
+    seed_goal_from_access, session_token_usage, CreateGoalForSessionError,
+    CreateGoalForSessionOutcome,
+};
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
@@ -44,7 +44,7 @@ struct GoalFixture {
 
 impl GoalFixture {
     async fn start(name: &str) -> Self {
-        let home = AgentHome::start_with(name, crate::lifecycle_hooks::composition()).await;
+        let home = AgentHome::start_with(name, gents_observe::lifecycle_hooks::composition()).await;
         let admin =
             ConfigAccess::local_as(home.node.clone(), home.node_identity.did().parse().unwrap());
         for actor in [home.user.did(), home.agent_did()] {
@@ -111,11 +111,13 @@ impl GoalFixture {
         &self,
         access: &ConfigAccess,
         session: &str,
-    ) -> Option<crate::goal::GoalDocument> {
+    ) -> Option<gents_observe::goal::GoalDocument> {
         let did = self.did();
         access
             .transact_readonly("test.load_client_goal", |txn| {
-                Box::pin(crate::goal::load_canonical_goal_in_txn(txn, did, session))
+                Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
+                    txn, did, session,
+                ))
             })
             .await
             .unwrap()
@@ -243,7 +245,10 @@ impl GoalFixture {
         let node_did = self.did();
         let agent_did = self.agent_did();
         let (_, provider_limit, provider_limit_resets_at) =
-            crate::goal::blocked_turn::permit_recorded(call.failure_reason, chrono::Utc::now());
+            gents_observe::goal::blocked_turn::permit_recorded(
+                call.failure_reason,
+                chrono::Utc::now(),
+            );
         let (provider_limit, provider_limit_resets_at) =
             (&provider_limit, &provider_limit_resets_at);
         self.agent_access().transact_write("test.goal_failed_call", |txn| {
@@ -506,8 +511,8 @@ impl GoalFixture {
         session: &str,
         source: &mut GoalSource,
         description: &str,
-        reached: impl Fn(&crate::goal::GoalDocument) -> bool,
-    ) -> crate::goal::GoalDocument {
+        reached: impl Fn(&gents_observe::goal::GoalDocument) -> bool,
+    ) -> gents_observe::goal::GoalDocument {
         for _ in 0..SETTLED_PASSES {
             if source.rescan_to_settled(true).await.is_some() {
                 panic!("unexpected goal fire while waiting for {description}");
@@ -1220,7 +1225,7 @@ async fn model_goal_create_is_idempotent_and_never_mutates_a_conflict() {
     let session = "goal-model-create";
     f.reserve_session(session).await;
     let client = f.client_access();
-    let created = crate::goal::create_goal_for_session_from_access(
+    let created = gents_observe::goal::create_goal_for_session_from_access(
         client,
         f.did(),
         session,
@@ -1263,7 +1268,7 @@ async fn model_goal_create_is_idempotent_and_never_mutates_a_conflict() {
         );
     }
 
-    let duplicate = crate::goal::create_goal_for_session_from_access(
+    let duplicate = gents_observe::goal::create_goal_for_session_from_access(
         client,
         f.did(),
         session,
@@ -1284,7 +1289,7 @@ async fn model_goal_create_is_idempotent_and_never_mutates_a_conflict() {
         1
     );
 
-    let error = crate::goal::create_goal_for_session_from_access(
+    let error = gents_observe::goal::create_goal_for_session_from_access(
         client,
         f.did(),
         session,
@@ -1351,7 +1356,7 @@ async fn set_goal_over_http_transactions_computes_the_same_baseline() {
 
     let client_session = "http-client-goal";
     let client_session_doc = f.reserve_session(client_session).await;
-    let created = crate::goal::create_goal_for_session_from_access(
+    let created = gents_observe::goal::create_goal_for_session_from_access(
         access,
         f.did(),
         client_session,
@@ -1361,7 +1366,7 @@ async fn set_goal_over_http_transactions_computes_the_same_baseline() {
     .await
     .expect("create client Goal over HTTP");
     assert!(matches!(created, CreateGoalForSessionOutcome::Created(_)));
-    let retried = crate::goal::create_goal_for_session_from_access(
+    let retried = gents_observe::goal::create_goal_for_session_from_access(
         access,
         f.did(),
         client_session,
@@ -1412,10 +1417,13 @@ async fn goal_backed_submission_commits_goal_before_request_visibility_and_retri
             objective: "Ship atomically".to_string(),
             token_budget: Some(5_000),
         };
-        let first = crate::operations::goal::start(access, f.did(), &input, &create)
+        let first = gents_observe::operations::goal::start(access, f.did(), &input, &create)
             .await
             .expect("atomic goal submission");
-        assert_eq!(first, crate::goal::GoalBackedRequestDisposition::Created);
+        assert_eq!(
+            first,
+            gents_observe::goal::GoalBackedRequestDisposition::Created
+        );
         let escaped = escape_graphql_string(session);
         let binding = access
             .execute(&format!(
@@ -1463,10 +1471,13 @@ async fn goal_backed_submission_commits_goal_before_request_visibility_and_retri
         assert_eq!(binding["data"]["AgentRequest"].as_array().unwrap().len(), 1);
         assert_eq!(req_row["lifecycle_state"], "pending");
 
-        let retry = crate::operations::goal::start(access, f.did(), &input, &create)
+        let retry = gents_observe::operations::goal::start(access, f.did(), &input, &create)
             .await
             .expect("idempotent atomic retry");
-        assert_eq!(retry, crate::goal::GoalBackedRequestDisposition::Idempotent);
+        assert_eq!(
+            retry,
+            gents_observe::goal::GoalBackedRequestDisposition::Idempotent
+        );
 
         let committed_goal = f.load_goal(access, session).await.expect("goal exists");
         access
@@ -1479,12 +1490,12 @@ async fn goal_backed_submission_commits_goal_before_request_visibility_and_retri
             )
             .await
             .expect("simulate progress after an ambiguous commit acknowledgement");
-        let late_retry = crate::operations::goal::start(access, f.did(), &input, &create)
+        let late_retry = gents_observe::operations::goal::start(access, f.did(), &input, &create)
             .await
             .expect("exact retry remains idempotent after goal progress");
         assert_eq!(
             late_retry,
-            crate::goal::GoalBackedRequestDisposition::Idempotent
+            gents_observe::goal::GoalBackedRequestDisposition::Idempotent
         );
     }
 
@@ -1499,7 +1510,7 @@ async fn goal_backed_submission_commits_goal_before_request_visibility_and_retri
             objective: "Ship one exact request".to_string(),
             token_budget: None,
         };
-        crate::operations::goal::start(access, f.did(), &input, &create)
+        gents_observe::operations::goal::start(access, f.did(), &input, &create)
             .await
             .expect("initial goal submission");
         let mut changed = create.clone();
@@ -1510,7 +1521,7 @@ async fn goal_backed_submission_commits_goal_before_request_visibility_and_retri
         )
         .await
         .expect("re-sign changed request");
-        let error = crate::operations::goal::start(access, f.did(), &input, &changed)
+        let error = gents_observe::operations::goal::start(access, f.did(), &input, &changed)
             .await
             .expect_err("changed retry semantics must conflict");
         assert!(error
@@ -1535,7 +1546,7 @@ async fn goal_backed_submission_commits_goal_before_request_visibility_and_retri
         )
         .await
         .expect("set terminal goal");
-        let error = crate::operations::goal::start(
+        let error = gents_observe::operations::goal::start(
             access,
             f.did(),
             &gents_protocol::operations::goal::GoalStartInput {
@@ -1587,7 +1598,7 @@ async fn goal_backed_submission_commits_goal_before_request_visibility_and_retri
             .await
             .expect("load reserved session")["data"]["AgentSession"]
             .clone();
-        let error = crate::operations::goal::start(
+        let error = gents_observe::operations::goal::start(
             access,
             f.did(),
             &gents_protocol::operations::goal::GoalStartInput {
@@ -1642,11 +1653,13 @@ async fn scenario_stale_controller_cas(f: &GoalFixture, session: &str, status: G
     .expect("set active goal");
     assert_eq!(stale.continuation_sequence(), 0);
     let parent_id = format!("newly-claimed-{session}");
-    assert!(
-        crate::goal::claim_continuation_from_access(f.agent_access(), &stale, &parent_id)
-            .await
-            .expect("claim newer continuation")
-    );
+    assert!(gents_observe::goal::claim_continuation_from_access(
+        f.agent_access(),
+        &stale,
+        &parent_id
+    )
+    .await
+    .expect("claim newer continuation"));
     let claimed = f.load_goal(f.agent_access(), session).await.unwrap();
     assert_eq!(claimed.parsed_status(), Some(GoalStatus::Active));
     assert_eq!(claimed.continuation_sequence(), 1);
@@ -1659,7 +1672,7 @@ async fn scenario_stale_controller_cas(f: &GoalFixture, session: &str, status: G
         status.as_str()
     );
     assert!(
-        !crate::goal::update_goal_fields_if_status_from_access(
+        !gents_observe::goal::update_goal_fields_if_status_from_access(
             f.agent_access(),
             &stale,
             GoalStatus::Active,
@@ -1680,14 +1693,16 @@ async fn scenario_stale_controller_cas(f: &GoalFixture, session: &str, status: G
         claimed.last_continued_from_request_id
     );
     assert_eq!(current.last_failure, claimed.last_failure);
-    assert!(crate::goal::update_goal_fields_if_status_from_access(
-        f.agent_access(),
-        &current,
-        GoalStatus::Active,
-        &fields,
-    )
-    .await
-    .expect("current controller mutation"));
+    assert!(
+        gents_observe::goal::update_goal_fields_if_status_from_access(
+            f.agent_access(),
+            &current,
+            GoalStatus::Active,
+            &fields,
+        )
+        .await
+        .expect("current controller mutation")
+    );
     let updated = f.load_goal(f.agent_access(), session).await.unwrap();
     assert_eq!(updated.parsed_status(), Some(status));
     assert_eq!(updated.continuation_sequence(), 1);
@@ -1720,11 +1735,13 @@ async fn scenario_cas_and_clear(f: &GoalFixture) {
     )
     .await
     .unwrap();
-    assert!(
-        !crate::goal::claim_continuation_from_access(f.agent_access(), &stale, "parent-stale")
-            .await
-            .unwrap()
-    );
+    assert!(!gents_observe::goal::claim_continuation_from_access(
+        f.agent_access(),
+        &stale,
+        "parent-stale"
+    )
+    .await
+    .unwrap());
 
     // controller_status_cas_never_overwrites_a_newer_completion
     let s2 = "cas-completion-wins";
@@ -1751,14 +1768,16 @@ async fn scenario_cas_and_clear(f: &GoalFixture) {
     )
     .await
     .unwrap();
-    assert!(!crate::goal::update_goal_fields_if_status_from_access(
-        f.agent_access(),
-        &stale,
-        GoalStatus::Active,
-        r#"status: "paused", last_failure: "stale controller""#,
-    )
-    .await
-    .unwrap());
+    assert!(
+        !gents_observe::goal::update_goal_fields_if_status_from_access(
+            f.agent_access(),
+            &stale,
+            GoalStatus::Active,
+            r#"status: "paused", last_failure: "stale controller""#,
+        )
+        .await
+        .unwrap()
+    );
     assert_eq!(
         f.load_goal(f.agent_access(), s2)
             .await
@@ -1773,7 +1792,7 @@ async fn scenario_cas_and_clear(f: &GoalFixture) {
     // clearing_a_goal_also_clears_its_creation_claim
     let s3 = "cas-clear-claim";
     f.reserve_session(s3).await;
-    crate::goal::create_goal_for_session_from_access(
+    gents_observe::goal::create_goal_for_session_from_access(
         f.agent_access(),
         f.did(),
         s3,
@@ -1802,7 +1821,7 @@ async fn scenario_cas_and_clear(f: &GoalFixture) {
         .await
         .unwrap();
     assert_eq!(cleared, (1, 1));
-    let replacement = crate::goal::create_goal_for_session_from_access(
+    let replacement = gents_observe::goal::create_goal_for_session_from_access(
         f.agent_access(),
         f.did(),
         s3,
@@ -1825,7 +1844,7 @@ async fn scenario_baselines_and_usage(f: &GoalFixture) {
     f.seed_usage(s1, "parent-baseline", &doc, "baseline-call", (1000, 50, 0))
         .await;
     let CreateGoalForSessionOutcome::Created(goal) =
-        crate::goal::create_goal_for_session_from_access(
+        gents_observe::goal::create_goal_for_session_from_access(
             f.client_access(),
             f.did(),
             s1,
@@ -1848,7 +1867,7 @@ async fn scenario_baselines_and_usage(f: &GoalFixture) {
         (refreshed.token_usage_baseline, refreshed.tokens_used),
         (Some(1050), Some(0))
     );
-    let tokens = crate::goal::refresh_goal_usage_from_access(f.agent_access(), &refreshed)
+    let tokens = gents_observe::goal::refresh_goal_usage_from_access(f.agent_access(), &refreshed)
         .await
         .unwrap();
     assert_eq!(tokens, 450);
@@ -1865,7 +1884,7 @@ async fn scenario_baselines_and_usage(f: &GoalFixture) {
     f.seed_usage(s2, "parent-idempotent", &doc, "first-call", (1000, 50, 0))
         .await;
     let CreateGoalForSessionOutcome::Created(goal) =
-        crate::goal::create_goal_for_session_from_access(
+        gents_observe::goal::create_goal_for_session_from_access(
             f.client_access(),
             f.did(),
             s2,
@@ -1881,7 +1900,7 @@ async fn scenario_baselines_and_usage(f: &GoalFixture) {
     f.seed_usage(s2, "parent-idempotent", &doc, "second-call", (400, 50, 0))
         .await;
     let CreateGoalForSessionOutcome::Idempotent(goal) =
-        crate::goal::create_goal_for_session_from_access(
+        gents_observe::goal::create_goal_for_session_from_access(
             f.client_access(),
             f.did(),
             s2,
@@ -1930,7 +1949,7 @@ async fn scenario_baselines_and_usage(f: &GoalFixture) {
     f.reserve_session(s3).await;
     let doc = f.seed_request(s3, "parent-zero", "completed").await;
     let CreateGoalForSessionOutcome::Created(goal) =
-        crate::goal::create_goal_for_session_from_access(
+        gents_observe::goal::create_goal_for_session_from_access(
             f.client_access(),
             f.did(),
             s3,
@@ -1950,7 +1969,7 @@ async fn scenario_baselines_and_usage(f: &GoalFixture) {
         .await;
     let refreshed = f.load_goal(f.client_access(), s3).await.unwrap();
     assert_eq!(
-        crate::goal::refresh_goal_usage_from_access(f.agent_access(), &refreshed)
+        gents_observe::goal::refresh_goal_usage_from_access(f.agent_access(), &refreshed)
             .await
             .unwrap(),
         450
@@ -1990,7 +2009,7 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
     let left_did = f.did().to_owned();
     let right_did = f.did().to_owned();
     let left = nuclei::spawn(async move {
-        crate::goal::create_goal_for_session_from_access(
+        gents_observe::goal::create_goal_for_session_from_access(
             &left_client,
             &left_did,
             s1,
@@ -2000,7 +2019,7 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
         .await
     });
     let right = nuclei::spawn(async move {
-        crate::goal::create_goal_for_session_from_access(
+        gents_observe::goal::create_goal_for_session_from_access(
             &right_client,
             &right_did,
             s1,
@@ -2056,7 +2075,7 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
         .await;
         let before = f.load_goal(f.agent_access(), session).await.unwrap();
         let claimed = if retry {
-            crate::goal::claim_retry_continuation_from_access(
+            gents_observe::goal::claim_retry_continuation_from_access(
                 f.agent_access(),
                 &before,
                 &last_parent,
@@ -2065,8 +2084,12 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
             )
             .await
         } else {
-            crate::goal::claim_continuation_from_access(f.agent_access(), &before, &last_parent)
-                .await
+            gents_observe::goal::claim_continuation_from_access(
+                f.agent_access(),
+                &before,
+                &last_parent,
+            )
+            .await
         };
         assert!(claimed.expect("MAX-1 must permit one final sequence advance"));
         let exhausted = f.load_goal(f.agent_access(), session).await.unwrap();
@@ -2077,7 +2100,7 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
         );
         assert_eq!(exhausted.infrastructure_retry_count, Some(i64::from(retry)));
         let rejected = if retry {
-            crate::goal::claim_retry_continuation_from_access(
+            gents_observe::goal::claim_retry_continuation_from_access(
                 f.agent_access(),
                 &exhausted,
                 &blocked_parent,
@@ -2086,7 +2109,7 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
             )
             .await
         } else {
-            crate::goal::claim_continuation_from_access(
+            gents_observe::goal::claim_continuation_from_access(
                 f.agent_access(),
                 &exhausted,
                 &blocked_parent,
@@ -2147,7 +2170,7 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
     assert_eq!(completed.status, "complete");
     assert_eq!(completed.active_time_seconds, Some(73));
     assert!(completed.active_started_at.is_none());
-    crate::goal::refresh_goal_usage_from_access(f.agent_access(), &stale)
+    gents_observe::goal::refresh_goal_usage_from_access(f.agent_access(), &stale)
         .await
         .expect("stale usage observation must safely skip obsolete accounting writes");
     let after = f.load_goal(f.agent_access(), s2).await.unwrap();
@@ -2183,14 +2206,14 @@ async fn scenario_operator_resume_variants(f: &GoalFixture) {
     .await
     .unwrap();
     let (left, right) = nuclei::join!(
-        crate::goal::resume_goal_request(
+        gents_observe::goal::resume_goal_request(
             f.client_access(),
             &f.home.user,
             f.did(),
             s1,
             "concurrent-parent"
         ),
-        crate::goal::resume_goal_request(
+        gents_observe::goal::resume_goal_request(
             f.client_access(),
             &f.home.user,
             f.did(),
@@ -2234,7 +2257,7 @@ async fn scenario_operator_resume_variants(f: &GoalFixture) {
         "wrapup_requested: true, wrapup_completed: false",
     )
     .await;
-    let receipt = crate::goal::resume_goal_request(
+    let receipt = gents_observe::goal::resume_goal_request(
         f.client_access(),
         &f.home.user,
         f.did(),
@@ -2266,7 +2289,7 @@ async fn scenario_operator_resume_variants(f: &GoalFixture) {
         let session = format!("resume-same-second-{idx}");
         let (child_id, child_doc) =
             seed_same_second_canonical_goal_child(f, &session, parent_id, true).await;
-        let receipt = crate::goal::resume_goal_request(
+        let receipt = gents_observe::goal::resume_goal_request(
             f.client_access(),
             &f.home.user,
             f.did(),
@@ -2594,11 +2617,13 @@ async fn scenario_foreign_collisions_and_restart_recovery(f: &GoalFixture) {
     )
     .await
     .unwrap();
-    assert!(
-        crate::goal::claim_continuation_from_access(f.agent_access(), &goal, "parent-claimed")
-            .await
-            .unwrap()
-    );
+    assert!(gents_observe::goal::claim_continuation_from_access(
+        f.agent_access(),
+        &goal,
+        "parent-claimed"
+    )
+    .await
+    .unwrap());
     assert!(goal_children_in_session(f.agent_access(), s4)
         .await
         .is_empty());
@@ -2625,7 +2650,7 @@ async fn scenario_foreign_collisions_and_restart_recovery(f: &GoalFixture) {
     )
     .await
     .unwrap();
-    assert!(crate::goal::claim_retry_continuation_from_access(
+    assert!(gents_observe::goal::claim_retry_continuation_from_access(
         f.agent_access(),
         &goal,
         "parent-claimed-wrapup-retry",
@@ -3046,7 +3071,7 @@ async fn scenario_token_budget_wrapup_and_failed_wrapup_retries(f: &GoalFixture)
 }
 
 async fn scenario_usage_limits_and_passed_resets(f: &GoalFixture) {
-    let (openrouter_reason, _, _) = crate::goal::blocked_turn::permit_recorded(
+    let (openrouter_reason, _, _) = gents_observe::goal::blocked_turn::permit_recorded(
         r#"HttpError: Invalid status code 402 Payment Required with message: {"error":{"code":402,"message":"Insufficient credits. Add more using https://openrouter.ai/credits"}}"#,
         chrono::Utc::now(),
     );
@@ -3361,7 +3386,7 @@ async fn scenario_readiness_defer_and_race(f: &GoalFixture) {
             let waiting = serde_json::to_value(
                 f.wait_for_goal(session, &mut source, "recorded readiness wait", |goal| {
                     goal.last_failure.as_deref().is_some_and(|r| {
-                        r.starts_with(crate::goal::GOAL_READINESS_WAIT_PREFIX)
+                        r.starts_with(gents_observe::goal::GOAL_READINESS_WAIT_PREFIX)
                             && Some(r) != previous.as_deref()
                     })
                 })
@@ -3434,7 +3459,7 @@ async fn scenario_readiness_defer_and_race(f: &GoalFixture) {
         .await
         .unwrap();
         let (mut source, _tx) = f.ready_source().await;
-        for round in 1..=(crate::goal::MAX_INFRASTRUCTURE_RETRIES as usize + 1) {
+        for round in 1..=(gents_observe::goal::MAX_INFRASTRUCTURE_RETRIES as usize + 1) {
             next_intent(&mut source, &format!("round {round}")).await;
             let children = goal_children_in_session(f.agent_access(), session).await;
             assert_eq!(children.len(), round);
@@ -3536,7 +3561,7 @@ async fn scenario_readiness_defer_and_race(f: &GoalFixture) {
         )
         .await
         .unwrap();
-        assert!(crate::goal::claim_continuation_from_access(
+        assert!(gents_observe::goal::claim_continuation_from_access(
             f.agent_access(),
             &goal,
             "parent-claimed-waits"

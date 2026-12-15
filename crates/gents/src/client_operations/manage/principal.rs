@@ -1,4 +1,4 @@
-pub use gents_observe::client_operations::manage::principal::*;
+use gents_observe::client_operations::manage::principal::*;
 #[cfg(test)]
 mod editor;
 
@@ -380,7 +380,7 @@ mod tests {
                     json!({"system_prompt":"edited","tools_id":if case.input.context_valid { "tools" } else { "missing-tools" }}),
                 )?,
             };
-            let admission = crate::operations::agent::observe(
+            let admission = gents_session::operations::agent::observe(
                 &access,
                 owner,
                 std::slice::from_ref(&binding.agent_did),
@@ -391,14 +391,14 @@ mod tests {
                 .transact_write("test.agent_context.atomic", |txn| {
                     let (agent, binding, admission, patch) = (&agent, &binding, &admission, &patch);
                     Box::pin(async move {
-                        crate::operations::agent::put_in_txn(
+                        gents_session::operations::agent::put_in_txn(
                             txn,
                             owner,
                             admission,
                             agent,
                             Some(binding.clone()),
                             Some(patch),
-                            &gents_tools::surface::SelfConfigProcessCeiling::default(),
+                            &gents_session::surface_root::SelfConfigProcessCeiling::default(),
                         )
                         .await
                         .map_err(anyhow::Error::new)

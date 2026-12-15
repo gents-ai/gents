@@ -6,8 +6,6 @@ use gents_protocol::operations::NextCall;
 use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
 
-pub use gents_inference::accounts::{request_usage_reads, snapshot, AccountSnapshot, UsageReads};
-
 /// A refused inference operation, shown with the command that corrects it.
 #[derive(Debug)]
 pub struct InferenceFailure {

@@ -24,7 +24,7 @@ pub(crate) async fn install(args: PluginInstallArgs) -> Result<()> {
         !manifest.metadata.plugins.is_empty(),
         "{namespace}/{name} carries no plugins; install the whole pack with gents config pack install"
     );
-    let source = gents_pack::pack::PackSource::Registry {
+    let source = gents_protocol::operations::pack::PackSource::Registry {
         namespace: pack.namespace.clone(),
         name: pack.name.clone(),
         version: pack.version.clone(),

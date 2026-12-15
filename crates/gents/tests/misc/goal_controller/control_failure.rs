@@ -24,7 +24,7 @@ async fn goal_control_failures_pause_after_two_retries_even_with_generated_text(
     .await
     .unwrap();
     let (mut source, _snapshot) = source_for_agent(&db, &agent).await;
-    for retry in 0..=gents_automation::goal::MAX_INFRASTRUCTURE_RETRIES {
+    for retry in 0..=gents_observe::goal::MAX_INFRASTRUCTURE_RETRIES {
         failed_control_as(
             &access,
             &agent,
@@ -45,7 +45,7 @@ async fn goal_control_failures_pause_after_two_retries_even_with_generated_text(
             db.node_identity.did(),
         )
         .await;
-        if retry == gents_automation::goal::MAX_INFRASTRUCTURE_RETRIES {
+        if retry == gents_observe::goal::MAX_INFRASTRUCTURE_RETRIES {
             let paused = wait_for_goal_transition_as(
                 &access,
                 &db.node,
@@ -71,7 +71,7 @@ async fn goal_control_failures_pause_after_two_retries_even_with_generated_text(
                     .is_err()
             );
             assert_eq!(goal_children_from_access(&access).await.len() as i64, retry);
-            let recovered = gents_automation::goal::resume_goal_request(
+            let recovered = gents_observe::goal::resume_goal_request(
                 &db.client_access(&user),
                 &user,
                 db.node_identity.did(),

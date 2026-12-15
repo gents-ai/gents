@@ -380,7 +380,7 @@ pub fn change_summary(
     format!("{collection} {target_id}: {fields}")
 }
 
-pub use gents_session::agent_operations::StagedAttempt;
+pub(crate) use gents_session::agent_operations::StagedAttempt;
 
 /// The attempt a configuration write carries, with the request facts its
 /// provenance reads.

@@ -175,8 +175,12 @@ async fn generated_plugin_call_access_cases_drive_bind_admission() {
         gents_pack::plugin::store::write_record(home.path(), &record).unwrap();
         let folder = tempfile::tempdir().unwrap();
         if let Some(granted) = &case.input.granted {
-            gents_pack::plugin::allowed::add(home.path(), folder.path(), granted.parse().unwrap())
-                .unwrap();
+            gents_documents::plugin_allowed::add(
+                home.path(),
+                folder.path(),
+                granted.parse().unwrap(),
+            )
+            .unwrap();
         }
         let input = call_access_input(folder.path(), case.input.sets_write_field);
         let call = record

@@ -59,8 +59,8 @@ pub async fn load_session_investigation(
             )
             .await
             {
-                Ok(usage) => super::super::ParentAuditUsageObservation::Available { usage },
-                Err(error) => super::super::ParentAuditUsageObservation::Unavailable {
+                Ok(usage) => gents_session::usage::title_audit_usage::ParentAuditUsageObservation::Available { usage },
+                Err(error) => gents_session::usage::title_audit_usage::ParentAuditUsageObservation::Unavailable {
                     parent_request_doc_id: request.doc_id.clone(),
                     parent_request_id: request.request_id.clone(),
                     error: gents_protocol::error_chain::ErrorChain(&error).to_string(),

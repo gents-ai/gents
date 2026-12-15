@@ -11,7 +11,7 @@ async fn dropped_wait_without_volatile_handle_settles_through_terminal_parent_ow
                 "dropped-wait",
                 BackgroundToolRegistry::default(),
                 BackgroundExecutionRegistry::default(),
-                gents_automation::lifecycle_hooks::composition(),
+                gents_observe::lifecycle_hooks::composition(),
             )
             .await;
             let gents_toolcalls::test_support::background_hook::BudgetHookFixture {

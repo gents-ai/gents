@@ -181,7 +181,7 @@ pub struct PluginService {
     pub skip_when: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
-pub use gents_protocol::operations::pack::BindAccess;
+pub(crate) use gents_protocol::operations::pack::BindAccess;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]

@@ -288,7 +288,7 @@ fn apply_effective_bash(
     policy
 }
 
-pub use gents_session::surface_root::resolve_effective_tool_root;
+use gents_session::surface_root::resolve_effective_tool_root;
 
 pub(super) fn dedupe_agent_targets(
     values: Vec<gents_documents::AgentTargetDocument>,

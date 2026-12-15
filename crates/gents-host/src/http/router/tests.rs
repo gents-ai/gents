@@ -1244,8 +1244,8 @@ async fn status_lifecycle_is_starting_until_serve_marks_it_ready() {
             .expect("status body");
         let body = serde_json::from_slice::<Value>(&body).expect("status json");
         assert_eq!(
-            body[gents_tools::plugin::approval::workspace::STATUS_SUPPORT_FIELD],
-            json!(gents_tools::plugin::approval::workspace::support()),
+            body[gents_session::plugin_approval::workspace::STATUS_SUPPORT_FIELD],
+            json!(gents_session::plugin_approval::workspace::support()),
         );
         body[gents_protocol::serve_lifecycle::STATUS_LIFECYCLE_FIELD].clone()
     }

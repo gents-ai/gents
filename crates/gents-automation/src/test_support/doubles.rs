@@ -289,7 +289,7 @@ impl MaterializerHandle for SpyMaterializer {
         let request_id = rendered_goal_objective
             .as_ref()
             .map(|_| {
-                crate::goal::task_goal_fire_identity(
+                gents_observe::goal::task_goal_fire_identity(
                     "did:test:spy-materializer",
                     &task.task_id,
                     durable_fire_key,
@@ -402,7 +402,7 @@ impl MaterializerHandle for SpyMaterializer {
         durable_fire_key: &str,
     ) -> Pin<Box<dyn Future<Output = anyhow::Result<Option<String>>> + Send + '_>> {
         let request_ids = self.materialized_request_ids.clone();
-        let request_id = crate::goal::task_goal_fire_identity(
+        let request_id = gents_observe::goal::task_goal_fire_identity(
             "did:test:spy-materializer",
             &task.task_id,
             durable_fire_key,

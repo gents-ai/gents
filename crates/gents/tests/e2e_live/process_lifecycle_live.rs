@@ -369,7 +369,7 @@ impl Processes {
             &self.live.node_did,
             &identities,
             if registered { &self.registry } else { &empty },
-            &gents_automation::goal::session_message::SessionGoals,
+            &gents_observe::goal::session_message::SessionGoals,
         )
         .await
         .unwrap();

@@ -12,8 +12,8 @@ use crate::runtime::node_readiness_publisher::{
     NodeReadinessPublisherHandle, NodeReadinessPublisherOwner,
 };
 use crate::runtime::storage_fault::StorageFaultObservation;
-use gents_automation::goal::GoalReconcileSettled;
 use gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
+use gents_observe::goal::GoalReconcileSettled;
 use gents_protocol::node_readiness::{ReconcilePhase, ReconcileResult};
 use gents_store::graphql::escape_graphql_string;
 
@@ -80,7 +80,7 @@ impl GoalReconcileSettled for RuntimeStatusHandle {
     async fn goal_reconcile_settled(&self) -> bool {
         let row = self.state.lock().await;
         !row.last_reconcile_result.is_empty()
-            && gents_automation::goal::goal_reconcile_settled(
+            && gents_observe::goal::goal_reconcile_settled(
                 Some(&row.reconcile_phase),
                 Some(&row.last_reconcile_result),
             )

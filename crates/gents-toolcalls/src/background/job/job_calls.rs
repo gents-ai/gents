@@ -23,10 +23,10 @@ use serde_json::{Map, Value};
 
 use crate::background::job::input::derive_children;
 use crate::background::status::{
-    load_caused_request_terminals, read_tool_output_slice_with_access, ProcessControlScope,
-    ReadToolOutputOutcome,
+    read_tool_output_slice_with_access, ProcessControlScope, ReadToolOutputOutcome,
 };
-use crate::call::lifecycle::CausedRequestTerminal;
+use gents_observe::job_view::final_output::load_caused_request_terminals;
+use gents_observe::job_view::CausedRequestTerminal;
 
 /// The invoking tool call a plugin's `job_calls` run for.
 #[derive(Clone)]

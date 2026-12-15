@@ -1,5 +1,5 @@
-use super::*;
 use anyhow::Result;
+use gents_observe::triggers::engine::durable::*;
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
 };
@@ -119,7 +119,7 @@ async fn retained_task_outcomes_follow_modeled_assignment_history() {
         let other = KeyIdentity::load_or_create(directory.path().join("other.key"), None).unwrap();
         let node_db = gents_store::test_support::TestStore::start_with_tool_policy(
             "retained-task-outcomes-follow-modeled-as",
-            crate::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
             Arc::new(gents_tools::surface::ToolCeiling::meta_only()),
         )
         .await;

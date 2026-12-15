@@ -685,7 +685,7 @@ async fn context_details_match_a_call_with_an_image() {
     .unwrap()
     .latest_context
     .unwrap();
-    let details = gents_tools::native::load_session_context_details(
+    let details = gents_session::usage::context_details::load_session_context_details(
         &home.user_access,
         home.node_did(),
         Some(home.user.did()),

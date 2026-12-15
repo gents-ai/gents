@@ -9,8 +9,8 @@ use nuclei::sync::{watch, Mutex};
 use super::slot_tools::{ActiveSnapshots, SlotTools};
 use crate::runtime::agent::daemon::{AgentDaemon, AgentDaemonInit};
 use crate::turn::completion_factory::build_admitted_model;
-use gents_automation::triggers::request_queue::RequestReceiver;
 use gents_inference::admission::AdmissionRegistry;
+use gents_observe::triggers::request_queue::RequestReceiver;
 use gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry;
 use gents_tools::surface::{ToolRuntimeContext, ToolSurface};
 

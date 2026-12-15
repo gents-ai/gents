@@ -200,7 +200,7 @@ impl ConfigCommandTool {
             let has_tools = self.categories.contains("tools");
             let has_files = self.process_ceiling.file_mode != gents_documents::FileToolMode::Off;
             let next = match argv.get(2).map(String::as_str) {
-                Some(target) => match gents_pack::plugin::ux::page::page_id(target) {
+                Some(target) => match gents_documents::ux_page::page_id(target) {
                     Some(id) if has_tools => json!({"argv": ["page", "lint"], "target_id": id}),
                     None if is_page_source_file(target) && has_files => {
                         json!({"argv": ["ux", "lint", target]})

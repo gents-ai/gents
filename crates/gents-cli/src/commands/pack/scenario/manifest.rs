@@ -37,7 +37,7 @@ pub(super) struct ScenarioManifest {
 pub(super) struct ScenarioAllowedFolder {
     pub(super) path: String,
     #[serde(default)]
-    pub(super) access: gents_pack::pack::BindAccess,
+    pub(super) access: gents_protocol::operations::pack::BindAccess,
 }
 
 fn default_timeout() -> u64 {

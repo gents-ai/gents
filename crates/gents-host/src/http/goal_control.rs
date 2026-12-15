@@ -16,7 +16,7 @@ pub async fn apply(
     let Some(runtime) = state.activation_runtime.get() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    gents_automation::goal::client_application::apply_http(
+    gents_observe::goal::client_application::apply_http(
         runtime.observation_node(),
         &runtime.runtime_node().identity,
         &actor,

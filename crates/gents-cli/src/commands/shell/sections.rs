@@ -3,10 +3,10 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Local};
+use gents_documents::plugin_allowed::AllowedDir;
+use gents_documents::ux_page::UxListing;
 use gents_observe::client_inference::AgentView;
-use gents_pack::pack::BindAccess;
-use gents_pack::plugin::allowed::AllowedDir;
-use gents_pack::plugin::ux::UxListing;
+use gents_protocol::operations::pack::BindAccess;
 use gents_shell::sample::{empty, MenuId, Tone};
 use gents_shell::source::{Doc, FormRef, MenuAct, MenuRow};
 use gents_store::collection::Collection;
@@ -177,7 +177,7 @@ where
     for document in documents {
         let tags: Vec<String> =
             serde_json::from_value(document["tags"].clone()).unwrap_or_default();
-        let group = match gents_pack::pack::pack_origin_from_tags(&tags) {
+        let group = match gents_documents::pack_origin::pack_origin_from_tags(&tags) {
             Ok(Some(pack)) => packs.entry(pack.to_string()).or_default(),
             Ok(None) | Err(_) => &mut rows,
         };
@@ -944,7 +944,7 @@ mod tests {
     fn ux_rows_say_where_they_came_from() {
         let listing = |id: &str, description: Option<&str>| UxListing {
             id: id.to_string(),
-            door: gents_pack::plugin::ux::UxDoor::Document,
+            door: gents_documents::ux_page::UxDoor::Document,
             file: format!("Page:{id}"),
             pack: None,
             description: description.map(str::to_string),

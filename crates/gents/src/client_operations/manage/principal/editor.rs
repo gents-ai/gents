@@ -1,6 +1,6 @@
 #[cfg(test)]
 use anyhow::Result;
-pub use gents_observe::client_operations::manage::principal::editor::*;
+use gents_observe::client_operations::manage::principal::editor::*;
 #[cfg(test)]
 use gents_store::config_client::ConfigAccess;
 

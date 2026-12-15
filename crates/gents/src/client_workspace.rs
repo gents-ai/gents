@@ -1,4 +1,4 @@
-pub use gents_observe::client_workspace::*;
+use gents_observe::client_workspace::*;
 
 #[cfg(test)]
 mod tests {
@@ -111,15 +111,16 @@ mod tests {
         assert_eq!(published_roots().await?, 0, "a refusal publishes nothing");
         assert_eq!(host_root().await?, serde_json::Value::Null);
 
-        let partial = gents_tools::surface::set_workspace_root_with_readers(
-            &access,
-            node_did,
-            &root_path,
-            None,
-            true,
-            std::slice::from_ref(&agent.agent_did),
-        )
-        .await?;
+        let partial =
+            gents_session::surface_root::root_publication::set_workspace_root_with_readers(
+                &access,
+                node_did,
+                &root_path,
+                None,
+                true,
+                std::slice::from_ref(&agent.agent_did),
+            )
+            .await?;
         assert_eq!(published_roots().await?, 1);
         assert_eq!(host_root().await?, serde_json::Value::Null);
 

@@ -38,14 +38,14 @@ async fn a_script_spawned_by_a_script_cannot_call_tools() {
         "script-recursion",
         registry,
         executions.clone(),
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     bind_admitted_deadline(&fixture).await;
     fixture
         .hook
         .bind_tool_surface(Arc::new(gents_tools::native::build_background_tools(
-            gents_tools::surface::BackgroundToolConfig {
+            gents_session::surface_root::selection::BackgroundToolConfig {
                 allowlist: vec!["plugin".into()],
                 timeouts: Default::default(),
                 limit: Default::default(),
@@ -117,7 +117,7 @@ async fn a_script_spawned_by_a_script_cannot_call_tools() {
 async fn the_timeline_reads_a_script_child_in_every_state() {
     let (fixture, [completed, pending, running, cancelled]) = script_with_children(
         "script-timeline-states",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let rows = timeline(&fixture).await;
@@ -164,7 +164,7 @@ async fn the_timeline_reads_a_script_child_in_every_state() {
 async fn one_unreadable_script_child_is_marked_and_the_timeline_still_loads() {
     let (fixture, [completed, pending, _running, _cancelled]) = script_with_children(
         "script-timeline-unreadable",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     // The child's recorded identity no longer matches its canonical arguments.
@@ -229,7 +229,7 @@ async fn background_plugin_keeps_the_selected_tool_surface() {
         "script-background",
         registry,
         Default::default(),
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     bind_admitted_deadline(&fixture).await;

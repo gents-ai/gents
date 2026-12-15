@@ -527,7 +527,7 @@ mod tests {
     async fn native_schema_evidence_grades_indexes_relations_and_wrong_contracts() {
         let node_db = gents_store::test_support::TestStore::start(
             "native-schema-evidence-grades-indexes-re",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let node = node_db.node.clone();
@@ -606,7 +606,7 @@ mod tests {
     async fn view_and_migration_expectations_grade_live_schema_captures() {
         let node_db = gents_store::test_support::TestStore::start(
             "schema-matches-view-migration",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let access = ConfigAccess::local_as(

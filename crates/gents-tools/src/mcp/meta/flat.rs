@@ -2,7 +2,7 @@ use super::{CallToolArgs, CallToolTool, MetaToolContext};
 use gents_documents::{RemoteToolStyle, RemoteTools};
 use gents_loop::tool::{BoxFuture, Tool, ToolDefinition, ToolDyn, ToolError};
 
-pub use gents_session::mcp::flat_tool_name;
+use gents_session::mcp::flat_tool_name;
 
 pub fn selected_remote_identity(
     name: &str,

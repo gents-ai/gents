@@ -67,7 +67,7 @@ pub struct JobStepState {
     pub guest: Option<Value>,
 }
 
-pub use gents_observe::job_view::read_pin;
+pub(crate) use gents_observe::job_view::read_pin;
 use gents_observe::job_view::read_record;
 
 async fn write_record(

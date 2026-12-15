@@ -1,6 +1,6 @@
 use anyhow::Result;
-use gents_automation::goal::continuation::goal_continuation_identity;
-use gents_automation::goal::*;
+use gents_observe::goal::continuation::goal_continuation_identity;
+use gents_observe::goal::*;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::request_admission::SIGNED_REQUEST_FIELDS;
 use gents_protocol::row::AgentRequestRow;
@@ -16,7 +16,7 @@ use gents_toolcalls::call::lifecycle::admission_fixture::{
 };
 use gents_toolcalls::call::lifecycle::SpawnedBackgroundToolAdmission;
 
-use gents_automation::goal::operator_resume_test_support::*;
+use gents_observe::goal::operator_resume_test_support::*;
 
 async fn verified_client_lifecycle(
     fixture: &Fixture,
@@ -69,15 +69,11 @@ fn publication_outcome(result: &Result<ClaimedPublication>, commit: bool) -> Str
             "unavailable"
         }
         Err(error) => match gents_protocol::error_chain::find_map_source(&**error, |cause| {
-            cause.downcast_ref::<gents_automation::goal::continuation::ContinuationRefusal>()
+            cause.downcast_ref::<gents_observe::goal::continuation::ContinuationRefusal>()
         }) {
-            Some(gents_automation::goal::continuation::ContinuationRefusal::Denied(_)) => "denied",
-            Some(gents_automation::goal::continuation::ContinuationRefusal::Illegal(_)) => {
-                "illegal"
-            }
-            Some(gents_automation::goal::continuation::ContinuationRefusal::Conflict(_)) => {
-                "conflict"
-            }
+            Some(gents_observe::goal::continuation::ContinuationRefusal::Denied(_)) => "denied",
+            Some(gents_observe::goal::continuation::ContinuationRefusal::Illegal(_)) => "illegal",
+            Some(gents_observe::goal::continuation::ContinuationRefusal::Conflict(_)) => "conflict",
             None => panic!("untyped claimed publication failure: {error:#}"),
         },
     }

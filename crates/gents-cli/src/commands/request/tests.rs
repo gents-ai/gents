@@ -27,7 +27,7 @@ fn output_envelope(output: CliOutputObservation) -> RequestOutputEnvelope {
 }
 
 fn show_snapshot(
-    blocked: Option<gents_automation::goal::blocked_turn::BlockedTurn>,
+    blocked: Option<gents_observe::goal::blocked_turn::BlockedTurn>,
 ) -> RequestShowSnapshot {
     let row = json!({
         "request_id": "request", "lifecycle_state": "failed",
@@ -48,10 +48,10 @@ fn show_snapshot(
 
 fn usage_limit(
     resets_at: Option<chrono::DateTime<chrono::Utc>>,
-) -> gents_automation::goal::blocked_turn::BlockedTurn {
-    gents_automation::goal::blocked_turn::BlockedTurn {
-        reason: gents_automation::goal::blocked_turn::BlockedReason::UsageLimit,
-        account: Some(gents_automation::goal::blocked_turn::BlockedAccount {
+) -> gents_observe::goal::blocked_turn::BlockedTurn {
+    gents_observe::goal::blocked_turn::BlockedTurn {
+        reason: gents_observe::goal::blocked_turn::BlockedReason::UsageLimit,
+        account: Some(gents_observe::goal::blocked_turn::BlockedAccount {
             label: "label-b".into(),
             provider: "claude-subscription".into(),
         }),

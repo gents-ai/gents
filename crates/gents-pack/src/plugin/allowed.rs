@@ -4,11 +4,13 @@ use super::bound::BindFileError;
 use super::BoundDir;
 use crate::pack::BindAccess;
 
-pub use gents_documents::plugin_allowed::{
-    add, canonical_target, ensure_mount_safe, file, grant_at_least, is_protected, list,
-    own_folder_grant, prepare_answered_grant, prepare_grant, protect, protected, put_entry,
-    reject_gents_home, remove, resolve, user_home, write_permission_file, AllowedDir,
-    CommandProtection, PathChanged, Resolved, Scope,
+#[cfg(test)]
+use gents_documents::plugin_allowed::{
+    add, file, grant_at_least, list, protected, remove, resolve, write_permission_file, AllowedDir,
+    CommandProtection, Scope,
+};
+pub(crate) use gents_documents::plugin_allowed::{
+    ensure_mount_safe, is_protected, reject_gents_home, Resolved,
 };
 
 /// The digests of the core pack archives this build carries: Lean

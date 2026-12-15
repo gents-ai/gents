@@ -32,9 +32,7 @@ use gents_session::workspace::request_workspace_cwd;
 use gents_store::config_client::{ConfigAccess, ConfigRead};
 use gents_store::graphql::escape_graphql_string;
 
-pub use gents_observe::job_view::{
-    chain_of, derive_children, derive_children_for_jobs, derive_children_in_txn,
-};
+pub(crate) use gents_observe::job_view::{chain_of, derive_children, derive_children_in_txn};
 
 async fn read<T>(reader: &impl ConfigRead, document: &str, collection: &str) -> Result<Vec<T>>
 where
@@ -900,10 +898,12 @@ pub(crate) mod tests {
         let access = agent_access(&node);
         let first = vec!["first-row".into(), "first-row".into()];
         let second = vec!["second-row".into()];
-        let children =
-            super::derive_children_for_jobs(&access, &[(&first, 5), (&second, 64), (&[], 0)])
-                .await
-                .unwrap();
+        let children = gents_observe::job_view::derive_children_for_jobs(
+            &access,
+            &[(&first, 5), (&second, 64), (&[], 0)],
+        )
+        .await
+        .unwrap();
         assert_eq!(children.len(), 3);
         for (index, request_id, bytes, truncated) in
             [(0, "first-child", 5, true), (1, "second-child", 12, false)]
@@ -943,7 +943,7 @@ pub(crate) mod tests {
         }
         let access = ConfigAccess::local(node.clone());
         let chain = vec!["chain-row".into()];
-        let error = super::derive_children_for_jobs(&access, &[(&chain, 64)])
+        let error = gents_observe::job_view::derive_children_for_jobs(&access, &[(&chain, 64)])
             .await
             .unwrap_err();
         assert!(

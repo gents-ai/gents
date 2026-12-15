@@ -16,11 +16,9 @@ pub mod session_index;
 pub mod skill_pointer;
 pub mod surface;
 pub mod task_hooks;
-pub use gents_session::task_run;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
 pub mod tools_rebinding;
-pub use gents_session::defra_tools::ux_data;
 pub mod ux_preview;
 
 #[cfg(test)]

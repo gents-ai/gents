@@ -1,4 +1,4 @@
-pub use gents_observe::client_operations::manage::*;
+use gents_observe::client_operations::manage::*;
 
 mod behavior;
 mod inference;

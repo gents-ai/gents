@@ -38,7 +38,7 @@ async fn job_rows_keep_child_request_id_none() {
         tool_name: Some("workflow".into()),
         await_mode: AwaitMode::Background,
         job_pin: true,
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await
@@ -91,7 +91,7 @@ async fn job_rows_keep_child_request_id_none() {
 async fn fetches_complete_inference_provenance() {
     let node_db = gents_store::test_support::TestStore::start(
         "fetches-complete-inference-provenance",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -188,7 +188,7 @@ async fn call_rows_carry_the_serving_account() {
     let (fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "timeline-account-labels".into(),
         start_running: false,
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await
@@ -378,7 +378,7 @@ async fn fetches_native_goal_history_without_projecting_usage_only_commits() {
     use gents_store::identity::NodeIdentity;
     let node_db = gents_documents::test_support::SignedHome::start(
         "fetches-native-goal-history-without-proj",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let binding = gents_inference::test_support::default_agent(&node_db).await;
@@ -432,7 +432,7 @@ async fn fetches_native_goal_history_without_projecting_usage_only_commits() {
         .unwrap();
     let request_doc = gents_store::graphql::created_doc_id(&response, "AgentRequest").unwrap();
     access.write("test.timeline_terminal", &format!(r#"mutation {{ update_AgentRequest(docID: "{}", input: {{lifecycle_state: "completed"}}) {{_docID}} }}"#, gents_store::graphql::escape_graphql_string(&request_doc))).await.unwrap();
-    let active = gents_automation::goal::seed_goal_from_access(
+    let active = gents_observe::goal::seed_goal_from_access(
         &access,
         root.did(),
         "session-goal-history",
@@ -444,7 +444,7 @@ async fn fetches_native_goal_history_without_projecting_usage_only_commits() {
     .await
     .expect("create goal");
     assert!(
-        gents_automation::goal::update_goal_fields_if_status_from_access(
+        gents_observe::goal::update_goal_fields_if_status_from_access(
             &access,
             &active,
             gents_protocol::goal_status::GoalStatus::Active,
@@ -454,7 +454,7 @@ async fn fetches_native_goal_history_without_projecting_usage_only_commits() {
         .expect("write usage"),
         "the usage-only commit under test must be written"
     );
-    gents_automation::goal::seed_goal_from_access(
+    gents_observe::goal::seed_goal_from_access(
         &access,
         root.did(),
         "session-goal-history",

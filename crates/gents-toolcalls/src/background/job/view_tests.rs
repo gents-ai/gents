@@ -5,7 +5,6 @@ use gents_protocol::job::{
 };
 use serde_json::{json, Value};
 
-use super::{list_jobs, load_job_view, JobFilter, JobKey, StateFilter};
 use crate::background::job::admit::Refusal;
 use crate::background::job::driver::tests::{pinned_job_row, settle_row, start_running};
 use crate::background::job::driver::{load_lifecycle, settle_plugin_job, Settlement};
@@ -13,12 +12,13 @@ use crate::background::job::input::tests::{
     agent_did, live_settings, new_job, node_did, request_as, ChildRequest, Job,
 };
 use crate::background::job::records::{read_pin, read_progress, write_pin_in_txn};
-use crate::background::status::ProcessControlScope;
 use crate::call::lifecycle::admission_fixture::{
     fixture_job_pin, published_admission, PublishedAdmissionOptions,
 };
+use gents_observe::job_view::{list_jobs, load_job_view, JobFilter, JobKey, StateFilter};
 use gents_protocol::job::keys::{job_session_id, job_spawn_key};
 use gents_protocol::tool_call::AwaitMode;
+use gents_session::tool_control::background_status::ProcessControlScope;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 
@@ -397,7 +397,7 @@ fn explicit_database_denial_is_not_an_unavailable_or_missing_job() {
         ),
     );
     assert_eq!(
-        super::unavailable_view(gents_store::views::ViewError::Execute(error)),
+        gents_observe::job_view::unavailable_view(gents_store::views::ViewError::Execute(error)),
         JobReadError::PermissionDenied
     );
 }

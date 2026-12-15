@@ -9,7 +9,8 @@ use gents_documents::task_delivery::TriggerKind;
 
 pub mod command;
 pub(crate) mod deferred_delivery;
-pub mod durable;
+#[cfg(test)]
+mod durable_retained_tests;
 pub(crate) mod event_delivery;
 pub mod event_source;
 pub mod goal_source;
@@ -84,7 +85,7 @@ fn trigger_prompt_header(intent: &FireIntent) -> String {
     header + "]"
 }
 
-pub use gents_observe::triggers::engine::trigger_display_body;
+use gents_observe::triggers::engine::durable;
 
 pub struct FireIntent {
     pub trigger_id: Option<String>,
@@ -121,7 +122,7 @@ impl FireIntent {
     }
 }
 
-pub use gents_observe::triggers::engine::MaterializeBudgetExhausted;
+use gents_observe::triggers::engine::MaterializeBudgetExhausted;
 
 #[derive(Debug, thiserror::Error)]
 #[error("fire already admitted as {request_id}")]

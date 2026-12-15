@@ -121,7 +121,7 @@ async fn client_output_snapshot_reads_full_retained_window_without_widening_mode
         .await
         .unwrap()
         .is_none());
-    let scope = crate::background::status::ProcessControlScope {
+    let scope = gents_session::tool_control::background_status::ProcessControlScope {
         request_id: "next".into(),
         session_id: session_id.clone(),
         node_did: node_did.clone(),
@@ -1820,7 +1820,7 @@ async fn remote_presentations_persist_the_same_selected_identity() {
         bind_interruptible_request(&hook, &format!("remote-request-{index}"), &session).await;
         let name = match style {
             RemoteToolStyle::Flat => {
-                gents_tools::mcp::meta::flat_tool_name("selected-service", "inspect")
+                gents_session::mcp::flat_tool_name("selected-service", "inspect")
             }
             RemoteToolStyle::Discovery => "call_tool".into(),
         };

@@ -65,7 +65,7 @@ pub use removal::{
 const RECORD: &str = "PackInstallation";
 const HISTORY_LIMIT: usize = 32;
 
-pub use gents_protocol::operations::pack::{InstalledPack, PackSource};
+pub(crate) use gents_protocol::operations::pack::{InstalledPack, PackSource};
 
 pub(crate) trait PackSourceExt: Sized {
     fn of_local_name(name: &crate::pack::local::LocalName<'_>) -> Self;
@@ -1977,7 +1977,7 @@ pub async fn remove_pack(
         .await
 }
 
-pub use gents_documents::views::packs::{installed_pack_row, list_installed_packs};
+pub(crate) use gents_documents::views::packs::{installed_pack_row, list_installed_packs};
 
 pub async fn read_installed_pack(
     access: &ConfigAccess,
@@ -1985,7 +1985,9 @@ pub async fn read_installed_pack(
     coordinate: &str,
 ) -> Result<Option<InstalledPack>> {
     let rows = access
-        .read_view(&crate::views::InstalledPacks::new(owner).coordinate(coordinate))
+        .read_view(
+            &gents_documents::views::packs::InstalledPacks::new(owner).coordinate(coordinate),
+        )
         .await?;
     anyhow::ensure!(
         rows.len() <= 1,

@@ -12,16 +12,14 @@ async fn goal_tool_uses_its_owner_when_composed() {
         "script-goal",
         Default::default(),
         Default::default(),
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     bind_admitted_deadline(&fixture).await;
     let hook = fixture
         .hook
         .with_goal_tool_authority(true, false)
-        .with_goal_tools(Arc::new(
-            gents_automation::goal::goal_tools::GoalToolAnswers,
-        ));
+        .with_goal_tools(Arc::new(gents_observe::goal::goal_tools::GoalToolAnswers));
     accept_hook_tool_call(&hook, "script", "plugin", "{}", None).await;
     assert!(matches!(
         hook.on_tool_call(
@@ -65,7 +63,7 @@ async fn a_stopped_invocation_times_out_the_child_it_left_running() {
         "script-timeout-child",
         Default::default(),
         Default::default(),
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     bind_admitted_deadline(&fixture).await;

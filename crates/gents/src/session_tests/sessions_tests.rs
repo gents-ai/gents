@@ -10,7 +10,7 @@ async fn retry_frontier_matches_lean_admission() {
     };
     let signed_home = gents_documents::test_support::SignedHome::start(
         "retry-frontier",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let binding = gents_inference::test_support::default_agent(&signed_home).await;

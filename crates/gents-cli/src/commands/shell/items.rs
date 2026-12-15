@@ -241,7 +241,7 @@ fn opening(request: &AgentRequestRow, body: &str, id: &str) -> Option<Vec<ChatLi
             trigger_id,
             trigger_kind,
         } => {
-            let whole = gents_automation::triggers::engine::trigger_display_body(request)?;
+            let whole = gents_observe::triggers::engine::trigger_display_body(request)?;
             let header = &content[..content.len() - whole.len()];
             let task = header.split_once("task:").map(|(_, rest)| rest);
             let task = task.and_then(|rest| rest.split(" · ").next());

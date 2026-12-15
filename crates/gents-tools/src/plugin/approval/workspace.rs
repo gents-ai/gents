@@ -11,17 +11,16 @@ pub use command::{authorize_command, writable_root as command_writable_root};
 pub(crate) use file::authorize_file_mutation;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) use gents_session::plugin_approval::workspace::command_context_home;
-pub use gents_session::plugin_approval::workspace::{
-    allowed_scope, approval_gate_active, binding_route, consume_decision, context,
-    default_review_task, for_request, preferences_file, resolve, review_task_is_eligible,
-    review_task_matches_selection, review_task_policy, revoke_commands, save_mode, support,
-    validate_binding, within_workspace, Binding, BindingAction, BindingDecision, BindingError,
-    Context, Mode, Preference, ReviewInvocation, ReviewTaskSelection, Reviewer, Scope,
-    SelectionChanged, SelectionError, Settings, Support, WorkspaceKey, CONTRACT_VERSION,
-    STATUS_SUPPORT_FIELD,
+pub(crate) use gents_session::plugin_approval::workspace::{
+    binding_route, context, validate_binding, Binding, BindingAction, BindingDecision,
+    BindingError, Context, Mode,
 };
-#[cfg(any(test, feature = "test-fixtures"))]
-pub use gents_session::plugin_approval::workspace::{command_grant, has_command_grant};
+#[cfg(test)]
+pub(crate) use gents_session::plugin_approval::workspace::{
+    command_grant, default_review_task, for_request, has_command_grant, preferences_file, resolve,
+    revoke_commands, save_mode, ReviewInvocation, ReviewTaskSelection, Reviewer, SelectionChanged,
+    Settings, WorkspaceKey,
+};
 
 #[derive(Clone, Debug)]
 pub struct ActionConsent(pub gents_session::plugin_approval::workspace::ActionConsent);
@@ -85,9 +84,9 @@ pub async fn consent_binding(
     interactive: bool,
     session_id: Option<String>,
 ) -> Result<bool> {
-    use super::{Consent, Request};
+    use gents_session::plugin_approval::{ask, consent, Consent, Request, WAIT};
 
-    let bounds = crate::runtime_context::tool_execution_bounds(call, super::WAIT);
+    let bounds = crate::runtime_context::tool_execution_bounds(call, WAIT);
     let deadline = bounds.deadline_at.context("approval deadline is missing")?;
     let remaining = deadline
         .signed_duration_since(chrono::Utc::now())
@@ -118,9 +117,9 @@ pub async fn consent_binding(
         let allowed = match route {
             Route::Allow => true,
             Route::Deny => false,
-            Route::Ask | Route::Review => match super::consent(interactive) {
+            Route::Ask | Route::Review => match consent(interactive) {
                 Consent::Deny => false,
-                Consent::Ask => super::ask(approval, home, &request, remaining).await?,
+                Consent::Ask => ask(approval, home, &request, remaining).await?,
             },
         };
         ensure_open()?;

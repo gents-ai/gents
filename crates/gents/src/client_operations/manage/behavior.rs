@@ -1,4 +1,4 @@
-pub use gents_observe::client_operations::manage::behavior::*;
+use gents_observe::client_operations::manage::behavior::*;
 #[cfg(test)]
 mod client_signed_tests;
 #[cfg(test)]
@@ -84,7 +84,10 @@ mod tests {
             let profile = serde_json::from_value(json!({
                 "node_did":owner,"profile_id":"profile","backend_id":"backend","model_name":"model","reasoning_effort":"high"
             }))?;
-            super::super::profile::upsert_inference_profile_on(&access, &profile).await?;
+            gents_observe::client_operations::manage::profile::upsert_inference_profile_on(
+                &access, &profile,
+            )
+            .await?;
             let agent = serde_json::from_value(json!({
                 "node_did":owner,"agent_did":review.agent_did,"creation_nonce":review.creation_nonce,
                 "inference_profile_id":"profile"
@@ -98,9 +101,11 @@ mod tests {
         }))?;
         assert!(upsert_agent_on(&access, &invalid).await.is_err());
         assert!(
-            super::super::profile::delete_inference_profile_on(&access, &alpha, "profile")
-                .await
-                .is_err()
+            gents_observe::client_operations::manage::profile::delete_inference_profile_on(
+                &access, &alpha, "profile"
+            )
+            .await
+            .is_err()
         );
         let target = json!({
             "node_did":alpha,"target_id":"target","target_node_did":alpha,"agent_did":review,"name":"reviewer"
@@ -130,7 +135,10 @@ mod tests {
             1
         );
         assert_eq!(
-            super::super::profile::delete_inference_profile_on(&access, &beta, "profile").await?,
+            gents_observe::client_operations::manage::profile::delete_inference_profile_on(
+                &access, &beta, "profile"
+            )
+            .await?,
             1
         );
         assert!(delete_agent_on(&access, &alpha, review).await.is_err());
@@ -156,7 +164,11 @@ mod tests {
         let fallback_profile = serde_json::from_value(json!({
             "node_did":alpha,"profile_id":"fallback","backend_id":"backend","model_name":"model"
         }))?;
-        super::super::profile::upsert_inference_profile_on(&access, &fallback_profile).await?;
+        gents_observe::client_operations::manage::profile::upsert_inference_profile_on(
+            &access,
+            &fallback_profile,
+        )
+        .await?;
         let fallback = runtime.provision_agent().await;
         let fallback_agent = serde_json::from_value(json!({
             "node_did":alpha,"agent_did":fallback.agent_did,"creation_nonce":fallback.creation_nonce,
@@ -201,7 +213,7 @@ mod tests {
                 .await?;
             if default == review {
                 assert!(delete_agent_on(&access, alpha, review).await.is_err());
-                let disable = super::super::principal::patch_config_components_on(
+                let disable = gents_observe::client_operations::manage::principal::patch_config_components_on(
                     &access,
                     alpha,
                     &[(
@@ -220,7 +232,10 @@ mod tests {
         }
         assert_eq!(delete_agent_on(&access, &alpha, review).await?, 1);
         assert_eq!(
-            super::super::profile::delete_inference_profile_on(&access, &alpha, "profile").await?,
+            gents_observe::client_operations::manage::profile::delete_inference_profile_on(
+                &access, &alpha, "profile"
+            )
+            .await?,
             1
         );
         runtime.shutdown().await;

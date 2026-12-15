@@ -17,7 +17,7 @@ pub mod reference;
 /// a whole app, and the webview reads it whole.
 pub const MAX_MODULE_BYTES: usize = 16 * 1024 * 1024;
 
-pub use gents_documents::ux_page::{digest_of, UxContributions, UxDoor, UxListing, UxModule};
+pub(crate) use gents_documents::ux_page::{digest_of, UxModule};
 
 fn read_bounded(file: &Located, what: &str) -> Result<String> {
     let path = file.path();

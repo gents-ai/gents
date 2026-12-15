@@ -52,7 +52,7 @@ async fn canonical_publication_wakes_whatever_goal_owns_the_session() {
         .unwrap();
         let goal = match status {
             Some(status) => Some(
-                gents_automation::goal::seed_goal_from_access(
+                gents_observe::goal::seed_goal_from_access(
                     &access,
                     db.node_did(),
                     &parent.session_id,
@@ -79,7 +79,7 @@ async fn canonical_publication_wakes_whatever_goal_owns_the_session() {
         assert_eq!(queue_rows(&db, &parent.session_id).await.len(), 2, "{name}");
         let after = access
             .transact_readonly("test.goal_wake_after", |txn| {
-                Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+                Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                     txn,
                     db.node_did(),
                     &parent.session_id,

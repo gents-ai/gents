@@ -256,7 +256,7 @@ async fn admit_observed_event(node: &Arc<defra_node::Node>, intent: &FireIntent)
             let fire = &fire;
             let mutation = &mutation;
             Box::pin(async move {
-                super::super::durable::stage_fire_request(txn, fire, mutation)
+                gents_observe::triggers::engine::durable::stage_fire_request(txn, fire, mutation)
                     .await
                     .map(|_| ())
             })
@@ -313,7 +313,7 @@ async fn admit_selected_event(
     )
     .await
     .unwrap();
-    let prepared = super::super::durable::PreparedFire {
+    let prepared = gents_observe::triggers::engine::durable::PreparedFire {
         receipt: fire,
         target_existing: false,
         create_session: false,
@@ -321,7 +321,7 @@ async fn admit_selected_event(
         replace_prior: false,
         event_source_generation: intent.event_source_generation.clone(),
     };
-    let result = crate::triggers::engine::durable::write_trigger_delivery_with_identity(
+    let result = gents_observe::triggers::engine::durable::write_trigger_delivery_with_identity(
         node,
         identity::Did::new(agent.did()).unwrap(),
         &prepared,

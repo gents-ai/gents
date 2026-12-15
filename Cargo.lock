@@ -5496,7 +5496,7 @@ version = "1.0.0-rc8"
 dependencies = [
  "anyhow",
  "clap",
- "gents",
+ "gents-observe",
  "gents-session",
  "gents-store",
  "nuclei",

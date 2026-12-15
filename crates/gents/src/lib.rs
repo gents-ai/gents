@@ -16,10 +16,12 @@ pub mod support;
 pub mod client_test_support;
 
 pub mod client_admin;
-pub mod client_operations;
-pub mod client_runtime;
-pub use gents_observe::client_tools;
-pub mod client_workspace;
+#[cfg(test)]
+mod client_operations;
+#[cfg(test)]
+mod client_runtime;
+#[cfg(test)]
+mod client_workspace;
 pub mod core_packs;
 
 mod claude_request_context;

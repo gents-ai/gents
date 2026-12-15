@@ -17,7 +17,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
     let dir = tempfile::tempdir().unwrap();
     let db = gents_store::test_support::TestStore::start(
         "workspace-recovery-successor",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = db.node.clone();
@@ -284,7 +284,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         std::fs::read_to_string(parent_overlay.cwd.join("unfinished.txt")).unwrap(),
         "existing durable work\n"
     );
-    gents_automation::goal::seed_goal_from_access(
+    gents_observe::goal::seed_goal_from_access(
         &access,
         did,
         &parent.session_id,
@@ -361,7 +361,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         skills: Vec::new(),
         oauth_pool: Vec::new(),
     });
-    let (dispatcher, _executor) = gents_automation::triggers::request_queue::request_queue();
+    let (dispatcher, _executor) = gents_observe::triggers::request_queue::request_queue();
     let snapshot = Arc::new(ActiveRuntimeSnapshot {
         placement_basis: Default::default(),
         placement_bodies: Default::default(),

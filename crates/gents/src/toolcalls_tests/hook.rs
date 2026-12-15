@@ -25,14 +25,14 @@ mod worker_release;
 #[nuclei::test]
 async fn goal_completion_shares_output_gate_and_preserves_operator_override() {
     use crate::runtime::agent::output_obligation::{ActiveOutputObligation, OutputObligationGate};
-    use gents_automation::goal::load_canonical_goal;
     use gents_documents::{WriteToolOutputObligation, WriteToolOutputObligationScope};
+    use gents_observe::goal::load_canonical_goal;
     use gents_protocol::goal_status::GoalStatus;
 
     // The hook's session is signed by the runtime it runs as.
     let db = gents_store::test_support::TestStore::start(
         "goal-output-gate",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = db.node.clone();
@@ -40,9 +40,7 @@ async fn goal_completion_shares_output_gate_and_preserves_operator_override() {
     let mut hook =
         DefraSessionHook::with_identity(node.clone(), identity.did(), FailurePolicy::default())
             .with_goal_tool_authority(true, false)
-            .with_goal_tools(Arc::new(
-                gents_automation::goal::goal_tools::GoalToolAnswers,
-            ));
+            .with_goal_tools(Arc::new(gents_observe::goal::goal_tools::GoalToolAnswers));
     // The hook acts as the runtime that signs its session and requests.
     hook.actor = Some(identity::Did::new(identity.did()).unwrap());
     assert!(matches!(
@@ -251,7 +249,7 @@ async fn dispatch_receipt_scripts_bind_call_hook_under_both_persistence_policies
         for policy in [FailurePolicy::FailOpen, FailurePolicy::FailClosed] {
             let node_db = gents_store::test_support::TestStore::start(
                 "dispatch-receipt-scripts-bind-call-hook-",
-                gents_automation::lifecycle_hooks::composition(),
+                gents_observe::lifecycle_hooks::composition(),
             )
             .await;
             let node = node_db.node.clone();

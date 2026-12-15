@@ -419,7 +419,7 @@ async fn find(home: &Path, node_did: &str) -> Result<RuntimeConnection, String> 
 /// new request to it. Answers the desktop's toast, or `Couldn't request access: <reason>`.
 async fn request(home: &Path, address: &str) -> Result<String, String> {
     let requested = async {
-        let connection = gents::client_runtime::runtime_connection_at(address).await?;
+        let connection = gents_observe::client_runtime::runtime_connection_at(address).await?;
         let (node, graphql) = (&connection.node_did, &connection.graphql);
         let endpoint = gents_service::home_state::remote_graphql_endpoint(home, node, graphql);
         let endpoint = endpoint

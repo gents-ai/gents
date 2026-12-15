@@ -136,10 +136,8 @@ fn preamble_no_targets_block_when_empty() {
 #[nuclei::test]
 async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_active() {
     use gents_loop::test_support::fixed_tool::FixedTool;
-    use gents_tools::surface::{
-        AgentToolSurfaceConfig, CustomToolFactory, ResolvedToolSelection, ToolCeiling,
-        ToolRuntimeContext,
-    };
+    use gents_session::surface_root::selection::{CustomToolFactory, ResolvedToolSelection};
+    use gents_tools::surface::{AgentToolSurfaceConfig, ToolCeiling, ToolRuntimeContext};
 
     let signed_home = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("prompt-hidden-tools").await,

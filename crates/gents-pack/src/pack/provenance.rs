@@ -5,8 +5,10 @@ use gents_documents::PackConfig;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 
-pub use gents_documents::pack_origin::{
-    ensure_origin_owned, pack_origin_from_tags, pack_origin_tag, PackOriginError,
+#[cfg(test)]
+use gents_documents::pack_origin::PackOriginError;
+pub(crate) use gents_documents::pack_origin::{
+    ensure_origin_owned, pack_origin_from_tags, pack_origin_tag,
 };
 
 pub(super) async fn apply_pack_documents(

@@ -58,7 +58,7 @@ where
             &state,
             DesktopOpRequest::PackInstalled {
                 home: None,
-                node_installed,
+                node_installed: Some(node_installed),
                 registry,
             },
         )
@@ -72,11 +72,13 @@ where
             core.local_home_operator_endpoint(&node_did, &home)
                 .map_err(|error| failed(error.into()))?,
         );
-        gents_documents::views::packs::list_installed_packs(&access, &node_did)
-            .await
-            .map_err(failed)?
+        Some(
+            gents_documents::views::packs::list_installed_packs(&access, &node_did)
+                .await
+                .map_err(failed)?,
+        )
     } else {
-        Vec::new()
+        None
     };
     desktop_op::run(
         &app,

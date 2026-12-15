@@ -1,5 +1,3 @@
-pub use gents_session::surface_root::tenant_ceiling::*;
-
 #[cfg(test)]
 mod conformance {
     use std::collections::BTreeSet;

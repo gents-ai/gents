@@ -1,4 +1,4 @@
-pub use gents_session::operations::agent::*;
+use gents_session::operations::agent::*;
 
 #[cfg(test)]
 mod tests {
@@ -21,7 +21,7 @@ mod tests {
             "contexts":[{"node_did":owner,"context_id":"context","system_prompt":"initial","tools_id":"tools"}]
         }))
         .unwrap();
-        crate::client_operations::apply_config_components_on(&access, &seed)
+        gents_observe::client_operations::apply_config_components_on(&access, &seed)
             .await
             .unwrap();
         let mut agent: Agent = serde_json::from_value(json!({

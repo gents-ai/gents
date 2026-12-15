@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use gents::{DocumentRuntimeOptions, Gents};
 use gents_documents::{AgentTools, IntegrationTools, PluginToolRef, Tools};
+use gents_observe::job_view::view::{load_job_view, JobKey};
 use gents_pack::pack::archive::{pack_dir, PackArchive};
 use gents_pack::pack::{
     install_prepared_document_pack_with_options, load_pack_config, prepare_document_pack_install,
@@ -13,7 +14,6 @@ use gents_toolcalls::background::job::job::{
     JobControlRequest, JobEffects, JobGuestPin, JobPolicy, JobReadError, JobSpawn, JobStepOutput,
     JobView, PluginJobSettings,
 };
-use gents_toolcalls::background::job::view::{load_job_view, JobKey};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 

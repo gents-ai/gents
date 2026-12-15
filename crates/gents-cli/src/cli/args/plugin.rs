@@ -106,7 +106,7 @@ pub(crate) struct PluginDirsAddArgs {
     #[arg(help = "Folder or file to allow")]
     pub(crate) path: PathBuf,
     #[arg(long, default_value = "read", help = "read or read_write")]
-    pub(crate) access: gents_pack::pack::BindAccess,
+    pub(crate) access: gents_protocol::operations::pack::BindAccess,
     #[arg(long, help = "Home to write the list to; defaults to ~/.gents")]
     pub(crate) home: Option<PathBuf>,
 }

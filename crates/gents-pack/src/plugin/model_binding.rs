@@ -14,7 +14,7 @@ use gents_loop::openai_wire::OpenAiWireApi;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 
-pub use gents_protocol::operations::pack::ModelBinding;
+pub(crate) use gents_protocol::operations::pack::ModelBinding;
 
 pub struct ModelEndpoint {
     pub url: String,

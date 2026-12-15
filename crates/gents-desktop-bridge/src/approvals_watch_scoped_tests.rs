@@ -280,7 +280,7 @@ async fn changing_permissions_cancels_the_waiting_question() {
 #[test]
 fn command_question_reports_execution_network_without_changing_approval_policy() {
     use crate::plugin_access::{ApprovalSubjectView, PluginApprovalView};
-    use gents_tools::native::{CommandExecutionMode as Mode, CommandNetworkMode as Network};
+    use gents_loop::tool_policy::{CommandExecutionMode as Mode, CommandNetworkMode as Network};
 
     let fixture = Workspace::new();
     for mode in [

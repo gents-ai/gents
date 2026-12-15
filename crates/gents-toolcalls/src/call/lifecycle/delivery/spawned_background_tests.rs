@@ -958,7 +958,7 @@ async fn background_bridge_completion_closes_its_source_and_notifies_without_a_s
     bridge = reloaded;
     assert!(bridge
         .settle_session_message(
-            &crate::call::lifecycle::CausedRequestTerminal::Completed {
+            &gents_observe::job_view::CausedRequestTerminal::Completed {
                 output: final_bytes.into()
             },
             None,
@@ -1100,7 +1100,7 @@ async fn concurrent_background_bridge_completion_replays_one_exact_closure() {
     let mut second = load().await.unwrap().expect("second admitted bridge");
     first.inherit_signer(&bridge).unwrap();
     second.inherit_signer(&bridge).unwrap();
-    let one_result = crate::call::lifecycle::CausedRequestTerminal::Completed {
+    let one_result = gents_observe::job_view::CausedRequestTerminal::Completed {
         output: "one result".into(),
     };
     let (left, right) = nuclei::join!(
@@ -1115,7 +1115,7 @@ async fn concurrent_background_bridge_completion_replays_one_exact_closure() {
     replay.inherit_signer(&bridge).unwrap();
     assert!(!replay
         .settle_session_message(
-            &crate::call::lifecycle::CausedRequestTerminal::Completed {
+            &gents_observe::job_view::CausedRequestTerminal::Completed {
                 output: "one result".into()
             },
             None,
@@ -1124,7 +1124,7 @@ async fn concurrent_background_bridge_completion_replays_one_exact_closure() {
         .unwrap());
     assert!(replay
         .settle_session_message(
-            &crate::call::lifecycle::CausedRequestTerminal::Completed {
+            &gents_observe::job_view::CausedRequestTerminal::Completed {
                 output: "different result".into()
             },
             None,

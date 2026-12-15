@@ -70,7 +70,7 @@ pub(super) async fn load(
     access
         .transact_readonly("request.wake_input", |txn| {
             Box::pin(async move {
-                let mut assignments = gents_automation::goal::load_request_assignment_scopes(
+                let mut assignments = gents_observe::goal::load_request_assignment_scopes(
                     txn,
                     &request.node_did,
                     &request.session_id,

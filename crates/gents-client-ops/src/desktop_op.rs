@@ -189,15 +189,17 @@ pub async fn execute(edge: &edge::Edge, request: DesktopOpRequest) -> DesktopOpR
             registry,
         } => {
             run_pinned(edge, move || async move {
-                from_anyhow(
-                    outdated_packs_with_installed(
+                let result = match (home, node_installed) {
+                    (Some(home), None) => packs::installed(home, registry).await,
+                    (home, node_installed) => outdated_packs_with_installed(
                         home.as_deref(),
-                        node_installed,
+                        node_installed.unwrap_or_default(),
                         registry.as_deref(),
                     )
                     .await
                     .map(|packs| json!({ "packs": packs })),
-                )
+                };
+                from_anyhow(result)
             })
             .await
         }
@@ -467,5 +469,121 @@ mod tests {
         };
         assert_eq!(value["registry"], "https://registry.example");
         assert_eq!(value["signed_out"], false);
+    }
+
+    #[nuclei::test]
+    async fn pack_installed_without_connected_core_reads_node_pack_installations() {
+        let edge = gents_store::test_support::test_edge();
+        let home = tempfile::tempdir().unwrap();
+        let desktop_root = tempfile::tempdir().unwrap();
+        let response = execute(
+            &edge,
+            DesktopOpRequest::EnsureStandardHome {
+                home: home.path().to_path_buf(),
+                desktop_root: desktop_root.path().to_path_buf(),
+                node_name: "default".into(),
+                tool_ceiling: "readonly".into(),
+                tool_root: None,
+                store_key_custody: "file".into(),
+                default_packs: false,
+                registry: None,
+            },
+        )
+        .await;
+        assert!(
+            matches!(response, DesktopOpResponse::Ok { .. }),
+            "expected Ok from EnsureStandardHome, got {response:?}"
+        );
+
+        let init: Value = serde_json::from_slice(
+            &std::fs::read(gents_store::local::home::init_config_path(home.path())).unwrap(),
+        )
+        .unwrap();
+        let node_did = init["node_did"].as_str().unwrap().to_owned();
+        let scope = crate::args::ScopeArgs {
+            home: Some(home.path().to_path_buf()),
+            graphql: None,
+            node_did: None,
+        };
+        let (access, owner) = crate::pack::resolve_scope_owner(&scope).await.unwrap();
+        assert_eq!(owner, node_did);
+        for (coordinate, version, digest_char) in [
+            ("acme/doc_only_pack", "1.2.3", "a"),
+            ("acme/versioned_pack", "2.0.0", "b"),
+        ] {
+            let input = json!({
+                "node_did": owner,
+                "coordinate": coordinate,
+                "version": version,
+                "digest": format!("sha256:{}", digest_char.repeat(64)),
+                "explicit": true,
+                "plugin_store": false,
+            });
+            access
+                .transact_write("test.pack_installation.create", |txn| {
+                    let input = &input;
+                    Box::pin(async move {
+                        txn.execute_client_signed_create(
+                            "mutation($input: PackInstallationMutationInputArg!) { create_PackInstallation(input: $input) { _docID } }",
+                            &json!({ "input": input }),
+                            gents_protocol::schemas::PACK_INSTALLATION,
+                        )
+                        .await
+                        .map(|_| ())
+                    })
+                })
+                .await
+                .unwrap();
+        }
+        if let Some(node) = access.local_node() {
+            node.shutdown().await.unwrap();
+        }
+        drop(access);
+
+        gents_pack::pack::write_home_install(
+            home.path(),
+            &gents_pack::pack::HomePackInstall {
+                coordinate: "acme/versioned_pack".into(),
+                version: "1.0.0".into(),
+                digest: format!("sha256:{}", "c".repeat(64)),
+                has_documents: true,
+                assets: "packs/versioned_pack".into(),
+                plugins: Vec::new(),
+                dependency_assets: Vec::new(),
+                installed_via: None,
+                installed_at: "2026-01-01T00:00:00Z".into(),
+                source: None,
+                source_history: Vec::new(),
+                created_collections: Vec::new(),
+                pack_identity: Default::default(),
+            },
+        )
+        .unwrap();
+
+        let response = execute(
+            &edge,
+            DesktopOpRequest::PackInstalled {
+                home: Some(home.path().to_path_buf()),
+                node_installed: None,
+                registry: Some("http://127.0.0.1:1".into()),
+            },
+        )
+        .await;
+        let DesktopOpResponse::Ok { value } = response else {
+            panic!("expected Ok from PackInstalled with node_installed: None, got {response:?}");
+        };
+        let packs = value["packs"].as_array().expect("packs array");
+        assert!(
+            packs
+                .iter()
+                .any(|pack| pack["pack"] == "acme/doc_only_pack" && pack["installed"] == "1.2.3"),
+            "expected node-only PackInstallation to be returned, got: {packs:?}"
+        );
+        assert!(
+            packs
+                .iter()
+                .any(|pack| pack["pack"] == "acme/versioned_pack" && pack["installed"] == "2.0.0"),
+            "expected node PackInstallation version 2.0.0 to take precedence over filesystem version 1.0.0, got: {packs:?}"
+        );
     }
 }

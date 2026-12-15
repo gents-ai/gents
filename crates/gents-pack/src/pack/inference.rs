@@ -11,7 +11,7 @@ use gents_documents::{InferenceBackend, InferenceProfile, PackConfig};
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 
-pub use gents_documents::pack_origin::PackInferenceProfileOption;
+pub(crate) use gents_documents::pack_origin::PackInferenceProfileOption;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SlotBindingError {

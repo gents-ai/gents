@@ -1,4 +1,4 @@
-pub use gents_observe::client_operations::manage::task::*;
+use gents_observe::client_operations::manage::task::*;
 
 #[cfg(test)]
 mod tests {
@@ -36,7 +36,7 @@ mod tests {
             prepare_access_review_task_on(&access, owner, agent, None).await?,
             id
         );
-        let mut task = gents_tools::plugin::approval::workspace::default_review_task(owner, agent);
+        let mut task = gents_session::plugin_approval::workspace::default_review_task(owner, agent);
         assert_eq!(task.task_id, id.task_id);
         task.prompt_template = "Ask about changes outside the requested project.".into();
         upsert_task_on(&access, &task).await?;
@@ -202,7 +202,7 @@ mod tests {
         let binding = home.provision_agent().await;
         let agent = binding.agent_did.as_str();
         let default_task =
-            gents_tools::plugin::approval::workspace::default_review_task(&owner, agent);
+            gents_session::plugin_approval::workspace::default_review_task(&owner, agent);
         let mut tenant_task = serde_json::to_value(&default_task)?;
         tenant_task
             .as_object_mut()

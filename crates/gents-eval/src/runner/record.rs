@@ -130,7 +130,7 @@ mod tests {
     async fn thirty_two_trials_record_over_http_without_losing_completions_or_verdicts() {
         let (db, _user, access) = gents_documents::test_support::SignedHome::start(
             "thirty-two-trials-record-over-http",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await
         .into_parts();

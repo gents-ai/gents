@@ -39,7 +39,7 @@ pub(crate) async fn export(args: ExportArgs) -> Result<()> {
     let filter = match args.filter {
         Some(raw) => {
             let value: Value = serde_json::from_str(&raw).context("parsing --filter as JSON")?;
-            let rendered = gents_tools::builtin::defra_query::render_filter(&value)?;
+            let rendered = gents_session::defra_tools::defra_query::render_filter(&value)?;
             rendered[1..rendered.len() - 1].to_owned()
         }
         None => String::new(),

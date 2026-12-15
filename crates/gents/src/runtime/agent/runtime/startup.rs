@@ -12,7 +12,7 @@ use crate::runtime::status::RuntimeStatusHandle;
 use gents_inference::admission::AdmissionRegistry;
 use gents_inference::backends::registry;
 use gents_protocol::node_readiness::ReconcilePhase;
-use gents_tools::mcp::health::ServiceHealthMap;
+use gents_session::mcp::health::ServiceHealthMap;
 use gents_tools::surface::ToolRuntimeContext;
 
 mod lifecycle_coordinator;
@@ -335,7 +335,7 @@ async fn run_agent_owned(
         Some(agent.runtime_node_arc().identity.clone()),
     )
     .with_plugins(agent.plugins().clone())
-    .with_tasks(Arc::new(gents_automation::triggers::task_run::TaskRuns))
+    .with_tasks(Arc::new(gents_observe::triggers::task_run::TaskRuns))
     .with_registry_url(agent.registry_url().map(str::to_owned))
     .with_usage_cache(agent.usage_cache().clone())
     .with_native_executables(agent.native_executables().clone());

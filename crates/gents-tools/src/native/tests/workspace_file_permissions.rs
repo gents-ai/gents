@@ -138,7 +138,7 @@ impl Fixture {
         assert!(approval::pending_requests(self.home.path())
             .unwrap()
             .is_empty());
-        assert!(gents_pack::plugin::allowed::list(self.home.path())
+        assert!(gents_documents::plugin_allowed::list(self.home.path())
             .unwrap()
             .is_empty());
     }
@@ -449,7 +449,7 @@ async fn replacing_a_pending_creation_parent_with_a_symlink_invalidates_consent(
 async fn operator_file_aliases_cannot_be_read_or_changed_with_full_access() {
     use crate::native::args::ReadFileArgs;
     let fixture = Fixture::new(Some(workspace::Mode::FullAccess));
-    gents_pack::plugin::allowed::protect(fixture.home.path());
+    gents_documents::plugin_allowed::protect(fixture.home.path());
     let settings = workspace::preferences_file(fixture.home.path());
     let original = std::fs::read(&settings).unwrap();
     let alias = fixture.key.path.join("project-settings.json");
@@ -514,7 +514,7 @@ async fn operator_file_aliases_cannot_be_read_or_changed_with_full_access() {
 async fn ordinary_project_hard_links_remain_readable_and_editable() {
     use crate::native::args::ReadFileArgs;
     let fixture = Fixture::new(Some(workspace::Mode::FullAccess));
-    gents_pack::plugin::allowed::protect(fixture.home.path());
+    gents_documents::plugin_allowed::protect(fixture.home.path());
     let path = fixture.key.path.join("source.txt");
     let alias = fixture.key.path.join("alias.txt");
     std::fs::write(&path, "hello world").unwrap();
@@ -563,7 +563,7 @@ async fn ordinary_project_hard_links_remain_readable_and_editable() {
 async fn write_only_project_files_remain_overwritable() {
     use std::os::unix::fs::PermissionsExt;
     let fixture = Fixture::new(Some(workspace::Mode::FullAccess));
-    gents_pack::plugin::allowed::protect(fixture.home.path());
+    gents_documents::plugin_allowed::protect(fixture.home.path());
     let path = fixture.key.path.join("write-only.txt");
     std::fs::write(&path, "original").unwrap();
     let original = std::fs::metadata(&path).unwrap().permissions();

@@ -1,4 +1,4 @@
-pub use gents_observe::client_operations::manage::inference::*;
+use gents_observe::client_operations::manage::inference::*;
 
 #[cfg(test)]
 mod tests {

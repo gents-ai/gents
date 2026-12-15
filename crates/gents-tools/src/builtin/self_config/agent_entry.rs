@@ -7,9 +7,6 @@ use gents_session::agent_operations::{
     agent_apply_access, create_params, receipt_text, recovery_for, requested_operation,
     AgentApplyError, AgentApplySeams, AgentCaller, AttemptStager,
 };
-pub use gents_session::agent_operations::{
-    apply_agent_in_txn, observe_admission, ObservedAdmission,
-};
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
 

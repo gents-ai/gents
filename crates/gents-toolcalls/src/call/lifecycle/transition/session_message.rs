@@ -1,6 +1,6 @@
 use super::*;
 
-pub use gents_observe::job_view::CausedRequestTerminal;
+pub(crate) use gents_observe::job_view::CausedRequestTerminal;
 
 impl ToolCallLifecycle {
     pub async fn settle_session_message(

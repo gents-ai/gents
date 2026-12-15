@@ -55,7 +55,7 @@ pub struct ContextReductionEvidence {
     pub compacted_through_sequence: Option<i64>,
 }
 
-pub use gents_session::usage::LastRequestContextSnapshot;
+pub(crate) use gents_session::usage::LastRequestContextSnapshot;
 
 /// Identity the snapshot is scoped to. Every persisted row the tool reads must
 /// belong to this node, this agent and this session; a node-wide scan would

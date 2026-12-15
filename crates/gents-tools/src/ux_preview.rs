@@ -26,9 +26,10 @@ use serde_json::{json, Value};
 
 use self::browser::{Browser, Cdp, Event};
 use self::report::{Audit, ConsoleEntry, DoorCall, PageStatus, ThemeReport, UxPreviewReport};
-use super::ux_data::{self, UxDataCall};
+use gents_documents::ux_page::{self, UxListing, UxModule};
 use gents_fs_runner::beneath::{Intent, Located};
-use gents_pack::plugin::ux::{self, UxListing, UxModule};
+use gents_pack::plugin::ux;
+use gents_session::defra_tools::ux_data::{self, UxDataCall};
 use gents_store::config_client::ConfigAccess;
 
 const AUDIT_JS: &str = include_str!("ux_preview/audit.js");
@@ -96,11 +97,11 @@ pub struct PreviewTarget {
 impl PreviewTarget {
     /// A page document, previewed under its own declared data grants.
     pub fn page(page: &gents_documents::PageDocument) -> Result<Self> {
-        let listing = ux::page::listing(page)?;
+        let listing = ux_page::listing(page)?;
         Ok(Self {
             label: listing.id.clone(),
             file: listing.file.clone(),
-            module: ux::page::module(page),
+            module: ux_page::module(page),
             listing: Some(listing),
         })
     }
@@ -111,10 +112,10 @@ fn declared_plugin_id(listing: &UxListing) -> &str {
 }
 
 fn normalize_page_listing_id(id: &str) -> Option<String> {
-    if ux::page::page_id(id).is_some() {
+    if ux_page::page_id(id).is_some() {
         Some(id.to_owned())
     } else if gents_documents::is_snake_case_name(id) {
-        Some(ux::page::listing_id(id))
+        Some(ux_page::listing_id(id))
     } else {
         None
     }
@@ -128,9 +129,9 @@ async fn page_listing_named(
     let Some(listing_id) = normalize_page_listing_id(id) else {
         return Ok(None);
     };
-    ux::page::find_optional(access, node_did, &listing_id)
+    ux_page::find_optional(access, node_did, &listing_id)
         .await?
-        .map(|page| ux::page::listing(&page))
+        .map(|page| ux_page::listing(&page))
         .transpose()
 }
 
@@ -142,7 +143,7 @@ pub async fn resolve_target(
     target: &str,
 ) -> Result<PreviewTarget> {
     if let Some(listing_id) = normalize_page_listing_id(target) {
-        if let Some(page) = ux::page::find_optional(access, node_did, &listing_id).await? {
+        if let Some(page) = ux_page::find_optional(access, node_did, &listing_id).await? {
             return PreviewTarget::page(&page);
         }
     }

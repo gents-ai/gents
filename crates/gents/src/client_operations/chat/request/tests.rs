@@ -47,7 +47,7 @@ async fn goal_backed_desktop_submission_commits_goal_claim_and_signed_request_to
             options,
         )
         .await?;
-        gents_automation::operations::goal::start(
+        gents_observe::operations::goal::start(
             &access,
             node_did,
             &gents_protocol::operations::goal::GoalStartInput {

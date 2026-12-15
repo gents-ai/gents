@@ -29,8 +29,11 @@ pub enum DesktopOpRequest {
     PackInstalled {
         #[serde(default)]
         home: Option<PathBuf>,
+        /// Pre-read node installations from a connected desktop client's
+        /// authenticated User access; `None` resolves the local home's node in
+        /// the sidecar when `home` is initialized.
         #[serde(default)]
-        node_installed: Vec<InstalledPack>,
+        node_installed: Option<Vec<InstalledPack>>,
         #[serde(default)]
         registry: Option<String>,
     },

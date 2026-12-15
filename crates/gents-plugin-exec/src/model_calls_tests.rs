@@ -10,12 +10,11 @@ use crate::executor::PluginExecutor;
 use crate::rounds::{drive, HostCalls, Round};
 use crate::test_support::doubles::{FailingModelResolver, FixedModelResolver, PanicModelResolver};
 use gents_documents::InferenceProfile;
-use gents_pack::plugin::model_binding::{
-    endpoint_for, AccessModels, ModelBinding, ModelEndpoint, ModelResolver,
-};
+use gents_pack::plugin::model_binding::{endpoint_for, AccessModels, ModelEndpoint, ModelResolver};
 use gents_pack::plugin::store::{self, InstalledPlugin};
 use gents_pack::plugin::test_fixtures::{asking_plugin_wat, installed_plugin};
 use gents_pack::plugin::{PluginBudget, PluginOutcome, PluginVerdict};
+use gents_protocol::operations::pack::ModelBinding;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
 

@@ -221,7 +221,7 @@ pub(super) async fn handle_request(
             json(
                 packs::ux_data_call(
                     access,
-                    gents_tools::ux_data::UxDataCall {
+                    gents_session::defra_tools::ux_data::UxDataCall {
                         ux: request.ux,
                         node_did: request.node_did,
                         surface: request.surface,
@@ -600,7 +600,7 @@ pub(super) async fn handle_request(
             )?;
             let access = fixture.desktop_core().operator_access(&request.node_did)?;
             json(serde_json::to_value(
-                gents::client_workspace::select_agent_workspace_root(
+                gents_observe::client_workspace::select_agent_workspace_root(
                     &access,
                     &request.node_did,
                     &request.agent_did,
