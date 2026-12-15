@@ -8,7 +8,7 @@ use crate::cli::*;
 use crate::commands::refusal::Refusal;
 use crate::config_writes::ConfigAccess;
 use crate::print_json;
-use gents::operations::skill::{SkillImport, SkillSourceRoot, SkillWrite};
+use gents_session::operations::skill::{SkillImport, SkillSourceRoot, SkillWrite};
 
 async fn access(graphql: &str) -> Result<ConfigAccess> {
     Ok(ConfigAccess::Graphql(
@@ -65,7 +65,7 @@ pub(super) async fn skill_add(args: SkillAddArgs) -> Result<()> {
         enabled: args.enabled,
     };
     let access = access(&args.graphql).await?;
-    let receipt = gents::operations::skill::save(
+    let receipt = gents_session::operations::skill::save(
         &access,
         &SkillWrite {
             owner: &args.node_did,
@@ -88,17 +88,21 @@ pub(super) async fn skill_add(args: SkillAddArgs) -> Result<()> {
 
 pub(super) async fn skill_list(args: SkillListArgs) -> Result<()> {
     let skills =
-        gents::operations::skill::list(&access(&args.graphql).await?, &args.node_did).await?;
+        gents_session::operations::skill::list(&access(&args.graphql).await?, &args.node_did)
+            .await?;
     print_json(&json!({ "node_did": args.node_did, "count": skills.len(), "skills": skills }))
 }
 
 pub(super) async fn skill_show(args: SkillShowArgs) -> Result<()> {
     let access = access(&args.graphql).await?;
-    let owner =
-        gents::operations::skill::resolve_owner(&access, args.node_did.as_deref(), &args.skill_id)
-            .await
-            .map_err(refused)?;
-    let skill = gents::operations::skill::get(&access, &owner, &args.skill_id)
+    let owner = gents_session::operations::skill::resolve_owner(
+        &access,
+        args.node_did.as_deref(),
+        &args.skill_id,
+    )
+    .await
+    .map_err(refused)?;
+    let skill = gents_session::operations::skill::get(&access, &owner, &args.skill_id)
         .await
         .map_err(refused)?;
     print_json(&skill)
@@ -106,11 +110,14 @@ pub(super) async fn skill_show(args: SkillShowArgs) -> Result<()> {
 
 pub(super) async fn skill_rm(args: SkillRefArgs) -> Result<()> {
     let access = access(&args.graphql).await?;
-    let owner =
-        gents::operations::skill::resolve_owner(&access, args.node_did.as_deref(), &args.skill_id)
-            .await
-            .map_err(refused)?;
-    let receipt = gents::operations::skill::delete(&access, &owner, &args.skill_id)
+    let owner = gents_session::operations::skill::resolve_owner(
+        &access,
+        args.node_did.as_deref(),
+        &args.skill_id,
+    )
+    .await
+    .map_err(refused)?;
+    let receipt = gents_session::operations::skill::delete(&access, &owner, &args.skill_id)
         .await
         .map_err(refused)?;
     print_json(&json!({
@@ -122,11 +129,14 @@ pub(super) async fn skill_rm(args: SkillRefArgs) -> Result<()> {
 
 pub(super) async fn skill_set_enabled(args: SkillRefArgs, enabled: bool) -> Result<()> {
     let access = access(&args.graphql).await?;
-    let owner =
-        gents::operations::skill::resolve_owner(&access, args.node_did.as_deref(), &args.skill_id)
-            .await
-            .map_err(refused)?;
-    let receipt = gents::operations::skill::save(
+    let owner = gents_session::operations::skill::resolve_owner(
+        &access,
+        args.node_did.as_deref(),
+        &args.skill_id,
+    )
+    .await
+    .map_err(refused)?;
+    let receipt = gents_session::operations::skill::save(
         &access,
         &SkillWrite {
             owner: &owner,
@@ -226,9 +236,9 @@ pub(super) async fn skill_import(args: SkillImportArgs) -> Result<()> {
             node_binding: None,
         };
         let result = if args.dry_run {
-            gents::operations::skill::preview_import(&access, &import).await
+            gents_session::operations::skill::preview_import(&access, &import).await
         } else {
-            gents::operations::skill::import(&access, &import).await
+            gents_session::operations::skill::import(&access, &import).await
         };
         match result {
             Ok(receipt) => imported.push(json!({
@@ -346,7 +356,8 @@ fn render_openai_yaml(skill: &Value) -> Result<Option<String>> {
 
 pub(super) async fn skill_export(args: SkillExportArgs) -> Result<()> {
     let skills =
-        gents::operations::skill::list(&access(&args.graphql).await?, &args.node_did).await?;
+        gents_session::operations::skill::list(&access(&args.graphql).await?, &args.node_did)
+            .await?;
 
     let mut exported = Vec::new();
     for skill in &skills {

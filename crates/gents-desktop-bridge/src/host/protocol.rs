@@ -128,7 +128,7 @@ pub enum ClientCommand {
         node_did: String,
         collection: String,
         id: String,
-        revision: gents::client_operations::ConfigEditorRevision,
+        revision: gents_observe::client_operations::ConfigEditorRevision,
         content: String,
     },
     #[serde(rename = "client_action_catalog")]

@@ -4,9 +4,11 @@ mod claimed_request;
 #[cfg(test)]
 pub(crate) mod doubles;
 pub mod lineage_fixtures;
+mod mixed_signing_store;
 
 pub use agent_home::AgentHome;
 pub use claimed_request::{ClaimedRequest, ClaimedRequestBuilder, Stage};
+pub use mixed_signing_store::MixedSigningStore;
 
 /// An explicitly empty set of lifecycle plugins, for a test below the bundled
 /// plugins whose code reaches no lifecycle point. A test that reaches one

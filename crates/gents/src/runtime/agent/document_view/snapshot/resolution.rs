@@ -12,7 +12,8 @@ use std::sync::Arc;
 use crate::runtime::agent::tool_selection_from_document;
 use gents_automation::triggers::runtime_snapshot::UnavailableAgent;
 use gents_documents::AgentToolConfig;
-use gents_tools::surface::{AgentWithTools, ResolvedToolSelection, ToolSurface};
+use gents_session::surface_root::selection::ResolvedToolSelection;
+use gents_tools::surface::{AgentWithTools, ToolSurface};
 
 type AgentContextDocuments = (
     Option<gents_documents::AgentContext>,

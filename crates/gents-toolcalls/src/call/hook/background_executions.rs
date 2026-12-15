@@ -784,7 +784,7 @@ impl BackgroundExecutionRegistry {
         requester_did: Option<&str>,
         tool_call_id: &str,
     ) -> anyhow::Result<Option<serde_json::Value>> {
-        let caller = crate::background::status::ProcessControlScope {
+        let caller = gents_session::tool_control::background_status::ProcessControlScope {
             request_id: String::new(),
             session_id: session_id.to_owned(),
             node_did: node_did.to_owned(),

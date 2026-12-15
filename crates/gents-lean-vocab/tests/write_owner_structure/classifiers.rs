@@ -90,7 +90,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-tools/src/external_import/types.rs", &["ExternalImportError::from"]),
     ("crates/gents-tools/src/guided_failure.rs", &["GuidedFailure::or_call"]),
     ("crates/gents-tools/src/memory/mod.rs", &["MemoryError::from"]),
-    ("crates/gents-tools/src/surface/root_admission.rs", &["tool_root_refusal"]),
+    ("crates/gents-session/src/surface_root/root_admission.rs", &["tool_root_refusal"]),
     ("crates/gents/src/eval/documents.rs", &["already_completed", "already_invalidated", "feedback_off_train"]),
     ("crates/gents/src/runtime/agent/daemon.rs", &["ShutdownDrainFailure::occurs_in"]),
 ];
@@ -132,7 +132,7 @@ const ADAPTER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-store/src/local/backend_protection.rs", &["unregistered_stored_crdt"]),
     ("crates/gents-tools/src/builtin/schema_help/mod.rs", &["sdl_help_call"]),
     ("crates/gents-tools/src/builtin/self_config/command/patch.rs", &["serde_found_string"]),
-    ("crates/gents-tools/src/mcp/health.rs", &["classify_last_error"]),
+    ("crates/gents-session/src/mcp/health.rs", &["classify_last_error"]),
     ("crates/gents-voice/src/media.rs", &["speaks_queue_full"]),
 ];
 

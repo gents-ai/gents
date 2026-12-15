@@ -26,7 +26,7 @@ impl ClientRuntime {
                 self.node_identity.did().to_owned(),
                 vec![(row.agent_did.clone(), row.node_did.clone())],
             );
-            gents::client_operations::upsert_agent_with_publication_on(
+            gents_observe::client_operations::upsert_agent_with_publication_on(
                 &access,
                 row,
                 context_patch,
@@ -49,8 +49,10 @@ impl ClientRuntime {
         )],
     ) -> Result<()> {
         let access = self.operator_access(node_did)?;
-        let result =
-            gents::client_operations::patch_config_components_on(&access, node_did, patches).await;
+        let result = gents_observe::client_operations::patch_config_components_on(
+            &access, node_did, patches,
+        )
+        .await;
         self.finish_config_write(result, node_did, "patch config components")
             .await
     }
@@ -60,12 +62,12 @@ impl ClientRuntime {
         node_did: &str,
         target: gents_documents::patch::SelfConfigTarget,
         id: &str,
-    ) -> Result<gents::client_operations::ConfigEditorDocument> {
+    ) -> Result<gents_observe::client_operations::ConfigEditorDocument> {
         let access = self
             .operator_graphql(node_did)
             .map(ConfigAccess::Graphql)
             .context("Connect this local runtime before editing its configuration.")?;
-        gents::client_operations::read_config_editor_on(&access, node_did, target, id).await
+        gents_observe::client_operations::read_config_editor_on(&access, node_did, target, id).await
     }
 
     pub async fn read_backend_authentication(
@@ -73,28 +75,29 @@ impl ClientRuntime {
         node_did: &str,
         id: &str,
     ) -> Result<(
-        gents::client_operations::ConfigEditorRevision,
+        gents_observe::client_operations::ConfigEditorRevision,
         gents_documents::InferenceBackend,
     )> {
         let access = self
             .operator_graphql(node_did)
             .map(ConfigAccess::Graphql)
             .context("Connect this local runtime before changing authentication.")?;
-        gents::client_operations::read_backend_authentication_on(&access, node_did, id).await
+        gents_observe::client_operations::read_backend_authentication_on(&access, node_did, id)
+            .await
     }
 
     pub async fn save_backend_authentication(
         &self,
         node_did: &str,
         id: &str,
-        revision: &gents::client_operations::ConfigEditorRevision,
+        revision: &gents_observe::client_operations::ConfigEditorRevision,
         auth: &gents_documents::BackendAuth,
     ) -> Result<()> {
         let access = self
             .operator_graphql(node_did)
             .map(ConfigAccess::Graphql)
             .context("Connect this local runtime before changing authentication.")?;
-        gents::client_operations::save_backend_authentication_on(
+        gents_observe::client_operations::save_backend_authentication_on(
             &access, node_did, id, revision, auth,
         )
         .await?;
@@ -108,14 +111,14 @@ impl ClientRuntime {
         node_did: &str,
         target: gents_documents::patch::SelfConfigTarget,
         id: &str,
-        revision: &gents::client_operations::ConfigEditorRevision,
+        revision: &gents_observe::client_operations::ConfigEditorRevision,
         content: &str,
-    ) -> Result<Option<gents::client_operations::ConfigEditorDocument>> {
+    ) -> Result<Option<gents_observe::client_operations::ConfigEditorDocument>> {
         let access = self
             .operator_graphql(node_did)
             .map(ConfigAccess::Graphql)
             .context("Connect this local runtime before editing its configuration.")?;
-        let saved = gents::client_operations::save_config_editor_on(
+        let saved = gents_observe::client_operations::save_config_editor_on(
             &access, node_did, target, id, revision, content,
         )
         .await?;
@@ -150,7 +153,7 @@ impl ClientRuntime {
                 self.node_identity.did().to_owned(),
                 bindings,
             );
-            gents::client_operations::apply_config_components_with_publication_on(
+            gents_observe::client_operations::apply_config_components_with_publication_on(
                 &access, document, observer,
             )
             .await
@@ -162,7 +165,7 @@ impl ClientRuntime {
 
     pub async fn save_node(&self, row: &gents_documents::Node) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        let result = gents::client_operations::upsert_node_on(&access, row).await;
+        let result = gents_observe::client_operations::upsert_node_on(&access, row).await;
         self.finish_config_save(result, &row.node_did, "save node", "node", &row.node_did)
             .await
     }
@@ -170,14 +173,16 @@ impl ClientRuntime {
     pub async fn set_default_agent(&self, node_did: &str, agent_did: &str) -> Result<()> {
         let access = self.operator_access(node_did)?;
         let result =
-            gents::client_operations::set_default_agent_on(&access, node_did, agent_did).await;
+            gents_observe::client_operations::set_default_agent_on(&access, node_did, agent_did)
+                .await;
         self.finish_config_write(result, node_did, "set default agent")
             .await
     }
 
     pub async fn save_backend(&self, row: &gents_documents::InferenceBackend) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        let result = gents::client_operations::upsert_inference_backend_on(&access, row).await;
+        let result =
+            gents_observe::client_operations::upsert_inference_backend_on(&access, row).await;
         self.finish_config_save(
             result,
             &row.node_did,
@@ -194,11 +199,11 @@ impl ClientRuntime {
         &self,
         node_did: &str,
         id: &str,
-        expected: Option<&gents::client_operations::ConfigEditorRevision>,
+        expected: Option<&gents_observe::client_operations::ConfigEditorRevision>,
         rotation: gents_inference::backends::rotation::BackendRotation,
     ) -> Result<gents_inference::backends::rotation::RotationOutcome> {
         let access = self.operator_access(node_did)?;
-        let result = gents::client_operations::set_backend_rotation_on(
+        let result = gents_observe::client_operations::set_backend_rotation_on(
             &access, node_did, id, expected, rotation,
         )
         .await;
@@ -208,7 +213,7 @@ impl ClientRuntime {
 
     pub async fn save_tools(&self, row: &gents_documents::Tools) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        let result = gents::client_operations::upsert_tools_on(&access, row).await;
+        let result = gents_observe::client_operations::upsert_tools_on(&access, row).await;
         self.finish_config_save(result, &row.node_did, "save tools", "tools", &row.tools_id)
             .await
     }
@@ -218,7 +223,8 @@ impl ClientRuntime {
         row: &gents_documents::ToolServiceRegistry,
     ) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        let result = gents::client_operations::upsert_tool_service_registry_on(&access, row).await;
+        let result =
+            gents_observe::client_operations::upsert_tool_service_registry_on(&access, row).await;
         self.finish_config_save(
             result,
             &row.node_did,
@@ -239,7 +245,7 @@ impl ClientRuntime {
         service_tier: Option<gents_inference::resolved::ServiceTier>,
     ) -> Result<gents_documents::InferenceProfile> {
         let access = self.operator_access(node_did)?;
-        let saved = gents::client_operations::select_agent_model_on(
+        let saved = gents_observe::client_operations::select_agent_model_on(
             &access,
             node_did,
             agent_did,
@@ -259,7 +265,8 @@ impl ClientRuntime {
         row: &gents_documents::InferenceProfile,
     ) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        let result = gents::client_operations::upsert_inference_profile_on(&access, row).await;
+        let result =
+            gents_observe::client_operations::upsert_inference_profile_on(&access, row).await;
         self.finish_config_save(
             result,
             &row.node_did,
@@ -278,29 +285,31 @@ impl ClientRuntime {
         node: &str,
         agent: &str,
         preferred: Option<&str>,
-    ) -> Result<gents_tools::plugin::approval::workspace::ReviewTaskSelection> {
+    ) -> Result<gents_session::plugin_approval::workspace::ReviewTaskSelection> {
         let access = self.operator_access(node)?;
-        gents::client_operations::prepare_access_review_task_on(&access, node, agent, preferred)
-            .await
+        gents_observe::client_operations::prepare_access_review_task_on(
+            &access, node, agent, preferred,
+        )
+        .await
     }
 
     pub async fn save_task(&self, row: &gents_documents::Task) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        let result = gents::client_operations::upsert_task_on(&access, row).await;
+        let result = gents_observe::client_operations::upsert_task_on(&access, row).await;
         self.finish_config_save(result, &row.node_did, "save task", "task", &row.task_id)
             .await
     }
 
     pub async fn save_skill(&self, row: &gents_documents::SkillDocument) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        let result = gents::client_operations::upsert_skill_on(&access, row).await;
+        let result = gents_observe::client_operations::upsert_skill_on(&access, row).await;
         self.finish_config_save(result, &row.node_did, "save skill", "skill", &row.skill_id)
             .await
     }
 
     pub async fn save_schedule(&self, row: &gents_documents::Schedule) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        let result = gents::client_operations::upsert_schedule_on(&access, row).await;
+        let result = gents_observe::client_operations::upsert_schedule_on(&access, row).await;
         self.finish_config_save(
             result,
             &row.node_did,
@@ -313,7 +322,7 @@ impl ClientRuntime {
 
     pub async fn save_trigger(&self, row: &gents_documents::Trigger) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        let result = gents::client_operations::upsert_trigger_on(&access, row).await;
+        let result = gents_observe::client_operations::upsert_trigger_on(&access, row).await;
         self.finish_config_save(
             result,
             &row.node_did,
@@ -326,16 +335,20 @@ impl ClientRuntime {
 
     pub async fn save_event_source(&self, document: &gents_documents::EventSource) -> Result<()> {
         let access = self.operator_access(&document.node_did)?;
-        let result = gents::client_operations::upsert_event_source_on(&access, document).await;
+        let result =
+            gents_observe::client_operations::upsert_event_source_on(&access, document).await;
         self.finish_config_write(result, &document.node_did, "save event source")
             .await
     }
 
     pub async fn delete_event_source(&self, event_source_id: &str, node_did: &str) -> Result<()> {
         let access = self.operator_access(node_did)?;
-        let deleted =
-            gents::client_operations::delete_event_source_on(&access, node_did, event_source_id)
-                .await;
+        let deleted = gents_observe::client_operations::delete_event_source_on(
+            &access,
+            node_did,
+            event_source_id,
+        )
+        .await;
         let result = confirm_deleted(deleted, "EventSource", "event_source_id", event_source_id);
         self.finish_config_write(result, node_did, "delete event source")
             .await

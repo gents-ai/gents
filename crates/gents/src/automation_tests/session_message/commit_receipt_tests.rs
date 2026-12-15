@@ -1,4 +1,4 @@
-use gents_automation::goal::session_message::SessionGoals;
+use gents_observe::goal::session_message::SessionGoals;
 use gents_store::config_client::ConfigApplyTxn;
 use gents_store::identity::NodeIdentity;
 use gents_toolcalls::call::hook::fixtures::{
@@ -24,7 +24,7 @@ async fn a_goal_task_with_a_lost_receipt_is_decided_by_the_durable_row_and_inher
 ) {
     let db = gents_store::test_support::TestStore::start(
         "goal-commit-receipt",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = db.node.clone();

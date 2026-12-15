@@ -1,6 +1,24 @@
 use super::*;
 use gents_session::session::output_render::Ordered;
 
+pub async fn load_agent_catalog(core: &SelfConfigCore) -> Result<agent::AgentCatalogView> {
+    let node = core.node_handle();
+    let owner = core.node_did();
+    gents_store::config_client::ConfigAccess::transact_local_readonly(
+        &node,
+        Some(core.identity()?),
+        "self_config.agent_catalog",
+        |txn| {
+            Box::pin(async move {
+                gents_session::agent_operations::catalog_from_documents(
+                    &gents_documents::ConfigReferences::load_in_txn(txn, owner).await?,
+                )
+            })
+        },
+    )
+    .await
+}
+
 /// The Node's default Agent. With a runtime Node binding it is refreshed as
 /// the runtime reads it; otherwise it is the selection document as the
 /// invoking Agent reads it.
@@ -119,58 +137,4 @@ pub async fn agent_inspect(core: &SelfConfigCore, agent_did: &str) -> Result<Str
         &Ordered::reading_order(effective, EFFECTIVE_ORDER),
     ));
     result.pretty()
-}
-
-pub(super) async fn guard_agent_profile_choice(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    node_did: &str,
-    current_agent: Option<&str>,
-    clone_from: Option<&str>,
-    next_profile: Option<&str>,
-) -> Result<()> {
-    let Some(next_profile) = next_profile else {
-        return Ok(());
-    };
-    let current_profile = match current_agent {
-        Some(agent_did) => ops::read_owned_doc(txn, SelfConfigTarget::Agent, node_did, agent_did)
-            .await?
-            .and_then(|(_, doc)| {
-                doc.get("inference_profile_id")?
-                    .as_str()
-                    .map(ToOwned::to_owned)
-            }),
-        None => None,
-    };
-    let current_backend = match current_profile {
-        Some(profile) => Some(ops::profile_backend_id(txn, node_did, &profile).await?),
-        None => None,
-    };
-    let next_backend = ops::profile_backend_id(txn, node_did, next_profile).await?;
-    gents_inference::operations::admit_backend_choice_in_txn(
-        txn,
-        node_did,
-        current_backend.as_deref(),
-        &next_backend,
-    )
-    .await?;
-    let source = match clone_from {
-        Some(id) => ops::read_owned_doc(txn, SelfConfigTarget::Agent, node_did, id).await?,
-        None => None,
-    };
-    let Some((_, source)) = source else {
-        return Ok(());
-    };
-    let own =
-        serde_json::Map::from_iter([("inference_profile_id".to_owned(), json!(next_profile))]);
-    let mut cloned = own.clone();
-    if let Some(context) = source.get("context_id") {
-        cloned.insert("context_id".to_owned(), context.clone());
-    }
-    let anchor = ops::AgentAnchor {
-        doc: source,
-        context: serde_json::Map::new(),
-        profile: serde_json::Map::new(),
-        execution: serde_json::Map::new(),
-    };
-    ops::guard_compaction_choice_in_txn(txn, SelfConfigTarget::Agent, &anchor, &own, &cloned).await
 }

@@ -1,4 +1,5 @@
 use super::*;
+use gents_session::usage::context_details::load_session_context_details;
 
 /// A current capture record holding `body` as one block document, committed
 /// as written.

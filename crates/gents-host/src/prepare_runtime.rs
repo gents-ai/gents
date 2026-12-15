@@ -380,14 +380,18 @@ async fn ensure_requested_root_published(
         return Ok(());
     }
     let access = gents_store::config_client::ConfigAccess::Graphql(authorization.clone());
-    gents_tools::surface::ensure_root_published_for_node(&access, &config.node_did, root)
-        .await
-        .map_err(|error| {
-            anyhow::Error::from(refusal(
-                RuntimePreparationRefusal::Failed,
-                format!("The running runtime keeps its current workspace root: {error:#}"),
-            ))
-        })
+    gents_session::surface_root::root_admission::ensure_root_published_for_node(
+        &access,
+        &config.node_did,
+        root,
+    )
+    .await
+    .map_err(|error| {
+        anyhow::Error::from(refusal(
+            RuntimePreparationRefusal::Failed,
+            format!("The running runtime keeps its current workspace root: {error:#}"),
+        ))
+    })
 }
 
 fn validate_running_authority(status: &serde_json::Value, config: &StoredInitConfig) -> Result<()> {

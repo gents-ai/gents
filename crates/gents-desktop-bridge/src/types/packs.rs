@@ -19,7 +19,7 @@ pub struct InstalledPackView {
     pub digest: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub source: Option<gents_pack::pack::PackSource>,
+    pub source: Option<gents_protocol::operations::pack::PackSource>,
     pub latest: Option<String>,
     pub outdated: Option<bool>,
     pub error: Option<String>,
@@ -233,7 +233,7 @@ pub struct PackHostToolRootReviewView {
 #[derive(Debug, Serialize, Deserialize, TS)]
 pub struct PackInferenceNeedsView {
     pub slots: Vec<PackInferenceSlotNeedView>,
-    pub profiles: Vec<gents_pack::pack::PackInferenceProfileOption>,
+    pub profiles: Vec<gents_documents::pack_origin::PackInferenceProfileOption>,
     /// The required slots the install would refuse as unbound.
     pub unbound: Vec<String>,
 }
@@ -379,7 +379,7 @@ pub struct PackAccountIdentityView {
 #[derive(Debug, Serialize, Deserialize, TS)]
 pub struct PackPluginSlotsView {
     pub plugins: Vec<PackPluginSlotView>,
-    pub profiles: Vec<gents_pack::pack::PackInferenceProfileOption>,
+    pub profiles: Vec<gents_documents::pack_origin::PackInferenceProfileOption>,
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
@@ -392,7 +392,7 @@ pub struct PackPluginSlotView {
 #[derive(Debug, Serialize, Deserialize, TS)]
 pub struct PackPluginBindingView {
     pub plugin: String,
-    pub bound: Option<gents_pack::plugin::model_binding::ModelBinding>,
+    pub bound: Option<gents_protocol::operations::pack::ModelBinding>,
 }
 
 /// The JSON `gents automation job promote` reports for a promoted dynamic run.
@@ -483,24 +483,7 @@ mod tests {
 }
 
 /// What an install refusal asks of the person in the install review.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum PackInstallRefusalClass {
-    DocumentsEdited,
-    AuthorityRequired,
-    DigestChanged,
-}
-
-/// A typed install refusal, with the sentence the install review shows.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct PackInstallRefusal {
-    pub class: PackInstallRefusalClass,
-    pub coordinate: Option<String>,
-    pub named: Vec<String>,
-    pub unnamed: usize,
-    pub sentence: String,
-}
+pub use gents_protocol::operations::pack::{PackInstallRefusal, PackInstallRefusalClass};
 
 /// A failed install: the bridge error, and the refusal the review asks about
 /// where the install refused for one.

@@ -1,5 +1,5 @@
-use gents_automation::goal::session_message::SessionGoals;
-use gents_automation::goal::test_helpers::verified_block_signer_did;
+use gents_observe::goal::session_message::SessionGoals;
+use gents_observe::goal::test_helpers::verified_block_signer_did;
 use gents_protocol::request_lifecycle::{SessionMessageCause, SessionMessageTarget};
 use gents_protocol::tool_call::AwaitMode;
 use gents_session::session::message::plan::plan;
@@ -22,7 +22,7 @@ async fn started(
 ) {
     gents_toolcalls::call::lifecycle::admission_fixture::started(
         name,
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await
 }
@@ -32,14 +32,13 @@ async fn canonical_goal(
     message: &PublishedSessionMessage,
     node_did: &str,
     session_id: &str,
-) -> Option<gents_automation::goal::GoalDocument> {
+) -> Option<gents_observe::goal::GoalDocument> {
     let (node_did, session_id) = (node_did.to_owned(), session_id.to_owned());
     owner(message)
         .transact_readonly("test.canonical_goal", move |txn| {
             let (node_did, session_id) = (node_did.clone(), session_id.clone());
             Box::pin(async move {
-                gents_automation::goal::load_canonical_goal_in_txn(txn, &node_did, &session_id)
-                    .await
+                gents_observe::goal::load_canonical_goal_in_txn(txn, &node_did, &session_id).await
             })
         })
         .await
@@ -62,7 +61,7 @@ async fn interrupt_delivery_latches_only_the_prepublication_head() {
             },
         )
         .await;
-        gents_automation::goal::seed_goal_from_access(
+        gents_observe::goal::seed_goal_from_access(
             &message.admission.tool.access().unwrap(),
             &caused.node_did,
             &caused.session_id,
@@ -223,7 +222,7 @@ async fn agent_new_goal_publishes_for_target_with_the_caller_as_native_owner() {
     let [modeled] = <[_; 1]>::try_from(
         nuclei::task::spawn_blocking(|| {
             gents_lean_vocab::families::contracts_goal_submission_published::cases::<
-                gents_automation::goal::GoalSubmissionAction,
+                gents_observe::goal::GoalSubmissionAction,
             >()
         })
         .await,
@@ -235,7 +234,7 @@ async fn agent_new_goal_publishes_for_target_with_the_caller_as_native_owner() {
         await_mode: AwaitMode::Background,
         start_running: false,
         tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.into()),
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await
@@ -637,7 +636,7 @@ async fn an_idle_same_node_interrupt_pauses_the_goal() {
     let (message, _, caused) = started("agent-interrupt-steer").await;
     let node = message.admission.node.clone();
     let scope = gents_protocol::session::SessionScope::of_request(&caused);
-    gents_automation::goal::seed_goal_from_access(
+    gents_observe::goal::seed_goal_from_access(
         &message.admission.tool.access().unwrap(),
         &caused.node_did,
         &caused.session_id,
@@ -674,7 +673,7 @@ async fn an_idle_same_node_interrupt_pauses_the_goal() {
 async fn explicit_stop_pauses_the_goal() {
     let (message, _, caused) = started("agent-stop-drains").await;
     let node = message.admission.node.clone();
-    gents_automation::goal::seed_goal_from_access(
+    gents_observe::goal::seed_goal_from_access(
         &message.admission.tool.access().unwrap(),
         &caused.node_did,
         &caused.session_id,

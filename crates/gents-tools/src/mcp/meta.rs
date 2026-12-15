@@ -4,7 +4,8 @@ mod discover;
 mod flat;
 mod shared;
 pub(crate) use flat::presented_tool_names;
-pub use flat::{flat_tool_name, selected_remote_identity};
+pub use flat::selected_remote_identity;
+pub(crate) use gents_session::mcp::flat_tool_name;
 #[cfg(test)]
 mod native_policy_tests;
 #[cfg(test)]

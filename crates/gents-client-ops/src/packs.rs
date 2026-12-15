@@ -213,8 +213,8 @@ pub async fn promote(
 /// runs and the tools it was promoted to. Runs that failed, were cancelled or
 /// timed out are not promotable (`promote::gate`) and are left out.
 pub async fn dynamic_workflows(home: PathBuf) -> Result<Value> {
+    use gents_observe::job_view::view::{list_jobs, JobFilter, StateFilter};
     use gents_protocol::job::{JobState, JobView};
-    use gents_toolcalls::background::job::view::{list_jobs, JobFilter, StateFilter};
     let (access, home) = crate::access::resolve_config_access(Some(&home), None).await?;
     let views = list_jobs(
         &access,
@@ -282,7 +282,7 @@ pub async fn dynamic_workflow(home: PathBuf, selector: String) -> Result<Value> 
     let view = crate::jobs::resolve_job(&access, &actor, &selector, None).await?;
     let run = gents_toolcalls::background::job::promote::load_dynamic_run(
         &access,
-        gents_toolcalls::background::job::view::JobKey::RowDocId(view.row_doc_id),
+        gents_observe::job_view::view::JobKey::RowDocId(view.row_doc_id),
     )
     .await?;
     let promotions = gents_toolcalls::background::job::promote::list_promotions(&home)?;
@@ -462,8 +462,8 @@ pub async fn plugin_build(dir: PathBuf, run_cases: bool) -> Result<()> {
 pub async fn ux_pages(
     access: gents_store::config_client::ConfigAccess,
     node_did: String,
-) -> Result<Vec<gents_pack::plugin::ux::UxListing>> {
-    gents_pack::plugin::ux::page::list(&access, &node_did).await
+) -> Result<Vec<gents_documents::ux_page::UxListing>> {
+    gents_documents::ux_page::list(&access, &node_did).await
 }
 
 /// The module a client loads for the page document listed as `id` on
@@ -472,9 +472,9 @@ pub async fn ux_page_module(
     access: gents_store::config_client::ConfigAccess,
     node_did: String,
     id: String,
-) -> Result<gents_pack::plugin::ux::UxModule> {
-    let page = gents_pack::plugin::ux::page::find(&access, &node_did, &id).await?;
-    gents_pack::plugin::ux::page::load(&page)
+) -> Result<gents_documents::ux_page::UxModule> {
+    let page = gents_documents::ux_page::find(&access, &node_did, &id).await?;
+    gents_documents::ux_page::load(&page)
 }
 
 pub fn local_home_node_did(home: &std::path::Path) -> Result<String> {
@@ -491,15 +491,15 @@ pub fn local_home_node_did(home: &std::path::Path) -> Result<String> {
 /// on the agent `request.node_did`, through `access`.
 pub async fn ux_data_call(
     access: ConfigAccess,
-    request: gents_tools::ux_data::UxDataCall,
+    request: gents_session::defra_tools::ux_data::UxDataCall,
 ) -> Result<Value> {
-    gents_tools::ux_data::call(&access, request).await
+    gents_session::defra_tools::ux_data::call(&access, request).await
 }
 
 /// The surfaces and tools the Page document listed as `ux` may call on the
 /// agent `node_did`, as the node has them.
 pub async fn ux_data_surfaces(access: ConfigAccess, ux: String, node_did: String) -> Result<Value> {
-    gents_tools::ux_data::surfaces(&access, &ux, &node_did).await
+    gents_session::defra_tools::ux_data::surfaces(&access, &ux, &node_did).await
 }
 
 #[cfg(test)]

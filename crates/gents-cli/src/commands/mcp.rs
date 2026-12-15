@@ -3,7 +3,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use chrono::{SecondsFormat, Utc};
 use gents_protocol::operations::mcp_service::McpProbeReceipt;
-use gents_tools::mcp::pool::McpPool;
+use gents_session::mcp::pool::McpPool;
 use serde::Serialize;
 
 use crate::cli::args::{McpCommand, McpProbeArgs, McpRegisterArgs};
@@ -51,7 +51,7 @@ async fn mcp_register(args: McpRegisterArgs) -> Result<()> {
         send_node_did: toggle(args.send_node_did),
         enabled: toggle(args.enabled),
     };
-    let receipt = gents::operations::mcp_service::register(&access, &node_did, &input)
+    let receipt = gents_session::operations::mcp_service::register(&access, &node_did, &input)
         .await
         .map_err(|error| {
             use crate::commands::refusal::Refusal;
@@ -85,7 +85,7 @@ async fn mcp_probe(args: McpProbeArgs, edge: edge::Edge) -> Result<()> {
         args.node_did.as_deref(),
     )?;
     let services =
-        gents_tools::mcp::probe::enabled_services(&access, &node_did, target.service_id())
+        gents_session::mcp::probe::enabled_services(&access, &node_did, target.service_id())
             .await
             .context("loading MCP service registry rows")?;
     if matches!(target, ProbeTarget::Single(_)) && services.is_empty() {
@@ -142,7 +142,7 @@ async fn probe_services(
             .into_iter()
             .map(|service| McpProbeSnapshot {
                 service: service.service_id,
-                health_state: gents_tools::mcp::health::HealthStatus::Unreachable.to_string(),
+                health_state: gents_session::mcp::health::HealthStatus::Unreachable.to_string(),
                 latency_ms: 0,
                 last_error: Some("authenticated probe actor is unavailable".to_owned()),
             })
@@ -150,12 +150,12 @@ async fn probe_services(
     };
     let pool = McpPool::with_edge(edge);
     let probes = services.iter().map(|service| {
-        gents_tools::mcp::probe::probe(
+        gents_session::mcp::probe::probe(
             access,
             node_did,
             &service.service_id,
             &pool,
-            gents_tools::mcp::probe::ProbeOptions {
+            gents_session::mcp::probe::ProbeOptions {
                 actor: &actor,
                 timeout,
                 local_hostname,

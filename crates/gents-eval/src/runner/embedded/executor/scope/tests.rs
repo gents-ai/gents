@@ -817,7 +817,10 @@ async fn root_grants_scopes_workspace_root_reader_strictly_to_trial_agents() {
         "a foreign unavailable agent must never be granted this trial's WorkspaceRoot"
     );
 
-    let published = gents_tools::surface::show_workspace_root_with_readers(&access, root)
+    let published =
+        gents_session::surface_root::root_publication::show_workspace_root_with_readers(
+            &access, root,
+        )
         .await
         .expect("trial workspace root is published");
     let gents_protocol::operations::workspace_root::WorkspaceRootReaders::Known { agents } =

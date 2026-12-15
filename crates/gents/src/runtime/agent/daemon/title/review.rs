@@ -22,7 +22,7 @@ const PREAMBLE: &str = "Review the single requested action under the supplied po
 
 pub(in crate::runtime::agent::daemon) struct WorkspaceReviewer {
     pub(in crate::runtime::agent::daemon) callback:
-        gents_tools::plugin::approval::workspace::Reviewer,
+        gents_session::plugin_approval::workspace::Reviewer,
     failure: Arc<std::sync::Mutex<Option<ReviewFailure>>>,
 }
 
@@ -86,7 +86,7 @@ where
         let failure = Arc::new(std::sync::Mutex::new(None));
         let failed = failure.clone();
         let callback = Arc::new(
-            move |invocation: gents_tools::plugin::approval::workspace::ReviewInvocation| {
+            move |invocation: gents_session::plugin_approval::workspace::ReviewInvocation| {
                 let worker = prototype.clone();
                 let parent = parent.clone();
                 let budget = budget.clone();

@@ -51,7 +51,7 @@ impl PoolKey {
             return Err("language-server operator protection changed; retry the action".into());
         }
         if let Some(home) = &self.operator_guard_home {
-            gents_pack::plugin::allowed::CommandProtection::capture(
+            gents_documents::plugin_allowed::CommandProtection::capture(
                 home,
                 gents_session::workspace::sandbox::workspace_write_sandbox_enforced(),
             )
@@ -765,7 +765,7 @@ impl LspPool {
         )
         .map_err(|error| format!("{error:#}"))?;
         let guard_error = operator_guard_home.as_ref().and_then(|home| {
-            gents_pack::plugin::allowed::CommandProtection::capture(
+            gents_documents::plugin_allowed::CommandProtection::capture(
                 home,
                 gents_session::workspace::sandbox::workspace_write_sandbox_enforced(),
             )

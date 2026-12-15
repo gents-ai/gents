@@ -185,7 +185,7 @@ async fn goal_task_waits_for_claim_and_emits_only_after_model_completion() -> Re
             &format!("Call bash once with exactly {}. After the tool returns, acknowledge briefly. Do not call goal or any other tool.", initial.arguments()),
             gents_protocol::request_input::QueueDelivery::Queue,
         ).await;
-        gents_automation::goal::seed_goal_from_access(&access, &owner, SESSION, Some(OLD_OBJECTIVE),
+        gents_observe::goal::seed_goal_from_access(&access, &owner, SESSION, Some(OLD_OBJECTIVE),
             Some(gents_protocol::goal_status::GoalStatus::Active), None, None,
         ).await?;
         initial.wait(deadline).await?;

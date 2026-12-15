@@ -244,7 +244,7 @@ async fn lsp_edit_rechecks_operator_aliases_before_any_write() {
     let edits = [fixture.edit(&first), fixture.edit(&second)];
     let operator = workspace::preferences_file(&fixture.home);
     let original = std::fs::read(&operator).unwrap();
-    gents_pack::plugin::allowed::protect(&fixture.home);
+    gents_documents::plugin_allowed::protect(&fixture.home);
     let guard = file_mutation_lock_for(&first).lock_owned().await;
     let call = gents_loop::tool::ToolCallEnvelope::default();
     let mut applying = Box::pin(super::super::edits::apply_prepared_edits(

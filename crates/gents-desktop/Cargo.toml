@@ -10,12 +10,9 @@ description = "Launcher for the Gents desktop application"
 gents-store.workspace = true
 anyhow.workspace = true
 clap.workspace = true
-gents = { path = "../gents" }
+gents-observe = { workspace = true }
 gents-session = { workspace = true }
 nuclei.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-
-[dev-dependencies]
-gents = { path = "../gents", features = ["test-fixtures", "typescript"] }

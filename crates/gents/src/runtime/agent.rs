@@ -20,14 +20,13 @@ use gents_inference::resolved::{
     ResolvedAgent, DEFAULT_PROVIDER_IDLE_TIMEOUT_SECS, DEFAULT_STREAM_BATCH_MS,
     DEFAULT_TITLE_TIMEOUT_SECS,
 };
+use gents_session::mcp::health::HealthCheckerOptions;
+use gents_session::mcp::pool::McpPool;
+use gents_session::surface_root::selection::ResolvedToolSelection;
 use gents_store::identity::{NodeIdentity, RuntimeNode};
 use gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry;
 use gents_toolcalls::call::hook::FailurePolicy;
-use gents_tools::mcp::health::HealthCheckerOptions;
-use gents_tools::mcp::pool::McpPool;
-use gents_tools::surface::{
-    AgentToolSurfaceConfig, AgentWithTools, ResolvedToolSelection, ToolCeiling,
-};
+use gents_tools::surface::{AgentToolSurfaceConfig, AgentWithTools, ToolCeiling};
 
 mod builder;
 pub(crate) mod daemon;
@@ -402,9 +401,9 @@ impl Gents {
     pub async fn watch_ux_data(
         &self,
         access: gents_store::config_client::ConfigAccess,
-        request: gents_tools::ux_data::UxDataCall,
-    ) -> anyhow::Result<gents_tools::ux_data::UxDataWatch> {
-        gents_tools::ux_data::watch_local(self.node.clone(), access, request).await
+        request: gents_session::defra_tools::ux_data::UxDataCall,
+    ) -> anyhow::Result<gents_session::defra_tools::ux_data::UxDataWatch> {
+        gents_session::defra_tools::ux_data::watch_local(self.node.clone(), access, request).await
     }
 
     pub fn inference_observations(

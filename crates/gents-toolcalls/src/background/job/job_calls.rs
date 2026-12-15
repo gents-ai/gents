@@ -9,7 +9,8 @@ use anyhow::{bail, Context, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_loop::live_output::LiveToolOutputRegistry;
 use gents_plugin_exec::data::{Invocation, Stamp, StampContext};
-use gents_plugin_exec::job_calls::{job_state, result_offer, JobRoundHost};
+use gents_plugin_exec::job_calls::{result_offer, JobRoundHost};
+use gents_protocol::job::job_state;
 use gents_protocol::job::{
     ChildOutputRequest, ChildOutputResponse, ChildOutputSlice, JobCall, JobChildView, JobPin,
     JobProgress, JobResultRequest, JobResultResponse, RoundResult,
@@ -22,10 +23,10 @@ use serde_json::{Map, Value};
 
 use crate::background::job::input::derive_children;
 use crate::background::status::{
-    load_caused_request_terminals, read_tool_output_slice_with_access, ProcessControlScope,
-    ReadToolOutputOutcome,
+    read_tool_output_slice_with_access, ProcessControlScope, ReadToolOutputOutcome,
 };
-use crate::call::lifecycle::CausedRequestTerminal;
+use gents_observe::job_view::final_output::load_caused_request_terminals;
+use gents_observe::job_view::CausedRequestTerminal;
 
 /// The invoking tool call a plugin's `job_calls` run for.
 #[derive(Clone)]

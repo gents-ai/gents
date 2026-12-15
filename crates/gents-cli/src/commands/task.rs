@@ -251,7 +251,7 @@ fn agent_summary(agent: &Value) -> Option<Value> {
 
 fn runnable_status(task: &Value, agent: Option<&Value>) -> (bool, Option<TaskRunDecision>) {
     let enabled = |row: &Value| bool_field(row, "enabled").unwrap_or(false);
-    match gents_automation::operations::task::run_decision(
+    match gents_observe::operations::task::run_decision(
         TaskPresence::of(Some(enabled(task))),
         TaskPresence::of(agent.map(enabled)),
         task.get("command")

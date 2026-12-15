@@ -1,8 +1,8 @@
 use super::authority::suggested_tool_root;
 use crate::state::DesktopAppState;
 use crate::types::{ManagedServerState, ManagedServerStatus};
-use gents::client_runtime::HostedRuntimeStatusError;
 use gents_desktop_core::preference::parse_tool_ceiling;
+use gents_observe::client_runtime::HostedRuntimeStatusError;
 use gents_protocol::operations::install_repair::Blocker;
 use gents_protocol::serve_lifecycle::ObservedServeLifecycle;
 use gents_service::repair::port::{
@@ -37,7 +37,7 @@ pub(super) async fn user_status_signer(state: &DesktopAppState) -> Option<Client
     use gents_store::identity::NodeIdentity as _;
     let running = crate::state::current_core(state)
         .and_then(|core| core.node_identity().client_signing_capability().ok());
-    gents::client_runtime::hosted_status_signer(&state.policy.desktop_paths, running).await
+    gents_observe::client_runtime::hosted_status_signer(&state.policy.desktop_paths, running).await
 }
 
 pub(super) fn status_unreadable_error(cause: &HostedRuntimeStatusError) -> BridgeError {
@@ -142,7 +142,7 @@ pub(super) async fn observe_port_readiness_at(
         access_state: None,
     };
     Ok(
-        match gents::client_runtime::fetch_hosted_runtime_status(&record, user).await {
+        match gents_observe::client_runtime::fetch_hosted_runtime_status(&record, user).await {
             Ok(Some(payload)) => {
                 classify_port_payload(config.http_port, initialized_did.as_deref(), payload)
             }

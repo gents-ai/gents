@@ -31,12 +31,12 @@ use gents_inference::resolved::ResolvedAgent;
 use gents_lean_vocab::canonical_wire as wire;
 use gents_protocol::output::rows::{decode_output_segment_row, AGENT_OUTPUT_SEGMENT_FIELDS};
 use gents_protocol::row::AgentRequest;
+use gents_session::plugin_approval::workspace;
 use gents_session::request::lifecycle::{ClaimOutcome, RequestLifecycle};
 use gents_session::request::watcher::DefraWatcher;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
 use gents_store::test_support::read_when_changed;
-use gents_tools::plugin::approval::workspace;
 use gents_tools::surface::AgentToolSurfaceConfig;
 
 /// Answers every review with `reply`, or by allowing the invocation its
@@ -262,7 +262,7 @@ async fn access_review_uses_the_caller_ledger_without_tools_or_chat_publication(
     }
     assert_eq!(fixture.session_message_count().await, 0);
     assert_eq!(
-        gents_automation::goal::session_token_usage(
+        gents_observe::goal::session_token_usage(
             &fixture.node,
             &identity::Did::new(&fixture.parent.agent_did).unwrap(),
             &fixture.parent.node_did,
@@ -318,7 +318,7 @@ async fn goal_usage_rejects_a_review_without_its_same_session_parent() {
         )
         .await
         .unwrap();
-    let error = gents_automation::goal::session_token_usage(
+    let error = gents_observe::goal::session_token_usage(
         &fixture.node,
         &identity::Did::new(&fixture.parent.agent_did).unwrap(),
         &fixture.parent.node_did,
@@ -446,8 +446,8 @@ async fn configured_review_task_and_callers_ledger(launch: bool) {
     } else {
         ("/bin/echo", vec!["fixture".into()])
     };
-    let policy = gents_tools::native::CommandExecutionPolicy::write_capable()
-        .with_mode(gents_tools::native::CommandExecutionMode::Unrestricted);
+    let policy = gents_session::command_policy::CommandExecutionPolicy::write_capable()
+        .with_mode(gents_session::command_policy::CommandExecutionMode::Unrestricted);
     let argv: Vec<String> = std::iter::once(program.to_owned())
         .chain(arguments.iter().cloned())
         .collect();
@@ -477,7 +477,7 @@ async fn configured_review_task_and_callers_ledger(launch: bool) {
             "fixture"
         );
     } else {
-        workspace::authorize_command(
+        gents_tools::plugin::approval::workspace::authorize_command(
             &approval_call,
             &argv,
             &rw.key.path,
@@ -518,7 +518,7 @@ async fn configured_review_task_and_callers_ledger(launch: bool) {
     }
     assert_eq!(rw.fixture.session_message_count().await, 0);
     assert!(
-        gents_tools::plugin::approval::pending_requests(rw.home.path())
+        gents_session::plugin_approval::pending_requests(rw.home.path())
             .unwrap()
             .is_empty()
     );
@@ -540,13 +540,13 @@ async fn changing_the_review_task_while_it_runs_discards_its_allowance() {
     let project_path = rw.key.path.clone();
     let approval_call = rw.approval_call();
     let consent = nuclei::spawn(async move {
-        workspace::authorize_command(
+        gents_tools::plugin::approval::workspace::authorize_command(
             &approval_call,
             &["echo".into(), "fixture".into()],
             &project_path,
             &project_path,
             None,
-            &gents_tools::native::CommandExecutionPolicy::write_capable(),
+            &gents_session::command_policy::CommandExecutionPolicy::write_capable(),
         )
         .await
     });
@@ -561,7 +561,7 @@ async fn changing_the_review_task_while_it_runs_discards_its_allowance() {
     assert!(rw.reviewer.take_failure().is_none());
     assert_eq!(calls.calls(), 1);
     assert!(
-        gents_tools::plugin::approval::pending_requests(rw.home.path())
+        gents_session::plugin_approval::pending_requests(rw.home.path())
             .unwrap()
             .is_empty()
     );
@@ -604,7 +604,7 @@ async fn selected_review_policy_survives_configuration_edits(launch: bool) {
         Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
             rw.home.path().to_owned(),
         ))),
-        Arc::new(gents_automation::triggers::task_run::TaskRuns),
+        Arc::new(gents_observe::triggers::task_run::TaskRuns),
     );
     let config = tools
         .iter()
@@ -622,8 +622,8 @@ async fn selected_review_policy_survives_configuration_edits(launch: bool) {
         marker.to_str().unwrap().to_owned(),
         source.to_str().unwrap().to_owned(),
     ];
-    let policy = gents_tools::native::CommandExecutionPolicy::write_capable()
-        .with_mode(gents_tools::native::CommandExecutionMode::Unrestricted);
+    let policy = gents_session::command_policy::CommandExecutionPolicy::write_capable()
+        .with_mode(gents_session::command_policy::CommandExecutionMode::Unrestricted);
     let argv: Vec<String> = std::iter::once(program.clone())
         .chain(arguments.iter().cloned())
         .collect();
@@ -648,7 +648,7 @@ async fn selected_review_policy_survives_configuration_edits(launch: bool) {
             .map(|_| ())
             .map_err(anyhow::Error::new)
         } else {
-            workspace::authorize_command(
+            gents_tools::plugin::approval::workspace::authorize_command(
                 &approval_call,
                 &argv,
                 &rw.key.path,
@@ -679,7 +679,7 @@ async fn selected_review_policy_survives_configuration_edits(launch: bool) {
     assert_eq!(calls.calls(), 0);
     assert!(!marker.exists());
     assert!(
-        gents_tools::plugin::approval::pending_requests(rw.home.path())
+        gents_session::plugin_approval::pending_requests(rw.home.path())
             .unwrap()
             .is_empty()
     );
@@ -729,13 +729,13 @@ async fn a_lost_review_worker_cancels_the_caller_and_retains_the_fatal_error() {
                 approval: Some(rw.context.clone()),
                 ..Default::default()
             });
-    let result = workspace::authorize_command(
+    let result = gents_tools::plugin::approval::workspace::authorize_command(
         &scope_call,
         &["echo".into(), "fixture".into()],
         &rw.key.path,
         &rw.key.path,
         None,
-        &gents_tools::native::CommandExecutionPolicy::write_capable(),
+        &gents_session::command_policy::CommandExecutionPolicy::write_capable(),
     )
     .await;
     assert!(result.is_err());
@@ -751,7 +751,7 @@ async fn a_lost_review_worker_cancels_the_caller_and_retains_the_fatal_error() {
     assert!(joined.unwrap_err().is_panic());
     assert!(rw.tasks.join_next().await.is_none());
     assert!(
-        gents_tools::plugin::approval::pending_requests(rw.home.path())
+        gents_session::plugin_approval::pending_requests(rw.home.path())
             .unwrap()
             .is_empty()
     );
@@ -1335,8 +1335,8 @@ impl TitleFixture {
         include_agents: bool,
     ) -> (
         AgentDaemon<ScriptedProvider>,
-        gents_automation::triggers::request_queue::RequestQueue,
-        gents_automation::triggers::request_queue::RequestReceiver,
+        gents_observe::triggers::request_queue::RequestQueue,
+        gents_observe::triggers::request_queue::RequestReceiver,
         Arc<ActiveRuntimeSnapshot>,
         RuntimeStatusHandle,
         RuntimeStatusOwner,
@@ -1354,7 +1354,7 @@ impl TitleFixture {
             .register_slot(&self.agent_config.agent_did, 1)
             .await
             .unwrap();
-        let (dispatch, receiver) = gents_automation::triggers::request_queue::request_queue();
+        let (dispatch, receiver) = gents_observe::triggers::request_queue::request_queue();
         let snapshot = Arc::new(ActiveRuntimeSnapshot {
             placement_basis: Default::default(),
             placement_bodies: Default::default(),
@@ -2273,7 +2273,7 @@ async fn start_owned_title_daemon(
     fixture: &TitleFixture,
     provider: ScriptedProvider,
 ) -> (
-    gents_automation::triggers::request_queue::RequestQueue,
+    gents_observe::triggers::request_queue::RequestQueue,
     watch::Sender<bool>,
     nuclei::Task<anyhow::Result<()>>,
     RuntimeStatusOwner,

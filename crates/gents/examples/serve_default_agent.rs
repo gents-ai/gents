@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 use gents::runtime::embedded::EmbeddedHome;
 use gents::{DocumentRuntimeOptions, Gents};
-use gents_tools::{mcp::pool::McpPool, surface::ToolCeiling};
+use gents_session::mcp::pool::McpPool;
+use gents_tools::surface::ToolCeiling;
 use nuclei::sync::watch;
 
 fn env_or(name: &str, default: &str) -> String {

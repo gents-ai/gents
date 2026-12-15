@@ -2,12 +2,10 @@ use gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-mod context_details;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod discovery;
 #[cfg(not(any(test, feature = "test-fixtures")))]
 mod discovery;
-pub use context_details::{load_session_context_details, SessionContextDetails};
 mod inference;
 mod investigation;
 pub use investigation::load_session_investigation;
@@ -300,7 +298,8 @@ pub struct SessionInvestigationSnapshot {
     pub requests: Vec<SessionRequestEvent>,
     pub tool_calls: SessionToolCallStats,
     pub token_usage: SessionTokenUsage,
-    pub parent_inclusive_audit_usage: Vec<super::ParentAuditUsageObservation>,
+    pub parent_inclusive_audit_usage:
+        Vec<gents_session::usage::title_audit_usage::ParentAuditUsageObservation>,
     pub compactions: Vec<SessionCompactionEvent>,
     pub latest_context: Option<super::context_budget::LastRequestContextSnapshot>,
     pub compaction_strategy: gents_inference::compaction::CompactionStrategy,

@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 async fn schema_capture_reads_active_indexes_and_records_absent_collections() {
     let node_db = gents_store::test_support::TestStore::start(
         "schema-capture-reads-active-indexes-and-",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -124,7 +124,7 @@ async fn delegation_case_capture_excludes_session_title_requests() {
 async fn document_capture_excludes_other_sessions_with_the_same_sequence() {
     let node_db = gents_store::test_support::TestStore::start(
         "document-capture-excludes-other-sessions",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -238,7 +238,10 @@ fn generated_document_capture_cases_match_lean() {
     gents_lean_vocab::families::eval_document_capture::replay(|case| {
         let filter: Value = serde_json::from_str(&case.filter).unwrap();
         let mut filter_fields = Vec::new();
-        gents_tools::builtin::defra_query::collect_filter_field_keys(&filter, &mut filter_fields);
+        gents_session::defra_tools::defra_query::collect_filter_field_keys(
+            &filter,
+            &mut filter_fields,
+        );
         assert_eq!(
             filter_fields.into_iter().collect::<BTreeSet<_>>(),
             case.filter_fields.iter().cloned().collect::<BTreeSet<_>>(),

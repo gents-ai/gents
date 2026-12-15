@@ -199,7 +199,7 @@ where
             request,
             lifecycle.execution_generation()?,
             self.tool_config.static_policy().bash.execution_mode
-                == gents_tools::native::CommandExecutionMode::ArtifactWrite,
+                == gents_session::command_policy::CommandExecutionMode::ArtifactWrite,
             self.operator_tool_root.as_deref(),
         )
         .await?;

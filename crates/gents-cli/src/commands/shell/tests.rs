@@ -3354,7 +3354,7 @@ async fn a_refused_goal_shows_the_owners_reason() {
         objective: "ship more".to_owned(),
         token_budget: None,
     };
-    let owner = gents_automation::operations::goal::start(&access, OWNER, &input, &create);
+    let owner = gents_observe::operations::goal::start(&access, OWNER, &input, &create);
     let owner = anyhow::Error::from(owner.await.unwrap_err());
     assert_eq!(*message, format!("Couldn’t set the goal: {owner:#}"));
     on.shell.close().await;
@@ -5967,8 +5967,8 @@ async fn changing_the_default_agent_enables_it() {
 
 #[nuclei::test]
 async fn folder_rows_toggle_and_remove() {
-    use gents_pack::pack::BindAccess;
-    use gents_pack::plugin::allowed;
+    use gents_documents::plugin_allowed as allowed;
+    use gents_protocol::operations::pack::BindAccess;
     let (home, folders) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let [notes, repos] = ["notes", "repos"].map(|name| {
         let folder = folders.path().join(name);
@@ -6103,8 +6103,8 @@ async fn folder_rows_toggle_and_remove() {
 
 #[nuclei::test]
 async fn adding_a_folder_writes_the_homes_file() {
-    use gents_pack::pack::BindAccess;
-    use gents_pack::plugin::allowed;
+    use gents_documents::plugin_allowed as allowed;
+    use gents_protocol::operations::pack::BindAccess;
     let (home, folder) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let access = offline(home.path()).access();
     let add = FormRef::AddFolder;

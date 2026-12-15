@@ -96,7 +96,7 @@ async fn generated_direct_inventory_uses_native_reader_and_agent_owner() {
         let (fixture, _) = published_admission_with_owner(PublishedAdmissionOptions {
             name: format!("inventory-direct-{name}"),
             real_identity: true,
-            composition: gents_automation::lifecycle_hooks::composition(),
+            composition: gents_observe::lifecycle_hooks::composition(),
             ..Default::default()
         })
         .await
@@ -356,7 +356,7 @@ async fn plugin_file_effect_entries_are_ordered() -> bool {
         real_identity: true,
         paired_client: true,
         tool_name: Some("plugin".into()),
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await
@@ -531,7 +531,7 @@ async fn native_images_commit_with_their_physical_terminal_and_stay_out_of_tool_
         real_identity: true,
         tool_name: Some("write".into()),
         paired_client: true,
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await

@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use crate::test_support::runtime::ObservedTicks;
 use futures::FutureExt;
-use gents_automation::goal::operator_resume::support::{Fixture, SESSION};
-use gents_automation::goal::*;
+use gents_observe::goal::operator_resume::support::{Fixture, SESSION};
+use gents_observe::goal::*;
 use gents_protocol::goal_control::GoalRevision;
 use gents_store::identity::NodeIdentity;
 use nuclei::sync::CancellationToken;

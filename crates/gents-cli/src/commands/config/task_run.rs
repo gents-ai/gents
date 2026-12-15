@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::Context;
 use anyhow::{anyhow, Result};
 #[cfg(test)]
-use gents_automation::triggers::task_run::{
+use gents_observe::triggers::task_run::{
     lookup_request_by_retry_key, prepare_task_run_goal_id, prepare_task_run_input,
     resolve_invocation_key, TaskRunTarget,
 };
@@ -13,9 +13,9 @@ use gents_protocol::operations::task::{TaskOperationError, TaskRunInput};
 use gents_protocol::request_input::RequestInput;
 #[cfg(test)]
 use gents_protocol::row::AgentRequestRow;
+pub(crate) use gents_session::task_run::TaskRunOutput;
 #[cfg(test)]
 use gents_store::graphql::escape_graphql_string;
-pub(crate) use gents_tools::task_run::TaskRunOutput;
 use serde_json::Value;
 
 use crate::cli::ConfigTaskRunArgs;
@@ -32,7 +32,7 @@ pub(crate) async fn config_task_run(args: ConfigTaskRunArgs) -> Result<()> {
             resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
         let access = gents_store::config_client::ConfigAccess::Graphql(graphql);
         let response = if output.command_run {
-            let record = gents_automation::operations::task::wait_command_run(
+            let record = gents_observe::operations::task::wait_command_run(
                 &access,
                 &output.node_did,
                 &output.request_id,
@@ -116,7 +116,7 @@ pub(crate) async fn run_task_on(
     continue_session: Option<&str>,
 ) -> Result<TaskRunOutput> {
     let signer = access.client_signer()?;
-    gents_automation::operations::task::run(
+    gents_observe::operations::task::run(
         access,
         node_did,
         &signer,

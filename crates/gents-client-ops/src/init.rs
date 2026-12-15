@@ -22,6 +22,7 @@ use gents_documents::{
     InferenceExecution, InferenceSampling, SurfaceToolDecl, Tools,
 };
 use gents_pack::pack::core_packs::StarterBundle;
+use gents_session::command_policy::CommandExecutionMode;
 use gents_store::local::home::BOOTSTRAP_CONSUMED_FILE_NAME;
 use gents_store::{
     collection::Collection, identity::load_or_create_macos_keychain_identity,
@@ -29,7 +30,6 @@ use gents_store::{
     identity::NodeIdentity,
 };
 use gents_tools::builtin::self_config::engineer_self_config;
-use gents_tools::native::CommandExecutionMode;
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -625,7 +625,7 @@ pub async fn init_home_with_core_packs(
             let root = summary.tool_root.as_deref().context("host tools require a workspace root")?;
             let root = gents_session::workspace::root_resolution::resolve_configured_tool_root(Path::new(root))?;
             let root = root.to_str().context("workspace root path must be valid UTF-8")?;
-            gents_tools::surface::set_workspace_root_with_readers(
+            gents_session::surface_root::root_publication::set_workspace_root_with_readers(
                 &access,
                 initialized_identity.identity.did(),
                 root,
@@ -1479,9 +1479,10 @@ async fn initialize_runtime_home(
     let tools_id = default_tools_id_for_agent(&default_agent_did);
     let tool_ceiling = tool_ceiling_for_package(tool_package);
     let tool_root = resolve_tool_root_for_package(tool_package, args.tool_root.as_deref())?;
-    let explicit_workspace_policy = gents_tools::surface::load_workspace_root_policy(node, None)
-        .await?
-        .configured;
+    let explicit_workspace_policy =
+        gents_session::surface_root::root_admission::load_workspace_root_policy(node, None)
+            .await?
+            .configured;
     let pinned_tool_root = explicit_workspace_policy
         .then(|| tool_root.clone())
         .flatten();
@@ -2281,7 +2282,10 @@ mod tests {
                 None,
                 "package {package:?} must leave enable_memory_tool unset"
             );
-            let selection = gents_tools::surface::ResolvedToolSelection::from_document(&tools)
+            let selection =
+                gents_session::surface_root::selection::ResolvedToolSelection::from_document(
+                    &tools,
+                )
                 .expect("selection resolves");
             assert!(
                 selection.enable_memory_tool,
@@ -2294,7 +2298,10 @@ mod tests {
                 None,
                 "engineer_tools must leave enable_memory_tool unset"
             );
-            let selection = gents_tools::surface::ResolvedToolSelection::from_document(&tools)
+            let selection =
+                gents_session::surface_root::selection::ResolvedToolSelection::from_document(
+                    &tools,
+                )
                 .expect("engineer selection resolves");
             assert!(
                 selection.enable_memory_tool,
@@ -2332,8 +2339,10 @@ mod tests {
                 .get_or_insert_with(Default::default)
                 .enable_memory_tool = Some(false);
             let disabled_selection =
-                gents_tools::surface::ResolvedToolSelection::from_document(&tools)
-                    .expect("opt-out selection resolves");
+                gents_session::surface_root::selection::ResolvedToolSelection::from_document(
+                    &tools,
+                )
+                .expect("opt-out selection resolves");
             assert!(
                 !disabled_selection.enable_memory_tool,
                 "explicit enable_memory_tool=false must disable memory"
@@ -2764,7 +2773,7 @@ mod tests {
                 ..Default::default()
             },
             std::sync::Arc::new(gents_plugin_exec::executor::PluginExecutor::default()),
-            std::sync::Arc::new(gents_automation::triggers::task_run::TaskRuns),
+            std::sync::Arc::new(gents_observe::triggers::task_run::TaskRuns),
         );
         let config = tools
             .iter()

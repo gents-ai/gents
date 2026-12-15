@@ -217,7 +217,7 @@ async fn fixture(name: &str) -> Fixture {
     let signer = parent_identity.managed_agent_signer().unwrap();
     let mut plan = gents_session::session::message::plan_with_delivery(
         &node,
-        &gents_automation::goal::session_message::SessionGoals,
+        &gents_observe::goal::session_message::SessionGoals,
         &cause,
         &target,
         MessageContent {
@@ -291,7 +291,7 @@ async fn delegated_commit_finality_follows_the_lean_traces() {
                 Some("session_message.commit_request"),
                 gents_session::session::message::commit(
                     &fixture.node,
-                    &gents_automation::goal::session_message::SessionGoals,
+                    &gents_observe::goal::session_message::SessionGoals,
                     &fixture.cause,
                     &mut child_tool,
                     fixture.plan.take().unwrap(),
@@ -322,7 +322,7 @@ async fn delegated_commit_finality_follows_the_lean_traces() {
                 release.clone(),
                 gents_session::session::message::commit(
                     &fixture.node,
-                    &gents_automation::goal::session_message::SessionGoals,
+                    &gents_observe::goal::session_message::SessionGoals,
                     &fixture.cause,
                     &mut child_tool,
                     fixture.plan.take().unwrap(),
@@ -387,7 +387,7 @@ async fn drop_commit_acknowledgement(fixture: &mut Fixture) {
         reached.clone(),
         gents_session::session::message::commit(
             &fixture.node,
-            &gents_automation::goal::session_message::SessionGoals,
+            &gents_observe::goal::session_message::SessionGoals,
             &fixture.cause,
             &mut tool,
             fixture.plan.take().unwrap(),
@@ -658,7 +658,7 @@ async fn delegated_publication_commit_refusal_follows_the_lean_model() {
         let mut tool = fixture.tool.clone();
         let attempt = gents_session::session::message::commit(
             &fixture.node,
-            &gents_automation::goal::session_message::SessionGoals,
+            &gents_observe::goal::session_message::SessionGoals,
             &fixture.cause,
             &mut tool,
             plan,
@@ -856,7 +856,7 @@ async fn delegated_publication_claim_race_follows_the_lean_model() {
         let mut tool = fixture.tool.clone();
         gents_session::session::message::commit(
             &fixture.node,
-            &gents_automation::goal::session_message::SessionGoals,
+            &gents_observe::goal::session_message::SessionGoals,
             &fixture.cause,
             &mut tool,
             fixture.plan.take().unwrap(),

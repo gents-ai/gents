@@ -458,7 +458,7 @@ async fn a_schedule_fires_a_command_task_with_no_agent_request_e2e() {
     );
     let (_tx, rx) = watch::channel(snapshot);
     let root = tempfile::tempdir().unwrap();
-    gents_tools::surface::set_workspace_root_with_readers(
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
         &client,
         &owner,
         &root.path().canonicalize().unwrap().to_string_lossy(),
@@ -655,7 +655,7 @@ async fn command_task_run_access_matches_lean() {
         session_id: None,
         continue_session: None,
     };
-    let seeded = crate::operations::task::run(&client, &owner, &user, &run_input)
+    let seeded = gents_observe::operations::task::run(&client, &owner, &user, &run_input)
         .await
         .expect("seed fixture CommandTaskRun");
     let fixture_run_id = seeded.request_id;
@@ -713,9 +713,11 @@ async fn command_task_run_access_matches_lean() {
                 }
                 result.is_ok()
             }
-            ("user", "create") => crate::operations::task::run(&client, &owner, &user, &run_input)
-                .await
-                .is_ok(),
+            ("user", "create") => {
+                gents_observe::operations::task::run(&client, &owner, &user, &run_input)
+                    .await
+                    .is_ok()
+            }
             (actor, "read") => {
                 let access = match actor {
                     "worker" => &agent,
@@ -724,7 +726,7 @@ async fn command_task_run_access_matches_lean() {
                     "user" => &client,
                     other => panic!("unknown actor {other}"),
                 };
-                crate::operations::task::load_command_run(access, &owner, &fixture_run_id)
+                gents_observe::operations::task::load_command_run(access, &owner, &fixture_run_id)
                     .await
                     .ok()
                     .flatten()
@@ -835,10 +837,14 @@ async fn command_task_run_access_matches_lean() {
                     .is_ok();
                 if deleted {
                     assert!(
-                        crate::operations::task::load_command_run(&client, &owner, &fixture_run_id)
-                            .await
-                            .unwrap()
-                            .is_none(),
+                        gents_observe::operations::task::load_command_run(
+                            &client,
+                            &owner,
+                            &fixture_run_id
+                        )
+                        .await
+                        .unwrap()
+                        .is_none(),
                         "deleted CommandTaskRun must no longer be visible"
                     );
                 }
@@ -866,7 +872,7 @@ async fn a_manual_run_starts_a_command_task_through_command_task_run_e2e() {
     .unwrap();
     apply_user_pack_config(&client, &config).await;
 
-    let rejected = crate::operations::task::run(
+    let rejected = gents_observe::operations::task::run(
         &client,
         &owner,
         &user,
@@ -888,7 +894,7 @@ async fn a_manual_run_starts_a_command_task_through_command_task_run_e2e() {
     );
 
     let root = tempfile::tempdir().unwrap();
-    gents_tools::surface::set_workspace_root_with_readers(
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
         &client,
         &owner,
         &root.path().canonicalize().unwrap().to_string_lossy(),
@@ -899,7 +905,7 @@ async fn a_manual_run_starts_a_command_task_through_command_task_run_e2e() {
     .await
     .expect("the operator publishes the tool root");
 
-    let output = crate::operations::task::run(
+    let output = gents_observe::operations::task::run(
         &client,
         &owner,
         &user,
@@ -945,9 +951,10 @@ async fn a_manual_run_starts_a_command_task_through_command_task_run_e2e() {
         gents_protocol::schemas::COMMAND_TASK_RUN_NAME,
         "manual command Task run finishes",
         async || {
-            let record = crate::operations::task::load_command_run(&client, &owner, &run_id)
-                .await
-                .unwrap();
+            let record =
+                gents_observe::operations::task::load_command_run(&client, &owner, &run_id)
+                    .await
+                    .unwrap();
             match record {
                 Some(row) if row.is_terminal() => Ok(row),
                 other => Err(format!("{other:?}")),
@@ -1000,10 +1007,10 @@ async fn recover_orphaned_command_task_runs_marks_running_interrupted_and_keeps_
         session_id: None,
         continue_session: None,
     };
-    let orphaned = crate::operations::task::run(&client, &owner, &user, &input)
+    let orphaned = gents_observe::operations::task::run(&client, &owner, &user, &input)
         .await
         .unwrap();
-    let pending = crate::operations::task::run(&client, &owner, &user, &input)
+    let pending = gents_observe::operations::task::run(&client, &owner, &user, &input)
         .await
         .unwrap();
     gents_documents::record_manual_command_run(
@@ -1028,7 +1035,7 @@ async fn recover_orphaned_command_task_runs_marks_running_interrupted_and_keeps_
     assert_eq!(recovered, 1);
 
     let orphaned_row =
-        crate::operations::task::load_command_run(&client, &owner, &orphaned.request_id)
+        gents_observe::operations::task::load_command_run(&client, &owner, &orphaned.request_id)
             .await
             .unwrap()
             .expect("orphaned run row");
@@ -1037,7 +1044,7 @@ async fn recover_orphaned_command_task_runs_marks_running_interrupted_and_keeps_
     assert!(orphaned_row.error.is_some());
 
     let pending_row =
-        crate::operations::task::load_command_run(&client, &owner, &pending.request_id)
+        gents_observe::operations::task::load_command_run(&client, &owner, &pending.request_id)
             .await
             .unwrap()
             .expect("pending run row");
@@ -1062,7 +1069,7 @@ async fn command_task_refused_when_host_lacks_bash_write() {
         .unwrap();
         apply_user_pack_config(&client, &config).await;
 
-        let output = crate::operations::task::run(
+        let output = gents_observe::operations::task::run(
             &client,
             &owner,
             &user,
@@ -1107,9 +1114,10 @@ async fn command_task_refused_when_host_lacks_bash_write() {
             gents_protocol::schemas::COMMAND_TASK_RUN_NAME,
             "refused command Task run fails",
             async || {
-                let record = crate::operations::task::load_command_run(&client, &owner, &run_id)
-                    .await
-                    .unwrap();
+                let record =
+                    gents_observe::operations::task::load_command_run(&client, &owner, &run_id)
+                        .await
+                        .unwrap();
                 match record {
                     Some(row) if row.is_terminal() => Ok(row),
                     other => Err(format!("{other:?}")),

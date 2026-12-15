@@ -1,6 +1,6 @@
 use anyhow::{bail, Context, Result};
+use gents_session::defra_tools::defra_query::{unknown_collection_message, CollectionScope};
 use gents_store::graphql::validate_collection_identifier;
-use gents_tools::builtin::defra_query::{unknown_collection_message, CollectionScope};
 use serde_json::{json, Value};
 
 use crate::cli::args::{DocumentCommand, DocumentCreateArgs};

@@ -1,17 +1,17 @@
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
-use gents::client_operations::{
+use gents_documents::patch::SelfConfigTarget;
+use gents_documents::plugin_allowed as allowed;
+use gents_documents::InferenceProfile;
+use gents_observe::client_inference::{load_inference_setup_state, AgentView, InferenceSetupState};
+use gents_observe::client_operations::{
     delete_event_source_on, delete_schedule_on, delete_skill_on, delete_tool_service_registry_on,
     delete_trigger_on, patch_config_components_on, set_default_agent_on, upsert_event_source_on,
     upsert_schedule_on, upsert_skill_on, upsert_trigger_on,
 };
-use gents_documents::patch::SelfConfigTarget;
-use gents_documents::InferenceProfile;
-use gents_observe::client_inference::{load_inference_setup_state, AgentView, InferenceSetupState};
-use gents_pack::pack::BindAccess;
-use gents_pack::plugin::allowed;
 use gents_pack::plugin::store::{list_records, InstalledPlugin};
+use gents_protocol::operations::pack::BindAccess;
 use gents_shell::sample::{MenuId, Tone};
 use gents_shell::source::{Doc, MenuAct, MenuRow, PackAct};
 use gents_store::config_client::ConfigAccess;
@@ -82,7 +82,7 @@ pub(super) async fn read_menu(
         MenuId::Status => load_runtime_status_output(Some(home), &work.endpoint, node_did)
             .await
             .map(|output| status(&output)),
-        MenuId::UxPlugins => gents_pack::plugin::ux::page::list(&access, node_did)
+        MenuId::UxPlugins => gents_documents::ux_page::list(&access, node_did)
             .await
             .map(|listings| sections::ux_plugins(&listings)),
         // The home's menus are read above, and the shell never asks for its own menus' rows.
@@ -151,9 +151,9 @@ pub(super) async fn act(
                 Doc::Skill => {
                     use gents_protocol::operations::document::WriteMode;
                     use gents_protocol::operations::skill::SkillEdit;
-                    return gents::operations::skill::save(
+                    return gents_session::operations::skill::save(
                         &access,
-                        &gents::operations::skill::SkillWrite {
+                        &gents_session::operations::skill::SkillWrite {
                             owner: node_did,
                             skill_id: id,
                             mode: WriteMode::Update,

@@ -1,5 +1,5 @@
 use super::*;
-use crate::triggers::engine::durable;
+use gents_observe::triggers::engine::durable;
 use gents_protocol::trigger_delivery::{FireIdentity, TriggerFire};
 use gents_store::test_support::{
     fixture_agent, fixture_agent_access, fixture_agent_did, fixture_root, FIXTURE_AGENT_NONCE,
@@ -328,7 +328,7 @@ async fn generated_fire_transactions_are_atomic_and_owner_scoped() {
     for case in gents_lean_vocab::families::trigger_delivery_fire_admission::cases() {
         let node_db = gents_store::test_support::TestStore::start(
             "generated-fire-transactions-are-atomic-a",
-            crate::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let node = node_db.node.clone();
@@ -521,7 +521,7 @@ async fn restart_outcome_recovery_matches_modeled_crash_boundaries() {
         let mut db = gents_store::test_support::TestStore::open_at(
             directory.path(),
             None,
-            crate::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await
         .unwrap();
@@ -705,7 +705,7 @@ async fn generated_terminal_outcome_action_traces_use_native_owners() {
         let db = gents_store::test_support::TestStore::open_at(
             directory.path(),
             None,
-            crate::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await
         .unwrap();
@@ -966,7 +966,7 @@ async fn generated_arrival_checkpoints_preserve_committed_delivery_across_crashe
         let name = &input.name;
         let db = gents_store::test_support::TestStore::start(
             "arrival-checkpoints",
-            crate::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let node = db.node.clone();
@@ -1301,7 +1301,7 @@ async fn generated_callback_arrival_checkpoints_use_invocation_receipts() {
         use gents_store::identity::NodeIdentity as _;
         let db = gents_store::test_support::TestStore::start(
             "callback-checkpoints",
-            crate::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let node = db.node.clone();
@@ -1838,7 +1838,7 @@ async fn concurrent_fire_admissions_stay_within_the_budget() {
 async fn retargeting_trigger_to_another_agent_admits_without_unique_sequence_conflict() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "retarget-trigger-fire-seq",
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let binding_a = gents_inference::test_support::default_agent(&signed_home).await;

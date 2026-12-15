@@ -2,10 +2,10 @@ use std::path::Path;
 
 use gents::DocumentRuntimeOptions;
 use gents_inference::llm::message::{Message, Text, ToolResultContent, UserContent};
+use gents_observe::job_view::view::{load_job_view, JobKey};
 use gents_toolcalls::background::job::job::{
     JobChildState, JobReadError, JobSpawn, JobState, JobStepOutput,
 };
-use gents_toolcalls::background::job::view::{load_job_view, JobKey};
 use gents_tools::surface::ToolCeiling;
 use serde_json::{json, Value};
 

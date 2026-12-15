@@ -208,7 +208,7 @@ impl ClientRuntime {
         &self,
         record: &outbox::Record,
         steer: bool,
-    ) -> Result<gents::client_operations::SubmittedRequest> {
+    ) -> Result<gents_observe::client_operations::SubmittedRequest> {
         let _delivery = self.delivery_lock.lock().await;
         let id = record.submission_id.as_str();
         let (receipt, unread) = self
@@ -236,7 +236,7 @@ impl ClientRuntime {
         until: Option<&str>,
         steer: bool,
     ) -> Result<(
-        Option<gents::client_operations::SubmittedRequest>,
+        Option<gents_observe::client_operations::SubmittedRequest>,
         Option<anyhow::Error>,
     )> {
         let steer = until.filter(|_| steer);
@@ -379,13 +379,13 @@ impl ClientRuntime {
             gents_session::operations::request::recover_send(&access, &self.node_identity, &route)
                 .await?;
         Ok(message.is_some()
-            || gents_automation::goal::holds_session_goal_control(&access, submission_id).await?)
+            || gents_observe::goal::holds_session_goal_control(&access, submission_id).await?)
     }
 
     pub(super) async fn deliver_authored_record(
         &self,
         record: &outbox::Record,
-    ) -> Result<gents::client_operations::SubmittedRequest> {
+    ) -> Result<gents_observe::client_operations::SubmittedRequest> {
         let authored = record.authored()?;
         match authored {
             AuthoredSubmission::Chat(input) => {
@@ -410,7 +410,7 @@ impl ClientRuntime {
                         |node, session| async move {
                             let mut body = body;
                             if body.input.goal_assignment.is_none() {
-                                body.input = gents_automation::goal::prepare_client_goal_input(
+                                body.input = gents_observe::goal::prepare_client_goal_input(
                                     &prepared_access,
                                     &self.node_identity,
                                     &node,
@@ -439,7 +439,7 @@ impl ClientRuntime {
                     "runtime receipt crossed the authored binding"
                 );
                 outbox::acknowledge(&self.node, record, true).await?;
-                let receipt = gents::client_operations::SubmittedRequest {
+                let receipt = gents_observe::client_operations::SubmittedRequest {
                     request_id: receipt.request_id,
                     session_id: receipt.session_id,
                     node_did: receipt.node_did,
@@ -460,7 +460,7 @@ impl ClientRuntime {
                 );
                 outbox::acknowledge(&self.node, record, true).await?;
                 self.stores.ensure(&record.node_did).request_resync();
-                Ok(gents::client_operations::SubmittedRequest {
+                Ok(gents_observe::client_operations::SubmittedRequest {
                     request_id: record.submission_id.clone(),
                     session_id: input.session_id,
                     node_did: input.node_did,

@@ -15,7 +15,7 @@ use gents_automation::triggers::runtime_snapshot::{
 };
 use gents_inference::admission::AdmissionRegistry;
 use gents_p2p::p2p_reconcile::{EnrollmentAuthorityHandle, EnrollmentAuthorityOwner};
-use gents_tools::mcp::health::{spawn_health_checker, HealthCheckerRuntime, ServiceHealthMap};
+use gents_session::mcp::health::{spawn_health_checker, HealthCheckerRuntime, ServiceHealthMap};
 use gents_tools::surface::ToolRuntimeContext;
 
 #[derive(Clone, Copy)]
@@ -47,7 +47,7 @@ pub(super) fn runtime_context(
                 .map(std::path::Path::to_path_buf)
                 .unwrap_or_default(),
             tool_root: agent.operator_tool_root().map(PathBuf::from),
-            session_goals: Arc::new(gents_automation::goal::session_message::SessionGoals),
+            session_goals: Arc::new(gents_observe::goal::session_message::SessionGoals),
         },
         agent.service_admission(),
     );

@@ -197,7 +197,7 @@ pub async fn trial_store(name: &str) -> TestStore {
     init_test_tracing();
     TestStore::start_with_tool_policy(
         name,
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
         Arc::new(gents_tools::surface::ToolCeiling::meta_only()),
     )
     .await
@@ -209,7 +209,7 @@ pub async fn trial_store_at(path: &std::path::Path) -> TestStore {
     init_test_tracing();
     TestStore::open_at_with_tool_policy(
         path,
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
         Arc::new(gents_tools::surface::ToolCeiling::meta_only()),
     )
     .await
@@ -232,7 +232,7 @@ pub async fn test_p2p_db_without_node(name: &str, admission: TestP2pAdmission) -
     init_test_tracing();
     TestStore::start_configured_with_tool_policy(
         name,
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
         Arc::new(move |path, builder| builder.with_pinc(test_p2p_config(&admission, path))),
         Arc::new(gents_tools::surface::ToolCeiling::meta_only()),
     )

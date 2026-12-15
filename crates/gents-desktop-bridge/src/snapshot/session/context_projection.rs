@@ -78,7 +78,7 @@ pub(super) fn build_session_context_view(
             })
         })
         .map(|backend| {
-            gents::ProviderInputProfile::resolve(
+            gents_loop::provider_input::ProviderInputProfile::resolve(
                 backend.provider_kind,
                 gents_loop::openai_wire::OpenAiWireApi::effective_for_provider(
                     backend.provider_kind,
@@ -173,8 +173,8 @@ pub(super) fn build_session_context_view(
         })
         .map(|(_, message)| message)
         .collect::<Vec<_>>();
-    let display_profile =
-        selected_provider_profile.unwrap_or(gents::ProviderInputProfile::OpenAiChatCompletions);
+    let display_profile = selected_provider_profile
+        .unwrap_or(gents_loop::provider_input::ProviderInputProfile::OpenAiChatCompletions);
     let (active_provider_messages, _, _) =
         gents_inference::compaction::provider_view(display_profile, provider_input);
     let summaries = compaction_rows
@@ -182,7 +182,7 @@ pub(super) fn build_session_context_view(
         .filter_map(|row| row.summary.clone())
         .map(gents_inference::compaction::bounded_summary)
         .collect::<Vec<_>>();
-    let displayed_provider_messages = gents::turn::prompt::compaction_summary_message(&summaries)
+    let displayed_provider_messages = gents_loop::prompt::compaction_summary_message(&summaries)
         .into_iter()
         .chain(active_provider_messages.iter().cloned())
         .collect::<Vec<_>>();
@@ -202,10 +202,12 @@ pub(super) fn build_session_context_view(
         context_window: usize_to_i64(context_window),
         context_window_error,
         compaction_threshold,
-        compaction_threshold_tokens: usize_to_i64(gents::provider_budget::threshold_budget(
-            context_window,
-            compaction_threshold,
-        )),
+        compaction_threshold_tokens: usize_to_i64(
+            gents_loop::provider_input::budget::threshold_budget(
+                context_window,
+                compaction_threshold,
+            ),
+        ),
         compaction_strategy,
         durable_message_count: usize_to_i64(durable_message_count),
         provider_message_count: usize_to_i64(active_provider_messages.len()),

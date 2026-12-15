@@ -38,7 +38,7 @@ use gents_loop::tool_call_lifecycle::FailureClass;
 use actions::ActionRequest;
 
 /// Below this a model-requested action cannot finish indexing retries.
-pub const MIN_REQUESTED_ACTION_TIMEOUT_SECS: u64 = 5;
+use gents_session::command_policy::MIN_REQUESTED_ACTION_TIMEOUT_SECS;
 
 /// Shared acceptance semantics for persisted LSP results; keep demo-pack and
 /// live-test qualification on the same definition.

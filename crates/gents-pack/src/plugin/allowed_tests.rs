@@ -1,3 +1,7 @@
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+
 use super::*;
 
 #[test]
@@ -539,7 +543,7 @@ fn the_allowed_scope_conforms_to_the_model() {
             .as_ref()
             .map(|home| modelled_path(&world, home));
         let workdir = input.workdir.as_ref().map(|dir| modelled_path(&world, dir));
-        save(
+        gents_documents::plugin_allowed::save_for_test(
             &world.gents,
             input
                 .entries

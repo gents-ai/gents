@@ -79,7 +79,7 @@ impl TaskHookEnv {
 
     async fn with_deadline(deadline: Duration) -> Self {
         let marks = tempfile::tempdir().expect("hook marker directory");
-        let selection = gents_tools::surface::ResolvedToolSelection {
+        let selection = gents_session::surface_root::selection::ResolvedToolSelection {
             bash: gents_documents::BashMode::Unrestricted,
             ..Default::default()
         };
@@ -90,7 +90,7 @@ impl TaskHookEnv {
     async fn with_surface(
         deadline: Duration,
         marks: tempfile::TempDir,
-        selection: gents_tools::surface::ResolvedToolSelection,
+        selection: gents_session::surface_root::selection::ResolvedToolSelection,
         ceiling: &gents_tools::surface::ToolCeiling,
     ) -> Self {
         use gents_store::config_client::NodePermission;
@@ -275,7 +275,7 @@ impl TaskHookEnv {
                 source_doc_id: uuid::Uuid::new_v4().to_string(),
             };
             gents_protocol::trigger_delivery::TriggerFire {
-                fire_key: gents_automation::triggers::task_fire_key(&identity),
+                fire_key: gents_observe::triggers::engine::durable::task_fire_key(&identity),
                 request_id: identity.request_id(),
                 session_id: identity.session_id(),
                 identity,
@@ -351,7 +351,7 @@ impl TaskHookEnv {
         .unwrap();
         let doc_id = match &fire {
             Some(fire) => {
-                gents_automation::triggers::write_task_delivery(
+                gents_observe::triggers::engine::durable::write_task_delivery(
                     &self.agent_access,
                     fire,
                     false,
@@ -1396,7 +1396,7 @@ async fn task_hooks_refused_for_agent_without_host_bash_write() {
         ("bash-readonly", gents_documents::BashMode::ReadOnly, true),
     ] {
         let marks = tempfile::tempdir().expect("hook marker directory");
-        let selection = gents_tools::surface::ResolvedToolSelection {
+        let selection = gents_session::surface_root::selection::ResolvedToolSelection {
             bash: bash_mode,
             ..Default::default()
         };
@@ -1445,7 +1445,7 @@ async fn task_hooks_refused_without_admitted_host_root_no_cwd_fallback() {
     )]))
     .await;
     let request = env.create_request(Lineage::ManualFire, false).await;
-    let guard = gents_tools::surface::RootExecutionGuard {
+    let guard = gents_session::surface_root::root_admission::RootExecutionGuard {
         agent_did: env.agent_config.agent_did.clone(),
         node_home: None,
         ceiling_root: None,

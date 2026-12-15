@@ -163,13 +163,13 @@ pub struct TurnAssignmentHandoff {
 
 impl TurnAssignmentHandoff {
     pub(crate) fn new(
-        terminal: &crate::call::lifecycle::CausedRequestTerminal,
+        terminal: &gents_observe::job_view::CausedRequestTerminal,
         assignment: AssignmentObservation,
     ) -> Self {
         Self {
             turn_completed: matches!(
                 terminal,
-                crate::call::lifecycle::CausedRequestTerminal::Completed { .. }
+                gents_observe::job_view::CausedRequestTerminal::Completed { .. }
             ),
             assignment,
             terminal_reason: terminal.completion_reason(),
@@ -215,11 +215,11 @@ pub async fn turn_assignment_handoff(
     goals: &dyn gents_session::session::message::SessionMessageGoals,
     access: &gents_store::config_client::ConfigAccess,
     caused: &AgentRequestRow,
-    terminal: &crate::call::lifecycle::CausedRequestTerminal,
+    terminal: &gents_observe::job_view::CausedRequestTerminal,
 ) -> TurnAssignmentHandoff {
     let turn_completed = matches!(
         terminal,
-        crate::call::lifecycle::CausedRequestTerminal::Completed { .. }
+        gents_observe::job_view::CausedRequestTerminal::Completed { .. }
     );
     // Only a completed turn needs the assignment read; a failed turn already
     // carries its own terminal reason.
@@ -307,7 +307,7 @@ pub(crate) async fn settle_session_message_row(
     else {
         return Ok(false);
     };
-    let Some(terminal) = crate::background::status::load_session_message_terminal(
+    let Some(terminal) = gents_observe::job_view::final_output::load_session_message_terminal(
         &lifecycle.access()?,
         &answer_doc_id,
     )
@@ -354,7 +354,7 @@ mod tests;
 #[cfg(test)]
 mod conformance {
     use super::{AssignmentObservation, TurnAssignmentHandoff};
-    use crate::call::lifecycle::CausedRequestTerminal as Terminal;
+    use gents_observe::job_view::CausedRequestTerminal as Terminal;
 
     fn caused(name: &str) -> Terminal {
         terminal(name).unwrap_or_else(|| panic!("{name} is not a caused terminal"))
@@ -424,7 +424,7 @@ mod conformance {
     fn folded_outcome_matches_lean() {
         gents_lean_vocab::families::queued_steering_agent_message_outcome::replay::<String>(
             |case| {
-                outcome(crate::background::status::select_folded_outcome(
+                outcome(gents_observe::job_view::select_folded_outcome(
                     case.folded,
                     terminal(&case.caused),
                     terminal(&case.head),

@@ -1,4 +1,4 @@
-use gents_automation::goal::seed_goal_from_access;
+use gents_observe::goal::seed_goal_from_access;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::request_input::QueueDelivery;
 use gents_protocol::row::AgentRequestRow;
@@ -326,7 +326,7 @@ async fn goal_failure(actors: &RequestActors, session: &str) -> serde_json::Valu
 #[nuclei::test(threads = 2)]
 async fn a_goal_that_repeats_the_same_call_is_paused_for_no_progress() {
     const MARKER: &str = "count-bins-goal";
-    let limit = usize::try_from(gents_automation::goal::progress::NO_PROGRESS_LIMIT).unwrap();
+    let limit = usize::try_from(gents_observe::goal::progress::NO_PROGRESS_LIMIT).unwrap();
     let plan = StreamPlan::new(
         MARKER,
         (0..limit + 2)
@@ -369,7 +369,7 @@ async fn a_goal_that_repeats_the_same_call_is_paused_for_no_progress() {
 /// The user resumes the paused Goal from the session's opening request.
 async fn resume(actors: &RequestActors, session: &str) {
     let opening = session.replace("-session", "-opening");
-    gents_automation::goal::resume_goal_request(
+    gents_observe::goal::resume_goal_request(
         &actors.fixture.access,
         &actors.fixture.user,
         actors.node_did(),
@@ -389,7 +389,7 @@ async fn set_policy(
     gents_protocol::goal::GoalStopPolicy,
     gents_protocol::operations::goal::GoalOperationError,
 > {
-    gents_automation::operations::goal::set_stop_policy(
+    gents_observe::operations::goal::set_stop_policy(
         access,
         actors.node_did(),
         session,
@@ -463,7 +463,7 @@ async fn confirm_once_pauses_on_the_second_blocked_report() {
 #[nuclei::test(threads = 2)]
 async fn keep_trying_continues_past_blocked_reports_until_no_progress() {
     const MARKER: &str = "sort-mail-goal";
-    let limit = usize::try_from(gents_automation::goal::progress::NO_PROGRESS_LIMIT).unwrap();
+    let limit = usize::try_from(gents_observe::goal::progress::NO_PROGRESS_LIMIT).unwrap();
     let plan = StreamPlan::new(
         MARKER,
         (0..limit + 2)
@@ -570,7 +570,7 @@ async fn wait_for_observed_goal_root(actors: &RequestActors, session: &str) {
     let mut last_answer = String::new();
     let mut deadline = nuclei::time::Instant::now() + STALL_CEILING;
     loop {
-        let state = gents_automation::goal::load_client_session_goal_observation_state(
+        let state = gents_observe::goal::load_client_session_goal_observation_state(
             &actors.fixture.access,
             &actors.fixture.user,
             actors.node_did(),
@@ -578,7 +578,7 @@ async fn wait_for_observed_goal_root(actors: &RequestActors, session: &str) {
         )
         .await
         .unwrap();
-        if let gents_automation::goal::SessionGoalObservationState::Observed(observation) = &state {
+        if let gents_observe::goal::SessionGoalObservationState::Observed(observation) = &state {
             if observation
                 .goal
                 .as_ref()
@@ -814,7 +814,7 @@ async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_
         Some(opening.request_doc_id.as_str())
     );
 
-    let observed = gents_automation::goal::load_client_session_goal_observation_state(
+    let observed = gents_observe::goal::load_client_session_goal_observation_state(
         &actors.fixture.access,
         &actors.fixture.user,
         actors.node_did(),
@@ -822,8 +822,7 @@ async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_
     )
     .await
     .unwrap();
-    let gents_automation::goal::SessionGoalObservationState::Observed(observation) = observed
-    else {
+    let gents_observe::goal::SessionGoalObservationState::Observed(observation) = observed else {
         panic!("expected synchronously projected GoalObservation, got {observed:?}");
     };
     let observed_goal = observation

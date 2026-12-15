@@ -1,4 +1,4 @@
-use gents_automation::goal::session_message::SessionGoals;
+use gents_observe::goal::session_message::SessionGoals;
 use gents_protocol::tool_call::AwaitMode;
 use gents_store::graphql::escape_graphql_string;
 use gents_toolcalls::background::completion::session_message::{
@@ -22,7 +22,7 @@ async fn completed_turn_with_live_goal_hands_off_a_non_complete_reason() {
             name: "handoff-live-goal".into(),
             real_identity: true,
             await_mode: AwaitMode::Background,
-            composition: gents_automation::lifecycle_hooks::composition(),
+            composition: gents_observe::lifecycle_hooks::composition(),
             ..Default::default()
         },
     )
@@ -34,7 +34,7 @@ async fn completed_turn_with_live_goal_hands_off_a_non_complete_reason() {
     gents_inference::test_support::install_test_agent(node, did, "general").await;
     // The caused session carries an active Goal: a finished turn with a
     // live assignment is not assignment success.
-    gents_automation::goal::seed_goal_from_access(
+    gents_observe::goal::seed_goal_from_access(
         &admission.tool.access().unwrap(),
         did,
         &caused_session_id(&admission.tool.access().unwrap(), &caused_request_doc_id).await,
@@ -128,7 +128,7 @@ async fn completed_turn_without_a_goal_hands_off_assignment_absent() {
             name: "handoff-no-goal".into(),
             real_identity: true,
             await_mode: AwaitMode::Background,
-            composition: gents_automation::lifecycle_hooks::composition(),
+            composition: gents_observe::lifecycle_hooks::composition(),
             ..Default::default()
         },
     )
@@ -198,7 +198,7 @@ async fn completed_turn_with_complete_goal_is_the_reasonless_success_form() {
             name: "handoff-complete-goal".into(),
             real_identity: true,
             await_mode: AwaitMode::Background,
-            composition: gents_automation::lifecycle_hooks::composition(),
+            composition: gents_observe::lifecycle_hooks::composition(),
             ..Default::default()
         },
     )
@@ -208,7 +208,7 @@ async fn completed_turn_with_complete_goal_is_the_reasonless_success_form() {
     let did = &admission.node_did;
     let tool_doc_id = admission.tool.doc_id().unwrap().to_owned();
     gents_inference::test_support::install_test_agent(node, did, "general").await;
-    gents_automation::goal::seed_goal_from_access(
+    gents_observe::goal::seed_goal_from_access(
         &admission.tool.access().unwrap(),
         did,
         &caused_session_id(&admission.tool.access().unwrap(), &caused_request_doc_id).await,
@@ -288,7 +288,7 @@ async fn crash_before_notice_redrive_renders_the_persisted_assignment_reason() {
             name: "handoff-redrive".into(),
             real_identity: true,
             await_mode: AwaitMode::Background,
-            composition: gents_automation::lifecycle_hooks::composition(),
+            composition: gents_observe::lifecycle_hooks::composition(),
             ..Default::default()
         },
     )
@@ -301,7 +301,7 @@ async fn crash_before_notice_redrive_renders_the_persisted_assignment_reason() {
     gents_inference::test_support::install_test_agent(node, did, "general").await;
     let goal_session_id =
         caused_session_id(&admission.tool.access().unwrap(), &caused_request_doc_id).await;
-    gents_automation::goal::seed_goal_from_access(
+    gents_observe::goal::seed_goal_from_access(
         &admission.tool.access().unwrap(),
         did,
         &goal_session_id,
@@ -383,7 +383,7 @@ async fn crash_before_notice_redrive_renders_the_persisted_assignment_reason() {
         }
     };
     let caused_doc_id = caused.doc_id.as_deref().unwrap().to_owned();
-    let Some(terminal) = gents_toolcalls::background::status::load_caused_request_terminals(
+    let Some(terminal) = gents_observe::job_view::final_output::load_caused_request_terminals(
         &agent_access,
         std::slice::from_ref(&caused_doc_id),
     )
@@ -423,7 +423,7 @@ async fn crash_before_notice_redrive_renders_the_persisted_assignment_reason() {
     // The assignment changes under the replay (the Goal completes), but
     // the redrive must re-render the persisted suffix, never re-observe
     // live state.
-    gents_automation::goal::seed_goal_from_access(
+    gents_observe::goal::seed_goal_from_access(
         &admission.tool.access().unwrap(),
         did,
         &goal_session_id,
@@ -469,7 +469,7 @@ async fn bind_caused_assignment(
     let session = caused_session_id(access, request_doc).await;
     let goal = access
         .transact_readonly("test.load_caused_goal", |txn| {
-            Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+            Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                 txn, did, &session,
             ))
         })

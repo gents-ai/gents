@@ -44,9 +44,9 @@ fn goal(value: &Value, identities: &[KeyIdentity]) -> gents_session::goal_histor
     }
 }
 
-use gents_automation::goal::RequestAssignmentObservation;
 use gents_lean_vocab::families::goal_request_assignment_contracts_history as history;
 use gents_lean_vocab::families::goal_request_assignment_contracts_persisted_history as persisted;
+use gents_observe::goal::RequestAssignmentObservation;
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
 };
@@ -154,7 +154,7 @@ async fn persisted_history(
 ) -> persisted::PersistedObservation<String> {
     let db = gents_store::test_support::TestStore::start(
         "goal-assignment-history",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = db.node.clone();
@@ -269,7 +269,7 @@ async fn persisted_history(
         .unwrap();
     let rows: Vec<AgentRequestRow> =
         serde_json::from_value(response["data"]["AgentRequest"].clone()).unwrap();
-    let actual = gents_automation::goal::load_request_assignment(
+    let actual = gents_observe::goal::load_request_assignment(
         &gents_store::config_client::ConfigAccess::local_as(
             node.clone(),
             ::identity::Did::new(identity.did()).unwrap(),
@@ -281,7 +281,7 @@ async fn persisted_history(
     let request = &rows[0];
     let within_transaction = access
         .transact_readonly("test.assignment_history_in_transaction", |txn| {
-            Box::pin(gents_automation::goal::load_request_assignment_in_txn(
+            Box::pin(gents_observe::goal::load_request_assignment_in_txn(
                 txn, request,
             ))
         })
@@ -294,18 +294,18 @@ async fn persisted_history(
         case.name
     );
     let handoff = gents_toolcalls::background::completion::turn_assignment_handoff(
-        &gents_automation::goal::session_message::SessionGoals,
+        &gents_observe::goal::session_message::SessionGoals,
         &gents_store::config_client::ConfigAccess::local_as(
             node.clone(),
             ::identity::Did::new(identity.did()).unwrap(),
         ),
         &rows[0],
-        &gents_toolcalls::call::lifecycle::CausedRequestTerminal::Completed {
+        &gents_observe::job_view::CausedRequestTerminal::Completed {
             output: "turn finished".into(),
         },
     )
     .await;
-    let current = gents_automation::goal::load_canonical_goal(&node, identity.did(), "session-10")
+    let current = gents_observe::goal::load_canonical_goal(&node, identity.did(), "session-10")
         .await
         .unwrap()
         .unwrap();

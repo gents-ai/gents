@@ -183,9 +183,21 @@ pub(super) async fn handle_request(
             let home = fixture.node_home().to_path_buf();
             json(
                 run_pack(runtime, move || async move {
-                    packs::install(home, request.into())
-                        .await
-                        .map_err(gents_pack::pack::PackChangeError::into_anyhow)
+                    packs::install(
+                        home,
+                        packs::PackInstall {
+                            package: request.package,
+                            registry: request.registry,
+                            inference_slots: request.inference_slots,
+                            edited: request.edited,
+                            grant_authority: request.grant_authority,
+                            preview: request.preview,
+                            expect_digest: request.expect_digest,
+                            root_agents: request.root_agents,
+                        },
+                    )
+                    .await
+                    .map_err(gents_pack::pack::PackChangeError::into_anyhow)
                 })
                 .await?,
             )
@@ -209,7 +221,7 @@ pub(super) async fn handle_request(
             json(
                 packs::ux_data_call(
                     access,
-                    gents_tools::ux_data::UxDataCall {
+                    gents_session::defra_tools::ux_data::UxDataCall {
                         ux: request.ux,
                         node_did: request.node_did,
                         surface: request.surface,
@@ -588,7 +600,7 @@ pub(super) async fn handle_request(
             )?;
             let access = fixture.desktop_core().operator_access(&request.node_did)?;
             json(serde_json::to_value(
-                gents::client_workspace::select_agent_workspace_root(
+                gents_observe::client_workspace::select_agent_workspace_root(
                     &access,
                     &request.node_did,
                     &request.agent_did,

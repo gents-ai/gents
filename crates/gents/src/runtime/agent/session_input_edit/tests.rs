@@ -34,7 +34,7 @@ impl Fixture {
         let dir = tempfile::tempdir().unwrap();
         let db = gents_store::test_support::TestStore::start(
             "session-input-edit",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let node = db.node.clone();

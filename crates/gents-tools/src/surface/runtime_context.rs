@@ -7,7 +7,7 @@ use crate::mcp::pool::McpPool;
 use crate::native::lsp::LspPool;
 use crate::native::NativeExecutables;
 use crate::plugin_host::{NoPluginHost, PluginHost};
-use crate::task_run::{NoTaskRunService, TaskRunService};
+use gents_session::task_run::{NoTaskRunService, TaskRunService};
 use gents_store::identity::NodeIdentity;
 
 #[derive(Clone)]

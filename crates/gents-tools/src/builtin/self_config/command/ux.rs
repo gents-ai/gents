@@ -77,8 +77,8 @@ impl ConfigCommandTool {
                 "ux module requires exactly one listed page ID (page/<id>); see [\"ux\",\"list\"]"
             );
         };
-        let page_name = ux::page::page_id(id).unwrap_or(id);
-        let module = ux::page::module(&self.page_document(page_name).await?);
+        let page_name = gents_documents::ux_page::page_id(id).unwrap_or(id);
+        let module = gents_documents::ux_page::module(&self.page_document(page_name).await?);
         let bytes = module.source.len();
         let source: String = module
             .source
@@ -102,7 +102,7 @@ impl ConfigCommandTool {
         let [file] = argv else {
             bail!("ux lint requires exactly one FILE inside the tool root, or page/ID for a page document");
         };
-        if ux::page::page_id(file).is_some() {
+        if gents_documents::ux_page::page_id(file).is_some() {
             return self.page_lint(file).await;
         }
         let context = self.authoring_paths("ux lint", false).await?;

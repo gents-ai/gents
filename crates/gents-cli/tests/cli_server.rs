@@ -2785,7 +2785,7 @@ async fn trace_of_a_served_home_reads_only_as_its_user() -> Result<()> {
 #[nuclei::test(threads = 2)]
 async fn mcp_endpoint_serves_defra_query() -> Result<()> {
     use gents_protocol::mcp::CallToolRequestParams;
-    use gents_tools::mcp::client::{StreamableHttpClient, StreamableHttpClientConfig};
+    use gents_session::mcp::client::{StreamableHttpClient, StreamableHttpClientConfig};
 
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");

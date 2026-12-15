@@ -295,7 +295,7 @@ pub fn resolve_policy(
         BootstrapPolicy::PairedRemoteOnly => None,
         BootstrapPolicy::LocalRuntimeAllowed { node_home } => Some(match node_home {
             NodeHomePolicy::Default => {
-                gents::client_runtime::default_node_home().map_err(|e| e.to_string())?
+                gents_observe::client_runtime::default_node_home().map_err(|e| e.to_string())?
             }
             NodeHomePolicy::Fixed(path) => path.clone(),
         }),

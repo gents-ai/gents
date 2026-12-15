@@ -3,8 +3,9 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
-use super::{agent_management, ConfigureAgentParams, SelfConfigCore, StringUpdate};
+use super::{agent_management, SelfConfigCore, StringUpdate};
 use gents_documents::{ConfigurationNodeBinding, DesiredStateApplyDocument, DesiredStateApplyPlan};
+use gents_session::agent_operations::ConfigureAgentParams;
 use gents_store::collection::Collection;
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint, NodePermission};
 use gents_store::identity::{KeyIdentity, NodeIdentity};
@@ -212,7 +213,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     let home = tempfile::tempdir()?;
     // The node runs the runtime's tool ceiling as its permission projector,
     // which derives each live Agent's baseline node grants from its document.
-    let composition = gents_automation::lifecycle_hooks::composition();
+    let composition = gents_observe::lifecycle_hooks::composition();
     let db = gents_store::test_support::TestStore::start_with_tool_policy(
         "agent-creator",
         composition.clone(),
@@ -370,7 +371,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             identity: Some(signer.clone()),
             runtime_identity: Some(runtime.clone()),
             plugins: Arc::<gents_plugin_exec::executor::PluginExecutor>::default(),
-            tasks: Arc::new(gents_tools::task_run::NoTaskRunService),
+            tasks: Arc::new(gents_session::task_run::NoTaskRunService),
             skill_pointers: Arc::default(),
         },
         &tool_config,
@@ -740,7 +741,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     let plugin_home = tempfile::tempdir()?;
     let distribution = gents_pack::pack::node_packs::Distribution::stored(
         archive,
-        gents_pack::pack::PackSource::Store,
+        gents_protocol::operations::pack::PackSource::Store,
     );
     let installer = super::pack_installer::PackInstaller {
         core: core.clone(),
@@ -929,7 +930,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     let gents_documents::SurfaceToolDecl::Query(query_decl) = declaration.clone() else {
         unreachable!()
     };
-    let cached_tool = gents_tools::builtin::defra_query::BoundedQueryTool::new(
+    let cached_tool = gents_session::defra_tools::defra_query::BoundedQueryTool::new(
         sibling_writer.clone(),
         query_decl,
     )
@@ -1042,7 +1043,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
         cached_surface_usable(&sibling_writer, runtime.did(), &declaration).await,
     );
     use gents_loop::tool::Tool as _;
-    let cached_write = gents_tools::builtin::defra_write::BoundedWriteTool::new(
+    let cached_write = gents_session::defra_tools::defra_write::BoundedWriteTool::new(
         sibling_writer.clone(),
         write_decl.clone(),
     )
@@ -1101,13 +1102,16 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             .map(|signature| signature.identity.as_str()),
         Some(write_signer.as_str())
     );
-    let found = cached_tool
-        .call(
-            gents_tools::builtin::defra_query::bounded::BoundedQueryParams(Default::default()),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("cached query failed: {error}"))?;
+    let found =
+        cached_tool
+            .call(
+                gents_session::defra_tools::defra_query::bounded::BoundedQueryParams(
+                    Default::default(),
+                ),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .map_err(|error| anyhow::anyhow!("cached query failed: {error}"))?;
     assert!(found.contains("selected-agent-write"));
     let (_mailbox_owner, mailbox_context) = claimed_client_tool_context(
         &node,
@@ -1439,7 +1443,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     }
     let error = gents_loop::tool::Tool::call(
         &cached_tool,
-        gents_tools::builtin::defra_query::bounded::BoundedQueryParams(Default::default()),
+        gents_session::defra_tools::defra_query::bounded::BoundedQueryParams(Default::default()),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await
@@ -1896,7 +1900,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     }).await?;
     let distribution = gents_pack::pack::node_packs::Distribution::stored(
         archive,
-        gents_pack::pack::PackSource::Store,
+        gents_protocol::operations::pack::PackSource::Store,
     );
     let installer = super::pack_installer::PackInstaller {
         core: core.clone(),

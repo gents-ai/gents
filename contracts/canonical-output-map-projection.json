@@ -254,7 +254,7 @@
         "crates/gents-protocol/src/output.rs",
         "crates/gents-protocol/src/row.rs",
         "crates/gents-toolcalls/src/background/status.rs",
-        "crates/gents-toolcalls/src/background/status/final_output.rs",
+        "crates/gents-observe/src/job_view/final_output.rs",
         "crates/gents-toolcalls/src/background/completion/session_message.rs"
       ],
       "consumer_paths": [

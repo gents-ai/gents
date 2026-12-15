@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::pack::installation::PackSourceExt as _;
 use anyhow::{Context, Result};
 use gents_fs_runner::beneath::{Kind, Located};
 use serde_json::{json, Value};

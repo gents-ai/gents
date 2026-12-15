@@ -336,7 +336,7 @@ async fn goal_provenance_cases() -> GoalProvenance {
             .execute(&format!(
                 "{{ AgentRequest(filter: {{_docID: {{_eq: \"{}\"}}}}) {{ {} }} }}",
                 gents_store::graphql::escape_graphql_string(&doc),
-                gents::SIGNED_REQUEST_FIELDS,
+                gents_protocol::request_admission::SIGNED_REQUEST_FIELDS,
             ))
             .await
             .unwrap();
@@ -516,7 +516,7 @@ async fn goal_provenance_agrees_before_transcript_publication_and_after_reload()
         Some("goal-0")
     );
     let measured = crate::test_support::CountingRead::new(access);
-    let roots = gents_automation::goal::load_applied_opening_goal_ids(
+    let roots = gents_observe::goal::load_applied_opening_goal_ids(
         &measured,
         &observed.iter().collect::<Vec<_>>(),
     )

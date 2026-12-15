@@ -51,7 +51,7 @@ async fn admit_until_refused(index: usize, case: &AdmissionCase) {
             "slow_tool",
             "Held background work for admission accounting",
         ))],
-        &gents_tools::surface::BackgroundToolConfig {
+        &gents_session::surface_root::selection::BackgroundToolConfig {
             allowlist: vec!["slow_tool".into()],
             limit,
             ..Default::default()
@@ -61,7 +61,7 @@ async fn admit_until_refused(index: usize, case: &AdmissionCase) {
         &format!("background-budget-{index}"),
         registry,
         executions.clone(),
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let BudgetHookFixture {

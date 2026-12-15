@@ -6,9 +6,9 @@ use tracing::Instrument;
 
 use super::{auxiliary_task_join_result, AgentDaemon};
 use crate::runtime::agent::worker_capacity::{RequestGuard, WorkerCapacity};
-use gents_automation::triggers::request_queue::RequestReceiver;
 use gents_loop::provider::ProviderModel;
 use gents_observe::observe::runtime_trace::RequestTraceAttrs;
+use gents_observe::triggers::request_queue::RequestReceiver;
 use gents_protocol::row::AgentRequest;
 
 impl<M> AgentDaemon<M>

@@ -1,9 +1,9 @@
 use gents::DocumentRuntimeOptions;
 use gents_plugin_exec::data::StampContext;
 use gents_protocol::job::JobResultRequest;
+use gents_session::tool_control::background_status::ProcessControlScope;
 use gents_store::graphql::escape_graphql_string;
 use gents_toolcalls::background::job::job_calls::{result as read_result, JobCaller};
-use gents_toolcalls::background::status::ProcessControlScope;
 use serde_json::json;
 
 use super::plugin_goal_live::{completed_live_job, submit_with_cwd, LiveJobHarness};

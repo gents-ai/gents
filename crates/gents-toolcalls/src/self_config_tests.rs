@@ -6,7 +6,7 @@ use gents_plugin_exec::test_support::self_config::{
     config, config_call, config_request, node_identity, test_plugins, SelfConfigFixture,
 };
 use gents_protocol::tool_names::CONFIG_TOOL_NAME;
-use gents_tools::builtin::self_config::agent_management::agent_mutate;
+use gents_session::agent_operations::agent_management::agent_mutate;
 use gents_tools::builtin::self_config::command::agents::agent_params;
 use gents_tools::builtin::self_config::test_support::{
     agent_request, anchored_request, node_default_agent, tools_request,
@@ -465,7 +465,7 @@ async fn skill_import_previews_without_writes_and_requires_file_authority() {
     .await
     .unwrap_err();
     assert!(denied.contains("file read permission"), "{denied}");
-    grants.process_ceiling = gents_tools::surface::SelfConfigProcessCeiling {
+    grants.process_ceiling = gents_session::surface_root::SelfConfigProcessCeiling {
         file_mode: gents_documents::FileToolMode::ReadOnly,
         bash_mode: gents_documents::BashMode::Off,
         root: Some(root.path().into()),
@@ -634,7 +634,7 @@ async fn configuration_discovery_is_read_only_root_bounded_and_sanitized() {
         "{unsupported}"
     );
 
-    grants.process_ceiling = gents_tools::surface::SelfConfigProcessCeiling {
+    grants.process_ceiling = gents_session::surface_root::SelfConfigProcessCeiling {
         file_mode: gents_documents::FileToolMode::ReadOnly,
         bash_mode: gents_documents::BashMode::Off,
         root: Some(root.path().into()),
@@ -766,7 +766,7 @@ async fn setup_discovery_clarification_apply_and_verification_preserve_disabled_
     let mut grants = config(&["tools", "agent", "backend"]);
     grants.preview = true;
     grants.agent_did = agent_did.clone();
-    grants.process_ceiling = gents_tools::surface::SelfConfigProcessCeiling {
+    grants.process_ceiling = gents_session::surface_root::SelfConfigProcessCeiling {
         file_mode: gents_documents::FileToolMode::ReadOnly,
         bash_mode: gents_documents::BashMode::Off,
         root: Some(root.path().into()),
@@ -874,7 +874,7 @@ async fn setup_discovery_clarification_apply_and_verification_preserve_disabled_
         .to_string()
         .contains("FAKE_DISCOVERY_SECRET_123"));
     let services_before =
-        gents_tools::mcp::registry::configured_mcp_services_on(&agent_access, &owner)
+        gents_session::mcp::registry::configured_mcp_services_on(&agent_access, &owner)
             .await
             .unwrap();
 
@@ -940,7 +940,7 @@ async fn setup_discovery_clarification_apply_and_verification_preserve_disabled_
         "discovery-backed setup must not modify operator-owned inference credentials"
     );
     assert_eq!(
-        gents_tools::mcp::registry::configured_mcp_services_on(&agent_access, &owner)
+        gents_session::mcp::registry::configured_mcp_services_on(&agent_access, &owner)
             .await
             .unwrap()
             .len(),
@@ -3994,7 +3994,7 @@ async fn config_backend_accounts_lists_accounts_and_usage_read_only() {
             identity: Some(fixture.agent.clone()),
             runtime_identity: Some(fixture.db.node_identity.clone()),
             plugins: test_plugins(),
-            tasks: Arc::new(gents_tools::task_run::NoTaskRunService),
+            tasks: Arc::new(gents_session::task_run::NoTaskRunService),
             skill_pointers: Arc::default(),
         },
         &tool_config,

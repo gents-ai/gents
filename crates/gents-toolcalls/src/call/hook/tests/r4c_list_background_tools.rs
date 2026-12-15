@@ -21,7 +21,7 @@ async fn background_wait_recovers_without_notification(closed: bool) {
     )
     .await;
     let handle = background_tool(&hook, "gated-background", "gated_tool").await;
-    let caller = crate::background::status::ProcessControlScope {
+    let caller = gents_session::tool_control::background_status::ProcessControlScope {
         request_id,
         session_id,
         node_did: db.node_identity.did().to_owned(),

@@ -23,7 +23,12 @@ fn generated_node_degrading_reasons_match_the_protocol_owner() {
 fn generated_tool_surface_reasons_match_the_rust_classifier() {
     gents_lean_vocab::families::runtime_startup_degraded_tool_surface_reason::replay::<
         AgentReadinessUnavailableReason,
-        gents_tools::surface::RootDenialKind,
-        gents_tools::surface::RootPublishing,
-    >(|input| gents_tools::surface::tool_surface_reason(input.publishing, input.denial));
+        gents_session::surface_root::root_admission::RootDenialKind,
+        gents_session::surface_root::root_admission::RootPublishing,
+    >(|input| {
+        gents_session::surface_root::root_admission::tool_surface_reason(
+            input.publishing,
+            input.denial,
+        )
+    });
 }

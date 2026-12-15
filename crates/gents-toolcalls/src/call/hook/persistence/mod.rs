@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use gents_inference::llm::message::Message;
 use gents_inference::llm::{HookAction, ToolCallHookAction};
-use serde::Deserialize;
 use serde_json::json;
 use tracing::Instrument;
 

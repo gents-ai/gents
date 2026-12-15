@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 mod commands;
 
-use gents::client_runtime::DesktopInitSummary;
+use gents_observe::client_runtime::DesktopInitSummary;
 use ts_rs::TS;
 
 use crate::accounts::usage::{AccountUsageView, ProviderUsageReadRequest, UsageWindowView};
@@ -195,7 +195,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
         crate::accounts::BackendAuthenticationView,
         ConfiguredActionView,
         crate::host::settings::ConfigEditorEntry,
-        gents::client_operations::ConfigEditorDocument,
+        gents_observe::client_operations::ConfigEditorDocument,
         crate::accounts::ProviderSignInRequest,
         crate::host::permissions::WorkspacePermissionsRequest,
         crate::host::permissions::WorkspacePermissionsSaveRequest,
@@ -354,7 +354,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
         QuestionReplyView,
         ToolCallView,
         SessionContextDetailsRequest,
-        gents_tools::native::SessionContextDetails,
+        gents_session::usage::SessionContextDetails,
         WorkspaceListingView,
         DesktopObserverMetrics,
         InferenceProbeResult,

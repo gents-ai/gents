@@ -264,7 +264,7 @@ async fn seed_live_agent_documents(
             })
         })
         .await?;
-    gents_tools::surface::set_workspace_root_with_readers(
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
         &access,
         node_did,
         tool_root,

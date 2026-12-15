@@ -6,11 +6,11 @@ use gents_inference::test_support::scripted_backend::{
 };
 use gents_loop::tool_policy::CommandExecutionMode;
 use gents_protocol::request_input::RequestInput;
+use gents_session::plugin_approval::workspace::{self, Mode, WorkspaceKey};
 use gents_session::tool_call::query::result::{load_tool_call_read, render_tool_result};
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
 use gents_store::test_support::rows_when;
-use gents_tools::plugin::approval::workspace::{self, Mode, WorkspaceKey};
 use gents_tools::surface::ToolCeiling;
 use serde_json::json;
 
@@ -241,9 +241,9 @@ async fn yolo_run_reuses_engineer_and_bypasses_approvals_and_sandbox_only_for_th
     // A subsequent normal request on the same Engineer and session is still
     // governed by Mode::Ask: an operator denying the approval question blocks
     // the command.
-    let deny_operator = gents_tools::plugin::approval::testing::Operator::answer(
+    let deny_operator = gents_session::plugin_approval::testing::Operator::answer(
         &approval_home,
-        gents_tools::plugin::approval::Answer::Deny,
+        gents_session::plugin_approval::Answer::Deny,
     )
     .await
     .unwrap();

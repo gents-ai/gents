@@ -3,7 +3,7 @@ use anyhow::{anyhow, bail, Result};
 use gents_documents::views::mcp::Health;
 use gents_protocol::row::ToolServiceHealthStateRow;
 use gents_protocol::tool_service_health::ToolServiceHealthState;
-use gents_tools::mcp::pool::McpPool;
+use gents_session::mcp::pool::McpPool;
 
 use super::super::types::{MCPServiceHealthView, McpServiceProbeResult};
 
@@ -76,14 +76,14 @@ pub async fn probe_mcp_service(
     let local_hostname = hostname::get()
         .map(|host| host.to_string_lossy().to_string())
         .unwrap_or_else(|_| "unknown".to_string());
-    let receipt = gents_tools::mcp::probe::probe(
+    let receipt = gents_session::mcp::probe::probe(
         &core.operator_access(node_did)?,
         node_did,
         service_id,
         &McpPool::with_edge(core.edge()),
-        gents_tools::mcp::probe::ProbeOptions {
+        gents_session::mcp::probe::ProbeOptions {
             actor: core.node_identity().did(),
-            timeout: gents_tools::mcp::probe::default_timeout(),
+            timeout: gents_session::mcp::probe::default_timeout(),
             local_hostname: &local_hostname,
             local_subnet: None,
         },

@@ -3,6 +3,7 @@ pub mod attachments;
 pub mod chat;
 pub mod config;
 pub mod db_explorer;
+mod desktop_op;
 pub mod e2e;
 pub mod external_url;
 pub mod inference_setup;

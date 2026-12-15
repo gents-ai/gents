@@ -331,7 +331,7 @@ pub async fn set_pack_agents_active(
     let mut agents = Vec::new();
     for (agent_did, enabled) in pack_agents(access, owner, coordinate).await? {
         if enabled != active {
-            crate::operations::agent::edit(
+            gents_session::operations::agent::edit(
                 access,
                 owner,
                 &agent_did,
@@ -469,7 +469,7 @@ pub async fn engineer_config(
             }
             Arc::new(executor)
         },
-        Arc::new(gents_automation::triggers::task_run::TaskRuns),
+        Arc::new(gents_observe::triggers::task_run::TaskRuns),
     )
     .await?
     .into_iter()

@@ -1,6 +1,6 @@
 use crate::client_runtime::ClientRuntime;
 use anyhow::Result;
-use gents::client_tools::{test_tool_service, ToolServiceTarget};
+use gents_observe::client_tools::{test_tool_service, ToolServiceTarget};
 
 use super::super::types::{
     ToolServiceSaveRequest, ToolServiceTestRequest, ToolServiceTestResult, ToolServiceToolView,

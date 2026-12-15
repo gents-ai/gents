@@ -304,7 +304,7 @@ async fn resolve_agent_factories(
                 let tenant_bounded = tier.is_tenant_bounded() || !agent_tenant.is_empty();
                 let (tool_selection, agent_tools) = if tenant_bounded {
                     (
-                        gents_tools::surface::clamp_selection_to_tenant_ceiling(tool_selection),
+                        gents_session::surface_root::tenant_ceiling::clamp_selection_to_tenant_ceiling(tool_selection),
                         gents_documents::AgentToolConfig::default(),
                     )
                 } else {

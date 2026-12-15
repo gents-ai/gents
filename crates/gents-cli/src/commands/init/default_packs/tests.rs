@@ -705,7 +705,7 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
     let (access, owner) = command::resolve_scope_owner(&scope(home.path()))
         .await
         .unwrap();
-    gents::operations::tools::save(
+    gents_session::operations::tools::save(
         &access,
         &owner,
         &gents_protocol::operations::tools::ToolsSaveInput {
@@ -991,10 +991,13 @@ async fn the_engineer_owns_the_core_packs_it_starts_with() {
         worker_identity.as_ref(),
     )
     .unwrap();
-    let reader = gents_tools::surface::agent_tool_root_reader(&as_worker, &owner, &worker)
-        .await
-        .unwrap();
-    let gents_tools::surface::ToolRootReader::Published(published) = reader else {
+    let reader = gents_session::surface_root::root_admission::agent_tool_root_reader(
+        &as_worker, &owner, &worker,
+    )
+    .await
+    .unwrap();
+    let gents_session::surface_root::root_admission::ToolRootReader::Published(published) = reader
+    else {
         panic!("the pack's agent reads no published root covering its tool root: {reader:?}")
     };
     assert_eq!(granted[0]["reader_on"], published.as_str(), "{report}");

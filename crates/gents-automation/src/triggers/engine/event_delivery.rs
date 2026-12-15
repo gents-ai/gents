@@ -627,7 +627,8 @@ pub(crate) fn group_candidate_eligible(
 }
 
 pub(crate) fn request_matches_fire_key(owner: &str, request_id: &str, fire_key: &str) -> bool {
-    request_id == fire_key || crate::goal::task_goal_fire_key(request_id, owner) == Some(fire_key)
+    request_id == fire_key
+        || gents_observe::goal::task_goal_fire_key(request_id, owner) == Some(fire_key)
 }
 
 pub(crate) fn is_group_fire_key(key: &str) -> bool {

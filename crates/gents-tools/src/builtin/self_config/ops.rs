@@ -16,9 +16,7 @@ use gents_store::config_client::{
     ConfigAccess, ConfigApplyTxn, ConfigClientError, TransactionFailure,
 };
 
-mod documents;
-mod grants;
-mod guards;
+use gents_session::agent_operations::{documents, grants, guards};
 mod request;
 
 pub use documents::{apply_tool_grant_selection, validate_tool_network_selection};
@@ -31,6 +29,7 @@ pub(crate) use grants::guard_reselection_keeps_grants_in_txn;
 pub use grants::{guard_tools_keep_grants, reselection_keeps_grants, OperatorGrants};
 pub(crate) use guards::guard_compaction_choice_in_txn;
 pub use guards::profile_backend_id;
+pub(crate) use guards::AgentAnchor;
 pub use guards::{guard_agent_keeps_reach, guard_tools_keep_control};
 pub use request::ApplyRequest;
 
@@ -290,23 +289,14 @@ fn connection_view(
     }
 }
 
-pub(crate) struct AgentAnchor {
-    pub doc: Map<String, Value>,
-    pub context: Map<String, Value>,
-    pub profile: Map<String, Value>,
-    pub execution: Map<String, Value>,
-}
-
-impl AgentAnchor {
-    pub fn ref_id(&self, field: &str) -> Option<String> {
-        self.doc
-            .get(field)
-            .or_else(|| self.context.get(field))
-            .or_else(|| self.profile.get(field))
-            .or_else(|| self.execution.get(field))
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .map(ToOwned::to_owned)
+#[async_trait::async_trait]
+impl gents_session::agent_operations::AgentLockoutGuard for SelfConfigCore {
+    async fn guard_lockout_chain_in_txn(
+        &self,
+        txn: &ConfigApplyTxn<'_>,
+        merged: &Map<String, Value>,
+    ) -> Result<()> {
+        SelfConfigCore::guard_lockout_chain_in_txn(self, txn, merged).await
     }
 }
 
@@ -718,7 +708,8 @@ impl SelfConfigCore {
         (request.validate)(txn, &anchor, &stored_doc, &merged).await?;
         guard_reselection_keeps_grants_in_txn(
             txn,
-            self,
+            self.node_did(),
+            self.held_grants(),
             request.target,
             (!creating).then_some(&stored_doc),
             &merged,
@@ -937,7 +928,8 @@ impl SelfConfigCore {
         (request.validate)(txn, &anchor, &stored_doc, &merged).await?;
         guard_reselection_keeps_grants_in_txn(
             txn,
-            self,
+            self.node_did(),
+            self.held_grants(),
             request.target,
             (!creating).then_some(&stored_doc),
             &merged,

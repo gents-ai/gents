@@ -916,12 +916,13 @@ pub async fn application_collection_users(
         .await?;
 
     let installed_records = list_pack_collection_records(access, node_did).await?;
-    let installed_digests: BTreeMap<String, String> = super::list_installed_packs(access, node_did)
-        .await?
-        .into_iter()
-        .filter(|pack| Some(pack.coordinate.as_str()) != ignoring_pack)
-        .map(|pack| (pack.coordinate, pack.digest))
-        .collect();
+    let installed_digests: BTreeMap<String, String> =
+        gents_documents::views::packs::list_installed_packs(access, node_did)
+            .await?
+            .into_iter()
+            .filter(|pack| Some(pack.coordinate.as_str()) != ignoring_pack)
+            .map(|pack| (pack.coordinate, pack.digest))
+            .collect();
 
     let mut users = Vec::new();
     let mut recorded_pack_coordinates = BTreeSet::new();
@@ -1061,7 +1062,7 @@ pub async fn pack_collections(
     node_did: &str,
     coordinate: &str,
 ) -> Result<PackCollections> {
-    let installed = super::list_installed_packs(access, node_did)
+    let installed = gents_documents::views::packs::list_installed_packs(access, node_did)
         .await?
         .into_iter()
         .find(|pack| pack.coordinate == coordinate)

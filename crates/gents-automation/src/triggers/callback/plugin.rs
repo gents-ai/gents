@@ -495,7 +495,7 @@ mod tests {
             gents_pack::plugin::test_fixtures::installed_echo(),
             digest,
             binding,
-            allowed.map(|path| (path, gents_pack::pack::BindAccess::Read)),
+            allowed.map(|path| (path, gents_protocol::operations::pack::BindAccess::Read)),
             job_path,
         )
         .await
@@ -508,7 +508,10 @@ mod tests {
         ),
         digest: &str,
         binding: Option<gents_pack::pack::PluginDirBinding>,
-        allowed: Option<(&std::path::Path, gents_pack::pack::BindAccess)>,
+        allowed: Option<(
+            &std::path::Path,
+            gents_protocol::operations::pack::BindAccess,
+        )>,
         job_path: &str,
     ) -> (gents_store::test_support::TestStore, tempfile::TempDir) {
         if binding.is_some() {
@@ -526,7 +529,7 @@ mod tests {
             gents_pack::plugin::store::write_record(home.path(), &record).unwrap();
         }
         if let Some((allowed, access)) = allowed {
-            gents_pack::plugin::allowed::add(home.path(), allowed, access).unwrap();
+            gents_documents::plugin_allowed::add(home.path(), allowed, access).unwrap();
         }
         let db = crate::triggers::callback::test_node_builder("callback-plugin").await;
         let node = db.node.clone();
@@ -873,12 +876,15 @@ mod tests {
             input_field: "path".into(),
             original_field: None,
             description: "the folder results are written to".into(),
-            access: gents_pack::pack::BindAccess::ReadWrite,
+            access: gents_protocol::operations::pack::BindAccess::ReadWrite,
             write_fields: vec!["text".into()],
         };
         for (access, writes) in [
-            (gents_pack::pack::BindAccess::Read, false),
-            (gents_pack::pack::BindAccess::ReadWrite, true),
+            (gents_protocol::operations::pack::BindAccess::Read, false),
+            (
+                gents_protocol::operations::pack::BindAccess::ReadWrite,
+                true,
+            ),
         ] {
             let out = tempfile::tempdir().unwrap();
             let installed = writer();

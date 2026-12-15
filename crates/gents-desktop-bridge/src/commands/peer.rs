@@ -27,7 +27,7 @@ pub async fn request_runtime_access(
 ) -> Result<ClientAccessRequestView, BridgeError> {
     let address = require_trimmed("server_address", request.server_address)
         .map_err(|error| BridgeError::untyped(error.to_string()))?;
-    let connection = gents::client_runtime::runtime_connection_at(&address).await?;
+    let connection = gents_observe::client_runtime::runtime_connection_at(&address).await?;
     core.request_runtime_access(connection)
         .await
         .map(Into::into)

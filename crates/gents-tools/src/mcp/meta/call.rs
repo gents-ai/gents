@@ -121,7 +121,7 @@ impl Tool for CallToolTool {
         let service = lookup_service(&self.ctx, &args.service_id)
             .await
             .context("call_tool")?;
-        let outbound_node_did = service.outbound_node_did(&self.ctx);
+        let outbound_node_did = super::shared::outbound_node_did(&service, &self.ctx);
 
         let selection = self
             .ctx

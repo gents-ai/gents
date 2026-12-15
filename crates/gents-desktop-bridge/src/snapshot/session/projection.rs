@@ -2173,7 +2173,7 @@ pub(super) fn project_transcript_rows(
                         .as_deref()
                         .and_then(gents_protocol::tool_call::ToolCallState::from_persisted)
                         .map(|lifecycle| {
-                            gents_plugin_exec::job_calls::job_state(
+                            gents_protocol::job::job_state(
                                 lifecycle,
                                 row.job_progress.as_ref(),
                             )
@@ -2194,7 +2194,7 @@ pub(super) fn project_transcript_rows(
                         && row.plugin_parent_tool_call_doc_id.is_none()
                         && row.spawned_by_tool_call_doc_id.is_none()
                         && row.tool_name.as_deref().is_some_and(
-                            gents_toolcalls::background::status::supports_foreground_backgrounding,
+                            gents_session::tool_control::background_status::supports_foreground_backgrounding,
                         ),
                 ),
                 tool_call_key: row.tool_call_key.clone(),

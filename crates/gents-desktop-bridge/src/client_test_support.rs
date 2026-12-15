@@ -9,22 +9,38 @@ pub fn file_journal_options() -> ClientRuntimeOptions {
     }
 }
 
+#[cfg(test)]
 pub async fn connect_runtime(
     runtime: &gents::client_test_support::ServedRuntimeHome,
     core: &ClientRuntime,
 ) {
+    connect_runtime_endpoint(
+        runtime.node_did(),
+        runtime.graphql(),
+        runtime.home_path(),
+        core,
+    )
+    .await;
+}
+
+pub async fn connect_runtime_endpoint(
+    node_did: &str,
+    graphql: &str,
+    home_path: &std::path::Path,
+    core: &ClientRuntime,
+) {
     core.connect_runtime(gents_protocol::runtime_connection::RuntimeConnection {
-        node_did: runtime.node_did().into(),
+        node_did: node_did.into(),
         label: "Served Runtime".into(),
-        graphql: runtime.graphql().into(),
-        local_node_home: Some(runtime.home_path().to_string_lossy().into_owned()),
+        graphql: graphql.into(),
+        local_node_home: Some(home_path.to_string_lossy().into_owned()),
         access_request: None,
         access_state: None,
     })
     .await
     .unwrap();
-    core.refresh_node(runtime.node_did()).await.unwrap();
-    if let Some(status) = core.reconnect_runtime_now(runtime.node_did()).await {
+    core.refresh_node(node_did).await.unwrap();
+    if let Some(status) = core.reconnect_runtime_now(node_did).await {
         assert_eq!(
             status,
             gents_observe::client_projection::observe::RuntimeConnectionStatus::Connected

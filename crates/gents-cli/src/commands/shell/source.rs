@@ -3196,7 +3196,7 @@ impl Source {
                 objective: objective.clone(),
                 token_budget: None,
             };
-            gents_automation::operations::goal::start(&access, principal, &input, &create)
+            gents_observe::operations::goal::start(&access, principal, &input, &create)
                 .await
                 .map_err(anyhow::Error::from)
         };
