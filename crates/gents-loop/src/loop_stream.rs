@@ -100,7 +100,7 @@ use request_assembly::turn_budget::{
     TurnState,
 };
 pub use tool_dispatch::value_to_json_string;
-use turn_threading::{bounded_tool_result, close_streaming_turn, ProviderIds};
+use turn_threading::{bounded_tool_result, close_streaming_turn, tool_result_text, ProviderIds};
 pub use turn_threading::{
     replayed_tool_result_text, TOOL_RESULT_IMAGE_NOT_REPLAYED, TOOL_RESULT_IMAGE_OMITTED,
 };
@@ -1515,9 +1515,10 @@ fn owned_loop_stream(
 
             let tool_scope = config.tool_context.runtime();
             let tool_context = config.tool_context.clone();
-            // The calls this accepted turn dispatched: Lean `TurnProgress.Print`,
-            // read after dispatch because a skipped or denied call still counts.
-            let mut dispatched: Vec<(String, String)> = Vec::new();
+            // The calls this accepted turn dispatched, with what each returned:
+            // Lean `TurnProgress.Print`, read after dispatch because a skipped or
+            // denied call still counts.
+            let mut dispatched: Vec<turn_progress::Print> = Vec::new();
             let mut pending_calls: std::collections::VecDeque<_> = pending_calls.into();
             while let Some((first_call, _)) = pending_calls.front() {
                 let first_args = value_to_json_string(&first_call.function.arguments);
@@ -1560,7 +1561,11 @@ fn owned_loop_stream(
                             repeated_tool_failure.record_dispatched(name, &result.args, &outcome, command_envelope);
                             bounded_tool_result(provider_profile, name, outcome.model_facing_text())
                         };
-                        dispatched.push((name.clone(), result.args.clone()));
+                        dispatched.push(turn_progress::Print {
+                            tool: name.clone(),
+                            arguments: result.args.clone(),
+                            result: tool_result_text(&bounded),
+                        });
                         pending_results.push((ingested_tool_call(&result.call), result.internal_id, bounded));
                     }
                     let stop_reason = repeated_tool_failure.success_stop_reason().or_else(|| invalid_tool_progress.exhausted().then(|| invalid_tool_progress.exhaustion_reason()));
@@ -1764,7 +1769,11 @@ fn owned_loop_stream(
                         bounded_tool_result(provider_profile, &tool_name, outcome.model_facing_text())
                     }
                 };
-                dispatched.push((tool_name.clone(), tool_args.clone()));
+                dispatched.push(turn_progress::Print {
+                    tool: tool_name.clone(),
+                    arguments: tool_args.clone(),
+                    result: tool_result_text(&bounded_result),
+                });
                 pending_results.push((
                     ingested_tool_call(&tool_call),
                     internal_call_id,
@@ -1884,17 +1893,12 @@ fn owned_loop_stream(
                 break 'turns;
             }
 
-            let mut prints: Vec<turn_progress::Print> = dispatched
-                .iter()
-                .map(|(tool, args)| turn_progress::Print {
-                    tool: tool.clone(),
-                    arguments: args.clone(),
-                })
-                .collect();
+            let mut prints = dispatched;
             prints.sort_by(|left, right| {
                 left.tool
                     .cmp(&right.tool)
                     .then_with(|| left.arguments.cmp(&right.arguments))
+                    .then_with(|| left.result.cmp(&right.result))
             });
             turn_progress.record(prints, rebound_now || turn_repaired);
             for item in close_streaming_turn(

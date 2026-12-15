@@ -226,7 +226,7 @@ def run (input : Input) : Observation := Id.run do
       let rebind := input.rebindAt == some state.turn
       bound := bound || rebind
       dirty := dirty || call.poison
-      streak := streak.record [⟨"echo", "note"⟩] (rebind || repairAttempt)
+      streak := streak.record [⟨"echo", "note", "ECHOED"⟩] (rebind || repairAttempt)
       repairAttempt := false
       state := { state with phase := .issuing, turn := state.turn + 1, attempt := 0, emptyUsed := 0, compactUsed := false }
     else if call.failure.isNone && !call.text.isEmpty && (!input.structured || structuredValid call.text) then
