@@ -51,6 +51,7 @@ pub mod plugin_tool_call_limits;
 pub mod prebaked_schema;
 pub mod process_control;
 pub mod provider_limit;
+pub mod question;
 pub mod question_reply_source;
 pub mod rendered_request;
 pub mod rendering;

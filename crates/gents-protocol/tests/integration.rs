@@ -6,3 +6,5 @@ mod mailbox_question;
 mod operation_recovery;
 #[path = "provider_usage.rs"]
 mod provider_usage;
+#[path = "question.rs"]
+mod question;
