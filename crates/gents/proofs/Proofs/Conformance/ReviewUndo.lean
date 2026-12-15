@@ -3,7 +3,9 @@ import Proofs.Conformance.Family
 
 namespace ReviewUndo
 
-deriving instance Lean.ToJson for Recorded, Disk, Decision
+deriving instance Lean.ToJson for Recorded, Disk, Decision, Settle
+
+attribute [conformance_function] observe pulled
 
 /-- `undo` over each field of its input, so the cases are the whole domain. -/
 @[conformance_function]

@@ -1,11 +1,14 @@
 //! Returning one reviewed file to the version before the edits under review.
 
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use base64::Engine as _;
-use gents_fs_runner::beneath::{BeneathError, Intent, Located, RootDir};
+use gents_fs_runner::beneath::{
+    Access, Aside, BeneathError, Intent, Located, Placed, RootDir, Swapped,
+};
 use gents_protocol::file_changes::{content_hash, FileImage};
 use gents_protocol::file_inventory::FileImageMetadata;
 use gents_protocol::session_review::{ReviewUndoRequest, ReviewUndone, ReviewedEdit};
@@ -23,11 +26,43 @@ pub enum Recorded {
 
 /// Lean `ReviewUndo.Disk`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(test, derive(serde::Deserialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(
+    test,
+    derive(serde::Deserialize, serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
 pub enum Disk {
     Missing,
     Recorded,
     Other,
+}
+
+/// Lean `ReviewUndo.observe`.
+pub fn observe(found: bool, same_bytes: bool, same_mode: bool) -> Disk {
+    if !found {
+        Disk::Missing
+    } else if same_bytes && same_mode {
+        Disk::Recorded
+    } else {
+        Disk::Other
+    }
+}
+
+/// Lean `ReviewUndo.Settle`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Serialize), serde(rename_all = "snake_case"))]
+pub enum Settle {
+    Discard,
+    PutBack,
+}
+
+/// Lean `ReviewUndo.pulled`.
+pub fn pulled(expected: bool, place_taken: bool) -> Settle {
+    if expected || place_taken {
+        Settle::Discard
+    } else {
+        Settle::PutBack
+    }
 }
 
 /// Lean `ReviewUndo.Input`.
@@ -112,7 +147,16 @@ pub async fn undo_file(
         )
         .into());
     };
-    let before = retained_before(access, &request.node_did, first).await?;
+    let before = retained(access, &request.node_did, first, Side::Before).await?;
+    let last_version = match &last.change.after {
+        FileImageMetadata::File { content_hash } => Expected::File {
+            content_hash: content_hash.clone(),
+            unix_mode: retained(access, &request.node_did, last, Side::After)
+                .await?
+                .and_then(|after| after.unix_mode),
+        },
+        _ => Expected::Missing,
+    };
     let mut input = UndoInput {
         on_this_device,
         agent_working: review.working,
@@ -124,20 +168,25 @@ pub async fn undo_file(
         after: recorded(&last.change.after),
         disk: Disk::Other,
     };
-    let after = last.change.after.clone();
     let (root, path) = (last.change.root.clone(), last.change.path.clone());
     let decision = nuclei::task::spawn_blocking(move || {
         let target = on_this_device.then(|| locate(&root, &path).ok()).flatten();
         if let Some(target) = &target {
-            input.disk = disk(target, &after);
+            input.disk = disk(target, &last_version);
         }
         let decision = decide(input);
-        match (decision, &target, &before) {
-            (UndoDecision::Restore, Some(target), Some(before)) => write(target, before)?,
-            (UndoDecision::Remove, Some(target), _) => target.remove()?,
-            _ => {}
-        }
-        Ok::<_, BeneathError>(decision)
+        let done = match (decision, &target, &before) {
+            (UndoDecision::Restore, Some(target), Some(before)) => {
+                restore(target, before, &last_version)?
+            }
+            (UndoDecision::Remove, Some(target), _) => remove(target, &last_version)?,
+            _ => true,
+        };
+        Ok::<_, BeneathError>(if done {
+            decision
+        } else {
+            UndoDecision::RefuseChangedSince
+        })
     })
     .await?;
     match decision {
@@ -153,12 +202,32 @@ struct Retained {
     unix_mode: Option<u32>,
 }
 
-async fn retained_before(
+/// The version the last edit under review left.
+enum Expected {
+    Missing,
+    File {
+        content_hash: String,
+        unix_mode: Option<u32>,
+    },
+}
+
+#[derive(Clone, Copy)]
+enum Side {
+    Before,
+    After,
+}
+
+async fn retained(
     access: &ConfigAccess,
     node_did: &str,
     edit: &ReviewedEdit,
+    side: Side,
 ) -> Result<Option<Retained>> {
-    let FileImageMetadata::File { content_hash: seen } = &edit.change.before else {
+    let metadata = match side {
+        Side::Before => &edit.change.before,
+        Side::After => &edit.change.after,
+    };
+    let FileImageMetadata::File { content_hash: seen } = metadata else {
         return Ok(None);
     };
     let before = crate::client_file_review::tool_file_changes_on(
@@ -175,7 +244,10 @@ async fn retained_before(
             .into_iter()
             .find(|change| change.root == edit.change.root && change.path == edit.change.path)
     })
-    .map(|change| change.before);
+    .map(|change| match side {
+        Side::Before => change.before,
+        Side::After => change.after,
+    });
     let Some(FileImage::File {
         content_hash: stored,
         data,
@@ -208,21 +280,51 @@ fn locate(root: &str, path: &str) -> Result<Located, BeneathError> {
     RootDir::open(Path::new(root))?.locate_relative(Path::new(path), Intent::Create)
 }
 
-fn disk(target: &Located, after: &FileImageMetadata) -> Disk {
-    match (target.read(), after) {
-        (Err(error), _) if error.is_not_found() => Disk::Missing,
-        (Ok(bytes), FileImageMetadata::File { content_hash: last })
-            if content_hash(&bytes) == *last =>
-        {
-            Disk::Recorded
-        }
-        _ => Disk::Other,
+fn read_with_mode(file: &mut std::fs::File) -> std::io::Result<(Vec<u8>, u32)> {
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok((bytes, file.metadata()?.permissions().mode() & 0o7777))
+}
+
+fn is(found: &(Vec<u8>, u32), expected: &Expected) -> bool {
+    match expected {
+        Expected::File {
+            content_hash: hash,
+            unix_mode,
+        } => content_hash(&found.0) == *hash && unix_mode.is_none_or(|mode| mode == found.1),
+        Expected::Missing => false,
     }
 }
 
-fn write(target: &Located, before: &Retained) -> Result<(), BeneathError> {
-    use std::os::unix::fs::PermissionsExt as _;
-    target.replace_with(|file| {
+fn disk(target: &Located, expected: &Expected) -> Disk {
+    let found = target.open(Access::Read).and_then(|mut file| {
+        read_with_mode(&mut file).map_err(|source| BeneathError::Io {
+            path: target.path(),
+            source,
+        })
+    });
+    match found {
+        Err(error) if error.is_not_found() => observe(false, false, false),
+        Ok(found) => match expected {
+            Expected::File {
+                content_hash: hash,
+                unix_mode,
+            } => observe(
+                true,
+                content_hash(&found.0) == *hash,
+                unix_mode.is_none_or(|mode| mode == found.1),
+            ),
+            Expected::Missing => observe(true, false, false),
+        },
+        Err(_) => observe(true, false, false),
+    }
+}
+
+/// Puts `before` in the file's place where the place still holds `last`
+/// (Lean `ReviewUndo.pulled`, `tla/ReviewUndoReplace.tla`); false when
+/// someone changed the file, which is then left as they left it.
+fn restore(target: &Located, before: &Retained, last: &Expected) -> Result<bool, BeneathError> {
+    let ours = target.stage(|file| {
         file.write_all(&before.bytes)
             .and_then(|()| match before.unix_mode {
                 Some(mode) => file.set_permissions(std::fs::Permissions::from_mode(mode)),
@@ -232,7 +334,90 @@ fn write(target: &Located, before: &Retained) -> Result<(), BeneathError> {
                 path: target.path(),
                 source,
             })
-    })
+    })?;
+    if matches!(last, Expected::Missing) {
+        return place_or_discard(target, ours);
+    }
+    let ours_seen = (ours.identity()?, ours.read()?);
+    match target.swap_in(ours)? {
+        Swapped::Out(previous) => {
+            if pulled(is(&previous.read()?, last), false) == Settle::Discard {
+                previous.discard()?;
+                return Ok(true);
+            }
+            let mut held = Vec::new();
+            let mut taken = false;
+            match target.take()? {
+                None => taken = true,
+                Some(back) => {
+                    let unchanged = (back.identity()?, back.read()?) == ours_seen;
+                    match pulled(unchanged, false) {
+                        Settle::Discard => back.discard()?,
+                        Settle::PutBack => held.push(back),
+                    }
+                }
+            }
+            held.push(previous);
+            put_back(target, held, taken)?;
+            Ok(false)
+        }
+        Swapped::Empty(ours) => {
+            ours.discard()?;
+            Ok(false)
+        }
+        Swapped::Unsupported(ours) => {
+            let Some(previous) = target.take()? else {
+                ours.discard()?;
+                return Ok(false);
+            };
+            if pulled(is(&previous.read()?, last), false) == Settle::Discard {
+                previous.discard()?;
+                return place_or_discard(target, ours);
+            }
+            ours.discard()?;
+            put_back(target, vec![previous], false)?;
+            Ok(false)
+        }
+    }
+}
+
+/// Removes the file where it still holds `last`; false when someone changed
+/// it, which is then left as they left it.
+fn remove(target: &Located, last: &Expected) -> Result<bool, BeneathError> {
+    let Some(previous) = target.take()? else {
+        return Ok(false);
+    };
+    if pulled(is(&previous.read()?, last), false) == Settle::Discard {
+        previous.discard()?;
+        return Ok(true);
+    }
+    put_back(target, vec![previous], false)?;
+    Ok(false)
+}
+
+fn place_or_discard(target: &Located, version: Aside) -> Result<bool, BeneathError> {
+    match target.place(version)? {
+        Placed::Placed => Ok(true),
+        Placed::Taken(version) => {
+            version.discard()?;
+            Ok(false)
+        }
+    }
+}
+
+/// Returns the versions Undo pulled out, newest first, each only into an
+/// empty place.
+fn put_back(target: &Located, held: Vec<Aside>, mut taken: bool) -> Result<(), BeneathError> {
+    for version in held {
+        match pulled(false, taken) {
+            Settle::Discard => version.discard()?,
+            Settle::PutBack => {
+                place_or_discard(target, version)?;
+                taken = true;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn refusal(decision: UndoDecision) -> BridgeError {
@@ -268,6 +453,20 @@ fn refusal(decision: UndoDecision) -> BridgeError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_observations_match_the_lean_model() {
+        gents_lean_vocab::families::review_undo_observe::replay(|case| {
+            observe(case.found, case.same_bytes, case.same_mode)
+        });
+    }
+
+    #[test]
+    fn pulled_versions_are_settled_as_the_lean_model_does() {
+        gents_lean_vocab::families::review_undo_pulled::replay(|case| {
+            pulled(case.expected, case.place_taken)
+        });
+    }
 
     #[test]
     fn undo_decisions_match_the_lean_model() {

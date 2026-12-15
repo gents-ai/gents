@@ -140,6 +140,23 @@ describe("reviewing what a session changed", () => {
     expect(await screen.findByText("Nothing to review")).toBeVisible();
   });
 
+  it("offers no undo of everything for files on another computer", async () => {
+    const { app } = await open();
+    act(() =>
+      app.stores.client.setState({
+        snapshot: { bootstrap: { initNodeDid: "did:elsewhere" } },
+      } as never),
+    );
+    expect(screen.getByRole("button", { name: "Undo all" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Keep all" })).toBeEnabled();
+  });
+
+  it("says sessions ran on another runtime when nothing here is listed", async () => {
+    await open({ ...REVIEW, files: [], commands: [], sessionsElsewhere: 2 });
+    expect(screen.getByText("Nothing to review")).toBeVisible();
+    expect(screen.getByText(/2 sessions ran on another runtime/)).toBeVisible();
+  });
+
   it("offers no undo while the agent works", async () => {
     await open({ ...REVIEW, working: true });
     expect(undo("a.rs")).toBeDisabled();

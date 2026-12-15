@@ -36,7 +36,7 @@ describe("a turn's change card", () => {
       renderRouted(testApp(), { name: "sessions" } as Route, () => (
         <TurnChanges scope={SCOPE} turn="t" files={[file(1)]} />
       ));
-    const review = () => screen.queryByRole("button", { name: "Review", exact: true });
+    const review = () => screen.queryByRole("button", { name: /^Review$/ });
     show().unmount();
     expect(review()).toBeNull();
     withFlags({ "review-changes": true });

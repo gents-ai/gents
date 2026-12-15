@@ -1,8 +1,6 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
-use gents_protocol::document_query::{fields::agent_request as fields, Query, Selection};
-use gents_protocol::request_input::RequestInput;
 use gents_protocol::schemas::{
     TOOL_FILE_CHANGE_NAME, TOOL_FILE_CONTENT_NAME, TOOL_FILE_INVENTORY_NAME,
 };
@@ -22,9 +20,10 @@ fn capture_readers(
     owner_did: &str,
     requester_did: Option<&str>,
     started_by: Option<&SessionReference>,
+    verified: bool,
 ) -> Vec<String> {
     let starter = started_by
-        .filter(|source| source.node_did == node_did)
+        .filter(|source| verified && source.node_did == node_did)
         .and_then(|source| source.requester_did.as_deref());
     let mut readers = Vec::new();
     for reader in requester_did.into_iter().chain(starter) {
@@ -35,23 +34,30 @@ fn capture_readers(
     readers
 }
 
-/// Lets the people behind the request `request_doc_id` read the capture its
-/// Agent, this transaction's actor, has just retained in `scope`.
+/// Lets the people behind the session `scope` read the capture its Agent,
+/// this transaction's actor, has just retained there.
 pub async fn grant_capture_readers(
     txn: &ConfigApplyTxn<'_>,
     scope: &SessionScope,
-    request_doc_id: &str,
     documents: &CaptureDocuments<'_>,
 ) -> Result<()> {
     let owner = txn
         .actor_did()
         .context("a retained capture requires its owning Agent")?;
-    let started_by = started_by(txn, request_doc_id).await?;
+    let started_by = crate::session::origin::verified_recorded_starter(txn, scope)
+        .await?
+        .map(|link| SessionReference {
+            node_did: link.scope.node_did,
+            session_id: link.scope.session_id,
+            requester_did: link.scope.requester_did,
+        });
+    let verified = started_by.is_some();
     for reader in capture_readers(
         &scope.node_did,
         owner,
         scope.requester_did.as_deref(),
         started_by.as_ref(),
+        verified,
     ) {
         let reader = identity::Did::new(&reader)?;
         let contents = documents
@@ -72,27 +78,6 @@ pub async fn grant_capture_readers(
     Ok(())
 }
 
-async fn started_by(
-    txn: &ConfigApplyTxn<'_>,
-    request_doc_id: &str,
-) -> Result<Option<SessionReference>> {
-    let response = txn
-        .run(
-            &Query::<fields::Doc>::select(Selection::doc_id().field(fields::INPUT))
-                .doc_id(request_doc_id)
-                .render(),
-        )
-        .await?;
-    let input = response["data"]["AgentRequest"]
-        .as_array()
-        .and_then(|rows| rows.first())
-        .context("a retained capture's request is unavailable")?["input"]
-        .clone();
-    Ok(serde_json::from_value::<Option<RequestInput>>(input)
-        .context("a retained capture's request has a malformed input")?
-        .and_then(|input| input.started_by))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,6 +96,7 @@ mod tests {
                 &input.owner,
                 input.requester.as_deref(),
                 started_by.as_ref(),
+                input.verified,
             )
         });
     }

@@ -127,7 +127,6 @@ pub(super) async fn retain_file_changes(
     gents_session::file_contents::grant_capture_readers(
         txn,
         &session_scope,
-        request_doc_id,
         &gents_session::file_contents::CaptureDocuments {
             observation: &observation_doc_id,
             inventory: &inventory_doc_id,

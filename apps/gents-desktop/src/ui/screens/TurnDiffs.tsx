@@ -176,6 +176,24 @@ export function TurnDiffs({
     },
     [shown.scope],
   );
+  /* choosing the file already shown changes nothing above, so it is opened
+     and brought to the top here too */
+  const pick = useCallback(
+    (path: string) => {
+      pinned.current = path;
+      setCurrent(path);
+      setNear((was) => withPath(was, path));
+      setClosed((was) => {
+        if (!was.has(path)) return was;
+        const next = new Set(was);
+        next.delete(path);
+        return next;
+      });
+      align.current();
+      choose(path);
+    },
+    [choose],
+  );
   const toggle = useCallback(
     (path: string) =>
       setClosed((was) => {
@@ -196,7 +214,7 @@ export function TurnDiffs({
             0,
             files.findIndex((f) => f.path === current),
           )}
-          onChoose={choose}
+          onChoose={pick}
         />
       )}
       <div ref={row} className="flex min-h-0 flex-1">
@@ -240,7 +258,7 @@ export function TurnDiffs({
             within={within}
             current={current}
             row={row}
-            onChoose={choose}
+            onChoose={pick}
           />
         )}
       </div>

@@ -5854,6 +5854,7 @@ dependencies = [
  "gents-lean-vocab",
  "globset",
  "ignore",
+ "rand 0.10.3",
  "regex",
  "rustix",
  "serde",

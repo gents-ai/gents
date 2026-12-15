@@ -67,7 +67,8 @@ pub async fn load_session_review(
     let mut commands = Vec::new();
     let mut unreadable_edits = 0;
     for (scope, agent_did) in scopes {
-        let calls = load_calls(access, &scope).await?;
+        let (calls, unsettled) = load_calls(access, &scope).await?;
+        working |= unsettled;
         let changes = load_changes(access, &scope).await?;
         unreadable_edits += calls
             .iter()
@@ -145,7 +146,12 @@ enum CallKind {
     Other,
 }
 
-async fn load_calls(access: &ConfigAccess, scope: &SessionScope) -> Result<BTreeMap<String, Call>> {
+/// The scope's settled tool calls, and whether any call has not settled, such
+/// as a command still running in the background after its turn ended.
+async fn load_calls(
+    access: &ConfigAccess,
+    scope: &SessionScope,
+) -> Result<(BTreeMap<String, Call>, bool)> {
     use fields::agent_tool_call as call;
     let response = access
         .read(
@@ -165,8 +171,17 @@ async fn load_calls(access: &ConfigAccess, scope: &SessionScope) -> Result<BTree
         )
         .await?;
     let mut calls = BTreeMap::new();
+    let mut unsettled = false;
     for row in rows(&response, "AgentToolCall") {
         let state = get(row, call::LIFECYCLE_STATE).and_then(ToolCallState::from_persisted);
+        match state {
+            Some(state) if state.is_terminal() => {}
+            Some(_) => {
+                unsettled = true;
+                continue;
+            }
+            None => continue,
+        }
         let (Some(doc_id), Some(request_id), Some(ended_at)) = (
             row["_docID"].as_str(),
             get(row, call::REQUEST_ID),
@@ -174,9 +189,6 @@ async fn load_calls(access: &ConfigAccess, scope: &SessionScope) -> Result<BTree
         ) else {
             continue;
         };
-        if !state.is_some_and(ToolCallState::is_terminal) {
-            continue;
-        }
         calls.insert(
             doc_id.to_owned(),
             Call {
@@ -196,7 +208,7 @@ async fn load_calls(access: &ConfigAccess, scope: &SessionScope) -> Result<BTree
             },
         );
     }
-    Ok(calls)
+    Ok((calls, unsettled))
 }
 
 async fn load_changes(

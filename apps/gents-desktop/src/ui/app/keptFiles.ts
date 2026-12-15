@@ -1,17 +1,18 @@
-import { createJSONStorage, persist } from "zustand/middleware";
-import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 
-import { browserStorage } from "@/lib/storage";
+import { sharedStore } from "@/lib/sharedStore";
 import type { SessionScope } from "../../lib/recordedFiles";
 
 /** How far a person has reviewed one file of a session on this device: its
-    last edit they kept or undid, by tool call. Later edits are unreviewed. */
-type Kept = { file: string; edit: string };
+    last edit they kept or undid, by tool call, and when the runtime made
+    that edit. Later edits are unreviewed. */
+type Kept = { node: string; file: string; edit: string; at: string };
 
-type KeptFiles = { kept: Kept[] };
+/** The marks, and per runtime the latest edit time a dropped mark had
+    reached: every edit that runtime made by then counts as reviewed, so a
+    dropped mark never brings back an edit it covered. */
+type KeptFiles = { kept: Kept[]; horizon: Record<string, string> };
 
-/* a mark that is dropped brings a file back for review, so many are held */
 export const MARKS_KEPT = 5000;
 
 /* the session's commands share its marks, under a name no file has */
@@ -20,57 +21,103 @@ const COMMANDS = "";
 const keyOf = (scope: SessionScope, path: string) =>
   [scope.nodeDid, scope.sessionId, path].join("\0");
 
+const later = (a: string, b: string) => Date.parse(a) > Date.parse(b);
+
 function restore(stored: unknown): KeptFiles {
-  const kept = (stored as { kept?: unknown } | null)?.kept;
-  return {
-    kept: (Array.isArray(kept) ? kept : [])
-      .filter(
-        (entry): entry is Kept =>
-          typeof entry?.file === "string" && typeof entry?.edit === "string",
-      )
-      .slice(0, MARKS_KEPT),
-  };
+  const value = stored as { kept?: unknown; horizon?: unknown } | null;
+  const kept = (Array.isArray(value?.kept) ? (value.kept as unknown[]) : []).filter(
+    (entry): entry is Kept =>
+      typeof entry === "object" &&
+      entry !== null &&
+      ["node", "file", "edit", "at"].every(
+        (field) => typeof (entry as Record<string, unknown>)[field] === "string",
+      ),
+  );
+  const horizon = Object.fromEntries(
+    Object.entries(
+      value?.horizon && typeof value.horizon === "object" ? value.horizon : {},
+    ).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+  );
+  return capped({ kept, horizon });
 }
 
-const store = createStore<KeptFiles>()(
-  persist(() => ({ kept: [] }), {
-    name: "gents-kept-files",
-    version: 1,
-    storage: createJSONStorage(() => browserStorage),
-    merge: (stored) => restore(stored),
-  }),
-);
+/* the latest mark per file wins: one file's edits are made in order, so a
+   later edit is a further review, whichever window kept it */
+function capped({ kept, horizon }: KeptFiles): KeptFiles {
+  const byFile = new Map<string, Kept>();
+  for (const mark of kept) {
+    const held = byFile.get(mark.file);
+    if (!held || later(mark.at, held.at)) byFile.set(mark.file, mark);
+  }
+  const marks = [...byFile.values()].sort(
+    (a, b) => Date.parse(b.at) - Date.parse(a.at),
+  );
+  const raised = { ...horizon };
+  for (const dropped of marks.slice(MARKS_KEPT)) {
+    const reached = raised[dropped.node];
+    if (!reached || later(dropped.at, reached)) raised[dropped.node] = dropped.at;
+  }
+  return { kept: marks.slice(0, MARKS_KEPT), horizon: raised };
+}
 
-export const useKeptFiles = () => useStore(store, (state) => state.kept);
+function join(own: KeptFiles, stored: KeptFiles): KeptFiles {
+  const horizon = { ...stored.horizon };
+  for (const [node, at] of Object.entries(own.horizon)) {
+    const reached = horizon[node];
+    if (!reached || later(at, reached)) horizon[node] = at;
+  }
+  return capped({ kept: [...stored.kept, ...own.kept], horizon });
+}
 
-const markOf = (kept: readonly Kept[], scope: SessionScope, path: string) => {
+const shared = sharedStore<KeptFiles>({
+  key: "gents-kept-files",
+  initial: () => ({ kept: [], horizon: {} }),
+  restore,
+  join,
+});
+
+export type KeptView = KeptFiles;
+
+export const useKeptFiles = (): KeptView => useStore(shared.store);
+
+const markOf = (view: KeptView, scope: SessionScope, path: string) => {
   const key = keyOf(scope, path);
-  return kept.find((entry) => entry.file === key)?.edit ?? null;
+  return view.kept.find((entry) => entry.file === key)?.edit ?? null;
 };
 
 export const keptFiles = {
   markOf,
-  commandMarkOf: (kept: readonly Kept[], scope: SessionScope) =>
-    markOf(kept, scope, COMMANDS),
-  /** marks each file reviewed through its given edit */
+  commandMarkOf: (view: KeptView, scope: SessionScope) => markOf(view, scope, COMMANDS),
+  horizonOf: (view: KeptView, scope: SessionScope) =>
+    view.horizon[scope.nodeDid] ?? null,
+  /** the marks as every window has left them by now */
+  current(): KeptView {
+    let view = shared.store.getState();
+    shared.change((fresh) => {
+      view = fresh;
+      return null;
+    });
+    return view;
+  },
+  /** marks each file reviewed through its given edit, which the runtime
+      made at `at` */
   keep(
     scope: SessionScope,
-    files: readonly { path: string; through: string }[],
-    lastCommand?: string,
+    files: readonly { path: string; through: string; at: string }[],
+    lastCommand?: { edit: string; at: string },
   ) {
     const marks = files.map((file) => ({
+      node: scope.nodeDid,
       file: keyOf(scope, file.path),
       edit: file.through,
+      at: file.at,
     }));
-    if (lastCommand) marks.push({ file: keyOf(scope, COMMANDS), edit: lastCommand });
-    const replaced = new Set(marks.map((mark) => mark.file));
-    store.setState((state) => ({
-      kept: [
-        ...marks,
-        ...state.kept.filter((entry) => !replaced.has(entry.file)),
-      ].slice(0, MARKS_KEPT),
-    }));
+    if (lastCommand)
+      marks.push({ node: scope.nodeDid, file: keyOf(scope, COMMANDS), ...lastCommand });
+    shared.change((fresh) =>
+      capped({ kept: [...marks, ...fresh.kept], horizon: fresh.horizon }),
+    );
   },
 };
 
-export const resetKeptFiles = () => store.setState({ kept: [] });
+export const resetKeptFiles = () => shared.reset();

@@ -154,8 +154,17 @@ async fn an_agents_edits_are_listed_across_turns_and_undone_only_while_untouched
         "ONE\nTWO\nmine\n"
     );
 
-    // Undoing the second edit alone returns to what the first one left.
+    // So is a permission change, which Undo would otherwise restore over.
+    use std::os::unix::fs::PermissionsExt as _;
     std::fs::write(&existing, "ONE\nTWO\n").unwrap();
+    let mode = std::fs::metadata(&existing).unwrap().permissions().mode();
+    std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(mode | 0o111)).unwrap();
+    let refused = undo(&desktop, &existing, 0).await.unwrap_err();
+    assert!(refused.to_string().contains("changed after"), "{refused:#}");
+    assert_eq!(std::fs::read_to_string(&existing).unwrap(), "ONE\nTWO\n");
+    std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(mode)).unwrap();
+
+    // Undoing the second edit alone returns to what the first one left.
     assert_eq!(
         undo(&desktop, &existing, 1).await.unwrap(),
         ReviewUndone::Restored

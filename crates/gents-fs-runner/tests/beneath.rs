@@ -584,3 +584,83 @@ fn a_walk_reports_links_and_never_enters_them() {
         ]
     );
 }
+
+fn held_root() -> (tempfile::TempDir, Located) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("notes.txt"), b"agent").unwrap();
+    let target = RootDir::open(dir.path())
+        .unwrap()
+        .locate_relative(Path::new("notes.txt"), Intent::Create)
+        .unwrap();
+    (dir, target)
+}
+
+fn staged(target: &Located, bytes: &'static [u8]) -> gents_fs_runner::beneath::Aside {
+    use std::io::Write as _;
+    target
+        .stage(|file| {
+            file.write_all(bytes).map_err(|source| BeneathError::Io {
+                path: target.path(),
+                source,
+            })
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_swap_puts_a_version_in_place_and_takes_out_the_one_that_was_there() {
+    use gents_fs_runner::beneath::Swapped;
+    let (dir, target) = held_root();
+    let Swapped::Out(previous) = target.swap_in(staged(&target, b"before")).unwrap() else {
+        panic!("the file system swaps two names");
+    };
+    assert_eq!(
+        std::fs::read(dir.path().join("notes.txt")).unwrap(),
+        b"before"
+    );
+    assert_eq!(previous.read().unwrap().0, b"agent");
+    previous.discard().unwrap();
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn a_version_saved_over_a_swapped_one_is_another_file() {
+    use gents_fs_runner::beneath::Swapped;
+    let (dir, target) = held_root();
+    let ours = staged(&target, b"before");
+    let ours_id = ours.identity().unwrap();
+    let Swapped::Out(previous) = target.swap_in(ours).unwrap() else {
+        panic!("the file system swaps two names");
+    };
+    let saved = dir.path().join("saved");
+    std::fs::write(&saved, b"person").unwrap();
+    std::fs::rename(&saved, dir.path().join("notes.txt")).unwrap();
+    let back = target.take().unwrap().unwrap();
+    assert_ne!(back.identity().unwrap(), ours_id);
+    assert_eq!(back.read().unwrap().0, b"person");
+    previous.discard().unwrap();
+    back.discard().unwrap();
+}
+
+#[test]
+fn a_version_goes_back_only_into_an_empty_place() {
+    use gents_fs_runner::beneath::Placed;
+    let (dir, target) = held_root();
+    let taken = target.take().unwrap().unwrap();
+    assert!(!dir.path().join("notes.txt").exists());
+    assert!(target.take().unwrap().is_none());
+    std::fs::write(dir.path().join("notes.txt"), b"newer").unwrap();
+    let Placed::Taken(taken) = target.place(taken).unwrap() else {
+        panic!("an occupied place was overwritten");
+    };
+    assert_eq!(
+        std::fs::read(dir.path().join("notes.txt")).unwrap(),
+        b"newer"
+    );
+    std::fs::remove_file(dir.path().join("notes.txt")).unwrap();
+    assert!(matches!(target.place(taken).unwrap(), Placed::Placed));
+    assert_eq!(
+        std::fs::read(dir.path().join("notes.txt")).unwrap(),
+        b"agent"
+    );
+}

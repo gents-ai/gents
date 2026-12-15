@@ -7,12 +7,15 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import type { SessionScope } from "../lib/recordedFiles";
 import { useApp } from "../ui/app/AppContext";
-import { keptFiles, useKeptFiles } from "../ui/app/keptFiles";
+import { keptFiles, useKeptFiles, type KeptView } from "../ui/app/keptFiles";
 import {
   pendingCommands,
   pendingFiles,
+  withUndoNote,
   type PendingFile,
 } from "../ui/lib/sessionReview";
+import { writeDraft } from "./draftStore";
+import { sessionDraftKey } from "./shellView";
 
 type Held = { review: SessionReview | null; failed: boolean };
 
@@ -59,6 +62,16 @@ export function useReloadSessionReview(scope: SessionScope) {
 
 const NOTHING: PendingFile[] = [];
 
+/** The files of `review` left to review under the marks `kept`. */
+export function pendingUnder(review: SessionReview, kept: KeptView): PendingFile[] {
+  const at = { nodeDid: review.nodeDid, sessionId: review.sessionId };
+  return pendingFiles(
+    review,
+    (path) => keptFiles.markOf(kept, at, path),
+    keptFiles.horizonOf(kept, at),
+  );
+}
+
 /** What is left to review in a session; null until it is first read. */
 export function usePendingReview(scope: SessionScope | null) {
   const held = useStore(reviews, (state) => (scope ? state[keyOf(scope)] : undefined));
@@ -70,10 +83,38 @@ export function usePendingReview(scope: SessionScope | null) {
     return {
       review,
       failed: held.failed,
-      files: pendingFiles(review, (path) => keptFiles.markOf(kept, at, path)),
-      commands: pendingCommands(review, keptFiles.commandMarkOf(kept, at)),
+      files: pendingUnder(review, kept),
+      commands: pendingCommands(
+        review,
+        keptFiles.commandMarkOf(kept, at),
+        keptFiles.horizonOf(kept, at),
+      ),
     };
   }, [held, kept]);
+}
+
+/** Undoing a reviewed file through the runtime, and telling the agent in
+    the chat's draft which files were undone. */
+export function useReviewUndo(scope: SessionScope) {
+  const { api, drafts } = useApp();
+  return useMemo(() => {
+    const apply = api.undoReviewedFile;
+    return {
+      undo: apply
+        ? (pending: PendingFile) =>
+            apply({
+              ...scope,
+              path: pending.file.path,
+              from: pending.from,
+              through: pending.through,
+            })
+        : null,
+      noteUndone: (paths: readonly string[]) =>
+        writeDraft(drafts, sessionDraftKey(scope.nodeDid, scope.sessionId), (draft) =>
+          withUndoNote(draft, paths),
+        ),
+    };
+  }, [api, drafts, scope]);
 }
 
 export const resetSessionReviews = () => {

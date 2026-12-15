@@ -12,13 +12,16 @@ import {
 } from "@gents/ui/components/alert-dialog";
 import { Button } from "@gents/ui/components/button";
 import type { SessionReview } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
 import { keptFiles } from "@/app/keptFiles";
+import { useHomeDid } from "@/hooks/useClient";
 import { useSelectedSessionValue } from "@/hooks/useSelectedSession";
-import { withUndoNote, type PendingFile } from "@/lib/sessionReview";
-import { writeDraft } from "../../hooks/draftStore";
-import { usePendingReview, useReloadSessionReview } from "../../hooks/sessionReview";
-import { sessionDraftKey } from "../../hooks/shellView";
+import type { PendingFile } from "@/lib/sessionReview";
+import {
+  pendingUnder,
+  usePendingReview,
+  useReloadSessionReview,
+  useReviewUndo,
+} from "../../hooks/sessionReview";
 import { errorText } from "../../lib/errorText";
 import type { SessionScope } from "../../lib/recordedFiles";
 import { TurnDiffs, type ReviewActions } from "./TurnDiffs";
@@ -43,20 +46,20 @@ export function ReviewSurface({ scope }: { scope: SessionScope }) {
   const [confirming, setConfirming] = useState(false);
   /* the panel moves on to the next file left, rather than back to the top */
   const decide = useCallback(
-    (decided: readonly PendingFile[], lastCommand?: string) => {
+    (decided: readonly PendingFile[], lastCommand?: { edit: string; at: string }) => {
       const at = files.findIndex((pending) => pending === decided[0]);
       const left = (pending: PendingFile) => !decided.includes(pending);
       const next = files.slice(at + 1).find(left) ?? files.filter(left).pop();
       setPath(next?.file.path ?? null);
       keptFiles.keep(
         scope,
-        decided.map(({ file, through }) => ({ path: file.path, through })),
+        decided.map(({ file, through, at }) => ({ path: file.path, through, at })),
         lastCommand,
       );
     },
     [scope, files],
   );
-  const { undo, undoing } = useUndo(scope, reload, decide);
+  const { undo, undoing } = useUndo(scope, reload, decide, review);
   const changed = useMemo(() => files.map((pending) => pending.file), [files]);
   const chosen = changed.find((file) => file.path === path) ?? changed[0];
   const chosenPath = chosen?.path;
@@ -64,11 +67,14 @@ export function ReviewSurface({ scope }: { scope: SessionScope }) {
     () => (chosenPath ? { scope, turn: "", files: changed, path: chosenPath } : null),
     [scope, changed, chosenPath],
   );
+  const home = useHomeDid();
   const blocked = undoing
     ? "Undoing…"
-    : review?.working
-      ? "The agent is still working. Undo when it finishes."
-      : null;
+    : home !== null && scope.nodeDid !== home
+      ? "These files are on another computer. Undo works only where the agent runs."
+      : review?.working
+        ? "The agent is still working. Undo when it finishes."
+        : null;
   const actions = useMemo<ReviewActions>(() => {
     const of = (wanted: string) =>
       files.filter((pending) => pending.file.path === wanted);
@@ -87,8 +93,10 @@ export function ReviewSurface({ scope }: { scope: SessionScope }) {
           : "Files the agent changes will appear here to review."}
       </PanelEmpty>
     );
-  const lastCommand = commands[commands.length - 1]?.toolCallDocId;
+  const latest = commands[commands.length - 1];
+  const lastCommand = latest && { edit: latest.toolCallDocId, at: latest.ranAt };
   const notes = <ReviewNotes review={review} commands={commands} />;
+  const noted = commands.length > 0 || review.sessionsElsewhere > 0;
   if (!shown && review.unreadableEdits > 0)
     return (
       <PanelEmpty icon={FileDiff} title="Can’t show these changes">
@@ -98,12 +106,14 @@ export function ReviewSurface({ scope }: { scope: SessionScope }) {
   if (!shown)
     return (
       <div className="flex h-full min-h-0 flex-col">
-        {commands.length > 0 && (
+        {noted && (
           <div className="flex items-start justify-between gap-2 border-b border-border px-3 py-2">
             {notes}
-            <Button variant="ghost" size="sm" onClick={() => decide([], lastCommand)}>
-              Dismiss
-            </Button>
+            {commands.length > 0 && (
+              <Button variant="ghost" size="sm" onClick={() => decide([], lastCommand)}>
+                Dismiss
+              </Button>
+            )}
           </div>
         )}
         <div className="min-h-0 flex-1">
@@ -170,37 +180,41 @@ export function ReviewSurface({ scope }: { scope: SessionScope }) {
   );
 }
 
-/* Undoes files one at a time, so one that can't be undone stops no other. */
+/* Undoes files one at a time, so one that can't be undone stops no other.
+   Each is undone only while it still stands as this window showed it: a file
+   another window kept or undid since is left alone. */
 function useUndo(
   scope: SessionScope,
   reload: () => Promise<void>,
   decide: (files: readonly PendingFile[]) => void,
+  review: SessionReview | null,
 ) {
-  const { api, drafts } = useApp();
+  const { undo: apply, noteUndone } = useReviewUndo(scope);
   const [undoing, setUndoing] = useState(false);
   const undo = useCallback(
     async (files: readonly PendingFile[]) => {
-      const apply = api.undoReviewedFile;
-      if (!apply) return;
+      if (!apply || !review) return;
       setUndoing(true);
       const undone: PendingFile[] = [];
       const refused: string[] = [];
       for (const pending of files) {
         const { path } = pending.file;
+        const now = pendingUnder(review, keptFiles.current()).find(
+          (left) => left.file.path === path,
+        );
+        if (now?.from !== pending.from || now.through !== pending.through) {
+          refused.push(`${fileName(path)}: reviewed in another window`);
+          continue;
+        }
         try {
-          await apply({ ...scope, path, from: pending.from, through: pending.through });
+          await apply(pending);
           undone.push(pending);
         } catch (error) {
           refused.push(`${fileName(path)}: ${errorText(error)}`);
         }
       }
       if (undone.length) decide(undone);
-      writeDraft(drafts, sessionDraftKey(scope.nodeDid, scope.sessionId), (draft) =>
-        withUndoNote(
-          draft,
-          undone.map(({ file }) => file.path),
-        ),
-      );
+      noteUndone(undone.map(({ file }) => file.path));
       setUndoing(false);
       if (undone.length)
         toast(
@@ -213,7 +227,7 @@ function useUndo(
         void reload();
       }
     },
-    [api, drafts, scope, reload, decide],
+    [apply, noteUndone, review, reload, decide],
   );
   return { undo, undoing };
 }

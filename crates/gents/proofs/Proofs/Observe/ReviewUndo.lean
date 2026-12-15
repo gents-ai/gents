@@ -17,7 +17,8 @@ inductive Recorded where
   | unavailable
   deriving DecidableEq, Repr
 
-/-- The file now, against the version the last edit under review recorded. -/
+/-- The file now, against the version the last edit under review recorded:
+its bytes and its permissions, since Undo restores both. -/
 inductive Disk where
   | missing
   | recorded
@@ -28,7 +29,9 @@ structure Input where
   /-- The runtime that made the edits runs on this device, so its paths are
   this device's. -/
   onThisDevice : Bool
-  /-- A turn of the session, or of a session it started, has not ended. -/
+  /-- A turn of the session, or of a session it started, has not ended, or one
+  of their tool calls, such as a command left running in the background, has not
+  settled. -/
   agentWorking : Bool
   /-- The last edit the person was shown is still the file's last. -/
   shownLatest : Bool
@@ -37,6 +40,11 @@ structure Input where
   before : Recorded
   after : Recorded
   disk : Disk
+  deriving DecidableEq, Repr
+
+inductive Settle where
+  | discard
+  | putBack
   deriving DecidableEq, Repr
 
 inductive Decision where
@@ -69,6 +77,42 @@ def undo (input : Input) : Decision :=
     | .file, _ => .restore
     | _, .file => .remove
     | _, _ => .nothing
+
+/-- What a person finds at the file's path: nothing, or a file whose bytes and
+permission bits may be the ones the last edit recorded. A recorded version with
+no permissions, from a system that has none, matches any. -/
+def observe (found sameBytes sameMode : Bool) : Disk :=
+  if !found then .missing
+  else if sameBytes && sameMode then .recorded
+  else .other
+
+theorem a_permission_change_is_someones_change (found sameBytes : Bool) :
+    observe found sameBytes false ≠ .recorded := by
+  cases found <;> simp [observe]
+
+/-- What Undo does with a version it has pulled out of the file's place.
+
+Undo never decides from a look at the file and then writes over it: a save
+between the two would be lost. It pulls the file out of its place in one rename,
+swapping its own version in when it restores one, and decides about what it
+pulled. `expected` is the version it wanted out: the last edit's on the first
+pull, its own unchanged copy when it takes that back. Anything else is someone's
+save and goes back, but only into an empty place: a version saved or a deletion
+made after the pull is newer, and wins (`tla/ReviewUndoReplace.tla`).
+
+External premise: a program saves a file through its path, by writing it or by
+renaming a new version over it. A write through a descriptor opened before Undo
+pulled the version, landing after Undo looked at it, goes to the version Undo
+discards. And nobody both creates and deletes the file in the moment Undo holds
+it out of its place: an empty place is the one Undo left, so a version goes back
+into it over such a deletion. -/
+def pulled (expected placeTaken : Bool) : Settle :=
+  if expected || placeTaken then .discard else .putBack
+
+theorem someones_version_is_discarded_only_for_a_newer_one (expected placeTaken : Bool)
+    (h : pulled expected placeTaken = .discard) (other : expected = false) :
+    placeTaken = true := by
+  cases expected <;> cases placeTaken <;> simp_all [pulled]
 
 def Decision.writes : Decision → Bool
   | .restore | .remove => true
