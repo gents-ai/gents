@@ -814,7 +814,26 @@ async fn native_images_commit_with_their_physical_terminal_and_stay_out_of_tool_
         })
     }).await.unwrap();
     inherited.projection_doc_id = copied;
-    let copy_reader: identity::Did = requester_did.as_ref().unwrap().parse().unwrap();
+    let key_dir = tempfile::tempdir().unwrap();
+    let key_path = key_dir.path().join("copy-reader.key");
+    let copy_reader =
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(key_path, None))
+            .await
+            .unwrap();
+    let copy_reader: identity::Did = copy_reader.did().parse().unwrap();
+    let admin = ConfigAccess::local_as(
+        admission.node.clone(),
+        admission.node_did.parse().unwrap(),
+    );
+    for permission in [
+        gents_store::config_client::NodePermission::DocumentRead,
+        gents_store::config_client::NodePermission::CollectionGet,
+    ] {
+        admin
+            .grant_node_permission(&copy_reader, permission)
+            .await
+            .unwrap();
+    }
     access
         .transact_write("test.file_inventory.copy_reader", |txn| {
             let doc = inherited.projection_doc_id.clone();
