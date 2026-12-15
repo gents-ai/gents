@@ -3,8 +3,7 @@
 //! sessions are working, and the way into the app. The node's state comes
 //! from the node service's own updates; the counts come from the main view
 //! (`hooks/menuBarMark.ts`), on macOS only.
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
 use gents_desktop_bridge::contract::{
     MANAGED_SERVER_TRAY_START_EVENT, MANAGED_SERVER_TRAY_STOP_EVENT, MANAGED_SERVER_UPDATED_EVENT,
@@ -263,10 +262,6 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
         &PredefinedMenuItem::separator(app)?,
         &quit,
     ])?;
-    app.manage(TrayRuntimeState {
-        active: Arc::new(AtomicBool::new(true)),
-        main_hidden_by_close: AtomicBool::new(false),
-    });
     app.manage(TrayMenu {
         menu: menu.clone(),
         status,
@@ -343,16 +338,30 @@ where
     }
 }
 
-/// Whether the icon is sure to be there to open the app: on macOS while the
-/// person keeps it.
+/// Whether the icon is sure to be there to open the app: it was created, and
+/// the system shows it.
+pub(super) fn icon_reachable<R>(app: &tauri::App<R>) -> bool
+where
+    R: Runtime,
+{
+    app.state::<TrayRuntimeState>().active && icon_shown(app)
+}
+
+/// On macOS the icon shows while the person keeps it.
 #[cfg(target_os = "macos")]
-pub(super) fn icon_reachable(app: &tauri::App) -> bool {
+fn icon_shown<R>(app: &tauri::App<R>) -> bool
+where
+    R: Runtime,
+{
     app.state::<super::menu_bar::MenuBarSetting>().shown()
 }
 
 /// Windows always shows the icon; not every Linux desktop does.
 #[cfg(not(target_os = "macos"))]
-pub(super) fn icon_reachable(_app: &tauri::App) -> bool {
+fn icon_shown<R>(_app: &tauri::App<R>) -> bool
+where
+    R: Runtime,
+{
     cfg!(windows)
 }
 
