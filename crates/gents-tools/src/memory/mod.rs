@@ -8,12 +8,12 @@
 
 use std::sync::Arc;
 
+use self::embedder::EmbedError;
 use base64::Engine as _;
 use defra_node::Node as EmbeddedNode;
 use gents_loop::tool::ToolDefinition;
 use gents_loop::tool::ToolDyn;
 use gents_loop::tool::{Tool, ToolCallEnvelope};
-use gents_memory_embed::{EmbedError, StaticEmbedder};
 use gents_protocol::document_query::{
     fields::{agent_request, agent_session},
     Filter, Query, Selection,
@@ -27,6 +27,7 @@ use sha2::{Digest, Sha256};
 
 mod carry;
 mod carry_read;
+pub(crate) mod embedder;
 mod experience;
 mod experience_rows;
 mod experience_store;
@@ -34,6 +35,7 @@ mod experience_write;
 mod facts;
 mod query;
 
+pub use self::embedder::StaticEmbedder;
 pub use experience::{fold, lands_on, merge_admitted, normalize, recall, resolve, MergeDecision};
 pub(crate) use experience_write::{stage_attempt_in_txn, AttemptContext};
 pub use facts::{inject, merge_context, RecallSetting};

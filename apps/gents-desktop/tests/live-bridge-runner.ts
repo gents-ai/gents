@@ -61,6 +61,8 @@ export function createLiveBridgeRunnerInvocation(
     "run",
     "-p",
     "gents-desktop-tauri",
+    "--features",
+    "live-runner",
     "--bin",
     "bridge_runner",
     "--quiet",

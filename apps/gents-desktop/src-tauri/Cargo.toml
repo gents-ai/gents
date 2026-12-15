@@ -6,7 +6,17 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Verifiable, multiplayer coding agents"
+autobins = false
 autotests = false
+
+[[bin]]
+name = "gents-desktop-tauri"
+path = "src/main.rs"
+
+[[bin]]
+name = "bridge_runner"
+path = "src/bin/bridge_runner.rs"
+required-features = ["live-runner"]
 
 [[test]]
 name = "integration"
@@ -17,30 +27,30 @@ name = "gents_desktop_tauri_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
 anyhow.workspace = true
-clap.workspace = true
-chrono.workspace = true
-defra-p2p-adapter.workspace = true
-gents = { path = "../../../crates/gents" }
+clap = { workspace = true, optional = true }
+chrono = { workspace = true, optional = true }
+defra-p2p-adapter = { workspace = true, optional = true }
+gents = { path = "../../../crates/gents", optional = true }
 gents-store = { workspace = true }
-gents-documents = { workspace = true }
-gents-inference = { workspace = true }
-gents-p2p = { workspace = true }
-gents-pack = { workspace = true }
-gents-session = { workspace = true }
-gents-tools = { workspace = true }
-gents-observe = { workspace = true }
+gents-documents = { workspace = true, optional = true }
+gents-inference = { workspace = true, optional = true }
+gents-p2p = { workspace = true, optional = true }
+gents-pack = { workspace = true, optional = true }
+gents-session = { workspace = true, optional = true }
+gents-tools = { workspace = true, optional = true }
+gents-observe = { workspace = true, optional = true }
 gents-fs-runner = { path = "../../../crates/gents-fs-runner" }
 gents-desktop-bridge = { workspace = true }
 gents-desktop-core.workspace = true
-gents-client-ops.workspace = true
-gents-protocol = { path = "../../../crates/gents-protocol" }
-edge.workspace = true
+gents-client-ops = { workspace = true, optional = true }
+gents-protocol = { path = "../../../crates/gents-protocol", optional = true }
+edge = { workspace = true, optional = true }
 net.workspace = true
-nuclei.workspace = true
+nuclei = { workspace = true, optional = true }
 url.workspace = true
 rapidhash = { workspace = true }
 tauri = { version = "2", features = ["image-png", "tray-icon"] }
@@ -50,7 +60,7 @@ tauri-plugin-fs = "2"
 tauri-plugin-notification = "=2.3.3"
 serde.workspace = true
 serde_json.workspace = true
-tempfile = "3"
+tempfile = { version = "3", optional = true }
 tokio = { workspace = true, features = ["io-std"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -61,11 +71,28 @@ tracing-subscriber.workspace = true
 # workspace checks do not require a prebuilt frontendDist directory.
 default = []
 custom-protocol = ["tauri/custom-protocol"]
-# Homes shared between devices run embedded Vera. Release builds enable it,
-# together with the sidecar CLI's `vera` feature.
-vera = ["gents-desktop-bridge/vera"]
 # Forwards to the bridge; E2E launchers pass --features native-e2e.
 native-e2e = ["gents-desktop-bridge/native-e2e"]
+# Builds the live-fixture bridge_runner binary used by desktop E2E harnesses.
+live-runner = [
+    "dep:clap",
+    "dep:chrono",
+    "dep:defra-p2p-adapter",
+    "dep:edge",
+    "dep:gents",
+    "dep:gents-client-ops",
+    "dep:gents-documents",
+    "dep:gents-inference",
+    "dep:gents-observe",
+    "dep:gents-p2p",
+    "dep:gents-pack",
+    "dep:gents-protocol",
+    "dep:gents-session",
+    "dep:gents-tools",
+    "dep:nuclei",
+    "dep:tempfile",
+    "gents-tools/memory-embed",
+]
 
 [dev-dependencies]
 gents-host = { workspace = true, features = ["test-fixtures"] }
@@ -75,6 +102,7 @@ gents-workspace-hack = { workspace = true }
 gents = { path = "../../../crates/gents", features = ["test-fixtures", "typescript"] }
 axum.workspace = true
 gents-lean-vocab.workspace = true
+tempfile = "3"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 mimalloc.workspace = true

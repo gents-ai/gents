@@ -11,6 +11,7 @@ use crate::completion_retry::{
 use crate::error::{InferenceError, LoopStreamError};
 use crate::provider::completion::CompletionRequest;
 use crate::provider::error::{loop_verdict_error, CompletionError, PromptError, StreamingError};
+use crate::provider::model::DynProviderModel;
 use crate::provider::streaming::{ingested_tool_call, StreamedAssistantContent};
 use crate::provider::usage::contract_usage_input_tokens;
 use crate::provider::ProviderModel;
@@ -32,7 +33,7 @@ use crate::ToolChoice;
 
 use crate::output_obligation::OutputObligationCheck;
 use crate::provider_audit::ClaudeAuditEvent;
-use crate::session_hook::SessionHook;
+use crate::session_hook::{DynSessionHook, SessionHook};
 use crate::stream_processor::{AssistantTurnAccumulator, StreamProcessorError};
 use crate::tool_call_lifecycle::runtime::{deadline_remaining, ToolOutcome};
 use crate::truncation::{tool_result_truncation_mode, truncate_text, TruncationLimits};
@@ -63,6 +64,7 @@ pub use one_shot::{
     run_loop_to_text, run_loop_to_typed, AuxiliaryPersistenceFailure, OneShotError,
     OneShotNoVisibleOutput, OneShotProviderFailure,
 };
+pub(crate) use one_shot::{run_loop_to_text_dyn, run_loop_to_typed_dyn};
 pub use repeated_tool_failure::{
     DEFAULT_REPEATED_TOOL_FAILURE_LIMIT, REPEATED_TOOL_FAILURE_PREFIX, REPEATED_TOOL_SUCCESS_PREFIX,
 };
@@ -125,12 +127,27 @@ pub fn run_loop_stream<M, H>(
     prompt: TaggedMessage,
     history: Vec<TaggedMessage>,
     tools: Arc<Vec<Box<dyn ToolDyn>>>,
-    mut config: LoopConfig,
+    config: LoopConfig,
 ) -> impl Stream<Item = Result<LoopStreamItem, LoopStreamError>>
 where
     M: ProviderModel,
     H: SessionHook + 'static,
 {
+    let model: Arc<dyn DynProviderModel> = Arc::new(model);
+    let hook: Option<Arc<dyn DynSessionHook>> =
+        hook.map(|hook| Arc::new(hook) as Arc<dyn DynSessionHook>);
+    run_loop_stream_dyn(model, hook, prompt, history, tools, config)
+}
+
+#[inline(never)]
+pub(crate) fn run_loop_stream_dyn(
+    model: Arc<dyn DynProviderModel>,
+    hook: Option<Arc<dyn DynSessionHook>>,
+    prompt: TaggedMessage,
+    history: Vec<TaggedMessage>,
+    tools: Arc<Vec<Box<dyn ToolDyn>>>,
+    mut config: LoopConfig,
+) -> impl Stream<Item = Result<LoopStreamItem, LoopStreamError>> {
     let (sender, receiver) = crate::rt::sync::mpsc::unbounded_channel();
     if let Some(compactor) = config.turn_compactor.take() {
         config.turn_compactor = Some(Arc::new(move |request| {
@@ -176,8 +193,8 @@ enum OwnedLoopItem {
     ForegroundWork(crate::tool::BoxFuture<'static, ()>),
 }
 
-fn admission_work<H>(
-    hook: Arc<H>,
+fn admission_work(
+    hook: Arc<dyn DynSessionHook>,
     name: String,
     call_id: Option<String>,
     internal_id: String,
@@ -186,10 +203,7 @@ fn admission_work<H>(
 ) -> (
     AdmissionWork,
     crate::rt::sync::oneshot::Receiver<ToolCallHookAction>,
-)
-where
-    H: SessionHook + 'static,
-{
+) {
     let (reply, receiver) = crate::rt::sync::oneshot::channel();
     let future = Box::pin(async move {
         hook.on_tool_call(&name, call_id, &internal_id, &arguments, &context)
@@ -265,34 +279,18 @@ where
 #[cfg(test)]
 mod admission_tests;
 
-// Provider futures can be large; construct them outside the stream poll frame
-// so the idle monitor does not embed the provider's entire state machine.
 #[inline(never)]
-fn box_provider_call<F, Fut>(call: F) -> Pin<Box<Fut>>
-where
-    F: FnOnce() -> Fut,
-    Fut: Future,
-{
-    Box::pin(call())
-}
-
-fn owned_loop_stream<M, H>(
-    model: M,
-    hook: Option<H>,
+fn owned_loop_stream(
+    model: Arc<dyn DynProviderModel>,
+    hook: Option<Arc<dyn DynSessionHook>>,
     prompt: TaggedMessage,
     history: Vec<TaggedMessage>,
     tools: Arc<Vec<Box<dyn ToolDyn>>>,
     config: LoopConfig,
-) -> impl Stream<Item = Result<OwnedLoopItem, LoopStreamError>>
-where
-    M: ProviderModel,
-    H: SessionHook + 'static,
-{
+) -> impl Stream<Item = Result<OwnedLoopItem, LoopStreamError>> {
     try_stream! {
         let mut config = config;
         let mut tools = tools;
-        let model = Arc::new(model);
-        let hook = hook.map(Arc::new);
         if let Some(hook) = &hook { hook.bind_tool_surface(tools.clone()).await; }
         let provider_profile = config.provider_input_counter.profile();
         let routing_affinity = crate::provider_input::routing_affinity::RoutingAffinity::start(
@@ -530,9 +528,8 @@ where
                     let dispatch_idle_timeout = config.provider_idle_timeout;
                     let (reply, result) = crate::rt::sync::oneshot::channel();
                     yield OwnedLoopItem::ProviderWork(Box::pin(async move {
-                        let dispatch = box_provider_call(move || async move {
-                            dispatch_model.completion_stream(&dispatch_request, &dispatch_call).await
-                        });
+                        let dispatch =
+                            dispatch_model.completion_stream(&dispatch_request, &dispatch_call);
                         let outcome = within_provider_idle(
                             dispatch,
                             dispatch_idle_timeout,

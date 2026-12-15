@@ -30,3 +30,25 @@ pub trait ProviderClient {
 
     fn completion_model(&self, model: &str) -> Self::CompletionModel;
 }
+
+pub(crate) trait DynProviderModel: Send + Sync {
+    fn completion_stream<'a>(
+        &'a self,
+        request: &'a CompletionRequest,
+        call: &'a ProviderCall,
+    ) -> crate::tool::BoxFuture<'a, Result<CompletionStream, CompletionError>>;
+}
+
+impl<M> DynProviderModel for M
+where
+    M: ProviderModel,
+{
+    #[inline(never)]
+    fn completion_stream<'a>(
+        &'a self,
+        request: &'a CompletionRequest,
+        call: &'a ProviderCall,
+    ) -> crate::tool::BoxFuture<'a, Result<CompletionStream, CompletionError>> {
+        Box::pin(ProviderModel::completion_stream(self, request, call))
+    }
+}

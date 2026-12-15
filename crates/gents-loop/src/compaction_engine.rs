@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
@@ -20,6 +21,7 @@ use super::{
     ReductionOutcome, ReductionResult, Result, MAX_CLAUDE_GUIDED_SUMMARY_RETRIES,
     MAX_COMPACTION_SUMMARY_FILE_LIST_MAX, MAX_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,
 };
+use crate::provider::model::DynProviderModel;
 use crate::provider::ProviderModel;
 use crate::provider_input::budget::{
     compaction_retention_target, configured_output_ceiling, summary_output_ceiling,
@@ -48,22 +50,79 @@ pub trait ReductionEngine: Send + Sync {
 }
 
 #[derive(Clone)]
-pub struct ProviderReductionEngine<M>
-where
-    M: ProviderModel,
-{
-    model: Arc<M>,
+struct ProviderReductionEngineInner {
+    model: Arc<dyn DynProviderModel>,
     config: crate::loop_stream::LoopConfig,
     source_input_counter: Option<Arc<crate::provider_input::ProviderInputCounter>>,
     summary_output_limit: Option<usize>,
     now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
 }
 
+#[derive(Clone)]
+pub struct ProviderReductionEngine<M>
+where
+    M: ProviderModel,
+{
+    inner: ProviderReductionEngineInner,
+    _model: PhantomData<M>,
+}
+
 impl<M> ProviderReductionEngine<M>
 where
     M: ProviderModel,
 {
-    pub fn new(model: Arc<M>, mut config: crate::loop_stream::LoopConfig) -> Self {
+    pub fn new(model: Arc<M>, config: crate::loop_stream::LoopConfig) -> Self {
+        Self {
+            inner: ProviderReductionEngineInner::new(model as Arc<dyn DynProviderModel>, config),
+            _model: PhantomData,
+        }
+    }
+
+    pub fn with_summary_output_limit(mut self, limit: usize) -> Self {
+        self.inner.summary_output_limit = Some(limit);
+        self
+    }
+
+    pub fn with_source_input_counter(
+        mut self,
+        counter: Arc<crate::provider_input::ProviderInputCounter>,
+    ) -> Self {
+        self.inner.source_input_counter = Some(counter);
+        self
+    }
+
+    /// The checkpoint's reserve is the summary call's output cap, in output
+    /// tokens. Counted as estimator units it is conservative: replayed as
+    /// input, a summary of that many provider tokens estimates at most that
+    /// many (the ratio is at least one).
+    pub fn retention_target(
+        &self,
+        configured_keep_recent: usize,
+        compactable_messages: &[Message],
+        admission: ReductionAdmission,
+        options: &ReductionOptions,
+        context_window: usize,
+    ) -> Result<usize, CompactionError> {
+        self.inner.retention_target(
+            configured_keep_recent,
+            compactable_messages,
+            admission,
+            options,
+            context_window,
+        )
+    }
+
+    pub fn with_now(
+        mut self,
+        now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
+    ) -> Self {
+        self.inner.now = now;
+        self
+    }
+}
+
+impl ProviderReductionEngineInner {
+    fn new(model: Arc<dyn DynProviderModel>, mut config: crate::loop_stream::LoopConfig) -> Self {
         config.retry_policy = crate::completion_retry::CompletionRetryPolicy {
             max_rate_limit_wait: config.retry_policy.max_rate_limit_wait,
             ..crate::completion_retry::CompletionRetryPolicy::internal_immediate()
@@ -75,19 +134,6 @@ where
             config,
             now: Arc::new(chrono::Utc::now),
         }
-    }
-
-    pub fn with_summary_output_limit(mut self, limit: usize) -> Self {
-        self.summary_output_limit = Some(limit);
-        self
-    }
-
-    pub fn with_source_input_counter(
-        mut self,
-        counter: Arc<crate::provider_input::ProviderInputCounter>,
-    ) -> Self {
-        self.source_input_counter = Some(counter);
-        self
     }
 
     /// The context window summary requests are sized against: this engine's
@@ -115,11 +161,7 @@ where
         )
     }
 
-    /// The checkpoint's reserve is the summary call's output cap, in output
-    /// tokens. Counted as estimator units it is conservative: replayed as
-    /// input, a summary of that many provider tokens estimates at most that
-    /// many (the ratio is at least one).
-    pub fn retention_target(
+    fn retention_target(
         &self,
         configured_keep_recent: usize,
         compactable_messages: &[Message],
@@ -142,14 +184,6 @@ where
         ))
     }
 
-    pub fn with_now(
-        mut self,
-        now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
-    ) -> Self {
-        self.now = now;
-        self
-    }
-
     /// Whether this engine's summary requests are counted by the same
     /// estimator and model as the history it reduces.
     fn summarizes_with_source_model(&self) -> bool {
@@ -158,30 +192,8 @@ where
                 && source.model() == self.config.provider_input_counter.model()
         })
     }
-}
 
-impl<M> ReductionEngine for ProviderReductionEngine<M>
-where
-    M: ProviderModel,
-{
-    fn retention_target(
-        &self,
-        configured: usize,
-        messages: &[Message],
-        admission: ReductionAdmission,
-        options: &ReductionOptions,
-        context_window: usize,
-    ) -> Result<usize> {
-        ProviderReductionEngine::retention_target(
-            self,
-            configured,
-            messages,
-            admission,
-            options,
-            context_window,
-        )
-    }
-
+    #[inline(never)]
     fn reduce<'a>(
         &'a self,
         messages: Vec<Message>,
@@ -372,7 +384,7 @@ where
                     });
                     let prepared_history = rolling_step_input(prior_checkpoint, chunk);
                     match summarize_checkpoint(
-                        self.model.as_ref(),
+                        &self.model,
                         prepared_history,
                         summary_config.clone(),
                         self.now.clone(),
@@ -524,5 +536,33 @@ where
                 files_modified,
             })
         })
+    }
+}
+
+impl<M> ReductionEngine for ProviderReductionEngine<M>
+where
+    M: ProviderModel,
+{
+    fn retention_target(
+        &self,
+        configured: usize,
+        messages: &[Message],
+        admission: ReductionAdmission,
+        options: &ReductionOptions,
+        context_window: usize,
+    ) -> Result<usize> {
+        self.inner
+            .retention_target(configured, messages, admission, options, context_window)
+    }
+
+    fn reduce<'a>(
+        &'a self,
+        messages: Vec<Message>,
+        source_context_window: usize,
+        options: &'a ReductionOptions,
+        admission: ReductionAdmission,
+    ) -> BoxFuture<'a, Result<ReductionResult>> {
+        self.inner
+            .reduce(messages, source_context_window, options, admission)
     }
 }

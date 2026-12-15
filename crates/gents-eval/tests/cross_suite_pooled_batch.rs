@@ -24,7 +24,7 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::{GrantSet, KeyIdentity, NodeIdentity};
-use gents_store::test_support::test_edge;
+use gents_store::test_support::{test_edge, UNREACHED_DEADLINE};
 use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
 
@@ -131,7 +131,7 @@ async fn cross_suite_batch_runs_two_suites_on_one_real_pooled_server_passes_acp_
         json!({
             "stage_id": "only",
             "prompt": prompt,
-            "deadline_secs": 60,
+            "deadline_secs": UNREACHED_DEADLINE.as_secs(),
             "capture": [{
                 "kind": "documents",
                 "name": "messages",
@@ -325,9 +325,25 @@ async fn cross_suite_batch_runs_two_suites_on_one_real_pooled_server_passes_acp_
     );
     for (run_id, trial) in [("run-suite-alpha", t_alpha), ("run-suite-beta", t_beta)] {
         let completion = trial.completion.as_ref().expect("completed trial");
-        assert!(completion.stages.iter().all(|s| {
-            s.terminal_state == Some(RequestLifecycleState::Completed) && s.failure_kind.is_none()
-        }));
+        let stages = completion
+            .stages
+            .iter()
+            .enumerate()
+            .map(|(index, s)| {
+                format!(
+                    "{run_id} stage {index} ({}): terminal_state={:?} failure_kind={:?}",
+                    s.stage_id, s.terminal_state, s.failure_kind
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            completion.stages.iter().all(|s| {
+                s.terminal_state == Some(RequestLifecycleState::Completed)
+                    && s.failure_kind.is_none()
+            }),
+            "not every stage completed cleanly:\n{stages}"
+        );
         let verdicts = load_verdicts(&access, &owner, run_id).await.unwrap();
         assert_eq!(verdicts.len(), 1);
         assert_eq!(verdicts[0].kind, OutcomeKind::Passed);

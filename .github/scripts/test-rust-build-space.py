@@ -499,6 +499,8 @@ def pull_request_context(head_repository, repository="gents-ai/gents", labels=("
                      "test:runtime", "build:portable", "shard:portable"]}
     matrix = [{"group": group.name, "runs_on": GATE.runner(group.runner, fork=fork, fallback=False, event="pull_request")}
               for group in GATE.GROUPS]
+    matrix.append({"variant": "desktop-capabilities",
+                   "runs_on": GATE.runner("linux", fork=fork, fallback=False, event="pull_request")})
     outputs = {"plan": json.dumps(plan), "jobs": json.dumps(plan["jobs"]), "tests": "true"}
     return {"github": {"event_name": "pull_request", "ref": "refs/pull/1/merge",
                        "repository": repository,
@@ -601,6 +603,10 @@ class KeptTreeTrustTests(unittest.TestCase):
     def test_push_to_main_keeps_the_tree(self):
         self.assertTrue(self.keeps("push"))
 
+    def test_release_tag_push_keeps_the_tree(self):
+        self.assertTrue(self.keeps("push", "refs/tags/v1.0.0"))
+        self.assertTrue(self.keeps("push", "refs/tags/v1.0.0-rc6"))
+
     def test_main_merge_queue_keeps_the_tree(self):
         self.assertTrue(self.keeps("merge_group", "refs/heads/gh-readonly-queue/main/pr-1-abc"))
 
@@ -620,7 +626,7 @@ class KeptTreeTrustTests(unittest.TestCase):
 
     def test_other_events_and_refs_build_in_a_job_tree(self):
         self.assertFalse(self.keeps("push", "refs/heads/feature"))
-        self.assertFalse(self.keeps("push", "refs/tags/v1.0.0"))
+        self.assertFalse(self.keeps("push", "refs/tags/other"))
         self.assertFalse(self.keeps("merge_group", "refs/heads/gh-readonly-queue/release/pr-1"))
         self.assertFalse(self.keeps("schedule", "refs/heads/feature"))
         self.assertFalse(self.keeps("workflow_dispatch"))
