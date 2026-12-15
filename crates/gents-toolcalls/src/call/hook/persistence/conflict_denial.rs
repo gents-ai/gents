@@ -44,12 +44,19 @@ pub fn tool_persistence_action(
     stage: ToolPersistenceStage,
     error: &anyhow::Error,
 ) -> ToolPersistenceAction {
-    match (
-        stage,
-        gents_store::config_client::classified_conflict_repeatable(error),
+    use gents_store::config_client::{
+        classified_abandoned_write, classified_conflict_repeatable, AbandonedWrite,
+    };
+    let uncommitted = match (
+        classified_conflict_repeatable(error),
+        classified_abandoned_write(error),
     ) {
-        (_, None) => ToolPersistenceAction::Terminate,
-        (ToolPersistenceStage::BeforeEffect, Some(true)) => ToolPersistenceAction::DenyRetryable,
+        (Some(repeatable), _) => repeatable,
+        (None, Some(write)) => write == AbandonedWrite::NotCommitted,
+        (None, None) => return ToolPersistenceAction::Terminate,
+    };
+    match (stage, uncommitted) {
+        (ToolPersistenceStage::BeforeEffect, true) => ToolPersistenceAction::DenyRetryable,
         _ => ToolPersistenceAction::ReportNotRepeatable,
     }
 }

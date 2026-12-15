@@ -4,12 +4,16 @@ EXTENDS TLC
 
 \* Lean `ToolDispatch.persistenceFailureAction`.
 persistenceFailureAction_table ==
-  (((<<"before_effect", "aborted_conflict">> :> "deny_retryable"
-     @@ <<"before_effect", "unconfirmed_conflict">> :> "report_not_repeatable")
-    @@ <<"before_effect", "storage">> :> "terminate")
-   @@ ((<<"after_effect", "aborted_conflict">> :> "report_not_repeatable"
-        @@ <<"after_effect", "unconfirmed_conflict">> :> "report_not_repeatable")
-       @@ <<"after_effect", "storage">> :> "terminate"))
+  ((((<<"before_effect", "aborted_conflict">> :> "deny_retryable"
+      @@ <<"before_effect", "unconfirmed_conflict">> :> "report_not_repeatable")
+     @@ <<"before_effect", "abandoned_uncommitted">> :> "deny_retryable")
+    @@ (<<"before_effect", "abandoned_unknown">> :> "report_not_repeatable"
+        @@ <<"before_effect", "storage">> :> "terminate"))
+   @@ (((<<"after_effect", "aborted_conflict">> :> "report_not_repeatable"
+         @@ <<"after_effect", "unconfirmed_conflict">> :> "report_not_repeatable")
+        @@ <<"after_effect", "abandoned_uncommitted">> :> "report_not_repeatable")
+       @@ (<<"after_effect", "abandoned_unknown">> :> "report_not_repeatable"
+           @@ <<"after_effect", "storage">> :> "terminate")))
 
 persistenceFailureAction(persistence_stage, persistence_failure) ==
   persistenceFailureAction_table[<<persistence_stage, persistence_failure>>]

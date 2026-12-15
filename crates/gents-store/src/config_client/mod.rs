@@ -171,6 +171,24 @@ where
     error.config_client_error()?.conflict_repeatable()
 }
 
+/// What remains of the write when the caller stopped waiting for its native
+/// operation; `None` when `error` is no abandonment.
+pub fn classified_abandoned_write<E>(error: &E) -> Option<AbandonedWrite>
+where
+    E: TransactionFailure + ?Sized,
+{
+    error.config_client_error()?.abandoned_write()
+}
+
+#[cfg(any(test, feature = "test-fixtures"))]
+#[doc(hidden)]
+pub fn abandoned_write_for_test(write: AbandonedWrite) -> ConfigClientError {
+    txn::abandoned_operation_for_test(match write {
+        AbandonedWrite::NotCommitted => ConfigClientError::ExecuteCallerTimeout,
+        AbandonedWrite::MayCommit => ConfigClientError::AutoCommitCallerTimeout,
+    })
+}
+
 #[cfg(any(test, feature = "test-fixtures"))]
 #[doc(hidden)]
 pub fn classified_conflict_for_test() -> ConfigClientError {
@@ -239,7 +257,7 @@ pub use delegation::{
     DelegationError, RequestBoundAudience, VERA_DELEGATION_LIFETIME, VERA_REQUEST_BOUND_LIFETIME,
 };
 pub use destructive_decision::{DestructiveAuthority, DestructiveRefusal, InventoryRead};
-pub use error::{ConfigClientError, RerunNote, RerunRequest, TransactionConflict};
+pub use error::{AbandonedWrite, ConfigClientError, RerunNote, RerunRequest, TransactionConflict};
 pub use held_audience::ResolveAudience;
 pub use relationship_fence::{decide_grant, CompletionDecision, GrantOrigin};
 pub use relationships::ConfigRelationshipGrant;
