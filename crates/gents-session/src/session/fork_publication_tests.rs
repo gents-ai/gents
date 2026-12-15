@@ -908,15 +908,26 @@ async fn a_fork_over_the_limit_is_refused_before_it_reads() {
         size,
         ..note(text).reference().clone()
     };
-    let messages = [
-        vec![named("limit", MAX_FORK_ATTACHMENT_BYTES)],
-        vec![named("over", (400 << 20) - MAX_FORK_ATTACHMENT_BYTES)],
-    ];
+    let largest = gents_protocol::request_input::MAX_ATTACHMENT_ENCODED_BYTES / 4 * 3;
+    let over = (400 << 20) - MAX_FORK_ATTACHMENT_BYTES;
+    let files = std::iter::repeat_n(
+        largest,
+        MAX_FORK_ATTACHMENT_BYTES / largest + over / largest,
+    )
+    .chain([over % largest])
+    .enumerate()
+    .map(|(index, size)| named(&index.to_string(), size))
+    .collect::<Vec<_>>();
+    let messages = files.chunks(2).map(<[_]>::to_vec).collect::<Vec<_>>();
+    let at_limit_turn = MAX_FORK_ATTACHMENT_BYTES / largest / 2;
     attaching_source(&db, &user, &client, &binding, &messages).await;
     let before = session_rewrite_rows(&client).await;
-    let at_limit = fork_on(&client, fork_before(node_did, user.did(), 1))
-        .await
-        .unwrap_err();
+    let at_limit = fork_on(
+        &client,
+        fork_before(node_did, user.did(), at_limit_turn.try_into().unwrap()),
+    )
+    .await
+    .unwrap_err();
     assert!(
         missing_file(&at_limit).is_some(),
         "a fork at the limit reads its files: {at_limit:?}"
@@ -929,7 +940,7 @@ async fn a_fork_over_the_limit_is_refused_before_it_reads() {
                 session_id: SOURCE.into(),
                 requester_did: Some(user.did().into()),
             },
-            boundary: SessionForkBoundary::UserTurn(2),
+            boundary: SessionForkBoundary::UserTurn(messages.len().try_into().unwrap()),
             target_agent_did: None,
         },
     )
