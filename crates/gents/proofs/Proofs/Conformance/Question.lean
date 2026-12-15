@@ -65,4 +65,35 @@ def answers : Family AnswerInput AnswerOutput where
                   response := { skip, selected, text } }
   model := fun i => { accepted := accepts i.shape i.response }
 
+structure WaitInput where
+  shape : Shape
+  status : String
+  sameRequest : Bool
+  completed : Bool
+  deriving ToJson
+
+structure WaitOutput where
+  waiting : Bool
+  deriving ToJson
+
+private def waitShapes : List Shape :=
+  [false, true].flatMap fun optional =>
+    [ { optional, multiSelect := false, freeText := false
+        prompts := [none, none], recommendedOrder := none }
+    , { optional, multiSelect := false, freeText := true
+        prompts := [], recommendedOrder := none }
+    , { optional, multiSelect := false, freeText := false
+        prompts := [none], recommendedOrder := none } ]
+
+@[conformance_family]
+def awaiting : Family WaitInput WaitOutput where
+  inputs := waitShapes.flatMap fun shape =>
+    ["open", "answered", "withdrawn"].flatMap fun status =>
+      [false, true].flatMap fun sameRequest =>
+        [false, true].map fun completed => { shape, status, sameRequest, completed }
+  model := fun i =>
+    { waiting := match Status.fromDefraDB? i.status with
+        | some status => awaitingAnswer i.shape status i.sameRequest i.completed
+        | none => false }
+
 end Conformance.QuestionContracts
