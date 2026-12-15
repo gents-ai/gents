@@ -139,6 +139,14 @@ async fn exercise_readiness(same_agent: bool, cases: Vec<ReadinessCase>) {
     let runtime = home.store.node_identity.clone();
     let selected_identity =
         gents_store::identity::resolve_agent_identity(runtime.as_ref(), &binding).unwrap();
+    let agent_doc = home
+        .user_access
+        .execute("{ Agent { _docID } }")
+        .await
+        .unwrap()["data"]["Agent"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let signer: &dyn NodeIdentity = if same_agent {
         selected_identity.as_ref()
     } else {
@@ -250,6 +258,13 @@ async fn exercise_readiness(same_agent: bool, cases: Vec<ReadinessCase>) {
             .drive(crate::test_support::Stage::Admitted)
             .await
             .lifecycle;
+    let unadmitted_before =
+        crate::test_support::ClaimedRequest::existing(&home, &binding, &request_doc)
+            .drive(crate::test_support::Stage::Submitted)
+            .await
+            .lifecycle
+            .claimed_client_provenance();
+    let admitted_before = lifecycle.claimed_client_provenance();
     assert!(matches!(
         lifecycle.claim_with_identity().await.unwrap(),
         ClaimOutcome::Queued
@@ -373,6 +388,43 @@ async fn exercise_readiness(same_agent: bool, cases: Vec<ReadinessCase>) {
             lifecycle.claim_with_identity().await.unwrap(),
             ClaimOutcome::Claimed
         ));
+    }
+    let admitted_after = lifecycle.claimed_client_provenance();
+    let unattended_after = crate::test_support::ClaimedRequest::self_signed(&home, &binding)
+        .drive(crate::test_support::Stage::Claimed)
+        .await
+        .lifecycle
+        .claimed_client_provenance();
+    let label = |actual: &str, fixture: &str, modeled: &str| {
+        if actual == fixture {
+            modeled.to_owned()
+        } else {
+            actual.to_owned()
+        }
+    };
+    for case in gents_lean_vocab::families::question_access_claimed_recipient_provenance::cases() {
+        let observed = match (case.input.present, case.input.committed) {
+            (false, false) => &unadmitted_before,
+            (false, true) => &unattended_after,
+            (true, false) => &admitted_before,
+            (true, true) => &admitted_after,
+        };
+        case.check(
+            gents_lean_vocab::families::question_access_claimed_recipient_provenance::RecipientOutput {
+                signer: observed
+                    .as_ref()
+                    .map(|retained| label(&retained.signer_did, signer.did(), "delegate")),
+                request_doc: observed
+                    .as_ref()
+                    .map(|retained| label(&retained.request_doc_id, &request_doc, "request")),
+                session_doc: observed
+                    .as_ref()
+                    .map(|retained| label(&retained.session_doc_id, session_doc, "session")),
+                agent_doc: observed
+                    .as_ref()
+                    .map(|retained| label(&retained.agent_doc_id, &agent_doc, "agent")),
+            },
+        );
     }
     node.shutdown().await.unwrap();
 }

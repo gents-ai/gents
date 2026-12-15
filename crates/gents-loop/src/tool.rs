@@ -80,6 +80,15 @@ pub struct ToolRequestContext {
     pub agent_did: String,
     pub session_id: String,
     pub caused_by_source_doc_id: Option<String>,
+    pub admitted_client: Option<AdmittedClientContext>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AdmittedClientContext {
+    pub signer_did: String,
+    pub request_doc_id: String,
+    pub session_doc_id: String,
+    pub agent_doc_id: String,
 }
 
 pub trait Tool: Sized + Send + Sync {
@@ -654,6 +663,7 @@ mod tests {
             agent_did: agent.into(),
             session_id: "session".into(),
             caused_by_source_doc_id: None,
+            admitted_client: None,
         };
         let first = bind_request_tools(shared.clone(), context("one", "alice"));
         let second = bind_request_tools(shared, context("two", "bob"));
