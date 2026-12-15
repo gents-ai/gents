@@ -6006,14 +6006,28 @@ def multiTenantOnlyResources : List String :=
   , "tenant_agents"
   , "shared_inference_backends" ]
 
+/-- Resources of `Household.policy` that name no Node, tenant or Agent: the
+asking Agent owns a question and its answer, and a `recipient` relation on the
+document is the only other access. `tenantPolicy` has no counterpart and the
+refinement matrix does not cover them; `Identity.QuestionAccess` verifies
+them. -/
+def recipientOnlyResources : List String :=
+  [ "questions", "question_answers" ]
+
 /-- `Household.policy` partitions cleanly into the 31 legacy resources verified
-by `single_tenant_refines_household` plus the 10 explicit multi-tenant resources
+by `single_tenant_refines_household`, the 10 explicit multi-tenant resources
 verified by the multi-tenant isolation theorems (and every one of those 10 is
-present in `tenantPolicy` and disjoint from `householdRefinementMatrix`). -/
+present in `tenantPolicy` and disjoint from `householdRefinementMatrix`), and
+the 2 recipient-only resources, which neither model reaches through a parent. -/
 theorem refinement_matrix_covers_all_household_resources :
     Identity.Household.policy.all (fun r =>
       householdRefinementMatrix.any (fun entry => entry.1 == r.name) ||
-      multiTenantOnlyResources.contains r.name) = true ∧
+      multiTenantOnlyResources.contains r.name ||
+      recipientOnlyResources.contains r.name) = true ∧
+    recipientOnlyResources.all (fun name =>
+      !tenantPolicy.any (fun tr => tr.name == name) &&
+      !householdRefinementMatrix.any (fun entry => entry.1 == name) &&
+      !multiTenantOnlyResources.contains name) = true ∧
     multiTenantOnlyResources.all (fun name =>
       tenantPolicy.any (fun tr => tr.name == name) &&
       !householdRefinementMatrix.any (fun entry => entry.1 == name)) = true := by
