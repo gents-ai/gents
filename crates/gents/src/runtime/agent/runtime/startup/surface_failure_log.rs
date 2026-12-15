@@ -57,7 +57,6 @@ impl SurfaceFailureLog {
     ) -> FailureReport {
         let key = (reason.public_reason, reason.diagnostic.clone());
         if reason.publication_busy {
-            self.last.remove(agent_did);
             tracing::warn!(
                 agent_did = %agent_did,
                 public_reason = ?reason.public_reason,

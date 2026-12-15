@@ -232,7 +232,7 @@ fn busy_failure_warns_without_mirror_and_is_never_settled() {
 }
 
 #[test]
-fn busy_after_settled_failure_resets() {
+fn busy_after_settled_failure_keeps_the_entry() {
     let (log, _guard) = capture();
     let mut failures = SurfaceFailureLog::new();
     let mut lines = Vec::new();
@@ -245,8 +245,30 @@ fn busy_after_settled_failure_resets() {
 
     assert_eq!(a, FailureReport::Announce);
     assert_eq!(busy_report, FailureReport::Announce);
-    assert_eq!(again, FailureReport::Announce);
-    assert_eq!(take(&log), vec![error_event()]);
+    assert_eq!(again, FailureReport::Repeat);
+    assert_eq!(take(&log), vec![(Level::DEBUG, ERROR_MSG.to_string())]);
+    assert_eq!(lines.len(), 1);
+}
+
+#[test]
+fn busy_after_settled_failure_then_clean_build_logs_recovery_once() {
+    let (log, _guard) = capture();
+    let mut failures = SurfaceFailureLog::new();
+    let mut lines = Vec::new();
+
+    failures.note_failure("did:a", &failure(TEXT), |line| lines.push(line.to_string()));
+    take(&log);
+    failures.note_failure("did:a", &busy(TEXT), |_| panic!("busy was mirrored"));
+    take(&log);
+
+    let recovered = failures.note_built("did:a", |line| lines.push(line.to_string()));
+
+    assert!(recovered);
+    assert_eq!(take(&log), vec![(Level::INFO, RECOVERED_MSG.to_string())]);
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some("gents runtime: agent_config did:a tool surface recovered")
+    );
     assert_eq!(lines.len(), 2);
 }
 
