@@ -188,7 +188,12 @@ on its own Agent document (`an_executor_shares_only_its_own_memory`).
 workspace's header, its files and what a Node attests about its builds and
 installs; `attestor` on a Node names the key that attests for it and grants
 only `attest`, the receipt create gate. Their decisions and theorems are
-`Identity.SourceWorkspaceAccess`. -/
+`Identity.SourceWorkspaceAccess`.
+
+`questions` and `question_answers` hold what an Agent asks a person and the
+answer that closes it. Neither names a parent: the asking Agent owns both, and
+a `recipient` relation on each document is the only other access. Their
+decisions and theorems are `Identity.QuestionAccess`. -/
 def policy : List ResourceDefinition :=
   [ { name := "nodes"
       relations := [⟨"administrator", ["actor"], ["administrator", "runtime_reader", "agent_manager", "tenant_creator"]⟩,
@@ -453,7 +458,16 @@ def policy : List ResourceDefinition :=
       permissions := [permission "read" [] [("parent", "read"), ("workspace", "read")],
         permission "update" [] [],
         permission "delete" [] [("parent", "delete")]]
-      create := some ("parent", "attest") } ]
+      create := some ("parent", "attest") }
+  , { name := "questions"
+      relations := [⟨"recipient", ["actor"], []⟩]
+      permissions := [permission "read" ["recipient"] [],
+        permission "update" [] [], permission "answer" ["recipient"] [],
+        permission "delete" [] []] }
+  , { name := "question_answers"
+      relations := [⟨"recipient", ["actor"], []⟩]
+      permissions := [permission "read" ["recipient"] [],
+        permission "update" [] [], permission "delete" [] []] } ]
 
 def transportV2Policy : List ResourceDefinition := policy.map fun resource =>
   if resource.name == "nodes" then

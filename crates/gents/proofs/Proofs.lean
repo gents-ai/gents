@@ -224,5 +224,6 @@ import Proofs.Tools.ExternalImport
 import Proofs.Tools.SourceInstall
 import Proofs.Store.Identity.Tenant
 import Proofs.Store.Identity.TenantEnrollment
+import Proofs.Store.Identity.QuestionAccess
 import Proofs.Tools.SelfConfig.TenantToolsCeiling
 import Proofs.Automation.EventDelivery.TenantProbe
