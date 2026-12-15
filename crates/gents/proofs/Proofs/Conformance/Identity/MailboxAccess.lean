@@ -1,9 +1,10 @@
 import Proofs.Store.Identity.MailboxAccess
+import Proofs.Session.Question.Addressee
 import Proofs.Conformance.Family
 
 namespace Conformance.MailboxAccess
 
-open Lean Identity.MailboxAccess
+open Lean Identity.MailboxAccess Question.Addressee
 
 structure SweepActorInput where
   actor : String
@@ -133,6 +134,6 @@ def filing : Family FilingInput (Option String) where
        nodeOwner := some "owner" },
      { claimedSigner := none, lineage := [⟨.localControl, "agent"⟩], nodeOwner := some "owner" },
      { claimedSigner := none, lineage := [], nodeOwner := some "owner" }]
-  model := fun i => filingRecipient i.claimedSigner i.lineage i.nodeOwner
+  model := fun i => addressee i.claimedSigner i.lineage i.nodeOwner
 
 end Conformance.MailboxAccess

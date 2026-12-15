@@ -51,6 +51,7 @@ import Proofs.Session.AgentSession
 import Proofs.Session.SessionQueue.Archive
 import Proofs.Session.SessionFork
 import Proofs.Session.Question.State
+import Proofs.Session.Question.Addressee
 import Proofs.Session.SessionRecovery
 import Proofs.Observe.FileInventory
 import Proofs.Observe.RetrySummary

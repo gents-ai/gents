@@ -74,7 +74,7 @@ fn lineage_root(lineage: &[Hop]) -> LineageRoot<'_> {
     }
 }
 
-/// Lean `Identity.MailboxAccess.filingRecipient`: the filing request's
+/// Lean `Question.Addressee.addressee`: the filing request's
 /// admitted signer; for a continuation, the signer of its lineage's root; for
 /// a run a trigger started, the Node's owner; else no one. `lineage` holds the
 /// filing request's admission, then its parents'.
