@@ -2123,6 +2123,7 @@
   "process_state_vocabulary": {"enum":"ProcessState","values":["uninitialized","recovering","ready","shuttingDown","shutdown"]},
   "prompt_assembly_responses_storage_family_vocabulary": {"enum":"Family","values":["OpenAiCompatible","XaiGrokOAuth","ChatGptCodex","OpenRouter"]},
   "prompt_assembly_service_tier_tier_vocabulary": {"enum":"Tier","values":["default","fast"]},
+  "question_status_vocabulary": {"enum":"Status","values":["open","answered","withdrawn"]},
   "reconcile_phase_vocabulary": {"enum":"ReconcilePhase","values":["idle","debouncing","resolving","diffing","applying"]},
   "recovery_kill_action_vocabulary": {"enum":"KillAction","values":["settle","interruptCaused","cancelRow"]},
   "recovery_kill_observation_vocabulary": {"enum":"KillObservation","values":["causedTerminal","causedLiveLocal","unresolved"]},
