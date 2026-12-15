@@ -299,26 +299,7 @@ async fn node_owner(node: &Arc<EmbeddedNode>, node_did: &str) -> Result<Option<S
 
 #[cfg(test)]
 mod conformance {
-    use super::{filing_recipient, resolve_tenant_mailbox_recipient, Admission, Hop};
-
-    #[test]
-    fn filing_recipient_matches_lean() {
-        gents_lean_vocab::families::mailbox_access_filing::replay::<Admission>(|input| {
-            let lineage: Vec<Hop> = input
-                .lineage
-                .iter()
-                .map(|hop| Hop {
-                    admission: hop.admission,
-                    signer: hop.signer.clone(),
-                })
-                .collect();
-            filing_recipient(
-                input.claimed_signer.as_deref(),
-                &lineage,
-                input.node_owner.as_deref(),
-            )
-        });
-    }
+    use super::resolve_tenant_mailbox_recipient;
 
     #[test]
     fn tenant_mailbox_recipient_resolution_matches_lean() {

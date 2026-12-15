@@ -402,7 +402,7 @@ async fn exercise_readiness(same_agent: bool, cases: Vec<ReadinessCase>) {
             actual.to_owned()
         }
     };
-    for case in gents_lean_vocab::families::mailbox_access_claimed_recipient_provenance::cases() {
+    for case in gents_lean_vocab::families::question_access_claimed_recipient_provenance::cases() {
         let observed = match (case.input.present, case.input.committed) {
             (false, false) => &unadmitted_before,
             (false, true) => &unattended_after,
@@ -410,7 +410,7 @@ async fn exercise_readiness(same_agent: bool, cases: Vec<ReadinessCase>) {
             (true, true) => &admitted_after,
         };
         case.check(
-            gents_lean_vocab::families::mailbox_access_claimed_recipient_provenance::RecipientOutput {
+            gents_lean_vocab::families::question_access_claimed_recipient_provenance::RecipientOutput {
                 signer: observed
                     .as_ref()
                     .map(|retained| label(&retained.signer_did, signer.did(), "delegate")),
