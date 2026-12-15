@@ -368,6 +368,50 @@ impl AgentRuntimeHome {
         .unwrap();
     }
 
+    /// Points the default Agent at a new InferenceProfile on the same backend
+    /// through the User's desired-state apply, as `gents config apply` does.
+    pub async fn select_profile(&self, profile_id: &str) {
+        use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
+        use gents_store::collection::Collection;
+        let node_did = self.home.node_did();
+        let profile = serde_json::json!({
+            "node_did": node_did, "profile_id": profile_id,
+            "backend_id": self.backend_id, "model_name": "default"
+        });
+        let agent = serde_json::json!({
+            "node_did": node_did, "agent_did": self.binding.agent_did,
+            "inference_profile_id": profile_id
+        });
+        let plan = DesiredStateApplyPlan::new(vec![
+            DesiredStateApplyDocument {
+                collection: Collection::InferenceProfile,
+                add: profile.clone(),
+                update: profile,
+            },
+            DesiredStateApplyDocument {
+                collection: Collection::Agent,
+                add: agent.clone(),
+                update: agent,
+            },
+        ])
+        .unwrap();
+        self.home
+            .user_access
+            .transact_signed_conflict_rebuild("test.running_runtime.select_profile", |txn| {
+                let plan = &plan;
+                Box::pin(async move {
+                    gents_documents::apply_desired_state_plan(
+                        txn,
+                        plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+    }
+
     /// Submits a request the User signs for `agent_did`, titling its session
     /// so no title request precedes it, and returns its document ID.
     pub async fn submit_request(

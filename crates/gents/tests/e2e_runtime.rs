@@ -25,6 +25,8 @@ mod memory_recall;
 mod own_tools_rebinding;
 #[path = "e2e_runtime/plaintext_reasoning_replay.rs"]
 mod plaintext_reasoning_replay;
+#[path = "e2e_runtime/profile_switch_in_flight.rs"]
+mod profile_switch_in_flight;
 #[path = "e2e_runtime/provider_fixture_redaction.rs"]
 mod provider_fixture_redaction;
 #[path = "e2e_runtime/rendered_request_capture.rs"]

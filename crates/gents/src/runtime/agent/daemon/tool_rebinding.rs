@@ -12,6 +12,9 @@ use gents_tools::tools_rebinding::{OwnToolsRebinding, ToolsRebinding};
 use crate::runtime::agent::runtime::slot_tools::{ActiveSnapshots, SlotTools};
 
 mod receipt;
+mod selection;
+
+pub(super) use selection::following_guard;
 
 /// How long a config call that committed its own Tools waits for a
 /// generation holding the change: the watcher starts reconciling within its
@@ -196,10 +199,12 @@ impl RequestToolRebinding {
             rebound: ReboundTools {
                 tools: gents_loop::tool::bind_request_tools(tools.loop_tools, self.request.clone()),
                 preamble: Some(tools.preamble),
-                configuration_guard:
-                    crate::turn::provider_input::configuration::configuration_guard(
-                        &agent.configuration,
-                    ),
+                configuration_guard: following_guard(
+                    &self.source,
+                    &self.agent_did,
+                    snapshot.generation,
+                    &agent.configuration,
+                ),
             },
             bindings: HookToolBindings {
                 background_tool_registry: tools.background_tool_registry,

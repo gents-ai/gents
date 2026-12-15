@@ -388,6 +388,14 @@ where
                 loop_config.tool_rebinding = rebinding
                     .as_ref()
                     .map(|rebinding| rebinding.loop_rebinding(persistence_hook.clone()));
+                if let Some(source) = &self.tool_rebinding {
+                    loop_config.configuration_guard = super::tool_rebinding::following_guard(
+                        source,
+                        &self.agent_config.agent_did,
+                        self.slot_generation,
+                        &self.agent_config.configuration,
+                    );
+                }
                 let loop_tools = gents_loop::tool::bind_request_tools(
                     self.loop_tools.clone(),
                     lifecycle.claimed_tool_context()?,
