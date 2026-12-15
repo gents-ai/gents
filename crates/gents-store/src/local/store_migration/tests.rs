@@ -206,6 +206,57 @@ fn store_migration_contract_matches_lean_model() {
     });
 }
 
+async fn assert_refused_byte_identical(
+    home: &Path,
+    data: &Path,
+    expected_kind: IncompatibleStoreKind,
+    expected_older: bool,
+) -> TestResult {
+    let before = store_bytes(home)?;
+    let pre_lock = refuse_other_lineage(data).expect_err("incompatible store refused pre-lock");
+    let pre_lock_store = incompatible_store(&pre_lock, data).expect("typed pre-lock refusal");
+    assert_eq!(pre_lock_store.kind, expected_kind);
+    assert_eq!(pre_lock_store.kind.is_older(), expected_older);
+    assert_eq!(store_bytes(home)?, before, "pre-lock refusal untouched");
+
+    let verdict = check_home_store(home).await?;
+    match verdict {
+        StoreCompatibility::Refused(store) => {
+            assert_eq!(store.kind, expected_kind);
+            assert_eq!(store.kind.is_older(), expected_older);
+        }
+        other => panic!("expected refusal {expected_kind:?}, got {other:?}"),
+    }
+    assert_eq!(store_bytes(home)?, before, "check_home_store untouched");
+    Ok(())
+}
+
+/// A version 3 home's signed requests and messages hold their files' bytes,
+/// where this version reads references.
+#[nuclei::test]
+async fn a_version_3_home_is_refused_byte_identical() -> TestResult {
+    let fixture = create_fresh_1_0_home(12).await?;
+    let mut manifest = read_manifest(&fixture.data)?.expect("1.0 store manifest written");
+    manifest.lineage = 3;
+    write_manifest(&fixture.data, &manifest)?;
+    fs::remove_file(fixture.data.join(PROVENANCE_MARKER))?;
+    write_provenance_marker_for_lineage(
+        &fixture.data,
+        &fixture.key,
+        3,
+        storage::backends::DurabilityMode::Immediate,
+    )
+    .await?;
+    assert!(fixture.data.join(".gents-private-backend-v3").is_file());
+    assert_refused_byte_identical(
+        &fixture.home,
+        &fixture.data,
+        IncompatibleStoreKind::UnknownLineage,
+        true,
+    )
+    .await
+}
+
 #[nuclei::test]
 async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_byte_identically(
 ) -> TestResult {
@@ -235,33 +286,6 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     let original_manifest_bytes = fs::read(manifest_path(&fixture.data))?;
     let original_marker_bytes = fs::read(fixture.data.join(PROVENANCE_MARKER))?;
 
-    let assert_refused_byte_identical =
-        |home: &Path, data: &Path, expected_kind: IncompatibleStoreKind, expected_older: bool| {
-            let home = home.to_path_buf();
-            let data = data.to_path_buf();
-            async move {
-                let before = store_bytes(&home)?;
-                let pre_lock =
-                    refuse_other_lineage(&data).expect_err("incompatible store refused pre-lock");
-                let pre_lock_store =
-                    incompatible_store(&pre_lock, &data).expect("typed pre-lock refusal");
-                assert_eq!(pre_lock_store.kind, expected_kind);
-                assert_eq!(pre_lock_store.kind.is_older(), expected_older);
-                assert_eq!(store_bytes(&home)?, before, "pre-lock refusal untouched");
-
-                let verdict = check_home_store(&home).await?;
-                match verdict {
-                    StoreCompatibility::Refused(store) => {
-                        assert_eq!(store.kind, expected_kind);
-                        assert_eq!(store.kind.is_older(), expected_older);
-                    }
-                    other => panic!("expected refusal {expected_kind:?}, got {other:?}"),
-                }
-                assert_eq!(store_bytes(&home)?, before, "check_home_store untouched");
-                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
-            }
-        };
-
     // 1. Unknown / unparseable lineage markers fail closed as newer (never offered for deletion).
     for unknown in [".gents-private-backend-vx", ".gents-private-backend-v03"] {
         fs::remove_file(fixture.data.join(PROVENANCE_MARKER))?;
@@ -283,7 +307,7 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     write_manifest(&fixture.data, &older_manifest)?;
     fs::rename(
         fixture.data.join(PROVENANCE_MARKER),
-        fixture.data.join(".gents-private-backend-v2"),
+        fixture.data.join(".gents-private-backend-v3"),
     )?;
     assert_refused_byte_identical(
         &fixture.home,
@@ -293,7 +317,7 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     )
     .await?;
     fs::rename(
-        fixture.data.join(".gents-private-backend-v2"),
+        fixture.data.join(".gents-private-backend-v3"),
         fixture.data.join(PROVENANCE_MARKER),
     )?;
     fs::write(manifest_path(&fixture.data), &original_manifest_bytes)?;
@@ -301,7 +325,7 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     // 3. Newer lineage marker refused as ForeignVersion (never offered for deletion).
     fs::rename(
         fixture.data.join(PROVENANCE_MARKER),
-        fixture.data.join(".gents-private-backend-v4"),
+        fixture.data.join(".gents-private-backend-v5"),
     )?;
     assert_refused_byte_identical(
         &fixture.home,
@@ -311,7 +335,7 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     )
     .await?;
     fs::rename(
-        fixture.data.join(".gents-private-backend-v4"),
+        fixture.data.join(".gents-private-backend-v5"),
         fixture.data.join(PROVENANCE_MARKER),
     )?;
 

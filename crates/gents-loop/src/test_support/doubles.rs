@@ -11,6 +11,7 @@ use chrono::{DateTime, Utc};
 use futures::StreamExt;
 use gents_protocol::message::Message;
 use gents_protocol::plugin::{PluginExecutionReceipt, PluginExecutionVerdict};
+use gents_protocol::request_input::{AttachmentFile, AttachmentKey};
 use nuclei::sync::CancellationToken;
 use nuclei::sync::{Mutex as AsyncMutex, Notify, Semaphore};
 use serde_json::{json, Value};
@@ -28,6 +29,7 @@ use crate::rendered_request::transport::RenderedRequestCapturingHttpClient;
 use crate::rendered_request::{
     AssemblyBuildPath, AssemblyTrace, RenderedRequestCaptureSink, RenderedRequestContext,
 };
+use crate::request_files::{AttachmentReadError, AttachmentSource};
 use crate::session_hook::{ForegroundCall, ForegroundResult, SessionHook};
 use crate::test_support::fixed_tool::FixedTool;
 use crate::tool::{
@@ -65,6 +67,38 @@ pub(crate) fn noop_capture_sink() -> RenderedRequestCaptureSink {
 
 pub(crate) fn test_capture_scope() -> Arc<RequestCaptureScope> {
     test_scope(test_capture_context(), noop_capture_sink())
+}
+
+/// The files a session stores. It counts the reads, and a file it does not
+/// hold fails the test.
+pub(crate) struct StoredFiles {
+    pub(crate) files: Vec<AttachmentFile>,
+    pub(crate) reads: AtomicUsize,
+}
+
+impl StoredFiles {
+    pub(crate) fn new(files: Vec<AttachmentFile>) -> Arc<Self> {
+        Arc::new(Self {
+            files,
+            reads: AtomicUsize::new(0),
+        })
+    }
+}
+
+impl AttachmentSource for StoredFiles {
+    fn read<'a>(
+        &'a self,
+        key: &'a AttachmentKey,
+        _name: &'a str,
+    ) -> futures::future::BoxFuture<'a, Result<String, AttachmentReadError>> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        let file = self
+            .files
+            .iter()
+            .find(|file| file.reference().key() == *key)
+            .expect("the request read a file this session does not store");
+        Box::pin(std::future::ready(Ok(file.data().to_owned())))
+    }
 }
 
 pub(crate) fn empty_trace() -> AssemblyTrace {

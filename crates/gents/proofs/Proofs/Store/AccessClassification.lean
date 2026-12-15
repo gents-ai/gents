@@ -348,6 +348,7 @@ inductive SessionWrapper where
   | watcherScanErrorQuery
   | positionErrorAccess
   | renewalErrorAccess
+  | attachmentStorageErrorStore
   deriving DecidableEq, Repr
 
 def SessionWrapper.holding (_ : SessionWrapper) : Holding := .sourced

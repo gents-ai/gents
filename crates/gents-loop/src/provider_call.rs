@@ -17,6 +17,8 @@ pub struct ProviderCall {
     pub routing_affinity: Option<Arc<RoutingAffinity>>,
     pub capture: Option<Arc<crate::rendered_request::scope::RequestCaptureScope>>,
     pub admission: Option<admission::AdmissionCallContext>,
+    /// The stored files this request's messages name.
+    pub files: Option<Arc<crate::request_files::RequestFiles>>,
 }
 
 impl fmt::Debug for ProviderCall {
@@ -25,6 +27,7 @@ impl fmt::Debug for ProviderCall {
             .field("routing_affinity", &self.routing_affinity.is_some())
             .field("capture", &self.capture.is_some())
             .field("admission", &self.admission.is_some())
+            .field("files", &self.files.is_some())
             .finish()
     }
 }

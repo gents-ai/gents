@@ -289,7 +289,10 @@ async fn read_tip(
     segments.limit = Some((MAX_TIP_REQUEST_ROWS + 1) as u64);
     segments.provider_live_only = include_request;
     if include_request {
-        let requests = RequestRows::new(scope).doc_ids(vec![doc]).limit(2);
+        let requests = RequestRows::new(scope)
+            .doc_ids(vec![doc])
+            .limit(2)
+            .show_unreadable();
         let (requests, messages, segments) =
             access.read_views(&(requests, headers, segments)).await?;
         Ok(TipRead {

@@ -1722,6 +1722,14 @@ async fn modeled_inputs_survive_publication_replay_and_forks() {
     )
     .await;
     let access = fixture_access(&node, &lifecycle);
+    let session = gents_store::config_client::agent_session::load_agent_session_owner(
+        &path.owner,
+        &lifecycle.request().node_did,
+        SESSION,
+    )
+    .await
+    .unwrap()
+    .unwrap();
     let mut expected = Vec::new();
     for (index, case) in
         gents_lean_vocab::families::request_input_contracts_published_capture::cases()
@@ -1730,6 +1738,17 @@ async fn modeled_inputs_survive_publication_replay_and_forks() {
     {
         let name = &case.input.name;
         let input: RequestInput = gents_lean_vocab::production_request_input(&case.input.input);
+        let files = input
+            .attachments
+            .iter()
+            .zip(&case.input.attachment_data)
+            .map(|(reference, data)| reference.clone().open(data.clone()).freeze().unwrap())
+            .collect::<Vec<_>>();
+        assert!(files
+            .iter()
+            .map(|file| file.reference())
+            .eq(&input.attachments));
+        crate::test_support::store_files(&path.owner, &session.doc_id, &files).await;
         let message = input.authored_message(&case.input.authored_text).unwrap();
         let key = format!("capture:{index}");
         let first = writer

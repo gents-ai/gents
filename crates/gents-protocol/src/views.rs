@@ -9,6 +9,11 @@ pub trait View {
 
     fn query(&self, reader_did: &str) -> Query<Self::Collection>;
 
+    /// The rows of one answer, before [`Self::finish`].
+    fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
+        serde_json::from_value(rows)
+    }
+
     fn finish(&self, rows: Vec<Self::Row>) -> Vec<Self::Row> {
         rows
     }
@@ -23,6 +28,10 @@ where
 
     fn query(&self, reader_did: &str) -> Query<Self::Collection> {
         V::query(self, reader_did)
+    }
+
+    fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
+        V::decode_rows(self, rows)
     }
 
     fn finish(&self, rows: Vec<Self::Row>) -> Vec<Self::Row> {

@@ -29,6 +29,14 @@ Code owners of each action:
   (`gents_desktop_core` `submit_request`), so a resend of a held identity
   confirms (`held_resend_never_refused`).
 * `drop` is the transport failing before the create reaches the runtime.
+* `save` is the desktop bridge keeping a create on this device for a runtime
+  it cannot reach and saying so (`ChatPublication::Retained`, kept as
+  `ChatDraft.locallyRetained` with no `pendingUntil`). The create leaves the
+  wire for this device's outbox, whose delivery `ClientAuthoredOutbox` owns;
+  the message waits for its runtime, pending with no deadline. `resend` is
+  the desktop sending a saved message again when its runtime connects
+  (`retry` in `chatDelivery.ts`): the same payload under the same identity,
+  with a deadline like any send (`resent_saved_times_out`).
 * `timeout` is the client deadline `CHAT_SEND_DEADLINE_MS`
   (`apps/gents-desktop/src/hooks/chatDelivery.ts`). Each send persists its
   deadline with the kept payload (`ChatDraft.pendingUntil`), so every window
@@ -90,11 +98,13 @@ inductive Status where
 
 /-- One authored message on the client. `id` is the request identity the
 client picked at compose time; `payload` is whether the client still holds the
-authored input it would resend. -/
+authored input it would resend; `saved` is whether a pending message waits on
+this device for its runtime, with no deadline. -/
 structure Message where
   id : Nat
   status : Status
   payload : Bool
+  saved : Bool
   deriving DecidableEq, Repr
 
 /-- `wire` holds creates on their way to the runtime or still committing
@@ -129,6 +139,8 @@ inductive Action where
   | refuse (id : Nat)
   /-- The transport fails before the create reaches the runtime. -/
   | drop (id : Nat)
+  /-- This device keeps a create for its runtime and says so. -/
+  | save (id : Nat)
   /-- A reply is lost on its way back. -/
   | loseReply (id : Nat) (ok : Bool)
   /-- The client receives a reply. -/
@@ -137,6 +149,8 @@ inductive Action where
   | timeout (id : Nat)
   /-- The person retries a failed message: the same payload, the same id. -/
   | retry (id : Nat)
+  /-- The client sends a saved message again: the same payload, the same id. -/
+  | resend (id : Nat)
   /-- The person discards a failed message. -/
   | discard (id : Nat)
   /-- The client observes the session holding a failed message's identity. -/
@@ -153,7 +167,14 @@ def onReply (ok : Bool) (message : Message) : Message :=
 def onTimeout (message : Message) : Message :=
   if message.status = .pending then { message with status := .failed } else message
 
-def onRetry (message : Message) : Message := { message with status := .pending }
+def onSave (message : Message) : Message :=
+  if message.status = .pending ∨ message.status = .failed then
+    { message with status := .pending, saved := true }
+  else message
+
+def onRetry (message : Message) : Message := { message with status := .pending, saved := false }
+
+def onResend (message : Message) : Message := { message with saved := false }
 
 def onDiscard (message : Message) : Message :=
   { message with status := .discarded, payload := false }
@@ -165,7 +186,7 @@ def onObserve (message : Message) : Message :=
 def step (s : State) : Action → Option State
   | .compose id =>
     if s.messages.any (fun message => message.id = id) then none
-    else some { s with messages := s.messages ++ [⟨id, .pending, true⟩], wire := s.wire ++ [id] }
+    else some { s with messages := s.messages ++ [⟨id, .pending, true, false⟩], wire := s.wire ++ [id] }
   | .commit id =>
     if id ∈ s.wire then
       some { s with wire := s.wire.erase id, turns := create s.turns id,
@@ -179,6 +200,10 @@ def step (s : State) : Action → Option State
     if id ∈ s.wire then
       some { s with wire := s.wire.erase id, replies := s.replies ++ [(id, false)] }
     else none
+  | .save id =>
+    if id ∈ s.wire then
+      some { s with wire := s.wire.erase id, messages := update s.messages id onSave }
+    else none
   | .loseReply id ok =>
     if (id, ok) ∈ s.replies then some { s with replies := s.replies.erase (id, ok) } else none
   | .receive id ok =>
@@ -186,12 +211,16 @@ def step (s : State) : Action → Option State
       some { s with replies := s.replies.erase (id, ok), messages := update s.messages id (onReply ok) }
     else none
   | .timeout id =>
-    if statusOf s.messages id = some .pending then
+    if s.messages.any (fun message => message.id = id ∧ message.status = .pending ∧ message.saved = false) then
       some { s with messages := update s.messages id onTimeout }
     else none
   | .retry id =>
     if s.messages.any (fun message => message.id = id ∧ message.status = .failed ∧ message.payload) then
       some { s with messages := update s.messages id onRetry, wire := s.wire ++ [id] }
+    else none
+  | .resend id =>
+    if s.messages.any (fun message => message.id = id ∧ message.status = .pending ∧ message.saved) then
+      some { s with messages := update s.messages id onResend, wire := s.wire ++ [id] }
     else none
   | .discard id =>
     if statusOf s.messages id = some .failed then
@@ -309,7 +338,10 @@ theorem onReply_id (ok : Bool) (m : Message) : (onReply ok m).id = m.id := by
   unfold onReply; split <;> (try split) <;> rfl
 theorem onTimeout_id (m : Message) : (onTimeout m).id = m.id := by
   unfold onTimeout; split <;> rfl
+theorem onSave_id (m : Message) : (onSave m).id = m.id := by
+  unfold onSave; split <;> rfl
 theorem onRetry_id (m : Message) : (onRetry m).id = m.id := rfl
+theorem onResend_id (m : Message) : (onResend m).id = m.id := rfl
 theorem onDiscard_id (m : Message) : (onDiscard m).id = m.id := rfl
 theorem onObserve_id (m : Message) : (onObserve m).id = m.id := by
   unfold onObserve; split <;> rfl
@@ -358,7 +390,7 @@ theorem step_inv (s s' : State) (action : Action) (inv : Inv s) (h : step s acti
         rcases hx with old | new
         · obtain ⟨m, mem, eq⟩ := wire x old
           exact ⟨m, List.mem_append_left _ mem, eq⟩
-        · exact ⟨⟨id, .pending, true⟩, by simp, new.symm⟩
+        · exact ⟨⟨id, .pending, true, false⟩, by simp, new.symm⟩
       · intro x hx
         obtain ⟨m, mem, eq⟩ := held x hx
         exact ⟨m, List.mem_append_left _ mem, eq⟩
@@ -391,6 +423,21 @@ theorem step_inv (s s' : State) (action : Action) (inv : Inv s) (h : step s acti
     split at h
     · cases h
       exact ⟨ids, turns, ⟨fun x hx => wire x (List.mem_of_mem_erase hx), held⟩, kept⟩
+    · contradiction
+  | save id =>
+    simp only [step] at h
+    split at h
+    · cases h
+      refine ⟨by simpa [update_ids _ _ _ onSave_id] using ids, turns,
+        ⟨fun x hx => known_update _ _ _ onSave_id x (wire x (List.mem_of_mem_erase hx)),
+         fun x hx => known_update _ _ _ onSave_id x (held x hx)⟩, ?_⟩
+      apply retained_update s id _ kept
+      intro m mem _ active
+      unfold onSave at active ⊢
+      split
+      · exact kept m mem (by assumption)
+      · rename_i waiting
+        simp only [waiting, ↓reduceIte] at active
     · contradiction
   | loseReply id ok =>
     simp only [step] at h
@@ -462,6 +509,25 @@ theorem step_inv (s s' : State) (action : Action) (inv : Inv s) (h : step s acti
         have : m = m' := nodup_map_inj ids mem mem' (same.trans same'.symm)
         subst this
         exact payload
+    · contradiction
+  | resend id =>
+    simp only [step] at h
+    split at h
+    · rename_i waiting
+      cases h
+      refine ⟨by simpa [update_ids _ _ _ onResend_id] using ids, turns, ⟨?_, ?_⟩, ?_⟩
+      · intro x hx
+        simp only [List.mem_append, List.mem_singleton] at hx
+        rcases hx with old | new
+        · exact known_update _ _ _ onResend_id x (wire x old)
+        · subst new
+          simp only [List.any_eq_true, decide_eq_true_eq] at waiting
+          obtain ⟨m, mem, same, _⟩ := waiting
+          exact known_update _ _ _ onResend_id _ ⟨m, mem, same⟩
+      · exact fun x hx => known_update _ _ _ onResend_id x (held x hx)
+      · apply retained_update s id _ kept
+        intro m mem _ active
+        exact kept m mem active
     · contradiction
   | discard id =>
     simp only [step] at h
@@ -547,17 +613,22 @@ theorem statusOf_update_self {messages : List Message} {m : Message} (f : Messag
   rw [keeps] at this
   exact this
 
-/-- A pending message always resolves: its deadline is always enabled and
-shows it failed, and from failed Retry is always offered (the payload is
-kept). A reply that arrives confirms or fails it earlier. -/
+/-- A pending message that is not saved always resolves: its deadline is
+always enabled and shows it failed, and from failed Retry is always offered
+(the payload is kept). A reply that arrives confirms or fails it earlier. A
+saved message has no deadline until it is sent again
+(`resent_saved_times_out`). -/
 theorem pending_resolves {s : State} (h : Reachable s) (m : Message) (mem : m ∈ s.messages)
-    (pending : m.status = .pending) :
+    (pending : m.status = .pending) (sending : m.saved = false) :
     ∃ s', step s (.timeout m.id) = some s' ∧
       statusOf s'.messages m.id = some .failed ∧ (step s' (.retry m.id)).isSome := by
   have inv := reachable_inv h
-  have current := statusOf_of_mem inv.ids mem
-  rw [pending] at current
-  refine ⟨{ s with messages := update s.messages m.id onTimeout }, by simp [step, current], ?_, ?_⟩
+  have due : s.messages.any (fun message =>
+      message.id = m.id ∧ message.status = .pending ∧ message.saved = false) = true := by
+    rw [List.any_eq_true]
+    exact ⟨m, mem, by simp [pending, sending]⟩
+  refine ⟨{ s with messages := update s.messages m.id onTimeout },
+    by simp only [step, due, ↓reduceIte], ?_, ?_⟩
   · rw [statusOf_update_self onTimeout onTimeout_id inv.ids mem]
     simp [onTimeout, pending]
   · have payload := inv.retained m mem (Or.inl pending)
@@ -568,6 +639,28 @@ theorem pending_resolves {s : State} (h : Reachable s) (m : Message) (mem : m �
       rw [List.any_eq_true]
       exact ⟨onTimeout m, mem', by simp [onTimeout, pending, payload]⟩
     simp only [step, offered, ↓reduceIte, Option.isSome_some]
+
+/-- A saved message sent again has a deadline like any send: with no reply by
+then it shows failed, with Retry and Discard. -/
+theorem resent_saved_times_out {s s' : State} (h : Reachable s) (id : Nat)
+    (resent : step s (.resend id) = some s') :
+    ∃ s'', step s' (.timeout id) = some s'' ∧ statusOf s''.messages id = some .failed ∧
+      (step s'' (.retry id)).isSome ∧ (step s'' (.discard id)).isSome := by
+  have reached := Reachable.step (.resend id) h resent
+  simp only [step] at resent
+  split at resent
+  · rename_i waiting
+    cases resent
+    simp only [List.any_eq_true, decide_eq_true_eq] at waiting
+    obtain ⟨m, mem, same, pending, _⟩ := waiting
+    subst same
+    have mem' : onResend m ∈ update s.messages m.id onResend := by
+      unfold update; exact List.mem_map.mpr ⟨m, mem, by simp⟩
+    obtain ⟨s'', timedOut, failed, retried⟩ :=
+      pending_resolves reached (onResend m) mem' pending rfl
+    simp only [onResend_id] at failed
+    exact ⟨s'', timedOut, failed, retried, by simp [step, failed]⟩
+  · contradiction
 
 /-- Nothing is stuck: every failed message offers Retry, which sends the same
 identity again; a retry of a request the runtime already holds is the same
@@ -710,7 +803,7 @@ theorem compose_draws_sending_row {s s' : State} {id : Nat} (h : Reachable s)
     (statusOf s'.messages id).bind (fun status => keptRow status false false) =
       some .sending := by
   have inv := reachable_inv (Reachable.step (.compose id) h stepped)
-  have mem : (⟨id, .pending, true⟩ : Message) ∈ s'.messages := by
+  have mem : (⟨id, .pending, true, false⟩ : Message) ∈ s'.messages := by
     simp only [step] at stepped
     split at stepped
     · contradiction
@@ -1176,10 +1269,12 @@ def actionJson : Action → Json
   | .commit id => Json.mkObj [("kind", toJson "commit"), ("id", toJson id)]
   | .refuse id => Json.mkObj [("kind", toJson "refuse"), ("id", toJson id)]
   | .drop id => Json.mkObj [("kind", toJson "drop"), ("id", toJson id)]
+  | .save id => Json.mkObj [("kind", toJson "save"), ("id", toJson id)]
   | .loseReply id ok => Json.mkObj [("kind", toJson "loseReply"), ("id", toJson id), ("ok", toJson ok)]
   | .receive id ok => Json.mkObj [("kind", toJson "receive"), ("id", toJson id), ("ok", toJson ok)]
   | .timeout id => Json.mkObj [("kind", toJson "timeout"), ("id", toJson id)]
   | .retry id => Json.mkObj [("kind", toJson "retry"), ("id", toJson id)]
+  | .resend id => Json.mkObj [("kind", toJson "resend"), ("id", toJson id)]
   | .discard id => Json.mkObj [("kind", toJson "discard"), ("id", toJson id)]
   | .observe id => Json.mkObj [("kind", toJson "observe"), ("id", toJson id)]
 
@@ -1188,14 +1283,18 @@ def traceActions : List Action :=
   [.compose 1, .commit 1, .refuse 1, .drop 1, .loseReply 1 true, .loseReply 1 false,
    .receive 1 true, .receive 1 false, .timeout 1, .retry 1, .discard 1, .observe 1]
 
-/-- Every enabled trace of `depth` actions from `s`, with its end state. -/
-def traces : Nat → State → List (List Action × State)
+/-- With the saved send, which only the desktop has; its traces are the ones
+with a `save`. -/
+def savedTraceActions : List Action := traceActions ++ [.save 1, .resend 1]
+
+/-- Every enabled trace of `depth` of `actions` from `s`, with its end state. -/
+def traces (actions : List Action) : Nat → State → List (List Action × State)
   | 0, s => [([], s)]
   | depth + 1, s =>
-    ([], s) :: traceActions.flatMap fun action =>
+    ([], s) :: actions.flatMap fun action =>
       match step s action with
       | none => []
-      | some s' => (traces depth s').map fun (rest, final) => (action :: rest, final)
+      | some s' => (traces actions depth s').map fun (rest, final) => (action :: rest, final)
 
 /-- Generated traces: every enabled sequence of up to `traceDepth` actions on
 one message, with the message's status, its payload and the runtime's turn
@@ -1219,13 +1318,13 @@ def replay : State → List Action → List Json
     | none => []
     | some s' => snapshotJson s' :: replay s' rest
 
-def maximalTraces : List (List Action) :=
-  ((traces traceDepth init).filter fun (actions, _) =>
-    actions.length = traceDepth ∨
-      traceActions.all fun action => (step (actions.foldl (fun s a => (step s a).getD s) init) action).isNone).map (·.1)
+def maximalTraces (actions : List Action) : List (List Action) :=
+  ((traces actions traceDepth init).filter fun (trace, _) =>
+    trace.length = traceDepth ∨
+      actions.all fun action => (step (trace.foldl (fun s a => (step s a).getD s) init) action).isNone).map (·.1)
 
-def traceCasesJson : Json :=
-  toJson (maximalTraces.map fun actions =>
+def traceCasesJson (traces : List (List Action)) : Json :=
+  toJson (traces.map fun actions =>
     Json.mkObj [("actions", toJson (actions.map actionJson)),
       ("after", toJson (replay init actions))])
 
@@ -1308,7 +1407,9 @@ def reopenCasesJson : Json :=
 
 def casesJson : String :=
   (Json.mkObj [("views", viewCasesJson), ("rows", rowCasesJson),
-    ("traces", traceCasesJson), ("ownLines", ownLineCasesJson), ("workings", workingCasesJson),
+    ("traces", traceCasesJson (maximalTraces traceActions)),
+    ("savedTraces", traceCasesJson ((maximalTraces savedTraceActions).filter (·.contains (.save 1)))),
+    ("ownLines", ownLineCasesJson), ("workings", workingCasesJson),
     ("lands", landCasesJson), ("reopens", reopenCasesJson), ("replies", replyCasesJson),
     ("follows", followCasesJson)]).compress
 

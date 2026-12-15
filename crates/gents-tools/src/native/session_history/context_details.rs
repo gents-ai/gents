@@ -1,4 +1,5 @@
 use super::*;
+use gents_protocol::request_input::omitted_attachment_bytes;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -136,12 +137,20 @@ pub async fn load_session_context_details(
     }
 }
 
+/// The length `value` had when it was sent: the capture names each file by
+/// its key.
+fn sent_bytes(value: &Value) -> Result<usize> {
+    Ok(serde_json::to_vec(value)?
+        .len()
+        .saturating_add_signed(omitted_attachment_bytes(value)))
+}
+
 fn chat_details(body: &Value, message_tokens: u64) -> Result<SessionContextDetails> {
     let messages = body["messages"]
         .as_array()
         .context("captured chat messages are not an array")?;
     anyhow::ensure!(
-        gents_loop::provider_input::estimate_json(&body["messages"])? as u64 == message_tokens,
+        sent_bytes(&body["messages"])? as u64 / 4 == message_tokens,
         "captured message estimate differs from recorded accounting"
     );
     let mut category_bytes = [0_usize; 5];
@@ -158,7 +167,7 @@ fn chat_details(body: &Value, message_tokens: u64) -> Result<SessionContextDetai
                 .context("captured tool calls are not an array")?
                 .len() as u64;
         }
-        let bytes = serde_json::to_vec(message)?.len();
+        let bytes = sent_bytes(message)?;
         match role {
             Some("system" | "developer") => category_bytes[0] += bytes,
             Some("user")
@@ -178,7 +187,7 @@ fn chat_details(body: &Value, message_tokens: u64) -> Result<SessionContextDetai
                         fields.remove(field);
                     }
                 }
-                let assistant_bytes = serde_json::to_vec(&without_calls)?.len();
+                let assistant_bytes = sent_bytes(&without_calls)?;
                 category_bytes[2] += assistant_bytes;
                 category_bytes[3] += bytes - assistant_bytes;
             }
@@ -266,6 +275,29 @@ mod tests {
         assert_eq!(
             details.tool_result_tokens + details.other_message_tokens,
             total
+        );
+    }
+
+    #[test]
+    fn a_stored_file_counts_as_its_own_length() {
+        use base64::Engine;
+        let file = gents_protocol::request_input::RequestAttachment {
+            name: "file.png".into(),
+            media_type: "image/png".into(),
+            data: base64::engine::general_purpose::STANDARD.encode([b'y'; 60_000]),
+        };
+        let body = |data: &str| {
+            json!({"messages":[{"role":"user","content":[
+                {"type":"text","text":"look"},
+                {"type":"image_url","image_url":{"url":format!("data:image/png;base64,{data}")}},
+            ]}]})
+        };
+        let sent = body(&file.data);
+        let total = gents_loop::provider_input::estimate_json(&sent["messages"]).unwrap() as u64;
+        let key = file.freeze().unwrap().reference().key();
+        assert_eq!(
+            chat_details(&body(&key.url()), total).unwrap(),
+            chat_details(&sent, total).unwrap()
         );
     }
 

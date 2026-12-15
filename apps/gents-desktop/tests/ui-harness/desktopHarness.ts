@@ -1741,6 +1741,9 @@ export function createDesktopUiHarness(
     async resumeGoalSubmission() {
       throw new Error("Goal submission resumption is unavailable in this fixture.");
     },
+    async withdrawSubmission() {
+      return "withdrawn" as const;
+    },
     async acknowledgeGoalSubmission() {
       throw new Error(
         "Goal submission acknowledgement is unavailable in this fixture.",

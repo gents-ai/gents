@@ -155,6 +155,10 @@ pub enum GoalSubmissionRecovery {
         node_did: String,
         command_id: String,
         session_id: String,
+        /// Why the connected runtime cannot take it now, as a live refusal says.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        refusal: Option<String>,
     },
     Unconfirmed {
         #[serde(rename = "nodeDid")]
@@ -168,3 +172,16 @@ pub enum GoalSubmissionRecovery {
         acknowledged: bool,
     },
 }
+
+/// Names a saved message by its request identity, or a saved Goal by its
+/// command identity.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SubmissionWithdrawRequest {
+    pub client_did: String,
+    pub node_did: String,
+    pub session_id: String,
+    pub submission_id: String,
+}
+
+pub use crate::client_runtime::SubmissionWithdrawal;

@@ -103,7 +103,11 @@ def cases : List (String × List Event) :=
         .claim [102, 103], .finish, .claim [103], .finish, .claim []])
   , ("ordinary_queued_inputs_arrive_during_busy_turn",
       [.enqueue (user 101), .claim [], .enqueue (user 102 (some 101)),
-        .enqueue (user 103 (some 101)), .finish, .claim [103], .finish, .claim []]) ]
+        .enqueue (user 103 (some 101)), .finish, .claim [103], .finish, .claim []])
+  , ("unreadable_entry_ends_the_run",
+      [.enqueue (user 101), .enqueue (steerUser 102 101),
+        .enqueue { steerUser 103 101 with readable := false }, .enqueue (steerUser 104 101),
+        .claim [102, 103, 104], .consume]) ]
 
 example : cases.map (fun c => observation c.2) =
     [ some ⟨some 101, [], [], [102, 103], [(101, [102, 103])]⟩
@@ -118,7 +122,8 @@ example : cases.map (fun c => observation c.2) =
     , some ⟨some 101, [102], [], [], [(101, [])]⟩
     , some ⟨some 101, [102, 103], [], [], [(101, [])]⟩
     , some ⟨some 103, [], [], [101, 102], [(101, []), (102, []), (103, [])]⟩
-    , some ⟨some 103, [], [], [101, 102], [(101, []), (102, []), (103, [])]⟩ ] := by native_decide
+    , some ⟨some 103, [], [], [101, 102], [(101, []), (102, []), (103, [])]⟩
+    , some ⟨some 101, [103, 104], [], [102], [(101, [102])]⟩ ] := by native_decide
 
 def turnInputCases : List (String × TurnInput String) :=
   [ ("head_then_folded_in_queue_order",

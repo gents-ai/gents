@@ -791,7 +791,7 @@ async fn drive_start(case: &StartInput<String>) -> bool {
                 case.name
             );
             assert_eq!(
-                crate::goal::submit_prepared_session_goal_control(&access, &user, &command,)
+                crate::goal::submit_prepared_session_goal_control(&access, &user, &command, &[])
                     .await
                     .unwrap(),
                 receipt,
@@ -1252,7 +1252,7 @@ async fn client_goal_control_cannot_publish_user_graph_as_the_agent() {
             let command = crate::goal::prepare_session_goal_control(&client, &user, command)
                 .await
                 .unwrap();
-            let command_doc = crate::goal::client_submission::publish(&client, &command)
+            let command_doc = crate::goal::client_submission::publish(&client, &command, &[])
                 .await
                 .unwrap();
             crate::goal::client_submission::grant_command_relationships(
@@ -1398,4 +1398,95 @@ async fn client_goal_control_cannot_publish_user_graph_as_the_agent() {
         let observed = observed.expect("every handoff case runs in its replacement fixture");
         case.check(observed);
     }
+}
+
+#[nuclei::test]
+async fn a_goal_command_holds_no_bytes() {
+    use gents_protocol::request_input::{GoalAssignmentInput, RequestAttachment, RequestInput};
+    let home = gents_session::test_support::AgentHome::start_with(
+        "goal-command-bytes",
+        crate::lifecycle_hooks::composition(),
+    )
+    .await;
+    let (access, user) = (&home.user_access, &home.user);
+    let (node_did, session_id) = (home.node_identity.did(), "goal-bytes");
+    let data = "dGhlIGJ5dGVzIG9mIGEgR29hbCBmaWxl";
+    let (input, files) = RequestInput {
+        goal_assignment: Some(GoalAssignmentInput {
+            goal_id: deterministic_goal_id(node_did, session_id),
+            root_request_doc_id: None,
+        }),
+        attachments: vec![RequestAttachment {
+            name: "plan.txt".into(),
+            media_type: "text/plain".into(),
+            data: data.into(),
+        }],
+        ..Default::default()
+    }
+    .freeze()
+    .unwrap();
+    let mut opening = AgentRequestCreate::base(
+        RequestPurpose::Normal,
+        "goal-bytes-opening",
+        RequestScope::new(node_did, user.did(), home.agent_did(), session_id),
+        "follow the plan",
+        "interactive",
+        "2026-11-04T00:00:00Z",
+        AgentRequestAdmissionRecord::client(user.did()),
+    );
+    opening.input = input;
+    opening.retry_key = Some("session-goal:goal-bytes".into());
+    opening.session_doc_id = Some(
+        gents_session::request::lifecycle::reserve_goal_session(access, &opening)
+            .await
+            .unwrap(),
+    );
+    opening.agent_doc_id = Some(
+        crate::goal::client_control::agent_document_for_test(access, node_did, home.agent_did())
+            .await,
+    );
+    gents_session::request::admission::sign_agent_request_create(user, &mut opening)
+        .await
+        .unwrap();
+    let now = Utc::now();
+    let command = SessionGoalControl {
+        version: SESSION_GOAL_CONTROL_VERSION,
+        command_id: "goal-bytes".into(),
+        requester_did: user.did().into(),
+        requester_peer_id: None,
+        node_did: node_did.into(),
+        agent_did: home.agent_did().into(),
+        agent_doc_id: opening.agent_doc_id.clone().unwrap(),
+        session_id: session_id.into(),
+        session_doc_id: opening.session_doc_id.clone(),
+        issued_at: now.to_rfc3339(),
+        expires_at: (now + chrono::Duration::minutes(5)).to_rfc3339(),
+        expected: None,
+        operation: GoalOperation::Create {
+            objective: "follow the plan".into(),
+            token_budget: None,
+        },
+        initial_request: Some(Box::new(opening)),
+        native_evidence: None,
+        signature: Vec::new(),
+    };
+    let command = crate::goal::prepare_session_goal_control(access, user, command)
+        .await
+        .unwrap();
+    crate::goal::client_submission::publish(access, &command, &files)
+        .await
+        .unwrap();
+    let rows = access
+        .execute("{ AgentSessionGoalControl { intent_json } Attachment { digest } }")
+        .await
+        .unwrap();
+    let digest = &files[0].reference().digest;
+    let intent = rows["data"]["AgentSessionGoalControl"][0]["intent_json"]
+        .as_str()
+        .unwrap();
+    assert!(intent.contains(digest.as_str()) && !intent.contains(data));
+    assert_eq!(
+        rows["data"]["Attachment"],
+        serde_json::json!([{ "digest": digest }])
+    );
 }

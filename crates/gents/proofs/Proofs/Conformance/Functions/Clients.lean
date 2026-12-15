@@ -80,7 +80,11 @@ attribute [conformance_function] Action.disrupts Action.contendsWithUpdate Actio
 end ServiceLifecycle
 
 attribute [conformance_function] ClientAuthoredOutbox.acknowledge
+deriving instance Lean.ToJson for ClientAuthoredOutbox.Reservation
+attribute [conformance_function] ClientAuthoredOutbox.reserve
 attribute [conformance_function] ClientAuthoredOutbox.requiresRetainedChatBinding
+deriving instance Lean.ToJson for ClientAuthoredOutbox.Withdrawal
+attribute [conformance_function] ClientAuthoredOutbox.withdraw
 
 namespace ClientRuntimeAccess
 
