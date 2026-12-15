@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use gents_tools::plugin::approval;
+use gents_session::plugin_approval as approval;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use nuclei::sync::{mpsc, watch};
 use nuclei::time::Instant;

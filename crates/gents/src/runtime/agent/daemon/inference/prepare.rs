@@ -14,7 +14,6 @@ use crate::turn::provider_input::budget::ContextCalibration;
 use crate::turn::provider_input::ProviderInputProfile;
 use gents_inference::compaction::{ReductionEngine, ReductionOptions};
 use gents_inference::llm::message::Message;
-use gents_inference::resolved::MaxTurnsProvenance;
 use gents_loop::provider_call::admission::CallKind;
 use gents_protocol::row::AgentRequest;
 use gents_toolcalls::call::hook::DefraSessionHook;
@@ -33,7 +32,9 @@ pub(super) struct InferencePreparation<'a> {
     pub(super) consumed_prompts: &'a Vec<FoldedPrompt>,
     pub(super) folded_prompts: &'a Vec<FoldedPrompt>,
     pub(super) history: &'a [TaggedMessage],
+    pub(super) prior_file_activity: &'a gents_inference::compaction::FileActivity,
     pub(super) wake_notifications: &'a [TaggedMessage],
+    pub(super) in_flight_selection: &'a Arc<super::super::in_flight_selection::InFlightSelection>,
     /// The worker permit of the request this preparation serves, once the
     /// claim has bound it. `None` for a request admitted without a permit.
     pub(super) worker:
@@ -47,7 +48,6 @@ pub(super) struct PreparedInference<M> {
     pub(super) loop_config: LoopConfig,
     pub(super) loop_history: Vec<TaggedMessage>,
     pub(super) loop_prompt: TaggedMessage,
-    pub(super) max_turns_provenance: MaxTurnsProvenance,
 }
 
 #[derive(Clone)]
@@ -62,6 +62,7 @@ struct TurnCompaction {
     provider_profile: ProviderInputProfile,
     message_time_mode: gents_protocol::message_time::MessageTimeMode,
     turn_context_window: usize,
+    prior_file_activity: Arc<std::sync::Mutex<gents_inference::compaction::FileActivity>>,
 }
 
 type TurnCompactorCallback = Arc<
@@ -110,11 +111,28 @@ fn compact_turn(
         provider_profile,
         message_time_mode,
         turn_context_window,
+        prior_file_activity,
     } = compaction;
     Box::pin(async move {
-        let provider_view =
-            crate::runtime::agent::loop_stream::provider_view_tagged(compaction_request.messages)
-                .map_err(compactor_failure)?;
+        options.prior_file_activity = prior_file_activity
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let pre_split = gents_inference::compaction::pre_split_action(options.mode);
+        let provider_view = match pre_split {
+            gents_inference::compaction::PreSplitAction::StripAll => {
+                crate::runtime::agent::loop_stream::provider_view_tagged(
+                    compaction_request.messages,
+                )
+                .map_err(compactor_failure)?
+            }
+            gents_inference::compaction::PreSplitAction::KeepToolResults => {
+                crate::runtime::agent::loop_stream::sanitize_tagged_history(
+                    compaction_request.messages,
+                )
+                .map_err(compactor_failure)?
+            }
+        };
         options.max_compacted_prefix_messages =
             crate::runtime::agent::loop_stream::replay_compaction_prefix_bound(
                 &provider_view,
@@ -160,6 +178,7 @@ fn compact_turn(
             .for_call(CallKind::Compaction, 1);
         options.provider_call.admission = Some(call_admission.clone());
         options.provider_call.capture = compaction_request.provider_call.capture.clone();
+        options.provider_call.files = compaction_request.provider_call.files.clone();
         let result = compactor
             .reduce(
                 native_messages,
@@ -187,10 +206,26 @@ fn compact_turn(
             if result.cannot_fit() {
                 return Ok(crate::runtime::agent::loop_stream::TurnCompactionOutcome::CannotFit);
             }
+            let (repaired_view, repaired_values) = match pre_split {
+                gents_inference::compaction::PreSplitAction::StripAll => {
+                    (provider_view, provider_values)
+                }
+                gents_inference::compaction::PreSplitAction::KeepToolResults => {
+                    let stripped =
+                        crate::runtime::agent::loop_stream::provider_view_tagged(provider_view)
+                            .map_err(compactor_failure)?;
+                    let values = crate::runtime::agent::loop_stream::provider_messages_with_time(
+                        provider_profile,
+                        message_time_mode,
+                        &stripped,
+                    );
+                    (stripped, values)
+                }
+            };
             if result
                 .provider_messages()
                 .map_err(gents_inference::compaction::CompactionError::from)?
-                != provider_values
+                != repaired_values
             {
                 return Err(compactor_failure(
                     "repaired provider view disagrees with source-index projection",
@@ -198,7 +233,7 @@ fn compact_turn(
             }
             return Ok(
                 crate::runtime::agent::loop_stream::TurnCompactionOutcome::ProviderViewRepaired {
-                    messages: provider_view,
+                    messages: repaired_view,
                 },
             );
         };
@@ -227,6 +262,10 @@ fn compact_turn(
                 &provider_view[split..],
             );
         let reduction_index = compaction_request.prior_reduction_keys.len() + 1;
+        let updated_file_activity = gents_inference::compaction::FileActivity {
+            files_read: result.files_read,
+            files_modified: result.files_modified,
+        };
         gents_session::session::provider_context_reduction::stage_exact(
             gents_session::session::provider_context_reduction::NewExactProviderContextReduction {
                 agent_did: &agent_did,
@@ -251,6 +290,22 @@ fn compact_turn(
             exact,
         )
         .and_then(|staged| staged.into_turn_outcome(node, signer))
+        .map(|outcome| match outcome {
+            TurnCompactionOutcome::Reduced {
+                messages,
+                reduction_key,
+                commit,
+            } => TurnCompactionOutcome::Reduced {
+                messages,
+                reduction_key,
+                commit: commit.on_commit(move || {
+                    *prior_file_activity
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = updated_file_activity;
+                }),
+            },
+            other => other,
+        })
         .map_err(compactor_failure)
     })
 }
@@ -274,6 +329,7 @@ where
             request_context_message,
             resume_from_history,
             folded_prompts,
+            in_flight_selection,
             ..
         } = preparation;
         let (hook, output_obligation_gate) = self.session_hook(preparation).await?;
@@ -296,14 +352,14 @@ where
         )
         .await?;
         crate::claude_request_context::apply(&mut loop_config, claude_context.as_ref())?;
+        in_flight_selection.set_claude_context(claude_context.clone());
         loop_config.deadline = request_deadline;
         loop_config.context_calibration = context_calibration.clone();
         loop_config.output_obligation_gate = output_obligation_gate;
         let turn_compactor = self.compactor.clone();
         let provider_profile = loop_config.provider_input_counter.profile();
         let turn_context_window = self.agent_config.context_window;
-        let max_turns_provenance = self.agent_config.max_turns_provenance;
-        let turn_compaction_options = self.compaction_options_for_request(
+        let mut turn_compaction_options = self.compaction_options_for_request(
             request_deadline,
             aggregate_token_budget,
             effective_seed,
@@ -313,6 +369,7 @@ where
                 .map(crate::claude_request_context::compaction_params)
                 .transpose()?,
         );
+        turn_compaction_options.configuration_guard = in_flight_selection.configuration_guard();
         let turn_node = self.node.clone();
         let turn_agent_did = self.agent_config.agent_did.clone();
         let turn_agent_signer = self
@@ -325,6 +382,9 @@ where
             .request_commit_cid()
             .context("claimed request has no exact commit CID for per-turn reduction")?
             .to_string();
+        let prior_file_activity = Arc::new(std::sync::Mutex::new(
+            preparation.prior_file_activity.clone(),
+        ));
         loop_config.turn_compactor = Some(turn_compactor_callback(TurnCompaction {
             compactor: turn_compactor,
             options: turn_compaction_options,
@@ -336,12 +396,18 @@ where
             provider_profile,
             message_time_mode: self.agent_config.message_time_mode,
             turn_context_window,
+            prior_file_activity: prior_file_activity.clone(),
         }));
         loop_config.context_message = request_context_message.clone();
         loop_config.resume_from_history = resume_from_history;
         loop_config.folded_prompts = folded_prompts.clone();
         let (loop_history, loop_prompt) = self
-            .request_frontier(preparation, &mut loop_config, &mut replay)
+            .request_frontier(
+                preparation,
+                &mut loop_config,
+                &mut replay,
+                &prior_file_activity,
+            )
             .await?;
         if lifecycle.resumed_from_backend() {
             loop_config.initial_turn_index = loop_config
@@ -356,7 +422,6 @@ where
             loop_config,
             loop_history,
             loop_prompt,
-            max_turns_provenance,
         })
     }
 
@@ -405,12 +470,8 @@ where
             self.tool_config.goal_creation_requested(),
         )
         .with_output_obligation_gate(output_obligation_gate.clone())
-        .with_session_goals(Arc::new(
-            gents_automation::goal::session_message::SessionGoals,
-        ))
-        .with_goal_tools(Arc::new(
-            gents_automation::goal::goal_tools::GoalToolAnswers,
-        ));
+        .with_session_goals(Arc::new(gents_observe::goal::session_message::SessionGoals))
+        .with_goal_tools(Arc::new(gents_observe::goal::goal_tools::GoalToolAnswers));
         // Lean `CurrentInput.answersSelection`: a resumed retry
         // publishes no authored input, so steered messages stay
         // queued for a later turn instead of folding into it.
@@ -443,6 +504,7 @@ where
         preparation: InferencePreparation<'_>,
         loop_config: &mut LoopConfig,
         replay: &mut LoopReplayInput,
+        prior_file_activity: &Arc<std::sync::Mutex<gents_inference::compaction::FileActivity>>,
     ) -> Result<(Vec<TaggedMessage>, TaggedMessage)> {
         let InferencePreparation {
             request,
@@ -500,6 +562,25 @@ where
             }
         };
         loop_config.authored_input = Some(authored_input(folded_prompts.clone()));
+        let all_request_reductions =
+            gents_session::session::provider_context_reduction::load_for_request(
+                &reduction_access,
+                &request.doc_id,
+            )
+            .await?;
+        for row in &all_request_reductions {
+            if let Ok(prefix) = row.compacted_prefix_messages() {
+                let recovered =
+                    gents_inference::compaction::history::extract_file_activity(&prefix);
+                if !recovered.is_empty() {
+                    let mut guard = prior_file_activity
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard =
+                        gents_inference::compaction::FileActivity::merge(guard.clone(), recovered);
+                }
+            }
+        }
         let restored =
             gents_session::session::provider_context_reduction::load_unconsumed_for_request(
                 &reduction_access,
@@ -554,12 +635,7 @@ where
             );
             (messages, prompt)
         } else {
-            loop_config.reduction_chain_keys =
-                gents_session::session::provider_context_reduction::load_for_request(
-                    &reduction_access,
-                    &request.doc_id,
-                )
-                .await?
+            loop_config.reduction_chain_keys = all_request_reductions
                 .into_iter()
                 .map(|row| row.reduction_key)
                 .collect();

@@ -34,7 +34,7 @@ where
         |node_did, session_id| async move {
             let mut body = message.await?;
             if has_session && body.input.goal_assignment.is_none() {
-                body.input = gents_automation::goal::prepare_client_goal_input(
+                body.input = gents_observe::goal::prepare_client_goal_input(
                     access,
                     signer,
                     &node_did,

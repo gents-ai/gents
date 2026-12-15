@@ -44,11 +44,11 @@ pub async fn bind_signed_request(
         .transact_write("test.goal_tool_bind_existing_goal", |txn| {
             Box::pin(async {
                 if let Some(goal) =
-                    gents_automation::goal::load_canonical_goal_in_txn(txn, identity.did(), session)
+                    gents_observe::goal::load_canonical_goal_in_txn(txn, identity.did(), session)
                         .await?
                 {
                     if goal.assignment_root_request_doc_id.is_none() {
-                        gents_automation::goal::bind_goal_first_request_in_txn(
+                        gents_observe::goal::bind_goal_first_request_in_txn(
                             txn,
                             &goal,
                             &doc,
@@ -75,9 +75,9 @@ pub async fn set_goal_as_session_owner(
     objective: Option<&str>,
     status: Option<gents_protocol::goal_status::GoalStatus>,
     token_budget: Option<Option<i64>>,
-) -> anyhow::Result<gents_automation::goal::GoalDocument> {
+) -> anyhow::Result<gents_observe::goal::GoalDocument> {
     let access = ensure_runtime_session(node, owner, session_id).await?;
-    gents_automation::goal::seed_goal_from_access(
+    gents_observe::goal::seed_goal_from_access(
         &access,
         owner.did(),
         session_id,

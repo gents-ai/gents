@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use gents_store::graphql::escape_graphql_string;
 
 mod archive;
+pub mod attachments;
 pub mod caused;
 pub mod mailbox;
 pub mod message;
@@ -184,6 +185,8 @@ pub struct CompactionEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromptCompactionState {
     pub summaries: Vec<String>,
+    pub files_read: Vec<String>,
+    pub files_modified: Vec<String>,
     pub total_messages_compacted: usize,
     pub compacted_through_sequence: Option<u32>,
     /// Canonical fingerprint of the complete ordered compaction generation

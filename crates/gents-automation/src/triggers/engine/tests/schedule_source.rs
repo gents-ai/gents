@@ -364,7 +364,7 @@ fn interval_cadence_json() -> serde_json::Value {
 async fn schedule_cursor_batch_matches_exact_owner_reads_and_isolates_scope_errors() {
     let node_db = gents_store::test_support::TestStore::start(
         "schedule-cursor-batch-matches-exact-owne",
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -420,7 +420,7 @@ async fn schedule_cursor_batch_matches_exact_owner_reads_and_isolates_scope_erro
 async fn schedule_cursor_batches_more_than_one_chunk() {
     let node_db = gents_store::test_support::TestStore::start(
         "schedule-cursor-batches-more-than-one-ch",
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -447,7 +447,7 @@ async fn schedule_source_stops_loading_chunks_after_first_due_trigger() {
     let node_db = gents_store::test_support::TestStore::start_as(
         "schedule-source-stops-loading-chunks",
         behavior.node_did(),
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -516,7 +516,7 @@ async fn schedule_source_next_fire_emits_intent_when_schedule_is_due() {
     let node_db = gents_store::test_support::TestStore::start_as(
         "schedule-source-next-fire-emits-intent",
         behavior.node_did(),
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -613,7 +613,7 @@ async fn schedule_source_on_result_writes_runtime_fields_on_fired_and_skipped() 
     let node_db = gents_store::test_support::TestStore::start_as(
         "schedule-source-on-result-writes-fields",
         behavior.node_did(),
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -778,7 +778,7 @@ async fn schedule_source_on_result_writes_runtime_fields_on_fired_and_skipped() 
 async fn schedule_source_next_fire_honors_cancellation_token() {
     let node_db = gents_store::test_support::TestStore::start(
         "schedule-source-next-fire-honors-cancell",
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -1067,7 +1067,7 @@ async fn schedule_source_seeds_null_next_run_at_and_fires_on_first_tick() {
     let node_db = gents_store::test_support::TestStore::start_as(
         "schedule-source-seeds-null-next-run-at",
         behavior.node_did(),
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -1154,7 +1154,7 @@ async fn schedule_source_seeds_cron_next_run_at_without_immediate_fire() {
     let node_db = gents_store::test_support::TestStore::start_as(
         "schedule-source-seeds-cron-next-run-at",
         behavior.node_did(),
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -1264,7 +1264,7 @@ async fn schedule_source_seeds_cron_next_run_at_without_immediate_fire() {
 async fn schedule_source_next_fire_survives_idle_ticks_until_cancelled() {
     let node_db = gents_store::test_support::TestStore::start(
         "schedule-source-next-fire-survives-idle-",
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -1578,7 +1578,7 @@ async fn schedule_source_backs_off_after_errored_rejected_and_budget_exhausted()
     let node_db = gents_store::test_support::TestStore::start_as(
         "schedule-source-backs-off-on-failure",
         behavior.node_did(),
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();

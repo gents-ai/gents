@@ -8,12 +8,12 @@
 
 use std::sync::Arc;
 
+use self::embedder::EmbedError;
 use base64::Engine as _;
 use defra_node::Node as EmbeddedNode;
 use gents_loop::tool::ToolDefinition;
 use gents_loop::tool::ToolDyn;
 use gents_loop::tool::{Tool, ToolCallEnvelope};
-use gents_memory_embed::{EmbedError, StaticEmbedder};
 use gents_protocol::document_query::{
     fields::{agent_request, agent_session},
     Filter, Query, Selection,
@@ -27,6 +27,7 @@ use sha2::{Digest, Sha256};
 
 mod carry;
 mod carry_read;
+pub(crate) mod embedder;
 mod experience;
 mod experience_rows;
 mod experience_store;
@@ -34,6 +35,7 @@ mod experience_write;
 mod facts;
 mod query;
 
+pub use self::embedder::StaticEmbedder;
 pub use experience::{fold, lands_on, merge_admitted, normalize, recall, resolve, MergeDecision};
 pub(crate) use experience_write::{stage_attempt_in_txn, AttemptContext};
 pub use facts::{inject, merge_context, RecallSetting};
@@ -378,14 +380,7 @@ pub fn change_summary(
     format!("{collection} {target_id}: {fields}")
 }
 
-/// Lean `SelfConfig.StructuredConfig.experienceStaged`: a write stages its
-/// attempt exactly when it commits outside a preview; the transaction is the
-/// guarantee.
-#[derive(Debug)]
-pub struct StagedAttempt {
-    pub attempt_key: String,
-    pub problem_key: String,
-}
+pub(crate) use gents_session::agent_operations::StagedAttempt;
 
 /// The attempt a configuration write carries, with the request facts its
 /// provenance reads.
@@ -400,6 +395,25 @@ pub struct AttemptRequest {
     /// The item this attempt records within its call; a batch item number for
     /// a self-config batch, zero otherwise.
     pub item_index: usize,
+}
+
+#[async_trait::async_trait]
+impl gents_session::agent_operations::AttemptStager for AttemptRequest {
+    async fn stage_changes_in_txn(
+        &self,
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+        owner: &str,
+        collection: &str,
+        target_id: &str,
+        doc_id: Option<String>,
+        changes: &[gents_documents::patch::FieldDelta],
+    ) -> anyhow::Result<StagedAttempt> {
+        let targets = [ExperienceTarget::from_changes(
+            collection, target_id, doc_id, changes,
+        )];
+        let summary = change_summary(collection, target_id, changes);
+        self.stage_in_txn(txn, owner, &targets, &summary).await
+    }
 }
 
 impl AttemptRequest {

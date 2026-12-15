@@ -1,6 +1,6 @@
 use anyhow::Result;
-use gents_automation::goal::operator_resume_test_support::Fixture;
-use gents_automation::goal::session_message::SessionGoals;
+use gents_observe::goal::operator_resume_test_support::Fixture;
+use gents_observe::goal::session_message::SessionGoals;
 use gents_protocol::job::keys::{job_message_key, job_session_id, job_spawn_key};
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
@@ -26,7 +26,7 @@ fn reference(value: &Value, name: &str, roots: &[String; 2]) -> Option<GoalAssig
 async fn observe_goal(f: &Fixture, session: &str, assignment: Option<&GoalAssignmentInput>) {
     let Some(assignment) = assignment else { return };
     let access = f.agent_access();
-    let goal = gents_automation::goal::seed_goal_from_access(
+    let goal = gents_observe::goal::seed_goal_from_access(
         &access,
         f.identity.did(),
         session,
@@ -172,7 +172,7 @@ async fn deliver(
         gents_session::request::lifecycle::RequestSigner::Identity(f.agent.as_ref()),
     )
     .await?;
-    let prepared = gents_automation::triggers::engine::durable::PreparedFire {
+    let prepared = gents_observe::triggers::engine::durable::PreparedFire {
         receipt: fire,
         target_existing: case["existing"] == true,
         create_session: false,
@@ -180,15 +180,14 @@ async fn deliver(
         event_source_generation: None,
         max_fires_per_hour: gents_documents::DEFAULT_MAX_FIRES_PER_HOUR,
     };
-    let admitted =
-        gents_automation::triggers::engine::durable::write_trigger_delivery_with_identity(
-            &f.node,
-            identity::Did::new(f.agent.did()).unwrap(),
-            &prepared,
-            &create,
-            Some(f.agent.as_ref()),
-        )
-        .await?;
+    let admitted = gents_observe::triggers::engine::durable::write_trigger_delivery_with_identity(
+        &f.node,
+        identity::Did::new(f.agent.did()).unwrap(),
+        &prepared,
+        &create,
+        Some(f.agent.as_ref()),
+    )
+    .await?;
     Ok((admitted.request.doc_id, admitted.request.request_id))
 }
 
@@ -203,7 +202,7 @@ async fn generated_deliveries_capture_destination_goal_in_the_admission_transact
         let destination = if modeled.input.plugin {
             Some(job_session_id(name, "worker", 1))
         } else {
-            gents_automation::triggers::engine::durable::resolve_session_id(
+            gents_observe::triggers::engine::durable::resolve_session_id(
                 &FireIdentity {
                     owner_did: "1".into(),
                     trigger_id: "delivery".into(),

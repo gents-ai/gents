@@ -1,6 +1,8 @@
+import Proofs.Session.Request.CrossActorAuthorization
 import Proofs.Session.TranscriptInputOrigin
 import Proofs.Conformance.Family
 import Proofs.Session.AgentSession
+import Proofs.Session.AttachmentStaging
 import Proofs.Session.Client.Types
 import Proofs.Session.CommandPolicy.ArtifactAuthority
 import Proofs.Session.CommandPolicy.Sandbox
@@ -35,6 +37,14 @@ deriving instance Lean.ToJson for KeyOrder
 attribute [conformance_function] newerByKeys
 
 end AgentSession
+
+namespace AttachmentStaging
+
+deriving instance Lean.ToJson for Decision, ReadOutcome
+
+attribute [conformance_function] decide readOutcome
+
+end AttachmentStaging
 
 namespace CommandPolicy
 
@@ -107,3 +117,8 @@ deriving instance Lean.ToJson for Backlog, RequestActivity, TriggerKind, TailOwn
 attribute [conformance_function] decideIndex decideCommit
 
 end SessionSearchIndex
+
+namespace Request.CrossActorAuthorization.WatcherReport
+deriving instance Lean.ToJson for Rejection
+attribute [conformance_function] confirmed report
+end Request.CrossActorAuthorization.WatcherReport

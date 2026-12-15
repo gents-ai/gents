@@ -7,7 +7,7 @@ use futures::future::BoxFuture;
 use nuclei::sync::watch;
 use serde::Serialize;
 
-use super::request_queue::RequestQueue;
+use gents_observe::triggers::request_queue::RequestQueue;
 
 use gents_documents::automation::{
     ResolvedAutomation, ResolvedEventTrigger, ResolvedSchedule, ResolvedTask,

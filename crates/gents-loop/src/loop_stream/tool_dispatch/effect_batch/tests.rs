@@ -8,16 +8,20 @@ use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
 
-fn dispatcher(hook: Hook) -> (EffectDispatcher<Hook>, Events) {
+fn dispatcher_with_hook(hook: Arc<Hook>) -> (EffectDispatcher, Events) {
     let events = hook.events.clone();
     let dispatcher = EffectDispatcher {
         tools: Arc::new(vec![Box::new(Probe(events.clone()))]),
-        hook: Arc::new(hook),
+        hook,
         parent_internal_id: "parent".into(),
         fatal: Default::default(),
         composed: Default::default(),
     };
     (dispatcher, events)
+}
+
+fn dispatcher(hook: Hook) -> (EffectDispatcher, Events) {
+    dispatcher_with_hook(Arc::new(hook))
 }
 
 fn parent(token: nuclei::sync::CancellationToken) -> ToolCallEnvelope {
@@ -34,7 +38,7 @@ fn calls(count: u32) -> Vec<ToolEffectCall> {
         .collect()
 }
 
-async fn run(dispatcher: &EffectDispatcher<Hook>, calls: Vec<ToolEffectCall>) -> Vec<EffectResult> {
+async fn run(dispatcher: &EffectDispatcher, calls: Vec<ToolEffectCall>) -> Vec<EffectResult> {
     dispatcher.batch(&parent(Default::default()), calls).await
 }
 
@@ -141,11 +145,11 @@ async fn duplicate_calls_run_one_after_another() {
 
 #[nuclei::test(start_paused = true)]
 async fn approvals_do_not_overlap_and_no_body_starts_before_group_approval() {
-    let hook = Hook {
+    let hook = Arc::new(Hook {
         block: true,
         ..Hook::default()
-    };
-    let (dispatcher, events) = dispatcher(hook);
+    });
+    let (dispatcher, events) = dispatcher_with_hook(Arc::clone(&hook));
     let parent = parent(Default::default());
     let work = dispatcher.batch(&parent, calls(2));
     let mut work = std::pin::pin!(work);
@@ -153,7 +157,7 @@ async fn approvals_do_not_overlap_and_no_body_starts_before_group_approval() {
         .await
         .is_err());
     assert_eq!(*events.lock().unwrap(), ["reserve:1", "ask:1"]);
-    dispatcher.hook.approval.add_permits(1);
+    hook.approval.add_permits(1);
     assert!(nuclei::time::timeout(Duration::from_millis(1), &mut work)
         .await
         .is_err());
@@ -161,7 +165,7 @@ async fn approvals_do_not_overlap_and_no_body_starts_before_group_approval() {
         *events.lock().unwrap(),
         ["reserve:1", "ask:1", "approved:1", "reserve:2", "ask:2"]
     );
-    dispatcher.hook.approval.add_permits(1);
+    hook.approval.add_permits(1);
     assert_eq!(work.await.len(), 2);
 }
 

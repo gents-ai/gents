@@ -4,9 +4,11 @@ mod claimed_request;
 #[cfg(test)]
 pub(crate) mod doubles;
 pub mod lineage_fixtures;
+mod mixed_signing_store;
 
 pub use agent_home::AgentHome;
 pub use claimed_request::{ClaimedRequest, ClaimedRequestBuilder, Stage};
+pub use mixed_signing_store::MixedSigningStore;
 
 /// An explicitly empty set of lifecycle plugins, for a test below the bundled
 /// plugins whose code reaches no lifecycle point. A test that reaches one
@@ -655,25 +657,70 @@ pub async fn session_rewrite_rows(
         .execute(
             "{ AgentSession { _docID session_id agent_did } \
            AgentMessage { _docID session_id sequence message_key } \
-           CompactionEntry { _docID session_id sequence compaction_key summary } }",
+           CompactionEntry { _docID session_id sequence compaction_key summary } \
+           Attachment { _docID session_doc_id digest } }",
         )
         .await
         .unwrap();
     let data = &response["data"];
-    ["AgentSession", "AgentMessage", "CompactionEntry"]
-        .into_iter()
-        .map(|collection| {
-            let mut rows = data[collection]
-                .as_array()
-                .expect("collection rows")
-                .iter()
-                .map(|row| row.to_string())
-                .collect::<Vec<_>>();
-            rows.sort();
-            rows
-        })
-        .collect()
+    [
+        "AgentSession",
+        "AgentMessage",
+        "CompactionEntry",
+        "Attachment",
+    ]
+    .into_iter()
+    .map(|collection| {
+        let mut rows = data[collection]
+            .as_array()
+            .expect("collection rows")
+            .iter()
+            .map(|row| row.to_string())
+            .collect::<Vec<_>>();
+        rows.sort();
+        rows
+    })
+    .collect()
 }
+
+/// Stores `files` in the session as the send that names them does.
+pub async fn store_files(
+    access: &gents_store::config_client::ConfigAccess,
+    session_doc_id: &str,
+    files: &[gents_protocol::request_input::AttachmentFile],
+) {
+    let references = files
+        .iter()
+        .map(|file| file.reference().clone())
+        .collect::<Vec<_>>();
+    stage_files(access, session_doc_id, &references, files)
+        .await
+        .unwrap();
+}
+
+/// [`store_files`] for a send that names `references` and brings `files`.
+pub(crate) async fn stage_files(
+    access: &gents_store::config_client::ConfigAccess,
+    session_doc_id: &str,
+    references: &[gents_protocol::request_input::AttachmentReference],
+    files: &[gents_protocol::request_input::AttachmentFile],
+) -> anyhow::Result<()> {
+    access
+        .transact_signed_conflict_rebuild(STAGE_FILES, |txn| {
+            Box::pin(async move {
+                Ok(crate::session::attachments::stage_attachments_in_txn(
+                    txn,
+                    session_doc_id,
+                    references,
+                    files,
+                )
+                .await?)
+            })
+        })
+        .await
+}
+
+pub(crate) const STAGE_FILES: &str = "test.stage_files";
 
 /// The shared fixture installs its Agent as the non-admin user, which the
 /// native source projection refuses; this fixture installs it as the node.

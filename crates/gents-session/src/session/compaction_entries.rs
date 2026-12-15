@@ -103,6 +103,16 @@ struct PromptCompactionRow {
         deserialize_with = "gents_documents::deserialize_default_on_null"
     )]
     source_message_versions: Vec<gents_protocol::transcript::TranscriptFactRef>,
+    #[serde(
+        default,
+        deserialize_with = "gents_documents::deserialize_default_on_null"
+    )]
+    files_read: String,
+    #[serde(
+        default,
+        deserialize_with = "gents_documents::deserialize_default_on_null"
+    )]
+    files_modified: String,
 }
 
 #[derive(Clone, Deserialize)]
@@ -354,7 +364,9 @@ pub async fn load_prompt_compaction_state_with_access(
             .field(fields::SUMMARY)
             .field(fields::MESSAGES_COMPACTED)
             .field(fields::COMPACTED_THROUGH_SEQUENCE)
-            .field(fields::SOURCE_MESSAGE_VERSIONS),
+            .field(fields::SOURCE_MESSAGE_VERSIONS)
+            .field(fields::FILES_READ)
+            .field(fields::FILES_MODIFIED),
     )
     .filter(session_scope(node_did, session_id, requester_did))
     .order_by(fields::SEQUENCE, Direction::Asc)
@@ -383,8 +395,12 @@ pub async fn load_prompt_compaction_state_with_access(
             .checked_add(row.messages_compacted as usize)
             .context("CompactionEntry messages_compacted total overflowed usize")
     })?;
+    let files_read = cumulative_file_paths(active_rows, |row| &row.files_read)?;
+    let files_modified = cumulative_file_paths(active_rows, |row| &row.files_modified)?;
     let state = PromptCompactionState {
         summaries: active_rows.iter().map(|row| row.summary.clone()).collect(),
+        files_read,
+        files_modified,
         total_messages_compacted,
         compacted_through_sequence: active_rows
             .last()
@@ -781,10 +797,10 @@ impl FilePathAccumulator {
     }
 }
 
-fn cumulative_file_paths(
-    rows: &[CompactionGenerationRow],
-    paths: impl for<'a> Fn(&'a CompactionGenerationRow) -> &'a str,
-) -> Result<Vec<String>> {
+fn cumulative_file_paths<T, F>(rows: &[T], paths: F) -> Result<Vec<String>>
+where
+    F: for<'a> Fn(&'a T) -> &'a str,
+{
     let mut accumulator = FilePathAccumulator::default();
     for row in rows {
         accumulator.push(paths(row))?;

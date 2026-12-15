@@ -47,7 +47,7 @@ fn staged_objects_refusal_matches_the_lean_model() {
             .join(gents_store::local::home::PERMISSION_STAGING_DIR_NAME);
         let context = crate::native::ToolContext::new(world.root.clone(), false).unwrap();
         let mut observed = None;
-        gents_pack::plugin::allowed::write_permission_file(
+        gents_documents::plugin_allowed::write_permission_file(
             &world.gents,
             &allowed_file(&world.gents),
             |output| {
@@ -73,7 +73,7 @@ fn staged_objects_refusal_matches_the_lean_model() {
                         resolve_refused: resolved.is_err(),
                         resolved_verbatim: resolved.as_ref().is_ok_and(|path| path == &target),
                         allow_create_refused: context.resolve_path_allow_create(text).is_err(),
-                        mount_refused: gents_pack::plugin::allowed::ensure_mount_safe(&mount)
+                        mount_refused: gents_documents::plugin_allowed::ensure_mount_safe(&mount)
                             .is_err(),
                     },
                 );
@@ -88,7 +88,7 @@ fn staged_objects_refusal_matches_the_lean_model() {
     let directory = world
         .gents
         .join(gents_store::local::home::PERMISSION_STAGING_DIR_NAME);
-    gents_pack::plugin::allowed::write_permission_file(
+    gents_documents::plugin_allowed::write_permission_file(
         &world.gents,
         &allowed_file(&world.gents),
         |output| {

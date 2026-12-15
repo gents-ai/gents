@@ -636,7 +636,7 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
     );
     drop(lifecycle);
     drop(agent_access);
-    gents_automation::goal::project_session_goal(
+    gents_observe::goal::project_session_goal(
         &home.node,
         &home.node_identity,
         &agent,

@@ -397,7 +397,7 @@ async fn duplicate_command_id_after_apply_preserves_receipt_and_effects() {
         .unwrap();
     let access = client_access(&home, home.node_identity.as_ref());
     assert!(
-        gents_session::request::lifecycle::queue::publish_edit_command(&access, &twin)
+        gents_session::request::lifecycle::queue::publish_edit_command(&access, &twin, &[])
             .await
             .is_err()
     );

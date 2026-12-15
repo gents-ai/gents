@@ -251,7 +251,9 @@ impl Watcher for DefraWatcher {
             match scan {
                 Ok(scan) => {
                     let needs_rescan = scan.needs_rescan();
-                    let PendingRequestScan { requests, failures } = scan;
+                    let PendingRequestScan {
+                        requests, failures, ..
+                    } = scan;
                     let pending_count = requests.len();
                     if let Some(request) = take_next_eligible_pending_request(
                         &mut self.processed_request_ids,

@@ -140,7 +140,7 @@ static COMPOSITION: std::sync::OnceLock<CrdtExtensions> = std::sync::OnceLock::n
 
 /// The custom types this process's binary composes.
 ///
-/// One value per process, like `gents_automation::lifecycle_hooks::composition`:
+/// One value per process, like `gents_observe::lifecycle_hooks::composition`:
 /// a type list is the build's shape, not a request's, and every node, command
 /// and test in one process must see the same list or a node could refuse a
 /// store another node just wrote. An unset record is the empty list, which is

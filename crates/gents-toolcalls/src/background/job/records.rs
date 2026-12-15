@@ -67,24 +67,8 @@ pub struct JobStepState {
     pub guest: Option<Value>,
 }
 
-async fn read_record<R>(reader: &R, row_doc_id: &str, field: &str) -> Result<Option<Value>>
-where
-    R: ConfigRead,
-{
-    let query = format!(
-        r#"{{ AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ {field} }} }}"#,
-        escape_graphql_string(row_doc_id)
-    );
-    let response = reader.execute_read(&query).await?;
-    let rows = response
-        .pointer("/data/AgentToolCall")
-        .and_then(Value::as_array)
-        .with_context(|| format!("AgentToolCall query omitted rows for {row_doc_id}"))?;
-    let row = rows
-        .first()
-        .with_context(|| format!("job row {row_doc_id} does not exist"))?;
-    Ok(row.get(field).filter(|value| !value.is_null()).cloned())
-}
+pub(crate) use gents_observe::job_view::read_pin;
+use gents_observe::job_view::read_record;
 
 async fn write_record(
     txn: &ConfigApplyTxn<'_>,
@@ -133,13 +117,6 @@ pub async fn write_pin_in_txn(
         Some(_) => Err(RecordError::PinConflict(row_doc_id.to_owned()).into()),
         None => write_pin_record(txn, row_doc_id, serde_json::to_value(pin)?).await,
     }
-}
-
-pub async fn read_pin<R>(reader: &R, row_doc_id: &str) -> Result<Option<JobPin>>
-where
-    R: ConfigRead,
-{
-    decode(read_record(reader, row_doc_id, "job_pin").await?, "job_pin")
 }
 
 /// Stores `evidence` as the evidence of the job step that just ran on

@@ -289,7 +289,7 @@ fn installed_as_init(mut document: Value) -> Value {
     let fields = document.as_object_mut().unwrap();
     if let Some(Value::Array(tags)) = fields.get_mut("tags") {
         tags.retain(|tag| {
-            gents_pack::pack::pack_origin_from_tags(&[tag.as_str().unwrap().to_owned()])
+            gents_documents::pack_origin::pack_origin_from_tags(&[tag.as_str().unwrap().to_owned()])
                 .unwrap()
                 .is_none()
         });

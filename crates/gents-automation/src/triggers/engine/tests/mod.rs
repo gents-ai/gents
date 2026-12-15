@@ -324,7 +324,7 @@ pub(super) async fn signed_materializer_agent(
 ) {
     let signed_home = gents_documents::test_support::SignedHome::start(
         name,
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let binding = gents_inference::test_support::default_agent(&signed_home).await;

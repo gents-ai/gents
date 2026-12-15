@@ -459,7 +459,7 @@ impl TriggerEngine {
                     })
             };
             Some(if intent.task.goal_objective_template.is_some() {
-                let identity = crate::goal::task_goal_fire_identity(
+                let identity = gents_observe::goal::task_goal_fire_identity(
                     task_agent()?.node_did(),
                     &intent.task.task_id,
                     &intent.durable_fire_key,
@@ -676,7 +676,7 @@ impl TriggerEngine {
             match rendered_goal_objective.as_ref() {
                 Some(_) => match Self::concurrency_node_did(intent, snapshot) {
                     Ok(node_did) => Some(
-                        crate::goal::task_goal_fire_identity(
+                        gents_observe::goal::task_goal_fire_identity(
                             &node_did,
                             &intent.task.task_id,
                             &intent.durable_fire_key,

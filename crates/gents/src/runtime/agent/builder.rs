@@ -28,14 +28,13 @@ use gents_inference::resolved::{
     DEFAULT_PROVIDER_IDLE_TIMEOUT_SECS, DEFAULT_STREAM_BATCH_MS, DEFAULT_TITLE_TIMEOUT_SECS,
 };
 use gents_loop::completion_retry::CompletionRetryProfileFields;
+use gents_session::mcp::health::HealthCheckerOptions;
+use gents_session::mcp::pool::McpPool;
+use gents_session::surface_root::selection::{CustomToolFactory, ResolvedToolSelection};
 use gents_store::identity::{NodeIdentity, RuntimeNode};
 use gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry;
 use gents_toolcalls::call::hook::FailurePolicy;
-use gents_tools::mcp::health::HealthCheckerOptions;
-use gents_tools::mcp::pool::McpPool;
-use gents_tools::surface::{
-    AgentToolSurfaceConfig, AgentWithTools, CustomToolFactory, ResolvedToolSelection, ToolCeiling,
-};
+use gents_tools::surface::{AgentToolSurfaceConfig, AgentWithTools, ToolCeiling};
 
 #[cfg(test)]
 const TEST_DEFAULT_BACKEND_ENDPOINT: &str = "http://localhost:8000/v1";

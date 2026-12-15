@@ -3,6 +3,7 @@ use std::sync::{Arc, LazyLock, Weak};
 use std::time::Instant;
 
 use defra_node::Node as EmbeddedNode;
+use futures::future::BoxFuture;
 use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use nuclei::sync::Mutex;
 use rapidhash::{HashMapExt, RapidHashMap};
@@ -47,13 +48,22 @@ pub enum RuntimeSchemaError {
 pub async fn ensure_runtime_owned(
     node: Arc<EmbeddedNode>,
 ) -> std::result::Result<(), RuntimeSchemaError> {
-    crate::config_client::ConfigAccess::local(node)
-        .run_local_owned(|node| async move {
-            ensure_runtime(node.as_ref())
-                .await
-                .map_err(RuntimeSchemaError::Schema)
-        })
-        .await
+    ensure_runtime_owned_boxed(node).await
+}
+
+#[inline(never)]
+fn ensure_runtime_owned_boxed(
+    node: Arc<EmbeddedNode>,
+) -> BoxFuture<'static, std::result::Result<(), RuntimeSchemaError>> {
+    Box::pin(async move {
+        crate::config_client::ConfigAccess::local(node)
+            .run_local_owned(|node| async move {
+                ensure_runtime(node.as_ref())
+                    .await
+                    .map_err(RuntimeSchemaError::Schema)
+            })
+            .await
+    })
 }
 
 pub async fn ensure_runtime(node: &EmbeddedNode) -> Result<()> {
@@ -69,28 +79,35 @@ pub async fn ensure_runtime(node: &EmbeddedNode) -> Result<()> {
 /// home `node` serves. Every refusal is read-only and precedes the first
 /// write.
 pub async fn ensure(node: &EmbeddedNode, catalog: &Catalog<'_>) -> Result<()> {
-    let lock = node_ensure_lock(node);
-    let _guard = lock.lock().await;
-    let started = Instant::now();
-    let ids = crate::local::document_acp::node_policy_ids(node);
-    validate_bindings(node, catalog, ids).await?;
-    reject_unknown_lineage(node, catalog).await?;
-    let file_image_owner = validate_file_image_bindings(node, catalog, ids)?;
-    super::node_policies::register(node, catalog, ids).await?;
-    let registered = register_baseline(node, catalog, ids).await?;
-    register_branchable_identity_collection_owners(node, catalog, ids).await?;
-    if let Some(owner) = file_image_owner {
-        register_file_image_owner(node, owner, catalog, ids).await?;
-    }
-    verify_lineages(node, catalog).await?;
-    reconcile_ordinary_indexes(node, catalog).await?;
-    info!(
-        baseline_registered = registered,
-        baseline_already_present = catalog.baseline.len() - registered,
-        elapsed_ms = started.elapsed().as_millis(),
-        "schema ensured"
-    );
-    Ok(())
+    ensure_boxed(node, catalog).await
+}
+
+#[inline(never)]
+fn ensure_boxed<'a>(node: &'a EmbeddedNode, catalog: &'a Catalog<'_>) -> BoxFuture<'a, Result<()>> {
+    Box::pin(async move {
+        let lock = node_ensure_lock(node);
+        let _guard = lock.lock().await;
+        let started = Instant::now();
+        let ids = crate::local::document_acp::node_policy_ids(node);
+        validate_bindings(node, catalog, ids).await?;
+        reject_unknown_lineage(node, catalog).await?;
+        let file_image_owner = validate_file_image_bindings(node, catalog, ids)?;
+        super::node_policies::register(node, catalog, ids).await?;
+        let registered = register_baseline(node, catalog, ids).await?;
+        register_branchable_identity_collection_owners(node, catalog, ids).await?;
+        if let Some(owner) = file_image_owner {
+            register_file_image_owner(node, owner, catalog, ids).await?;
+        }
+        verify_lineages(node, catalog).await?;
+        reconcile_ordinary_indexes(node, catalog).await?;
+        info!(
+            baseline_registered = registered,
+            baseline_already_present = catalog.baseline.len() - registered,
+            elapsed_ms = started.elapsed().as_millis(),
+            "schema ensured"
+        );
+        Ok(())
+    })
 }
 
 async fn register_baseline(

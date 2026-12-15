@@ -29,10 +29,7 @@ const OWNERS_ASKED_FOR_WHAT_THEY_HOLD: &[(&str, &str)] = &[
 /// Each crate's `AccessClassification` family enumerating its variants that
 /// hold an access error or the store's `ViewError`.
 const ACCESS_HOLDER_FAMILIES: &[(&str, &str)] = &[
-    (
-        "gents-automation",
-        "access_classification_automation_wrapped",
-    ),
+    ("gents-observe", "access_classification_observe_wrapped"),
     (
         "gents-desktop-bridge",
         "access_classification_desktop_bridge_wrapped",

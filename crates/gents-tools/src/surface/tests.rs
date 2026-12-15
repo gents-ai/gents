@@ -2333,7 +2333,7 @@ fn unconfigured_tool_timeouts_keep_host_defaults() {
     assert_eq!(timeouts, vec![(200, 200), (10, 10)]);
     assert_eq!(
         config.background_tools().timeouts,
-        crate::surface::BackgroundTimeouts::default()
+        gents_session::surface_root::timeouts::BackgroundTimeouts::default()
     );
 }
 
@@ -2754,9 +2754,10 @@ async fn a_reader_read_the_actor_may_not_make_reports_unknown_and_still_lists() 
         node.clone(),
         agent.did().parse().unwrap(),
     );
-    let listed = super::list_workspace_roots_with_readers(&refused)
-        .await
-        .expect("a reader read it may not make still lists every root");
+    let listed =
+        gents_session::surface_root::root_publication::list_workspace_roots_with_readers(&refused)
+            .await
+            .expect("a reader read it may not make still lists every root");
     let listed_root = listed
         .iter()
         .find(|listed| listed.root.root_path == root_text)
@@ -2769,9 +2770,11 @@ async fn a_reader_read_the_actor_may_not_make_reports_unknown_and_still_lists() 
         "the listing says why the readers are unknown"
     );
 
-    let shown = super::show_workspace_root_with_readers(&refused, &root_text)
-        .await
-        .expect("show still returns the root");
+    let shown = gents_session::surface_root::root_publication::show_workspace_root_with_readers(
+        &refused, &root_text,
+    )
+    .await
+    .expect("show still returns the root");
     assert!(
         matches!(shown.readers, WorkspaceRootReaders::Unknown { .. }),
         "show reports the readers as unknown: {:?}",

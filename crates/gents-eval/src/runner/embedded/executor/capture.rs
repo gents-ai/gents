@@ -640,7 +640,7 @@ async fn capture_inference_backends(
         None,
     )?;
     let mut filter_fields = Vec::new();
-    gents_tools::builtin::defra_query::collect_filter_field_keys(filter, &mut filter_fields);
+    gents_session::defra_tools::defra_query::collect_filter_field_keys(filter, &mut filter_fields);
     for field in fields.iter().chain(filter_fields.iter()) {
         anyhow::ensure!(
             field == "_docID" || allowed.contains(&field.as_str()),
@@ -742,15 +742,15 @@ pub(crate) fn documents_capture_query(
     validate_filter_names(filter)?;
     for field in fields {
         anyhow::ensure!(
-            !gents_tools::builtin::defra_query::is_restricted_field(collection, field),
+            !gents_session::defra_tools::defra_query::is_restricted_field(collection, field),
             "field {field:?} on {collection:?} is restricted and cannot be captured"
         );
     }
     let mut filter_fields = Vec::new();
-    gents_tools::builtin::defra_query::collect_filter_field_keys(filter, &mut filter_fields);
+    gents_session::defra_tools::defra_query::collect_filter_field_keys(filter, &mut filter_fields);
     for field in &filter_fields {
         anyhow::ensure!(
-            !gents_tools::builtin::defra_query::is_restricted_field(collection, field),
+            !gents_session::defra_tools::defra_query::is_restricted_field(collection, field),
             "field {field:?} on {collection:?} is restricted and cannot be used in a capture filter"
         );
     }

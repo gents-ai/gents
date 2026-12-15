@@ -305,8 +305,8 @@ async fn append_status_contracts(state: &RuntimeHttpState, body: &mut Value) {
             json!(gents_protocol::goal_control::GOAL_STOP_CONTRACT_VERSION),
         );
         map.insert(
-            gents_tools::plugin::approval::workspace::STATUS_SUPPORT_FIELD.to_owned(),
-            json!(gents_tools::plugin::approval::workspace::support()),
+            gents_session::plugin_approval::workspace::STATUS_SUPPORT_FIELD.to_owned(),
+            json!(gents_session::plugin_approval::workspace::support()),
         );
         map.insert(
             gents_protocol::peer_schema::STATUS_REPLICATED_SCHEMA_FIELD.to_string(),

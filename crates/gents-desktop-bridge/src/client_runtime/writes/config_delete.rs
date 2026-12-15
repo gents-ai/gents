@@ -13,7 +13,8 @@ impl ClientRuntime {
     pub async fn delete_skill(&self, skill_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
         let deleted =
-            gents::client_operations::delete_skill_on(&access, source_node_did, skill_id).await;
+            gents_observe::client_operations::delete_skill_on(&access, source_node_did, skill_id)
+                .await;
         self.finish_config_delete(
             deleted.map(|_| ()),
             "delete skill",
@@ -31,7 +32,8 @@ impl ClientRuntime {
     pub async fn delete_task(&self, task_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
         let deleted =
-            gents::client_operations::delete_task_on(&access, source_node_did, task_id).await;
+            gents_observe::client_operations::delete_task_on(&access, source_node_did, task_id)
+                .await;
         self.finish_config_delete(
             confirm_deleted(deleted, "Task", "task_id", task_id),
             "delete task",
@@ -45,9 +47,12 @@ impl ClientRuntime {
 
     pub async fn delete_schedule(&self, schedule_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let deleted =
-            gents::client_operations::delete_schedule_on(&access, source_node_did, schedule_id)
-                .await;
+        let deleted = gents_observe::client_operations::delete_schedule_on(
+            &access,
+            source_node_did,
+            schedule_id,
+        )
+        .await;
         self.finish_config_delete(
             confirm_deleted(deleted, "Schedule", "schedule_id", schedule_id),
             "delete schedule",
@@ -61,8 +66,12 @@ impl ClientRuntime {
 
     pub async fn delete_trigger(&self, trigger_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let deleted =
-            gents::client_operations::delete_trigger_on(&access, source_node_did, trigger_id).await;
+        let deleted = gents_observe::client_operations::delete_trigger_on(
+            &access,
+            source_node_did,
+            trigger_id,
+        )
+        .await;
         self.finish_config_delete(
             confirm_deleted(deleted, "Trigger", "trigger_id", trigger_id),
             "delete trigger",
@@ -80,7 +89,7 @@ impl ClientRuntime {
         source_node_did: &str,
     ) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let deleted = gents::client_operations::delete_inference_backend_on(
+        let deleted = gents_observe::client_operations::delete_inference_backend_on(
             &access,
             source_node_did,
             backend_id,
@@ -106,7 +115,7 @@ impl ClientRuntime {
         source_node_did: &str,
     ) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let deleted = gents::client_operations::delete_inference_profile_on(
+        let deleted = gents_observe::client_operations::delete_inference_profile_on(
             &access,
             source_node_did,
             profile_id,
@@ -129,7 +138,8 @@ impl ClientRuntime {
     pub async fn delete_tools(&self, tools_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
         let deleted =
-            gents::client_operations::delete_tools_on(&access, source_node_did, tools_id).await;
+            gents_observe::client_operations::delete_tools_on(&access, source_node_did, tools_id)
+                .await;
         self.finish_config_delete(
             deleted.map(|_| ()),
             "delete tools",
@@ -146,7 +156,7 @@ impl ClientRuntime {
 
     pub async fn delete_tool_service(&self, service_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let deleted = gents::client_operations::delete_tool_service_registry_on(
+        let deleted = gents_observe::client_operations::delete_tool_service_registry_on(
             &access,
             source_node_did,
             service_id,
@@ -169,7 +179,8 @@ impl ClientRuntime {
     pub async fn delete_agent(&self, agent_did: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
         let deleted =
-            gents::client_operations::delete_agent_on(&access, source_node_did, agent_did).await;
+            gents_observe::client_operations::delete_agent_on(&access, source_node_did, agent_did)
+                .await;
         self.finish_config_delete(
             confirm_deleted(deleted, "Agent", "agent_did", agent_did),
             "delete agent",
@@ -186,9 +197,12 @@ impl ClientRuntime {
 
     pub async fn delete_context(&self, context_id: &str, source_node_did: &str) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
-        let deleted =
-            gents::client_operations::delete_agent_context_on(&access, source_node_did, context_id)
-                .await;
+        let deleted = gents_observe::client_operations::delete_agent_context_on(
+            &access,
+            source_node_did,
+            context_id,
+        )
+        .await;
         self.finish_config_delete(
             confirm_deleted(deleted, "AgentContext", "context_id", context_id),
             "delete context",

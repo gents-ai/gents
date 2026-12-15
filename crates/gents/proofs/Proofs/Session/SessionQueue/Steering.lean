@@ -3,9 +3,10 @@ import Proofs.Session.SessionQueue.State
 namespace SessionQueue
 
 /-- A direct steer may pass ordinary queued turns without moving or consuming them.
-Earlier steering inputs retain their own order and block later steers when incompatible. -/
+Earlier steering inputs retain their own order and block later steers when incompatible.
+An input the runtime cannot read may be either, so it blocks. -/
 inductive BoundaryInputKind where
-  | queued | userSteer | agentSteer | blocked
+  | queued | userSteer | agentSteer | blocked | unreadable
   deriving DecidableEq, Repr
 
 def boundaryCandidate : List (Nat × BoundaryInputKind) → Option Nat
@@ -14,6 +15,17 @@ def boundaryCandidate : List (Nat × BoundaryInputKind) → Option Nat
   | (id, .agentSteer) :: _ => some id
   | (id, .userSteer) :: _ => some id
   | (_, .blocked) :: _ => none
+  | (_, .unreadable) :: _ => none
+
+/-- Nothing after an unreadable input is a candidate. -/
+theorem boundaryCandidate_stops_at_unreadable (before after : List (Nat × BoundaryInputKind))
+    (id : Nat) :
+    boundaryCandidate (before ++ (id, .unreadable) :: after) = boundaryCandidate before := by
+  induction before with
+  | nil => rfl
+  | cons first rest ih =>
+      obtain ⟨_, kind⟩ := first
+      cases kind <;> simp [boundaryCandidate, ih]
 
 def steersInto (active candidate : QueueEntry) : Prop :=
   candidate.fresh = true ∧ candidate.delivery = .steer ∧ candidate.policy = .append ∧
@@ -28,10 +40,12 @@ instance (active candidate : QueueEntry) : Decidable (steersInto active candidat
 
 /-- How the intake boundary of the active turn sees one pending entry. An
 ordinary queued turn is passed whatever its freshness or author; a steer the
-active turn may take is a candidate; anything else stops intake. -/
+active turn may take is a candidate; an entry it cannot read and anything else
+stop intake. -/
 def boundaryKind (active : QueueEntry) (admitted : List RequestId) (entry : QueueEntry) :
     BoundaryInputKind :=
-  if entry.delivery = .queue ∧ entry.policy = .append ∧ entry.appendWellFormed ∧
+  if entry.readable = false then .unreadable
+  else if entry.delivery = .queue ∧ entry.policy = .append ∧ entry.appendWellFormed ∧
       entry.origin = .interactive then .queued
   else if steersInto active entry ∧ entry.requestId ∈ admitted then
     if entry.source = .user then .userSteer else .agentSteer
@@ -46,7 +60,7 @@ def steeringRun (active : QueueEntry) (admitted : List RequestId) :
   | entry :: rest =>
       match boundaryKind active admitted entry with
       | .queued => steeringRun active admitted rest
-      | .blocked => []
+      | .blocked | .unreadable => []
       | .userSteer | .agentSteer => entry :: steeringRun active admitted rest
 
 /-- The entries intake leaves pending, in their created order. -/
@@ -56,7 +70,7 @@ def steeringRest (active : QueueEntry) (admitted : List RequestId) :
   | entry :: rest =>
       match boundaryKind active admitted entry with
       | .queued => entry :: steeringRest active admitted rest
-      | .blocked => entry :: rest
+      | .blocked | .unreadable => entry :: rest
       | .userSteer | .agentSteer => steeringRest active admitted rest
 
 theorem steeringRun_head_is_boundaryCandidate (active : QueueEntry) (admitted : List RequestId)
@@ -73,11 +87,13 @@ theorem boundaryKind_queued {active entry : QueueEntry} {admitted : List Request
     (h : boundaryKind active admitted entry = .queued) : entry.delivery = .queue := by
   unfold boundaryKind at h
   split at h
-  · rename_i hc
-    exact hc.1
+  · cases h
   · split at h
-    · split at h <;> cases h
-    · cases h
+    · rename_i hc
+      exact hc.1
+    · split at h
+      · split at h <;> cases h
+      · cases h
 
 theorem boundaryKind_steer {active entry : QueueEntry} {admitted : List RequestId}
     (h : boundaryKind active admitted entry = .userSteer ∨
@@ -87,9 +103,11 @@ theorem boundaryKind_steer {active entry : QueueEntry} {admitted : List RequestI
   split at h
   · simp at h
   · split at h
-    · rename_i hc
-      exact hc
     · simp at h
+    · split at h
+      · rename_i hc
+        exact hc
+      · simp at h
 
 theorem steeringRun_steers {active : QueueEntry} {admitted : List RequestId}
     {entries : List QueueEntry} {selected : QueueEntry}
@@ -107,6 +125,7 @@ theorem steeringRun_steers {active : QueueEntry} {admitted : List RequestId}
         · exact boundaryKind_steer (Or.inr hk)
         · exact ih h
       · simp at h
+      · simp at h
 
 theorem steeringRun_append_rest_perm (active : QueueEntry) (admitted : List RequestId)
     (entries : List QueueEntry) :
@@ -120,6 +139,7 @@ theorem steeringRun_append_rest_perm (active : QueueEntry) (admitted : List Requ
       · exact (ih.cons entry)
       · exact (ih.cons entry)
       · exact List.Perm.refl _
+      · exact List.Perm.refl _
 
 theorem steeringRun_sublist (active : QueueEntry) (admitted : List RequestId)
     (entries : List QueueEntry) : (steeringRun active admitted entries).Sublist entries := by
@@ -131,6 +151,7 @@ theorem steeringRun_sublist (active : QueueEntry) (admitted : List RequestId)
       · exact ih.cons₂ entry
       · exact ih.cons₂ entry
       · exact List.nil_sublist _
+      · exact List.nil_sublist _
 
 theorem steeringRest_sublist (active : QueueEntry) (admitted : List RequestId)
     (entries : List QueueEntry) : (steeringRest active admitted entries).Sublist entries := by
@@ -141,6 +162,7 @@ theorem steeringRest_sublist (active : QueueEntry) (admitted : List RequestId)
       · exact ih.cons₂ entry
       · exact ih.cons entry
       · exact ih.cons entry
+      · exact List.Sublist.refl _
       · exact List.Sublist.refl _
 
 /-- Intake passes only ordinary queued turns: whatever it leaves pending ahead
@@ -167,6 +189,7 @@ theorem steeringRest_before_selected_is_queued (active : QueueEntry) (admitted :
         · exact absurd h_lt (Nat.not_lt.mpr
             (h_order.1 kept ((steeringRest_sublist active admitted rest).subset h_kept)))
         · exact ih h_order.2 kept h_kept selected h_selected h_lt
+      · simp at h_selected
       · simp at h_selected
 
 end SessionQueue

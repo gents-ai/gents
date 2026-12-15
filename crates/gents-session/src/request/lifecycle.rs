@@ -11,8 +11,8 @@ pub use client::{
     build_signed_client_request, build_signed_client_request_in_txn,
     build_signed_reserved_client_request, client_request_key, held_client_request,
     reconcile_client_request, reconcile_client_retry, reserve_goal_session, send_client_request,
-    send_client_retry, submit_client_request, ClientRequestScope, ClientSubmissionError,
-    HeldClientRequest,
+    send_client_retry, submit_client_request, submit_client_request_with_files, ClientRequestScope,
+    ClientSubmissionError, HeldClientRequest,
 };
 pub(crate) use client::{
     recover_delegated_client_request_relationships_with_access, stage_pending_child_request_in_txn,
@@ -30,7 +30,9 @@ use gents_store::graphql::{escape_graphql_string, response_has_documents};
 
 pub mod backend_wait;
 pub mod presentation_origin;
-pub(crate) use backend_wait::{fresh_healthy, repark_expired_resume};
+pub(crate) use backend_wait::{
+    fresh_healthy, repark_expired_resume, wake_backend_allowed, WaitKind,
+};
 mod background_wake_recovery;
 pub use background_wake_recovery::{
     background_wake_next_retry_at, background_wake_retry_delay, load_background_wake_retry,

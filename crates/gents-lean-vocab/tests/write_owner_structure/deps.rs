@@ -109,31 +109,26 @@ const WATCHED_WASMTIME_CRATES: &[&str] = &[
 
 const WASMTIME_DUPLICATES: &[(&str, usize, &str)] = &[];
 
-const AWS_LC_LOCK_CALLERS: &[(&str, usize, &str)] = &[
-    (
-        "commonware-cryptography",
-        1,
-        "vera-node -> commonware-cryptography unconditionally depends on aws-lc-rs on x86_64/aarch64",
-    ),
+const RING_LOCK_CALLERS: &[(&str, usize, &str)] = &[
     (
         "quinn-proto",
         1,
-        "vera-client / vera-light-client 0.2.1 enable reqwest/rustls -> reqwest/__rustls-aws-lc-rs -> weak dep quinn?/rustls-aws-lc-rs -> quinn-proto (uncompiled; http3 is disabled)",
+        "reqwest 0.13 lists optional quinn -> quinn-proto whose default features include rustls-ring (uncompiled; http3 is disabled)",
     ),
     (
         "rustls",
         1,
-        "defradb.rs defra-http/server enables net/hybrid-tls -> rustls/prefer-post-quantum -> aws_lc_rs",
+        "defradb.rs net declares rustls/ring and afterburner enables ureq default rustls/_ring",
     ),
     (
         "rustls-webpki",
         1,
-        "defradb.rs defra-http/server enables net/hybrid-tls -> rustls/prefer-post-quantum -> webpki/aws-lc-rs",
+        "rustls/ring enables rustls-webpki/ring via defradb.rs net and afterburner ureq",
     ),
 ];
 
 const RUSTLS_CRATES: &[&str] = &["rustls", "futures-rustls", "tokio-rustls"];
-const FORBIDDEN_RUSTLS_FEATURES: &[&str] = &["aws-lc-rs", "aws_lc_rs", "prefer-post-quantum"];
+const FORBIDDEN_RUSTLS_FEATURES: &[&str] = &["ring"];
 
 fn lock_packages(lock: &toml::Table) -> &[toml::Value] {
     lock.get("package")
@@ -165,12 +160,12 @@ fn duplicate_version_counts(lock: &toml::Table, watched: &[&str]) -> BTreeMap<St
         .collect()
 }
 
-fn aws_lc_lock_callers(lock: &toml::Table) -> BTreeMap<String, usize> {
+fn ring_lock_callers(lock: &toml::Table) -> BTreeMap<String, usize> {
     let packages = lock_packages(lock);
-    let has_ring = packages
+    let has_aws_lc = packages
         .iter()
-        .any(|package| package.get("name").and_then(toml::Value::as_str) == Some("ring"));
-    if !has_ring {
+        .any(|package| package.get("name").and_then(toml::Value::as_str) == Some("aws-lc-rs"));
+    if !has_aws_lc {
         return BTreeMap::new();
     }
     let mut callers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -178,24 +173,21 @@ fn aws_lc_lock_callers(lock: &toml::Table) -> BTreeMap<String, usize> {
         let Some(name) = package.get("name").and_then(toml::Value::as_str) else {
             continue;
         };
-        if name == "aws-lc-rs" {
+        if name == "ring" {
             continue;
         }
         let version = package
             .get("version")
             .and_then(toml::Value::as_str)
             .unwrap_or("");
-        let depends_on_aws_lc = package
+        let depends_on_ring = package
             .get("dependencies")
             .and_then(toml::Value::as_array)
             .into_iter()
             .flatten()
             .filter_map(toml::Value::as_str)
-            .any(|dep| {
-                let dep_name = dep.split_whitespace().next().unwrap_or("");
-                dep_name == "aws-lc-rs" || dep_name == "aws-lc-sys"
-            });
-        if depends_on_aws_lc {
+            .any(|dep| dep.split_whitespace().next().unwrap_or("") == "ring");
+        if depends_on_ring {
             callers
                 .entry(name.to_owned())
                 .or_default()
@@ -208,19 +200,21 @@ fn aws_lc_lock_callers(lock: &toml::Table) -> BTreeMap<String, usize> {
         .collect()
 }
 
-fn workspace_aws_lc_violations(workspace: &Workspace, root_manifest: &toml::Table) -> Vec<String> {
+fn workspace_ring_violations(workspace: &Workspace, root_manifest: &toml::Table) -> Vec<String> {
     let mut violations = Vec::new();
     let check =
         |owner: &str, entries: Vec<(String, String, Vec<String>, bool)>, out: &mut Vec<String>| {
             for (_, package, features, _) in entries {
-                if package == "aws-lc-rs" || package == "aws-lc-sys" {
-                    out.push(format!("{owner}: declares {package}; use ring instead"));
+                if package == "ring" {
+                    out.push(format!(
+                        "{owner}: declares {package}; use aws-lc-rs instead"
+                    ));
                 }
                 if RUSTLS_CRATES.contains(&package.as_str()) {
                     for feature in features {
                         if FORBIDDEN_RUSTLS_FEATURES.contains(&feature.as_str()) {
                             out.push(format!(
-                                "{owner}: enables {package}/{feature}; use ring instead"
+                                "{owner}: enables {package}/{feature}; use aws-lc-rs instead"
                             ));
                         }
                     }
@@ -252,20 +246,20 @@ fn single_tls_crypto_provider() {
     let root = repo_root();
     let root_manifest = toml_file(&root.join("Cargo.toml"));
     let workspace = Workspace::load(&root);
-    let manifest_violations = workspace_aws_lc_violations(&workspace, &root_manifest);
+    let manifest_violations = workspace_ring_violations(&workspace, &root_manifest);
     assert!(
         manifest_violations.is_empty(),
         "single_tls_crypto_provider manifest rule failed:\n{}",
         manifest_violations.join("\n")
     );
     let lock = toml_file(&root.join("Cargo.lock"));
-    let callers = aws_lc_lock_callers(&lock);
+    let callers = ring_lock_callers(&lock);
     named_exceptions(
         "single_tls_crypto_provider",
-        AWS_LC_LOCK_CALLERS,
+        RING_LOCK_CALLERS,
         &callers,
-        "resolved package(s) pulling aws-lc-rs/aws-lc-sys alongside ring",
-        "unify TLS and crypto onto ring instead of pulling aws-lc-rs",
+        "resolved package(s) pulling ring alongside aws-lc-rs",
+        "unify TLS and crypto onto aws-lc-rs instead of pulling ring",
     );
 }
 
@@ -314,7 +308,7 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
         [[package]]
         name = "rogue-client"
         version = "0.1.0"
-        dependencies = ["aws-lc-rs"]
+        dependencies = ["ring"]
 
         [[package]]
         name = "k256"
@@ -332,7 +326,7 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
     .expect("parse synthetic lockfile");
 
     assert_eq!(
-        aws_lc_lock_callers(&dual_lock),
+        ring_lock_callers(&dual_lock),
         BTreeMap::from([("rogue-client".to_owned(), 1)])
     );
     assert_eq!(
@@ -343,7 +337,7 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
 
     let root_manifest: toml::Table = r#"
         [workspace.dependencies]
-        rustls = { version = "0.23", features = ["ring"] }
+        rustls = { version = "0.23", features = ["aws_lc_rs"] }
     "#
     .parse()
     .expect("parse synthetic root manifest");
@@ -351,8 +345,8 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
         [package]
         name = "example"
         [dependencies]
-        aws-lc-rs = "1"
-        futures-rustls = { version = "0.26", features = ["aws_lc_rs"] }
+        ring = "0.17"
+        futures-rustls = { version = "0.26", features = ["ring"] }
     "#
     .parse()
     .expect("parse synthetic member manifest");
@@ -363,6 +357,6 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
             ("crates/example".to_owned(), bad_member),
         )]),
     };
-    let violations = workspace_aws_lc_violations(&workspace, &root_manifest);
+    let violations = workspace_ring_violations(&workspace, &root_manifest);
     assert_eq!(violations.len(), 2, "{violations:?}");
 }

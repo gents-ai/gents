@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
 use defra_node::Node as EmbeddedNode;
+use futures::future::BoxFuture;
 use serde_json::Value;
 use tracing::{instrument::WithSubscriber, Instrument};
 
@@ -24,16 +25,17 @@ use crate::config_client::write_telemetry::{
     WriteAttemptOrdinal, WriteBackend, WriteMode, WriteOperation, WriteOutcome,
 };
 
-async fn receipt_with_retry<F, Fut, E>(
-    receipt: &F,
-) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>
-where
-    F: Fn() -> Fut + Send + Sync,
-    Fut: Future<Output = Result<bool, E>> + Send,
-    E: Into<Box<dyn std::error::Error + Send + Sync>>,
-{
+type ReceiptCheck<'r> = dyn Fn() -> BoxFuture<'r, Result<bool, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + Sync
+    + 'r;
+
+#[inline(never)]
+async fn receipt_with_retry<'r>(
+    receipt: &'r ReceiptCheck<'r>,
+) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     for retry_index in 0..=retry::RECEIPT_WRITE_MAX_RETRIES {
-        match receipt().await.map_err(Into::into) {
+        match receipt().await {
             Ok(present) => return Ok(present),
             Err(error)
                 if retry::is_retryable_ambiguous_write(error.as_ref())
@@ -185,51 +187,54 @@ impl ConfigAccess {
         .await
     }
 
-    async fn execute_local_read(
-        node: &EmbeddedNode,
-        document: &str,
+    #[inline(never)]
+    fn execute_local_read<'a>(
+        node: &'a EmbeddedNode,
+        document: &'a str,
         variables: Option<Value>,
-        operation: &str,
+        operation: &'a str,
         context: defra_core::RequestContext,
         managed_agent: bool,
-    ) -> Result<defra_node::QueryResponse> {
-        let started = Instant::now();
-        let actor = context
-            .identity()
-            .map(identity::Did::new)
-            .transpose()
-            .map_err(ConfigClientError::RelationshipTargetIdentity)?;
-        let mut request = query::QueryRequest::new(document)
-            .with_identity(actor)
-            .with_context(context);
-        if let Some(variables) = variables {
-            request = request.with_variables(variables);
-        }
-        if managed_agent {
-            request = crate::identity::ManagedAgentSigner::deny_dac_bypass(request);
-        }
-        let (acp_timer, acp_collection) =
-            crate::acp_telemetry::AcpOpTimer::start_graphql(&request.query);
-        let acp_collection = acp_collection.to_owned();
-        let response = node.execute_request(request).await;
-        acp_timer.finish_for_node(node, &acp_collection, "", !response.has_errors());
-        let elapsed = started.elapsed();
-        if elapsed > Duration::from_secs(1) {
-            tracing::warn!(
-                target: super::TRACING_TARGET,
-                operation,
-                elapsed_ms = elapsed.as_millis() as u64,
-                "DefraDB GraphQL completed"
-            );
-        } else {
-            tracing::debug!(
-                target: super::TRACING_TARGET,
-                operation,
-                elapsed_ms = elapsed.as_millis() as u64,
-                "DefraDB GraphQL completed"
-            );
-        }
-        Ok(response)
+    ) -> BoxFuture<'a, Result<defra_node::QueryResponse>> {
+        Box::pin(async move {
+            let started = Instant::now();
+            let actor = context
+                .identity()
+                .map(identity::Did::new)
+                .transpose()
+                .map_err(ConfigClientError::RelationshipTargetIdentity)?;
+            let mut request = query::QueryRequest::new(document)
+                .with_identity(actor)
+                .with_context(context);
+            if let Some(variables) = variables {
+                request = request.with_variables(variables);
+            }
+            if managed_agent {
+                request = crate::identity::ManagedAgentSigner::deny_dac_bypass(request);
+            }
+            let (acp_timer, acp_collection) =
+                crate::acp_telemetry::AcpOpTimer::start_graphql(&request.query);
+            let acp_collection = acp_collection.to_owned();
+            let response = node.execute_request(request).await;
+            acp_timer.finish_for_node(node, &acp_collection, "", !response.has_errors());
+            let elapsed = started.elapsed();
+            if elapsed > Duration::from_secs(1) {
+                tracing::warn!(
+                    target: super::TRACING_TARGET,
+                    operation,
+                    elapsed_ms = elapsed.as_millis() as u64,
+                    "DefraDB GraphQL completed"
+                );
+            } else {
+                tracing::debug!(
+                    target: super::TRACING_TARGET,
+                    operation,
+                    elapsed_ms = elapsed.as_millis() as u64,
+                    "DefraDB GraphQL completed"
+                );
+            }
+            Ok(response)
+        })
     }
 
     pub async fn write(&self, operation: &'static str, mutation: &str) -> Result<Value> {
@@ -307,6 +312,21 @@ impl ConfigAccess {
         Fut: Future<Output = Result<bool, E>> + Send,
         E: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
+        let check = || -> BoxFuture<'_, Result<bool, Box<dyn std::error::Error + Send + Sync>>> {
+            let future = receipt();
+            Box::pin(async move { future.await.map_err(Into::into) })
+        };
+        self.write_with_receipt_erased(operation, mutation, &check)
+            .await
+    }
+
+    #[inline(never)]
+    async fn write_with_receipt_erased<'r>(
+        &self,
+        operation: &'static str,
+        mutation: &str,
+        receipt: &'r ReceiptCheck<'r>,
+    ) -> Result<(), ReceiptWriteError> {
         graphql::ensure_mutation_document(mutation)?;
         let Self::Graphql(endpoint) = self else {
             self.write(operation, mutation).await?;
@@ -353,7 +373,7 @@ impl ConfigAccess {
                 }
             };
 
-            let receipt_status = receipt_with_retry(&receipt).await;
+            let receipt_status = receipt_with_retry(receipt).await;
             match receipt_status {
                 Ok(true) => {
                     telemetry.record_with_receipt(

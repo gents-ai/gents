@@ -16,6 +16,7 @@ pub use goal::{control_goal, session_goal};
 mod goal_submission;
 pub use goal_submission::{
     acknowledge_goal_submission, recover_goal_submission, resume_goal_submission,
+    withdraw_submission,
 };
 #[path = "commands/config.rs"]
 mod config;

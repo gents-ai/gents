@@ -7,9 +7,10 @@ use crate::support::{
 use gents::{DocumentRuntimeOptions, Gents};
 use gents_documents::{BashMode, FileToolMode};
 use gents_documents::{BashTools, FileTools, HostTools, Tools};
+use gents_loop::tool_policy::{CommandExecutionMode, CommandNetworkMode};
 use gents_session::workspace::*;
 use gents_store::identity::NodeIdentity;
-use gents_tools::{native::CommandExecutionMode, native::CommandNetworkMode, surface::ToolCeiling};
+use gents_tools::surface::ToolCeiling;
 use serde_json::{json, Value};
 use std::{path::Path, process::Command, sync::Arc};
 

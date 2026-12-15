@@ -31,7 +31,7 @@ fn transcript_stub_keeps_receipt_ids_and_the_owning_session_recovery() {
         stub,
         format!(
             "[tool: agent, call_id: {CALL}, result_session_id: {SID}, result_request_id: {RID}, \
-             {} bytes — full output: sessions {recovery}]",
+             {} bytes, omitted in transcript — full output: sessions {recovery}]",
             body.len()
         )
     );
@@ -56,7 +56,7 @@ fn transcript_stub_without_receipt_keeps_its_text() {
     assert_eq!(
         compact_tool_result_stub("read", "call-ok", OWNER, &body),
         format!(
-            "[tool: read, call_id: call-ok, 2048 bytes — full output: sessions {}]",
+            "[tool: read, call_id: call-ok, 2048 bytes, omitted in transcript — full output: sessions {}]",
             full_output_recovery_call(OWNER, "call-ok")
         )
     );

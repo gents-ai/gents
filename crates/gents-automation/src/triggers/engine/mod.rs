@@ -9,7 +9,8 @@ use gents_documents::task_delivery::TriggerKind;
 
 pub mod command;
 pub(crate) mod deferred_delivery;
-pub mod durable;
+#[cfg(test)]
+mod durable_retained_tests;
 pub(crate) mod event_delivery;
 pub mod event_source;
 pub mod goal_source;
@@ -84,26 +85,7 @@ fn trigger_prompt_header(intent: &FireIntent) -> String {
     header + "]"
 }
 
-pub fn trigger_display_body(request: &gents_protocol::row::AgentRequestRow) -> Option<&str> {
-    let gents_session::request::lifecycle::RequestOrigin::Trigger {
-        trigger_id,
-        trigger_kind,
-    } = gents_session::request::lifecycle::request_origin(request)
-    else {
-        return None;
-    };
-    let kind = if trigger_kind == Some("event") {
-        "event"
-    } else {
-        "scheduled"
-    };
-    request
-        .content
-        .as_deref()?
-        .strip_prefix(&format!("[{kind} trigger:{trigger_id} · task:"))?
-        .split_once("]\n\n")
-        .map(|(_, body)| body)
-}
+use gents_observe::triggers::engine::durable;
 
 pub struct FireIntent {
     pub trigger_id: Option<String>,
@@ -140,11 +122,7 @@ impl FireIntent {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("{reason}")]
-pub struct MaterializeBudgetExhausted {
-    pub reason: String,
-}
+use gents_observe::triggers::engine::MaterializeBudgetExhausted;
 
 #[derive(Debug, thiserror::Error)]
 #[error("fire already admitted as {request_id}")]

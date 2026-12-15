@@ -174,7 +174,7 @@ impl PolicyFixture {
                 identity: Some(self.agent.clone()),
                 runtime_identity: Some(self.db.node_identity.clone()),
                 plugins: Arc::new(crate::executor::PluginExecutor::default()),
-                tasks: Arc::new(gents_tools::task_run::NoTaskRunService),
+                tasks: Arc::new(gents_session::task_run::NoTaskRunService),
                 skill_pointers: Arc::default(),
             },
             &config,

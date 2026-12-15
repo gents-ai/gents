@@ -4,7 +4,8 @@ mod discover;
 mod flat;
 mod shared;
 pub(crate) use flat::presented_tool_names;
-pub use flat::{flat_tool_name, selected_remote_identity};
+pub use flat::selected_remote_identity;
+pub(crate) use gents_session::mcp::flat_tool_name;
 #[cfg(test)]
 mod native_policy_tests;
 #[cfg(test)]
@@ -54,16 +55,7 @@ pub async fn build_meta_tools(
                 "duplicate flat MCP tool {name}"
             );
             tools.push(Box::new(flat::FlatRemoteTool {
-                definition: gents_loop::tool::ToolDefinition {
-                    name,
-                    description: format!(
-                        "{} (service {}, tool {})",
-                        tool.description.as_deref().unwrap_or_default(),
-                        selection.mcp_service_id,
-                        tool.name
-                    ),
-                    parameters: serde_json::Value::Object(tool.input_schema.clone()),
-                },
+                name,
                 service_id: selection.mcp_service_id.clone(),
                 tool_name: tool.name.to_string(),
                 context: ctx.clone(),

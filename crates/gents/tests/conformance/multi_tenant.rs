@@ -1568,7 +1568,7 @@ async fn tenant_engineer_pooled_tools_agent_catalog_and_isolation() {
                 runtime_id,
                 &cfg,
                 Arc::new(gents_plugin_exec::executor::PluginExecutor::default()),
-                Arc::new(gents_automation::triggers::task_run::TaskRuns),
+                Arc::new(gents_observe::triggers::task_run::TaskRuns),
             )
             .await
             .expect("build runtime self_config tools");
@@ -1737,7 +1737,7 @@ async fn tenant_engineer_pooled_tools_agent_catalog_and_isolation() {
     // 4b. Codex #1 regression: `TenantUser` (non-agent) editing an existing tenant
     //     `Agent` via `apply_agent` must preserve `tenant_id = "tenant-a"` from
     //     `ConfigReferences::tenant_id_for` rather than clearing it.
-    let edit_params = gents_tools::builtin::self_config::ConfigureAgentParams {
+    let edit_params = gents_session::agent_operations::ConfigureAgentParams {
         action: "edit".to_owned(),
         operation: Some("edit".to_owned()),
         agent_did: Some(clerk_did.clone()),
@@ -1746,11 +1746,11 @@ async fn tenant_engineer_pooled_tools_agent_catalog_and_isolation() {
         ),
         ..Default::default()
     };
-    gents_tools::builtin::self_config::apply_agent(
+    gents_session::agent_operations::apply_agent(
         &owner_a_access,
         &node_did,
         &edit_params,
-        &gents_tools::surface::SelfConfigProcessCeiling::default(),
+        &gents_session::surface_root::SelfConfigProcessCeiling::default(),
     )
     .await
     .expect("TenantUser apply_agent edit on tenant specialist must succeed");
@@ -2382,9 +2382,9 @@ async fn tenant_datastore_tool_surface_executes_create_and_query_tools_end_to_en
         SurfaceToolDecl, WriteToolDecl, WriteToolField,
     };
     use gents_loop::tool::Tool as _;
+    use gents_session::defra_tools::defra_query::BoundedQueryTool;
+    use gents_session::defra_tools::defra_write::BoundedWriteTool;
     use gents_store::collection::Collection;
-    use gents_tools::builtin::defra_query::BoundedQueryTool;
-    use gents_tools::builtin::defra_write::BoundedWriteTool;
     use serde_json::json;
 
     let home = SignedHome::start("mt-datastore-surface-e2e", Extensions::none()).await;

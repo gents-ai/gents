@@ -184,7 +184,7 @@ impl SelfConfigFixture {
     /// may use, so Tools.host.root admission has an allowed root to match.
     pub async fn publish_workspace_root(&self, root: &std::path::Path) {
         let root = std::fs::canonicalize(root).expect("canonical workspace root");
-        gents_tools::surface::set_workspace_root_with_readers(
+        gents_session::surface_root::root_publication::set_workspace_root_with_readers(
             &self.user_access,
             self.db.node_identity.did(),
             &root.to_string_lossy(),
@@ -646,7 +646,7 @@ impl SelfConfigFixture {
                 identity: Some(self.agent.clone()),
                 runtime_identity: Some(self.db.node_identity.clone()),
                 plugins,
-                tasks: Arc::new(gents_tools::task_run::NoTaskRunService),
+                tasks: Arc::new(gents_session::task_run::NoTaskRunService),
                 skill_pointers,
             },
             grants,

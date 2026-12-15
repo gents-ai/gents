@@ -15,7 +15,6 @@ pub mod serve;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
 pub mod tool_ceiling;
-pub mod usage_read;
 
 #[cfg(test)]
 #[ctor::ctor]

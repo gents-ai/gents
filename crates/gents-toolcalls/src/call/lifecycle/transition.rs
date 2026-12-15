@@ -116,11 +116,10 @@ impl ToolCallLifecycle {
 }
 
 mod cancel;
-pub mod session_message;
-pub use session_message::CausedRequestTerminal;
 mod mode_policy;
 mod native;
 mod plugin_job;
+pub mod session_message;
 pub(crate) use plugin_job::PluginJobTerminal;
 
 #[cfg(test)]

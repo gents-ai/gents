@@ -63,11 +63,13 @@ pub(crate) fn kernel_network(
     mode: CommandExecutionMode,
     network_mode: CommandNetworkMode,
     reaches_network: bool,
-) -> bool {
-    let allows = network_mode.for_execution(mode).allows_network();
-    match mode {
-        CommandExecutionMode::ReadOnly => reaches_network && allows,
-        _ => allows,
+) -> CommandNetworkMode {
+    if mode == CommandExecutionMode::ReadOnly && !reaches_network {
+        return CommandNetworkMode::Disabled;
+    }
+    match network_mode.for_execution(mode) {
+        CommandNetworkMode::Inherit => CommandNetworkMode::Enabled,
+        scope => scope,
     }
 }
 
@@ -91,12 +93,12 @@ pub(crate) enum SeatbeltProcessInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SeatbeltProfile {
     pub(crate) writes: SeatbeltWrites,
-    pub(crate) network: bool,
+    pub(crate) network: CommandNetworkMode,
     pub(crate) process_info: SeatbeltProcessInfo,
 }
 
 #[cfg(any(test, target_os = "macos", target_os = "linux"))]
-fn write_capable_profile(network: bool) -> SeatbeltProfile {
+fn write_capable_profile(network: CommandNetworkMode) -> SeatbeltProfile {
     SeatbeltProfile {
         writes: SeatbeltWrites::WritableRoot,
         network,
@@ -105,7 +107,10 @@ fn write_capable_profile(network: bool) -> SeatbeltProfile {
 }
 
 #[cfg(any(test, target_os = "macos", target_os = "linux"))]
-pub(crate) fn seatbelt_profile(sandbox: &str, network: bool) -> Option<SeatbeltProfile> {
+pub(crate) fn seatbelt_profile(
+    sandbox: &str,
+    network: CommandNetworkMode,
+) -> Option<SeatbeltProfile> {
     match sandbox {
         "macos_seatbelt" | "linux_landlock" => Some(write_capable_profile(network)),
         READ_ONLY_SEATBELT | READ_ONLY_LANDLOCK => Some(SeatbeltProfile {
@@ -118,7 +123,7 @@ pub(crate) fn seatbelt_profile(sandbox: &str, network: bool) -> Option<SeatbeltP
 }
 
 #[cfg(target_os = "macos")]
-fn rendered_profile(sandbox: &str, network: bool) -> Result<String> {
+fn rendered_profile(sandbox: &str, network: CommandNetworkMode) -> Result<String> {
     seatbelt_profile(sandbox, network)
         .map(|profile| render_seatbelt_profile(&profile))
         .with_context(|| format!("sandbox {sandbox} has no seatbelt profile"))
@@ -129,7 +134,7 @@ struct ReadOnlyLaunch {
     args: Vec<String>,
     sandbox: &'static str,
     #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
-    network: bool,
+    network: CommandNetworkMode,
 }
 
 fn read_only_launch(
@@ -170,7 +175,7 @@ pub(super) struct CommandLaunch {
     pub(super) sandbox: &'static str,
     pub(super) linux_sandbox: Option<LinuxSandboxConfig>,
     pub(super) writable_root: Option<PathBuf>,
-    pub(super) protection: Option<gents_pack::plugin::allowed::CommandProtection>,
+    pub(super) protection: Option<gents_documents::plugin_allowed::CommandProtection>,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub(super) credentials: Option<command_credentials::CredentialProtection>,
 }
@@ -261,7 +266,7 @@ pub(super) async fn prepare_command_launch(
     )
     .map_err(command_guard_error)?
     .map(|home| {
-        gents_pack::plugin::allowed::CommandProtection::capture(
+        gents_documents::plugin_allowed::CommandProtection::capture(
             &home,
             workspace_write_sandbox_enforced(),
         )
@@ -277,36 +282,38 @@ pub(super) async fn prepare_command_launch(
     };
     let extra_denied_paths = crate::runtime_context::host(call).sandbox_denied_paths;
     #[cfg(target_os = "macos")]
-    let credentials =
-        if policy.mode.protects_credentials() && seatbelt_profile(sandbox, false).is_some() {
-            let credentials = command_credentials::capture(call)
-                .await
-                .map_err(command_guard_error)?;
-            credentials
-                .protect_launch(&mut argv)
-                .map_err(command_guard_error)?;
-            Some(credentials)
-        } else {
-            None
-        };
+    let credentials = if policy.mode.protects_credentials()
+        && seatbelt_profile(sandbox, policy.effective_network_mode()).is_some()
+    {
+        let credentials = command_credentials::capture(call)
+            .await
+            .map_err(command_guard_error)?;
+        credentials
+            .protect_launch(&mut argv)
+            .map_err(command_guard_error)?;
+        Some(credentials)
+    } else {
+        None
+    };
     #[cfg(target_os = "macos")]
     if !extra_denied_paths.is_empty() {
         apply_macos_denied_paths(&mut program, &mut argv, &extra_denied_paths)
             .map_err(command_guard_error)?;
     }
     #[cfg(target_os = "linux")]
-    let credentials =
-        if policy.mode.protects_credentials() && seatbelt_profile(sandbox, false).is_some() {
-            let credentials = command_credentials::capture(call)
-                .await
-                .map_err(command_guard_error)?;
-            if let Some(config) = linux_sandbox.as_mut() {
-                config.denied_paths.extend(credentials.snapshot());
-            }
-            Some(credentials)
-        } else {
-            None
-        };
+    let credentials = if policy.mode.protects_credentials()
+        && seatbelt_profile(sandbox, policy.effective_network_mode()).is_some()
+    {
+        let credentials = command_credentials::capture(call)
+            .await
+            .map_err(command_guard_error)?;
+        if let Some(config) = linux_sandbox.as_mut() {
+            config.denied_paths.extend(credentials.snapshot());
+        }
+        Some(credentials)
+    } else {
+        None
+    };
     #[cfg(target_os = "linux")]
     apply_linux_denied_paths(&mut linux_sandbox, extra_denied_paths);
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -347,7 +354,7 @@ fn apply_linux_denied_paths(
     } else if host_sandbox_backend() == SandboxBackend::LinuxLandlock {
         *linux_sandbox = Some(LinuxSandboxConfig {
             writable_root: None,
-            allow_network: true,
+            network: CommandNetworkMode::Enabled,
             deny_hard_links: needs_hard_link_seccomp,
             denied_paths: extra_denied_paths,
             allow_writes_outside_denied: true,
@@ -452,7 +459,7 @@ pub(crate) async fn prepare_declared_cli_command(
     )
     .map_err(command_guard_error)?
     .map(|home| {
-        gents_pack::plugin::allowed::CommandProtection::capture(
+        gents_documents::plugin_allowed::CommandProtection::capture(
             &home,
             workspace_write_sandbox_enforced(),
         )
@@ -577,7 +584,7 @@ fn protected_command_for_policy(
     command: &str,
     args: &[String],
     policy: &CommandExecutionPolicy,
-    protection: &gents_pack::plugin::allowed::CommandProtection,
+    protection: &gents_documents::plugin_allowed::CommandProtection,
 ) -> Result<BuiltCommand> {
     let bounded = matches!(
         policy.mode,
@@ -652,7 +659,7 @@ fn protected_command_for_policy(
     command: &str,
     args: &[String],
     policy: &CommandExecutionPolicy,
-    protection: &gents_pack::plugin::allowed::CommandProtection,
+    protection: &gents_documents::plugin_allowed::CommandProtection,
 ) -> Result<BuiltCommand> {
     let bounded = matches!(
         policy.mode,
@@ -662,7 +669,7 @@ fn protected_command_for_policy(
         .then(|| read_only_launch(root.path(), command, args, policy))
         .transpose()
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-    let (sandbox, program, argv, writable_root, allow_network, allow_writes_outside_denied) =
+    let (sandbox, program, argv, writable_root, network, allow_writes_outside_denied) =
         match read_only {
             Some(launch) if launch.sandbox == READ_ONLY_LANDLOCK => (
                 READ_ONLY_LANDLOCK,
@@ -677,7 +684,7 @@ fn protected_command_for_policy(
                 launch.program,
                 launch.args,
                 None,
-                true,
+                CommandNetworkMode::Enabled,
                 true,
             ),
             None if bounded => (
@@ -685,7 +692,7 @@ fn protected_command_for_policy(
                 command.to_owned(),
                 args.to_vec(),
                 Some(root.path().to_path_buf()),
-                policy.effective_network_mode().allows_network(),
+                policy.effective_network_mode(),
                 false,
             ),
             None => (
@@ -693,7 +700,7 @@ fn protected_command_for_policy(
                 command.to_owned(),
                 args.to_vec(),
                 None,
-                true,
+                CommandNetworkMode::Enabled,
                 true,
             ),
         };
@@ -703,7 +710,7 @@ fn protected_command_for_policy(
         sandbox,
         Some(LinuxSandboxConfig {
             writable_root,
-            allow_network,
+            network,
             deny_hard_links: policy.mode == CommandExecutionMode::ArtifactWrite,
             denied_paths: protection.paths().to_vec(),
             allow_writes_outside_denied,
@@ -717,7 +724,7 @@ fn protected_command_for_policy(
     _command: &str,
     _args: &[String],
     _policy: &CommandExecutionPolicy,
-    _protection: &gents_pack::plugin::allowed::CommandProtection,
+    _protection: &gents_documents::plugin_allowed::CommandProtection,
 ) -> Result<BuiltCommand> {
     anyhow::bail!("Command isolation for runtime permissions is unavailable on this platform.")
 }
@@ -800,7 +807,7 @@ fn sandboxed_workspace_write_command(
         sandbox,
         Some(LinuxSandboxConfig {
             writable_root: Some(root.path().to_path_buf()),
-            allow_network: network_mode.allows_network(),
+            network: network_mode,
             deny_hard_links: artifact_only,
             denied_paths: Vec::new(),
             allow_writes_outside_denied: false,
@@ -838,7 +845,7 @@ fn read_only_kernel_command(launch: ReadOnlyLaunch) -> Result<BuiltCommand> {
         launch.sandbox,
         Some(LinuxSandboxConfig {
             writable_root: None,
-            allow_network: launch.network,
+            network: launch.network,
             deny_hard_links: false,
             denied_paths: Vec::new(),
             allow_writes_outside_denied: false,
@@ -853,7 +860,7 @@ fn read_only_kernel_command(_launch: ReadOnlyLaunch) -> Result<BuiltCommand> {
 
 #[cfg(target_os = "macos")]
 pub(super) fn macos_workspace_write_policy(network_mode: CommandNetworkMode) -> String {
-    render_seatbelt_profile(&write_capable_profile(network_mode.allows_network()))
+    render_seatbelt_profile(&write_capable_profile(network_mode))
 }
 
 /// A read-only profile opens no file for writing except `/dev/null`, so it
@@ -883,9 +890,17 @@ pub(super) fn render_seatbelt_profile(profile: &SeatbeltProfile) -> String {
         ""
     };
     let network_rules = match (profile.network, writable) {
-        (false, _) => "",
-        (true, true) => "(allow network-outbound)\n(allow network-inbound)\n",
-        (true, false) => "(allow network-outbound)\n",
+        (CommandNetworkMode::Disabled | CommandNetworkMode::Inherit, _) => "",
+        (CommandNetworkMode::Loopback, _) => {
+            r#"(allow network-bind (local ip "localhost:*"))
+(allow network-inbound (local ip "localhost:*"))
+(allow network-outbound (remote ip "localhost:*"))
+"#
+        }
+        (CommandNetworkMode::Enabled, true) => {
+            "(allow network-outbound)\n(allow network-inbound)\n"
+        }
+        (CommandNetworkMode::Enabled, false) => "(allow network-outbound)\n",
     };
     format!(
         r#"(version 1)

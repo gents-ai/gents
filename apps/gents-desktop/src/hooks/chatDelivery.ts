@@ -51,6 +51,15 @@ export class ChatViewUpdateError extends Error {
 
 type Reply = { ok: true; result: ChatSendResult } | { ok: false; error: unknown };
 
+export function runtimeName(stores: Pick<ShellStores, "client">, nodeDid: string) {
+  return (
+    stores.client
+      .getState()
+      .snapshot?.client?.deployments?.find((node) => node.nodeDid === nodeDid)?.label ??
+    "its runtime"
+  );
+}
+
 function proceed<T, U>(value: T | Promise<T>, next: (value: T) => U) {
   return value instanceof Promise ? value.then(next) : next(value);
 }
@@ -96,6 +105,12 @@ export function createChatDelivery(
     if (!draft) throw new Error("The original message is unavailable for this client.");
     return draft;
   }
+  function unsent(requestId: string) {
+    const draft = original(requestId);
+    if (sendStatus(draft, now()) !== "failed")
+      throw new Error("Only a message that wasn't sent can be discarded.");
+    return draft;
+  }
   /** Lean `receive`: a confirmation confirms whatever the message shows
    * unless it was discarded; a failure fails only a pending message. */
   async function settle(draft: ChatDraft, reply: Reply, applied: Applied) {
@@ -105,6 +120,7 @@ export function createChatDelivery(
         const payload = asBridgeErrorPayload(reply.error);
         saveChatDraft(stores.chat, {
           ...current,
+          locallyRetained: undefined,
           pendingUntil: undefined,
           failure: {
             message:
@@ -255,24 +271,37 @@ export function createChatDelivery(
         },
       );
     },
-    /** Resend a failed message: the same payload under the same identity. */
+    /** Resend a failed message, or one kept on this device: the same payload
+     * under the same identity. */
     async retry(requestId: string, applied: Applied) {
       const draft = original(requestId);
       const status = sendStatus(draft, now());
-      if (status === "pending") throw new Error("This message is still being sent.");
+      if (status === "pending" && draft.pendingUntil !== undefined)
+        throw new Error("This message is still being sent.");
       if (status === "confirmed")
         throw new Error("This message was already delivered.");
       return send(attempt(draft), applied);
     },
 
+    /** Takes the message back before its saved copy goes, so nothing delivers
+     * it afterwards. `unasked`: its runtime could not say whether it has it. */
     async discard(requestId: string) {
-      const handed = await chatDraftHandBack(attachments, original(requestId));
-      const draft = original(requestId);
-      if (sendStatus(draft, now()) !== "failed")
-        throw new Error("Only a message that wasn't sent can be discarded.");
+      const handed = await chatDraftHandBack(attachments, unsent(requestId));
+      const { clientDid, nodeDid, sessionId } = unsent(requestId);
+      const withdrawal = await api.withdrawSubmission({
+        clientDid,
+        nodeDid,
+        sessionId,
+        submissionId: requestId,
+      });
+      if (withdrawal === "delivered")
+        throw new Error(
+          `This message already reached ${runtimeName(stores, nodeDid)}, so it was not taken back.`,
+        );
+      const draft = unsent(requestId);
       removeChatDraft(stores.chat, draft);
       await forgetChatDraftAttachments(attachments, draft);
-      return handed;
+      return { handed, unasked: withdrawal === "withdrawnUnasked" };
     },
   };
 }

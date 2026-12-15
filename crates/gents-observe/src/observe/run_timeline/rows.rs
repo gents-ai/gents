@@ -175,7 +175,7 @@ pub struct TimelineMessageRow {
 }
 
 impl TimelineMessageRow {
-    pub(crate) fn from_canonical(
+    pub fn from_canonical(
         doc_id: String,
         header: gents_protocol::output::TranscriptMessage,
         message: gents_protocol::message::Message,

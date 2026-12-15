@@ -53,10 +53,11 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   # ci.yml's trust condition (test-rust-build-space.py keeps them equal): only
-  # main's pushes and this repository's pull requests reuse a runner's kept
-  # Cargo target tree.
+  # main/release-tag pushes and this repository's pull requests reuse a runner's
+  # kept Cargo target tree.
   GENTS_CI_KEEP_TARGET_TREE: >-
-    ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+    ${{ (github.event_name == 'push' &&
+    (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
     (github.event_name == 'merge_group' && startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/')) ||
     (github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
     (github.event_name == 'pull_request' &&

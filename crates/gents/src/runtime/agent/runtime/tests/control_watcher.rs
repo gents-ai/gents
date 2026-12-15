@@ -135,8 +135,8 @@ impl WatchedAgent {
             .expect("document-backed agent");
         let tool_runtime = gents_tools::surface::ToolRuntimeContext::new_with_node_did(
             node.clone(),
-            gents_tools::mcp::pool::McpPool::default(),
-            gents_tools::mcp::health::ServiceHealthMap::default(),
+            gents_session::mcp::pool::McpPool::default(),
+            gents_session::mcp::health::ServiceHealthMap::default(),
             "localhost",
             None,
             agent.node_did(),
@@ -703,7 +703,7 @@ async fn control_watcher_resolves_context_tools_into_reconciled_tool_surface() {
     let root = tempfile::tempdir().unwrap();
     let root_path = std::fs::canonicalize(root.path()).unwrap();
     let root_text = root_path.to_string_lossy().into_owned();
-    gents_tools::surface::set_workspace_root_with_readers(
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
         &user_access,
         agent.node_did(),
         &root_text,

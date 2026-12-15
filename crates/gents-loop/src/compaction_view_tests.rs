@@ -129,3 +129,84 @@ fn tagged_projection_carries_each_reported_stub_once() {
     assert_eq!(twice, once);
     assert_eq!(receipts(&sanitize_tagged_history(twice).unwrap()), 1);
 }
+
+#[test]
+fn session_cursor_rejects_modified_unstripped_tool_output_with_same_stub() {
+    use super::{provider_view, session_cursor_for_reduction, CompactionError, ExactReduction};
+
+    let make_rows = |payload: String| {
+        vec![
+            (1u32, Message::user("start")),
+            (
+                2u32,
+                Message::Assistant {
+                    request_id: None,
+                    id: None,
+                    content: vec![scoped_call(1)],
+                },
+            ),
+            (
+                3u32,
+                Message::User {
+                    content: vec![UserContent::ToolResult(ToolResult {
+                        id: "1".to_string(),
+                        call_id: Some("1".to_string()),
+                        content: vec![ToolResultContent::Text(Text { text: payload })],
+                    })],
+                },
+            ),
+            (4u32, Message::user("tail")),
+        ]
+    };
+    let canonical_rows = make_rows("A".repeat(2_000));
+    let canonical_msgs: Vec<Message> = canonical_rows.iter().map(|(_, m)| m.clone()).collect();
+    let profile = ProviderInputProfile::OpenAiChatCompletions;
+
+    // Preserved verbatim tool output resolves its cursor.
+    let verbatim_cursor = session_cursor_for_reduction(
+        profile,
+        &canonical_rows,
+        0,
+        ExactReduction {
+            compacted_prefix: &canonical_msgs[..3],
+            retained_suffix: &canonical_msgs[3..],
+            checkpoint: "summary",
+        },
+    )
+    .expect("verbatim reduction is valid");
+    assert_eq!(verbatim_cursor, Some(3));
+
+    // Actually stubbed tool output also resolves its cursor.
+    let stripped_msgs = provider_view(profile, canonical_msgs.clone()).0;
+    let stripped_cursor = session_cursor_for_reduction(
+        profile,
+        &canonical_rows,
+        0,
+        ExactReduction {
+            compacted_prefix: &stripped_msgs[..3],
+            retained_suffix: &stripped_msgs[3..],
+            checkpoint: "summary",
+        },
+    )
+    .expect("stripped reduction is valid");
+    assert_eq!(stripped_cursor, Some(3));
+
+    // Different unstripped payload with identical byte length & call ID must be rejected
+    // even though stripping both produces identical stubs.
+    let forged_msgs: Vec<Message> = make_rows("B".repeat(2_000))
+        .into_iter()
+        .map(|(_, m)| m)
+        .collect();
+    let error = session_cursor_for_reduction(
+        profile,
+        &canonical_rows,
+        0,
+        ExactReduction {
+            compacted_prefix: &forged_msgs[..3],
+            retained_suffix: &forged_msgs[3..],
+            checkpoint: "summary",
+        },
+    )
+    .expect_err("modified unstripped tool output must fail exact partition check");
+    assert!(matches!(error, CompactionError::ExactPartition));
+}

@@ -3,9 +3,13 @@ import Proofs.Session.Enrollment.RequestAdmission
 namespace Conformance.ContractCases
 open Enrollment
 
+/-- `attachmentData` is the base64 of each attached file in the order of the
+references. A case about the limits alone gives none, because a file at the limit
+does not belong in a snapshot. -/
 structure RequestInputCase where
   name : String
   input : RequestInput
+  attachmentData : List String := []
   authoredText : String := "Check this context."
   runtimeInputVersion : Option Nat := some 1
   runtimeGoalVersion : Option Nat := some 3
@@ -24,12 +28,29 @@ structure RequestInputCase where
   workspaceSourceAuthenticated : Bool := true
   deriving Repr
 
+/-- The attached files with their bytes, as the provider boundary receives them. -/
+def RequestInputCase.files (c : RequestInputCase) : List RequestAttachment :=
+  List.zipWith AttachmentReference.open c.input.attachments c.attachmentData
+
 def RequestInputCase.accepted (c : RequestInputCase) : Bool :=
   agentMatchesSession c.agent c.sessionAgent &&
     inputWithinContext c.input c.contextSkillIds (fun _ => c.cwdAllowed)
       (fun _ => c.queueSourceAllowed) &&
     goalContinuationAllowed c.input c.admissionKind c.runtimeSource c.verifiedGoalContinuation &&
     requestWorkspaceWithinSource c.workspace c.workspaceSource c.workspaceSourceAuthenticated
+
+def pixelData : String := "iVBORw0KGgo="
+/-- Each digest below is the BLAKE3 hash of the bytes the named base64 decodes to. -/
+def pixel : AttachmentReference :=
+  ⟨"pixel.png", "image/png", "aaff1535a99cdd3d3e41e25ea6ef55c7b5373722ea588867f02fea01067ff8a8", 8⟩
+
+def noteData : String := "JVBERi0xLjQ="
+def note : AttachmentReference :=
+  ⟨"note.pdf", "application/pdf", "0425b04942550355194318d6550522a528c3faa47513932293f84148153e904e", 8⟩
+
+private def greetingData : String := "aGVsbG8="
+private def greeting : AttachmentReference :=
+  ⟨"note.txt", "text/plain", "ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f", 5⟩
 
 private def scopedWorkspace : RequestWorkspace :=
   { workspaceId := some "workspace", ownerNodeDid := some "did:owner",
@@ -140,21 +161,21 @@ def capturedPresentationCases : List RequestInputCase :=
 
 def capturedCompatibilityCases : List RequestInputCase :=
   let composer := {capturedSelection with kind := .file, source := .composer, version := none, unsaved := false, range := none}
-  let composerCases := [none, some 1, some 2, some 3, some 4].map fun version =>
+  let composerCases := [none, some 1, some 2, some 3, some 4, some 5].map fun version =>
     { name := "composer-runtime-" ++ toString version,
       input := {capturedContext := [composer]},
       contextSkillIds := [], runtimeInputVersion := version : RequestInputCase }
   composerCases ++
   [ { name := "composer-mixed-captures-and-image", input := {
         capturedContext := [capturedSelection, composer],
-        attachments := [⟨"pixel.png", "image/png", "aGVsbG8="⟩] },
-      contextSkillIds := [], runtimeInputVersion := some 3 }
+        attachments := [pixel] }, attachmentData := [pixelData],
+      contextSkillIds := [], runtimeInputVersion := some 4 }
   , { name := "editor-capture-new-runtime", input := {capturedContext := [capturedSelection]},
-      contextSkillIds := [], runtimeInputVersion := some 3 }
+      contextSkillIds := [], runtimeInputVersion := some 4 }
   , { name := "capture-requires-runtime-advertisement", input := {capturedContext := [capturedSelection]},
       contextSkillIds := [], runtimeInputVersion := none }
   , { name := "capture-rejects-unknown-runtime-contract", input := {capturedContext := [capturedSelection]},
-      contextSkillIds := [], runtimeInputVersion := some 4 }
+      contextSkillIds := [], runtimeInputVersion := some 5 }
   , { name := "plain-input-keeps-unadvertised-runtime-support", input := {}, contextSkillIds := [],
       runtimeInputVersion := none }
   ]
@@ -173,22 +194,41 @@ def goalAssignmentCases : List RequestInputCase :=
         selectedSkillIds := ["review"] }, contextSkillIds := ["review"] }
   ]
 
+/-- A file of 4194306 bytes is the largest one: its base64 is 5592408 long. -/
 def attachmentCases : List RequestInputCase :=
-  let a : RequestAttachment := ⟨"pixel.png", "image/png", "iVBORw0KGgo="⟩
-  [ { name := "image-only", input := {attachments := [a]}, authoredText := "", contextSkillIds := [], runtimeInputVersion := some 2 }
-  , { name := "image-and-text", input := {attachments := [a]}, contextSkillIds := [], runtimeInputVersion := some 2 }
-  , { name := "image-old-runtime", input := {attachments := [a]}, contextSkillIds := [] }
-  , { name := "image-no-runtime", input := {attachments := [a]}, contextSkillIds := [], runtimeInputVersion := none }
-  , { name := "image-ordered-duplicates", input := {attachments := [a,a]}, contextSkillIds := [], runtimeInputVersion := some 2 }
-  , { name := "image-changed-content", input := {attachments := [{a with data := "R0lGODlh"}]}, contextSkillIds := [], runtimeInputVersion := some 2 }
-  , { name := "unicode-file-name", input := {attachments := [{a with name := String.mk (List.replicate 100 '漢')}]}, contextSkillIds := [], runtimeInputVersion := some 2 }
-  , { name := "text-attachment", input := {attachments := [⟨"note.txt", "text/plain", "aGVsbG8="⟩]}, contextSkillIds := [], runtimeInputVersion := some 2 }
-  , { name := "pdf-attachment", input := {attachments := [⟨"note.pdf", "application/pdf", "JVBERi0xLjQ="⟩]}, contextSkillIds := [], runtimeInputVersion := some 2 }
-  , { name := "image-empty-name", input := {attachments := [{a with name := ""}]}, contextSkillIds := [], runtimeInputVersion := some 2 }
-  , { name := "image-empty-data", input := {attachments := [{a with data := ""}]}, contextSkillIds := [], runtimeInputVersion := some 2 }
-  , { name := "image-unknown-type", input := {attachments := [{a with mediaType := "application/octet-stream"}]}, contextSkillIds := [], runtimeInputVersion := some 2 }
-  , { name := "image-count-over-limit", input := {attachments := [a,a,a,a,a]}, contextSkillIds := [], runtimeInputVersion := some 2 }
+  let attached (name : String) (attachments : List AttachmentReference) (data : List String) :
+      RequestInputCase :=
+    { name, input := {attachments}, attachmentData := data, contextSkillIds := []
+      runtimeInputVersion := some 4 }
+  let largest : AttachmentReference := {note with size := 4194306}
+  [ {attached "image-only" [pixel] [pixelData] with authoredText := ""}
+  , attached "image-and-text" [pixel] [pixelData]
+  , {attached "image-old-runtime" [pixel] [pixelData] with runtimeInputVersion := some 3}
+  , {attached "image-no-runtime" [pixel] [pixelData] with runtimeInputVersion := none}
+  , {attached "image-unknown-runtime-contract" [pixel] [pixelData] with runtimeInputVersion := some 5}
+  , attached "image-ordered-duplicates" [pixel, pixel] [pixelData, pixelData]
+  , attached "image-changed-content"
+      [{pixel with digest := "d731a5286f80d502959779b9cabf0322dc72f3cba2cd21d11d5ac5ff1dc30a66", size := 6}] ["R0lGODlh"]
+  , attached "unicode-file-name" [{pixel with name := String.mk (List.replicate 100 '漢')}] [pixelData]
+  , attached "text-attachment" [greeting] [greetingData]
+  , attached "pdf-attachment" [note] [noteData]
+  , attached "pdf-at-the-limit" [largest] []
+  , attached "two-pdfs-at-the-limit" [largest, largest] []
+  , attached "image-empty-name" [{pixel with name := ""}] [pixelData]
+  , attached "image-empty-data"
+      [{pixel with digest := "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262", size := 0}] [""]
+  , attached "image-unknown-type" [{pixel with mediaType := "application/octet-stream"}] [pixelData]
+  , attached "image-count-over-limit" (List.replicate 5 pixel) (List.replicate 5 pixelData)
+  , attached "pdf-over-the-limit" [{largest with size := 4194307}] []
+  , attached "files-over-the-total" [largest, largest, pixel] []
+  , attached "image-short-digest" [{pixel with digest := pixel.digest.drop 1}] []
+  , attached "image-uppercase-digest" [{pixel with digest := pixel.digest.toUpper}] []
   ]
+
+example : (attachmentCases.filter (!·.attachmentData.isEmpty)).all fun c =>
+    c.attachmentData.length = c.input.attachments.length &&
+      (c.input.attachments.zip c.attachmentData).all fun (reference, data) =>
+        data.utf8ByteSize = encodedLength reference.size := by native_decide
 
 def requestInputCases : List RequestInputCase :=
   [ { name := "empty-input-inherits-context", input := {}, contextSkillIds := ["rust"] }
@@ -299,7 +339,7 @@ theorem input_boundary_cases_pinned : requestInputCases.map RequestInputCase.acc
     [true, true, false, false, false, false, false, true, true, true, false,
      false, true, false, false, false, false, false, true, true, false, false, false, false, false, false, true,
      true, false, false, false, false, false, true, false, false, false, true, true, true, true, true] ++
-      List.replicate 17 true ++ [false, false, false, false] ++ List.replicate 33 true ++ List.replicate 4 false ++ [true, true] := by native_decide
+      List.replicate 17 true ++ [false, false, false, false] ++ List.replicate 37 true ++ List.replicate 8 false ++ [true, true] := by native_decide
 
 theorem title_creation_cases_pinned :
     (requestInputCases.drop 7 |>.take 3).map

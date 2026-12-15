@@ -1,7 +1,12 @@
 use super::*;
+use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_protocol::serve_lifecycle::ObservedServeLifecycle;
 use gents_store::client_journal::paths::DesktopPaths;
-use gents_store::runtime_status::runtime_graphql_url;
+use gents_store::client_journal::runtime_directory::RuntimeDirectory;
+use gents_store::runtime_status::{
+    graphql_endpoint_for_desktop_access, normalize_runtime_connection_payload, runtime_graphql_url,
+    runtime_status_url,
+};
 use serde_json::json;
 
 fn sample_summary() -> DesktopInitSummary {

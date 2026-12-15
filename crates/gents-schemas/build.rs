@@ -18,7 +18,7 @@ struct TypeDef {
 struct CollectionDef {
     constant: String,
     name: String,
-    relative_path: String,
+    source: String,
 }
 
 fn main() {
@@ -55,9 +55,10 @@ fn main() {
     paths.sort_by(|left, right| left.0.cmp(&right.0));
     for (relative_path, path) in paths {
         track_schema(&relative_path);
-        let parsed = parse_types(&path);
+        let source = fs::read_to_string(&path).expect("read schema");
+        let parsed = parse_types(&path, &source);
         if relative_path.starts_with(&format!("{agent_dir}/")) {
-            collections.push(collection(&path, &relative_path, &parsed));
+            collections.push(collection(&path, source, &parsed));
         }
         for parsed in parsed {
             let name = parsed.name.clone();
@@ -80,7 +81,7 @@ fn main() {
     .expect("write generated collections");
 }
 
-fn collection(path: &Path, relative_path: &str, types: &[TypeDef]) -> CollectionDef {
+fn collection(path: &Path, source: String, types: &[TypeDef]) -> CollectionDef {
     let [def] = types else {
         panic!("{} must declare exactly one type", path.display());
     };
@@ -91,17 +92,28 @@ fn collection(path: &Path, relative_path: &str, types: &[TypeDef]) -> Collection
     CollectionDef {
         constant: stem.to_ascii_uppercase(),
         name: def.name.clone(),
-        relative_path: relative_path.to_owned(),
+        source,
     }
+}
+
+fn raw_string_literal(value: &str) -> String {
+    if value.contains('\r') {
+        return format!("{value:?}");
+    }
+    let mut hashes = String::from("#");
+    while value.contains(&format!("\"{hashes}")) {
+        hashes.push('#');
+    }
+    format!("r{hashes}\"{value}\"{hashes}")
 }
 
 fn render_collections(collections: &[CollectionDef]) -> String {
     let mut out = String::new();
     for def in collections {
-        let suffix = format!("/{}", def.relative_path);
+        let literal = raw_string_literal(&def.source);
         writeln!(
             out,
-            "pub const {}_NAME: &str = {:?};\npub const {}: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), {suffix:?}));",
+            "pub const {}_NAME: &str = {:?};\npub const {}: &str = {literal};",
             def.constant, def.name, def.constant
         )
         .unwrap();
@@ -131,8 +143,7 @@ fn strip_comment(line: &str) -> &str {
 /// brace that opens a body is the first one outside a directive argument. Field
 /// directives may hold their own brace sets, so the body closes at its matching
 /// brace rather than the first one.
-fn parse_types(path: &Path) -> Vec<TypeDef> {
-    let source = fs::read_to_string(path).expect("read schema");
+fn parse_types(path: &Path, source: &str) -> Vec<TypeDef> {
     let text: String = source
         .lines()
         .map(strip_comment)

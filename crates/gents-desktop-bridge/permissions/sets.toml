@@ -64,6 +64,7 @@ permissions = [
   "allow-desktop-goal-submission-recover",
   "allow-desktop-goal-submission-resume",
   "allow-desktop-goal-submission-acknowledge",
+  "allow-desktop-submission-withdraw",
   "allow-desktop-session-fork-before-message",
   "allow-desktop-session-rename",
   "allow-desktop-session-archive",

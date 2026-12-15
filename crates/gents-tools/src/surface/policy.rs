@@ -918,19 +918,7 @@ pub(super) fn meet_network_mode(
     left: CommandNetworkMode,
     right: CommandNetworkMode,
 ) -> CommandNetworkMode {
-    if network_mode_rank(left) <= network_mode_rank(right) {
-        left
-    } else {
-        right
-    }
-}
-
-fn network_mode_rank(mode: CommandNetworkMode) -> u8 {
-    match mode {
-        CommandNetworkMode::Disabled => 0,
-        CommandNetworkMode::Inherit => 1,
-        CommandNetworkMode::Enabled => 2,
-    }
+    left.meet(right)
 }
 
 /// Internal policy key for generic application document writes (`db mutate`),

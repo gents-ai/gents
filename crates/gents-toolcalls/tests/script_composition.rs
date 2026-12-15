@@ -425,7 +425,7 @@ async fn a_background_request_on_a_script_child_is_refused() {
         gents_session::test_support::no_lifecycle_plugins(),
     )
     .await;
-    let refusal = gents_toolcalls::background::status::request_foreground_backgrounding(
+    let refusal = gents_session::tool_control::background_status::request_foreground_backgrounding(
         &fixture.access,
         fixture.db.node_identity.did(),
         &fixture.session_id,

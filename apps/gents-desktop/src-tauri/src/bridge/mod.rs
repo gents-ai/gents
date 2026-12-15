@@ -37,8 +37,6 @@ use gents_desktop_bridge::{
 };
 #[cfg(desktop)]
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(desktop)]
-use std::sync::Arc;
 use tauri::Manager;
 
 /// On a phone the default worker pool starts on the phone's settings before
@@ -145,8 +143,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             notifications::setup(app);
             #[cfg(desktop)]
-            let main_opens =
-                window_close::opens_window_at_login(launched_at_login, tray::icon_reachable(app));
+            let main_opens = {
+                create_tray(app, tray::setup);
+                window_close::opens_window_at_login(launched_at_login, tray::icon_reachable(app))
+            };
             #[cfg(not(desktop))]
             let main_opens = true;
             for config in &initial_windows {
@@ -174,7 +174,6 @@ pub fn run() {
                 focus::setup(app);
                 links::setup(app)?;
                 plugin_window::setup(app);
-                tray::setup(app)?;
                 #[cfg(target_os = "macos")]
                 windows::setup(app)?;
                 #[cfg(target_os = "macos")]
@@ -255,7 +254,7 @@ pub fn run() {
             let active = window
                 .app_handle()
                 .try_state::<TrayRuntimeState>()
-                .is_some_and(|state| state.active.load(Ordering::SeqCst));
+                .is_some_and(|state| state.active);
             let app = window.app_handle();
             let main = app.get_webview_window("main");
             let other_views = app
@@ -478,6 +477,37 @@ mod tests {
     }
 
     #[test]
+    fn the_main_view_is_hidden_only_while_the_tray_icon_was_created() {
+        let app_after = |setup: fn() -> Result<(), Box<dyn std::error::Error>>| {
+            let mut app = tauri::test::mock_builder()
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            #[cfg(target_os = "macos")]
+            app.manage(menu_bar::MenuBarSetting::new(
+                std::path::Path::new("/dev/null").join("show-in-menu-bar"),
+            ));
+            create_tray(&mut app, |_| setup());
+            app
+        };
+        let close_main = |app: &tauri::App<tauri::test::MockRuntime>, mac| {
+            let active = app.state::<TrayRuntimeState>().active;
+            window_close::close_action(mac, true, false, active, false, false)
+        };
+
+        let created = app_after(|| Ok(()));
+        let failed = app_after(|| Err("the icon could not be written".into()));
+        for mac in [true, false] {
+            assert_eq!(close_main(&created, mac), window_close::CloseAction::Hide);
+            assert_eq!(close_main(&failed, mac), window_close::CloseAction::Close);
+        }
+        assert_eq!(
+            tray::icon_reachable(&created),
+            cfg!(any(target_os = "macos", windows))
+        );
+        assert!(!tray::icon_reachable(&failed));
+    }
+
+    #[test]
     fn native_tabs_reserve_chrome_outside_the_webview() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
@@ -514,10 +544,34 @@ mod tests {
 
 #[cfg(desktop)]
 struct TrayRuntimeState {
-    active: Arc<AtomicBool>,
+    // Whether the icon was created: a window hidden without it has no way back.
+    active: bool,
     // Native non-selected tabs can also report invisible; only a deliberate
     // close makes the original view eligible for last-sibling cleanup.
     main_hidden_by_close: AtomicBool,
+}
+
+/// Keeps whether `setup` created the icon. The app runs without one; whether
+/// a window may start or be closed out of sight is decided from what is kept.
+#[cfg(desktop)]
+fn create_tray<R>(
+    app: &mut tauri::App<R>,
+    setup: impl FnOnce(&mut tauri::App<R>) -> Result<(), Box<dyn std::error::Error>>,
+) where
+    R: tauri::Runtime,
+{
+    let created = setup(app);
+    if let Err(error) = &created {
+        tracing::warn!(
+            %error,
+            runtime_dir = ?app.path().runtime_dir().ok(),
+            "tray icon unavailable; the main window will not be hidden"
+        );
+    }
+    app.manage(TrayRuntimeState {
+        active: created.is_ok(),
+        main_hidden_by_close: AtomicBool::new(false),
+    });
 }
 
 #[cfg(desktop)]

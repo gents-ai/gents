@@ -13,8 +13,8 @@ use gents_protocol::operations::permission::{
 };
 use gents_protocol::operations::NextCall;
 use gents_protocol::operations::StringUpdate;
+use gents_session::surface_root::presets;
 use gents_store::collection::Collection;
-use gents_tools::surface::presets;
 use serde_json::{json, Value};
 
 use crate::cli::output_format::OutputFormat;
@@ -96,16 +96,22 @@ pub(super) async fn agent_set(args: AgentUpsertArgs) -> Result<()> {
         }
     };
     let creating = binding.is_some();
-    let receipt =
-        gents::operations::agent::put(&access, owner, &agent, binding, false, &Default::default())
-            .await
-            .map_err(|error| {
-                if creating {
-                    AgentFailure::create(error, AgentCreateOperation::Create)
-                } else {
-                    AgentFailure::edit(error)
-                }
-            })?;
+    let receipt = gents_session::operations::agent::put(
+        &access,
+        owner,
+        &agent,
+        binding,
+        false,
+        &Default::default(),
+    )
+    .await
+    .map_err(|error| {
+        if creating {
+            AgentFailure::create(error, AgentCreateOperation::Create)
+        } else {
+            AgentFailure::edit(error)
+        }
+    })?;
     print_json(&json!({
         "operation": receipt.operation,
         "agent_did": receipt.agent_did,
@@ -170,7 +176,7 @@ async fn create_agent(
     identity_binding: AgentIdentityBinding,
     input: &AgentCreateInput,
 ) -> Result<Value> {
-    let receipt = gents::operations::agent::create(
+    let receipt = gents_session::operations::agent::create(
         access,
         owner,
         identity_binding,
@@ -366,7 +372,7 @@ pub(super) async fn agent_disable(args: AgentDisableArgs) -> Result<()> {
     let access = ConfigAccess::Graphql(
         gents_service::home_state::resolve_graphql_endpoint(Some(&args.graphql), None).await?,
     );
-    let receipt = gents::operations::agent::disable(&access, &owner, &args.agent_did)
+    let receipt = gents_session::operations::agent::disable(&access, &owner, &args.agent_did)
         .await
         .map_err(AgentFailure::edit)?;
     print_json(&serde_json::to_value(receipt)?)
@@ -377,10 +383,14 @@ pub(super) async fn agent_default(args: AgentDefaultArgs) -> Result<()> {
     let access = ConfigAccess::Graphql(
         gents_service::home_state::resolve_graphql_endpoint(Some(&args.graphql), None).await?,
     );
-    let receipt =
-        gents::operations::agent::choose_default(&access, &owner, &args.agent_did, args.enable)
-            .await
-            .map_err(AgentFailure::edit)?;
+    let receipt = gents_session::operations::agent::choose_default(
+        &access,
+        &owner,
+        &args.agent_did,
+        args.enable,
+    )
+    .await
+    .map_err(AgentFailure::edit)?;
     print_json(&serde_json::to_value(receipt)?)
 }
 
@@ -641,7 +651,7 @@ mod tests {
         let root = std::fs::canonicalize(workspace.path())?
             .to_string_lossy()
             .into_owned();
-        gents_tools::surface::set_workspace_root_with_readers(
+        gents_session::surface_root::root_publication::set_workspace_root_with_readers(
             &access,
             owner,
             &root,

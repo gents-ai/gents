@@ -411,7 +411,7 @@ pub async fn assemble_provider_request(
     let (mut stage_history, mut stage_new) = split_joined(joined.clone(), history_len);
     drop_empty_assistants_preserving_prompt(&mut stage_history, &mut stage_new)?;
     let mut core = build_core(&stage_history, &stage_new, tools, config).await?;
-    let body = config
+    let mut body = config
         .provider_input_counter
         .project_body(&core)
         .map_err(|error| {
@@ -420,6 +420,9 @@ pub async fn assemble_provider_request(
                 ErrorChain(&error)
             ))
         })?;
+    if let Some(files) = &config.provider_call.files {
+        files.name_known(&mut body);
+    }
     let stage_body =
         crate::provider_input::replay_frontier::flatten(&body, wire).map_err(|error| {
             replay_input_error(format!(
@@ -434,7 +437,7 @@ pub async fn assemble_provider_request(
     )?;
     (*history, *new_messages) = split_joined(joined, history_len);
     drop_empty_assistants_preserving_prompt(history, new_messages)?;
-    super::replace_core_chat_history(&mut core, config, history, new_messages)?;
+    super::replace_core_chat_history(&mut core, config, history, new_messages).await?;
     Ok(core)
 }
 

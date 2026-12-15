@@ -20,10 +20,10 @@ use super::super::records::write_step_state_in_txn;
 use super::settle::terminal;
 use super::step::{step_on, STEP_TRANSACTION_RUNS};
 use crate::background::job::job_calls::JobCaller;
-use crate::background::status::ProcessControlScope;
 use crate::call::lifecycle::ToolCallLifecycle;
 use gents_pack::plugin::store::InstalledPlugin;
 use gents_plugin_exec::data::{DataCaller, StampContext};
+use gents_session::tool_control::background_status::ProcessControlScope;
 use std::path::Path;
 
 const HOST_REFUSALS: [Refusal; 6] = [

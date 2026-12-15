@@ -37,7 +37,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-inference/src/backends/provider.rs", &["ModelDiscoveryHttpError::in_chain"]),
     ("crates/gents-inference/src/backends/registry.rs", &["ActorBackendDiscoveryError::unavailable_in"]),
     ("crates/gents-loop/src/loop_stream/aggregate_budget.rs", &["aggregate_token_budget_exhaustion_message"]),
-    ("crates/gents-loop/src/loop_stream/contract.rs", &["ReplayEvidenceViolation::in_chain"]),
+    ("crates/gents-loop/src/loop_stream/contract.rs", &["ProviderConfigurationGuardError::in_chain", "ReplayEvidenceViolation::in_chain"]),
     ("crates/gents-p2p/src/p2p_reconcile/enrollment_store/projection.rs", &["EnrollmentDecisionRefusal::in_chain"]),
     ("crates/gents-p2p/src/p2p_reconcile/trait_def.rs", &["RemoteP2pAdminError::in_error"]),
     ("crates/gents-pack/src/pack/installation/pin_migration.rs", &["PinMigrationError::refusal_in"]),
@@ -90,7 +90,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-tools/src/external_import/types.rs", &["ExternalImportError::from"]),
     ("crates/gents-tools/src/guided_failure.rs", &["GuidedFailure::or_call"]),
     ("crates/gents-tools/src/memory/mod.rs", &["MemoryError::from"]),
-    ("crates/gents-tools/src/surface/root_admission.rs", &["tool_root_refusal"]),
+    ("crates/gents-session/src/surface_root/root_admission.rs", &["tool_root_refusal"]),
     ("crates/gents/src/eval/documents.rs", &["already_completed", "already_invalidated", "feedback_off_train"]),
     ("crates/gents/src/runtime/agent/daemon.rs", &["ShutdownDrainFailure::occurs_in"]),
 ];
@@ -132,7 +132,7 @@ const ADAPTER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-store/src/local/backend_protection.rs", &["unregistered_stored_crdt"]),
     ("crates/gents-tools/src/builtin/schema_help/mod.rs", &["sdl_help_call"]),
     ("crates/gents-tools/src/builtin/self_config/command/patch.rs", &["serde_found_string"]),
-    ("crates/gents-tools/src/mcp/health.rs", &["classify_last_error"]),
+    ("crates/gents-session/src/mcp/health.rs", &["classify_last_error"]),
     ("crates/gents-voice/src/media.rs", &["speaks_queue_full"]),
 ];
 

@@ -122,7 +122,9 @@ impl PartialReadBatch {
                             include_archived: true,
                         },
                     },
-                    RequestRows::new(Scope::Session(scope.clone())).nonterminal(),
+                    RequestRows::new(Scope::Session(scope.clone()))
+                        .nonterminal()
+                        .show_unreadable(),
                 )
             })
             .collect();
@@ -134,6 +136,7 @@ impl PartialReadBatch {
                 RequestRows::new(Scope::Node(node_did.to_owned()))
                     .public()
                     .doc_ids(batch.to_vec())
+                    .show_unreadable()
             })
             .collect();
         let skip_goal_patches = read.roots.contains(&CollectionRoot::Goals);

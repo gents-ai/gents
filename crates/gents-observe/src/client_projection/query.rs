@@ -247,6 +247,7 @@ fn request_view(
         }),
     )
     .public()
+    .show_unreadable()
 }
 
 struct SelectedRequestLookup {

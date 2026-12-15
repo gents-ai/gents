@@ -6,6 +6,13 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use super::LinuxSandboxConfig;
+use gents_loop::tool_policy::CommandNetworkMode;
+
+mod loopback;
+
+/// pre_exec can return only an errno to the parent. Mark a namespace
+/// denial at its source so an exec or chdir permission error stays distinct.
+pub(crate) const LOOPBACK_DENIED: i32 = libc::ECANCELED;
 
 /// Linux Landlock syscall numbers (`include/uapi/asm-generic/unistd.h`), shared
 /// across x86_64 and aarch64 since Linux 5.13.
@@ -103,6 +110,7 @@ struct PathRule {
 }
 
 pub(crate) struct PreparedLinuxSandbox {
+    loopback: Option<loopback::Namespace>,
     ruleset_attr: LandlockRulesetAttr,
     ruleset_attr_size: usize,
     rules: Vec<PathRule>,
@@ -491,7 +499,7 @@ impl PreparedLinuxSandbox {
             )
         })?;
         let handled_fs = handled_fs_for_abi(abi);
-        let landlock_handles_net = abi >= 4 && !config.allow_network;
+        let landlock_handles_net = abi >= 4 && !config.network.allows_network();
         let handled_net = if landlock_handles_net {
             NET_BIND_TCP | NET_CONNECT_TCP
         } else {
@@ -525,11 +533,13 @@ impl PreparedLinuxSandbox {
         builder.push_rule(Path::new("/dev/null"), false, true, true, false)?;
 
         let seccomp_filter = build_seccomp_filter(
-            config.allow_network,
+            config.network.allows_network(),
             landlock_handles_net,
             config.deny_hard_links,
         );
         Ok(Self {
+            loopback: (config.network == CommandNetworkMode::Loopback)
+                .then(loopback::Namespace::prepare),
             ruleset_attr,
             ruleset_attr_size,
             rules: builder.rules,
@@ -540,6 +550,16 @@ impl PreparedLinuxSandbox {
     /// Applies Landlock and Seccomp-BPF to the current thread/process.
     /// Async-signal-safe: allocates nothing and invokes only raw syscalls.
     pub(crate) fn apply_in_child(&self) -> io::Result<()> {
+        if let Some(namespace) = &self.loopback {
+            namespace
+                .enter()
+                .map_err(|error| match error.raw_os_error() {
+                    Some(libc::EPERM | libc::EACCES) => {
+                        io::Error::from_raw_os_error(LOOPBACK_DENIED)
+                    }
+                    _ => error,
+                })?;
+        }
         // SAFETY: PR_SET_NO_NEW_PRIVS is required by both Landlock and
         // unprivileged Seccomp-BPF and is async-signal-safe.
         if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0 {
@@ -647,6 +667,62 @@ mod tests {
     }
 
     #[test]
+    fn loopback_namespace_is_isolated_or_refused_before_exec() {
+        if landlock_abi_version().is_none() {
+            return;
+        }
+        let work = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let config = LinuxSandboxConfig {
+            writable_root: Some(work.path().to_owned()),
+            network: CommandNetworkMode::Loopback,
+            deny_hard_links: false,
+            denied_paths: vec![],
+            allow_writes_outside_denied: false,
+        };
+        let prepared = PreparedLinuxSandbox::prepare(&config).unwrap();
+        let mut command = Command::new("python3");
+        command
+            .arg("-c")
+            .arg(
+                r#"
+import errno, pathlib, socket, sys
+assert {name for _, name in socket.if_nameindex()} == {"lo"}
+with socket.socket() as server, socket.socket() as client:
+    server.bind(('127.0.0.1', 0))
+    server.listen()
+    client.connect(server.getsockname())
+    peer, _ = server.accept()
+    with peer:
+        client.sendall(b'x')
+        assert peer.recv(1) == b'x'
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as remote:
+    assert remote.connect_ex(('192.0.2.1', 9)) == errno.ENETUNREACH
+pathlib.Path(sys.argv[1]).write_text("ok")
+try:
+    pathlib.Path(sys.argv[2]).write_text("outside")
+except PermissionError:
+    pass
+else:
+    raise AssertionError("external write succeeded")
+"#,
+            )
+            .arg(work.path().join("inside"))
+            .arg(outside.path().join("outside"));
+        // SAFETY: all buffers are prepared in the parent before fork.
+        unsafe {
+            command.pre_exec(move || prepared.apply_in_child());
+        }
+        match command.output() {
+            Ok(output) => assert!(output.status.success(), "{output:?}"),
+            Err(error) if error.raw_os_error() == Some(LOOPBACK_DENIED) => {
+                assert!(!work.path().join("inside").exists());
+            }
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    #[test]
     fn landlock_confines_writes_blocks_denied_paths_and_offline_network() {
         if landlock_abi_version().is_none() {
             return;
@@ -662,7 +738,7 @@ mod tests {
 
         let config = LinuxSandboxConfig {
             writable_root: Some(work.path().to_path_buf()),
-            allow_network: false,
+            network: CommandNetworkMode::Disabled,
             deny_hard_links: true,
             denied_paths: vec![secret_dir.path().to_path_buf()],
             allow_writes_outside_denied: false,
@@ -758,7 +834,7 @@ if ln "$1" "$4" 2>/dev/null; then exit 13; fi
 
         let config = LinuxSandboxConfig {
             writable_root: Some(workspace.clone()),
-            allow_network: false,
+            network: CommandNetworkMode::Disabled,
             deny_hard_links: false,
             denied_paths: vec![
                 root.path().join("opt/gents/src"),
@@ -804,7 +880,7 @@ if cat "$6" >/dev/null 2>&1; then exit 24; fi
 
         let nested_denied_writable = LinuxSandboxConfig {
             writable_root: Some(opt_src.clone()),
-            allow_network: false,
+            network: CommandNetworkMode::Disabled,
             deny_hard_links: false,
             denied_paths: vec![root.path().join("opt/gents/src")],
             allow_writes_outside_denied: false,
@@ -818,7 +894,7 @@ if cat "$6" >/dev/null 2>&1; then exit 24; fi
 
         let ancestor_denied_writable = LinuxSandboxConfig {
             writable_root: Some(root.path().join("opt/gents")),
-            allow_network: false,
+            network: CommandNetworkMode::Disabled,
             deny_hard_links: false,
             denied_paths: vec![root.path().join("opt/gents/src")],
             allow_writes_outside_denied: false,

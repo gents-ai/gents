@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use gents_protocol::request_input::RequestAttachment;
 use gents_store::config_client::ConfigAccess;
 
 use super::{ensure_runtime_connection, ClientRuntime};
@@ -60,7 +61,9 @@ async fn merge_accepted_edit_projection(
     (receipt, result)
 }
 
-fn normalize_pending_edit_skills(edit: &mut gents_session::request::lifecycle::PendingQueueEdit) {
+fn normalize_pending_edit_skills(
+    edit: &mut gents_session::request::lifecycle::PendingQueueEdit<RequestAttachment>,
+) {
     for message in &mut edit.messages {
         if let Some(authored) = &mut message.authored_input {
             let selection = gents_documents::skills::prompt_slash_skill_selection(&message.content);
@@ -128,7 +131,7 @@ impl ClientRuntime {
         &self,
         node_did: &str,
         session_id: &str,
-        mut edit: gents_session::request::lifecycle::PendingQueueEdit,
+        mut edit: gents_session::request::lifecycle::PendingQueueEdit<RequestAttachment>,
     ) -> Result<gents_protocol::session_input_edit::SessionInputEditReceipt> {
         normalize_pending_edit_skills(&mut edit);
         self.apply_pending_queue_edit(node_did, session_id, edit, None, None)
@@ -157,12 +160,20 @@ impl ClientRuntime {
         &self,
         node_did: &str,
         session_id: &str,
-        edit: gents_session::request::lifecycle::PendingQueueEdit,
+        edit: gents_session::request::lifecycle::PendingQueueEdit<RequestAttachment>,
         steer: Option<&str>,
         request_id: Option<&str>,
     ) -> Result<gents_protocol::session_input_edit::SessionInputEditReceipt> {
         let peer = self.connection_for_write(node_did)?;
         ensure_runtime_connection(node_did, peer.as_ref())?;
+        let has_files = edit
+            .messages
+            .iter()
+            .filter_map(|message| message.authored_input.as_ref())
+            .any(|input| !input.attachments.is_empty());
+        if has_files && !self.takes_files(node_did).await? {
+            return Err(self.files_refused(node_did).into());
+        }
         let (signer, admission, _) = self.request_authority(node_did, peer.as_ref()).await?;
         let selected_doc_ids = edit.selected_request_doc_ids.clone();
         let access = self.session_queue_access(node_did)?;

@@ -7,10 +7,6 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use gents_fs_runner::beneath::{BeneathError, Kind, Located, RootDir};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-
-use gents_documents::UxDataSurface;
 
 pub mod compile;
 pub mod lint;
@@ -21,59 +17,7 @@ pub mod reference;
 /// a whole app, and the webview reads it whole.
 pub const MAX_MODULE_BYTES: usize = 16 * 1024 * 1024;
 
-/// Which door a listing came through (DefraDB `Page` documents only).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UxDoor {
-    /// A `Page` document on the node (`page`).
-    Document,
-}
-
-/// What a page declares it contributes: the gate the desktop's plugin context
-/// enforces on every `register` call.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UxContributions {
-    #[serde(default)]
-    pub areas: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub directives: Vec<String>,
-}
-
-/// One UX page the desktop may load, as `desktop_ux_plugins_list` answers it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UxListing {
-    /// `page/<page_id>` for a `Page` document on a node.
-    pub id: String,
-    pub door: UxDoor,
-    pub file: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pack: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub contributes: Option<UxContributions>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_enabled: Option<bool>,
-    /// The datastore surfaces and tools the page declares (`crate::ux_data`).
-    #[serde(default)]
-    pub data: Vec<UxDataSurface>,
-    /// `sha256:<hex>` of the page document's content.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub digest: Option<String>,
-}
-
-/// A produced module, as `desktop_ux_plugin_source` answers it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UxModule {
-    pub source: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub css: Option<String>,
-    /// `sha256:<hex>` of `source`, for the desktop's reload comparison.
-    pub digest: String,
-}
+pub(crate) use gents_documents::ux_page::{digest_of, UxModule};
 
 fn read_bounded(file: &Located, what: &str) -> Result<String> {
     let path = file.path();
@@ -88,10 +32,6 @@ fn read_bounded(file: &Located, what: &str) -> Result<String> {
         MAX_MODULE_BYTES / 1024 / 1024
     );
     String::from_utf8(bytes).with_context(|| format!("{what} {} is not UTF-8", path.display()))
-}
-
-pub(crate) fn digest_of(source: &str) -> String {
-    format!("sha256:{:x}", Sha256::digest(source.as_bytes()))
 }
 
 /// The extensions of a page entry that is compiled (`compile`) rather than

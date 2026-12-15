@@ -1034,11 +1034,10 @@ fn error_body(message: &str) -> String {
 const SESSION_TITLE_PROMPT: &str = "Generate concise conversation titles.";
 
 fn body_is_session_title(body: &Value) -> bool {
-    let system_message = body
-        .get("messages")
-        .and_then(Value::as_array)
-        .and_then(|messages| messages.first())
-        .is_some_and(|message| {
+    let system_message = ["messages", "input"]
+        .into_iter()
+        .filter_map(|conversation| body.get(conversation)?.as_array()?.first())
+        .any(|message| {
             message.get("role").and_then(Value::as_str) == Some("system")
                 && message
                     .get("content")

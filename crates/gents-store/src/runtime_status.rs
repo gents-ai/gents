@@ -1,6 +1,8 @@
 use std::time::Duration;
 
+use crate::config_client::GraphqlEndpoint;
 use anyhow::{Context, Result};
+use gents_protocol::request_input::{RequestInput, STATUS_INPUT_CONTRACT_FIELD};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -147,4 +149,31 @@ pub async fn fetch_runtime_connection_payload_with_client(
     let status_url = runtime_status_url(endpoint)?;
     let payload: Value = http_get_json(client, &status_url).await?;
     Ok(normalize_runtime_connection_payload(payload, &status_url))
+}
+
+/// The refusal of files that `runtime` cannot take, as the person reads it: at
+/// a live send, and while a saved send waits for that runtime.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{runtime} runs an older version of Gents that cannot take files from this app. Update Gents there, then retry.")]
+pub struct FilesRefused {
+    pub runtime: String,
+}
+
+/// Whether the runtime takes a request with files, by the version in its public
+/// status. An error is no answer, not an old runtime.
+pub async fn takes_files(endpoint: &GraphqlEndpoint, node_did: &str) -> Result<bool> {
+    let client = endpoint.no_redirect_http_client().await?;
+    let status: Value = http_get_json(client, &runtime_status_url(endpoint.url())?).await?;
+    anyhow::ensure!(
+        status.get("node_did").and_then(Value::as_str) == Some(node_did),
+        "runtime status belongs to a different node"
+    );
+    let version = status
+        .get(STATUS_INPUT_CONTRACT_FIELD)
+        .and_then(Value::as_u64);
+    let with_a_file = RequestInput {
+        attachments: vec![()],
+        ..Default::default()
+    };
+    Ok(with_a_file.captured_input_compatible(version))
 }

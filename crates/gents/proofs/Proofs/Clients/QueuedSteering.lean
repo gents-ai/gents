@@ -79,6 +79,7 @@ def agentSteerReachable (target : Nat) (inputs : List (Nat × BoundaryInputKind 
     | [] => false
     | (_, .queued, _) :: rest => walk rest
     | (_, .blocked, _) :: _ => false
+    | (_, .unreadable, _) :: _ => false
     | (id, .userSteer, compatible) :: rest =>
         compatible && (id == target || walk rest)
     | (id, .agentSteer, compatible) :: rest =>
@@ -107,7 +108,9 @@ def boundaryCases : List (List (Nat × BoundaryInputKind)) :=
   , [(1, .blocked), (2, .agentSteer)]
   , [(1, .queued), (2, .blocked), (3, .agentSteer)]
   , [(1, .queued), (2, .userSteer), (3, .queued)]
-  , [(1, .queued), (2, .userSteer), (3, .userSteer)] ]
+  , [(1, .queued), (2, .userSteer), (3, .userSteer)]
+  , [(1, .unreadable), (2, .userSteer)]
+  , [(1, .queued), (2, .unreadable), (3, .agentSteer)] ]
 
 theorem agent_steer_passes_queued_turns :
     boundaryCandidate [(1, .queued), (2, .agentSteer), (3, .queued)] = some 2 := by decide
@@ -154,6 +157,9 @@ theorem foreign_agent_folded_head_rejected :
 
 theorem blocked_input_cannot_be_overtaken :
     boundaryCandidate [(1, .blocked), (2, .agentSteer)] = none := by decide
+
+theorem unreadable_input_cannot_be_overtaken :
+    boundaryCandidate [(1, .unreadable), (2, .userSteer)] = none := by decide
 
 /-- A folded request follows its exact physical head; unrelated supersession stays terminal. -/
 inductive AgentMessageOutcome where

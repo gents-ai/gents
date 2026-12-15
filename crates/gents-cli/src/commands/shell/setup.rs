@@ -2,7 +2,6 @@ use std::future::Future;
 use std::time::Duration;
 
 use anyhow::Context;
-use gents::client_operations::apply_config_components_on;
 use gents_documents::{AdvertisedModel, BackendAuth, NodeExportConfig};
 use gents_inference::auth::credential::effective_account_label;
 use gents_inference::backends::setup::{
@@ -12,6 +11,7 @@ use gents_inference::backends::setup::{
     RecommendedNumberControl,
 };
 use gents_observe::client_inference::{discover_models, load_inference_setup_state};
+use gents_observe::client_operations::apply_config_components_on;
 use gents_shell::source::{
     Discovered, SavedAccount, SettingKey, SetupAuth, SetupConnection, SetupMethod, SetupModel,
     SetupProvider, SetupSetting,

@@ -191,7 +191,7 @@ async fn redrive_skips_pin_queries_for_already_redriven_and_non_wake_rows() {
     )
     .await;
 
-    let wake_input = RequestInput {
+    let wake_input: RequestInput = RequestInput {
         queue: Some(RequestQueue {
             delivery: Default::default(),
             position: None,

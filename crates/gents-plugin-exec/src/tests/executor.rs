@@ -26,8 +26,8 @@ fn staged_plugin_resolution_conforms_to_lean() {
 fn own_folder_grant_conforms_to_lean() {
     use crate::executor::BindContext;
     use gents_lean_vocab::families::pack_allowed_folders_fixture_grant as family;
-    use gents_pack::pack::BindAccess;
     use gents_pack::plugin::allowed::ReleaseDigests;
+    use gents_protocol::operations::pack::BindAccess;
 
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "snake_case")]
@@ -261,10 +261,10 @@ async fn changed_resource_declaration_invalidates_admission_without_new_artifact
 mod bound {
     use super::*;
     use crate::executor::BindContext;
-    use gents_pack::pack::BindAccess;
-    use gents_pack::plugin::allowed;
+    use gents_documents::plugin_allowed as allowed;
     use gents_pack::plugin::test_fixtures::{create_file_wat, open_and_copy_wat};
-    use gents_tools::plugin::approval;
+    use gents_protocol::operations::pack::BindAccess;
+    use gents_session::plugin_approval as approval;
     use gents_tools::runtime_context::ToolWorkspaceScope;
 
     fn tool_for(home: &tempfile::TempDir, record: &InstalledPlugin) -> PluginTool {
@@ -1218,7 +1218,10 @@ mod bound {
 #[nuclei::test]
 async fn generated_plugin_invocation_retry_revalidates_current_installation() {
     for case in gents_lean_vocab::families::plugin_resources_invocations::cases() {
-        let (home, original) = installed_plugin(ECHO_WAT, Some(gents_pack::pack::BindAccess::Read));
+        let (home, original) = installed_plugin(
+            ECHO_WAT,
+            Some(gents_protocol::operations::pack::BindAccess::Read),
+        );
         let mut executor = PluginExecutor::new(Some(home.path().to_owned()));
         executor
             .call(
@@ -1427,7 +1430,10 @@ async fn corrupted_store_bytes_are_refused_and_never_cached() {
 #[nuclei::test]
 async fn bound_receipt_names_the_declared_field_not_the_host_path() {
     use gents_protocol::plugin::{PluginFilesystemGrant, PluginFilesystemScope};
-    let (home, record) = installed_plugin(ECHO_WAT, Some(gents_pack::pack::BindAccess::Read));
+    let (home, record) = installed_plugin(
+        ECHO_WAT,
+        Some(gents_protocol::operations::pack::BindAccess::Read),
+    );
     let directory = tempfile::tempdir().unwrap();
     let bound = gents_pack::plugin::BoundDir::new(directory.path(), None).unwrap();
     let call = PluginExecutor::new(Some(home.path().to_owned()))

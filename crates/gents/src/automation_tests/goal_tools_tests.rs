@@ -13,7 +13,7 @@ mod goal_latency;
 async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifecycle() {
     let db = gents_store::test_support::TestStore::start(
         "goal-hook-create",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = db.node.clone();
@@ -21,9 +21,7 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
     let mut hook =
         DefraSessionHook::with_identity(node.clone(), identity.did(), FailurePolicy::default())
             .with_goal_tool_authority(true, true)
-            .with_goal_tools(Arc::new(
-                gents_automation::goal::goal_tools::GoalToolAnswers,
-            ));
+            .with_goal_tools(Arc::new(gents_observe::goal::goal_tools::GoalToolAnswers));
     assert!(matches!(
         hook.on_completion_call(&user_text_message("start"), &[])
             .await,
@@ -56,7 +54,7 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
     );
     assert!(access
         .transact_readonly("test.hook_goal", |txn| {
-            Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+            Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                 txn,
                 identity.did(),
                 &session_id,
@@ -86,7 +84,7 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
     assert!(matches!(created, ToolCallHookAction::Skip { .. }));
     let goal = access
         .transact_readonly("test.hook_goal", |txn| {
-            Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+            Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                 txn,
                 identity.did(),
                 &session_id,
@@ -121,7 +119,7 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
     assert_eq!(
         access
             .transact_readonly("test.hook_goal", |txn| {
-                Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+                Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                     txn,
                     identity.did(),
                     &session_id,
@@ -177,7 +175,7 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
         ));
         let updated = access
             .transact_readonly("test.hook_goal", |txn| {
-                Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+                Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                     txn,
                     identity.did(),
                     &session_id,
@@ -237,7 +235,7 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
     assert_eq!(
         access
             .transact_readonly("test.hook_goal", |txn| {
-                Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+                Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                     txn,
                     identity.did(),
                     &session_id,
@@ -269,7 +267,7 @@ async fn control_tool_completion_failure_never_reauthorizes_dispatch() {
         );
     }
     for case in gents_lean_vocab::families::contracts_goal_create_committed::cases::<
-        gents_automation::goal::GoalCreateDisposition,
+        gents_observe::goal::GoalCreateDisposition,
     >() {
         let goal_case = &case.input;
         let args =
@@ -279,7 +277,7 @@ async fn control_tool_completion_failure_never_reauthorizes_dispatch() {
             for inject in [false, true] {
                 let db = gents_store::test_support::TestStore::start(
                     "goal-dispatch-replay",
-                    gents_automation::lifecycle_hooks::composition(),
+                    gents_observe::lifecycle_hooks::composition(),
                 )
                 .await;
                 let node = db.node.clone();
@@ -289,7 +287,7 @@ async fn control_tool_completion_failure_never_reauthorizes_dispatch() {
                     DefraSessionHook::with_identity(node.clone(), identity.did(), policy)
                         .with_goal_tool_authority(goal_case.goal_tools, goal_case.goal_create)
                         .with_goal_tools(Arc::new(
-                            gents_automation::goal::goal_tools::GoalToolAnswers,
+                            gents_observe::goal::goal_tools::GoalToolAnswers,
                         ));
                 assert!(matches!(
                     hook.on_completion_call(&user_text_message("Create a goal"), &[])
@@ -309,7 +307,7 @@ async fn control_tool_completion_failure_never_reauthorizes_dispatch() {
                 let mutations = trace.len();
                 let goal = access
                     .transact_readonly("test.hook_control_goal", |txn| {
-                        Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+                        Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                             txn,
                             identity.did(),
                             &session,
@@ -318,8 +316,8 @@ async fn control_tool_completion_failure_never_reauthorizes_dispatch() {
                     .await
                     .unwrap();
                 case.check(match goal {
-                    Some(_) => gents_automation::goal::GoalCreateDisposition::Fresh,
-                    None => gents_automation::goal::GoalCreateDisposition::Denied,
+                    Some(_) => gents_observe::goal::GoalCreateDisposition::Fresh,
+                    None => gents_observe::goal::GoalCreateDisposition::Denied,
                 });
                 let goal = goal.expect("the control effect committed before completion");
                 assert_eq!(goal.objective, goal_case.objective);
@@ -347,7 +345,7 @@ async fn control_tool_completion_failure_never_reauthorizes_dispatch() {
                     }
                     let after = access
                         .transact_readonly("test.hook_control_goal", |txn| {
-                            Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+                            Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                                 txn,
                                 identity.did(),
                                 &session,

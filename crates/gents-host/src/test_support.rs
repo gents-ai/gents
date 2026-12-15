@@ -192,9 +192,9 @@ pub async fn served_node(
     serve(builder, None).await
 }
 
-/// [`served_node`] that also serves the runtime's client routes, Agent
-/// identity provisioning and agent admission facts, through the owner a home
-/// serves them with. `runtime` is the identity `builder` names as the node's.
+/// [`served_node`] that also serves the runtime's public status and its client
+/// routes, Agent identity provisioning and agent admission facts, through the
+/// owner a home serves them with. `runtime` is the identity `builder` names as the node's.
 pub async fn served_runtime_node(
     builder: defra_node::NodeBuilder,
     runtime: std::sync::Arc<dyn gents_store::identity::NodeIdentity>,
@@ -210,10 +210,14 @@ async fn serve(
     let graphql = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
     let mut http = gents::defra_node::HttpConfig::with_listener(listener).unwrap();
     let served = gents_store::local::home::ServedNode::default();
-    if runtime.is_some() {
-        http = http.with_authenticated_routes(gents::runtime::embedded::agent_identity_routes(
-            served.clone(),
-        ));
+    if let Some(runtime) = &runtime {
+        http = http
+            .with_extra_routes(gents_store::test_support::local_authentication_route(
+                runtime.clone(),
+            ))
+            .with_authenticated_routes(gents::runtime::embedded::agent_identity_routes(
+                served.clone(),
+            ));
     }
     let node = builder
         .with_node_acp_enabled()
@@ -242,7 +246,7 @@ pub fn user_endpoint(
     graphql: &str,
     user: &dyn gents_store::identity::NodeIdentity,
 ) -> gents_store::config_client::GraphqlEndpoint {
-    gents_automation::lifecycle_hooks::compose_endpoint(
+    gents_observe::lifecycle_hooks::compose_endpoint(
         gents_store::config_client::GraphqlEndpoint::as_principal(graphql, user.did())
             .with_client_signing_capability(user.client_signing_capability().unwrap())
             .unwrap()
@@ -774,9 +778,25 @@ pub async fn pipe_websocket(
 }
 
 pub fn pack_fixture_dir(name: &str) -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../gents/tests/fixtures/packs")
-        .join(name)
+    let candidates = ["NEXTEST_WORKSPACE_ROOT", "CARGO_MANIFEST_DIR"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(std::path::PathBuf::from)
+        .chain(std::env::current_dir().ok())
+        .chain(
+            std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)),
+        );
+    for root in candidates {
+        for ancestor in root.ancestors() {
+            let candidate = ancestor.join("crates/gents/tests/fixtures/packs");
+            if candidate.is_dir() {
+                return candidate.join(name);
+            }
+        }
+    }
+    panic!("could not locate workspace root containing crates/gents/tests/fixtures/packs");
 }
 
 pub mod cli {

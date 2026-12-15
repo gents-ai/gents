@@ -39,6 +39,34 @@ pub async fn outdated_packs_on(
     registry: Option<&str>,
 ) -> Result<Vec<Value>> {
     let installed = gents_pack::pack::installed_packs(home, node).await?;
+    evaluate_outdated_packs(home, installed, registry).await
+}
+
+/// Evaluates registry freshness for locally installed packs merged with
+/// pre-read node installations (e.g. read by a desktop client holding the
+/// operator's User signing key).
+pub async fn outdated_packs_with_installed(
+    home: Option<&std::path::Path>,
+    node_installed: Vec<gents_protocol::operations::pack::InstalledPack>,
+    registry: Option<&str>,
+) -> Result<Vec<Value>> {
+    let mut packs = std::collections::BTreeMap::new();
+    if let Some(home) = home {
+        for pack in gents_pack::pack::installed_packs(Some(home), None).await? {
+            packs.insert(pack.coordinate.clone(), pack);
+        }
+    }
+    for pack in node_installed {
+        packs.insert(pack.coordinate.clone(), pack);
+    }
+    evaluate_outdated_packs(home, packs.into_values().collect(), registry).await
+}
+
+async fn evaluate_outdated_packs(
+    home: Option<&std::path::Path>,
+    installed: Vec<gents_protocol::operations::pack::InstalledPack>,
+    registry: Option<&str>,
+) -> Result<Vec<Value>> {
     let client = RegistryClient::new(resolve_registry_url_for_home(registry, home));
     let runtime = core_packs::runtime_release();
     let mut report = Vec::new();

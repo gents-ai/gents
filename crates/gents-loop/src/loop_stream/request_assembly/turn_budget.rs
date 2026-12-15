@@ -320,6 +320,15 @@ async fn reduce_and_rebuild(
 fn turn_compaction_failure(
     error: super::super::TurnCompactionError,
 ) -> crate::error::LoopStreamError {
+    if super::super::ProviderConfigurationGuardError::in_chain(&error).is_some() {
+        return crate::provider::error::loop_verdict_error(
+            crate::error::LoopVerdict::ConfigurationUnavailable,
+            format!(
+                "per-turn provider-input compaction failed: {}",
+                ErrorChain(&error)
+            ),
+        );
+    }
     if matches!(
         error,
         super::super::TurnCompactionError::Compaction(

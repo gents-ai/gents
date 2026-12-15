@@ -581,7 +581,7 @@ async fn unavailable_goal_attribution_stops_the_provider_before_another_turn() {
     let hook = hook
         .with_goal_tool_authority(true, true)
         .with_goal_tools(std::sync::Arc::new(
-            gents_automation::goal::goal_tools::GoalToolAnswers,
+            gents_observe::goal::goal_tools::GoalToolAnswers,
         ));
     let model = scripted(vec![
         vec![
@@ -847,7 +847,7 @@ async fn spawn_process_rejects_unadvertised_arguments_before_spawned_admission()
             "background-argument-wire",
             registry,
             Default::default(),
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let node = fixture.db.node.clone();

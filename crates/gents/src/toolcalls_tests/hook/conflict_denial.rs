@@ -31,7 +31,7 @@ async fn an_admission_that_loses_every_attempt_is_refused_and_the_turn_goes_on()
     ))];
     let registry = BackgroundToolRegistry::from_config(
         tools,
-        &gents_tools::surface::BackgroundToolConfig {
+        &gents_session::surface_root::selection::BackgroundToolConfig {
             allowlist: vec!["held_1".into()],
             ..Default::default()
         },
@@ -41,7 +41,7 @@ async fn an_admission_that_loses_every_attempt_is_refused_and_the_turn_goes_on()
         "conflict-denial",
         registry,
         executions.clone(),
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let hook = &fixture.hook;
@@ -116,14 +116,14 @@ async fn an_admission_that_loses_every_attempt_is_refused_and_the_turn_goes_on()
 async fn a_result_that_loses_every_attempt_is_settled_and_not_repeatable() {
     let registry = BackgroundToolRegistry::from_config(
         Vec::new(),
-        &gents_tools::surface::BackgroundToolConfig::default(),
+        &gents_session::surface_root::selection::BackgroundToolConfig::default(),
     );
     let executions = BackgroundExecutionRegistry::default().with_release_wait(STALL_CEILING);
     let fixture = budget_hook_fixture(
         "conflict-result",
         registry,
         executions,
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let hook = &fixture.hook;
@@ -195,13 +195,13 @@ async fn a_result_that_loses_every_attempt_is_settled_and_not_repeatable() {
 async fn a_pending_call_that_loses_its_start_is_settled() {
     let registry = BackgroundToolRegistry::from_config(
         Vec::new(),
-        &gents_tools::surface::BackgroundToolConfig::default(),
+        &gents_session::surface_root::selection::BackgroundToolConfig::default(),
     );
     let fixture = budget_hook_fixture(
         "conflict-pending",
         registry,
         BackgroundExecutionRegistry::default(),
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let hook = &fixture.hook;

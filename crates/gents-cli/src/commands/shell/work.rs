@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Local, NaiveDate};
 use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
 use gents_observe::client_projection::store::ClientStore;
+use gents_observe::job_view::view::{list_jobs, JobFilter, StateFilter};
 use gents_protocol::job::{
     JobChildState, JobPauseReason, JobPhaseState, JobReadError, JobState, JobView,
 };
@@ -12,7 +13,6 @@ use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::mailbox::MailboxItem;
 use gents_shell::source::{Answer, BackgroundCall, Day, Job, JobEnd, MailboxEntry, Prompt};
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
-use gents_toolcalls::background::job::view::{list_jobs, JobFilter, StateFilter};
 
 use crate::commands::background::{load_background_tool_calls, BackgroundToolCallRow};
 

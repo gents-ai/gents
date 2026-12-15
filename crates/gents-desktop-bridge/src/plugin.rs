@@ -152,6 +152,7 @@ where
             tauri_commands::chat::desktop_goal_submission_recover,
             tauri_commands::chat::desktop_goal_submission_resume,
             tauri_commands::chat::desktop_goal_submission_acknowledge,
+            tauri_commands::chat::desktop_submission_withdraw,
             tauri_commands::chat::desktop_session_fork_before_message,
             tauri_commands::chat::desktop_session_rename,
             tauri_commands::chat::desktop_session_archive,
@@ -319,7 +320,13 @@ mod tests {
                     cmd: "desktop_set_selected_node".into(),
                     callback: tauri::ipc::CallbackFn(0),
                     error: tauri::ipc::CallbackFn(1),
-                    url: "http://tauri.localhost".parse().unwrap(),
+                    url: if cfg!(any(windows, target_os = "android")) {
+                        "http://tauri.localhost"
+                    } else {
+                        "tauri://localhost"
+                    }
+                    .parse()
+                    .unwrap(),
                     body: InvokeBody::Json(serde_json::json!({"nodeDid": "did:stale"})),
                     headers: Default::default(),
                     invoke_key: tauri::test::INVOKE_KEY.to_string(),

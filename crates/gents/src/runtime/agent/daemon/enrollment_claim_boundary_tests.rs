@@ -109,7 +109,7 @@ async fn enrollment_authority_reloads_each_generation_and_cross_actor_claims_sta
         Arc::new(KeyIdentity::load_or_create(member_dir.path().join("member.key"), None).unwrap());
     let node_db = gents_store::test_support::TestStore::start(
         "enrollment-authority-reloads-each-genera",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();

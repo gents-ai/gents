@@ -23,11 +23,14 @@ use tauri::{AppHandle, Emitter, Runtime};
 
 /// A store refusal the launch-time repair does not own: a missing store key
 /// is set aside by the repair instead of shown as an incompatible home.
+pub(super) fn requires_store_recovery(kind: &IncompatibleStoreKind) -> bool {
+    *kind != IncompatibleStoreKind::MissingStoreKey
+}
+
 pub(super) fn store_refusal(
     exit: &gents_service::native_service::ServiceExit,
 ) -> Option<IncompatibleStoreKind> {
-    exit.refused_store()
-        .filter(|kind| *kind != IncompatibleStoreKind::MissingStoreKey)
+    exit.refused_store().filter(requires_store_recovery)
 }
 
 pub(super) fn clear_stale_store_refusal(

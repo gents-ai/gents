@@ -1,4 +1,3 @@
-use gents_store::config_client::GraphqlEndpoint;
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
@@ -11,8 +10,8 @@ use crate::cli::args::RequestShowArgs;
 use crate::cli::output_format::OutputFormat;
 use crate::operation_failure::OperationFailure;
 use crate::request_helpers::{request_output_envelope, request_ref};
-use crate::{print_json, resolve_request_id};
-use gents_service::home_state::{resolve_graphql_endpoint, resolve_node_did};
+use crate::{print_json, resolve_config_access, resolve_request_id};
+use gents_service::home_state::resolve_node_did;
 
 use super::show_text::render_request_show_text;
 use super::show_tools::{
@@ -25,11 +24,11 @@ use super::show_views::{
 };
 
 pub(crate) async fn request_show(args: RequestShowArgs) -> Result<()> {
-    let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
+    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
     let node_did = resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?;
     let request_id =
         resolve_request_id(args.request_id.as_deref(), args.request_id_flag.as_deref())?;
-    let snapshot = load_request_show_snapshot(&graphql, &node_did, &request_id).await?;
+    let snapshot = load_request_show_snapshot(access, &node_did, &request_id).await?;
     match args.output.ensure_supported(
         "utils debug request show",
         &[OutputFormat::Text, OutputFormat::Json],
@@ -50,11 +49,10 @@ pub(crate) async fn request_show(args: RequestShowArgs) -> Result<()> {
 }
 
 async fn load_request_show_snapshot(
-    graphql: &GraphqlEndpoint,
+    access: ConfigAccess,
     node_did: &str,
     request_id: &str,
 ) -> Result<RequestShowSnapshot> {
-    let access = ConfigAccess::Graphql(graphql.clone());
     let canonical_request =
         gents_session::operations::request::get(&access, &request_ref(node_did, request_id))
             .await
@@ -99,7 +97,7 @@ async fn load_request_show_snapshot(
 
     let request_terminal = canonical_request.is_terminal();
     let request_node_did = canonical_request.node_did.unwrap_or_default();
-    let blocked = gents_automation::goal::blocked_turn::blocked_turn(
+    let blocked = gents_observe::goal::blocked_turn::blocked_turn(
         &access,
         &request_node_did,
         request_id,
@@ -109,7 +107,12 @@ async fn load_request_show_snapshot(
         tracing::warn!(request_id, error = %format!("{error:#}"), "blocked turn unreadable");
         None
     });
-    let liveness = crate::commands::status::load_liveness_value(graphql, &request_node_did).await;
+    let liveness = match &access {
+        ConfigAccess::Graphql(graphql) => {
+            crate::commands::status::load_liveness_value(graphql, &request_node_did).await
+        }
+        ConfigAccess::Local(_) => Value::Null,
+    };
     let active_tool_calls = active_tool_call_keys(&liveness);
     let native_executors_available = liveness
         .get("active_native_executors_available")

@@ -130,15 +130,15 @@ fn scenario_allowed_folders_are_written_inside_the_tool_root() {
     let root = root.path().canonicalize().unwrap();
     assert!(root.join("out").is_dir(), "a missing folder is made");
     assert_eq!(
-        gents_pack::plugin::allowed::list(home.path()).unwrap(),
+        gents_documents::plugin_allowed::list(home.path()).unwrap(),
         vec![
-            gents_pack::plugin::allowed::AllowedDir {
+            gents_documents::plugin_allowed::AllowedDir {
                 path: root.join("data"),
-                access: gents_pack::pack::BindAccess::Read,
+                access: gents_protocol::operations::pack::BindAccess::Read,
             },
-            gents_pack::plugin::allowed::AllowedDir {
+            gents_documents::plugin_allowed::AllowedDir {
                 path: root.join("out"),
-                access: gents_pack::pack::BindAccess::ReadWrite,
+                access: gents_protocol::operations::pack::BindAccess::ReadWrite,
             },
         ]
     );

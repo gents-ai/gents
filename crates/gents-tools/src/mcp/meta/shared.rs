@@ -62,7 +62,7 @@ impl MetaToolContext {
             self.mcp_pool.list_tools_with_limits(
                 service_id,
                 &service.endpoint,
-                service.outbound_node_did(self),
+                outbound_node_did(service, self),
                 connect,
                 discovery,
             ),
@@ -304,10 +304,11 @@ impl StructuredToolError {
 
 pub(super) use crate::mcp::registry::{resolve_mcp_service as resolve_service, ResolvedMcpService};
 
-impl ResolvedMcpService {
-    pub(super) fn outbound_node_did<'a>(&self, ctx: &'a MetaToolContext) -> Option<&'a str> {
-        self.send_node_did.then_some(ctx.node_did.as_str())
-    }
+pub(super) fn outbound_node_did<'a>(
+    service: &ResolvedMcpService,
+    ctx: &'a MetaToolContext,
+) -> Option<&'a str> {
+    service.send_node_did.then_some(ctx.node_did.as_str())
 }
 
 pub(super) async fn lookup_service(

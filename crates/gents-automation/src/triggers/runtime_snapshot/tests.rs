@@ -3,9 +3,8 @@ use std::sync::Arc;
 
 use super::*;
 use gents_documents::{AgentToolConfig, ConcurrencyMode, FileToolMode, ScheduleCadence};
-use gents_tools::surface::{
-    AgentToolSurfaceConfig, ResolvedToolSelection, RuntimeToolAvailability, ToolCeiling,
-};
+use gents_session::surface_root::selection::ResolvedToolSelection;
+use gents_tools::surface::{AgentToolSurfaceConfig, RuntimeToolAvailability, ToolCeiling};
 
 fn fingerprint_tool_surface(lsp_config: Option<String>) -> Arc<ToolSurface> {
     let enable_lsp = lsp_config.is_some();

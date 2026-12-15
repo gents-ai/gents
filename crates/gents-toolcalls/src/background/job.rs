@@ -10,7 +10,8 @@ pub mod origin;
 pub mod promote;
 pub mod records;
 pub mod recovery;
-pub mod view;
+#[cfg(test)]
+mod view_tests;
 
 #[cfg(test)]
 mod pushdown_tests;

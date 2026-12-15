@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::background::job::view::{load_job_view, JobKey};
+use gents_observe::job_view::view::{load_job_view, JobKey};
 use gents_pack::pack::authoring::scaffold::{scaffold, ScaffoldInput};
 use gents_pack::pack::authoring::template::Template;
 use gents_pack::plugin::{PluginBudget, PluginVerdict};
@@ -215,7 +215,7 @@ pub async fn load_dynamic_run(
     let targets = effective_targets(&children, &policy.dynamic_targets, &ceiling.targets);
     let node = &view.scope.node_did;
     let mut shipped = Vec::new();
-    for pack in gents_pack::pack::list_installed_packs(access, node)
+    for pack in gents_documents::views::packs::list_installed_packs(access, node)
         .await
         .map_err(unreadable)?
     {

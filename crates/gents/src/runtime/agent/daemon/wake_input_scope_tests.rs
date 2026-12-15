@@ -734,7 +734,7 @@ async fn generated_goal_wake_receipts_scope_claims_and_exact_acknowledgement() {
                         .iter()
                         .all(|notice| notice.scope.kind == "referenced")
                 {
-                    assert!(gents_automation::goal::load_request_assignment(
+                    assert!(gents_observe::goal::load_request_assignment(
                         access,
                         sources.values().next().unwrap()
                     )
@@ -779,7 +779,7 @@ async fn generated_goal_wake_receipts_scope_claims_and_exact_acknowledgement() {
                             response["data"]["AgentRequest"][0].clone(),
                         )
                         .unwrap();
-                        let created = gents_automation::goal::create_goal_for_request_from_access(
+                        let created = gents_observe::goal::create_goal_for_request_from_access(
                             &node,
                             Some(access),
                             &caller,
@@ -924,7 +924,7 @@ async fn claimed_background_wake_reads_user_session_as_selected_agent() {
         name: "wake-agent-observation".into(),
         await_mode: AwaitMode::Background,
         start_running: false,
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await
@@ -1009,7 +1009,7 @@ async fn private_session_runtime_paths_match_lean_actor_authority() {
         name: "runtime-actor-authority".into(),
         await_mode: AwaitMode::Background,
         start_running: false,
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await

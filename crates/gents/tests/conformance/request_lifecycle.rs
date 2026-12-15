@@ -227,7 +227,7 @@ async fn drive_request_legal_transition(
                     .agent_access
                     .transact_write("test.supersede_before_workspace_binding", |txn| {
                         Box::pin(async move {
-                            gents_automation::triggers::engine::durable::supersede_trigger_requests_in_txn(
+                            gents_observe::triggers::engine::durable::supersede_trigger_requests_in_txn(
                                 txn,
                                 node_did,
                                 "conformance-trigger",

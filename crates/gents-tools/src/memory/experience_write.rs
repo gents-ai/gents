@@ -24,7 +24,7 @@ use super::{
 pub(crate) struct AttemptContext<'a> {
     pub node_did: &'a str,
     pub agent_did: &'a str,
-    pub embedder: &'a gents_memory_embed::StaticEmbedder,
+    pub embedder: &'a super::embedder::StaticEmbedder,
     pub request_id: Option<&'a str>,
     pub session_id: Option<&'a str>,
     pub correlation: Option<&'a str>,

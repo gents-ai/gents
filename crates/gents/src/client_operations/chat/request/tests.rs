@@ -3,8 +3,8 @@ use gents_protocol::request_admission::AgentRequestAdmissionRecord;
 use gents_store::graphql::escape_graphql_string;
 use uuid::Uuid;
 
-use super::prepare::{prepare_request_submission, RequestSubmission};
 use super::*;
+use super::{prepare_request_submission, RequestSubmission};
 
 #[nuclei::test(threads = 4)]
 async fn goal_backed_desktop_submission_commits_goal_claim_and_signed_request_together(
@@ -47,7 +47,7 @@ async fn goal_backed_desktop_submission_commits_goal_claim_and_signed_request_to
             options,
         )
         .await?;
-        gents_automation::operations::goal::start(
+        gents_observe::operations::goal::start(
             &access,
             node_did,
             &gents_protocol::operations::goal::GoalStartInput {

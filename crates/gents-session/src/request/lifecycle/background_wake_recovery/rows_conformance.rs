@@ -280,7 +280,7 @@ async fn replay(
         None => panic!("every modeled wake names its queue"),
     };
     let wake_request = format!("{session}-901");
-    let wake_input = RequestInput {
+    let wake_input: RequestInput = RequestInput {
         queue: Some(RequestQueue {
             delivery: Default::default(),
             position: None,

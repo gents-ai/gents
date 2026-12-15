@@ -392,5 +392,45 @@ impl Default for BackgroundLimit {
     }
 }
 
+/// The job state of a plugin job row: the native mirror of Lean
+/// `JobState.of` (`Proofs/ToolCalls/PluginJob/Types.lean`). `job_progress.state` alone
+/// is not the state of an ended row, because a settle rewrites it only for a
+/// pause or an await.
+pub fn job_state(
+    lifecycle: crate::tool_call::ToolCallState,
+    progress: Option<&JobProgress>,
+) -> JobState {
+    match lifecycle {
+        crate::tool_call::ToolCallState::Pending | crate::tool_call::ToolCallState::Running => {
+            JobState::Running
+        }
+        crate::tool_call::ToolCallState::Completed => progress
+            .map(|progress| progress.state)
+            .filter(|state| matches!(state, JobState::Paused | JobState::AwaitingUser))
+            .unwrap_or(JobState::Completed),
+        crate::tool_call::ToolCallState::Failed => JobState::Failed,
+        crate::tool_call::ToolCallState::TimedOut => JobState::TimedOut,
+        crate::tool_call::ToolCallState::Cancelled => JobState::Cancelled,
+    }
+}
+
+/// The `gents automation job` calls that follow a job in `state`. How a paused or failed
+/// run is resumed is the plugin's own contract (its TOOL.md), not the host's.
+pub fn next_calls(state: JobState, address: &str) -> Vec<String> {
+    match state {
+        JobState::Running => vec![
+            format!("gents automation job watch {address}"),
+            format!("gents automation job stop {address}"),
+        ],
+        JobState::Paused | JobState::AwaitingUser => vec![
+            format!("gents automation job show {address}"),
+            format!("gents automation job stop {address}"),
+        ],
+        JobState::Completed | JobState::Failed | JobState::Cancelled | JobState::TimedOut => {
+            vec![format!("gents automation job show {address}")]
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

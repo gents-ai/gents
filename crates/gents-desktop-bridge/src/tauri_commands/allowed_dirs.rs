@@ -1,7 +1,7 @@
 pub use crate::plugin_access::{AllowedFoldersView, PluginApprovalView, PluginApprovalsView};
-use gents_pack::pack::BindAccess;
-use gents_pack::plugin::allowed;
-use gents_tools::plugin::approval;
+use gents_documents::plugin_allowed as allowed;
+use gents_protocol::operations::pack::BindAccess;
+use gents_session::plugin_approval as approval;
 use tauri::{Runtime, State, WebviewWindow};
 
 use crate::state::DesktopAppState;
@@ -41,7 +41,9 @@ pub fn desktop_allowed_dirs_add(
     state: State<'_, DesktopAppState>,
 ) -> Result<AllowedFoldersView, BridgeError> {
     let home = home(&state)?;
-    let access: BindAccess = access.parse().map_err(failed)?;
+    let access: BindAccess = access.parse().map_err(
+        |error: gents_protocol::operations::pack::InvalidBindAccess| failed(error.into()),
+    )?;
     allowed::add(&home, std::path::Path::new(&path), access).map_err(failed)?;
     view(&home)
 }

@@ -25,7 +25,7 @@ fn generated_run_addressing_matches_lean() {
 async fn watched_collections_resolves_grouped_event_group_state_to_event_source_collection() {
     let db = gents_store::test_support::TestStore::start(
         "eval-runs-grouped-source",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let owner = db.node_identity.did().to_owned();

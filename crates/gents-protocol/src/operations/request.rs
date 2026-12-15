@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::NextCall;
-use crate::request_input::{QueueDelivery, RequestInput};
+use crate::request_input::{QueueDelivery, RequestAttachment, RequestInput};
 use crate::request_lifecycle::RequestLifecycleState;
 
 /// Lean `SessionOperations.DeliveryChoice`.
@@ -53,7 +53,7 @@ pub struct MessageSendInput {
     pub agent_did: Option<String>,
     pub request_id: Option<String>,
     pub content: String,
-    pub input: RequestInput,
+    pub input: RequestInput<RequestAttachment>,
     pub delivery: DeliveryChoice,
     pub valid_until: Option<DateTime<Utc>>,
     pub mailbox_item_id: Option<String>,
@@ -70,7 +70,7 @@ pub struct MessageSendRoute {
 pub struct MessageSendBody {
     pub agent_did: Option<String>,
     pub content: String,
-    pub input: RequestInput,
+    pub input: RequestInput<RequestAttachment>,
     pub delivery: DeliveryChoice,
     pub valid_until: Option<DateTime<Utc>>,
     pub mailbox_item_id: Option<String>,

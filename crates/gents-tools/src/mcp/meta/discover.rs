@@ -431,6 +431,7 @@ mod tests {
                 node: Arc::clone(&node),
                 actor: context.actor.clone(),
                 documents: Vec::new(),
+                summary_inference_doc_ids: Vec::new(),
             },
         );
         let tool = DiscoverToolsTool::new(context);

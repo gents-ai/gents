@@ -14,7 +14,7 @@ async fn watcher_routes_native_private_requests_as_their_selected_agents() {
     let user = KeyIdentity::load_or_create(home.path().join("user.key"), None).unwrap();
     let (db, runtime) = serve_client_node(
         "watcher-routes-native-private-requests-a",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let runtime: Arc<dyn NodeIdentity> = Arc::new(runtime);
@@ -331,9 +331,9 @@ async fn watcher_routes_native_private_requests_as_their_selected_agents() {
 #[nuclei::test]
 async fn client_tool_control_claim_rechecks_native_authority_and_retains_committed_claim() {
     use gents_protocol::tool_call::AwaitMode;
+    use gents_session::tool_control::client::{prepare, read_receipt, submit};
     use gents_toolcalls::call::control::client::{
-        claim, claim_paused, claim_unavailable, execute_claimed, prepare, read_receipt,
-        recover_claim, submit, ClaimPause,
+        claim, claim_paused, claim_unavailable, execute_claimed, recover_claim, ClaimPause,
     };
     use gents_toolcalls::call::lifecycle::admission_fixture::{
         publish_accepted_on_claimed_request, AcceptedFixtureCall,
@@ -373,7 +373,7 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
         KeyIdentity::load_or_create(home.path().join("collaborator.key"), None).unwrap();
     let (db, runtime) = serve_client_node(
         "client-tool-control-claim-rechecks-nativ",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let runtime: Arc<dyn NodeIdentity> = Arc::new(runtime);
@@ -706,7 +706,7 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
             "process_stop"
         )
         .await,
-        Err(gents_toolcalls::call::control::client::ClientControlError::NotFound)
+        Err(gents_session::tool_control::client::ClientControlError::NotFound)
     ));
     let signed = prepare(
         &user_access,
@@ -722,11 +722,11 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
     tampered.action = "job_stop".into();
     assert!(matches!(
         submit(&user_access, &tampered).await,
-        Err(gents_toolcalls::call::control::client::ClientControlError::NotAuthorized)
+        Err(gents_session::tool_control::client::ClientControlError::NotAuthorized)
     ));
     assert!(matches!(
         submit(&collaborator_access, &signed).await,
-        Err(gents_toolcalls::call::control::client::ClientControlError::NotAuthorized)
+        Err(gents_session::tool_control::client::ClientControlError::NotAuthorized)
     ));
     fn intent_row(
         intent: &gents_protocol::process_control::ToolControlIntent,
@@ -1263,7 +1263,7 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
 #[nuclei::test]
 async fn concurrent_submissions_of_one_tool_control_intent_save_one_intent() {
     use gents_protocol::tool_call::AwaitMode;
-    use gents_toolcalls::call::control::client::{prepare, submit, ClientControlError};
+    use gents_session::tool_control::client::{prepare, submit, ClientControlError};
     use gents_toolcalls::call::lifecycle::admission_fixture::{
         publish_accepted_on_claimed_request, AcceptedFixtureCall,
     };
@@ -1272,7 +1272,7 @@ async fn concurrent_submissions_of_one_tool_control_intent_save_one_intent() {
     let user = KeyIdentity::load_or_create(home.path().join("user.key"), None).unwrap();
     let (db, runtime) = serve_client_node(
         "concurrent-tool-control-intent-submissi",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let runtime: Arc<dyn NodeIdentity> = Arc::new(runtime);

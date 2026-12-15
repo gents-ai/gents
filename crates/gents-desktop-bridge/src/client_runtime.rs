@@ -1,7 +1,7 @@
 mod access;
 mod authored_delivery;
 mod home_recovery;
-pub use authored_delivery::SavedForDelivery;
+pub use authored_delivery::{SavedForDelivery, SubmissionWithdrawal};
 mod bootstrap;
 mod context_details;
 mod file_inventory;

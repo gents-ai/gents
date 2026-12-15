@@ -50,7 +50,7 @@ async fn only_a_host_call_plugin_adds_the_process_tools() {
         let mut expected = names[0].clone();
         expected.push("plugin".to_owned());
         let process_tools = gents_tools::native::background_tool_names(
-            &gents_tools::surface::BackgroundToolConfig {
+            &gents_session::surface_root::selection::BackgroundToolConfig {
                 allowlist: vec!["plugin".to_owned()],
                 timeouts: Default::default(),
                 limit: Default::default(),

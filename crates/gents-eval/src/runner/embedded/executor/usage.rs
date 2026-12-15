@@ -120,40 +120,72 @@ pub(in crate::runner::embedded) struct TrialCharge {
     pub(in crate::runner::embedded) reported_output_tokens: u64,
 }
 
-/// Reads the trial's own requests, inference calls, and tool calls through
-/// authenticated `access`, scoped strictly to `scope`'s causal lineage.
-pub(in crate::runner::embedded) async fn trial_rows(
+fn inference_call_query() -> Query<fields::inference_call::Doc> {
+    use fields::inference_call as call;
+    Query::select(
+        Selection::doc_id()
+            .field(call::CALL_ID)
+            .field(call::REQUEST_ID)
+            .field(call::REQUEST_DOC_ID)
+            .field(call::SESSION_ID)
+            .field(call::AGENT_DID)
+            .field(call::NODE_DID)
+            .field(call::CALL_KIND)
+            .field(call::CALL_SEQ)
+            .field(call::QUEUED_AT)
+            .field(call::STARTED_AT)
+            .field(call::ENDED_AT)
+            .field(call::FIRST_TOKEN_AT)
+            .field(call::PROMPT_TOKENS)
+            .field(call::COMPLETION_TOKENS)
+            .field(call::CACHED_INPUT_TOKENS)
+            .field(call::CACHE_CREATION_INPUT_TOKENS)
+            .field(call::REASONING_OUTPUT_TOKENS)
+            .field(call::CONTEXT_ACCOUNTING_JSON),
+    )
+}
+
+/// Reads the trial's own requests and inference calls without fetching tool rows.
+pub(in crate::runner::embedded) async fn trial_call_rows(
     access: &ConfigAccess,
     scope: &TrialScope,
-) -> Result<TrialRows> {
-    use fields::{agent_tool_call as tool, inference_call as call};
+) -> Result<(Vec<RequestRow>, Vec<CallRow>)> {
     let read = QuerySet::new()
         .plain(&agent_ref_query(&scope.node_did))
         .plain(&task_ref_query(&scope.node_did))
         .plain(&trigger_ref_query(&scope.node_did))
         .plain(&session_ref_query(&scope.node_did))
         .plain(&request_row_query())
-        .plain(&Query::select(
-            Selection::doc_id()
-                .field(call::CALL_ID)
-                .field(call::REQUEST_ID)
-                .field(call::REQUEST_DOC_ID)
-                .field(call::SESSION_ID)
-                .field(call::AGENT_DID)
-                .field(call::NODE_DID)
-                .field(call::CALL_KIND)
-                .field(call::CALL_SEQ)
-                .field(call::QUEUED_AT)
-                .field(call::STARTED_AT)
-                .field(call::ENDED_AT)
-                .field(call::FIRST_TOKEN_AT)
-                .field(call::PROMPT_TOKENS)
-                .field(call::COMPLETION_TOKENS)
-                .field(call::CACHED_INPUT_TOKENS)
-                .field(call::CACHE_CREATION_INPUT_TOKENS)
-                .field(call::REASONING_OUTPUT_TOKENS)
-                .field(call::CONTEXT_ACCOUNTING_JSON),
-        ))
+        .plain(&inference_call_query())
+        .render();
+    let response = access.read(&read).await?;
+    let data = response
+        .get("data")
+        .context("trial usage read omitted data")?;
+    let request_set = resolve_requests_from_data(access, scope, data).await?;
+    let all_calls: Vec<CallRow> = decode_rows(data, "InferenceCall")?;
+    let calls = deduplicate_calls(
+        all_calls
+            .into_iter()
+            .filter(|call| call_belongs_to_trial(call, &request_set, &scope.node_did)),
+    );
+    Ok((request_set.requests, calls))
+}
+
+/// Reads the trial's own requests, inference calls, and tool calls through
+/// authenticated `access`, scoped strictly to `scope`'s causal lineage.
+pub(in crate::runner::embedded) async fn trial_rows(
+    access: &ConfigAccess,
+    scope: &TrialScope,
+) -> Result<TrialRows> {
+    use fields::agent_tool_call as tool;
+    let read = QuerySet::new()
+        .plain(&agent_ref_query(&scope.node_did))
+        .plain(&task_ref_query(&scope.node_did))
+        .plain(&trigger_ref_query(&scope.node_did))
+        .plain(&session_ref_query(&scope.node_did))
+        .plain(&request_row_query())
+        .plain(&inference_call_query())
         .plain(&Query::select(
             Selection::doc_id()
                 .field(tool::TOOL_CALL_KEY)

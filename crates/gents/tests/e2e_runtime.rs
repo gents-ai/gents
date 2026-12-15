@@ -1,5 +1,7 @@
 #[path = "e2e_runtime/agent_workers.rs"]
 mod agent_workers;
+#[path = "e2e_runtime/attachment_paths.rs"]
+mod attachment_paths;
 #[cfg(unix)]
 #[path = "e2e_runtime/background_admission_contention.rs"]
 mod background_admission_contention;

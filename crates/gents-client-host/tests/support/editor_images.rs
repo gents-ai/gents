@@ -1,6 +1,9 @@
 use anyhow::{ensure, Context, Result};
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, StreamResponse};
-use gents_protocol::{request_input::RequestAttachment, request_lifecycle::RequestLifecycleState};
+use gents_protocol::{
+    request_input::{RequestAttachment, RequestInput},
+    request_lifecycle::RequestLifecycleState,
+};
 use gents_store::config_client::ConfigAccess;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -119,14 +122,17 @@ pub async fn verify(
         );
         let input = row.input.as_ref().context("typed image input")?;
         input.validate_attachments()?;
+        let (sent, _) = RequestInput {
+            attachments: if session == workspace_session {
+                vec![workspace_image.clone()]
+            } else {
+                images.clone()
+            },
+            ..Default::default()
+        }
+        .freeze()?;
         ensure!(
-            input.attachments
-                == if session == workspace_session {
-                    vec![workspace_image.clone()]
-                } else {
-                    images.clone()
-                }
-                && input.captured_context.is_empty(),
+            input.attachments == sent.attachments && input.captured_context.is_empty(),
             "native image input changed the frozen captures"
         );
         request_ids.push(row.request_id.clone());

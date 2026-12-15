@@ -2,8 +2,6 @@
 //! declares. Front ends call these; the owners below keep the behaviour, and
 //! none of them names this module.
 
-pub mod agent;
-pub mod mcp_service;
+#[cfg(test)]
+mod agent;
 pub mod request;
-pub mod skill;
-pub mod tools;

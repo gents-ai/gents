@@ -2,17 +2,17 @@ use std::sync::Arc;
 
 use crate::support::trial_store;
 use chrono::Utc;
-use gents_automation::goal::readiness_gate::GoalClaimedDecision;
-use gents_automation::goal::readiness_gate::GoalReconcileSettled;
-use gents_automation::goal::{
+use gents_automation::triggers::engine::goal_source::*;
+use gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
+use gents_observe::goal::readiness_gate::GoalClaimedDecision;
+use gents_observe::goal::readiness_gate::GoalReconcileSettled;
+use gents_observe::goal::{
     claim_continuation_from_access, claim_retry_continuation_from_access,
     gate_claimed_goal_continuation, seed_goal_from_access,
     stop_claimed_continuation_for_unavailable_agent_from_access,
     update_goal_fields_if_status_from_access, GoalAgentObservation, GoalDocument,
     MAX_INFRASTRUCTURE_RETRIES,
 };
-use gents_automation::triggers::engine::goal_source::*;
-use gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::node_readiness::{
     AgentReadinessEntry, AgentReadinessState, AgentReadinessUnavailableReason,
@@ -145,7 +145,7 @@ async fn agent_access(db: &TestStore) -> ConfigAccess {
 }
 
 async fn load_goal(db: &TestStore) -> GoalDocument {
-    gents_automation::goal::load_canonical_goal(&db.node, db.node_identity.did(), SESSION)
+    gents_observe::goal::load_canonical_goal(&db.node, db.node_identity.did(), SESSION)
         .await
         .unwrap()
         .unwrap()
@@ -449,7 +449,7 @@ async fn generated_claimed_readiness_cases_drive_goal_source() {
             native_observation,
             settled,
             child_exists,
-            &gents_automation::goal::GoalState::of(&before).unwrap(),
+            &gents_observe::goal::GoalState::of(&before).unwrap(),
         );
         let decision_name = match decision {
             GoalClaimedDecision::Materialize => "materialize",
@@ -755,10 +755,10 @@ async fn unclaimed_goal_follows_live_reconcile_status_and_modeled_readiness() {
     let controller = GoalSource::new(rx, db.node.clone(), CancellationToken::new())
         .with_runtime_status(status.clone());
     for case in gents_lean_vocab::families::contracts_goal_readiness_gate_served::cases::<
-        gents_automation::goal::GoalFailureCause,
+        gents_observe::goal::GoalFailureCause,
         String,
         String,
-        gents_automation::goal::GoalRequestTerminal,
+        gents_observe::goal::GoalRequestTerminal,
         GoalStatus,
     >() {
         let name = case.input.name.as_str();
@@ -819,7 +819,7 @@ async fn unclaimed_goal_follows_live_reconcile_status_and_modeled_readiness() {
         .unwrap();
         let current = agent_access
             .transact_readonly("test.goal_readiness.current", |txn| {
-                Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+                Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                     txn,
                     db.node_identity.did(),
                     SESSION,
@@ -838,7 +838,7 @@ async fn unclaimed_goal_follows_live_reconcile_status_and_modeled_readiness() {
         );
         let current = agent_access
             .transact_readonly("test.goal_readiness.after", |txn| {
-                Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+                Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                     txn,
                     db.node_identity.did(),
                     SESSION,
@@ -850,7 +850,7 @@ async fn unclaimed_goal_follows_live_reconcile_status_and_modeled_readiness() {
         let gate = match current.parsed_status() {
             Some(GoalStatus::Active)
                 if current.last_failure.as_deref().is_some_and(|v| {
-                    v.starts_with(gents_automation::goal::GOAL_READINESS_WAIT_PREFIX)
+                    v.starts_with(gents_observe::goal::GOAL_READINESS_WAIT_PREFIX)
                 }) =>
             {
                 "await_readiness"
@@ -878,7 +878,7 @@ async fn unclaimed_goal_follows_live_reconcile_status_and_modeled_readiness() {
                 .is_none());
             let repeated = agent_access
                 .transact_readonly("test.goal_readiness.repeated", |txn| {
-                    Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+                    Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                         txn,
                         db.node_identity.did(),
                         SESSION,

@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use gents_tools::native::{LastRequestContextSnapshot, SessionContextDetails};
+use gents_session::usage::{LastRequestContextSnapshot, SessionContextDetails};
 use nuclei::sync::Mutex;
 
 use super::ClientRuntime;
@@ -57,7 +57,7 @@ impl ClientRuntime {
                 return Ok(Some(details));
             }
         }
-        let details = gents_tools::native::load_session_context_details(
+        let details = gents_session::usage::load_session_context_details(
             access,
             node_did,
             requester_did,

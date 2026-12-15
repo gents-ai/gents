@@ -1,6 +1,6 @@
 use super::*;
-use crate::task_run::TaskRunOptions;
 use gents_session::session::output_render::ordered;
+use gents_session::task_run::TaskRunOptions;
 
 impl ConfigCommandTool {
     pub(super) async fn mcp_service(&self, argv: &[String]) -> Result<String> {

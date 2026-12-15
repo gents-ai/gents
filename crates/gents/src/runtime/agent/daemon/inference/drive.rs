@@ -10,7 +10,6 @@ use super::{
 use crate::runtime::agent::loop_stream::LoopStreamItem;
 use crate::runtime::agent::stream_processor::{processor_failure, StreamProcessor};
 use crate::turn::provider_input::ProviderInputProfile;
-use gents_inference::resolved::MaxTurnsProvenance;
 use gents_loop::error::LoopStreamError;
 use gents_loop::provider_call::admission;
 use gents_session::request::lifecycle::RequestLifecycle;
@@ -33,7 +32,8 @@ pub(super) struct StreamDrive<'a> {
     pub(super) request_deadline: RequestDeadline,
     pub(super) driven_deadline: Option<&'a nuclei::sync::Notify>,
     pub(super) terminal_failure_reason: &'a std::sync::Arc<std::sync::Mutex<Option<String>>>,
-    pub(super) max_turns_provenance: MaxTurnsProvenance,
+    pub(super) in_flight_selection:
+        &'a std::sync::Arc<super::super::in_flight_selection::InFlightSelection>,
     pub(super) capture:
         Option<&'a std::sync::Arc<gents_inference::rendered_request::scope::RequestCaptureScope>>,
 }
@@ -336,7 +336,7 @@ async fn finish_inference_stream(
         stream_writer,
         doc_id,
         request_deadline,
-        max_turns_provenance,
+        in_flight_selection,
         ..
     } = drive;
     if let Some(error) = stream_error {
@@ -344,15 +344,23 @@ async fn finish_inference_stream(
             .persist_received_partial_turn("persist errored assistant turn")
             .await
             .map_err(processor_failure)?;
-        let error_reason =
-            stream_failure_reason(&error.to_string(), error.cause(), max_turns_provenance);
-        if matches!(
-            error.loop_verdict(),
-            Some((gents_loop::error::LoopVerdict::BackendUnavailable, _))
-        ) {
-            return Ok(HandleRequestOutcome::BackendUnavailable(
-                anyhow::Error::new(error).context("agent stream failed"),
-            ));
+        let error_reason = stream_failure_reason(
+            &error.to_string(),
+            error.cause(),
+            in_flight_selection.max_turns_provenance(),
+        );
+        match error.loop_verdict() {
+            Some((gents_loop::error::LoopVerdict::BackendUnavailable, _)) => {
+                return Ok(HandleRequestOutcome::BackendUnavailable(
+                    anyhow::Error::new(error).context("agent stream failed"),
+                ));
+            }
+            Some((gents_loop::error::LoopVerdict::ConfigurationUnavailable, _)) => {
+                return Ok(HandleRequestOutcome::ConfigurationUnavailable(
+                    anyhow::Error::new(error).context("agent stream failed"),
+                ));
+            }
+            _ => {}
         }
         return Ok(HandleRequestOutcome::FailedAfterResponse(anyhow!(
             error_reason

@@ -1,7 +1,3 @@
-pub mod client;
-pub mod health;
+pub(crate) use gents_session::mcp::{health, pool, probe, registry};
 pub mod meta;
-pub mod pool;
-pub mod probe;
-pub mod registry;
 pub mod server;

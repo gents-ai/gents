@@ -629,9 +629,9 @@ mod tests {
         let outside = tempfile::tempdir().unwrap();
         let target = outside.path().join("in.json");
         std::fs::write(&target, "{}").unwrap();
-        let operator = gents_tools::plugin::approval::testing::Operator::answer(
+        let operator = gents_session::plugin_approval::testing::Operator::answer(
             home.path(),
-            gents_tools::plugin::approval::Answer::Once,
+            gents_session::plugin_approval::Answer::Once,
         )
         .await
         .unwrap();
@@ -691,7 +691,7 @@ mod tests {
         let prompt = operator.await.unwrap();
         assert!(prompt.contains("team/plugin"), "{prompt}");
         assert!(
-            gents_tools::plugin::approval::pending(home.path())
+            gents_session::plugin_approval::pending(home.path())
                 .unwrap()
                 .is_empty(),
             "the answered question is removed from the queue"

@@ -189,7 +189,7 @@ export function createMailboxActions({
 
   async function discardMailboxAnswer(itemId: string, requestId: string) {
     savedAnswer(itemId, requestId);
-    await delivery.discard(requestId);
+    return delivery.discard(requestId);
   }
 
   return {

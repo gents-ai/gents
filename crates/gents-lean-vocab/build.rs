@@ -98,7 +98,7 @@ fn generic(name: &str, parameters: &[String]) -> String {
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let path = manifest.join("families.schema.json");
-    println!("cargo:rerun-if-changed={}", path.display());
+    println!("cargo:rerun-if-changed=families.schema.json");
     let schema: BTreeMap<String, BTreeMap<String, Value>> =
         serde_json::from_str(&fs::read_to_string(&path).expect("family schema"))
             .expect("family schema JSON");

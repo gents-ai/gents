@@ -5,7 +5,7 @@ use std::process::Command as ProcessCommand;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
-use gents::client_runtime::{
+use gents_observe::client_runtime::{
     dangerously_overwrite_desktop_home, default_node_home, init_standard_local_runtime,
     render_human_summary, reset_desktop_runtime_state, DesktopInitOptions,
 };

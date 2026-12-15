@@ -400,7 +400,13 @@ fn restart_command_validates_reviewed_authority_through_tauri_ipc() {
             cmd: "desktop_managed_server_restart".into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "http://tauri.localhost".parse().expect("invoke URL"),
+            url: if cfg!(any(windows, target_os = "android")) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .expect("invoke URL"),
             body: InvokeBody::Json(serde_json::json!({
                 "request": {
                     "nodeName": "Workshop Agent",

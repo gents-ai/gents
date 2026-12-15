@@ -906,7 +906,7 @@ async fn install_workspace_root(cycle: &Cycle, root: &Path) {
         .into_iter()
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    gents_tools::surface::set_workspace_root_with_readers(
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
         &cycle.access,
         &cycle.owner,
         root.to_str().unwrap(),

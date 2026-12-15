@@ -775,7 +775,7 @@ async fn build_fails_closed_without_node_did() {
         None,
         &config(&["agent"]),
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     );
     assert!(
         tools.is_empty(),
@@ -797,7 +797,7 @@ async fn build_registers_gated_family() {
         None,
         &config(&["agent", "backend"]),
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     );
     assert_eq!(
         tools.len(),
@@ -847,7 +847,7 @@ async fn build_registers_gated_family() {
         None,
         &full_cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     );
     let full_def = full_tools[0].definition(String::new()).await;
     assert!(
@@ -891,7 +891,7 @@ async fn config_help_and_argument_guidance_cover_standalone_tools_pack_export_an
         None,
         &cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     );
     let tool = tools[0].as_ref();
     let call = |args: Value| async move {
@@ -1067,7 +1067,7 @@ async fn config_lists_emit_acp_scope_note_only_when_empty() {
         agent_home.node_identity.clone(),
         &cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build runtime self-config tool");
@@ -1175,7 +1175,7 @@ async fn config_lists_emit_acp_scope_note_only_when_empty() {
         agent_home.node_identity.clone(),
         &guest_cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build guest self-config tool");
@@ -1347,7 +1347,7 @@ async fn automation_inventory_lists_acp_readable_sibling_and_unattached_document
         agent_home.node_identity.clone(),
         &cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build runtime self-config tool");
@@ -1427,7 +1427,7 @@ async fn selected_agent_reads_scope_automation_to_selected_agent_under_invoker_a
         agent_home.node_identity.clone(),
         &cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build runtime self-config tool");
@@ -1680,7 +1680,7 @@ async fn config_options_accept_snake_case_and_reject_invalid_misplaced_and_dupli
         agent_home.node_identity.clone(),
         &cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build runtime self-config tool");
@@ -1863,7 +1863,7 @@ async fn config_options_marshal_boolean_switch_flags_for_agent_and_pack_commands
         agent_home.node_identity.clone(),
         &cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build runtime self-config tool");
@@ -2117,7 +2117,7 @@ async fn event_source_create_refuses_protected_collections() {
         agent_home.node_identity.clone(),
         &cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build runtime self-config tool");
@@ -2257,7 +2257,7 @@ async fn tools_get_resolves_semantic_tools_id_for_agent_did_and_warns_on_empty_r
         agent_home.node_identity.clone(),
         &cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build runtime self-config tool");
@@ -2422,7 +2422,7 @@ async fn grant_scoped_self_config_help_and_get_guidance_respect_grants() {
         agent_home.node_identity.clone(),
         &agent_only_cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build agent-only self-config tool");
@@ -2466,7 +2466,7 @@ async fn grant_scoped_self_config_help_and_get_guidance_respect_grants() {
         agent_home.node_identity.clone(),
         &tools_only_cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build tools-only self-config tool");
@@ -2539,7 +2539,7 @@ async fn backend_limits_and_accounts_respect_category_and_caller_acp() {
         agent_home.node_identity.clone(),
         &no_backend_cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build self-config without backend");
@@ -2566,7 +2566,7 @@ async fn backend_limits_and_accounts_respect_category_and_caller_acp() {
         agent_home.node_identity.clone(),
         &backend_cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build self-config with backend");
@@ -2758,7 +2758,7 @@ async fn task_authoring_refuses_command_and_gates_hooks_on_host_bash_write() {
         agent_home.node_identity.clone(),
         &no_bash_cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build non-bash self-config tool");
@@ -2814,7 +2814,7 @@ async fn task_authoring_refuses_command_and_gates_hooks_on_host_bash_write() {
         agent_home.node_identity.clone(),
         &bash_cfg,
         Arc::new(crate::plugin_host::NoPluginHost),
-        Arc::new(crate::task_run::NoTaskRunService),
+        Arc::new(gents_session::task_run::NoTaskRunService),
     )
     .await
     .expect("build bash self-config tool");

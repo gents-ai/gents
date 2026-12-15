@@ -12,12 +12,8 @@ fn goal_id(owner: &str, session: &str, id: u64) -> String {
     if id == 1 {
         gents_protocol::goal::deterministic_goal_id(owner, session)
     } else {
-        gents_automation::goal::replacement_goal_identity(
-            owner,
-            session,
-            &format!("assignment-{id}"),
-        )
-        .goal_id
+        gents_observe::goal::replacement_goal_identity(owner, session, &format!("assignment-{id}"))
+            .goal_id
     }
 }
 
@@ -83,7 +79,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
             let name = case.name.as_str();
             let db = gents_store::test_support::TestStore::start(
                 "goal-tool-context",
-                gents_automation::lifecycle_hooks::composition(),
+                gents_observe::lifecycle_hooks::composition(),
             )
             .await;
             let node = db.node.clone();
@@ -95,9 +91,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                 FailurePolicy::FailClosed,
             )
             .with_goal_tool_authority(true, true)
-            .with_goal_tools(Arc::new(
-                gents_automation::goal::goal_tools::GoalToolAnswers,
-            ));
+            .with_goal_tools(Arc::new(gents_observe::goal::goal_tools::GoalToolAnswers));
             assert!(matches!(
                 hook.on_completion_call(&user_text_message("Work on this goal"), &[])
                     .await,
@@ -179,7 +173,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                 let creation_key = if goal_identity == 1 {
                     gents_protocol::goal::deterministic_goal_creation_key(identity.did(), &session)
                 } else {
-                    gents_automation::goal::replacement_goal_identity(
+                    gents_observe::goal::replacement_goal_identity(
                         identity.did(),
                         &session,
                         &format!("assignment-{goal_identity}"),
@@ -216,7 +210,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                 let creation_key = if id == 1 {
                     gents_protocol::goal::deterministic_goal_creation_key(identity.did(), &session)
                 } else {
-                    gents_automation::goal::replacement_goal_identity(
+                    gents_observe::goal::replacement_goal_identity(
                         identity.did(),
                         &session,
                         &format!("assignment-{id}"),
@@ -252,7 +246,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
             accept_hook_tool_call(&hook, "goal-context-call", tool, args, None).await;
             let before = versions(&access).await;
             if verb == "get" {
-                let context = gents_automation::goal::load_goal_tool_context(
+                let context = gents_observe::goal::load_goal_tool_context(
                     &access,
                     identity.did(),
                     &session,
@@ -261,24 +255,24 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                 )
                 .await
                 .map(|context| context.assignment)
-                .unwrap_or(gents_automation::goal::RequestAssignmentObservation::Unknown);
+                .unwrap_or(gents_observe::goal::RequestAssignmentObservation::Unknown);
                 let number = |doc: &str, map: &BTreeMap<u64, String>| {
                     *map.iter().find(|(_, held)| held.as_str() == doc).unwrap().0
                 };
                 observation = Some(match &context {
-                    gents_automation::goal::RequestAssignmentObservation::None => {
+                    gents_observe::goal::RequestAssignmentObservation::None => {
                         wire::ObservationWire {
                             kind: "unassigned".into(),
                             identity: None,
                         }
                     }
-                    gents_automation::goal::RequestAssignmentObservation::Unknown => {
+                    gents_observe::goal::RequestAssignmentObservation::Unknown => {
                         wire::ObservationWire {
                             kind: "unknown".into(),
                             identity: None,
                         }
                     }
-                    gents_automation::goal::RequestAssignmentObservation::Assigned(goal) => {
+                    gents_observe::goal::RequestAssignmentObservation::Assigned(goal) => {
                         wire::ObservationWire {
                             kind: "assigned".into(),
                             identity: Some(wire::Identity {
@@ -319,7 +313,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
             let result: Value = serde_json::from_str(&reason).unwrap();
             let observed = observation.as_ref().unwrap();
             if verb == "get" && result["read_only"].as_bool().unwrap_or(false) {
-                let context = gents_automation::goal::load_goal_tool_context(
+                let context = gents_observe::goal::load_goal_tool_context(
                     &access,
                     identity.did(),
                     &session,
@@ -328,7 +322,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                 )
                 .await
                 .unwrap();
-                let gents_automation::goal::RequestAssignmentObservation::Assigned(observed) =
+                let gents_observe::goal::RequestAssignmentObservation::Assigned(observed) =
                     context.assignment
                 else {
                     panic!("{name}: retained assignment unavailable");
@@ -341,7 +335,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                 .await
                 .unwrap();
                 assert!(
-                    gents_automation::operations::goal::set_as_working_agent(
+                    gents_observe::operations::goal::set_as_working_agent(
                         &gents_store::config_client::ConfigAccess::local_as(
                             node.clone(),
                             working_agent
@@ -358,7 +352,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                     "{name}: edit crossed physical root"
                 );
                 assert!(
-                    !gents_automation::goal::update_goal_fields_if_status_from_access(
+                    !gents_observe::goal::update_goal_fields_if_status_from_access(
                         &gents_store::config_client::ConfigAccess::local_as(
                             node.clone(),
                             identity::Did::new(identity.did()).unwrap()
@@ -371,7 +365,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                     .unwrap(),
                     "{name}: controller crossed physical root"
                 );
-                gents_automation::goal::refresh_goal_usage_from_access(
+                gents_observe::goal::refresh_goal_usage_from_access(
                     &gents_store::config_client::ConfigAccess::local_as(
                         node.clone(),
                         identity::Did::new(identity.did()).unwrap(),
@@ -399,7 +393,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                 assert_eq!(rows[0]["tool_failure_class"], "serviceUnavailable");
             }
             let has_current =
-                gents_automation::goal::load_canonical_goal(&node, identity.did(), &session)
+                gents_observe::goal::load_canonical_goal(&node, identity.did(), &session)
                     .await
                     .unwrap()
                     .is_some();
@@ -490,14 +484,11 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                     }
                 }
                 if allowed && verb == "create" {
-                    let goal = gents_automation::goal::load_canonical_goal(
-                        &node,
-                        identity.did(),
-                        &session,
-                    )
-                    .await
-                    .unwrap()
-                    .unwrap();
+                    let goal =
+                        gents_observe::goal::load_canonical_goal(&node, identity.did(), &session)
+                            .await
+                            .unwrap()
+                            .unwrap();
                     let expected_root = observed
                         .identity
                         .as_ref()

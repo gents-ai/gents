@@ -198,7 +198,7 @@ structure SandboxOutput where
   sandbox : Option String
   denialReason : Option String
   writes : Option String
-  network : Option Bool
+  network : Option CommandPolicy.NetworkMode
   processInfo : Option String
   deriving Lean.ToJson
 

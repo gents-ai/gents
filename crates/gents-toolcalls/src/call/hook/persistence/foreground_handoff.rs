@@ -55,7 +55,7 @@ impl DefraSessionHook {
         call: ForegroundCall,
         envelope: &gents_loop::tool::ToolCallEnvelope,
     ) -> ForegroundResult {
-        if !gents_tools::native::is_bash_tool_name(name) {
+        if !gents_session::command_policy::is_bash_tool_name(name) {
             return ForegroundResult::Settled(call(envelope.clone(), None).await);
         }
         let Some(context) = envelope.runtime() else {

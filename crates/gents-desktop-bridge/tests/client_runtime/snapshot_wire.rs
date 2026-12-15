@@ -274,7 +274,9 @@ async fn seed(runtime: &ServedRuntimeHome) {
     )
     .await;
     let mut queued = request("session-5", "session-5-b", "pending", 2);
-    queued["input"] = serde_json::to_value(gents_protocol::request_input::RequestInput {
+    queued["input"] = serde_json::to_value(gents_protocol::request_input::RequestInput::<
+        gents_protocol::request_input::AttachmentReference,
+    > {
         queue: Some(gents_protocol::request_input::RequestQueue {
             delivery: Default::default(),
             position: None,

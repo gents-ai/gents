@@ -42,8 +42,8 @@ pub struct ChatSendResult {
     pub agent_did: Option<String>,
 }
 
-impl From<gents::client_operations::SubmittedRequest> for ChatSendResult {
-    fn from(receipt: gents::client_operations::SubmittedRequest) -> Self {
+impl From<gents_observe::client_operations::SubmittedRequest> for ChatSendResult {
+    fn from(receipt: gents_observe::client_operations::SubmittedRequest) -> Self {
         Self {
             publication: ChatPublication::Delivered,
             session_id: receipt.session_id,

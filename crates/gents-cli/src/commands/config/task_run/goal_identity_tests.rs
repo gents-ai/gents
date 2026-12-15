@@ -22,15 +22,13 @@ async fn set_goal(
         let current = agent
             .transact_readonly("test.manual_task.current_goal", |txn| {
                 let node_did = &node_did;
-                Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+                Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                     txn, node_did, session,
                 ))
             })
             .await?;
         if let Some(current) = current {
-            anyhow::ensure!(
-                gents_automation::goal::delete_goal_from_access(&agent, &current).await?
-            );
+            anyhow::ensure!(gents_observe::goal::delete_goal_from_access(&agent, &current).await?);
         }
         return Ok(());
     };
@@ -39,7 +37,7 @@ async fn set_goal(
             let (node_did, agent_did) = (&node_did, &agent_did);
             Box::pin(async move {
                 let current =
-                    gents_automation::goal::load_canonical_goal_in_txn(txn, node_did, session).await?;
+                    gents_observe::goal::load_canonical_goal_in_txn(txn, node_did, session).await?;
                 if let Some(current) = current {
                     txn.execute_with_variables(
                         &format!(
@@ -275,8 +273,10 @@ async fn generated_manual_task_identity_is_frozen_before_signed_admission() -> R
         let input = crate::request_helpers::goal_input_tests::authored_input();
         let request = signed_request(&home, &binding.agent_did, &fire, input.clone()).await?;
         assert_eq!(request.input, input);
-        let admitted =
-            gents_automation::triggers::write_task_delivery(access, &fire, true, &request).await;
+        let admitted = gents_observe::triggers::engine::durable::write_task_delivery(
+            access, &fire, true, &request,
+        )
+        .await;
         case.check(
             gents_lean_vocab::families::goal_first_request_binding_manual_task::TaskOutput {
                 task_goal: if task_goal == initial {
@@ -342,9 +342,10 @@ async fn generated_manual_task_identity_is_frozen_before_signed_admission() -> R
                 assert_eq!(fire.goal_id, None);
                 let retry = signed_request(&home, &binding.agent_did, &fire, retained).await?;
                 assert_eq!(retry.admission.signature, request.admission.signature);
-                let replay =
-                    gents_automation::triggers::write_task_delivery(access, &fire, true, &retry)
-                        .await?;
+                let replay = gents_observe::triggers::engine::durable::write_task_delivery(
+                    access, &fire, true, &retry,
+                )
+                .await?;
                 assert!(replay.duplicate);
                 assert_eq!(Some(replay.request.doc_id), row.doc_id);
                 let persisted = access

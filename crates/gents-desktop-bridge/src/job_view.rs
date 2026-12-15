@@ -12,7 +12,7 @@ pub async fn jobs_list(
     let access = core
         .operator_access(&input.node_did)
         .map_err(BridgeError::classify_transport_error)?;
-    gents_toolcalls::background::job::view::query::list(&access, input)
+    gents_observe::job_view::view::query::list(&access, input)
         .await
         .map_err(query_error)
 }
@@ -26,7 +26,7 @@ pub async fn job_view(
     let access = core
         .operator_access(node_did)
         .map_err(BridgeError::classify_transport_error)?;
-    gents_toolcalls::background::job::view::query::get(
+    gents_observe::job_view::view::query::get(
         &access,
         JobViewInput {
             node_did: node_did.to_owned(),

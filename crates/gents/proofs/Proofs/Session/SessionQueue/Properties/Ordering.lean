@@ -211,7 +211,7 @@ private theorem foldRun_steers {head : QueueEntry} {admitted : List RequestId}
       by_cases hf : head.foldsInto first ∧ first.requestId ∈ admitted
       · simp only [foldRun, hf, and_self, ↓reduceIte, List.mem_cons] at h
         rcases h with rfl | h
-        · obtain ⟨-, -, ⟨hsource, hpolicy, horigin, -, hdelivery⟩, hreq, hctx, hfresh, hgoal⟩ := hf.1
+        · obtain ⟨-, -, ⟨hsource, hpolicy, horigin, -, hdelivery⟩, hreq, hctx, hfresh, hgoal, -⟩ := hf.1
           exact ⟨hfresh, hdelivery, hpolicy, Or.inl hsource, horigin, hreq, hctx, hgoal⟩
         · exact ih h
       · simp [foldRun, hf] at h

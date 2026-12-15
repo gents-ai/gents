@@ -159,7 +159,7 @@ async fn the_product_mcp_client_lists_and_calls_the_fixture_tools() {
     let case = example();
     let server = started(&case).await;
     let endpoint = format!("{}/mcp", server.url());
-    let pool = gents_tools::mcp::pool::McpPool::new();
+    let pool = gents_session::mcp::pool::McpPool::new();
 
     let listed = pool.list_tools("orders", &endpoint).await.unwrap();
     let mut names: Vec<&str> = listed.tools.iter().map(|tool| tool.name.as_ref()).collect();

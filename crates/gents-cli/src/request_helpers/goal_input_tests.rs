@@ -216,7 +216,7 @@ async fn publish_observation(
         requester_did: Some(binding.agent_did.clone()),
         observed_at: "2026-10-21T00:00:00Z".into(),
         goal: observed.map(|reference| {
-            let goal: gents_automation::goal::GoalDocument = serde_json::from_value(json!({
+            let goal: gents_observe::goal::GoalDocument = serde_json::from_value(json!({
                 "_docID":"goal-document", "node_did":node_did, "session_id":"chat",
                 "goal_id":reference.goal_id, "objective":"Keep this assignment", "status":"active"
             }))
@@ -227,7 +227,7 @@ async fn publish_observation(
                     composite: "source-composite".into(),
                 },
                 assignment_root_request_doc_id: reference.root_request_doc_id,
-                snapshot: gents_automation::goal::snapshot(&goal, Utc::now()),
+                snapshot: gents_observe::goal::snapshot(&goal, Utc::now()),
             }
         }),
         signature: vec![],

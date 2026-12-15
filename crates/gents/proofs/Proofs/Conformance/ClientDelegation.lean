@@ -118,23 +118,6 @@ def accessStanding : Family AccessStandingInput String where
     ClientRuntimeAccess.standing (savedAnswer i.saved) (connectionStatus i.status)
 
 
-structure OutboxReservationInput where
-  localSigner : Bool
-  bindingValid : Bool
-  retainedExists : Bool
-  same : Bool
-  deriving ToJson
-
-@[conformance_family]
-def outboxReservation : Family OutboxReservationInput String where
-  inputs := [false, true].flatMap fun localSigner =>
-    [false, true].flatMap fun bindingValid =>
-        [false, true].flatMap fun retainedExists =>
-            [false, true].map fun same =>
-                { localSigner, bindingValid, retainedExists, same }
-  model := fun i => ClientAuthoredOutbox.reservationToken <|
-    ClientAuthoredOutbox.reserve i.localSigner i.bindingValid i.retainedExists i.same
-
 structure OutboxPreparationInput where
   bindingMatches : Bool
   pending : Bool
@@ -152,16 +135,26 @@ def outboxPreparation : Family OutboxPreparationInput String where
   model := fun i => ClientAuthoredOutbox.reservationToken <|
     ClientAuthoredOutbox.prepare i.bindingMatches i.pending i.retainedExists i.same
 
+deriving instance ToJson for ClientAuthoredOutbox.SavedSend
+
 structure OutboxSelectionInput where
-  pending : List String
+  pending : List ClientAuthoredOutbox.SavedSend
+  takesFiles : Option Bool
   steer : Option String
   deriving ToJson
 
 @[conformance_family]
 def outboxSelection : Family OutboxSelectionInput (Option String) where
-  inputs := [[], ["first"], ["first", "second"]].flatMap fun pending =>
-    [none, some "first", some "second", some "missing"].map fun steer => { pending, steer }
-  model := fun i => ClientAuthoredOutbox.select i.pending i.steer
+  inputs :=
+    let file (id : String) : ClientAuthoredOutbox.SavedSend := ⟨id, true⟩
+    let plain (id : String) : ClientAuthoredOutbox.SavedSend := ⟨id, false⟩
+    [[], [plain "first"], [file "first"], [plain "first", plain "second"],
+      [file "first", plain "second"], [plain "first", file "second"],
+      [file "first", file "second"]].flatMap fun pending =>
+    [some false, some true, none].flatMap fun takesFiles =>
+    [none, some "first", some "second", some "missing"].map fun steer =>
+      { pending, takesFiles, steer }
+  model := fun i => ClientAuthoredOutbox.select i.pending i.takesFiles i.steer
 
 structure OutboxSessionInput where
   submission : String

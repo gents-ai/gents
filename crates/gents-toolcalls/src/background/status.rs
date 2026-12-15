@@ -1,9 +1,7 @@
-mod final_output;
 pub mod status_projection;
 
 use anyhow::{Context, Result};
 use chrono::Utc;
-use gents_inference::llm::message::{AssistantContent, Message, Text};
 use gents_session::session::tool_output_rows::observe_canonical_tool_output_with_access;
 use serde::Deserialize;
 
@@ -16,26 +14,7 @@ use gents_tools::native::background_args::{
 pub use status_projection::OutputEvidence;
 use status_projection::WaitStatusProjection;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProcessControlScope {
-    pub request_id: String,
-    pub session_id: String,
-    pub node_did: String,
-    pub requester_did: Option<String>,
-}
-
-impl ProcessControlScope {
-    pub fn authorizes(
-        &self,
-        owner_session_id: &str,
-        owner_node_did: &str,
-        owner_requester_did: Option<&str>,
-    ) -> bool {
-        self.session_id == owner_session_id
-            && self.node_did == owner_node_did
-            && self.requester_did.as_deref() == owner_requester_did
-    }
-}
+pub(crate) use gents_session::tool_control::background_status::ProcessControlScope;
 
 #[derive(Debug, Deserialize)]
 struct ListBackgroundToolRow {
@@ -362,29 +341,6 @@ fn list_projection_matches(filter: ListStatusFilter, projection: &WaitStatusProj
     }
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
-pub use final_output::select_folded_outcome;
-pub use final_output::{
-    caused_request_terminals_in_txn, load_caused_request_terminals, load_session_message_terminal,
-};
-
-fn render_assistant_message_text(message: &Message) -> Result<String> {
-    let Message::Assistant { content, .. } = message else {
-        anyhow::bail!("materialized child response is not an assistant message");
-    };
-
-    // Render only `Text` content so no provider reasoning trace can leak into
-    // a downstream prompt; never serialize reasoning/tool blocks as fallback.
-    let text_parts: Vec<String> = content
-        .iter()
-        .filter_map(|item| match item {
-            AssistantContent::Text(Text { text }) => Some(text.clone()),
-            _ => None,
-        })
-        .collect();
-    Ok(text_parts.join("\n"))
-}
-
 fn first_row<T>(data: Option<&serde_json::Value>, collection: &str) -> Option<T>
 where
     T: for<'de> Deserialize<'de>,
@@ -427,111 +383,6 @@ fn non_empty_string(value: Option<&str>) -> Option<String> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
-}
-
-pub fn supports_foreground_backgrounding(name: &str) -> bool {
-    gents_tools::native::is_bash_tool_name(name)
-}
-
-/// Requests a handoff of one exact native invocation. The runtime publishes
-/// its background receipt only after assuming responsibility for completion.
-/// The count here is checked against the host ceiling because the caller has
-/// no Agent configuration; the runtime checks the Agent's Tools
-/// `host.max_background_tool_calls` when it adopts the handoff.
-pub async fn request_foreground_backgrounding(
-    access: &gents_store::config_client::ConfigAccess,
-    node_did: &str,
-    session_id: &str,
-    request_id: &str,
-    tool_call_id: &str,
-) -> Result<bool> {
-    use gents_protocol::document_query::{
-        fields::agent_tool_call as fields, Filter, Input, Query, Selection, Update,
-    };
-    let lookup = Query::select(
-        Selection::doc_id()
-            .field(fields::REQUEST_DOC_ID)
-            .field(fields::TOOL_NAME)
-            .field(fields::LIFECYCLE_STATE)
-            .field(fields::AWAIT_MODE)
-            .field(fields::PLUGIN_PARENT_TOOL_CALL_DOC_ID)
-            .field(fields::BACKGROUND_REQUESTED_AT)
-            .field(fields::STARTED_AT)
-            .field(fields::DEADLINE_AT),
-    )
-    .filter(Filter::eq(fields::NODE_DID, node_did))
-    .filter(Filter::eq(fields::SESSION_ID, session_id))
-    .filter(Filter::eq(fields::REQUEST_ID, request_id))
-    .filter(Filter::eq(fields::TOOL_CALL_ID, tool_call_id))
-    .limit(2)
-    .render();
-    let response = access.read(&lookup).await?;
-    let rows = response
-        .pointer("/data/AgentToolCall")
-        .and_then(serde_json::Value::as_array)
-        .context("background request lookup omitted tool rows")?;
-    anyhow::ensure!(
-        rows.len() == 1,
-        "background request requires one exact tool invocation"
-    );
-    let row = &rows[0];
-    anyhow::ensure!(
-        row["tool_name"]
-            .as_str()
-            .is_some_and(gents_tools::native::is_bash_tool_name)
-            && row["plugin_parent_tool_call_doc_id"].is_null(),
-        "only a direct native Bash command can be backgrounded"
-    );
-    if row["lifecycle_state"].as_str() != Some("running") {
-        return Ok(false);
-    }
-    if row["await_mode"].as_str() == Some("background") || !row["background_requested_at"].is_null()
-    {
-        return Ok(true);
-    }
-    anyhow::ensure!(
-        crate::call::hook::persistence::count_live_backgrounded_rows_in(
-            access,
-            row["request_doc_id"]
-                .as_str()
-                .context("background request missing request document identity")?,
-        )
-        .await?
-            < gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT,
-        "background process limit reached; wait for a background process to finish"
-    );
-    let doc = row["_docID"]
-        .as_str()
-        .context("tool missing physical identity")?;
-    let started = row["started_at"]
-        .as_str()
-        .context("tool missing start time")?;
-    let deadline = row["deadline_at"]
-        .as_str()
-        .context("tool missing deadline")?;
-    let now = Utc::now().to_rfc3339();
-    let update = Update::doc(
-        doc,
-        Input::new()
-            .set(fields::BACKGROUND_REQUESTED_AT, &now)
-            .set(fields::STARTED_AT, started)
-            .set(fields::DEADLINE_AT, deadline),
-    )
-    .filter(Filter::eq(fields::DOC_ID, doc))
-    .filter(Filter::eq(fields::NODE_DID, node_did))
-    .filter(Filter::eq(fields::SESSION_ID, session_id))
-    .filter(Filter::eq(fields::REQUEST_ID, request_id))
-    .filter(Filter::eq(fields::TOOL_CALL_ID, tool_call_id))
-    .filter(Filter::eq(fields::LIFECYCLE_STATE, "running"))
-    .filter(Filter::eq(fields::AWAIT_MODE, "foreground"))
-    .render();
-    let result = access
-        .write_rendered("tool.request_background", &update)
-        .await?;
-    Ok(result
-        .pointer("/data/update_AgentToolCall")
-        .and_then(serde_json::Value::as_array)
-        .is_some_and(|rows| !rows.is_empty()))
 }
 
 #[cfg(test)]

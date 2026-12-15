@@ -228,6 +228,8 @@ where
             resume_from_history,
             admission,
             capture,
+            files,
+            in_flight_selection,
             worker,
             ..
         } = inputs;
@@ -236,6 +238,7 @@ where
             request_context_message,
             built,
             replay,
+            prior_file_activity,
             consumed_prompts,
             folded_prompts,
             wake_notifications,
@@ -277,13 +280,13 @@ where
             shutdown.clone(),
         );
         let unrestricted_run = request.input.unrestricted_run;
-        let approval_home = gents_tools::plugin::approval::workspace::approval_gate_active(
+        let approval_home = gents_session::plugin_approval::workspace::approval_gate_active(
             self.approval_home.is_some(),
             unrestricted_run,
         )
         .then_some(self.approval_home.as_deref())
         .flatten();
-        let approval_context = gents_tools::plugin::approval::workspace::for_request(
+        let approval_context = gents_session::plugin_approval::workspace::for_request(
             approval_home,
             &request.node_did,
             request.requester_did.as_deref(),
@@ -310,6 +313,7 @@ where
                 self.slot_generation,
                 self.loop_tools.as_slice(),
                 lifecycle.claimed_tool_context()?,
+                in_flight_selection.clone(),
             ))),
             None => None,
         };
@@ -364,7 +368,9 @@ where
                         consumed_prompts: &consumed_prompts,
                         folded_prompts: &folded_prompts,
                         history: &built.messages,
+                        prior_file_activity: &prior_file_activity,
                         wake_notifications: &wake_notifications,
+                        in_flight_selection,
                         worker,
                     },
                     replay,
@@ -383,9 +389,10 @@ where
                     loop_config,
                     loop_history,
                     loop_prompt,
-                    max_turns_provenance,
                 } = prepared?;
                 let mut loop_config = loop_config;
+                loop_config.configuration_guard = in_flight_selection.configuration_guard();
+                loop_config.turn_selection_refresh = in_flight_selection.turn_selection_refresh();
                 loop_config.tool_context = tool_context.clone();
                 loop_config.tool_rebinding = rebinding
                     .as_ref()
@@ -400,6 +407,7 @@ where
                 let hook_for_start_interrupt = persistence_hook.clone();
                 let provider_profile = loop_config.provider_input_counter.profile();
                 loop_config.provider_call.capture = capture.cloned();
+                loop_config.provider_call.files = Some(files.clone());
                 loop_config.provider_call.admission = Some(
                     admission
                         .for_call(CallKind::Inference, attempt_index)
@@ -449,7 +457,7 @@ where
                             request_deadline,
                             driven_deadline: self.driven_deadline(),
                             terminal_failure_reason: &terminal_failure_reason,
-                            max_turns_provenance,
+                            in_flight_selection,
                             capture,
                         },
                         stream,
@@ -603,7 +611,7 @@ pub(super) mod tests {
                                 .await;
                                 assert_eq!(
                                     gents_toolcalls::background::completion::settle_running_session_message_rows_with_access(
-                                        &node, &gents_store::config_client::ConfigAccess::local_with_agent_signer(node.clone(), identity::Did::new(signer.did()).unwrap(), signer.clone()).unwrap(), &gents_automation::goal::session_message::SessionGoals, &did
+                                        &node, &gents_store::config_client::ConfigAccess::local_with_agent_signer(node.clone(), identity::Did::new(signer.did()).unwrap(), signer.clone()).unwrap(), &gents_observe::goal::session_message::SessionGoals, &did
                                     )
                                     .await
                                     .unwrap(),
@@ -1421,7 +1429,7 @@ pub(super) mod tests {
         std::fs::create_dir_all(&selected).unwrap();
         let selected = std::fs::canonicalize(selected).unwrap();
         let root_path = selected.to_str().unwrap();
-        gents_tools::surface::set_workspace_root_with_readers(
+        gents_session::surface_root::root_publication::set_workspace_root_with_readers(
             &user_access,
             agent_config.node_did(),
             root_path,
@@ -1439,12 +1447,14 @@ pub(super) mod tests {
             calls.clone(),
         ))
         .unwrap()
-        .with_root_execution_guard(Some(gents_tools::surface::RootExecutionGuard {
-            agent_did: agent_config.agent_did.clone(),
-            selected_root: Some(selected.clone()),
-            ceiling_root: Some(selected.clone()),
-            node_home: None,
-        }));
+        .with_root_execution_guard(Some(
+            gents_session::surface_root::root_admission::RootExecutionGuard {
+                agent_did: agent_config.agent_did.clone(),
+                selected_root: Some(selected.clone()),
+                ceiling_root: Some(selected.clone()),
+                node_home: None,
+            },
+        ));
         let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
 
         let first_doc_id = first.doc_id.clone();
@@ -1476,7 +1486,7 @@ pub(super) mod tests {
         );
         let calls_before_revocation = calls.calls();
 
-        gents_tools::surface::set_workspace_root(
+        gents_session::surface_root::root_publication::set_workspace_root(
             &user_access,
             agent_config.node_did(),
             root_path,

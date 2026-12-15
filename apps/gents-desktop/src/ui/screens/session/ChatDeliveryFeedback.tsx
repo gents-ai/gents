@@ -3,6 +3,7 @@ import type {
   MailboxItemView,
 } from "@source-inc/gents-desktop-client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { useStore } from "zustand";
 import { Button } from "@gents/ui/components/button";
 import { errorWords } from "../../../lib/reasonText";
@@ -33,6 +34,7 @@ import {
   type SendStatus,
   type TranscriptSend,
 } from "../../../hooks/chatDeliveryView";
+import { runtimeName } from "../../../hooks/chatDelivery";
 import { useSendDeadlineClock } from "../../../hooks/sendDeadlineClock";
 import {
   heldFor,
@@ -55,12 +57,20 @@ function description(draft: ChatDraft) {
   }
 }
 
+function keepsFiles(draft: ChatDraft) {
+  try {
+    return Boolean(chatDraftRequest(draft).attachments?.length);
+  } catch {
+    return false;
+  }
+}
+
 export function ChatDeliveryFeedback({
   mailboxItem,
 }: {
   mailboxItem?: MailboxItemView;
 }) {
-  const { stores } = useApp();
+  const { actions, stores } = useApp();
   const clientDid = useStore(
     stores.client,
     (state) => state.snapshot?.client?.clientDid ?? null,
@@ -82,6 +92,28 @@ export function ChatDeliveryFeedback({
     sessionId,
     mailboxItem?.itemId ?? null,
   );
+  const connected = useStore(
+    stores.client,
+    (state) =>
+      state.snapshot?.client?.deployments?.find((node) => node.nodeDid === nodeDid)
+        ?.runtimeConnection === "connected",
+  );
+  const waiting = kept
+    .filter((draft) => draft.locallyRetained && keepsFiles(draft))
+    .map((draft) => draft.requestId)
+    .join("\n");
+  const itemId = mailboxItem?.itemId;
+  // A runtime can refuse the files of a message this device kept for it. Only
+  // sending it again says so, once each time the runtime connects.
+  useEffect(() => {
+    if (!connected || !waiting) return;
+    for (const requestId of waiting.split("\n"))
+      void (
+        itemId
+          ? actions.retryMailboxAnswer(itemId, requestId)
+          : actions.retryChatMessage(requestId)
+      ).catch(() => {});
+  }, [actions, connected, waiting, itemId]);
   const held = useSessionValue(stores.session, (state) =>
     !mailboxItem && heldFor(state.session, sessionId, nodeDid)
       ? kept
@@ -238,7 +270,7 @@ function SavedMessage({
       mounted.current = false;
     };
   }, []);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"retry" | "discard" | null>(null);
   const [error, setError] = useState("");
   const noun = draft.mailbox ? "answer" : "message";
   const shown = deliveryAffordances(
@@ -249,7 +281,7 @@ function SavedMessage({
   async function retry() {
     if (busy || disabled) return;
     const intent = actions.captureComposeIntent();
-    setBusy(true);
+    setBusy("retry");
     setError("");
     try {
       const result = draft.mailbox
@@ -272,25 +304,27 @@ function SavedMessage({
       if (mounted.current)
         setError(error instanceof Error ? error.message : String(error));
     } finally {
-      if (mounted.current) setBusy(false);
+      if (mounted.current) setBusy(null);
     }
   }
   async function discard() {
     if (busy || disabled) return;
-    setBusy(true);
+    setBusy("discard");
     setError("");
     try {
-      if (draft.mailbox)
-        await actions.discardMailboxAnswer(draft.mailbox.itemId, draft.requestId);
-      else {
-        const handed = await actions.discardChatMessage(draft.requestId);
-        if (handed) handBack(drafts, draft, handed);
-      }
+      const { handed, unasked } = draft.mailbox
+        ? await actions.discardMailboxAnswer(draft.mailbox.itemId, draft.requestId)
+        : await actions.discardChatMessage(draft.requestId);
+      if (handed && !draft.mailbox) handBack(drafts, draft, handed);
+      if (unasked)
+        toast.info(
+          `Taken back. If it had already reached ${runtimeName(stores, draft.nodeDid)}, it will still show in its session there.`,
+        );
     } catch (error) {
       if (mounted.current)
         setError(error instanceof Error ? error.message : String(error));
     } finally {
-      if (mounted.current) setBusy(false);
+      if (mounted.current) setBusy(null);
     }
   }
   const failed = shown.view === "failed";
@@ -301,7 +335,7 @@ function SavedMessage({
       aria-label={draft.mailbox ? "Saved answer" : "Saved message"}
       className="my-2"
       title={
-        shown.view === "sending" || busy
+        shown.view === "sending" || busy === "retry"
           ? `Sending the ${noun}…`
           : shown.view === "delivered"
             ? draft.mailbox
@@ -320,20 +354,20 @@ function SavedMessage({
             <Button
               variant="outline"
               size="sm"
-              disabled={busy || disabled}
+              disabled={busy !== null || disabled}
               onClick={() => void retry()}
             >
-              {busy ? "Sending…" : `Retry ${noun}`}
+              {busy === "retry" ? "Sending…" : `Retry ${noun}`}
             </Button>
           )}
           {shown.discard && (
             <Button
               variant="ghost"
               size="sm"
-              disabled={busy || disabled}
+              disabled={busy !== null || disabled}
               onClick={() => void discard()}
             >
-              Discard {noun}
+              {busy === "discard" ? "Taking back…" : `Discard ${noun}`}
             </Button>
           )}
         </>

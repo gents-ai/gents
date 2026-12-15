@@ -1,6 +1,6 @@
 import { turnKey, type SentTurn } from "../../hooks/sentTurns";
 import type {
-  AttachmentView,
+  AttachmentReference,
   RenderedTimelineItem,
   RequestLifecycleState,
 } from "@source-inc/gents-desktop-client";
@@ -239,7 +239,7 @@ export type LocalTurn = {
   sessionId: string;
   requestId: string;
   content: string;
-  attachments?: AttachmentView[] | null;
+  attachments?: AttachmentReference[] | null;
   selectedSkillIds: string[];
   lifecycleState: RequestLifecycleState | null;
   createdAt: string | null;

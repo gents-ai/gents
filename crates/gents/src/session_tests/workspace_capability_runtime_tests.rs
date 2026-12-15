@@ -490,7 +490,7 @@ async fn native_workspace_publication_and_exclusive_admission() -> anyhow::Resul
         "tool_name":"create_hidden_binding", "collection":"WorkspaceBinding",
         "fields":[{"name":"binding_id"},{"name":"workspace_id"},{"name":"workspace_doc_id"}]
     }))?;
-    let tool = gents_tools::builtin::defra_write::BoundedWriteTool::new(
+    let tool = gents_session::defra_tools::defra_write::BoundedWriteTool::new(
         writer_access.clone(),
         declaration,
     );

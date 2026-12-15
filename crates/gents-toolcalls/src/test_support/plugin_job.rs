@@ -3,7 +3,6 @@ use crate::background::job::admit::{
 };
 use crate::background::job::control::KillAction;
 use crate::background::job::dispatch::{Delivery, ToolCallView};
-use crate::background::status::ProcessControlScope;
 use crate::call::lifecycle::ToolRowKind;
 use gents_lean_vocab::{
     LeanPluginJobCeiling, LeanPluginJobContext, LeanPluginJobExtras, LeanPluginJobGuestPin,
@@ -18,6 +17,7 @@ use gents_protocol::job::{
     JobResumeEngine, JobScratch, JobSpawn, JobState, JobStepOutput, JobSuspend,
 };
 use gents_protocol::tool_call::{AwaitMode, ToolCallState};
+use gents_session::tool_control::background_status::ProcessControlScope;
 use gents_tools::surface::EndpointScope;
 use serde::de::DeserializeOwned;
 

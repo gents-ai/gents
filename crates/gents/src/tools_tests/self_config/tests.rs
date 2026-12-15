@@ -422,7 +422,7 @@ async fn descendant_root_preview_apply_reconcile_reaches_fresh_request_file_tool
         .expect("original transcript fixture");
 
     let selected_text = selected_root.to_string_lossy().into_owned();
-    gents_tools::surface::set_workspace_root_with_readers(
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
         operator,
         &owner,
         &selected_text,
@@ -435,7 +435,7 @@ async fn descendant_root_preview_apply_reconcile_reaches_fresh_request_file_tool
 
     let mut tool_config = config(&["node"]);
     tool_config.agent_did = seed_agent.clone();
-    tool_config.process_ceiling = gents_tools::surface::SelfConfigProcessCeiling {
+    tool_config.process_ceiling = gents_session::surface_root::SelfConfigProcessCeiling {
         file_mode: gents_documents::FileToolMode::ReadOnly,
         bash_mode: gents_documents::BashMode::Off,
         root: Some(operator_root.path().to_path_buf()),
@@ -507,9 +507,13 @@ async fn descendant_root_preview_apply_reconcile_reaches_fresh_request_file_tool
             json!({"default_agent_did": created.agent_did}),
         )
         .await;
-    gents_tools::surface::grant_workspace_root_reader(operator, &selected_text, &created.agent_did)
-        .await
-        .expect("User grants the created Agent access to the selected root");
+    gents_session::surface_root::root_publication::grant_workspace_root_reader(
+        operator,
+        &selected_text,
+        &created.agent_did,
+    )
+    .await
+    .expect("User grants the created Agent access to the selected root");
     let runtime_view =
         crate::runtime::agent::document_view::load_document_runtime_view(&node, &owner)
             .await
@@ -981,7 +985,7 @@ async fn operator_job_policy_saves_follow_the_model() {
         let mode = match &case.input.stored_integrations {
             Some(stored) => {
                 let stored = serde_json::to_value(stored).expect("integrations encode");
-                crate::operations::tools::save(
+                gents_session::operations::tools::save(
                     &access,
                     &node_did,
                     &save(WriteMode::Create, stored),
@@ -993,7 +997,7 @@ async fn operator_job_policy_saves_follow_the_model() {
             }
             None => WriteMode::Create,
         };
-        let result = crate::operations::tools::save(
+        let result = gents_session::operations::tools::save(
             &access,
             &node_did,
             &save(mode, candidate),

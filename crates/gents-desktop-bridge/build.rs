@@ -85,6 +85,7 @@ const COMMANDS: &[&str] = &[
     "desktop_goal_submission_recover",
     "desktop_goal_submission_resume",
     "desktop_goal_submission_acknowledge",
+    "desktop_submission_withdraw",
     "desktop_session_fork_before_message",
     "desktop_session_rename",
     "desktop_session_archive",

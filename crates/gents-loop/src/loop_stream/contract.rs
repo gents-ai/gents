@@ -192,12 +192,49 @@ pub enum ProviderConfigurationGuardError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+impl ProviderConfigurationGuardError {
+    pub fn in_chain<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a Self> {
+        gents_protocol::error_chain::find_map_source(error, |cause| cause.downcast_ref::<Self>())
+    }
+}
+
 /// The caller binds this check to the selected actor and exact configuration
 /// documents. A completed check cannot make a later provider send atomic with
 /// a database revocation.
 pub type ProviderConfigurationGuard = Arc<
     dyn Fn() -> Pin<Box<dyn Future<Output = Result<(), ProviderConfigurationGuardError>> + Send>>
         + Send
+        + Sync,
+>;
+
+/// Compatible turn-level execution settings adopted at a turn boundary when
+/// the agent's inference profile or execution configuration changes while a
+/// request is in flight (Lean `RuntimeReconcile.InFlightSelection.decide`).
+#[derive(Clone, Debug)]
+pub struct AdoptedTurnSettings {
+    pub temperature: Option<f64>,
+    pub max_tokens: Option<u64>,
+    pub additional_params: Option<serde_json::Value>,
+    pub context_window: usize,
+    pub compaction_threshold: f64,
+    pub provider_idle_timeout: Option<std::time::Duration>,
+    pub max_turns: usize,
+}
+
+/// Refreshes an in-flight request's configuration selection at each turn
+/// boundary, returning compatible turn settings when the request moves to a
+/// newer generation.
+pub type TurnSelectionRefresh = Arc<
+    dyn Fn() -> Pin<
+            Box<
+                dyn Future<
+                        Output = Result<
+                            Option<AdoptedTurnSettings>,
+                            ProviderConfigurationGuardError,
+                        >,
+                    > + Send,
+            >,
+        > + Send
         + Sync,
 >;
 
@@ -263,6 +300,19 @@ impl TurnReductionCommit {
 
     pub(crate) fn run(self) -> TurnReductionCommitFuture {
         (self.0)()
+    }
+
+    pub fn on_commit<F>(self, callback: F) -> Self
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        Self(Box::new(move || {
+            Box::pin(async move {
+                (self.0)().await?;
+                callback();
+                Ok(())
+            })
+        }))
     }
 }
 
@@ -447,6 +497,7 @@ pub struct LoopConfig {
     pub tool_choice: Option<ToolChoice>,
     pub on_rendered_request: Option<RenderedRequestSink>,
     pub configuration_guard: Option<ProviderConfigurationGuard>,
+    pub turn_selection_refresh: Option<TurnSelectionRefresh>,
     pub tool_rebinding: Option<ToolRebinding>,
     pub turn_compactor: Option<TurnCompactor>,
     pub active_reduction_keys: Vec<String>,

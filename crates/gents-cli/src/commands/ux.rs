@@ -26,10 +26,10 @@ async fn module(args: UxModuleArgs) -> Result<()> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     let (access, home) = crate::resolve_config_access(Some(&home), None).await?;
     let node_did = gents_client_ops::packs::local_home_node_did(&home)?;
-    let page = gents_pack::plugin::ux::page::find(&access, &node_did, &args.id).await?;
-    crate::print_json(&serde_json::to_value(
-        gents_pack::plugin::ux::page::module(&page),
-    )?)
+    let page = gents_documents::ux_page::find(&access, &node_did, &args.id).await?;
+    crate::print_json(&serde_json::to_value(gents_documents::ux_page::module(
+        &page,
+    ))?)
 }
 
 async fn preview(args: UxPreviewArgs) -> Result<()> {

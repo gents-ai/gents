@@ -82,7 +82,6 @@ pub use recovery::{
     deadline_at_is_expired, deadline_is_expired, BackgroundCompletionSideEffectReport,
     OrphanedBackgroundToolReport, TerminalParentToolReport, ToolCallRecoveryReport,
 };
-pub use transition::CausedRequestTerminal;
 pub use transition::IllegalToolCallTransition;
 pub(crate) use transition::PluginJobTerminal;
 

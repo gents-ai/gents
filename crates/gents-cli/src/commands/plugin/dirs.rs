@@ -1,5 +1,5 @@
 use anyhow::Result;
-use gents_pack::plugin::allowed;
+use gents_documents::plugin_allowed as allowed;
 use serde_json::json;
 
 use crate::cli::args::PluginDirsCommand;

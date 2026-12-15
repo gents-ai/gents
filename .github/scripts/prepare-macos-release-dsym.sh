@@ -11,7 +11,7 @@ if [[ "${dsym_path}" != *.dSYM ]]; then
   echo "::error::dSYM output path must end in .dSYM: ${dsym_path}" >&2
   exit 2
 fi
-for command in codesign nm strip xcrun; do
+for command in codesign nm otool strip xcrun; do
   if ! command -v "${command}" >/dev/null 2>&1; then
     echo "::error::${command} is required to prepare macOS release symbols" >&2
     exit 1
@@ -112,6 +112,20 @@ if grep -Eq "${gents_rust_symbol_regex}" "${symbols_file}"; then
   exit 1
 fi
 
+export_trie_bytes="$(otool -l "${binary_path}" | awk '
+  /cmd LC_DYLD_INFO/ { in_dyld = 1; in_trie = 0; next }
+  /cmd LC_DYLD_EXPORTS_TRIE/ { in_trie = 1; in_dyld = 0; next }
+  /cmd LC_/ { in_dyld = 0; in_trie = 0 }
+  in_dyld && $1 == "export_size" { total += $2 }
+  in_trie && $1 == "datasize" { total += $2 }
+  END { print total + 0 }
+')"
+if [[ "${export_trie_bytes}" -gt 4096 ]]; then
+  echo "::error::${binary_path} retains a ${export_trie_bytes}-byte Mach-O export trie after strip; link the release executable with -Wl,-no_exported_symbols" >&2
+  exit 1
+fi
+
 printf 'macOS release dSYM: %s (%s)\n' "${dsym_path}" "${dsym_uuid}"
 printf 'dSYM symbolication probe: %s -> %s\n' "${probe_address}" "${resolved_symbol}"
+printf 'stripped release export trie: %s bytes\n' "${export_trie_bytes}"
 printf 'stripped release binary: %s bytes\n' "$(stat -f '%z' "${binary_path}")"

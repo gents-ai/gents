@@ -93,7 +93,7 @@ pub(super) async fn unanswered_commands(
             continue;
         };
         let answered = if kind == CommandKind::GoalControl {
-            gents_automation::goal::session_goal_control::has_verified_receipt(
+            gents_observe::goal::session_goal_control::has_verified_receipt(
                 identity,
                 intent,
                 row.receipt_json.as_deref(),
@@ -198,7 +198,7 @@ pub(crate) async fn unanswered_goal_commands(
             .unwrap_or((None, false));
         let answered = match row["intent_json"].as_str() {
             Some(intent) => {
-                gents_automation::goal::session_goal_control::has_verified_receipt(
+                gents_observe::goal::session_goal_control::has_verified_receipt(
                     runtime,
                     intent,
                     raw_receipt,
@@ -246,7 +246,7 @@ pub(crate) async fn run_session_command_reconciler_with_agents(
         .into_iter()
         .map(CommandKind::collection)
         .chain(
-            gents_automation::goal::GOAL_OBSERVATION_SOURCES
+            gents_observe::goal::GOAL_OBSERVATION_SOURCES
                 .iter()
                 .copied(),
         );
@@ -288,7 +288,7 @@ where
         collections.insert(collection.collection_id, kind);
     }
     let mut goal_sources = RapidHashMap::new();
-    for source in gents_automation::goal::GOAL_OBSERVATION_SOURCES {
+    for source in gents_observe::goal::GOAL_OBSERVATION_SOURCES {
         let collection = node
             .get_collection(source)?
             .context("goal observation schema missing")?;
@@ -426,7 +426,7 @@ where
                             agent_identity.did() == selected,
                             "goal command Agent identity differs from snapshot"
                         );
-                        gents_automation::goal::session_goal_control::process_command(
+                        gents_observe::goal::session_goal_control::process_command(
                             &node,
                             &identity,
                             &id,
@@ -459,7 +459,7 @@ where
                 Some(snapshot) => snapshot.borrow().watcher_identities()?,
                 None => Vec::new(),
             };
-            match gents_automation::goal::reconcile_goal_observations_with_identities(
+            match gents_observe::goal::reconcile_goal_observations_with_identities(
                 &node,
                 &identity,
                 &recovery_identities,
@@ -534,7 +534,7 @@ mod tests {
     async fn generated_session_command_discovery_uses_held_agent_and_native_visibility() {
         let db = gents_store::test_support::TestStore::start(
             "session-command-discovery",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let node = db.node.clone();
