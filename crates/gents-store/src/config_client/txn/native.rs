@@ -243,20 +243,22 @@ fn spawn_owned_native_erased(
 }
 
 #[inline(never)]
-async fn await_owned_native_erased(
+fn await_owned_native_erased(
     mut caller: CallerOperationGuard,
     receive: nuclei::sync::oneshot::Receiver<()>,
     statement_timeout: Option<std::time::Duration>,
-) -> Result<()> {
-    match statement_timeout {
-        Some(limit) => nuclei::time::timeout(limit, receive)
-            .await
-            .map_err(|_| native_operation_abandoned(ConfigClientError::ExecuteCallerTimeout))?,
-        None => receive.await,
-    }
-    .map_err(|_| native_operation_abandoned(ConfigClientError::ExecutionTaskEnded))?;
-    caller.complete();
-    Ok(())
+) -> BoxFuture<'static, Result<()>> {
+    Box::pin(async move {
+        match statement_timeout {
+            Some(limit) => nuclei::time::timeout(limit, receive)
+                .await
+                .map_err(|_| native_operation_abandoned(ConfigClientError::ExecuteCallerTimeout))?,
+            None => receive.await,
+        }
+        .map_err(|_| native_operation_abandoned(ConfigClientError::ExecutionTaskEnded))?;
+        caller.complete();
+        Ok(())
+    })
 }
 
 #[derive(Debug, thiserror::Error)]

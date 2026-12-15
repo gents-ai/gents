@@ -7,6 +7,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use defra_node::Node as EmbeddedNode;
+use futures::future::BoxFuture;
 use nuclei::sync::Mutex;
 
 use super::*;
@@ -367,106 +368,116 @@ impl DbCredentialBearer {
     pub(crate) async fn current_bearer_typed(
         &self,
     ) -> std::result::Result<String, OAuthCredentialError> {
-        let forced = self.force_refresh.load(Ordering::SeqCst);
+        self.current_bearer_typed_boxed().await
+    }
 
-        if !forced {
-            if let Some(cred) = self.cached().await {
-                if token_is_fresh(cred.access_token_expires_at) {
-                    return Ok(cred.access_token);
+    #[inline(never)]
+    fn current_bearer_typed_boxed(
+        &self,
+    ) -> BoxFuture<'_, std::result::Result<String, OAuthCredentialError>> {
+        Box::pin(async move {
+            let forced = self.force_refresh.load(Ordering::SeqCst);
+
+            if !forced {
+                if let Some(cred) = self.cached().await {
+                    if token_is_fresh(cred.access_token_expires_at) {
+                        return Ok(cred.access_token);
+                    }
                 }
             }
-        }
 
-        let mut last_failure = self.refresh_lock.lock().await;
+            let mut last_failure = self.refresh_lock.lock().await;
 
-        let forced = self.force_refresh.load(Ordering::SeqCst);
+            let forced = self.force_refresh.load(Ordering::SeqCst);
 
-        if !forced {
-            if let Some(cred) = self.cached().await {
-                if token_is_fresh(cred.access_token_expires_at) {
-                    return Ok(cred.access_token);
+            if !forced {
+                if let Some(cred) = self.cached().await {
+                    if token_is_fresh(cred.access_token_expires_at) {
+                        return Ok(cred.access_token);
+                    }
                 }
             }
-        }
 
-        let mut credential = match self.cached().await {
-            Some(cred) => cred,
-            None => {
-                let cred = self.load_credential().await?;
-                self.cache_credential(&cred).await;
-                cred
-            }
-        };
-        if !forced && token_is_fresh(credential.access_token_expires_at) {
-            return Ok(credential.access_token);
-        }
-
-        if !self.is_owner {
-            self.force_refresh.store(false, Ordering::SeqCst);
-            return Ok(credential.access_token);
-        }
-
-        let db_credential = self.load_credential().await?;
-        let stored_refresh_token = db_credential.refresh_token.clone();
-        if db_credential.doc_id != credential.doc_id
-            || db_credential.access_token_expires_at >= credential.access_token_expires_at
-        {
-            credential = db_credential;
+            let mut credential = match self.cached().await {
+                Some(cred) => cred,
+                None => {
+                    let cred = self.load_credential().await?;
+                    self.cache_credential(&cred).await;
+                    cred
+                }
+            };
             if !forced && token_is_fresh(credential.access_token_expires_at) {
-                self.cache_credential(&credential).await;
                 return Ok(credential.access_token);
             }
-        }
 
-        if let Some((failed_at, problem)) = last_failure.as_ref() {
-            if failed_at.elapsed() < REFRESH_FAILURE_COOLDOWN {
-                return Err(self.auth_error(&credential, problem).into());
+            if !self.is_owner {
+                self.force_refresh.store(false, Ordering::SeqCst);
+                return Ok(credential.access_token);
             }
-        }
 
-        let refreshed = match self.refresh_tokens(&credential).await {
-            Ok(refreshed) => refreshed,
-            Err(problem) => {
-                let error = self.auth_error(&credential, &problem);
-                *last_failure = Some((std::time::Instant::now(), problem));
-                return Err(error.into());
+            let db_credential = self.load_credential().await?;
+            let stored_refresh_token = db_credential.refresh_token.clone();
+            if db_credential.doc_id != credential.doc_id
+                || db_credential.access_token_expires_at >= credential.access_token_expires_at
+            {
+                credential = db_credential;
+                if !forced && token_is_fresh(credential.access_token_expires_at) {
+                    self.cache_credential(&credential).await;
+                    return Ok(credential.access_token);
+                }
             }
-        };
-        *last_failure = None;
-        apply_refreshed_tokens(&mut credential, refreshed);
-        let key_filled = credential.provider_account_key.is_none() && {
-            credential.provider_account_key = provider_account_key(self.refresh_kind, &credential);
-            credential.provider_account_key.is_some()
-        };
 
-        self.cache_credential(&credential).await;
-        self.force_refresh.store(false, Ordering::SeqCst);
-        match self
-            .persist_with_retry(&credential, &stored_refresh_token, key_filled)
-            .await
-        {
-            Ok(RefreshPersist::Written) => {}
-            Ok(RefreshPersist::Superseded) => {
-                *self.cache.lock().await = None;
-                tracing::debug!(
+            if let Some((failed_at, problem)) = last_failure.as_ref() {
+                if failed_at.elapsed() < REFRESH_FAILURE_COOLDOWN {
+                    return Err(self.auth_error(&credential, problem).into());
+                }
+            }
+
+            let refreshed = match self.refresh_tokens(&credential).await {
+                Ok(refreshed) => refreshed,
+                Err(problem) => {
+                    let error = self.auth_error(&credential, &problem);
+                    *last_failure = Some((std::time::Instant::now(), problem));
+                    return Err(error.into());
+                }
+            };
+            *last_failure = None;
+            apply_refreshed_tokens(&mut credential, refreshed);
+            let key_filled = credential.provider_account_key.is_none() && {
+                credential.provider_account_key =
+                    provider_account_key(self.refresh_kind, &credential);
+                credential.provider_account_key.is_some()
+            };
+
+            self.cache_credential(&credential).await;
+            self.force_refresh.store(false, Ordering::SeqCst);
+            match self
+                .persist_with_retry(&credential, &stored_refresh_token, key_filled)
+                .await
+            {
+                Ok(RefreshPersist::Written) => {}
+                Ok(RefreshPersist::Superseded) => {
+                    *self.cache.lock().await = None;
+                    tracing::debug!(
+                        node_did = %self.node_did,
+                        credential_id = %self.credential_id,
+                        product = self.product.name,
+                        "the stored account changed while its token refreshed; the stored row stands \
+                         and this refreshed token is served once"
+                    )
+                }
+                Err(error) => tracing::error!(
                     node_did = %self.node_did,
                     credential_id = %self.credential_id,
                     product = self.product.name,
-                    "the stored account changed while its token refreshed; the stored row stands \
-                     and this refreshed token is served once"
-                )
+                    %error,
+                    "failed to persist rotated OAuth token to DefraDB after retries; serving \
+                     the rotated token from memory. It must be re-persisted before this process exits \
+                     or the rotated refresh token will be lost."
+                ),
             }
-            Err(error) => tracing::error!(
-                node_did = %self.node_did,
-                credential_id = %self.credential_id,
-                product = self.product.name,
-                %error,
-                "failed to persist rotated OAuth token to DefraDB after retries; serving \
-                 the rotated token from memory. It must be re-persisted before this process exits \
-                 or the rotated refresh token will be lost."
-            ),
-        }
-        Ok(credential.access_token)
+            Ok(credential.access_token)
+        })
     }
 }
 

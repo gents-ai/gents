@@ -129,8 +129,24 @@ pub async fn apply_desired_state_plan_with_node_binding(
     binding: Option<&ConfigurationNodeBinding>,
     policy: &dyn AdvertisedProfilePolicy,
 ) -> Result<DesiredStateApplyCounts> {
-    apply::apply_desired_state_plan_with_semantics(txn, plan, binding, &DocumentSemantics, policy)
-        .await
+    apply_desired_state_plan_boxed(txn, plan, binding, policy).await
+}
+
+#[inline(never)]
+fn apply_desired_state_plan_boxed<'a>(
+    txn: &'a ConfigApplyTxn<'_>,
+    plan: &'a DesiredStateApplyPlan,
+    binding: Option<&'a ConfigurationNodeBinding>,
+    policy: &'a dyn AdvertisedProfilePolicy,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<DesiredStateApplyCounts>> + Send + 'a>>
+{
+    Box::pin(apply::apply_desired_state_plan_with_semantics(
+        txn,
+        plan,
+        binding,
+        &DocumentSemantics,
+        policy,
+    ))
 }
 
 #[cfg(test)]

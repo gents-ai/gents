@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use defra_node::QueryRequest;
+use futures::future::BoxFuture;
 use serde_json::{json, Value};
 
 use super::apply_txn::TxnBackend;
@@ -327,7 +328,41 @@ impl ConfigApplyTxn<'_> {
         variables: &Value,
         trusted_schema: &str,
     ) -> Result<Value> {
-        if self.has_pack_interpreter() {
+        self.execute_client_signed_create_boxed(document, variables, trusted_schema)
+            .await
+    }
+
+    #[inline(never)]
+    fn execute_client_signed_create_boxed<'a>(
+        &'a self,
+        document: &'a str,
+        variables: &'a Value,
+        trusted_schema: &'a str,
+    ) -> BoxFuture<'a, Result<Value>> {
+        Box::pin(async move {
+            if self.has_pack_interpreter() {
+                let schemas = super::super::client_signed_agent::parse_signing_sdl(
+                    trusted_schema,
+                    gents_protocol::schemas::HomePolicyIds::node_store(),
+                )?;
+                if schemas.len() != 1 {
+                    return Err(ConfigClientError::ClientConfigurationUpdateInvalid);
+                }
+                let input = variables
+                    .get("input")
+                    .cloned()
+                    .ok_or(ConfigClientError::VariablesNotObject)?;
+                return self
+                    .apply_pack_interpreter_effect(crate::config_client::PackMutation::Create {
+                        collection: schemas[0].name.clone(),
+                        input,
+                    })
+                    .await;
+            }
+            let TxnBackend::Http { endpoint, id, .. } = &self.backend else {
+                return self.execute_with_variables(document, variables).await;
+            };
+            super::super::client_signed_agent::client_signer(endpoint)?;
             let schemas = super::super::client_signed_agent::parse_signing_sdl(
                 trusted_schema,
                 gents_protocol::schemas::HomePolicyIds::node_store(),
@@ -335,40 +370,19 @@ impl ConfigApplyTxn<'_> {
             if schemas.len() != 1 {
                 return Err(ConfigClientError::ClientConfigurationUpdateInvalid);
             }
-            let input = variables
-                .get("input")
-                .cloned()
-                .ok_or(ConfigClientError::VariablesNotObject)?;
-            return self
-                .apply_pack_interpreter_effect(crate::config_client::PackMutation::Create {
-                    collection: schemas[0].name.clone(),
-                    input,
-                })
-                .await;
-        }
-        let TxnBackend::Http { endpoint, id, .. } = &self.backend else {
-            return self.execute_with_variables(document, variables).await;
-        };
-        super::super::client_signed_agent::client_signer(endpoint)?;
-        let schemas = super::super::client_signed_agent::parse_signing_sdl(
-            trusted_schema,
-            gents_protocol::schemas::HomePolicyIds::node_store(),
-        )?;
-        if schemas.len() != 1 {
-            return Err(ConfigClientError::ClientConfigurationUpdateInvalid);
-        }
-        self.client_signed_write_dispatched
-            .store(true, Ordering::Release);
-        let response = super::super::client_signed_agent::execute(
-            endpoint,
-            id,
-            document,
-            variables,
-            trusted_schema.to_owned(),
-            schemas[0].name.clone(),
-        )
-        .await?;
-        self.record_client_signed_create(response).await
+            self.client_signed_write_dispatched
+                .store(true, Ordering::Release);
+            let response = super::super::client_signed_agent::execute(
+                endpoint,
+                id,
+                document,
+                variables,
+                trusted_schema.to_owned(),
+                schemas[0].name.clone(),
+            )
+            .await?;
+            self.record_client_signed_create(response).await
+        })
     }
 
     /// Create using the authenticated client's key and a store-validated live
@@ -831,147 +845,151 @@ impl ConfigApplyTxn<'_> {
             .await
     }
 
-    pub(super) async fn change_document_relationship_unchecked(
-        &self,
-        collection: &str,
-        doc_id: &str,
-        relation: &str,
-        target: &str,
+    #[inline(never)]
+    pub(super) fn change_document_relationship_unchecked<'a>(
+        &'a self,
+        collection: &'a str,
+        doc_id: &'a str,
+        relation: &'a str,
+        target: &'a str,
         delete: bool,
-    ) -> Result<()> {
-        #[cfg(any(test, feature = "test-fixtures"))]
-        super::change_fault::before_relationship_change_for_test(
-            self.operation,
-            collection,
-            relation,
-            delete,
-        )?;
-        match &self.backend {
-            TxnBackend::Embedded {
-                node,
-                handle,
-                identity,
-                native_operations,
-                ..
-            } => {
-                let actor = identity
-                    .as_ref()
-                    .ok_or(ConfigClientError::RelationshipActorRequired)?;
-                let credential = crate::config_client::user_write::signer_credential(
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            #[cfg(any(test, feature = "test-fixtures"))]
+            super::change_fault::before_relationship_change_for_test(
+                self.operation,
+                collection,
+                relation,
+                delete,
+            )?;
+            match &self.backend {
+                TxnBackend::Embedded {
                     node,
-                    crate::config_client::user_write::author_of(
+                    handle,
+                    identity,
+                    native_operations,
+                    ..
+                } => {
+                    let actor = identity
+                        .as_ref()
+                        .ok_or(ConfigClientError::RelationshipActorRequired)?;
+                    let credential = crate::config_client::user_write::signer_credential(
                         node,
-                        actor.as_str(),
-                        self.managed_agent_signer().is_some(),
-                    ),
-                    crate::config_client::user_write::Carrier::Direct,
-                    if delete {
-                        crate::config_client::user_write::WriteKind::Delete
-                    } else {
-                        crate::config_client::user_write::WriteKind::Update
-                    },
-                    actor.as_str(),
-                    self.presented_delegation.as_ref(),
-                )?;
-                let context = match credential {
-                    defra_node::SignerCredential::Delegation(token) => self
-                        .request_context(Some(actor.clone()))
-                        .with_bearer(Some(actor.to_string()), Some(token)),
-                    defra_node::SignerCredential::None
-                    | defra_node::SignerCredential::RequestBound(_) => {
-                        self.request_context(Some(actor.clone()))
-                    }
-                };
-                let node = Arc::clone(node);
-                let handle = handle.clone();
-                let (collection_owned, doc_id_owned, relation_owned, target_owned) = (
-                    collection.to_owned(),
-                    doc_id.to_owned(),
-                    relation.to_owned(),
-                    target.to_owned(),
-                );
-                let (c, d, r, t) = (
-                    collection_owned.clone(),
-                    doc_id_owned.clone(),
-                    relation_owned.clone(),
-                    target_owned.clone(),
-                );
-                let native_context = context.clone();
-                execute_owned_native(
-                    async move {
+                        crate::config_client::user_write::author_of(
+                            node,
+                            actor.as_str(),
+                            self.managed_agent_signer().is_some(),
+                        ),
+                        crate::config_client::user_write::Carrier::Direct,
                         if delete {
-                            node.delete_dac_actor_relationship_for_in_txn(
-                                &handle,
-                                &native_context,
-                                &c,
-                                &d,
-                                &r,
-                                &t,
-                            )
-                            .await
+                            crate::config_client::user_write::WriteKind::Delete
                         } else {
-                            node.add_dac_actor_relationship_for_in_txn(
-                                &handle,
-                                &native_context,
-                                &c,
-                                &d,
-                                &r,
-                                &t,
-                            )
-                            .await
-                        }
-                    },
-                    Arc::clone(native_operations),
-                    self.operation,
-                )
-                .await?
-                .map_err(native_relationship_error)?;
-                self.changed_relationships
-                    .store(true, std::sync::atomic::Ordering::Release);
-                if delete {
-                    self.record_staged_revocation(
-                        crate::config_client::relationship_fence::StagedRevocation {
-                            tuple: crate::config_client::relationship_fence::RelationshipTuple {
-                                collection: collection_owned,
-                                doc_id: doc_id_owned,
-                                relation: relation_owned,
-                                target: target_owned,
-                            },
-                            context,
+                            crate::config_client::user_write::WriteKind::Update
                         },
+                        actor.as_str(),
+                        self.presented_delegation.as_ref(),
+                    )?;
+                    let context = match credential {
+                        defra_node::SignerCredential::Delegation(token) => self
+                            .request_context(Some(actor.clone()))
+                            .with_bearer(Some(actor.to_string()), Some(token)),
+                        defra_node::SignerCredential::None
+                        | defra_node::SignerCredential::RequestBound(_) => {
+                            self.request_context(Some(actor.clone()))
+                        }
+                    };
+                    let node = Arc::clone(node);
+                    let handle = handle.clone();
+                    let (collection_owned, doc_id_owned, relation_owned, target_owned) = (
+                        collection.to_owned(),
+                        doc_id.to_owned(),
+                        relation.to_owned(),
+                        target.to_owned(),
                     );
+                    let (c, d, r, t) = (
+                        collection_owned.clone(),
+                        doc_id_owned.clone(),
+                        relation_owned.clone(),
+                        target_owned.clone(),
+                    );
+                    let native_context = context.clone();
+                    execute_owned_native(
+                        async move {
+                            if delete {
+                                node.delete_dac_actor_relationship_for_in_txn(
+                                    &handle,
+                                    &native_context,
+                                    &c,
+                                    &d,
+                                    &r,
+                                    &t,
+                                )
+                                .await
+                            } else {
+                                node.add_dac_actor_relationship_for_in_txn(
+                                    &handle,
+                                    &native_context,
+                                    &c,
+                                    &d,
+                                    &r,
+                                    &t,
+                                )
+                                .await
+                            }
+                        },
+                        Arc::clone(native_operations),
+                        self.operation,
+                    )
+                    .await?
+                    .map_err(native_relationship_error)?;
+                    self.changed_relationships
+                        .store(true, std::sync::atomic::Ordering::Release);
+                    if delete {
+                        self.record_staged_revocation(
+                            crate::config_client::relationship_fence::StagedRevocation {
+                                tuple:
+                                    crate::config_client::relationship_fence::RelationshipTuple {
+                                        collection: collection_owned,
+                                        doc_id: doc_id_owned,
+                                        relation: relation_owned,
+                                        target: target_owned,
+                                    },
+                                context,
+                            },
+                        );
+                    }
                 }
-            }
-            TxnBackend::Http {
-                endpoint,
-                id,
-                client,
-            } => {
-                if endpoint.is_anonymous() || endpoint.principal_did.is_none() {
-                    return Err(ConfigClientError::RelationshipActorRequired);
-                }
-                let url = format!(
-                    "{}/acp/document/relationship",
-                    graphql_api_base(endpoint.url())?
-                );
-                let method = if delete {
-                    net::http::Method::DELETE
-                } else {
-                    net::http::Method::POST
-                };
-                let response = endpoint.authorize_in_transaction(client.request(method, url).json(&json!({
+                TxnBackend::Http {
+                    endpoint,
+                    id,
+                    client,
+                } => {
+                    if endpoint.is_anonymous() || endpoint.principal_did.is_none() {
+                        return Err(ConfigClientError::RelationshipActorRequired);
+                    }
+                    let url = format!(
+                        "{}/acp/document/relationship",
+                        graphql_api_base(endpoint.url())?
+                    );
+                    let method = if delete {
+                        net::http::Method::DELETE
+                    } else {
+                        net::http::Method::POST
+                    };
+                    let response = endpoint.authorize_in_transaction(client.request(method, url).json(&json!({
                     "collection": collection, "doc_id": doc_id, "relation": relation, "target_actor": target,
                 })), id)?.send().await?;
-                let status = response.status();
-                if !status.is_success() {
-                    return Err(ConfigClientError::RelationshipStatus {
-                        status,
-                        body: response.text().await?,
-                    });
+                    let status = response.status();
+                    if !status.is_success() {
+                        return Err(ConfigClientError::RelationshipStatus {
+                            status,
+                            body: response.text().await?,
+                        });
+                    }
                 }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     pub async fn actor_holds_document_permission(
@@ -1414,114 +1432,117 @@ impl ConfigApplyTxn<'_> {
         )
     }
 
-    async fn execute_with_access(
-        &self,
-        document: &str,
-        variables: &Value,
+    #[inline(never)]
+    fn execute_with_access<'a>(
+        &'a self,
+        document: &'a str,
+        variables: &'a Value,
         strict: bool,
-    ) -> Result<Value> {
-        if !variables.is_object() {
-            return Err(ConfigClientError::VariablesNotObject);
-        }
-        #[cfg(any(test, feature = "test-fixtures"))]
-        super::fault_injection::record_statement(self.operation, document);
-        if self.has_pack_interpreter() {
-            graphql::ensure_query_document(document)?;
-            if let TxnBackend::Http { endpoint, .. } = &self.backend {
-                if let Some(replay) = &endpoint.pack_replay {
-                    return Ok(replay.0.read(document, variables).await?);
-                }
+    ) -> BoxFuture<'a, Result<Value>> {
+        Box::pin(async move {
+            if !variables.is_object() {
+                return Err(ConfigClientError::VariablesNotObject);
             }
-        }
-        #[cfg(any(test, feature = "test-fixtures"))]
-        if !document.trim_start().starts_with("mutation")
-            && SUCCESSFUL_MUTATION_FAULT
-                .try_with(|fault| {
-                    fault
-                        .read_storage_failure
-                        .is_some_and(|m| document.contains(m))
-                })
-                .unwrap_or(false)
-        {
-            return Err(retry::transaction_storage_failure(
-                ConfigClientError::InjectedReadStorageFailure,
-            ));
-        }
-        if matches!(&self.backend, TxnBackend::Http { endpoint, .. } if endpoint.client_signed_agent_creates)
-            && !super::super::client_signed_agent::ordinary_mutation_allowed(
-                true,
-                is_mutation(document, Some(variables))?,
-            )
-        {
-            return Err(ConfigClientError::ClientUnsignedMutationUnsupported);
-        }
-        let response = match &self.backend {
-            TxnBackend::Http {
-                endpoint,
-                id,
-                client,
-            } => graphql::txn_execute(endpoint, id, client, document, variables)
-                .await
-                .map_err(retry::transaction_storage_failure)?,
-            TxnBackend::Embedded {
-                node,
-                handle,
-                identity,
-                native_operations,
-                agent_signer,
-            } => {
-                let started = Instant::now();
-                let node = Arc::clone(node);
-                let context = self.request_context(identity.clone());
-                let context = if is_mutation(document, Some(variables))? {
-                    context.with_dac_bypass_denied()
-                } else if strict {
-                    context.with_strict_access_reads()
-                } else {
-                    context
-                };
-                let request = QueryRequest::new(document)
-                    .with_variables(variables.clone())
-                    .with_identity(identity.clone())
-                    .with_context(context);
-                let handle = handle.clone();
-                let agent_signer = agent_signer.as_deref().cloned();
-                let result = execute_owned_native(
-                    async move {
-                        match agent_signer {
-                            Some(signer) => {
-                                node.execute_request_in_txn(signer.attach(request), &handle)
-                                    .await
-                            }
-                            None => node.execute_request_in_txn(request, &handle).await,
-                        }
-                    },
-                    Arc::clone(native_operations),
-                    self.operation,
-                )
-                .await;
-                record_slow_native_phase(self.operation, "execute", started.elapsed());
-                let response = result?;
-                if response.is_transaction_conflict() {
-                    return Err(retry::transaction_conflict(ConflictSource::StructuredCode));
-                }
-                if response.has_errors() {
-                    return Err(retry::transaction_storage_failure(
-                        ConfigClientError::EmbeddedGraphqlErrors {
-                            errors: response.errors,
-                        },
-                    ));
-                }
-                crate::graphql::into_data_envelope(response.data)
-            }
-        };
-        if document.trim_start().starts_with("mutation") {
-            self.affected_documents
-                .fetch_add(graphql::affected_documents(&response), Ordering::Relaxed);
             #[cfg(any(test, feature = "test-fixtures"))]
-            after_successful_mutation_for_test(self.operation).await?;
-        }
-        Ok(response)
+            super::fault_injection::record_statement(self.operation, document);
+            if self.has_pack_interpreter() {
+                graphql::ensure_query_document(document)?;
+                if let TxnBackend::Http { endpoint, .. } = &self.backend {
+                    if let Some(replay) = &endpoint.pack_replay {
+                        return Ok(replay.0.read(document, variables).await?);
+                    }
+                }
+            }
+            #[cfg(any(test, feature = "test-fixtures"))]
+            if !document.trim_start().starts_with("mutation")
+                && SUCCESSFUL_MUTATION_FAULT
+                    .try_with(|fault| {
+                        fault
+                            .read_storage_failure
+                            .is_some_and(|m| document.contains(m))
+                    })
+                    .unwrap_or(false)
+            {
+                return Err(retry::transaction_storage_failure(
+                    ConfigClientError::InjectedReadStorageFailure,
+                ));
+            }
+            if matches!(&self.backend, TxnBackend::Http { endpoint, .. } if endpoint.client_signed_agent_creates)
+                && !super::super::client_signed_agent::ordinary_mutation_allowed(
+                    true,
+                    is_mutation(document, Some(variables))?,
+                )
+            {
+                return Err(ConfigClientError::ClientUnsignedMutationUnsupported);
+            }
+            let response = match &self.backend {
+                TxnBackend::Http {
+                    endpoint,
+                    id,
+                    client,
+                } => graphql::txn_execute(endpoint, id, client, document, variables)
+                    .await
+                    .map_err(retry::transaction_storage_failure)?,
+                TxnBackend::Embedded {
+                    node,
+                    handle,
+                    identity,
+                    native_operations,
+                    agent_signer,
+                } => {
+                    let started = Instant::now();
+                    let node = Arc::clone(node);
+                    let context = self.request_context(identity.clone());
+                    let context = if is_mutation(document, Some(variables))? {
+                        context.with_dac_bypass_denied()
+                    } else if strict {
+                        context.with_strict_access_reads()
+                    } else {
+                        context
+                    };
+                    let request = QueryRequest::new(document)
+                        .with_variables(variables.clone())
+                        .with_identity(identity.clone())
+                        .with_context(context);
+                    let handle = handle.clone();
+                    let agent_signer = agent_signer.as_deref().cloned();
+                    let result = execute_owned_native(
+                        async move {
+                            match agent_signer {
+                                Some(signer) => {
+                                    node.execute_request_in_txn(signer.attach(request), &handle)
+                                        .await
+                                }
+                                None => node.execute_request_in_txn(request, &handle).await,
+                            }
+                        },
+                        Arc::clone(native_operations),
+                        self.operation,
+                    )
+                    .await;
+                    record_slow_native_phase(self.operation, "execute", started.elapsed());
+                    let response = result?;
+                    if response.is_transaction_conflict() {
+                        return Err(retry::transaction_conflict(ConflictSource::StructuredCode));
+                    }
+                    if response.has_errors() {
+                        return Err(retry::transaction_storage_failure(
+                            ConfigClientError::EmbeddedGraphqlErrors {
+                                errors: response.errors,
+                            },
+                        ));
+                    }
+                    crate::graphql::into_data_envelope(response.data)
+                }
+            };
+            if document.trim_start().starts_with("mutation") {
+                self.affected_documents
+                    .fetch_add(graphql::affected_documents(&response), Ordering::Relaxed);
+                #[cfg(any(test, feature = "test-fixtures"))]
+                after_successful_mutation_for_test(self.operation).await?;
+            }
+            Ok(response)
+        })
     }
 
     /// Observes authenticated owners for known live documents in this exact
