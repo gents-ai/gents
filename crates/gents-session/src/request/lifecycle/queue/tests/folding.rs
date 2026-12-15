@@ -17,6 +17,7 @@ pub(super) struct ModeledEntry {
     pub(super) requester_id: Option<u64>,
     pub(super) turn_context: u64,
     pub(super) fresh: bool,
+    pub(super) readable: bool,
 }
 
 const FOREIGN_REQUESTER: &str = "did:test:fold-foreign-requester";
@@ -99,6 +100,11 @@ async fn enqueue_with_ttl(
     arrival: usize,
     valid_until: Option<&str>,
 ) -> String {
+    let mut input = serde_json::to_value(generated_input(entry)).unwrap();
+    if !entry.readable {
+        input["attachments"] =
+            json!([{ "name": "old.png", "media_type": "image/png", "data": "AA==" }]);
+    }
     insert_row(
         db,
         json!({
@@ -110,7 +116,7 @@ async fn enqueue_with_ttl(
             "agent_did": db.agent_did(),
             "session_id": session_id,
             "content": format!("message {}", entry.request_id),
-            "input": generated_input(entry),
+            "input": input,
             "lifecycle_state": "pending",
             "execution_origin": entry.execution_origin,
             "created_at": format!("2026-09-01T00:00:{arrival:02}Z"),
@@ -600,6 +606,7 @@ async fn generated_fold_publication_scripts_bind_to_native_owners() {
                 requester_id: Some(1),
                 turn_context: 0,
                 fresh: true,
+                readable: true,
             };
             bound.insert(id, enqueue_signed(&db, &session_id, &entry, arrival).await);
         }
@@ -730,6 +737,7 @@ async fn generated_fold_publication_scripts_bind_to_native_owners() {
                         requester_id: Some(1),
                         turn_context: 0,
                         fresh: true,
+                        readable: true,
                     };
                     let id = enqueue_signed(&db, &session_id, &entry, arrival_ids.len()).await;
                     bound.insert(request_id, id);
@@ -917,6 +925,7 @@ async fn claim_selected_publication_keeps_later_incompatible_pending_row() {
             requester_id: Some(1),
             turn_context: context,
             fresh: true,
+            readable: true,
         };
         bound.insert(id, enqueue_signed(&db, session_id, &entry, arrival).await);
     }
@@ -937,6 +946,7 @@ async fn claim_selected_publication_keeps_later_incompatible_pending_row() {
         requester_id: Some(1),
         turn_context: 1,
         fresh: true,
+        readable: true,
     };
     bound.insert(1, enqueue_signed(&db, session_id, &incompatible, 2).await);
     let before = fold_rows(&db, session_id).await;
@@ -987,6 +997,7 @@ async fn direct_user_steer_passes_ordinary_queue_without_consuming_it() {
             requester_id: Some(1),
             turn_context: 0,
             fresh: true,
+            readable: true,
         };
         let mut bound = RapidHashMap::new();
         let head = ModeledEntry {

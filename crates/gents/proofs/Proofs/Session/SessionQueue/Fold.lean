@@ -46,7 +46,28 @@ theorem different_assignment_never_folds {head entry : QueueEntry}
     (different : entry.goalAssignment ≠ head.goalAssignment) :
     entry ∉ foldRun head admitted entries := by
   intro selected
-  exact different (mem_foldRun selected).1.2.2.2.2.2.2
+  exact different (mem_foldRun selected).1.2.2.2.2.2.2.1
+
+theorem unreadable_never_folds {head entry : QueueEntry}
+    {admitted : List RequestId} {entries : List QueueEntry}
+    (h_unreadable : entry.readable = false) :
+    entry ∉ foldRun head admitted entries := by
+  intro h_mem
+  have h_readable := (mem_foldRun h_mem).1.2.2.2.2.2.2.2
+  simp [h_unreadable] at h_readable
+
+/-- An entry the runtime cannot read ends the run: nothing queued after it
+folds, whatever it is. -/
+theorem foldRun_stops_at_unreadable (head : QueueEntry) (admitted : List RequestId)
+    (before after : List QueueEntry) {entry : QueueEntry}
+    (h_unreadable : entry.readable = false) :
+    foldRun head admitted (before ++ entry :: after) = foldRun head admitted before := by
+  induction before with
+  | nil => simp [foldRun, QueueEntry.foldsInto, h_unreadable]
+  | cons first rest ih =>
+      by_cases h : head.foldsInto first ∧ first.requestId ∈ admitted
+      · simp only [List.cons_append, foldRun, h, and_self, ↓reduceIte, ih]
+      · simp [foldRun, h]
 
 theorem foreign_requester_never_folds {head entry : QueueEntry}
     {admitted : List RequestId} {entries : List QueueEntry}

@@ -7,6 +7,16 @@ pub async fn pending_rows_in_txn(
     node_did: &str,
     session_id: &str,
 ) -> Result<Vec<AgentRequestRow>> {
+    Ok(pending_queue_in_txn(txn, node_did, session_id).await?.0)
+}
+
+/// The session's pending requests this version reads, and the documents of
+/// those another version wrote in a form it cannot read.
+pub(crate) async fn pending_queue_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+) -> Result<(Vec<AgentRequestRow>, Vec<String>)> {
     let rendered = {
         use gents_protocol::document_query::{
             fields::agent_request as fields, Filter, Query, Selection,
@@ -25,8 +35,16 @@ pub async fn pending_rows_in_txn(
         .render()
     };
     let response = txn.run(&rendered).await?;
-    crate::views::requests::decode_request_rows(response["data"]["AgentRequest"].clone(), |_| None)
-        .context("decode pending session requests")
+    let mut unreadable = Vec::new();
+    let rows = crate::views::requests::decode_request_rows(
+        response["data"]["AgentRequest"].clone(),
+        |row| {
+            unreadable.extend(row.doc_id);
+            None
+        },
+    )
+    .context("decode pending session requests")?;
+    Ok((rows, unreadable))
 }
 
 pub async fn pending_in_txn(
@@ -35,7 +53,16 @@ pub async fn pending_in_txn(
     session_id: &str,
 ) -> Result<Vec<AgentRequestRow>> {
     let rows = pending_rows_in_txn(txn, node_did, session_id).await?;
-    order_pending_in_txn(txn, rows).await
+    order_pending_in_txn(txn, rows, Vec::new()).await
+}
+
+async fn steering_queue_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+) -> Result<Vec<AgentRequestRow>> {
+    let (rows, unreadable) = pending_queue_in_txn(txn, node_did, session_id).await?;
+    order_pending_in_txn(txn, rows, unreadable).await
 }
 
 pub(crate) async fn pending_with_new_candidate_in_txn(
@@ -44,7 +71,7 @@ pub(crate) async fn pending_with_new_candidate_in_txn(
     session_id: &str,
     candidate_doc_id: &str,
 ) -> Result<Vec<AgentRequestRow>> {
-    let mut rows = pending_rows_in_txn(txn, node_did, session_id).await?;
+    let (mut rows, unreadable) = pending_queue_in_txn(txn, node_did, session_id).await?;
     let index = rows
         .iter()
         .position(|row| row.doc_id.as_deref() == Some(candidate_doc_id))
@@ -56,7 +83,7 @@ pub(crate) async fn pending_with_new_candidate_in_txn(
             .any(|row| row.doc_id.as_deref() == Some(candidate_doc_id)),
         "new steering request is ambiguous"
     );
-    let mut ordered = order_pending_in_txn(txn, rows).await?;
+    let mut ordered = order_pending_in_txn(txn, rows, unreadable).await?;
     ordered.push(candidate);
     Ok(ordered)
 }
@@ -64,8 +91,9 @@ pub(crate) async fn pending_with_new_candidate_in_txn(
 async fn order_pending_in_txn(
     txn: &ConfigApplyTxn<'_>,
     rows: Vec<AgentRequestRow>,
+    unreadable: Vec<String>,
 ) -> Result<Vec<AgentRequestRow>> {
-    let ids = rows
+    let mut ids = rows
         .iter()
         .map(|row| {
             row.doc_id
@@ -73,6 +101,7 @@ async fn order_pending_in_txn(
                 .context("pending message has no physical identity")
         })
         .collect::<Result<Vec<_>>>()?;
+    ids.extend(unreadable.iter().cloned());
     let order = crate::request::lifecycle::arrival_order::request_arrival_order(txn, &ids).await?;
     anyhow::ensure!(
         order.len() == ids.len(),
@@ -81,6 +110,11 @@ async fn order_pending_in_txn(
     let mut by_id = rows
         .into_iter()
         .map(|row| (row.doc_id.clone().unwrap(), row))
+        .chain(
+            unreadable
+                .into_iter()
+                .map(|id| (id.clone(), unreadable_marker(id))),
+        )
         .collect::<rapidhash::RapidHashMap<_, _>>();
     order
         .into_iter()
@@ -115,6 +149,16 @@ pub(crate) fn is_ordinary_queued(row: &AgentRequestRow) -> bool {
                         }
                 })
         })
+}
+
+/// Stands where a pending request this version cannot read arrived (Lean
+/// `BoundaryInputKind.unreadable`). It carries no queue input, so
+/// [`boundary_candidate`] stops at it.
+pub(crate) fn unreadable_marker(doc_id: String) -> AgentRequestRow {
+    AgentRequestRow {
+        doc_id: Some(doc_id),
+        ..AgentRequestRow::default()
+    }
 }
 
 pub(crate) fn boundary_candidate(rows: &[AgentRequestRow]) -> Option<&AgentRequestRow> {
@@ -190,7 +234,11 @@ pub async fn steering_snapshot(
         node,
         Some(identity::Did::new(head.agent_did.clone())?),
         "queue.steering_snapshot",
-        |txn| Box::pin(async move { pending_in_txn(txn, &head.node_did, &head.session_id).await }),
+        |txn| {
+            Box::pin(
+                async move { steering_queue_in_txn(txn, &head.node_did, &head.session_id).await },
+            )
+        },
     )
     .await?;
     let mut pending_request_doc_ids = rows
@@ -271,10 +319,11 @@ pub(crate) async fn pending_ids_in_txn(
     node_did: &str,
     session_id: &str,
 ) -> Result<Vec<String>> {
-    let mut ids = pending_rows_in_txn(txn, node_did, session_id)
-        .await?
+    let (rows, unreadable) = pending_queue_in_txn(txn, node_did, session_id).await?;
+    let mut ids = rows
         .into_iter()
         .map(|row| row.doc_id.context("pending input lacks physical identity"))
+        .chain(unreadable.into_iter().map(Ok))
         .collect::<Result<Vec<_>>>()?;
     ids.sort();
     Ok(ids)
@@ -338,6 +387,9 @@ mod tests {
                     .inputs
                     .iter()
                     .map(|input| {
+                        if input.kind == "unreadable" {
+                            return unreadable_marker(input.id.to_string());
+                        }
                         let (delivery, source, parent) = match input.kind.as_str() {
                             "queued" => (QueueDelivery::Queue, QueueSource::User, None),
                             "user_steer" => (QueueDelivery::Steer, QueueSource::User, None),

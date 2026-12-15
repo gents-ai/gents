@@ -158,7 +158,7 @@ impl RequestRows {
 /// reason fails them all.
 pub(crate) fn decode_request_rows(
     rows: serde_json::Value,
-    unreadable: impl Fn(AgentRequestRow) -> Option<AgentRequestRow>,
+    mut unreadable: impl FnMut(AgentRequestRow) -> Option<AgentRequestRow>,
 ) -> serde_json::Result<Vec<AgentRequestRow>> {
     let rows: Vec<serde_json::Map<String, serde_json::Value>> = serde_json::from_value(rows)?;
     rows.into_iter()

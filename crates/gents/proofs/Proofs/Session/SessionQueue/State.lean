@@ -110,6 +110,10 @@ structure QueueEntry where
   /-- Freshness observed through the existing TTL parser at the operation's
   boundary; absent TTL is fresh, expired or malformed TTL is not. -/
   fresh : Bool := true
+  /-- Whether the runtime can decode the entry's input. A request another
+  version wrote in a form this one cannot read stays in the queue, its kind
+  unknown. -/
+  readable : Bool := true
   deriving DecidableEq, Repr
 
 namespace QueueEntry
@@ -144,7 +148,7 @@ def foldsInto (head candidate : QueueEntry) : Prop :=
     candidate.queuedUserMessage ∧
     candidate.requester = head.requester ∧
     candidate.turnContext = head.turnContext ∧ candidate.fresh = true ∧
-    candidate.goalAssignment = head.goalAssignment
+    candidate.goalAssignment = head.goalAssignment ∧ candidate.readable = true
 
 instance (head candidate : QueueEntry) : Decidable (head.foldsInto candidate) := by
   unfold QueueEntry.foldsInto

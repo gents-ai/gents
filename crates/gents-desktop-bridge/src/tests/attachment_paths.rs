@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gents_inference::test_support::scripted_backend::{StreamPlan, StreamResponse};
 use gents_protocol::operations::request::MessageSendInput;
-use gents_protocol::request_input::{RequestAttachment, RequestInput};
+use gents_protocol::request_input::{QueueDelivery, RequestAttachment, RequestInput};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_session::request::lifecycle::{PendingMessageEdit, PendingQueueEdit};
@@ -43,6 +43,16 @@ async fn send(
     content: &str,
     files: Vec<RequestAttachment>,
 ) -> String {
+    deliver(desktop, request_id, content, files, None).await
+}
+
+async fn deliver(
+    desktop: &RunningDesktop,
+    request_id: &str,
+    content: &str,
+    files: Vec<RequestAttachment>,
+    delivery: Option<QueueDelivery>,
+) -> String {
     send_chat_message(
         &desktop.core,
         ChatSendRequest {
@@ -54,7 +64,7 @@ async fn send(
             content: content.into(),
             captured_context: None,
             attachments: Some(files),
-            delivery: None,
+            delivery,
             caused_by_source_doc_id: None,
             answer: None,
             cwd: None,
@@ -402,6 +412,28 @@ async fn a_file_message_of_an_earlier_version_hides_and_stops_nothing_else() {
             {"request_id": "then"},
         ])
     );
+    desktop.shutdown().await;
+}
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn a_steer_waits_behind_a_file_message_of_an_earlier_version() {
+    let desktop = RunningDesktop::start(replies()).await;
+    let held = desktop.provider.hold("running-message");
+    let running = send(&desktop, "running", "running-message", Vec::new()).await;
+    held.entered().await;
+    let older = send_as_an_earlier_version(&desktop, "older", "Read this", None).await;
+    let steer = deliver(
+        &desktop,
+        "steer",
+        "And this",
+        Vec::new(),
+        Some(QueueDelivery::Steer),
+    )
+    .await;
+    held.release();
+    desktop.wait_for_request_state(&running, "completed").await;
+    desktop.wait_for_request_state(&older, "failed").await;
+    desktop.wait_for_request_state(&steer, "completed").await;
     desktop.shutdown().await;
 }
 
