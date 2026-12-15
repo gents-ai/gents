@@ -75,6 +75,7 @@ gents-workspace-hack = { workspace = true }
 gents = { path = "../../../crates/gents", features = ["test-fixtures", "typescript"] }
 axum.workspace = true
 gents-lean-vocab.workspace = true
+tauri = { version = "2", features = ["test"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 mimalloc.workspace = true

@@ -15,7 +15,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
 
-use super::{open_in_main, show_main_window};
+use super::{open_in_main, show_main_window, TrayRuntimeState};
 
 const TRAY_ID: &str = "gents-managed-server";
 
@@ -338,16 +338,30 @@ where
     }
 }
 
-/// Whether the icon is sure to be there to open the app: on macOS while the
-/// person keeps it.
+/// Whether the icon is sure to be there to open the app: it was created, and
+/// the system shows it.
+pub(super) fn icon_reachable<R>(app: &tauri::App<R>) -> bool
+where
+    R: Runtime,
+{
+    app.state::<TrayRuntimeState>().active && icon_shown(app)
+}
+
+/// On macOS the icon shows while the person keeps it.
 #[cfg(target_os = "macos")]
-pub(super) fn icon_reachable(app: &tauri::App) -> bool {
+fn icon_shown<R>(app: &tauri::App<R>) -> bool
+where
+    R: Runtime,
+{
     app.state::<super::menu_bar::MenuBarSetting>().shown()
 }
 
 /// Windows always shows the icon; not every Linux desktop does.
 #[cfg(not(target_os = "macos"))]
-pub(super) fn icon_reachable(_app: &tauri::App) -> bool {
+fn icon_shown<R>(_app: &tauri::App<R>) -> bool
+where
+    R: Runtime,
+{
     cfg!(windows)
 }
 
