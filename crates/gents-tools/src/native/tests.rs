@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
+mod brief_read_survives_reduction;
 #[cfg(target_os = "macos")]
 mod workspace_artifact_admission;
 mod workspace_command_policy;

@@ -77,6 +77,15 @@ pub struct ToolResultPreserveTarget<'a> {
     pub original_bytes: usize,
 }
 
+/// The first message whose tool results are unread (Lean
+/// `Compaction.unreadResults`): the one after the last assistant message.
+pub fn first_unread_index(messages: &[Message]) -> usize {
+    messages
+        .iter()
+        .rposition(|message| matches!(message, Message::Assistant { .. }))
+        .map_or(0, |index| index + 1)
+}
+
 pub fn strip_tool_results_sourced(
     messages: Vec<SourcedMessage>,
 ) -> (Vec<SourcedMessage>, FileActivity, Vec<StubReceipt>) {

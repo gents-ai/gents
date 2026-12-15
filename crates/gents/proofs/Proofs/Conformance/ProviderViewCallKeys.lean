@@ -40,4 +40,15 @@ def sanitize : Family Scenario ViewOutput where
       callCount := callCountOf (sanitizeTurn rows)
       resultCount := resultCountOf (sanitizeTurn rows) }
 
+@[conformance_family]
+def unread : Family Scenario (List Bool) where
+  inputs :=
+    [ { steps := [⟨"calls", [1]⟩, ⟨"result", [1]⟩] }
+    , { steps := [⟨"calls", [1]⟩, ⟨"result", [1]⟩, ⟨"calls", [2, 3]⟩, ⟨"result", [2]⟩,
+        ⟨"result", [3]⟩] }
+    , { steps := [⟨"calls", [1]⟩, ⟨"result", [1]⟩, ⟨"calls", [2]⟩, ⟨"result", [2]⟩,
+        ⟨"calls", [3]⟩] }
+    , { steps := [] } ]
+  model := fun i => unreadResults (i.steps.map StepWire.toModel)
+
 end Conformance.ProviderViewCallKeys

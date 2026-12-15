@@ -109,7 +109,7 @@ fn compact_turn(
     } = compaction;
     Box::pin(async move {
         let provider_view =
-            crate::runtime::agent::loop_stream::provider_view_tagged(compaction_request.messages)
+            crate::runtime::agent::loop_stream::reduction_view_tagged(compaction_request.messages)
                 .map_err(compactor_failure)?;
         options.max_compacted_prefix_messages =
             crate::runtime::agent::loop_stream::replay_compaction_prefix_bound(

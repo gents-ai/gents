@@ -689,6 +689,7 @@ async fn stripping_alone_can_satisfy_an_admitted_complete_input() {
         text_msg("user", "inspect the large result"),
         tool_call_msg("read", r#"{"path":"/tmp/large"}"#),
         tool_result_msg("call-1", &"x".repeat(80_000)),
+        text_msg("assistant", "read it"),
         text_msg("user", "continue"),
     ];
     let counter = config.provider_input_counter.as_ref();

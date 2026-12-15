@@ -9,7 +9,7 @@ use crate::turn::provider_input::ProviderInputProfile;
 use gents_inference::compaction;
 use gents_inference::llm::message::Message;
 use gents_loop::loop_stream::{
-    provider_messages_with_time, provider_view_tagged, LoopReplayInput, TaggedMessage,
+    provider_messages_with_time, reduction_view_tagged, LoopReplayInput, TaggedMessage,
 };
 use gents_loop::provider_call::admission::{AdmissionCallContext, CallKind};
 use gents_observe::observe::runtime_trace::RequestTraceAttrs;
@@ -695,7 +695,7 @@ where
             context_calibration.clone(),
             self.compaction_provider_params(request).await?,
         );
-        let projected = provider_view_tagged(history)?;
+        let projected = reduction_view_tagged(history)?;
         options.max_compacted_prefix_messages =
             crate::runtime::agent::loop_stream::replay_compaction_prefix_bound(
                 &projected,

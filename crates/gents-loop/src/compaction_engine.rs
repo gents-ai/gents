@@ -13,7 +13,7 @@ use super::rolling::{
 };
 use super::summary::{compaction_prompt, format_summary, ContinuationCheckpoint};
 use super::{
-    apply_reduction_decision, bounded_summary, merge_optional_params, provider_view,
+    apply_reduction_decision, bounded_summary, merge_optional_params, reduction_view,
     rolling_plan_is_valid, rolling_step_input, CompactionError, FileActivity, ReductionAdmission,
     ReductionError, ReductionMode, ReductionOptions, ReductionOutcome, ReductionResult, Result,
     MAX_CLAUDE_GUIDED_SUMMARY_RETRIES, MAX_COMPACTION_SUMMARY_FILE_LIST_MAX,
@@ -201,7 +201,7 @@ where
                 .map_err(CompactionError::ProjectOriginal)?;
 
             let (stripped_messages, stripped_activity, _) =
-                provider_view(counter.profile(), messages);
+                reduction_view(counter.profile(), messages);
 
             let stripped_token_estimate = counter
                 .estimate_message_request(&stripped_messages)

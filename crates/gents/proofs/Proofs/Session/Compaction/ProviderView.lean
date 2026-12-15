@@ -181,4 +181,53 @@ theorem incompleteSecondTurnReusingAKeyIsNotResolvedByTheFirst :
       = (1, 1) := by
   native_decide
 
+/-! ## Results the model has not read
+
+A reduction (strip-only or summarizing) runs before a dispatch, after the
+latest round of tool results was appended and before the model saw it. -/
+
+/-- Whether each tool result of `steps`, in order, is unread: no assistant
+row follows it. Decision: a reduction keeps every unread result verbatim. A
+stub stands for output the model already answered; stubbing a result it never
+saw leaves it acting on a file or command output it cannot see, and every
+re-read is stubbed by the next reduction in turn (issue 4694). The
+tool-output truncation limits, not stubbing, bound an unread result. -/
+def unreadResults (steps : List ProviderViewStep) : List Bool :=
+  (go steps.reverse true).reverse
+where
+  go : List ProviderViewStep → Bool → List Bool
+    | [], _ => []
+    | .calls _ :: rest, _ => go rest false
+    | .result _ :: rest, unread => unread :: go rest unread
+    | .ordinary :: rest, unread => go rest unread
+
+theorem unreadResults_go_without_calls (steps : List ProviderViewStep)
+    (h : ∀ step ∈ steps, ∀ ids, step ≠ .calls ids) :
+    ∀ flag ∈ unreadResults.go steps true, flag = true := by
+  induction steps with
+  | nil => simp [unreadResults.go]
+  | cons step rest ih =>
+      have hrest : ∀ s ∈ rest, ∀ ids, s ≠ .calls ids :=
+        fun s hs => h s (List.mem_cons_of_mem _ hs)
+      cases step with
+      | calls ids => exact absurd rfl (h _ (List.mem_cons_self ..) ids)
+      | result id =>
+          intro flag hmem
+          simp only [unreadResults.go, List.mem_cons] at hmem
+          rcases hmem with hf | hf
+          · exact hf
+          · exact ih hrest flag hf
+      | ordinary =>
+          simpa [unreadResults.go] using ih hrest
+
+/-- The latest round is unread: after the last assistant row, every result. -/
+theorem latest_round_is_unread :
+    unreadResults [.calls [1], .result 1, .calls [2, 3], .result 2, .result 3]
+      = [false, true, true] := by
+  native_decide
+
+theorem answered_round_is_read :
+    unreadResults [.calls [1], .result 1, .calls [2]] = [false] := by
+  native_decide
+
 end Compaction

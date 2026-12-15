@@ -91,6 +91,60 @@ fn provider_view_call_keys_match_the_lean_turn_model() {
     );
 }
 
+#[test]
+fn reduction_keeps_unread_results_as_the_lean_model_decides() {
+    use gents_lean_vocab::families::provider_view_call_keys_unread as family;
+    family::replay(|input: &family::Scenario| {
+        let steps = input
+            .steps
+            .iter()
+            .map(
+                |step| gents_lean_vocab::families::provider_view_call_keys_sanitize::StepWire {
+                    kind: step.kind.clone(),
+                    call_ids: step.call_ids.clone(),
+                },
+            )
+            .collect::<Vec<_>>();
+        let messages = scenario_messages(&steps)
+            .into_iter()
+            .map(|message| match message {
+                Message::User { content } => Message::User {
+                    content: content
+                        .into_iter()
+                        .map(|item| match item {
+                            UserContent::ToolResult(mut result) => {
+                                result.content = vec![ToolResultContent::Text(Text {
+                                    text: "x".repeat(4_096),
+                                })];
+                                UserContent::ToolResult(result)
+                            }
+                            other => other,
+                        })
+                        .collect(),
+                },
+                other => other,
+            })
+            .collect::<Vec<_>>();
+        let (view, _, _) =
+            super::reduction_view(ProviderInputProfile::OpenAiChatCompletions, messages);
+        view.iter()
+            .flat_map(|message| match message {
+                Message::User { content } => content
+                    .iter()
+                    .filter_map(|item| match item {
+                        UserContent::ToolResult(result) => Some(matches!(
+                            result.content.as_slice(),
+                            [ToolResultContent::Text(text)] if text.text.len() == 4_096
+                        )),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>(),
+                _ => Vec::new(),
+            })
+            .collect::<Vec<_>>()
+    });
+}
+
 /// A tagged provider view carries the stubs it reported on their rows, none
 /// for an orphan it drops; projecting or sanitizing it again neither adds nor
 /// loses one.

@@ -74,7 +74,7 @@ pub use request_assembly::resolve_replay_evidence;
 pub use request_assembly::tagged_history::{
     association_reduction, association_reduction_with_time, provider_messages,
     provider_messages_with_time, provider_view_tagged, provider_view_tagged_preserving,
-    sanitize_tagged_history, select_tagged_assistant_blocks,
+    reduction_view_tagged, sanitize_tagged_history, select_tagged_assistant_blocks,
 };
 pub use request_assembly::{
     assemble_new_messages, is_request_context_message, keeps_stored_context, stored_history,

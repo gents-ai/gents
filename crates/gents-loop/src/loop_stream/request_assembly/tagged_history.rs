@@ -214,6 +214,20 @@ pub fn provider_view_tagged(
     provider_view_tagged_preserving(rows, |_| false)
 }
 
+/// The tagged view a reduction starts from: unread tool results stay
+/// verbatim (Lean `Compaction.unreadResults`).
+pub fn reduction_view_tagged(
+    rows: Vec<TaggedMessage>,
+) -> Result<Vec<TaggedMessage>, StreamingError> {
+    let unread_from = crate::compaction::history::first_unread_index(
+        &rows
+            .iter()
+            .map(|row| row.message.clone())
+            .collect::<Vec<_>>(),
+    );
+    provider_view_tagged_preserving(rows, |target| target.source_index >= unread_from)
+}
+
 pub fn provider_view_tagged_preserving<F>(
     rows: Vec<TaggedMessage>,
     preserve: F,

@@ -31,6 +31,27 @@ pub fn provider_view(
     )
 }
 
+/// The provider view a reduction starts from: every tool result stubbed
+/// except the unread ones (Lean `Compaction.unreadResults`).
+pub fn reduction_view(
+    profile: ProviderInputProfile,
+    messages: Vec<Message>,
+) -> (Vec<Message>, FileActivity, Vec<history::StubReceipt>) {
+    let unread_from = history::first_unread_index(&messages);
+    let (paired, activity, receipts) =
+        association_view_with_sources_preserving(messages, |target| {
+            target.source_index >= unread_from
+        });
+    (
+        history::normalize_assistant_content_order_sourced(profile, paired)
+            .into_iter()
+            .map(|row| row.message)
+            .collect(),
+        activity,
+        receipts,
+    )
+}
+
 pub fn provider_view_with_sources(
     profile: ProviderInputProfile,
     messages: Vec<Message>,
