@@ -296,12 +296,12 @@ mod tests {
                 model: "stt".into(),
                 prompt: None,
             };
+            let started = Instant::now();
             let task =
                 nuclei::spawn(async move { services.transcribe(&endpoint, "en", &[0; 320]).await });
             received_rx.await.unwrap();
 
             nuclei::time::pause();
-            let started = Instant::now();
             let error = task.await.unwrap_err();
             assert!(
                 matches!(error, VoiceError::Transcription(ref message) if message.contains("timed out")),
@@ -344,13 +344,13 @@ mod tests {
                 sample_rate: 24_000,
             };
             let (tx, mut rx) = mpsc::channel(4);
+            let started = Instant::now();
             let task =
                 nuclei::spawn(async move { services.synthesize(&endpoint, "Hello.", &tx).await });
             let piece = rx.recv().await.unwrap();
             assert_eq!(piece.len(), PIECE);
 
             nuclei::time::pause();
-            let started = Instant::now();
             let error = task.await.unwrap_err();
             let elapsed = started.elapsed();
             assert!(
@@ -447,12 +447,12 @@ mod tests {
                 model: "stt".into(),
                 prompt: None,
             };
+            let started = Instant::now();
             let task =
                 nuclei::spawn(async move { services.transcribe(&endpoint, "en", &[0; 320]).await });
             part1_rx.await.unwrap();
 
             nuclei::time::pause();
-            let started = Instant::now();
             let error = task.await.unwrap_err();
             let elapsed = started.elapsed();
             assert!(
