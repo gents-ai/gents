@@ -821,10 +821,7 @@ async fn native_images_commit_with_their_physical_terminal_and_stay_out_of_tool_
             .await
             .unwrap();
     let copy_reader: identity::Did = copy_reader.did().parse().unwrap();
-    let admin = ConfigAccess::local_as(
-        admission.node.clone(),
-        admission.node_did.parse().unwrap(),
-    );
+    let admin = ConfigAccess::local_as(admission.node.clone(), admission.node_did.parse().unwrap());
     for permission in [
         gents_store::config_client::NodePermission::DocumentRead,
         gents_store::config_client::NodePermission::CollectionGet,
