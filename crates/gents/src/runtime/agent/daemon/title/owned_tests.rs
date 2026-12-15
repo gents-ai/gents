@@ -1918,6 +1918,34 @@ async fn a_title_request_sends_the_profile_temperature() {
 }
 
 #[nuclei::test]
+async fn a_dsml_tool_call_reply_falls_back_to_the_request_title() {
+    let fixture = TitleFixture::new().await;
+    let provider = ScriptedProvider::responding(|_| {
+        Reply::turn(vec![
+            RawStreamingChoice::Message("<｜DSML｜function_calls>\n".into()),
+            RawStreamingChoice::Message(
+                "<｜DSML｜invoke name=\"read\">\n</｜DSML｜function_calls>".into(),
+            ),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ])
+    })
+    .capturing_openai("scripted");
+    let (_shutdown, rx) = watch::channel(false);
+    fixture
+        .task(provider, true)
+        .run(fixture.title.clone(), rx)
+        .await
+        .unwrap();
+    let title = fixture.session_title().await;
+    assert_eq!(title["source"], "generated", "{title}");
+    assert_eq!(
+        title["text"],
+        super::sanitize_generated_title("", &fixture.parent.content),
+        "{title}"
+    );
+}
+
+#[nuclei::test]
 async fn title_reasoning_survives_parent_terminal_under_own_request() {
     gents_lean_vocab::snapshot().await;
     for case in
