@@ -1929,7 +1929,7 @@ async fn reconcile_keeps_an_ended_source_until_its_notice_schedules_the_reconnec
 
 /// Replays observer traces through the delivery path, the store fences, the
 /// loop's notice and settlement handling (`apply_source_notice`,
-/// `apply_settlement`, so the reconnect owner `Sources` runs as in the loop),
+/// `finish_node_reload`, so the reconnect owner `Sources` runs as in the loop),
 /// and checks every step against the executed Lean `ObserverResync` owner. A
 /// slot is armed only while its source has not ended for a reconnect.
 #[nuclei::test]
@@ -2308,28 +2308,22 @@ async fn generated_observer_resync_traces_match_the_lean_owner() {
                             },
                         );
                         let patch_accepted = store.accepts_chat_patch_read(&captured, &unscoped);
-                        let settlement = match result {
-                            "transport_failed" => Settlement::TransportFailed,
-                            "refused" => {
-                                clear_node(&stores, &node_did);
-                                Settlement::Refused
+                        let load_result = match result {
+                            "transport_failed" => {
+                                Err(SnapshotReadError::from(anyhow::anyhow!("unreachable")))
                             }
-                            _ => {
-                                if store
-                                    .replace_reloaded_snapshot_at_read(&captured, snapshot(node))
-                                {
-                                    Settlement::Published
-                                } else {
-                                    Settlement::Superseded
-                                }
-                            }
+                            "refused" => Err(SnapshotReadError::NodeUnavailable),
+                            _ => Ok(snapshot(node)),
                         };
-                        apply_settlement(
+                        let settlement = finish_node_reload(
                             &mut queue,
                             &mut sources,
                             &stores,
-                            &node_did,
-                            settlement,
+                            NodeReload {
+                                store: &store,
+                                captured: &captured,
+                                result: load_result,
+                            },
                             now,
                             &metrics,
                         );
