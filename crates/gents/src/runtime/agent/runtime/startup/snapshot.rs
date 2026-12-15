@@ -43,7 +43,18 @@ pub(in crate::runtime::agent::runtime) async fn demote_unbuildable_agents(
 ) -> Result<()> {
     let mut agent_dids = snapshot.agents.keys().cloned().collect::<Vec<_>>();
     agent_dids.sort();
-    failures.retain_present(&agent_dids);
+    let mut retained = agent_dids.clone();
+    retained.extend(
+        snapshot
+            .unavailable_agents
+            .iter()
+            .filter(|(_, reason)| {
+                reason.public_reason
+                    != gents_protocol::node_readiness::AgentReadinessUnavailableReason::AgentDisabled
+            })
+            .map(|(agent_did, _)| agent_did.clone()),
+    );
+    failures.retain_present(&retained);
 
     for agent_did in agent_dids {
         let tool_surface = snapshot
