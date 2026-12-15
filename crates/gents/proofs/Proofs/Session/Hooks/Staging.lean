@@ -50,7 +50,9 @@ structure Host (Core Q Doc Val Op : Type) where
   allowed : Acp Doc
 
 /-- Why a lifecycle transaction did not commit. A plugin's refusal reaches the
-caller as the plugin's name and reason, as data. -/
+caller as the plugin's name and reason, as data. Core carries it generically
+as `ClaimAdmissionError::Refused` (the core question claim,
+`session/question/reply.rs`, refuses through it). -/
 inductive Refusal where
   | core
   | refused (plugin reason : String)

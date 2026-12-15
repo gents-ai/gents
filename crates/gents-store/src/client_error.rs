@@ -448,6 +448,7 @@ pub fn request_operation_failure(
         | E::ContentRequired
         | E::QueueEntryOwned
         | E::SessionAgentMismatch { .. }
+        | E::QuestionCause { .. }
         | E::Ambiguous { .. }
         | E::ReissueParentState { .. }
         | E::ReissueNotInteractive { .. }

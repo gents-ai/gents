@@ -33,12 +33,40 @@ pub struct Question {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuestionResponse {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::row::deserialize_null_default")]
     pub option_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub free_text: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skip: bool,
+}
+
+/// The response a request carries to a question: the question it answers,
+/// the hash of that question as filed, and the response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionReply {
+    pub source_doc_id: String,
+    pub question_hash: String,
+    #[serde(serialize_with = "serialize_stored_response")]
+    pub answer: QuestionResponse,
+}
+
+/// The store reads an empty nested list back as null, so a signed reply
+/// writes it as null.
+fn serialize_stored_response<S>(
+    response: &QuestionResponse,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    let mut value =
+        serde_json::to_value(response).map_err(<S::Error as serde::ser::Error>::custom)?;
+    if response.option_ids.is_empty() {
+        value["option_ids"] = serde_json::Value::Null;
+    }
+    value.serialize(serializer)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

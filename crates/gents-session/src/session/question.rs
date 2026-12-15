@@ -1,5 +1,8 @@
 #[cfg(feature = "embedded-node")]
 pub(crate) mod addressee;
+pub(crate) mod reply;
+#[cfg(all(test, feature = "embedded-node"))]
+mod reply_tests;
 #[cfg(all(test, feature = "embedded-node"))]
 mod tests;
 #[cfg(feature = "embedded-node")]

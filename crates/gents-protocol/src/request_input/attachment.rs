@@ -434,6 +434,7 @@ impl super::RequestInput<RequestAttachment> {
             queue: self.queue,
             goal_continuation: self.goal_continuation,
             goal_assignment: self.goal_assignment,
+            question_reply: self.question_reply,
             captured_context: self.captured_context,
             attachments,
             unrestricted_run: self.unrestricted_run,

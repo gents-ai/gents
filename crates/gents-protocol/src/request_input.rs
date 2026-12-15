@@ -128,6 +128,9 @@ pub struct RequestInput<A = AttachmentReference> {
     /// Signed assignment attribution; authorization remains with admission and ACP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_assignment: Option<GoalAssignmentInput>,
+    /// The response this request carries to a question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question_reply: Option<crate::question::QuestionReply>,
     /// Submitted snapshots, distinct from authored prose and configuration grants.
     #[serde(
         default,
@@ -169,6 +172,7 @@ impl<A> Default for RequestInput<A> {
             queue: None,
             goal_continuation: None,
             goal_assignment: None,
+            question_reply: None,
             captured_context: Vec::new(),
             attachments: Vec::new(),
             unrestricted_run: false,
@@ -246,6 +250,7 @@ impl RequestInput {
         Self {
             session_creation: None,
             started_by: None,
+            question_reply: None,
             queue: None,
             goal_continuation: None,
             goal_assignment: None,
