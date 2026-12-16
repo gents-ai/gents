@@ -345,6 +345,47 @@ async fn stale_queue_snapshot_rejects_edit_without_mutating_signed_requests() {
 }
 
 #[nuclei::test]
+async fn repeated_removal_with_stale_queue_snapshot_reports_success() {
+    let db = trial_store("repeated-queue-removal").await;
+    let fixture = support::managed_agent_fixture(&db).await;
+    let original = enqueue_owned(
+        &db,
+        &fixture,
+        "removed-session",
+        "removed-message",
+        "remove me once",
+        QueueDelivery::Queue,
+    )
+    .await;
+    let edit = PendingQueueEdit {
+        expected_request_doc_ids: vec![original.clone()],
+        selected_request_doc_ids: vec![original.clone()],
+        messages: Vec::new(),
+    };
+    let first = submit_edit(&db, &fixture, "removed-session", edit.clone())
+        .await
+        .unwrap();
+    assert!(first.request_doc_ids.is_empty());
+    assert_eq!(
+        row_as(&fixture, &original).await["lifecycle_state"],
+        "interrupted"
+    );
+
+    let replay = submit_edit(&db, &fixture, "removed-session", edit)
+        .await
+        .unwrap();
+    assert!(replay.request_doc_ids.is_empty());
+    assert_eq!(
+        row_as(&fixture, &original).await["lifecycle_state"],
+        "interrupted"
+    );
+    assert_eq!(
+        row_as(&fixture, &original).await["failure_reason"],
+        gents_session::request::lifecycle::REMOVED_REASON
+    );
+}
+
+#[nuclei::test]
 async fn invalid_edited_attachment_does_not_supersede_the_original() {
     let db = trial_store("invalid-edited-attachment").await;
     let fixture = support::managed_agent_fixture(&db).await;

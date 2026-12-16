@@ -154,13 +154,15 @@ theorem empty_selection_cannot_apply :
     apply .pending Request.CrossActorAuthorization.exampleIntent
       Request.CrossActorAuthorization.permittedObservation true (some []) (some []) = .rejected := by decide
 
-/-- An interrupted request without a replacement does not identify the edit
-that interrupted it. If the command's verified receipt is unavailable, that
-observation cannot prove either a new success or a new rejection. -/
+/-- A verified receipt is authoritative. Without one, a removal-only command
+whose selected requests are all interrupted by removal has reached its
+postcondition and is answered applied; any other replay remains pending. -/
 def unprovenRemovalReplay (hasVerifiedReceipt matchesRemoval : Bool) : Bool :=
-  !hasVerifiedReceipt && matchesRemoval
+  !hasVerifiedReceipt && !matchesRemoval
 
-theorem unproven_removal_remains_pending : unprovenRemovalReplay false true = true := by rfl
+theorem matching_removal_answers_applied : unprovenRemovalReplay false true = false := by rfl
+
+theorem nonmatching_removal_remains_pending : unprovenRemovalReplay false false = true := by rfl
 
 theorem verified_receipt_needs_no_removal_inference : unprovenRemovalReplay true true = false := by rfl
 
