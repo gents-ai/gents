@@ -5,7 +5,7 @@ use gents_protocol::{
     },
     request_input::GoalAssignmentInput,
     request_lifecycle::RequestLifecycleState,
-    row::{AgentRequestRow, MailboxItemRow, QuestionRow},
+    row::{AgentRequestRow, QuestionRow},
     session::SessionRequestObservation,
 };
 use gents_store::identity::{KeyIdentity, NodeIdentity};
@@ -67,13 +67,6 @@ async fn question_wait_requires_the_authenticated_current_goal_assignment() {
         request_id: "request".into(),
         lifecycle_state: RequestLifecycleState::Completed,
     };
-    let item: MailboxItemRow = serde_json::from_value(json!({
-        "_docID":"question", "item_key":"question", "requester_did":did, "node_did":did,
-        "target_node_did":did, "target_agent_did":"agent", "session_id":"chat", "request_id":"request",
-        "status":"open", "kind":"ask", "action":"start_request", "title":"Next step",
-        "payload":json!({"version":2,"prompt":"Next step?","options":[],"allow_free_text":true}).to_string(),
-        "source_kind":"agent", "source_id":"question-source", "created_at":now.to_rfc3339(),
-    })).unwrap();
     for fault in [
         "none",
         "created-in-turn",
@@ -94,7 +87,7 @@ async fn question_wait_requires_the_authenticated_current_goal_assignment() {
         let mut observation = observed.clone();
         let mut latest = latest.clone();
         let mut requests = vec![root.clone()];
-        let mut item = item.clone();
+        let mut asked_in = "request";
         match fault {
             "created-in-turn" | "wrong-physical-reference" => {
                 let mut signed = request.clone();
@@ -144,7 +137,7 @@ async fn question_wait_requires_the_authenticated_current_goal_assignment() {
                 requests.push(followup_row);
                 latest.request_doc_id = "physical-followup".into();
                 latest.request_id = "followup-request".into();
-                item.request_id = Some("followup-request".into());
+                asked_in = "followup-request";
             }
             "unbound-goal" => {
                 observation
@@ -193,7 +186,7 @@ async fn question_wait_requires_the_authenticated_current_goal_assignment() {
             question: json!({"prompt": "Next step?", "options": [], "allow_free_text": true})
                 .to_string(),
             session_id: Some("chat".into()),
-            request_id: item.request_id.clone(),
+            request_id: Some(asked_in.into()),
             reply_agent_did: Some("agent".into()),
             created_at: now.to_rfc3339(),
             updated_at: None,
@@ -206,19 +199,12 @@ async fn question_wait_requires_the_authenticated_current_goal_assignment() {
         } else {
             Vec::new()
         };
-        for (items, questions) in [
-            (std::slice::from_ref(&item), &[][..]),
-            (&[][..], std::slice::from_ref(&question)),
-        ] {
-            let actual = crate::goal::awaiting_goal_question_ids(
-                &observation,
-                &latest,
-                &requests,
-                items,
-                questions,
-                now,
-            );
-            assert_eq!(actual, expected, "{fault} ({} core)", questions.len());
-        }
+        let actual = crate::goal::awaiting_goal_question_ids(
+            &observation,
+            &latest,
+            &requests,
+            std::slice::from_ref(&question),
+        );
+        assert_eq!(actual, expected, "{fault}");
     }
 }

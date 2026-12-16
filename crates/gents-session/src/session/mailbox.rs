@@ -39,13 +39,10 @@ pub use recipient::{resolve_node_owner, resolve_tenant_mailbox_recipient};
 mod reply;
 #[cfg(feature = "embedded-node")]
 mod tool;
-mod waiting;
 #[cfg(feature = "embedded-node")]
 pub(crate) use reply::claim_reply_in_txn;
 #[cfg(feature = "embedded-node")]
 pub use tool::{MailboxParams, MailboxTool, MailboxToolError};
-pub use waiting::awaiting_question_ids;
-pub use waiting::required_question_in_txn;
 #[cfg(all(test, feature = "embedded-node"))]
 mod reply_tests;
 #[cfg(feature = "embedded-node")]

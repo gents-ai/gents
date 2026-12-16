@@ -350,7 +350,7 @@ async fn publish_readiness(
 }
 
 #[nuclei::test]
-async fn required_question_holds_the_claim_until_its_native_item_is_acted() {
+async fn required_question_holds_the_claim_until_it_is_answered() {
     let mut before = active_claim();
     before["infrastructure_retries"] = json!(0);
     before["last_failure"] = Value::Null;
@@ -359,33 +359,46 @@ async fn required_question_holds_the_claim_until_its_native_item_is_acted() {
     let parent = goal.last_continued_from_request_id.as_deref().unwrap();
     let (controller, status, _status_owner) = source(&db).await;
     publish_readiness(&db, "ready", &status, true, true).await;
-    let payload = json!({"version":2,"prompt":"Choose the next step","options":[
+    let question = json!({"prompt":"Choose the next step","options":[
         {"id":"small","label":"Small change"},{"id":"broad","label":"Broader change"}
     ]})
     .to_string();
-    let did = escape_graphql_string(db.node_identity.did());
-    let session = escape_graphql_string(SESSION);
-    let behavior = escape_graphql_string(&selected_agent(&db).await);
+    let behavior = selected_agent(&db).await;
     // The Agent asks its own session's requester, which is the Agent here.
     let agent = agent_access(&db).await;
-    let response = agent
-        .write(
-            "test.goal.required_question",
-            &format!(
-                r#"mutation {{ create_MailboxItem(input: {{
-            item_key: "required-question", requester_did: "{behavior}", node_did: "{did}",
-            status: "open", kind: "ask", action: "start_request", title: "Next step",
-            payload: "{}", source_kind: "agent", source_id: "required-question-source",
-            session_id: "{session}", request_id: "{}", target_node_did: "{did}",
-            target_agent_did: "{behavior}", created_at: "2020-01-02T00:00:00Z"
-        }}) {{ _docID }} }}"#,
-                escape_graphql_string(&payload),
-                escape_graphql_string(parent),
-            ),
+    let now = Utc::now().to_rfc3339();
+    let asked = {
+        use gents_protocol::document_query::{
+            fields::question as fields, Create, Input, Selection,
+        };
+        Create::new(
+            Input::new()
+                .set(fields::QUESTION_KEY, "required-question")
+                .set(fields::NODE_DID, db.node_identity.did())
+                .set(fields::ASKER_DID, &behavior)
+                .set(fields::ADDRESSEE_DID, &behavior)
+                .set(fields::STATUS, "open")
+                .set(fields::TITLE, "Next step")
+                .set(fields::QUESTION, &question)
+                .set(fields::SESSION_ID, SESSION)
+                .set(fields::REQUEST_ID, parent)
+                .set(fields::REPLY_AGENT_DID, &behavior)
+                .set(fields::CREATED_AT, &now)
+                .set(fields::UPDATED_AT, &now),
         )
+        .returning(Selection::doc_id())
+        .render()
+    };
+    let question_id = agent
+        .transact_write("test.goal.required_question", |txn| {
+            let asked = &asked;
+            Box::pin(async move {
+                let value = txn.run(asked).await?;
+                gents_store::graphql::created_doc_id(&value, gents_protocol::schemas::QUESTION_NAME)
+            })
+        })
         .await
         .unwrap();
-    let item_id = gents_store::graphql::created_doc_id(&response, "MailboxItem").unwrap();
     for _ in 0..2 {
         assert!(controller
             .build_intent(
@@ -398,11 +411,17 @@ async fn required_question_holds_the_claim_until_its_native_item_is_acted() {
         assert_eq!(child_count(&db, &goal, parent).await, 0);
         assert_eq!(recovery_projection(&load_goal(&db).await), before);
     }
-    agent.write("test.goal.acted_question", &format!(
-        r#"mutation {{ update_MailboxItem(filter: {{_docID: {{_eq: "{}"}}}},
-            input: {{status: "acted", resolved_doc_id: "accepted-answer", resolved_at: "2030-01-01T00:00:00Z"}}) {{_docID}} }}"#,
-        escape_graphql_string(&item_id),
-    )).await.unwrap();
+    agent
+        .write(
+            "test.goal.answered_question",
+            &format!(
+                r#"mutation {{ update_Question(filter: {{_docID: {{_eq: "{}"}}}},
+            input: {{status: "answered", updated_at: "2030-01-01T00:00:00Z"}}) {{_docID}} }}"#,
+                escape_graphql_string(&question_id),
+            ),
+        )
+        .await
+        .unwrap();
     assert!(controller
         .build_intent(
             &identity::Did::new(selected_agent(&db).await).unwrap(),

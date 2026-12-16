@@ -1,20 +1,17 @@
-use chrono::{DateTime, Utc};
 use gents_protocol::{
     goal_control::SessionGoalObservation,
-    row::{AgentRequestRow, MailboxItemRow, QuestionRow},
+    row::{AgentRequestRow, QuestionRow},
     session::SessionRequestObservation,
 };
 
 /// The caller supplies the verified runtime Goal observation and the session's
 /// current request observation. Missing signed ancestry establishes no wait.
-/// Mailbox questions and core questions both hold the Goal.
+/// Only a core question holds the Goal.
 pub fn awaiting_goal_question_ids(
     observation: &SessionGoalObservation,
     latest: &SessionRequestObservation,
     requests: &[AgentRequestRow],
-    items: &[MailboxItemRow],
     questions: &[QuestionRow],
-    now: DateTime<Utc>,
 ) -> Vec<String> {
     let Some(goal) = observation
         .goal
@@ -33,10 +30,7 @@ pub fn awaiting_goal_question_ids(
     }) else {
         return Vec::new();
     };
-    let mut ids = gents_session::session::mailbox::awaiting_question_ids(items, parent, now);
-    ids.extend(gents_session::session::question::awaiting_question_ids(
-        questions, parent,
-    ));
+    let ids = gents_session::session::question::awaiting_question_ids(questions, parent);
     if ids.is_empty() {
         return ids;
     }

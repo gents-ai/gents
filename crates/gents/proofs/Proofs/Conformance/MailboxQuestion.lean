@@ -77,11 +77,6 @@ def waits : Family WaitInput WaitOutput where
   inputs := waitInputs
   model := fun i => { waiting := awaitingAnswer i.policy i.isOpen i.sameParent i.completed }
 
-@[conformance_family]
-def awaiting : Family WaitInput WaitOutput where
-  inputs := waitInputs
-  model := fun i => { waiting := awaitingAnswer i.policy i.isOpen i.sameParent i.completed }
-
 structure PresentationInput where
   policy : Policy
   multiSelect : Bool
