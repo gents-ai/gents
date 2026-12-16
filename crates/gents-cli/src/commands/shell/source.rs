@@ -21,9 +21,13 @@ use gents_observe::client_projection::store::ClientStore;
 use gents_protocol::node_readiness::{
     AgentReadinessState, AgentReadinessUnavailableReason, NodeReadinessSnapshot,
 };
+use gents_protocol::operations::question::{
+    QuestionListInput, QuestionListScope, QuestionOperationError, QuestionView,
+};
 use gents_protocol::operations::request::{
     DeliveryChoice, MessageSendInput, RequestInterruptInput, RequestReceipt,
 };
+use gents_protocol::question::QuestionError;
 use gents_protocol::request_input::{RequestAttachment, RequestInput};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
@@ -57,7 +61,7 @@ use super::{
 };
 use crate::commands::accounts::account_rows;
 use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
-use crate::commands::mailbox;
+use crate::commands::{mailbox, question};
 use gents_session::session::caused::{load_caused_sessions_as, CausedSession};
 
 /// What the shell opens with. `work` is why the shell has no runtime when it is `Err`.
@@ -168,7 +172,7 @@ pub(super) async fn run(
     source.node_settled(settled, error);
     source.listed = items::sessions(&source.store.snapshot(), &source.principal, today());
     source.tell(Update::Sessions(source.listed.clone()));
-    let asked = read_mailbox(work.clone(), true).await;
+    let asked = read_asked(work.clone(), source.principal.clone(), true, true).await;
     source.asked(asked);
     source.reread_work();
     // Held for the conversation's life and marked seen as each question is
@@ -344,6 +348,12 @@ pub(super) const WATCHED: &str = r#"subscription { AgentToolCall(filter: { _or: 
 /// Any change to a mailbox item. Each event is only a hint to reread.
 pub(super) const MAILBOX_WATCHED: &str = r#"subscription { MailboxItem { _docID } }"#;
 
+/// Any change to a core question. Each event is only a hint to reread.
+pub(super) const QUESTIONS_WATCHED: &str = r#"subscription { Question { _docID } }"#;
+
+/// The most open core questions put to the reader that the prompts show, newest first.
+const QUESTIONS_READ: u64 = 200;
+
 /// The node's documents the open sessions show, each watched as the desktop watches them: an
 /// event is only a hint to reread.
 pub(super) const CHAT: [&str; 6] = [
@@ -424,12 +434,13 @@ impl Stale {
 
 type Changes = GraphqlSubscription;
 
-/// What a subscription watches: the work views' tool calls, the mailbox, the node's readiness,
-/// or one of the chat's collections.
+/// What a subscription watches: the work views' tool calls, the mailbox, the core questions,
+/// the node's readiness, or one of the chat's collections.
 #[derive(Clone, Copy)]
 enum Feed {
     Work,
     Mailbox,
+    Questions,
     Readiness,
     Chat(&'static str),
 }
@@ -471,10 +482,13 @@ struct Read {
     at: DateTime<Local>,
 }
 
-/// One reread of this node's open mailbox items, done off the chat loop.
+/// One reread of this node's open mailbox items and the open core questions put to the reader,
+/// done off the chat loop.
 struct Asked {
     changes: Option<Result<Changes, String>>,
     items: Result<Vec<MailboxItem>, String>,
+    question_changes: Option<Result<Changes, String>>,
+    questions: Result<Vec<QuestionView>, String>,
 }
 
 /// The node replays nothing, so a change between a read and the subscription opened after it
@@ -532,12 +546,28 @@ async fn read_requests(
     )?)
 }
 
-async fn read_mailbox(work: Work, subscribe: bool) -> Asked {
-    let changes = watch(&work, MAILBOX_WATCHED, subscribe).await;
-    let items = gents_session::operations::mailbox::list(&work.access(), &Default::default())
+/// Each feed it is asked to subscribe is subscribed before its list is read.
+async fn read_asked(work: Work, node: String, mailbox: bool, questions: bool) -> Asked {
+    let changes = watch(&work, MAILBOX_WATCHED, mailbox).await;
+    let question_changes = watch(&work, QUESTIONS_WATCHED, questions).await;
+    let access = work.access();
+    let items = gents_session::operations::mailbox::list(&access, &Default::default())
         .await
         .map_err(|error| format!("{:#}", mailbox::failure(error)));
-    Asked { changes, items }
+    let input = QuestionListInput {
+        node_did: node,
+        scope: QuestionListScope::Open,
+        limit: QUESTIONS_READ,
+    };
+    let questions = gents_session::operations::question::list(&access, &input)
+        .await
+        .map_err(|error| format!("{:#}", question::failure(error)));
+    Asked {
+        changes,
+        items,
+        question_changes,
+        questions,
+    }
 }
 
 /// A view's last good rows, when they were read, and whether the latest read failed.
@@ -1036,6 +1066,8 @@ struct Source {
     local: NodeRef,
     /// Whether the mailbox subscription is open, so the prompts need no reread until it says.
     mailbox_live: bool,
+    /// Whether the core question subscription is open, as `mailbox_live` is for the mailbox.
+    questions_live: bool,
     /// A mailbox read is out, and `ask_again` asks for one more when it lands.
     asking: bool,
     ask_again: bool,
@@ -1046,6 +1078,8 @@ struct Source {
     told: RapidHashMap<String, Vec<Prompt>>,
     /// The node's open mailbox items as last read.
     mailbox: Vec<MailboxItem>,
+    /// The open core questions put to the reader as last read.
+    questions: Vec<QuestionView>,
     /// The mailbox list the shell was last told; none before the first.
     told_mailbox: Option<Vec<MailboxEntry>>,
     /// Listed subagents with an open question or approval, which their parent's row names.
@@ -1127,12 +1161,14 @@ impl Source {
             node: this_computer(),
             local: this_computer(),
             mailbox_live: false,
+            questions_live: false,
             asking: false,
             ask_again: false,
             reading_tree: false,
             tree_again: false,
             told: RapidHashMap::new(),
             mailbox: Vec::new(),
+            questions: Vec::new(),
             told_mailbox: None,
             waiting: RapidHashSet::new(),
             replies: Vec::new(),
@@ -2126,10 +2162,10 @@ impl Source {
             return;
         }
         self.asking = true;
-        let subscribe = !self.mailbox_live;
-        let done = self.watching.clone();
+        let (mailbox, questions) = (!self.mailbox_live, !self.questions_live);
+        let (node, done) = (self.principal.clone(), self.watching.clone());
         self.spawn(async move {
-            let asked = read_mailbox(work, subscribe).await;
+            let asked = read_asked(work, node, mailbox, questions).await;
             let _ = done.send(Watched::Asked(Box::new(asked)));
         });
     }
@@ -2179,7 +2215,7 @@ impl Source {
     fn watched(&mut self, event: Watched) {
         match event {
             Watched::Changed(Feed::Work, _) => self.reread_work(),
-            Watched::Changed(Feed::Mailbox, _) => self.reread_prompts(),
+            Watched::Changed(Feed::Mailbox | Feed::Questions, _) => self.reread_prompts(),
             Watched::Changed(Feed::Chat(collection), change) => {
                 // A turn starting or ending, or a session starting, subscribes the views again
                 // once their feed has ended.
@@ -2187,7 +2223,7 @@ impl Source {
                     if !self.live {
                         self.reread_work();
                     }
-                    if !self.mailbox_live {
+                    if !self.mailbox_live || !self.questions_live {
                         self.reread_prompts();
                     }
                 }
@@ -2206,6 +2242,10 @@ impl Source {
             }
             Watched::Ended(Feed::Mailbox, error) => {
                 self.mailbox_live = false;
+                self.tell(Update::Notice(prompts_not_live(error.as_deref())));
+            }
+            Watched::Ended(Feed::Questions, error) => {
+                self.questions_live = false;
                 self.tell(Update::Notice(prompts_not_live(error.as_deref())));
             }
             // The next action that may change the agents reads them and subscribes again.
@@ -2227,6 +2267,10 @@ impl Source {
             }
             Watched::Renew(Feed::Mailbox) => {
                 self.mailbox_live = false;
+                self.reread_prompts();
+            }
+            Watched::Renew(Feed::Questions) => {
+                self.questions_live = false;
                 self.reread_prompts();
             }
             Watched::Renew(Feed::Chat(collection)) => {
@@ -2270,56 +2314,91 @@ impl Source {
     }
 
     /// A session is told its prompts, and then the shell its list, when they differ from what
-    /// was last told.
+    /// was last told. A failed read keeps its list as last read.
     fn asked(&mut self, asked: Asked) {
         self.asking = false;
-        match asked.changes {
-            Some(Ok(changes)) => {
-                self.mailbox_live = true;
-                let watching = self.watching.clone();
-                self.runtime
-                    .spawn(forward(changes, Feed::Mailbox, watching));
-            }
-            Some(Err(error)) => self.tell(Update::Notice(prompts_not_live(Some(&error)))),
-            None => {}
-        }
+        self.prompts_watched(Feed::Mailbox, asked.changes);
+        self.prompts_watched(Feed::Questions, asked.question_changes);
+        let mut read = false;
         match asked.items {
-            Ok(items) => {
-                for session in &self.open {
-                    let prompts = work::prompts(&items, &self.principal, session);
-                    let told = self.told.get(session).map_or(&[][..], Vec::as_slice);
-                    if told != prompts.as_slice() {
-                        self.told.insert(session.clone(), prompts.clone());
-                        self.tell(Update::Prompts {
-                            session: session.clone(),
-                            prompts,
-                        });
-                    }
-                }
-                let asking =
-                    |child: &&String| !work::prompts(&items, &self.principal, child).is_empty();
-                let waiting = self.parents.keys().filter(asking).cloned().collect();
-                if waiting != self.waiting {
-                    self.waiting = waiting;
-                    for session in self
-                        .open
-                        .iter()
-                        .filter(|open| self.children.contains_key(*open))
-                    {
-                        self.tell(Update::Running {
-                            session: session.clone(),
-                            rows: self.running(session),
-                        });
-                    }
-                }
-                self.mailbox = items;
-                self.tell_mailbox();
-            }
+            Ok(items) => (self.mailbox, read) = (items, true),
             Err(error) => self.tell(Update::Notice(format!("mailbox: {error}"))),
+        }
+        match asked.questions {
+            Ok(questions) => (self.questions, read) = (questions, true),
+            Err(error) => self.tell(Update::Notice(format!("questions: {error}"))),
+        }
+        if read {
+            self.tell_prompts();
+            self.tell_mailbox();
         }
         if std::mem::take(&mut self.ask_again) {
             self.reread_prompts();
         }
+    }
+
+    /// A prompts feed a read subscribed is followed until it ends.
+    fn prompts_watched(&mut self, feed: Feed, changes: Option<Result<Changes, String>>) {
+        match changes {
+            Some(Ok(changes)) => {
+                match feed {
+                    Feed::Questions => self.questions_live = true,
+                    _ => self.mailbox_live = true,
+                }
+                let watching = self.watching.clone();
+                self.runtime.spawn(forward(changes, feed, watching));
+            }
+            Some(Err(error)) => self.tell(Update::Notice(prompts_not_live(Some(&error)))),
+            None => {}
+        }
+    }
+
+    /// Each open session's prompts, and the subagents waiting on one, as last read.
+    fn tell_prompts(&mut self) {
+        let reader = self.reader();
+        let prompts = |session: &str| {
+            work::prompts(
+                &self.mailbox,
+                &self.questions,
+                &self.principal,
+                &reader,
+                session,
+            )
+        };
+        for session in &self.open {
+            let prompts = prompts(session);
+            let told = self.told.get(session).map_or(&[][..], Vec::as_slice);
+            if told != prompts.as_slice() {
+                self.told.insert(session.clone(), prompts.clone());
+                self.tell(Update::Prompts {
+                    session: session.clone(),
+                    prompts,
+                });
+            }
+        }
+        let asking = |child: &&String| !prompts(child).is_empty();
+        let waiting = self.parents.keys().filter(asking).cloned().collect();
+        if waiting != self.waiting {
+            self.waiting = waiting;
+            for session in self
+                .open
+                .iter()
+                .filter(|open| self.children.contains_key(*open))
+            {
+                self.tell(Update::Running {
+                    session: session.clone(),
+                    rows: self.running(session),
+                });
+            }
+        }
+    }
+
+    /// The User this shell signs as, to whom core questions are put.
+    fn reader(&self) -> String {
+        let reader = self.work.as_ref().ok();
+        reader
+            .and_then(|work| work.access().actor_did())
+            .unwrap_or_default()
     }
 
     fn landed(&mut self, read: Read) {
@@ -2718,7 +2797,9 @@ impl Source {
     fn tell_mailbox(&mut self) {
         let list = work::mailbox(
             &self.mailbox,
+            &self.questions,
             &self.principal,
+            &self.reader(),
             &self.store.snapshot(),
             today(),
         );
@@ -2969,11 +3050,17 @@ impl Source {
         self.reread_prompts();
     }
 
-    /// Through the served mailbox owner, which refuses a question that needs an answer.
+    /// Through the served mailbox owner, which refuses a question that needs an answer. A core
+    /// question is answered, never dismissed.
     async fn dismiss(&mut self, item: &str) {
         let Ok(work) = &self.work else {
             return;
         };
+        if self.questions.iter().any(|asked| asked.doc_id == item) {
+            let refused = QuestionOperationError::Response(QuestionError::Empty);
+            self.tell(Update::Notice(format!("{:#}", question::failure(refused))));
+            return;
+        }
         let dismissed = gents_session::operations::mailbox::dismiss(&work.access(), item).await;
         if let Err(error) = dismissed {
             self.tell(Update::Notice(format!("{:#}", mailbox::failure(error))));
@@ -2986,6 +3073,9 @@ impl Source {
         let Ok(work) = self.work.clone() else {
             return;
         };
+        if self.questions.iter().any(|asked| asked.doc_id == item) {
+            return self.answer(work, item, text, picks).await;
+        }
         let replied = async {
             use gents_protocol::operations::mailbox::MailboxReply;
             use gents_session::operations::mailbox as operations;
@@ -3005,6 +3095,29 @@ impl Source {
             anyhow::Ok((receipt.request_doc_id, item.title))
         };
         match replied.await {
+            Ok(sent) => self.replies.push(sent),
+            Err(error) => self.tell(Update::Notice(format!("{error:#}"))),
+        }
+        self.reread_prompts();
+    }
+
+    /// The answer is a request the core question caused, sent without waiting: the claim
+    /// decides it, the question's feed then drops the prompt, and a refusal ends the request
+    /// with its reason.
+    async fn answer(&mut self, work: Work, item: &str, text: &str, picks: &[usize]) {
+        let answered = async {
+            use gents_session::operations::question as operations;
+            let access = work.access();
+            let asked = operations::get(&access, item)
+                .await
+                .map_err(question::failure)?;
+            let response = work::response_from(text, picks, &asked).map_err(anyhow::Error::msg)?;
+            let prepared =
+                operations::prepare_reply(&asked, response).map_err(question::failure)?;
+            let receipt = question::send_reply(&access, prepared).await?;
+            anyhow::Ok((receipt.request_doc_id, asked.title))
+        };
+        match answered.await {
             Ok(sent) => self.replies.push(sent),
             Err(error) => self.tell(Update::Notice(format!("{error:#}"))),
         }

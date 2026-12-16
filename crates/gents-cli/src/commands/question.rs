@@ -228,7 +228,7 @@ async fn changed(changes: &mut Option<GraphqlSubscription>) {
 
 /// Sends the reply as a request the question caused, in the session that
 /// asked it. Submit and the claim decide whether it answers.
-async fn send_reply(
+pub(crate) async fn send_reply(
     access: &ConfigAccess,
     prepared: PreparedQuestionReply,
 ) -> Result<RequestReceipt> {
@@ -255,7 +255,7 @@ async fn send_reply(
 }
 
 /// A refused question operation, shown with the command that corrects it.
-fn failure(error: QuestionOperationError) -> anyhow::Error {
+pub(crate) fn failure(error: QuestionOperationError) -> anyhow::Error {
     let next = error.recovery();
     crate::commands::refusal::Refusal::new(error, next).into()
 }

@@ -9,6 +9,8 @@ use gents_protocol::job::{
 };
 use gents_protocol::mailbox_question::{MailboxQuestion, MailboxQuestionAnswer};
 use gents_protocol::operations::mailbox::MailboxReply;
+use gents_protocol::operations::question::QuestionView;
+use gents_protocol::question::QuestionResponse;
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::mailbox::MailboxItem;
 use gents_shell::source::{Answer, BackgroundCall, Day, Job, JobEnd, MailboxEntry, Prompt};
@@ -278,84 +280,122 @@ pub(super) fn prompt(item: &MailboxItem) -> Option<Prompt> {
     })
 }
 
-/// `session`'s asks and gates asked of `principal`, oldest first, from items listed newest
-/// first.
-pub(super) fn prompts(items: &[MailboxItem], principal: &str, session: &str) -> Vec<Prompt> {
+/// A core question as the prompt that answers it: chosen from its options or in words where it
+/// takes them, skipped only when it is optional, and never dismissed.
+pub(super) fn question_prompt(asked: &QuestionView) -> Prompt {
+    let question = &asked.question;
+    Prompt {
+        item: asked.doc_id.clone(),
+        kind: MailboxKind::Ask.as_str().to_string(),
+        title: asked.title.clone(),
+        summary: Some(question.prompt.clone()),
+        answer: Answer::Choose {
+            options: question
+                .options
+                .iter()
+                .map(|option| option.label.clone())
+                .collect(),
+            multi_select: question.multi_select,
+            free_text: question.allow_free_text,
+            skip: question.optional,
+        },
+        dismissable: false,
+    }
+}
+
+/// `session`'s asks and gates asked of `principal`, then its core questions put to `reader`,
+/// each oldest first, from lists read newest first.
+pub(super) fn prompts(
+    items: &[MailboxItem],
+    questions: &[QuestionView],
+    principal: &str,
+    reader: &str,
+    session: &str,
+) -> Vec<Prompt> {
     let asked = |item: &&MailboxItem| {
         item.session_id.as_deref() == Some(session)
             && item.target_node_did == principal
             && [MailboxKind::Ask.as_str(), MailboxKind::Gate.as_str()].contains(&item.kind.as_str())
     };
-    items
-        .iter()
-        .rev()
-        .filter(asked)
-        .filter_map(prompt)
-        .collect()
+    let put = |question: &&QuestionView| {
+        question.addressee_did == reader && question.session_id.as_deref() == Some(session)
+    };
+    let items = items.iter().rev().filter(asked).filter_map(prompt);
+    let questions = questions.iter().rev().filter(put).map(question_prompt);
+    items.chain(questions).collect()
 }
 
-/// Every item asked of `principal`, oldest first, from items listed newest first, each placed
-/// at its session in `store`.
+/// Every item asked of `principal`, then every core question put to `reader`, each oldest
+/// first, from lists read newest first, each placed at its session in `store`.
 pub(super) fn mailbox(
     items: &[MailboxItem],
+    questions: &[QuestionView],
     principal: &str,
+    reader: &str,
     store: &ClientStore,
     today: NaiveDate,
 ) -> Vec<MailboxEntry> {
+    let entry = |prompt, agent: &str, created_at: &str, session: Option<&str>| MailboxEntry {
+        prompt,
+        agent: agent.to_string(),
+        day: super::items::day(created_at, today),
+        when: when(created_at, today),
+        opens: session.and_then(|session| super::items::placed(store, session)),
+    };
     let asked = items.iter().rev();
     let asked = asked.filter(|item| item.target_node_did == principal);
-    asked
-        .filter_map(|item| {
-            Some(MailboxEntry {
-                prompt: prompt(item)?,
-                agent: item.target_agent_did.clone(),
-                day: super::items::day(&item.created_at, today),
-                when: when(&item.created_at, today),
-                opens: item
-                    .session_id
-                    .as_deref()
-                    .and_then(|session| super::items::placed(store, session)),
-            })
-        })
-        .collect()
+    let items = asked.filter_map(|item| {
+        Some(entry(
+            prompt(item)?,
+            &item.target_agent_did,
+            &item.created_at,
+            item.session_id.as_deref(),
+        ))
+    });
+    let put = questions.iter().rev();
+    let put = put.filter(|question| question.addressee_did == reader);
+    let questions = put.map(|question| {
+        entry(
+            question_prompt(question),
+            &question.asker_did,
+            &question.created_at,
+            question.session_id.as_deref(),
+        )
+    });
+    items.chain(questions).collect()
 }
 
-/// The options ticked at `picks`, with the trimmed text as their note, or without ticks the
-/// text alone as [`reply_from_text`] takes it.
-pub(super) fn reply_from(
-    text: &str,
-    picks: &[usize],
-    item: &MailboxItem,
-) -> Result<MailboxReply, String> {
-    let Some(question) = question(item).filter(|_| !picks.is_empty()) else {
-        return reply_from_text(text, item);
-    };
-    let option_ids = picks
-        .iter()
-        .map(|at| question.options.get(*at).map(|option| option.id.clone()))
-        .collect::<Option<Vec<_>>>()
-        .ok_or("the options changed; pick again")?;
-    let note = text.trim();
-    Ok(MailboxReply::Answer(MailboxQuestionAnswer {
-        option_ids,
-        free_text: (!note.is_empty()).then(|| note.to_string()),
-        ..Default::default()
-    }))
+/// What a question takes as its answer: its option ids in order, whether it takes the user's
+/// own words, and whether it may be skipped.
+struct Takes<'a> {
+    options: Vec<&'a str>,
+    free_text: bool,
+    skip: bool,
 }
 
-/// What the user typed, as the item takes it: a question by option numbers, by `skip` where it
-/// may be skipped, or in the user's own words where it allows them.
-pub(super) fn reply_from_text(text: &str, item: &MailboxItem) -> Result<MailboxReply, String> {
-    let Some(question) = question(item) else {
-        return Ok(MailboxReply::Text(text.to_string()));
-    };
-    if skippable(&question) && text.trim().eq_ignore_ascii_case("skip") {
-        return Ok(MailboxReply::Answer(MailboxQuestionAnswer {
-            skip: Some(true),
-            ..Default::default()
-        }));
+/// The options ticked at `picks`, with the trimmed text as their note; without ticks, options
+/// by number, `skip` where it may be skipped, or the user's own words where it allows them.
+fn response(text: &str, picks: &[usize], takes: &Takes) -> Result<QuestionResponse, String> {
+    if !picks.is_empty() {
+        let option_ids = picks
+            .iter()
+            .map(|at| takes.options.get(*at).map(|id| id.to_string()))
+            .collect::<Option<Vec<_>>>()
+            .ok_or("the options changed; pick again")?;
+        let note = text.trim();
+        return Ok(QuestionResponse {
+            option_ids,
+            free_text: (!note.is_empty()).then(|| note.to_string()),
+            skip: false,
+        });
     }
-    let count = question.options.len();
+    if takes.skip && text.trim().eq_ignore_ascii_case("skip") {
+        return Ok(QuestionResponse {
+            skip: true,
+            ..Default::default()
+        });
+    }
+    let count = takes.options.len();
     let picked: Option<Vec<String>> = text
         .split(|c: char| c == ',' || c.is_whitespace())
         .filter(|token| !token.is_empty())
@@ -364,21 +404,66 @@ pub(super) fn reply_from_text(text: &str, item: &MailboxItem) -> Result<MailboxR
                 .parse::<usize>()
                 .ok()
                 .filter(|at| (1..=count).contains(at))?;
-            Some(question.options[at - 1].id.clone())
+            Some(takes.options[at - 1].to_string())
         })
         .collect();
-    let answer = match picked {
-        Some(option_ids) if !option_ids.is_empty() => MailboxQuestionAnswer {
+    match picked {
+        Some(option_ids) if !option_ids.is_empty() => Ok(QuestionResponse {
             option_ids,
             ..Default::default()
-        },
-        _ if question.allow_free_text => MailboxQuestionAnswer {
+        }),
+        _ if takes.free_text => Ok(QuestionResponse {
             free_text: Some(text.to_string()),
             ..Default::default()
-        },
-        _ => return Err(format!("type 1-{count}")),
+        }),
+        _ => Err(format!("type 1-{count}")),
+    }
+}
+
+/// What the user typed or ticked, as the item takes it: a question's answer, else the text.
+pub(super) fn reply_from(
+    text: &str,
+    picks: &[usize],
+    item: &MailboxItem,
+) -> Result<MailboxReply, String> {
+    let Some(question) = question(item) else {
+        return Ok(MailboxReply::Text(text.to_string()));
     };
-    Ok(MailboxReply::Answer(answer))
+    let takes = Takes {
+        options: question
+            .options
+            .iter()
+            .map(|option| option.id.as_str())
+            .collect(),
+        free_text: question.allow_free_text,
+        skip: skippable(&question),
+    };
+    let answered = response(text, picks, &takes)?;
+    Ok(MailboxReply::Answer(MailboxQuestionAnswer {
+        option_ids: answered.option_ids,
+        free_text: answered.free_text,
+        skip: answered.skip.then_some(true),
+        ..Default::default()
+    }))
+}
+
+/// What the user typed or ticked, as the core question takes it.
+pub(super) fn response_from(
+    text: &str,
+    picks: &[usize],
+    asked: &QuestionView,
+) -> Result<QuestionResponse, String> {
+    let question = &asked.question;
+    let takes = Takes {
+        options: question
+            .options
+            .iter()
+            .map(|option| option.id.as_str())
+            .collect(),
+        free_text: question.allow_free_text,
+        skip: question.optional,
+    };
+    response(text, picks, &takes)
 }
 
 #[cfg(test)]
@@ -728,6 +813,11 @@ mod tests {
         })
     }
 
+    /// What the user typed, with nothing ticked.
+    fn reply_from_text(text: &str, item: &MailboxItem) -> Result<MailboxReply, String> {
+        reply_from(text, &[], item)
+    }
+
     #[test]
     fn mailbox_times_read_as_clock_or_day() {
         let today = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
@@ -739,7 +829,14 @@ mod tests {
         };
         let items = [at(8), at(7), at(3)];
 
-        let listed = mailbox(&items, "did:key:z", &ClientStore::default(), today);
+        let listed = mailbox(
+            &items,
+            &[],
+            "did:key:z",
+            "u",
+            &ClientStore::default(),
+            today,
+        );
 
         let when: Vec<_> = listed.iter().map(|entry| entry.when.as_str()).collect();
         assert_eq!(when, ["Dec 3", "yest", "10:42"], "oldest first");
@@ -917,12 +1014,152 @@ mod tests {
             Ok(answer(&["beta"], None, None))
         );
         assert_eq!(
-            reply_from("2", &[], &several),
-            reply_from_text("2", &several)
-        );
-        assert_eq!(
             reply_from("", &[2], &several),
             Err("the options changed; pick again".to_string())
+        );
+    }
+
+    /// An open core question in `session`, put to `addressee`, asked by agent `a`.
+    fn core(
+        id: &str,
+        addressee: &str,
+        session: &str,
+        optional: bool,
+        free_text: bool,
+    ) -> QuestionView {
+        serde_json::from_value(json!({
+            "_docID": id,
+            "node_did": "did:key:z",
+            "asker_did": "a",
+            "addressee_did": addressee,
+            "status": "open",
+            "title": format!("{id} title"),
+            "question": {
+                "prompt": "Which channel ships?",
+                "options": [{ "id": "stable", "label": "Stable" }, { "id": "beta", "label": "Beta" }],
+                "allow_free_text": free_text,
+                "optional": optional,
+            },
+            "question_hash": "hash",
+            "session_id": session,
+            "request_id": "r1",
+            "reply_agent_did": "a",
+            "created_at": "2026-11-05T12:00:00Z",
+            "updated_at": null,
+            "answer": null,
+        }))
+        .expect("a question view")
+    }
+
+    #[test]
+    fn a_core_question_is_chosen_skipped_only_when_optional_and_never_dismissed() {
+        let required = core("q1", "u", "s1", false, false);
+        assert_eq!(
+            question_prompt(&required),
+            Prompt {
+                item: "q1".to_string(),
+                kind: "ask".to_string(),
+                title: "q1 title".to_string(),
+                summary: Some("Which channel ships?".to_string()),
+                answer: choose(false, false),
+                dismissable: false,
+            }
+        );
+        let optional = question_prompt(&core("q2", "u", "s1", true, true));
+        assert_eq!(
+            (optional.answer, optional.dismissable),
+            (choose(true, true), false),
+            "an optional question is skipped, not dismissed"
+        );
+    }
+
+    #[test]
+    fn core_questions_are_prompted_to_their_addressee_beside_mailbox_items() {
+        let items = [item("i1", "ask", "start_request", None)];
+        let questions = [
+            core("q3", "u", "s2", false, false),
+            core("q2", "someone else", "s1", false, false),
+            core("q1", "u", "s1", false, false),
+        ];
+        let shown = |session| {
+            prompts(&items, &questions, "did:key:z", "u", session)
+                .into_iter()
+                .map(|prompt| prompt.item)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(shown("s1"), ["i1", "q1"]);
+        assert_eq!(shown("s2"), ["q3"]);
+
+        let today = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        let listed = mailbox(
+            &items,
+            &questions,
+            "did:key:z",
+            "u",
+            &ClientStore::default(),
+            today,
+        );
+        let listed: Vec<_> = listed
+            .iter()
+            .map(|entry| {
+                (
+                    entry.prompt.item.as_str(),
+                    entry.agent.as_str(),
+                    entry.when.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("i1", "a", "Nov 5"),
+                ("q1", "a", "Nov 5"),
+                ("q3", "a", "Nov 5")
+            ],
+            "the asking agent, oldest first, mailbox items first"
+        );
+    }
+
+    #[test]
+    fn text_or_ticks_answer_a_core_question() {
+        let response = |option_ids: &[&str], free_text: Option<&str>, skip| QuestionResponse {
+            option_ids: option_ids.iter().map(|id| id.to_string()).collect(),
+            free_text: free_text.map(str::to_string),
+            skip,
+        };
+        let single = core("q1", "u", "s1", false, false);
+        assert_eq!(
+            response_from("2", &[], &single),
+            Ok(response(&["beta"], None, false))
+        );
+        assert_eq!(
+            response_from("skip", &[], &single),
+            Err("type 1-2".to_string()),
+            "a required question is not skipped"
+        );
+        assert_eq!(
+            response_from("SKIP", &[], &core("q2", "u", "s1", true, false)),
+            Ok(response(&[], None, true))
+        );
+        assert_eq!(
+            response_from("ship beta", &[], &core("q3", "u", "s1", false, true)),
+            Ok(response(&[], Some("ship beta"), false))
+        );
+        assert_eq!(
+            response_from(" after a day ", &[1], &single),
+            Ok(response(&["beta"], Some("after a day"), false))
+        );
+        assert_eq!(
+            response_from("", &[2], &single),
+            Err("the options changed; pick again".to_string())
+        );
+
+        let two = response_from("1 2", &[], &single).expect("two numbers");
+        let refused = gents_session::operations::question::prepare_reply(&single, two)
+            .expect_err("a single choice");
+        assert_eq!(
+            refused.to_string(),
+            "answer selects more than one option of a single-select question"
         );
     }
 }
