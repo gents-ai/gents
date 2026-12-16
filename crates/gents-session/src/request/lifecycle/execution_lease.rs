@@ -1176,7 +1176,9 @@ async fn write_terminal_request(
     };
     let timestamp_gql = escape_graphql_string(timestamp);
     let reason = escape_graphql_string(reason);
-    let end_reason = end_reason.map(escape_graphql_string).unwrap_or_default();
+    let end_reason = end_reason
+        .map(|value| format!("\"{}\"", escape_graphql_string(value)))
+        .unwrap_or_else(|| "null".to_string());
     let transition = state.transition_to(effective_outcome.request_state())?;
     let stopped_before_running = transition.from().certifies_stopped_before_running(
         transition.to(),
@@ -1190,7 +1192,7 @@ async fn write_terminal_request(
                     execution_generation: {{ _eq: "{generation}" }}, execution_lease_expires_at: {{ _eq: {expiry_filter} }}{parked_fence} }},
                 input: {{ lifecycle_state: "{target}", execution_generation: "{next_generation}",
                     execution_lease_expires_at: "{timestamp_gql}", failure_reason: "{reason}",
-                    end_reason: "{end_reason}",
+                    end_reason: {end_reason},
                     terminalized_at: "{timestamp_gql}", terminal_redrive_attempts: 0,
                     terminal_output: $terminal_output, stopped_before_running: {stopped_before_running} }}
             ) {{ _docID }} }}"#
