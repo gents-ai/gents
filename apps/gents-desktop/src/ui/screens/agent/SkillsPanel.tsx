@@ -195,6 +195,7 @@ export function SkillEditor({
           value={d.draft.instructions}
           onChange={(v) => d.set("instructions", v)}
           empty="No instructions yet."
+          clearable
           importFile={{
             accept: SKILL_FILE_TYPES,
             onLoad: async (text) => {

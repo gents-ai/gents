@@ -11,6 +11,7 @@ import {
 } from "react";
 import {
   ChevronRight,
+  Eraser,
   ExternalLink,
   FolderOpen,
   Package,
@@ -346,6 +347,7 @@ export function MarkdownRow({
   error,
   disabled,
   importFile,
+  clearable,
 }: Common & {
   value: string;
   onChange: (v: string) => void;
@@ -354,6 +356,7 @@ export function MarkdownRow({
   rows?: number;
   /** a local file whose text the caller takes in, of the `accept` types */
   importFile?: { accept: string; onLoad: (text: string) => Promise<void> | void };
+  clearable?: boolean;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const read = useRef<HTMLDivElement>(null);
@@ -385,6 +388,16 @@ export function MarkdownRow({
                 await importFile.onLoad(text);
               }}
               onError={setImportError}
+            />
+          )}
+          {clearable && !disabled && (
+            <ClearTextButton
+              label={label}
+              disabled={!value}
+              onClear={() => {
+                setImportError(null);
+                onChange("");
+              }}
             />
           )}
           <ToggleGroup
@@ -504,6 +517,29 @@ export function ImportTextButton({
         }}
       />
     </>
+  );
+}
+
+export function ClearTextButton({
+  label,
+  disabled,
+  onClear,
+}: {
+  label: ReactNode;
+  disabled: boolean;
+  onClear: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      size="xs"
+      variant="quiet"
+      aria-label={`Clear ${String(label)}`}
+      disabled={disabled}
+      onClick={onClear}
+    >
+      <Eraser /> Clear
+    </Button>
   );
 }
 

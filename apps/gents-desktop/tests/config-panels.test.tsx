@@ -2593,6 +2593,30 @@ describe("configuration panels", () => {
     ).toBeInTheDocument();
   });
 
+  it("clears a skill's instructions, saved with the rest of the form", async () => {
+    const user = userEvent.setup();
+    const { api, app } = harness();
+    const withSkill = {
+      ...deployment,
+      skills: deployment.skills.map((s) => ({
+        ...s,
+        instructions: "## Steps\n\nRun skill A things.",
+      })),
+    };
+    renderIn(app, <SkillsPanel deployment={withSkill} item="skill-a" />);
+    const clear = screen.getByRole("button", { name: "Clear Instructions" });
+    await user.click(clear);
+    expect(screen.getByText("No instructions yet.")).toBeInTheDocument();
+    expect(clear).toBeDisabled();
+    expect(api.saveSkillConfig).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.saveSkillConfig).toHaveBeenCalledWith({
+        document: expect.objectContaining({ instructions: "" }),
+      }),
+    );
+  });
+
   it("validates task prompts, goal budgets, hooks, and manual-run args", async () => {
     const { api, app } = harness();
     renderIn(app, <TasksPanel deployment={deployment} item="task-a" />);
