@@ -53,6 +53,8 @@ fn provider_wire_fixtures_do_not_contain_credentials() {
         .expect("provider wire fixtures should be redacted");
 }
 
+#[path = "e2e_runtime/question_reply.rs"]
+mod question_reply;
 #[path = "e2e_runtime/queue_management.rs"]
 mod queue_management;
 #[path = "e2e_runtime/steering_delivery.rs"]

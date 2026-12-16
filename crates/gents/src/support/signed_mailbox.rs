@@ -87,6 +87,28 @@ pub async fn prepare_signed_mailbox_turn(
     prompt: &str,
     chunks: Vec<StreamChunk>,
 ) -> anyhow::Result<(PreparedAcceptedTurn, SignedMailboxTurn)> {
+    let plans = vec![StreamPlan::current_authored_user(
+        prompt,
+        vec![
+            StreamResponse::streams(prompt, chunks),
+            StreamResponse::completes(prompt, ["parent complete"]),
+        ],
+    )];
+    prepare_signed_turn_with_plans(db, backend_id, model, request_id, session_id, prompt, plans)
+        .await
+}
+
+/// [`prepare_signed_mailbox_turn`] with the backend's whole script: `plans`
+/// answer the first request and any later one.
+pub async fn prepare_signed_turn_with_plans(
+    db: &TestStore,
+    backend_id: &str,
+    model: &str,
+    request_id: &str,
+    session_id: &str,
+    prompt: &str,
+    plans: Vec<StreamPlan>,
+) -> anyhow::Result<(PreparedAcceptedTurn, SignedMailboxTurn)> {
     let user = KeyIdentity::load_or_create(db.path().join("mailbox-client.key"), None)?;
     let client = ConfigAccess::Graphql(
         GraphqlEndpoint::as_principal(db.graphql_endpoint(), user.did())
@@ -116,13 +138,6 @@ pub async fn prepare_signed_mailbox_turn(
     let tools_id = format!("{}:tools", agent.did());
     let profile_id = format!("{}:profile", agent.did());
     let surface_id = format!("{}:mailbox", agent.did());
-    let plans = vec![StreamPlan::current_authored_user(
-        prompt,
-        vec![
-            StreamResponse::streams(prompt, chunks),
-            StreamResponse::completes(prompt, ["parent complete"]),
-        ],
-    )];
     let backend = ScriptedBackend::start_with_plans(model, plans)?;
     let tools = Tools {
         tools_id: tools_id.clone(),
