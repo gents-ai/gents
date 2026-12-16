@@ -15,7 +15,8 @@ pub use client::{
     submit_client_request_with_files, ClientRequestScope, ClientSubmissionError, HeldClientRequest,
 };
 pub(crate) use client::{
-    recover_delegated_client_request_relationships_with_access, stage_pending_child_request_in_txn,
+    client_retry_key, recover_delegated_client_request_relationships_with_access,
+    stage_pending_child_request_in_txn,
 };
 #[cfg(feature = "embedded-node")]
 use std::sync::Arc;

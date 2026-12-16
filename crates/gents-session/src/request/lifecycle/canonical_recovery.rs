@@ -753,29 +753,25 @@ async fn recover_expired_generation_with_access_and_facts(
                             .set(fields::TERMINAL_REDRIVE_ATTEMPTS, 0_i64)
                             .set(fields::TERMINAL_OUTPUT, serde_json::to_value(&selection)?);
                         let rendered = Update::matching(filter, input)
-                            .returning(
-                                Selection::doc_id()
-                                    .field(fields::REQUEST_ID)
-                                    .field(fields::WORKSPACE_ID)
-                                    .field(fields::WORKSPACE_OWNER_NODE_DID),
-                            )
+                            .returning(Selection::doc_id())
                             .render();
                         txn.run(&rendered).await?
                     };
-                    let updated_rows = response
+                    if !response
                         .get("data")
                         .and_then(|data| data.get("update_AgentRequest"))
-                        .filter(|value| response_has_documents(value))
-                        .and_then(serde_json::Value::as_array)
-                        .ok_or_else(|| {
-                            anyhow::anyhow!("expired-generation recovery lost request CAS")
-                        })?;
-                    for updated in updated_rows {
-                        crate::request::workspace_binding::release_terminal_writer_binding(
-                            txn, updated,
-                        )
-                        .await?;
+                        .is_some_and(response_has_documents)
+                    {
+                        anyhow::bail!("expired-generation recovery lost request CAS");
                     }
+                    crate::request::workspace_binding::release_optional_writer_binding_in_txn(
+                        txn,
+                        &request_doc_id,
+                        &row.request_id,
+                        row.workspace_id.as_deref(),
+                        row.workspace_owner_node_did.as_deref(),
+                    )
+                    .await?;
                     crate::request::hooks::points::request_terminal(
                         txn,
                         agent,

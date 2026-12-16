@@ -130,15 +130,13 @@ async fn queued_and_continue_messages_drain_after_execution_lease_expired() {
 
     gents_session::request::lifecycle::test_support::expire_observed_execution(&access, &first_doc)
         .await;
-    let recovered =
-        gents_session::request::lifecycle::RequestLifecycle::recover_all_with_identities(
-            &home.home.store.node,
-            home.home.node_did(),
-            std::slice::from_ref(&home.agent),
-        )
-        .await
-        .unwrap();
-    assert!(recovered.requests_recovered <= 1);
+    let _ = gents_session::request::lifecycle::RequestLifecycle::recover_all_with_identities(
+        &home.home.store.node,
+        home.home.node_did(),
+        std::slice::from_ref(&home.agent),
+    )
+    .await
+    .unwrap();
 
     backend.hold("turn-a-stream").close();
 

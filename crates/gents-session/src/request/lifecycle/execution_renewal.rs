@@ -72,7 +72,7 @@ fn renewal_jitter_slot(request_doc_id: &str, generation: &str) -> u64 {
     let mut hasher = rapidhash::fast::RapidHasher::default();
     request_doc_id.hash(&mut hasher);
     generation.hash(&mut hasher);
-    hasher.finish() % 4
+    hasher.finish()
 }
 
 #[expect(clippy::too_many_arguments, reason = "internal renewal task runner")]

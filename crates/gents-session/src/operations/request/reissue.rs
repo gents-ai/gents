@@ -11,7 +11,7 @@ use gents_store::identity::NodeIdentity;
 
 use super::{fresh_id, read, reissue_decision, rfc3339, target};
 use crate::request::lifecycle::{
-    build_signed_client_request, reconcile_client_retry, send_client_retry,
+    build_signed_client_request, client_retry_key, reconcile_client_retry, send_client_retry,
     send_client_retry_with_files, ExecutionOrigin, RequestIdentity, RequestSigner, RequestSpec,
     RetryLink,
 };
@@ -95,22 +95,15 @@ pub(super) async fn retry(
         .await
         .map_err(RequestOperationError::passthrough)?;
     let successor = target::nonblank(request_id).unwrap_or_else(fresh_id);
-    if let Some(existing) = reconcile_client_retry(
+    let existing = reconcile_client_retry(
         access,
         &lineage.node_did,
         &requester,
         &lineage.parent_doc_id,
     )
     .await
-    .map_err(|error| target::submission_error(&successor, error))?
-    {
-        debug_assert_eq!(
-            facts.decide(ReissueKind::Retry, true, true),
-            ReissueDecision::ReturnExisting
-        );
-        return Ok(lineage.receipt(existing.request_id, existing.session_id, existing.agent_did));
-    }
-    let mut decision = facts.decide(ReissueKind::Retry, false, true);
+    .map_err(|error| target::submission_error(&successor, error))?;
+    let mut decision = facts.decide(ReissueKind::Retry, existing.is_some(), true);
     let mut latest_request_id = None;
     if decision == ReissueDecision::Admit {
         let latest =
@@ -120,14 +113,24 @@ pub(super) async fn retry(
         decision = facts.decide(ReissueKind::Retry, false, is_latest);
         latest_request_id = latest;
     }
-    refuse(
-        decision,
-        ReissueKind::Retry,
-        parent,
-        &lineage,
-        &session_id,
-        latest_request_id,
-    )?;
+    match decision {
+        ReissueDecision::ReturnExisting => {
+            let existing = existing.expect("returnExisting requires an existing successor");
+            return Ok(lineage.receipt(
+                existing.request_id,
+                existing.session_id,
+                existing.agent_did,
+            ));
+        }
+        other => refuse(
+            other,
+            ReissueKind::Retry,
+            parent,
+            &lineage,
+            &session_id,
+            latest_request_id,
+        )?,
+    }
     let agent_did = target::resolve_agent(
         access,
         &lineage.node_did,
@@ -147,7 +150,7 @@ pub(super) async fn retry(
         access,
         RequestSpec {
             retry: Some(lineage.link()),
-            retry_key: Some(format!("retry:doc:{}", lineage.parent_doc_id)),
+            retry_key: Some(client_retry_key(&lineage.parent_doc_id)),
             input,
             ..RequestSpec::new(
                 RequestPurpose::Normal,
@@ -202,29 +205,32 @@ pub(super) async fn resend(
     } = crate::session::client_session_scope(access, &lineage.node_did, &session_id, actor)
         .await
         .map_err(RequestOperationError::passthrough)?;
-    if let Some(existing) = reconcile_client_retry(
+    let existing = reconcile_client_retry(
         access,
         &lineage.node_did,
         &requester,
         &lineage.parent_doc_id,
     )
     .await
-    .map_err(|error| target::submission_error(&successor, error))?
-    {
-        debug_assert_eq!(
-            facts.decide(ReissueKind::Resend, true, true),
-            ReissueDecision::ReturnExisting
-        );
-        return Ok(lineage.receipt(existing.request_id, existing.session_id, existing.agent_did));
+    .map_err(|error| target::submission_error(&successor, error))?;
+    match facts.decide(ReissueKind::Resend, existing.is_some(), true) {
+        ReissueDecision::ReturnExisting => {
+            let existing = existing.expect("returnExisting requires an existing successor");
+            return Ok(lineage.receipt(
+                existing.request_id,
+                existing.session_id,
+                existing.agent_did,
+            ));
+        }
+        other => refuse(
+            other,
+            ReissueKind::Resend,
+            parent,
+            &lineage,
+            &session_id,
+            None,
+        )?,
     }
-    refuse(
-        facts.decide(ReissueKind::Resend, false, true),
-        ReissueKind::Resend,
-        parent,
-        &lineage,
-        &session_id,
-        None,
-    )?;
     let agent_did = target::resolve_agent(
         access,
         &lineage.node_did,
@@ -245,7 +251,7 @@ pub(super) async fn resend(
         access,
         RequestSpec {
             retry: Some(lineage.link()),
-            retry_key: Some(format!("retry:doc:{}", lineage.parent_doc_id)),
+            retry_key: Some(client_retry_key(&lineage.parent_doc_id)),
             input,
             valid_until: Some(rfc3339(Utc::now() + chrono::Duration::minutes(5))),
             ..RequestSpec::new(

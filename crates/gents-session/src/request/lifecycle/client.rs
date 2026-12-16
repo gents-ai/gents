@@ -1021,7 +1021,7 @@ pub async fn send_client_retry_with_files(
                 "a client retry must name its parent document"
             ))
         })?;
-    if create.retry_key.as_deref() != Some(format!("retry:doc:{parent_doc_id}").as_str()) {
+    if create.retry_key.as_deref() != Some(client_retry_key(parent_doc_id).as_str()) {
         return Err(ClientSubmissionError::Rejected(anyhow::anyhow!(
             "a client retry's idempotency key must be its parent's retry key"
         )));
@@ -1748,6 +1748,10 @@ pub(crate) async fn recover_delegated_client_request_relationships_with_access(
     Ok(recovered)
 }
 
+pub(crate) fn client_retry_key(parent_doc_id: &str) -> String {
+    format!("retry:doc:{parent_doc_id}")
+}
+
 /// Recover the unique signed reissue successor of a physical parent using its
 /// creator's authenticated access. A completed publication is never replayed.
 pub async fn reconcile_client_retry(
@@ -1765,7 +1769,7 @@ pub async fn reconcile_client_retry(
         let actor = access
             .actor_did()
             .context("retry recovery requires an identity")?;
-        let key = format!("retry:doc:{parent_doc_id}");
+        let key = client_retry_key(parent_doc_id);
         let (row, relationships_pending) =
             match find_signed_client_request(access, "retry_key", &key, &actor).await? {
                 None => return Ok(None),

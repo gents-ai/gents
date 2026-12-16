@@ -215,10 +215,10 @@ pub fn renewal_attempt_disposition(
 }
 
 /// Lean `RequestExecutionLease.renewalRetryBaseMs`.
-pub const RENEWAL_RETRY_BASE_MS: u64 = 100;
+const RENEWAL_RETRY_BASE_MS: u64 = 100;
 
 /// Lean `RequestExecutionLease.renewalRetryCapMs`.
-pub const RENEWAL_RETRY_CAP_MS: u64 = 2_000;
+const RENEWAL_RETRY_CAP_MS: u64 = 2_000;
 
 /// Lean `RequestExecutionLease.renewalRetryBackoffMs`.
 pub fn renewal_retry_backoff_ms(duration_ms: u64, remaining_ms: u64, attempt: u32) -> u64 {
