@@ -356,10 +356,6 @@ fn owned_loop_stream(
         'turns: loop {
             refresh_turn_selection(&mut config).await?;
             // Lean `CompletionLoop.run` decides the turn's fate in this order: the
-            // budget, the progress streak, then the request itself. A wrap-up turn
-            // that produced no reply leaves the budget as the `turnLimit` it is,
-            // and only one wrap-up turn is ever offered.
-            // Lean `CompletionLoop.run` decides the turn's fate in this order: the
             // budget, the wrap-up, then the progress streak. The budget counts
             // dispatches, so a turn past it is the `turnLimit` it is, and the
             // wrap-up spends the budget's *last* turn: gating it on
@@ -1861,9 +1857,9 @@ fn owned_loop_stream(
                         .map_err(|error| StreamingError::Completion(CompletionError::ProviderError(format!("finish or intake failed: {}", ErrorChain(&error)))))? {
                         FinishOrIntake::Finished => {
                             yield OwnedLoopItem::Output(LoopStreamItem::Final {
-                    text: turn_text.clone(),
-                    stop_reason: wrap_up.then_some(LoopStopReason::TurnBudget),
-                });
+                                text: turn_text.clone(),
+                                stop_reason: wrap_up.then_some(LoopStopReason::TurnBudget),
+                            });
                             break 'turns;
                         },
                         FinishOrIntake::Continue(inputs) => {
@@ -1877,8 +1873,8 @@ fn owned_loop_stream(
                                     block_indices: Vec::new(),
                                     stub_receipts: Vec::new(),
                                     current_request_context: false,
-                                is_runtime_context: false,
-                                covered_by_prune_cursor: false,
+                                    is_runtime_context: false,
+                                    covered_by_prune_cursor: false,
                                 });
                             }
                             new_messages.extend(inputs);

@@ -170,6 +170,7 @@ impl<A> Default for RequestInput<A> {
             captured_context: Vec::new(),
             attachments: Vec::new(),
             unrestricted_run: false,
+            max_turns: None,
         }
     }
 }

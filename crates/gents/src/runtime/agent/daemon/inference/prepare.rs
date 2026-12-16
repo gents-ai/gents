@@ -362,9 +362,10 @@ where
         // The reason a run stopped at its budget names the same resolution the
         // loop enforced, so a request that narrowed it is not reported as the
         // agent's ceiling.
-        let max_turns_provenance =
+        in_flight_selection.set_max_turns_provenance(
             crate::turn::completion_factory::request_turn_budget(&self.agent_config, request)?
-                .provenance;
+                .provenance,
+        );
         let mut turn_compaction_options = self.compaction_options_for_request(
             request_deadline,
             aggregate_token_budget,
