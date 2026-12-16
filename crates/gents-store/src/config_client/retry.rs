@@ -406,16 +406,24 @@ mod tests {
     #[test]
     fn abandoned_native_operations_classify_through_every_wrapper() {
         use super::super::NativeOperationAbandoned as Abandoned;
-        let phases: [fn(Abandoned) -> ConfigClientError; 7] = [
-            ConfigClientError::PoisonedByAbandonedOperation,
-            ConfigClientError::ExecuteCallerTimeout,
-            ConfigClientError::ExecutionTaskEnded,
-            ConfigClientError::CommitAfterAbandonedOperation,
-            ConfigClientError::RollbackDeferred,
-            ConfigClientError::AutoCommitCallerTimeout,
-            ConfigClientError::AutoCommitTaskEnded,
+        use crate::config_client::AbandonedWrite::{MayCommit, NotCommitted};
+        type Phase = fn(Abandoned) -> ConfigClientError;
+        let phases: [(Phase, _); 7] = [
+            (
+                ConfigClientError::PoisonedByAbandonedOperation,
+                NotCommitted,
+            ),
+            (ConfigClientError::ExecuteCallerTimeout, NotCommitted),
+            (ConfigClientError::ExecutionTaskEnded, NotCommitted),
+            (
+                ConfigClientError::CommitAfterAbandonedOperation,
+                NotCommitted,
+            ),
+            (ConfigClientError::RollbackDeferred, NotCommitted),
+            (ConfigClientError::AutoCommitCallerTimeout, MayCommit),
+            (ConfigClientError::AutoCommitTaskEnded, MayCommit),
         ];
-        for phase in phases {
+        for (phase, write) in phases {
             let wrapped = [
                 phase(Abandoned),
                 transaction_storage_failure(phase(Abandoned)),
@@ -427,6 +435,13 @@ mod tests {
             ];
             for error in wrapped {
                 assert!(error.native_operation_abandoned(), "{error:?}");
+                assert_eq!(error.abandoned_write(), Some(write), "{error:?}");
+                let erased =
+                    anyhow::Error::from(error).context("persisting the tool call's dispatch");
+                assert_eq!(
+                    crate::config_client::classified_abandoned_write(&erased),
+                    Some(write)
+                );
             }
         }
         assert!(

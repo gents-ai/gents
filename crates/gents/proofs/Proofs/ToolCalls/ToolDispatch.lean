@@ -51,13 +51,23 @@ theorem a_call_past_its_deadline_at_dispatch_is_never_started (readyAfterDeadlin
     dispatchUnderDeadline true readyAfterDeadline fails =
       { called := false, settlement := .timedOut } := rfl
 
-/-- What a conflict on a tool-call write ends. An aborted commit wrote nothing, so
+/-- What a failed tool-call write ends. An aborted commit wrote nothing, so
 a call whose effect has not committed is refused and may be repeated. Once the
 effect committed, or when the store did not confirm the abort, the call may have
-taken effect and is never invited to repeat. -/
+taken effect and is never invited to repeat.
+
+A slow store is not the turn's failure. When the caller stops waiting for a
+native operation inside a transaction, the store poisons that transaction and
+refuses its commit (`NativeCompletion`), so the write is known not to have
+committed: `abandonedUncommitted` is an aborted write. An auto-commit whose
+caller stopped waiting stays owned by its worker and may still commit:
+`abandonedUnknown` is an unconfirmed write. Only a failure the store reports as
+neither ends the turn. -/
 inductive PersistenceFailure where
   | abortedConflict
   | unconfirmedConflict
+  | abandonedUncommitted
+  | abandonedUnknown
   | storage
   deriving DecidableEq, Repr
 
@@ -75,8 +85,11 @@ inductive PersistenceAction where
 
 def persistenceFailureAction : PersistenceStage → PersistenceFailure → PersistenceAction
   | .beforeEffect, .abortedConflict => .denyRetryable
+  | .beforeEffect, .abandonedUncommitted => .denyRetryable
   | .afterEffect, .abortedConflict => .reportNotRepeatable
+  | .afterEffect, .abandonedUncommitted => .reportNotRepeatable
   | _, .unconfirmedConflict => .reportNotRepeatable
+  | _, .abandonedUnknown => .reportNotRepeatable
   | _, .storage => .terminate
 
 /-- Consecutive refused calls after which the turn ends, so a store that stays busy
@@ -94,11 +107,16 @@ theorem only_storage_ends_the_turn (stage : PersistenceStage) (failure : Persist
     (h : persistenceFailureAction stage failure = .terminate) : failure = .storage := by
   cases stage <;> cases failure <;> simp_all [persistenceFailureAction]
 
-theorem only_an_aborted_conflict_before_the_effect_invites_a_repeat (stage : PersistenceStage)
+theorem only_an_uncommitted_write_before_the_effect_invites_a_repeat (stage : PersistenceStage)
     (failure : PersistenceFailure) :
     persistenceFailureAction stage failure = .denyRetryable ↔
-      stage = .beforeEffect ∧ failure = .abortedConflict := by
+      stage = .beforeEffect ∧
+        (failure = .abortedConflict ∨ failure = .abandonedUncommitted) := by
   cases stage <;> cases failure <;> simp [persistenceFailureAction]
+
+theorem a_store_operation_that_may_still_commit_is_never_repeated (stage : PersistenceStage) :
+    persistenceFailureAction stage .abandonedUnknown = .reportNotRepeatable := by
+  cases stage <;> rfl
 
 theorem refusals_end_at_the_limit (streak : Nat) :
     refusalsExhausted streak = true ↔ refusalLimit ≤ streak := by

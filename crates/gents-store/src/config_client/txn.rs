@@ -58,6 +58,13 @@ pub use fault_injection::{count_statements, StatementCounts};
 #[cfg(feature = "embedded-node")]
 pub use gate::LocalConfigAccess;
 pub use native::{NativeOperationAbandoned, ReentrantEmbeddedWrite};
+
+#[cfg(any(test, feature = "test-fixtures"))]
+pub(super) fn abandoned_operation_for_test(
+    phase: fn(NativeOperationAbandoned) -> ConfigClientError,
+) -> ConfigClientError {
+    native::native_operation_abandoned(phase)
+}
 pub use owner_staged::CallbackAgentSelection;
 pub(super) use owner_staged::OwnerStagedRevocations;
 pub(super) use owner_staged::StagedRelation;

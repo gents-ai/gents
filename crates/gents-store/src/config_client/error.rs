@@ -832,20 +832,29 @@ impl ConfigClientError {
     }
 
     /// A caller stopped waiting while the native operation stays owned by its
-    /// worker, so the outcome of that operation is not yet known.
+    /// worker.
     pub(crate) fn native_operation_abandoned(&self) -> bool {
+        self.abandoned_write().is_some()
+    }
+
+    /// What an abandoned native operation leaves of the caller's write: inside a
+    /// transaction the abandonment poisons it and its commit is refused, while
+    /// an auto-commit stays owned by its worker and may still commit (Lean
+    /// `ToolDispatch.PersistenceFailure`).
+    pub(crate) fn abandoned_write(&self) -> Option<AbandonedWrite> {
         match self {
             Self::PoisonedByAbandonedOperation(_)
             | Self::ExecuteCallerTimeout(_)
             | Self::ExecutionTaskEnded(_)
             | Self::CommitAfterAbandonedOperation(_)
-            | Self::RollbackDeferred(_)
-            | Self::AutoCommitCallerTimeout(_)
-            | Self::AutoCommitTaskEnded(_) => true,
+            | Self::RollbackDeferred(_) => Some(AbandonedWrite::NotCommitted),
+            Self::AutoCommitCallerTimeout(_) | Self::AutoCommitTaskEnded(_) => {
+                Some(AbandonedWrite::MayCommit)
+            }
             Self::Response(crate::graphql::GraphqlResponseError::Access(error))
             | Self::StorageFailure(error)
-            | Self::HttpQuery { source: error, .. } => error.native_operation_abandoned(),
-            _ => false,
+            | Self::HttpQuery { source: error, .. } => error.abandoned_write(),
+            _ => None,
         }
     }
 
@@ -1094,4 +1103,11 @@ mod tests {
         )));
         assert!(!invalid.is_permission_denied());
     }
+}
+
+/// The caller's write after its native operation was abandoned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AbandonedWrite {
+    NotCommitted,
+    MayCommit,
 }
