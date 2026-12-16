@@ -21,6 +21,8 @@ use gents_store::test_support::{test_edge, NoToolSources};
 pub struct DeviceHome {
     pub data: PathBuf,
     pub lock: StoreLock,
+    moves: futures::channel::mpsc::UnboundedSender<SocketAddr>,
+    pub kept_moves: futures::channel::mpsc::UnboundedReceiver<SocketAddr>,
     pub key: StoreKey,
     pub identity: Arc<dyn NodeIdentity>,
 }
@@ -43,7 +45,10 @@ impl DeviceHome {
             )?)
         })
         .await?;
+        let (moves, kept_moves) = futures::channel::mpsc::unbounded();
         Ok(Self {
+            moves,
+            kept_moves,
             data,
             lock,
             key: StoreKey::from_host(&[store_key; 32])?,
@@ -93,7 +98,12 @@ impl DeviceHome {
             Arc::new(move |router| fence_route.wrap_relationship_fence(router));
         let (node, _admission) = ProtectedBackendStore::open(&self.data, &self.key, &self.lock)
             .await?
-            .with_shared_home(crate::lifecycle())
+            .with_shared_home(crate::lifecycle::observing_moves({
+                let moves = self.moves.clone();
+                move |address| {
+                    let _ = moves.unbounded_send(address);
+                }
+            }))
             .preflight(&self.key, &self.identity, DocumentAcp::Vera)
             .await?
             .start_node_with_projection(

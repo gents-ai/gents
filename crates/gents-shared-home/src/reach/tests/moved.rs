@@ -30,7 +30,7 @@ async fn a_backup_follows_its_active_device_to_a_new_address_across_restarts() -
         active,
         backup,
         active_home,
-        backup_home,
+        mut backup_home,
         ..
     } = paired;
     let first = active_home.listen()?;
@@ -43,14 +43,20 @@ async fn a_backup_follows_its_active_device_to_a_new_address_across_restarts() -
         .await
         .context("the active device restarts")?;
     assert_eq!(active.embedded_vera_consensus_addr(), Some(address));
-    found_on_node(
-        &backup,
-        "the backup is told where its active device moved",
-        async || {
-            (active_reach(&backup_home.data, &backup).await.ok()? == Some(address)).then_some(())
-        },
+    // Address announcements do not advance an idle home's height. Wait for
+    // the host to persist the new route before stopping the backup.
+    use futures::StreamExt as _;
+    let kept = nuclei::time::timeout(
+        gents_store::test_support::STALL_CEILING,
+        backup_home.kept_moves.next(),
     )
-    .await;
+    .await
+    .context("the backup did not persist the new active address")?;
+    assert_eq!(kept, Some(address));
+    assert_eq!(
+        active_reach(&backup_home.data, &backup).await?,
+        Some(address)
+    );
 
     backup.shutdown().await?;
     drop(backup);
