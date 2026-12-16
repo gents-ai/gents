@@ -375,8 +375,7 @@ async fn trace_export(args: TraceExportArgs) -> Result<()> {
     let (access, _home_dir) =
         crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
     let mut timelines = RapidHashMap::new();
-    let filter_request_id = args.request_id.as_deref().or(args.run_id.as_deref());
-    let requested = if let Some(request_id) = filter_request_id {
+    let requested = if let Some(request_id) = args.request_id.as_deref() {
         let rows =
             load_settled_run_timeline_rows(&access, request_id, RUN_TIMELINE_SETTLE_BOUND).await?;
         if let Some(session_id) = args.session_id.as_deref() {
@@ -527,7 +526,7 @@ fn build_record(
         .and_then(|request| request.failure_reason.clone())
         .filter(|reason| !reason.trim().is_empty());
     Ok(AmyToolCallTraceRecord {
-        run_id: args.run_id.clone(),
+        run_id: args.stamp_run_id.clone(),
         case_id: args.case_id.clone(),
         prompt: request.and_then(|request| request.content.clone()),
         node_did: request.and_then(|request| request.node_did.clone()),

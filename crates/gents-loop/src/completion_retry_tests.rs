@@ -281,7 +281,7 @@ fn replay_retry_trace(trace: &RetryTrace) -> Vec<RetryTraceOutcome> {
             }
             "no_visible_output" => {
                 let kind = match step.failure.as_str() {
-                    "transport" => EmptyCompletionKind::WithoutFinishMetadata,
+                    "empty_without_finish" => EmptyCompletionKind::WithoutFinishMetadata,
                     "empty_sample" => EmptyCompletionKind::WithStopFinish,
                     other => panic!("no empty completion failure class {other}"),
                 };
@@ -447,6 +447,7 @@ fn empty_completion_kind_failure_class_follows_the_lean_model() {
         match kind.failure_class() {
             FailureClass::Transport => "transport",
             FailureClass::EmptySample => "empty_sample",
+            FailureClass::EmptyWithoutFinish => "empty_without_finish",
             FailureClass::ParseBadRequest => "parse_bad_request",
             FailureClass::ReasoningRejected => "reasoning_rejected",
             FailureClass::ContextOverflow => "context_overflow",
@@ -474,4 +475,18 @@ fn empty_completion_kind_terminal_disposition_follows_the_lean_model() {
         }
         .to_owned()
     });
+}
+
+#[test]
+fn empty_without_finish_backoff_follows_the_lean_model() {
+    gents_lean_vocab::families::completion_retry_contracts_empty_without_finish_backoff::replay(
+        |input| {
+            let backoff = input
+                .backoff
+                .iter()
+                .map(|seconds| Duration::from_secs(*seconds))
+                .collect::<Vec<_>>();
+            empty_without_finish_delay(&backoff, u32::try_from(input.used).unwrap()).as_secs()
+        },
+    );
 }

@@ -339,6 +339,7 @@ fn owned_loop_stream(
                 || provider_profile == crate::provider_input::ProviderInputProfile::ClaudeMessages;
         let mut active_reduction_keys = config.active_reduction_keys.clone();
         let mut reduction_chain_keys = config.reduction_chain_keys.clone();
+        let mut uncertain_reduction_keys = Vec::new();
 
         'turns: loop {
             refresh_turn_selection(&mut config).await?;
@@ -396,6 +397,7 @@ fn owned_loop_stream(
                     replay: &mut replay,
                     reduction_chain_keys: &mut reduction_chain_keys,
                     active_reduction_keys: &mut active_reduction_keys,
+                    uncertain_reduction_keys: &mut uncertain_reduction_keys,
                 },
             )
             .await?;
@@ -657,6 +659,7 @@ fn owned_loop_stream(
                                             replay: &mut replay,
                                             reduction_chain_keys: &mut reduction_chain_keys,
                                             active_reduction_keys: &mut active_reduction_keys,
+                                            uncertain_reduction_keys: &mut uncertain_reduction_keys,
                                         },
                                         RejectedProviderInput {
                                             overflow,
@@ -947,6 +950,7 @@ fn owned_loop_stream(
                                             replay: &mut replay,
                                             reduction_chain_keys: &mut reduction_chain_keys,
                                             active_reduction_keys: &mut active_reduction_keys,
+                                            uncertain_reduction_keys: &mut uncertain_reduction_keys,
                                         },
                                         RejectedProviderInput {
                                             overflow,
@@ -1246,8 +1250,9 @@ fn owned_loop_stream(
             if pending_calls.is_empty() && turn_text.trim().is_empty() {
                 let wire = activity
                     .as_deref()
-                    .map(crate::provider_activity::ProviderActivity::wire_diagnostics);
-                let empty_kind = empty_completion_kind_for_wire(wire.as_ref());
+                    .map(crate::provider_activity::ProviderActivity::wire_diagnostics)
+                    .unwrap_or_default();
+                let empty_kind = wire.empty_completion_kind();
                 match retry.on_no_visible_output(empty_kind, Utc::now(), config.deadline) {
                     MidStreamDirective::RetractAndResample { delay } => {
                         yield OwnedLoopItem::Output(LoopStreamItem::TurnRetracted {
@@ -1260,7 +1265,7 @@ fn owned_loop_stream(
                             attempt,
                             delay_ms = delay.as_millis() as u64,
                             empty_kind = ?empty_kind,
-                            finish_metadata = %format_wire_finish_metadata(wire.as_ref()),
+                            finish_metadata = %wire.format_finish_metadata(),
                             "retracting completion turn with no visible output"
                         );
                         if let Some(hook) = &hook {
@@ -1289,7 +1294,7 @@ fn owned_loop_stream(
                                 crate::error::LoopVerdict::NoVisibleOutput
                             }
                         };
-                        let finish_metadata = format_wire_finish_metadata(wire.as_ref());
+                        let finish_metadata = wire.format_finish_metadata();
                         Err(loop_verdict_error(
                             verdict,
                             format!(
@@ -1306,7 +1311,8 @@ fn owned_loop_stream(
             if let Some(error) = structured_output_error {
                 let wire = activity
                     .as_deref()
-                    .map(crate::provider_activity::ProviderActivity::wire_diagnostics);
+                    .map(crate::provider_activity::ProviderActivity::wire_diagnostics)
+                    .unwrap_or_default();
                 let capped = config
                     .structured_output
                     .as_ref()
@@ -1356,7 +1362,7 @@ fn owned_loop_stream(
                         );
                     }
                     MidStreamDirective::Fail { reason } => {
-                        let finish_metadata = format_wire_finish_metadata(wire.as_ref());
+                        let finish_metadata = wire.format_finish_metadata();
                         Err(loop_verdict_error(
                             crate::error::LoopVerdict::StructuredOutputInvalid,
                             format!(
@@ -2026,37 +2032,6 @@ async fn replace_core_chat_history(
     let history = request_assembly::provider_rows(config, history);
     request.chat_history = assemble_chat_history(config, &prompt, &history, &prior).await?;
     Ok(())
-}
-
-fn empty_completion_kind_for_wire(
-    wire: Option<&crate::provider_activity::WireDiagnostics>,
-) -> crate::completion_retry::EmptyCompletionKind {
-    match wire {
-        Some(wire) if wire.http_status.is_some() && wire.finish_reason.is_none() => {
-            crate::completion_retry::EmptyCompletionKind::WithoutFinishMetadata
-        }
-        _ => crate::completion_retry::EmptyCompletionKind::WithStopFinish,
-    }
-}
-
-fn format_wire_finish_metadata(wire: Option<&crate::provider_activity::WireDiagnostics>) -> String {
-    let Some(wire) = wire.filter(|wire| {
-        wire.http_status.is_some()
-            || wire.bytes_received > 0
-            || wire.last_sse_event.is_some()
-            || wire.finish_reason.is_some()
-    }) else {
-        return "none_observed".to_string();
-    };
-    let finish = wire.finish_reason.as_deref().unwrap_or("none");
-    let status = wire
-        .http_status
-        .map_or_else(|| "none".to_string(), |status| status.to_string());
-    let last_event = wire.last_sse_event.as_deref().unwrap_or("none");
-    format!(
-        "finish_reason={finish},http_status={status},bytes_received={},last_sse_event={last_event}",
-        wire.bytes_received
-    )
 }
 
 #[cfg(test)]

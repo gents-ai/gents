@@ -69,7 +69,6 @@ def start (repeatedToolFailureLimit maxInvalidToolCalls : Option Nat) : Composed
 structure Output where
   actions : List Action
   ending : Option Ending
-  invalidUsed : Nat
   deriving ToJson
 
 @[conformance_family]
@@ -80,7 +79,7 @@ def ownedLoop : Family Input Output where
   model := fun i =>
     let s := start i.repeatedToolFailureLimit i.maxInvalidToolCalls
     let (actions, ending) := run s i.events
-    { actions, ending, invalidUsed := invalidUsed s i.events }
+    { actions, ending }
 
 theorem cases_cover_every_action_and_ending :
     let runs := cases.map fun c =>

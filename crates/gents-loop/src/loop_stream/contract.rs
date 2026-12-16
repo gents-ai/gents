@@ -260,6 +260,11 @@ pub struct TurnCompactionRequest {
     pub admission: crate::compaction::ReductionAdmission,
     pub turn_index: usize,
     pub prior_reduction_keys: Vec<String>,
+    /// Reduction keys from earlier turns whose commit ended with an unknown
+    /// store outcome; the compactor probes them via `load_by_key` before
+    /// selecting the next `reduction_index` so an already-landed row is
+    /// adopted instead of colliding.
+    pub uncertain_reduction_keys: Vec<String>,
     /// What the compacting loop's provider calls carry, from which the
     /// reduction's own calls derive.
     pub provider_call: crate::provider_call::ProviderCall,
@@ -274,6 +279,7 @@ pub enum TurnCompactionOutcome {
     Reduced {
         messages: Vec<TaggedMessage>,
         reduction_key: String,
+        adopted_reduction_keys: Vec<String>,
         commit: TurnReductionCommit,
     },
     CannotFit,
@@ -342,12 +348,23 @@ pub enum TurnCompactionError {
     #[error(fmt = gents_protocol::error_chain::held)]
     TransientStore(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error(fmt = gents_protocol::error_chain::held)]
+    TransientStoreUnknownOutcome(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(fmt = gents_protocol::error_chain::held)]
     Compactor(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl TurnCompactionError {
-    pub fn is_transient_store(&self) -> bool {
-        matches!(self, Self::TransientStore(_))
+    pub fn persist_failure(
+        &self,
+    ) -> super::request_assembly::turn_budget::CompactionPersistFailure {
+        use super::request_assembly::turn_budget::CompactionPersistFailure;
+        match self {
+            Self::TransientStore(_) => CompactionPersistFailure::TransientUncommitted,
+            Self::TransientStoreUnknownOutcome(_) => {
+                CompactionPersistFailure::TransientUnknownOutcome
+            }
+            Self::Compaction(_) | Self::Compactor(_) => CompactionPersistFailure::Permanent,
+        }
     }
 
     pub fn aggregate_token_budget_exhaustion(&self) -> Option<String> {
@@ -355,9 +372,9 @@ impl TurnCompactionError {
             Self::Compaction(error) => error
                 .aggregate_token_budget_exhaustion()
                 .map(ToString::to_string),
-            Self::TransientStore(error) | Self::Compactor(error) => {
-                aggregate_token_budget_exhaustion_message(error.as_ref())
-            }
+            Self::TransientStore(error)
+            | Self::TransientStoreUnknownOutcome(error)
+            | Self::Compactor(error) => aggregate_token_budget_exhaustion_message(error.as_ref()),
         }
     }
 }

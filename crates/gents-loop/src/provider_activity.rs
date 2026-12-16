@@ -20,6 +20,42 @@ pub struct WireDiagnostics {
     pub finish_reason: Option<String>,
 }
 
+impl WireDiagnostics {
+    /// Only SSE-parsed responses (`last_sse_event.is_some()`) that carried no
+    /// finish reason classify as `WithoutFinishMetadata`; non-SSE protocols
+    /// such as Bedrock binary event streams record `http_status` without SSE
+    /// parsing and fall through to `WithStopFinish`.
+    pub fn empty_completion_kind(&self) -> crate::completion_retry::EmptyCompletionKind {
+        if self.http_status.is_some()
+            && self.last_sse_event.is_some()
+            && self.finish_reason.is_none()
+        {
+            crate::completion_retry::EmptyCompletionKind::WithoutFinishMetadata
+        } else {
+            crate::completion_retry::EmptyCompletionKind::WithStopFinish
+        }
+    }
+
+    pub fn format_finish_metadata(&self) -> String {
+        if self.http_status.is_none()
+            && self.bytes_received == 0
+            && self.last_sse_event.is_none()
+            && self.finish_reason.is_none()
+        {
+            return "none_observed".to_string();
+        }
+        let finish = self.finish_reason.as_deref().unwrap_or("none");
+        let status = self
+            .http_status
+            .map_or_else(|| "none".to_string(), |status| status.to_string());
+        let last_event = self.last_sse_event.as_deref().unwrap_or("none");
+        format!(
+            "finish_reason={finish},http_status={status},bytes_received={},last_sse_event={last_event}",
+            self.bytes_received
+        )
+    }
+}
+
 #[derive(Debug, Default)]
 struct ActivityState {
     phase: ActivityPhase,
@@ -127,5 +163,56 @@ impl ProviderActivity {
 
     pub fn wire_diagnostics(&self) -> WireDiagnostics {
         self.lock().wire.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WireDiagnostics;
+    use crate::completion_retry::EmptyCompletionKind;
+
+    #[test]
+    fn empty_completion_kind_requires_sse_parsing_and_missing_finish_reason() {
+        let sse_without_finish = WireDiagnostics {
+            http_status: Some(200),
+            bytes_received: 14,
+            last_sse_event: Some("[DONE]".to_owned()),
+            finish_reason: None,
+        };
+        assert_eq!(
+            sse_without_finish.empty_completion_kind(),
+            EmptyCompletionKind::WithoutFinishMetadata
+        );
+
+        let sse_with_stop = WireDiagnostics {
+            http_status: Some(200),
+            bytes_received: 92,
+            last_sse_event: Some("[DONE]".to_owned()),
+            finish_reason: Some("stop".to_owned()),
+        };
+        assert_eq!(
+            sse_with_stop.empty_completion_kind(),
+            EmptyCompletionKind::WithStopFinish
+        );
+
+        let bedrock_binary_stream = WireDiagnostics {
+            http_status: Some(200),
+            bytes_received: 64,
+            last_sse_event: None,
+            finish_reason: None,
+        };
+        assert_eq!(
+            bedrock_binary_stream.empty_completion_kind(),
+            EmptyCompletionKind::WithStopFinish
+        );
+
+        assert_eq!(
+            WireDiagnostics::default().empty_completion_kind(),
+            EmptyCompletionKind::WithStopFinish
+        );
+        assert_eq!(
+            WireDiagnostics::default().format_finish_metadata(),
+            "none_observed"
+        );
     }
 }

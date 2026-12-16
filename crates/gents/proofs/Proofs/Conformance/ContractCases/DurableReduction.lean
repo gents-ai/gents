@@ -138,7 +138,8 @@ def durableReduction : Family DurableReductionInput DurableReductionOutput where
       i.titleCites
     { outcome := row.outcome, durableAfter := row.durableAfter, consumed := row.consumed }
 
-deriving instance Lean.ToJson for CompactionPersistFailure, CompactionFallbackDecision
+deriving instance Lean.ToJson for CompactionStage, CompactionPersistFailure,
+  CompactionFallbackDecision
 
 attribute [conformance_function]
   Compaction.DurableReduction.decideCompactionPersistFallback

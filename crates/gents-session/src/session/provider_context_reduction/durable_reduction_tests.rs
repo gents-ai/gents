@@ -1,7 +1,7 @@
 use super::ReplayAssociations;
 use crate::session::provider_context_reduction::{
     load_for_request, persist, reduction_key, rendered_capture_cites_reduction,
-    NewProviderContextReduction,
+    resolve_prior_reduction_keys, NewProviderContextReduction,
 };
 use defra_node::Node as EmbeddedNode;
 use gents_inference::llm::message::{
@@ -310,4 +310,138 @@ async fn generated_durable_reduction_cases_pin_storage_and_capture_citations() {
         0,
         "reduction-key",
     ));
+}
+
+#[nuclei::test]
+async fn resolve_prior_reduction_keys_adopts_landed_uncertain_row_and_preserves_chain() {
+    use gents_store::identity::NodeIdentity;
+    let identity = nuclei::task::spawn_blocking(|| {
+        gents_store::test_support::test_identity("durable-reduction-orphan-adopt")
+    })
+    .join()
+    .await
+    .unwrap();
+    let node = std::sync::Arc::new(
+        EmbeddedNode::builder()
+            .with_node_identity_did(identity.did())
+            .build()
+            .await
+            .unwrap(),
+    );
+    gents_store::schema::ensure_runtime_schemas(&node)
+        .await
+        .unwrap();
+    let binding = gents_store::identity::provision_agent_identity(&identity).unwrap();
+    let agent = gents_store::identity::resolve_agent_identity(&identity, &binding).unwrap();
+    let agent_did = agent.did().to_owned();
+    let signer = agent.managed_agent_signer().unwrap();
+    let access = gents_store::config_client::ConfigAccess::local_managed_agent(
+        node.clone(),
+        agent_did.parse().unwrap(),
+        agent.as_ref(),
+    )
+    .unwrap();
+    let create_session = {
+        use gents_protocol::document_query::{fields::agent_session as fields, Create, Input};
+        Create::new(
+            Input::new()
+                .set(fields::SESSION_ID, "session-adopt")
+                .set(fields::NODE_DID, identity.did())
+                .set(fields::AGENT_DID, &agent_did)
+                .set(fields::CREATED_AT, "2026-01-01T00:00:00Z"),
+        )
+        .render()
+    };
+    access
+        .transact_write("test.reduction.session", |txn| {
+            let rendered = &create_session;
+            Box::pin(async move { txn.run(rendered).await.map(|_| ()) })
+        })
+        .await
+        .unwrap();
+
+    let request_doc_id = "request-doc-adopt";
+    let first_boundary = boundary(request_doc_id, 1);
+    let first_checkpoint = checkpoint(1);
+    let first_associations = unassociated(&[Message::user("first")], &first_checkpoint);
+    let landed = persist(
+        &node,
+        &signer,
+        NewProviderContextReduction {
+            agent_did: &agent_did,
+            node_did: identity.did(),
+            requester_did: None,
+            session_id: "session-adopt",
+            request_id: "request-adopt",
+            request_doc_id,
+            request_commit_cid: "claim-cid-1",
+            reduction_index: 1,
+            turn_index: 1,
+            parent_reduction_key: None,
+            producer_call: None,
+            source_boundary: &first_boundary,
+            compacted_prefix: &[Message::user("first")],
+            retained_suffix: &first_checkpoint,
+            checkpoint_messages: &first_checkpoint,
+            replay_associations: &first_associations,
+            summary: "",
+            original_tokens: 100,
+            compacted_tokens: 20,
+        },
+    )
+    .await
+    .unwrap();
+
+    let unlanded_key =
+        reduction_key(identity.did(), "session-adopt", request_doc_id, 2, 1).unwrap();
+    let (effective_prior, adopted) =
+        resolve_prior_reduction_keys(&access, &[], &[landed.reduction_key.clone(), unlanded_key])
+            .await
+            .unwrap();
+    assert_eq!(effective_prior, vec![landed.reduction_key.clone()]);
+    assert_eq!(adopted, vec![landed.reduction_key.clone()]);
+
+    let second_boundary = boundary(request_doc_id, 2);
+    let second_checkpoint = checkpoint(2);
+    let second_associations = unassociated(&[Message::user("second")], &second_checkpoint);
+    let second = persist(
+        &node,
+        &signer,
+        NewProviderContextReduction {
+            agent_did: &agent_did,
+            node_did: identity.did(),
+            requester_did: None,
+            session_id: "session-adopt",
+            request_id: "request-adopt",
+            request_doc_id,
+            request_commit_cid: "claim-cid-2",
+            reduction_index: effective_prior.len() + 1,
+            turn_index: 3,
+            parent_reduction_key: effective_prior.last().map(String::as_str),
+            producer_call: None,
+            source_boundary: &second_boundary,
+            compacted_prefix: &[Message::user("second")],
+            retained_suffix: &second_checkpoint,
+            checkpoint_messages: &second_checkpoint,
+            replay_associations: &second_associations,
+            summary: "",
+            original_tokens: 120,
+            compacted_tokens: 25,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(second.reduction_index, 2);
+    assert_eq!(
+        second.parent_reduction_key.as_deref(),
+        Some(landed.reduction_key.as_str())
+    );
+
+    let chain = load_for_request(&access, request_doc_id)
+        .await
+        .expect("adopted reduction chain must pass validate_chain");
+    assert_eq!(chain.len(), 2);
+    assert_eq!(chain[0].reduction_key, landed.reduction_key);
+    assert_eq!(chain[1].reduction_key, second.reduction_key);
+    node.shutdown().await.expect("node shutdown");
 }

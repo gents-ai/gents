@@ -9,7 +9,7 @@ use nuclei::sync::CancellationToken;
 
 use super::client::AdmissionError;
 use super::controller::{InferenceCallRecord, PoolPermit};
-use super::persistence::{persist_existing_call_terminal_with_wire, ProviderCallUsage};
+use super::persistence::{persist_existing_call_terminal, ProviderCallUsage};
 use super::stream_guard::StreamGuardLifecycle;
 use gents_store::drop_cleanup::DropCleanup;
 
@@ -149,7 +149,7 @@ impl AdmissionPermit {
             .provider_activity
             .as_ref()
             .map(|activity| activity.wire_diagnostics());
-        if let Err(error) = persist_existing_call_terminal_with_wire(
+        if let Err(error) = persist_existing_call_terminal(
             self.node.clone(),
             &self.call,
             &self.doc_id,
@@ -285,7 +285,7 @@ impl Drop for AdmissionPermit {
         let charged_usage = terminal.usage;
         // Drop must never block a Tokio runtime thread.
         self.runtime.spawn(async move {
-            if let Err(error) = persist_existing_call_terminal_with_wire(
+            if let Err(error) = persist_existing_call_terminal(
                 node,
                 &call,
                 &doc_id,

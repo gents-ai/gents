@@ -70,7 +70,6 @@ structure ComposedInput where
 structure ComposedOutput where
   composedActions : List CompletionRetry.RepeatedToolFailure.Action
   composedEnding : Option CompletionRetry.RepeatedToolFailure.Ending
-  composedInvalidUsed : Nat
   deriving ToJson
 
 @[conformance_family]
@@ -82,9 +81,7 @@ def composed : Family ComposedInput ComposedOutput where
       { invalid := { limit := i.maxInvalidToolCalls.getD defaultLimit } }
     let (actions, ending) := CompletionRetry.RepeatedToolFailure.run start (composedEvents i.outcomes)
     { composedActions := actions
-      composedEnding := ending
-      composedInvalidUsed :=
-        CompletionRetry.RepeatedToolFailure.invalidUsed start (composedEvents i.outcomes) }
+      composedEnding := ending }
 
 /-- The `InferenceExecution` field a loop guard's limit is configured by. -/
 inductive LimitField where

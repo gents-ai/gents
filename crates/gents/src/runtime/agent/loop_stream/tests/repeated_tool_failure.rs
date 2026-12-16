@@ -81,7 +81,6 @@ async fn repeated_tool_failures_follow_the_lean_model() {
         let dispatched = dispatched.lock().unwrap().clone();
         let rows = tool_call_rows(&lifecycle.access().unwrap()).await;
         let mut actions = Vec::new();
-        let mut charged = 0;
         for index in 0..call_turns {
             let Some(result) = collected.tool_results.get(index) else {
                 actions.push("stop".to_string());
@@ -99,17 +98,8 @@ async fn repeated_tool_failures_follow_the_lean_model() {
                     output.contains("repeated_tool_call_not_run"),
                     "{label}: durable notice {output}"
                 );
-                charged += 1;
                 actions.push("suppress".to_string());
             } else if dispatched.contains(&index) || !row["tool_failure_class"].is_null() {
-                if matches!(
-                    row["tool_failure_class"].as_str(),
-                    Some("argumentInvalid" | "policyDenied")
-                ) {
-                    charged += 1;
-                } else {
-                    charged = 0;
-                }
                 actions.push("dispatch".to_string());
             } else {
                 actions.push("skip".to_string());
@@ -136,7 +126,6 @@ async fn repeated_tool_failures_follow_the_lean_model() {
             gents_lean_vocab::families::repeated_tool_failure_contracts_owned_loop::Output {
                 actions,
                 ending,
-                invalid_used: charged,
             },
         );
     }

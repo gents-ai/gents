@@ -5,9 +5,15 @@ namespace CompletionRetry
 
 inductive FailureClass
   | transport
-  /-- A successful provider response with no visible output is a sampling failure,
-  independent of transport and parse-error budgets. -/
+  /-- A successful provider response with no visible output and an explicit
+  stop/finish reason is a sampling failure, independent of transport and
+  parse-error budgets. -/
   | emptySample
+  /-- A successful provider response with no visible output and no stop/finish
+  reason on the wire (transient overload or silent truncation). Retries with
+  growing backoff bounded to the request deadline rather than a small fixed
+  retry count. -/
+  | emptyWithoutFinish
   | parseBadRequest
   /-- The provider rejected replayed reasoning: a Claude thinking signature
   that no longer binds its prefix or cannot be verified, or Responses
@@ -67,10 +73,10 @@ inductive EmptyCompletionKind where
   deriving DecidableEq, Repr
 
 /-- Retry lane for an empty completion: missing finish metadata routes through
-the deadline-bounded transport backoff lane, while an explicit stop finish uses
+the deadline-bounded growing backoff lane, while an explicit stop finish uses
 the empty-sample resample lane. -/
 def EmptyCompletionKind.failureClass : EmptyCompletionKind → FailureClass
-  | .withoutFinishMetadata => .transport
+  | .withoutFinishMetadata => .emptyWithoutFinish
   | .withStopFinish => .emptySample
 
 /-- Terminal disposition when retries for an empty completion are exhausted:
@@ -129,6 +135,7 @@ structure State where
   transportUsed : Nat
   resampleUsed : Nat
   emptyUsed : Nat := 0
+  emptyWithoutFinishUsed : Nat := 0
   repairUsed : Bool
   /-- The forced overflow reduction is a one-shot capability per completion. -/
   compactUsed : Bool := false
@@ -150,6 +157,19 @@ def fitsDeadline (wake : Time) (deadline : Option Time) : Prop :=
 
 instance (wake : Time) (deadline : Option Time) : Decidable (fitsDeadline wake deadline) := by
   unfold fitsDeadline
+  cases deadline <;> infer_instance
+
+/-- Under a request deadline, empty completions without finish metadata retry
+until the wake passes the deadline rather than stopping at a fixed retry count.
+When no deadline is set, the transport retry count still bounds retries. -/
+def emptyWithoutFinishAdmitted (wake : Time) (used limit : Nat) (deadline : Option Time) : Prop :=
+  match deadline with
+  | some d => wake ≤ d
+  | none => used < limit
+
+instance (wake : Time) (used limit : Nat) (deadline : Option Time) :
+    Decidable (emptyWithoutFinishAdmitted wake used limit deadline) := by
+  unfold emptyWithoutFinishAdmitted
   cases deadline <;> infer_instance
 
 def withinMaxWait (now wake : Time) (maxWait : Option Time) : Prop :=

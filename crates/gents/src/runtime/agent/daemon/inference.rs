@@ -500,10 +500,18 @@ fn compactor_failure(
     error: impl Into<Box<dyn std::error::Error + Send + Sync>>,
 ) -> crate::runtime::agent::loop_stream::TurnCompactionError {
     let error = error.into();
-    if gents_store::config_client::is_transient_store_failure_in(error.as_ref()) {
-        crate::runtime::agent::loop_stream::TurnCompactionError::TransientStore(error)
-    } else {
-        crate::runtime::agent::loop_stream::TurnCompactionError::Compactor(error)
+    match gents_store::config_client::transient_store_class_in(error.as_ref()) {
+        gents_store::config_client::StoreTransientClass::TransientUncommitted => {
+            crate::runtime::agent::loop_stream::TurnCompactionError::TransientStore(error)
+        }
+        gents_store::config_client::StoreTransientClass::TransientUnknownOutcome => {
+            crate::runtime::agent::loop_stream::TurnCompactionError::TransientStoreUnknownOutcome(
+                error,
+            )
+        }
+        gents_store::config_client::StoreTransientClass::NotTransient => {
+            crate::runtime::agent::loop_stream::TurnCompactionError::Compactor(error)
+        }
     }
 }
 

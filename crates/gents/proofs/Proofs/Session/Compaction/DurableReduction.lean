@@ -374,48 +374,93 @@ theorem source_boundary_pins_bounded_canonical_high_water :
       [⟨1, 1, none, 2⟩, ⟨1, 1, none, 1⟩, ⟨2, 1, none, 3⟩] = some 2 := by
   decide
 
-/-- Classification of why persisting a staged per-turn reduction failed. -/
+/-- Which stage of per-turn compaction failed: preparing/staging the reduction
+in the compactor, or committing the staged reduction row to the store. -/
+inductive CompactionStage where
+  | compactor
+  | persist
+  deriving DecidableEq, Repr
+
+/-- Classification of why preparing or persisting a staged per-turn reduction
+failed. `transientUncommitted` failed transiently before commit ambiguity;
+`transientUnknownOutcome` failed transiently with an unknown commit outcome
+(the row may have landed durably in the store). -/
 inductive CompactionPersistFailure where
-  | transientStore
+  | transientUncommitted
+  | transientUnknownOutcome
   | permanent
   deriving DecidableEq, Repr
 
-/-- How the turn loop responds when persisting a staged per-turn compaction
-reduction fails. Threshold-triggered compaction (`inputFitsHardWindow = true`)
-retries transient store failures boundedly and, if still failing while the
-uncompacted input still fits the hard context window, continues the turn
-uncompacted instead of killing the turn. Forced overflow compaction
-(`inputFitsHardWindow = false`) retries boundedly and fails when exhausted.
-Permanent persist errors always fail hard. -/
+/-- How the turn loop responds when per-turn compaction fails.
+During `persist`, transient failures retry boundedly; if still failing while the
+uncompacted input fits the hard context window, the loop continues uncompacted,
+retaining the staged reduction key when the commit outcome is unknown so the
+next compaction can adopt the row if it landed instead of colliding on
+`reduction_index`. During `compactor`, no staged row exists to retry; transient
+store failures continue uncompacted if the input fits the hard window. Forced
+overflow compaction (`inputFitsHardWindow = false`) and permanent errors always
+fail hard once retries are exhausted. -/
 inductive CompactionFallbackDecision where
   | retryPersist
   | continueUncompacted
+  | continueUncompactedUncertain
   | failHard
   deriving DecidableEq, Repr
 
 def defaultPersistRetries : Nat := 2
 
 def decideCompactionPersistFallback
+    (stage : CompactionStage)
     (failure : CompactionPersistFailure)
     (hasRetryBudget : Bool)
     (inputFitsHardWindow : Bool) : CompactionFallbackDecision :=
   match failure with
   | .permanent => .failHard
-  | .transientStore =>
-      if hasRetryBudget then .retryPersist
-      else if inputFitsHardWindow then .continueUncompacted
-      else .failHard
+  | .transientUncommitted =>
+      match stage with
+      | .persist =>
+          if hasRetryBudget then .retryPersist
+          else if inputFitsHardWindow then .continueUncompacted
+          else .failHard
+      | .compactor =>
+          if inputFitsHardWindow then .continueUncompacted
+          else .failHard
+  | .transientUnknownOutcome =>
+      match stage with
+      | .persist =>
+          if hasRetryBudget then .retryPersist
+          else if inputFitsHardWindow then .continueUncompactedUncertain
+          else .failHard
+      | .compactor =>
+          if inputFitsHardWindow then .continueUncompacted
+          else .failHard
 
-theorem transient_with_budget_retries (fits : Bool) :
-    decideCompactionPersistFallback .transientStore true fits = .retryPersist := rfl
+theorem persist_transient_with_budget_retries (fits : Bool) :
+    decideCompactionPersistFallback .persist .transientUncommitted true fits = .retryPersist ∧
+      decideCompactionPersistFallback .persist .transientUnknownOutcome true fits = .retryPersist :=
+  ⟨rfl, rfl⟩
 
-theorem transient_exhausted_within_hard_window_continues_uncompacted :
-    decideCompactionPersistFallback .transientStore false true = .continueUncompacted := rfl
+theorem persist_transient_uncommitted_exhausted_within_hard_window_continues :
+    decideCompactionPersistFallback .persist .transientUncommitted false true =
+      .continueUncompacted := rfl
 
-theorem transient_exhausted_overflow_fails_hard :
-    decideCompactionPersistFallback .transientStore false false = .failHard := rfl
+theorem persist_transient_unknown_exhausted_within_hard_window_retains_key :
+    decideCompactionPersistFallback .persist .transientUnknownOutcome false true =
+      .continueUncompactedUncertain := rfl
 
-theorem permanent_always_fails_hard (budget fits : Bool) :
-    decideCompactionPersistFallback .permanent budget fits = .failHard := rfl
+theorem compactor_transient_never_retries_persist (budget : Bool) :
+    decideCompactionPersistFallback .compactor .transientUncommitted budget true =
+        .continueUncompacted ∧
+      decideCompactionPersistFallback .compactor .transientUnknownOutcome budget true =
+        .continueUncompacted :=
+  ⟨rfl, rfl⟩
+
+theorem transient_exhausted_overflow_fails_hard (stage : CompactionStage) :
+    decideCompactionPersistFallback stage .transientUncommitted false false = .failHard ∧
+      decideCompactionPersistFallback stage .transientUnknownOutcome false false = .failHard := by
+  cases stage <;> exact ⟨rfl, rfl⟩
+
+theorem permanent_always_fails_hard (stage : CompactionStage) (budget fits : Bool) :
+    decideCompactionPersistFallback stage .permanent budget fits = .failHard := rfl
 
 end Compaction.DurableReduction

@@ -286,7 +286,7 @@ async fn trace_export_emits_amy_style_jsonl_and_classifies_completed_failures() 
 }
 
 #[nuclei::test]
-async fn trace_export_run_id_filters_to_matching_request_only() -> Result<()> {
+async fn trace_export_refuses_run_id_and_filters_by_request_id_with_stamp_run_id() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let agent_home = tempdir.path().join("agent-home");
 
@@ -297,9 +297,7 @@ async fn trace_export_run_id_filters_to_matching_request_only() -> Result<()> {
         node.shutdown().await?;
     }
 
-    // Passing --run-id <request_id> without --request-id filters strictly to that request
-    // and never leaks rows from other sessions/requests.
-    let output = run_cli_text(
+    let refused = run_cli_text(
         tempdir.path(),
         &[
             "utils",
@@ -313,32 +311,13 @@ async fn trace_export_run_id_filters_to_matching_request_only() -> Result<()> {
             "--limit",
             "50",
         ],
-    )?;
-    let records = output
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).context("parsing JSONL record"))
-        .collect::<Result<Vec<_>>>()?;
-    assert!(!records.is_empty(), "expected rows for req-1");
-    assert!(
-        records
-            .iter()
-            .all(
-                |record| record.get("request_id").and_then(Value::as_str) == Some("req-1")
-                    && record.get("session_id").and_then(Value::as_str) == Some("session-1")
-                    && record.get("run_id").and_then(Value::as_str) == Some("req-1")
-            ),
-        "expected only req-1 rows, got:\n{output}"
     );
     assert!(
-        records
-            .iter()
-            .all(|record| record.get("tool_call_id").and_then(Value::as_str)
-                != Some("call-deadline")),
-        "must not leak tool calls from other sessions:\n{output}"
+        refused.is_err(),
+        "passing --run-id must be rejected instead of silently exporting unrelated rows"
     );
 
-    // Passing both --request-id and --run-id filters by --request-id and stamps --run-id.
-    let stamped_output = run_cli_text(
+    let output = run_cli_text(
         tempdir.path(),
         &[
             "utils",
@@ -349,23 +328,31 @@ async fn trace_export_run_id_filters_to_matching_request_only() -> Result<()> {
             agent_home.to_str().context("agent home utf8")?,
             "--request-id",
             "req-1",
-            "--run-id",
+            "--stamp-run-id",
             "custom-run-label",
             "--limit",
             "50",
         ],
     )?;
-    let stamped_records = stamped_output
+    let records = output
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).context("parsing JSONL record"))
         .collect::<Result<Vec<_>>>()?;
-    assert_eq!(stamped_records.len(), records.len());
+    assert!(!records.is_empty(), "expected rows for req-1");
     assert!(
-        stamped_records.iter().all(|record| {
+        records.iter().all(|record| {
             record.get("request_id").and_then(Value::as_str) == Some("req-1")
+                && record.get("session_id").and_then(Value::as_str) == Some("session-1")
                 && record.get("run_id").and_then(Value::as_str) == Some("custom-run-label")
         }),
-        "expected req-1 rows stamped with custom-run-label, got:\n{stamped_output}"
+        "expected only req-1 rows stamped with custom-run-label, got:\n{output}"
+    );
+    assert!(
+        records
+            .iter()
+            .all(|record| record.get("tool_call_id").and_then(Value::as_str)
+                != Some("call-deadline")),
+        "must not leak tool calls from other sessions:\n{output}"
     );
 
     Ok(())

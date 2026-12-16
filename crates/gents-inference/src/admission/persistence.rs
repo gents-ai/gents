@@ -204,33 +204,6 @@ pub async fn persist_existing_call_terminal(
     usage: Option<ProviderCallUsage>,
     cache_observation: CachedInputTokensObservation,
     first_token_at: Option<&str>,
-) -> Result<()> {
-    persist_existing_call_terminal_with_wire(
-        node,
-        call,
-        doc_id,
-        call_state,
-        failure_reason,
-        provider_limit,
-        usage,
-        cache_observation,
-        first_token_at,
-        None,
-    )
-    .await
-}
-
-#[allow(clippy::too_many_arguments)]
-pub async fn persist_existing_call_terminal_with_wire(
-    node: Arc<EmbeddedNode>,
-    call: &InferenceCallRecord,
-    doc_id: &str,
-    call_state: &str,
-    failure_reason: Option<&str>,
-    provider_limit: Option<gents_protocol::provider_limit::RecordedProviderLimit>,
-    usage: Option<ProviderCallUsage>,
-    cache_observation: CachedInputTokensObservation,
-    first_token_at: Option<&str>,
     wire: Option<&gents_loop::provider_activity::WireDiagnostics>,
 ) -> Result<()> {
     let Some(sources) = terminal_write_sources(call_state) else {

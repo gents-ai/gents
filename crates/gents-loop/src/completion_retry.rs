@@ -34,6 +34,7 @@ impl CompletionRetryProfileFields {
 pub enum FailureClass {
     Transport,
     EmptySample,
+    EmptyWithoutFinish,
     ParseBadRequest,
     ReasoningRejected,
     ContextOverflow,
@@ -84,7 +85,7 @@ impl EmptyCompletionKind {
     /// Lean `CompletionRetry.EmptyCompletionKind.failureClass`.
     pub fn failure_class(self) -> FailureClass {
         match self {
-            Self::WithoutFinishMetadata => FailureClass::Transport,
+            Self::WithoutFinishMetadata => FailureClass::EmptyWithoutFinish,
             Self::WithStopFinish => FailureClass::EmptySample,
         }
     }
@@ -315,6 +316,8 @@ pub struct CompletionRetryState {
     resample_used: u32,
     empty_used: u32,
     empty_total: u32,
+    empty_without_finish_used: u32,
+    empty_without_finish_total: u32,
     repair_used: bool,
     compaction_used: bool,
     account_used: u32,
@@ -329,6 +332,8 @@ impl CompletionRetryState {
             resample_used: 0,
             empty_used: 0,
             empty_total: 0,
+            empty_without_finish_used: 0,
+            empty_without_finish_total: 0,
             repair_used: false,
             compaction_used: false,
             account_used: 0,
@@ -337,7 +342,10 @@ impl CompletionRetryState {
     }
 
     pub fn retry_count(&self) -> u32 {
-        self.transport_used + self.resample_used + self.empty_total
+        self.transport_used
+            + self.resample_used
+            + self.empty_total
+            + self.empty_without_finish_total
     }
 
     pub fn mark_repair_used(&mut self) {
@@ -354,6 +362,7 @@ impl CompletionRetryState {
     pub fn on_turn_accepted(&mut self) {
         self.compaction_used = false;
         self.empty_used = 0;
+        self.empty_without_finish_used = 0;
     }
 
     /// The failure as this policy reads it: a provider rate-limit wait beyond
@@ -472,9 +481,11 @@ impl CompletionRetryState {
                     _ => failure.report.context_overflow.unwrap_or_default(),
                 },
             },
-            FailureClass::EmptySample => PreStreamDirective::Fail {
-                reason: "empty completion retry budget exhausted".to_string(),
-            },
+            FailureClass::EmptySample | FailureClass::EmptyWithoutFinish => {
+                PreStreamDirective::Fail {
+                    reason: "empty completion retry budget exhausted".to_string(),
+                }
+            }
             FailureClass::ParseBadRequest => {
                 let is_fresh = self.last_parse_error.as_deref() != Some(error_text);
                 let resample_budget_spent = self.resample_used >= self.policy.max_resample;
@@ -516,8 +527,33 @@ impl CompletionRetryState {
         deadline: Option<DateTime<Utc>>,
     ) -> MidStreamDirective {
         match kind.failure_class() {
-            FailureClass::Transport => self.on_mid_stream_failure(false, now, deadline),
-            _ => {
+            FailureClass::EmptyWithoutFinish => {
+                if deadline.is_none()
+                    && (self.empty_without_finish_used as usize)
+                        >= self.policy.transport_backoff.len()
+                {
+                    return MidStreamDirective::Fail {
+                        reason: format!(
+                            "empty completion without finish metadata retry budget exhausted after {} attempt(s)",
+                            self.empty_without_finish_used
+                        ),
+                    };
+                }
+                let base_delay = empty_without_finish_delay(
+                    &self.policy.transport_backoff,
+                    self.empty_without_finish_used,
+                );
+                let delay = self.held_wait(base_delay);
+                if exceeds_deadline(now, delay, deadline) {
+                    return MidStreamDirective::Fail {
+                        reason: deadline_reason(delay, deadline),
+                    };
+                }
+                self.empty_without_finish_used += 1;
+                self.empty_without_finish_total = self.empty_without_finish_total.saturating_add(1);
+                MidStreamDirective::RetractAndResample { delay }
+            }
+            FailureClass::EmptySample => {
                 if self.empty_used >= self.policy.max_empty_resample {
                     return MidStreamDirective::Fail {
                         reason: "empty completion retry budget exhausted".to_string(),
@@ -534,6 +570,14 @@ impl CompletionRetryState {
                 self.empty_used += 1;
                 self.empty_total = self.empty_total.saturating_add(1);
                 MidStreamDirective::RetractAndResample { delay }
+            }
+            FailureClass::Transport
+            | FailureClass::ParseBadRequest
+            | FailureClass::ReasoningRejected
+            | FailureClass::ContextOverflow
+            | FailureClass::AccountLimited
+            | FailureClass::Permanent => {
+                unreachable!("EmptyCompletionKind::failure_class only produces empty classes")
             }
         }
     }
@@ -602,6 +646,25 @@ pub fn provider_limit_verdict(
         }),
         _ => None,
     }
+}
+
+/// Lean `CompletionRetry.Directive.defaultEmptyBackoffCeilingSecs`.
+pub const DEFAULT_EMPTY_BACKOFF_CEILING: Duration = Duration::from_secs(30);
+
+/// Lean `CompletionRetry.Directive.emptyWithoutFinishDelay`: follows the
+/// configured backoff ladder, then doubles from the last ladder step up to
+/// `max(last, DEFAULT_EMPTY_BACKOFF_CEILING)`.
+pub(crate) fn empty_without_finish_delay(backoff: &[Duration], used: u32) -> Duration {
+    if let Some(&delay) = backoff.get(used as usize) {
+        return delay;
+    }
+    let Some(&last) = backoff.last() else {
+        return Duration::ZERO;
+    };
+    let ceiling = last.max(DEFAULT_EMPTY_BACKOFF_CEILING);
+    let extra = (used as usize).saturating_sub(backoff.len() - 1).min(16) as u32;
+    let factor = 1u32 << extra;
+    last.saturating_mul(factor).min(ceiling)
 }
 
 fn ladder_delay(backoff: &[Duration], used: u32) -> Option<Duration> {
