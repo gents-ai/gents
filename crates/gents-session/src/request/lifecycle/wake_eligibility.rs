@@ -1,10 +1,9 @@
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use gents_protocol::row::AgentRequestRow;
 use rapidhash::RapidHashSet;
 
 #[cfg(feature = "embedded-node")]
 use anyhow::{Context, Result};
-#[cfg(feature = "embedded-node")]
-use gents_protocol::row::AgentRequestRow;
 #[cfg(feature = "embedded-node")]
 use gents_store::config_client::ConfigApplyTxn;
 #[cfg(feature = "embedded-node")]
@@ -280,7 +279,45 @@ fn effective_parent_state(
     }
 }
 
-#[cfg(feature = "embedded-node")]
+pub(crate) fn later_interactive_turns_query(
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+    min_created_at: Option<&str>,
+) -> gents_protocol::document_query::Query<gents_protocol::document_query::fields::agent_request::Doc>
+{
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, session_scope, Filter, Query, Selection,
+    };
+    let mut query = Query::select(
+        Selection::doc_id()
+            .field(fields::REQUEST_ID)
+            .field(fields::PURPOSE)
+            .field(fields::CREATED_AT),
+    )
+    .filter(session_scope(node_did, session_id, requester_did))
+    .filter(Filter::eq(fields::EXECUTION_ORIGIN, "interactive"))
+    .filter(Filter::any_of(
+        fields::LIFECYCLE_STATE,
+        ACTIVE_OR_COMPLETED_INTERACTIVE_STATES.iter().copied(),
+    ));
+    if let Some(created_at) = min_created_at {
+        query = query.filter(Filter::ge(fields::CREATED_AT, created_at));
+    }
+    query
+}
+
+pub(crate) fn has_later_interactive_turn(
+    interactive_rows: &[AgentRequestRow],
+    parent_doc_id: &str,
+    parent_created_at: Option<&str>,
+    parent_request_id: &str,
+) -> bool {
+    interactive_rows.iter().any(|row| {
+        is_later_interactive_turn(row, parent_doc_id, parent_created_at, parent_request_id)
+    })
+}
+
 fn is_later_interactive_turn(
     candidate: &AgentRequestRow,
     parent_doc_id: &str,
@@ -359,7 +396,7 @@ pub async fn load_parent_wake_context_in_txn(
     marker_generation: Option<i64>,
 ) -> Result<ParentWakeContext> {
     use gents_protocol::document_query::{
-        fields::agent_request as fields, session_scope, Filter, Query, Selection,
+        fields::agent_request as fields, Filter, Query, Selection,
     };
 
     let session = gents_store::config_client::agent_session::load_agent_session_row_in_txn(
@@ -453,34 +490,22 @@ pub async fn load_parent_wake_context_in_txn(
         });
     }
 
-    let mut interactive_query = Query::select(
-        Selection::doc_id()
-            .field(fields::REQUEST_ID)
-            .field(fields::PURPOSE)
-            .field(fields::CREATED_AT),
-    )
-    .filter(session_scope(node_did, session_id, requester_did))
-    .filter(Filter::eq(fields::EXECUTION_ORIGIN, "interactive"))
-    .filter(Filter::any_of(
-        fields::LIFECYCLE_STATE,
-        ACTIVE_OR_COMPLETED_INTERACTIVE_STATES.iter().copied(),
-    ));
-    if let Some(parent_created_at) = parent_row.created_at.as_deref() {
-        interactive_query =
-            interactive_query.filter(Filter::ge(fields::CREATED_AT, parent_created_at));
-    }
+    let interactive_query = later_interactive_turns_query(
+        node_did,
+        session_id,
+        requester_did,
+        parent_row.created_at.as_deref(),
+    );
     let interactive_response = txn.run(&interactive_query.render()).await?;
     let interactive_rows: Vec<AgentRequestRow> =
         serde_json::from_value(interactive_response["data"]["AgentRequest"].clone())
             .context("decode interactive request rows")?;
-    let parent_has_later_active_or_completed_turn = interactive_rows.iter().any(|row| {
-        is_later_interactive_turn(
-            row,
-            parent_doc_id,
-            parent_row.created_at.as_deref(),
-            &parent_row.request_id,
-        )
-    });
+    let parent_has_later_active_or_completed_turn = has_later_interactive_turn(
+        &interactive_rows,
+        parent_doc_id,
+        parent_row.created_at.as_deref(),
+        &parent_row.request_id,
+    );
 
     Ok(ParentWakeContext {
         parent_state,

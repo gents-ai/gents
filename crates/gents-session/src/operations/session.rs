@@ -207,12 +207,18 @@ async fn load_outstanding_background_work(
         return Ok(candidates.into_iter().map(|(_, item)| item).collect());
     }
 
-    let req_query = Query::select(
+    let settled_parent_doc_ids: Vec<&str> = candidates
+        .iter()
+        .filter(|(_, item)| item.settlement_reason.is_some())
+        .filter_map(|(parent_doc_id, _)| parent_doc_id.as_deref())
+        .collect();
+    if settled_parent_doc_ids.is_empty() {
+        return Ok(candidates.into_iter().map(|(_, item)| item).collect());
+    }
+
+    let parents_query = Query::select(
         Selection::doc_id()
             .field(request_fields::REQUEST_ID)
-            .field(request_fields::PURPOSE)
-            .field(request_fields::EXECUTION_ORIGIN)
-            .field(request_fields::LIFECYCLE_STATE)
             .field(request_fields::CREATED_AT),
     )
     .filter(session_scope(
@@ -220,45 +226,36 @@ async fn load_outstanding_background_work(
         &session.session_id,
         session.requester_did.as_deref(),
     ))
-    .render();
+    .filter(Filter::any_of(
+        request_fields::DOC_ID,
+        settled_parent_doc_ids,
+    ));
+    let interactive_query =
+        crate::request::lifecycle::wake_eligibility::later_interactive_turns_query(
+            &session.node_did,
+            &session.session_id,
+            session.requester_did.as_deref(),
+            None,
+        );
+    let rendered = gents_protocol::document_query::QuerySet::new()
+        .root("parents", &parents_query)
+        .root("interactive", &interactive_query)
+        .render();
     let req_response = access
-        .read(&req_query)
+        .read(&rendered)
         .await
         .map_err(SessionOperationError::passthrough_error)?;
-    let req_rows = req_response
-        .pointer("/data/AgentRequest")
-        .and_then(serde_json::Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let parent_rows: Vec<gents_protocol::row::AgentRequestRow> =
+        serde_json::from_value(req_response["data"]["parents"].clone())
+            .map_err(SessionOperationError::passthrough_error)?;
+    let interactive_rows: Vec<gents_protocol::row::AgentRequestRow> =
+        serde_json::from_value(req_response["data"]["interactive"].clone())
+            .map_err(SessionOperationError::passthrough_error)?;
 
-    let mut parent_order = RapidHashMap::<String, (String, String)>::new();
-    let mut resumed_interactive = Vec::<(String, String, String)>::new();
-    for row in &req_rows {
-        let Some(doc_id) = row["_docID"].as_str() else {
-            continue;
-        };
-        let Some(created_at) = row["created_at"].as_str() else {
-            continue;
-        };
-        let request_id = row["request_id"].as_str().unwrap_or_default();
-        parent_order.insert(
-            doc_id.to_owned(),
-            (created_at.to_owned(), request_id.to_owned()),
-        );
-        let is_normal = row["purpose"].as_str().is_none_or(|p| p == "normal");
-        let is_interactive = row["execution_origin"].as_str() == Some("interactive");
-        let is_active_or_completed = row["lifecycle_state"].as_str().is_some_and(|s| {
-            crate::request::lifecycle::wake_eligibility::ACTIVE_OR_COMPLETED_INTERACTIVE_STATES
-                .contains(&s)
-        });
-        if is_normal && is_interactive && is_active_or_completed {
-            resumed_interactive.push((
-                doc_id.to_owned(),
-                created_at.to_owned(),
-                request_id.to_owned(),
-            ));
-        }
-    }
+    let parent_by_doc: RapidHashMap<&str, &gents_protocol::row::AgentRequestRow> = parent_rows
+        .iter()
+        .filter_map(|row| row.doc_id.as_deref().map(|doc_id| (doc_id, row)))
+        .collect();
 
     let items = candidates
         .into_iter()
@@ -269,13 +266,15 @@ async fn load_outstanding_background_work(
             let Some(parent_doc_id) = parent_doc_id.as_deref() else {
                 return true;
             };
-            let Some((parent_at, parent_req_id)) = parent_order.get(parent_doc_id) else {
+            let Some(parent) = parent_by_doc.get(parent_doc_id) else {
                 return true;
             };
-            !resumed_interactive.iter().any(|(doc_id, at, req_id)| {
-                doc_id != parent_doc_id
-                    && (at > parent_at || (at == parent_at && req_id > parent_req_id))
-            })
+            !crate::request::lifecycle::wake_eligibility::has_later_interactive_turn(
+                &interactive_rows,
+                parent_doc_id,
+                parent.created_at.as_deref(),
+                &parent.request_id,
+            )
         })
         .map(|(_, item)| item)
         .collect();

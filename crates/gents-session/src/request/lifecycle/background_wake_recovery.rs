@@ -612,7 +612,7 @@ async fn load_candidate_eligibility(
                     required_str(candidate.session_id.as_deref(), "session_id")?.to_owned();
                 let requester_did = candidate.requester_did.clone();
                 let request_id = candidate.request_id.clone();
-                let el = access
+                match access
                     .transact_readonly("lifecycle.background_wake_eligibility", |txn| {
                         let doc_id = doc_id.clone();
                         let node_did = node_did.clone();
@@ -631,8 +631,18 @@ async fn load_candidate_eligibility(
                             .await
                         })
                     })
-                    .await?;
-                actor_results.push((doc_id, el));
+                    .await
+                {
+                    Ok(el) => actor_results.push((doc_id, el)),
+                    Err(error) => {
+                        tracing::warn!(
+                            doc_id = %doc_id,
+                            agent_did = %agent_did,
+                            error = ?error,
+                            "background wake eligibility read failed; candidate waits for a later tick"
+                        );
+                    }
+                }
             }
             Ok::<_, anyhow::Error>(actor_results)
         }

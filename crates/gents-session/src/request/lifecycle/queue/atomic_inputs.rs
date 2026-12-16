@@ -526,7 +526,11 @@ async fn background_completion_transaction_attempt(
                     reason,
                 ) => reason,
                 super::super::wake_eligibility::CompletionWakeDisposition::Wake => {
-                    super::super::wake_eligibility::WakeSkipReason::ParentFailed
+                    if parent_ctx.parent_state == RequestLifecycleState::Interrupted {
+                        super::super::wake_eligibility::WakeSkipReason::ParentInterrupted
+                    } else {
+                        super::super::wake_eligibility::WakeSkipReason::ParentFailed
+                    }
                 }
             };
             return Ok((
