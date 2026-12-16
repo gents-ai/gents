@@ -10,7 +10,13 @@ namespace CompletionRetry.Contracts
 open Lean Conformance CompletionRetry CompletionRetry.Directive
 
 deriving instance ToJson for FailureClass, FailureOrigin, Kind, Entry, Policy, Step, Outcome
-deriving instance ToJson for CaptureTimeoutOutcome
+deriving instance ToJson for CaptureTimeoutOutcome, RenderedCapture.CaptureFailureKind,
+  EmptyCompletionKind, EmptyTerminalDisposition
+
+attribute [conformance_function]
+  CompletionRetry.captureFailureOrigin
+  CompletionRetry.EmptyCompletionKind.failureClass
+  CompletionRetry.EmptyCompletionKind.terminalDisposition
 
 structure Trace where
   name : String
@@ -49,7 +55,12 @@ private def mid (effects : Bool) : Step :=
   { entry := .midStream, failure := .transport, error := "", effects }
 
 private def empty : Step :=
-  { entry := .noVisibleOutput, failure := .emptySample, error := "", effects := false }
+  { entry := .noVisibleOutput, failure := EmptyCompletionKind.withStopFinish.failureClass,
+    error := "", effects := false }
+
+private def emptyWithoutFinish : Step :=
+  { entry := .noVisibleOutput, failure := EmptyCompletionKind.withoutFinishMetadata.failureClass,
+    error := "", effects := false }
 
 private def repairIssued : Step :=
   { entry := .repairIssued, failure := .transport, error := "", effects := false }
@@ -148,6 +159,12 @@ def noVisibleOutputTraces : List Trace :=
   , trace "empty_sample_retry_exhausted" interactive [empty, empty]
   , trace "empty_sample_retry_respects_deadline" interactive [empty] (some 1000)
   , trace "empty_sample_retry_without_a_ladder" { interactive with backoff := [] } [empty]
+  , trace "empty_without_finish_uses_transport_backoff" scheduled
+      [emptyWithoutFinish, emptyWithoutFinish, emptyWithoutFinish, emptyWithoutFinish]
+  , trace "empty_without_finish_respects_deadline" interactive
+      [emptyWithoutFinish] (some 1000)
+  , trace "empty_without_finish_independent_of_explicit_stop_budget" interactive
+      [emptyWithoutFinish, empty, emptyWithoutFinish]
   ]
 
 theorem traces_are_jitter_safe :

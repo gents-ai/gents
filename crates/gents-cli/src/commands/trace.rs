@@ -375,7 +375,8 @@ async fn trace_export(args: TraceExportArgs) -> Result<()> {
     let (access, _home_dir) =
         crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
     let mut timelines = RapidHashMap::new();
-    let requested = if let Some(request_id) = args.request_id.as_deref() {
+    let filter_request_id = args.request_id.as_deref().or(args.run_id.as_deref());
+    let requested = if let Some(request_id) = filter_request_id {
         let rows =
             load_settled_run_timeline_rows(&access, request_id, RUN_TIMELINE_SETTLE_BOUND).await?;
         if let Some(session_id) = args.session_id.as_deref() {

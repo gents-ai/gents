@@ -62,8 +62,6 @@ async fn trace_export_emits_amy_style_jsonl_and_classifies_completed_failures() 
             "export",
             "--home",
             agent_home.to_str().context("agent home utf8")?,
-            "--run-id",
-            "run-cli",
             "--case-id",
             "case-cli",
             "--limit",
@@ -215,10 +213,7 @@ async fn trace_export_emits_amy_style_jsonl_and_classifies_completed_failures() 
         .get("tool_failure_class")
         .is_some_and(Value::is_null));
     assert!(succeeded.get("failure_class").is_some_and(Value::is_null));
-    assert_eq!(
-        succeeded.get("run_id").and_then(Value::as_str),
-        Some("run-cli")
-    );
+    assert!(succeeded.get("run_id").is_some_and(Value::is_null));
     assert_eq!(
         succeeded.get("case_id").and_then(Value::as_str),
         Some("case-cli")
@@ -285,6 +280,92 @@ async fn trace_export_emits_amy_style_jsonl_and_classifies_completed_failures() 
     assert_eq!(
         timed_out.get("latency_ms").and_then(Value::as_i64),
         Some(1500)
+    );
+
+    Ok(())
+}
+
+#[nuclei::test]
+async fn trace_export_run_id_filters_to_matching_request_only() -> Result<()> {
+    let tempdir = tempfile::tempdir().context("creating tempdir")?;
+    let agent_home = tempdir.path().join("agent-home");
+
+    {
+        let node = initialized_trace_node(tempdir.path(), &agent_home).await?;
+        ensure_runtime_schemas(node.node()).await?;
+        seed_trace_export_rows(&node).await?;
+        node.shutdown().await?;
+    }
+
+    // Passing --run-id <request_id> without --request-id filters strictly to that request
+    // and never leaks rows from other sessions/requests.
+    let output = run_cli_text(
+        tempdir.path(),
+        &[
+            "utils",
+            "debug",
+            "trace",
+            "export",
+            "--home",
+            agent_home.to_str().context("agent home utf8")?,
+            "--run-id",
+            "req-1",
+            "--limit",
+            "50",
+        ],
+    )?;
+    let records = output
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).context("parsing JSONL record"))
+        .collect::<Result<Vec<_>>>()?;
+    assert!(!records.is_empty(), "expected rows for req-1");
+    assert!(
+        records
+            .iter()
+            .all(
+                |record| record.get("request_id").and_then(Value::as_str) == Some("req-1")
+                    && record.get("session_id").and_then(Value::as_str) == Some("session-1")
+                    && record.get("run_id").and_then(Value::as_str) == Some("req-1")
+            ),
+        "expected only req-1 rows, got:\n{output}"
+    );
+    assert!(
+        records
+            .iter()
+            .all(|record| record.get("tool_call_id").and_then(Value::as_str)
+                != Some("call-deadline")),
+        "must not leak tool calls from other sessions:\n{output}"
+    );
+
+    // Passing both --request-id and --run-id filters by --request-id and stamps --run-id.
+    let stamped_output = run_cli_text(
+        tempdir.path(),
+        &[
+            "utils",
+            "debug",
+            "trace",
+            "export",
+            "--home",
+            agent_home.to_str().context("agent home utf8")?,
+            "--request-id",
+            "req-1",
+            "--run-id",
+            "custom-run-label",
+            "--limit",
+            "50",
+        ],
+    )?;
+    let stamped_records = stamped_output
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).context("parsing JSONL record"))
+        .collect::<Result<Vec<_>>>()?;
+    assert_eq!(stamped_records.len(), records.len());
+    assert!(
+        stamped_records.iter().all(|record| {
+            record.get("request_id").and_then(Value::as_str) == Some("req-1")
+                && record.get("run_id").and_then(Value::as_str) == Some("custom-run-label")
+        }),
+        "expected req-1 rows stamped with custom-run-label, got:\n{stamped_output}"
     );
 
     Ok(())

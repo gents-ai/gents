@@ -285,27 +285,44 @@ impl StagedProviderContextReduction {
     ) -> Result<gents_loop::loop_stream::TurnCompactionOutcome> {
         let messages = self.checkpoint_tagged_messages()?;
         let reduction_key = self.reduction_key().to_string();
+        let staged = std::sync::Arc::new(self);
         Ok(gents_loop::loop_stream::TurnCompactionOutcome::Reduced {
             messages,
             reduction_key,
-            commit: gents_loop::loop_stream::TurnReductionCommit::new(move || async move {
-                self.commit(&node, &signer)
-                    .await
-                    .map(drop)
-                    .map_err(|error| {
-                        gents_loop::loop_stream::TurnCompactionError::Compactor(error.into())
-                    })
+            commit: gents_loop::loop_stream::TurnReductionCommit::new(move || {
+                let staged = std::sync::Arc::clone(&staged);
+                let node = std::sync::Arc::clone(&node);
+                let signer = signer.clone();
+                async move {
+                    staged
+                        .commit(&node, &signer)
+                        .await
+                        .map(drop)
+                        .map_err(|error| {
+                            if gents_store::config_client::is_transient_store_failure_in(
+                                error.as_ref(),
+                            ) {
+                                gents_loop::loop_stream::TurnCompactionError::TransientStore(
+                                    error.into(),
+                                )
+                            } else {
+                                gents_loop::loop_stream::TurnCompactionError::Compactor(
+                                    error.into(),
+                                )
+                            }
+                        })
+                }
             }),
         })
     }
 
     #[cfg(feature = "embedded-node")]
     pub(crate) async fn commit(
-        self,
+        &self,
         node: &std::sync::Arc<EmbeddedNode>,
         signer: &gents_store::identity::ManagedAgentSigner,
     ) -> Result<ProviderContextReduction> {
-        let intended = self.intended;
+        let intended = &self.intended;
         anyhow::ensure!(
             signer.did() == intended.agent_did && signer.node_did() == intended.node_did,
             "provider context reduction differs from managed Agent signer"

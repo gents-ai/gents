@@ -4,7 +4,7 @@ use anyhow::Result;
 use gents_loop::tool::Tool;
 use gents_loop::tool::ToolDefinition;
 
-use super::args::BashArgs;
+use super::args::{BashArgs, ReadOnlyBashArgs};
 use super::shared::{
     resolve_command_timeout_in_scope, run_command, validate_command_policy, CommandExecutionMode,
     CommandExecutionPolicy, CommandRequest, ToolContext, ToolError,
@@ -50,11 +50,17 @@ pub(crate) fn resolve_default_unrestricted_shell() -> &'static str {
 fn unrestricted_argv<'a>(
     default_shell: &'static str,
     args: &'a BashArgs,
-) -> (&'a str, Vec<String>) {
+) -> Result<(&'a str, Vec<String>), ToolError> {
+    if args.command.trim().is_empty() {
+        return Err(ToolError::reported_failure(
+            gents_loop::tool_call_lifecycle::FailureClass::ArgumentInvalid,
+            r#"Invalid bash command argument: `command` must be non-empty (or pass a shell command string in `args` when `command` is omitted). For example, use {"command":"echo hi"} or {"command":"ls","args":["."]}."#.to_owned(),
+        ));
+    }
     if args.args.is_empty() {
-        (default_shell, vec!["-lc".to_string(), args.command.clone()])
+        Ok((default_shell, vec!["-lc".to_string(), args.command.clone()]))
     } else {
-        (args.command.as_str(), args.args.clone())
+        Ok((args.command.as_str(), args.args.clone()))
     }
 }
 
@@ -178,7 +184,7 @@ impl Tool for ReadOnlyBashTool {
     const EMITS_COMMAND_ENVELOPE: bool = true;
 
     type Error = ToolError;
-    type Args = BashArgs;
+    type Args = ReadOnlyBashArgs;
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
@@ -381,7 +387,7 @@ impl Tool for UnrestrictedBashTool {
         args: &Self::Args,
         call: &gents_loop::tool::ToolCallEnvelope,
     ) -> Result<(), Self::Error> {
-        let (command, command_args) = unrestricted_argv(self.default_shell, args);
+        let (command, command_args) = unrestricted_argv(self.default_shell, args)?;
         let policy = crate::native::effective_command_policy(call, &self.policy);
         validate_command_policy(command, &command_args, &policy)
     }
@@ -393,7 +399,7 @@ impl Tool for UnrestrictedBashTool {
     ) -> Result<Self::Output, Self::Error> {
         let context = self.context.for_call(call);
         Tool::admit(self, &args, call)?;
-        let (command, command_args) = unrestricted_argv(self.default_shell, &args);
+        let (command, command_args) = unrestricted_argv(self.default_shell, &args)?;
         let policy = crate::native::effective_command_policy(call, &self.policy);
         run_command(
             call,
@@ -436,7 +442,7 @@ mod input_tests {
         );
         let error = Tool::call(
             &tool,
-            BashArgs {
+            ReadOnlyBashArgs {
                 command: "ls crates".into(),
                 args: Vec::new(),
                 cwd: None,
@@ -484,5 +490,50 @@ mod input_tests {
             validate_read_only_bash_input("literal executable", &[], &policy),
             Err(ToolError::PolicyDenial(_))
         ));
+    }
+
+    #[nuclei::test]
+    async fn unrestricted_bash_accepts_string_args_when_command_omitted_or_empty() {
+        let root = tempfile::tempdir().unwrap();
+        let tool = UnrestrictedBashTool::new(
+            ToolContext::new(root.path().to_path_buf(), false).unwrap(),
+            Duration::from_secs(10),
+        );
+        let envelope = gents_loop::tool::ToolCallEnvelope::default();
+
+        // 1. {"args": "echo hi"} executes cleanly as shell command
+        let omitted_cmd: BashArgs =
+            serde_json::from_value(serde_json::json!({"args": "echo hi"})).unwrap();
+        let output = Tool::call(&tool, omitted_cmd, &envelope).await.unwrap();
+        assert!(output.contains("hi"), "{output}");
+
+        // 2. {"command": "", "args": "echo hi"} executes cleanly as shell command
+        let empty_cmd: BashArgs =
+            serde_json::from_value(serde_json::json!({"command": "", "args": "echo hi"})).unwrap();
+        let output = Tool::call(&tool, empty_cmd, &envelope).await.unwrap();
+        assert!(output.contains("hi"), "{output}");
+
+        // 3. {"args": []} fails deserialization with a clear error message
+        let empty_list_err =
+            serde_json::from_value::<BashArgs>(serde_json::json!({"args": []})).unwrap_err();
+        assert!(
+            empty_list_err
+                .to_string()
+                .contains("`command` must be non-empty"),
+            "{empty_list_err}"
+        );
+
+        // 4. Existing {"command": "echo", "args": ["hello"]} still works unchanged
+        let standard: BashArgs =
+            serde_json::from_value(serde_json::json!({"command": "echo", "args": ["hello"]}))
+                .unwrap();
+        let output = Tool::call(&tool, standard, &envelope).await.unwrap();
+        assert!(output.contains("hello"), "{output}");
+
+        // 5. ReadOnlyBashTool stays strict and rejects omitted command
+        assert!(
+            serde_json::from_value::<ReadOnlyBashArgs>(serde_json::json!({"args": "echo hi"}))
+                .is_err()
+        );
     }
 }

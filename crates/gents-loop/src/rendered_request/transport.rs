@@ -14,7 +14,7 @@ use super::RenderedRequestSource;
 /// is rendered by its `Display` alone, so each message carries its whole
 /// cause; the source keeps the capture failure typed for chain walkers.
 #[derive(Debug, thiserror::Error)]
-enum TransportError {
+pub(crate) enum TransportError {
     #[error(
         "a completion request to {path} reached the provider transport for request \
          {request_id} with no armed rendered-request capture; the completion loop that issued \
@@ -35,6 +35,19 @@ enum TransportError {
         #[source]
         source: scope::CaptureBodyError,
     },
+}
+
+impl TransportError {
+    pub(crate) fn capture_failure_kind_in(
+        error: &(dyn std::error::Error + 'static),
+    ) -> Option<scope::CaptureFailureKind> {
+        gents_protocol::error_chain::find_map_source(error, |cause| {
+            match cause.downcast_ref::<Self>()? {
+                Self::CaptureFailed { source, .. } => Some(source.failure_kind()),
+                Self::UnexplainedSend { .. } => Some(scope::CaptureFailureKind::BuildFact),
+            }
+        })
+    }
 }
 
 /// Persist the exact provider body before sending; a failed capture refuses
@@ -413,7 +426,7 @@ mod tests {
     fn timed_out_sink() -> RenderedRequestCaptureSink {
         Arc::new(|_| {
             Box::pin(async {
-                Err(RenderedRequestError::Sink(
+                Err(RenderedRequestError::TransientStore(
                     "no RenderedRequest matches the capture key to reconcile with the failed create: \
                      graphql returned errors: [QueryResponseError { message: \"query execution timed out \
                      after 30 seconds; raise or turn off the node's query timeout: api.query_timeout in \
@@ -797,6 +810,141 @@ mod tests {
             }
             case.check(observed);
         }
+    }
+
+    #[nuclei::test]
+    async fn capture_integrity_failure_is_permanent_and_transient_store_failure_retries_and_completes(
+    ) {
+        use crate::completion_retry::{
+            CompletionRetryPolicy, CompletionRetryState, PreStreamDirective, RetryKind,
+        };
+        use crate::openai_responses_wire::ResponsesStream;
+        use crate::provider::error::{classify_completion_error, StreamingError};
+        use crate::provider::exchange::event_stream;
+        use futures::StreamExt;
+        use std::sync::atomic::AtomicUsize;
+
+        // 1. Permanent integrity failure fails immediately without retrying.
+        let inner = CountingInner::default();
+        let client = RenderedRequestCapturingHttpClient::new(inner.clone());
+        let integrity_sink: RenderedRequestCaptureSink = Arc::new(|_| {
+            Box::pin(async {
+                Err(RenderedRequestError::Sink(
+                    "rendered-request integrity violation: capture key already names a different fact"
+                        .into(),
+                ))
+            })
+        });
+        let call = ProviderCall {
+            capture: Some(test_scope(context(), integrity_sink)),
+            ..Default::default()
+        };
+        arm(
+            call.capture.as_ref(),
+            CaptureScopeKind::Inference,
+            0,
+            0,
+            trace(),
+        )
+        .expect("armed");
+        let error = event_stream(
+            client.clone(),
+            call.clone(),
+            responses_request(json!({"input": []})),
+            ResponsesStream::default(),
+        )
+        .next()
+        .await
+        .expect("first stream item")
+        .expect_err("integrity violation must fail capture");
+        let failure = classify_completion_error(&StreamingError::Completion(error));
+        assert!(
+            matches!(
+                failure.error,
+                crate::error::InferenceError::PermanentFailure { .. }
+            ),
+            "expected permanent failure, got {:?}",
+            failure.error
+        );
+        let mut retry = CompletionRetryState::new(CompletionRetryPolicy::interactive_default());
+        assert!(matches!(
+            retry.on_pre_stream_failure(&failure, chrono::Utc::now(), None),
+            PreStreamDirective::Fail { .. }
+        ));
+        assert_eq!(inner.send_count(), 0);
+
+        // 2. Transient store timeout once on capture write classifies as transient,
+        // retries, and succeeds on the next attempt.
+        let inner = CountingInner::default();
+        let client = RenderedRequestCapturingHttpClient::new(inner.clone());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_in_sink = Arc::clone(&calls);
+        let fail_once_sink: RenderedRequestCaptureSink = Arc::new(move |_| {
+            let calls = Arc::clone(&calls_in_sink);
+            Box::pin(async move {
+                if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err(RenderedRequestError::TransientStore(
+                        "query execution timed out after 30 seconds".into(),
+                    ))
+                } else {
+                    Ok(())
+                }
+            })
+        });
+        let call = ProviderCall {
+            capture: Some(test_scope(context(), fail_once_sink)),
+            ..Default::default()
+        };
+        let mut retry = CompletionRetryState::new(CompletionRetryPolicy::interactive_default());
+
+        arm(
+            call.capture.as_ref(),
+            CaptureScopeKind::Inference,
+            0,
+            0,
+            trace(),
+        )
+        .expect("armed attempt 0");
+        let first_err = event_stream(
+            client.clone(),
+            call.clone(),
+            responses_request(json!({"input": []})),
+            ResponsesStream::default(),
+        )
+        .next()
+        .await
+        .expect("attempt 0 item")
+        .expect_err("attempt 0 times out in capture");
+        let failure = classify_completion_error(&StreamingError::Completion(first_err));
+        assert!(
+            matches!(
+                failure.error,
+                crate::error::InferenceError::TransientFailure { .. }
+            ),
+            "expected transient failure, got {:?}",
+            failure.error
+        );
+        assert!(matches!(
+            retry.on_pre_stream_failure(&failure, chrono::Utc::now(), None),
+            PreStreamDirective::RetryAfter {
+                kind: RetryKind::Transport,
+                ..
+            }
+        ));
+        assert_eq!(inner.send_count(), 0);
+
+        arm(
+            call.capture.as_ref(),
+            CaptureScopeKind::Inference,
+            0,
+            1,
+            trace(),
+        )
+        .expect("armed attempt 1");
+        let _ = Transport::send_streaming(&client, &call, responses_request(json!({"input": []})))
+            .await
+            .expect("attempt 1 succeeds after transient capture timeout");
+        assert_eq!(inner.send_count(), 1);
     }
 
     #[nuclei::test]

@@ -1244,7 +1244,11 @@ fn owned_loop_stream(
             }
 
             if pending_calls.is_empty() && turn_text.trim().is_empty() {
-                match retry.on_no_visible_output(Utc::now(), config.deadline) {
+                let wire = activity
+                    .as_deref()
+                    .map(crate::provider_activity::ProviderActivity::wire_diagnostics);
+                let empty_kind = empty_completion_kind_for_wire(wire.as_ref());
+                match retry.on_no_visible_output(empty_kind, Utc::now(), config.deadline) {
                     MidStreamDirective::RetractAndResample { delay } => {
                         yield OwnedLoopItem::Output(LoopStreamItem::TurnRetracted {
                             turn: turn_index,
@@ -1255,6 +1259,8 @@ fn owned_loop_stream(
                             turn = turn_index,
                             attempt,
                             delay_ms = delay.as_millis() as u64,
+                            empty_kind = ?empty_kind,
+                            finish_metadata = %format_wire_finish_metadata(wire.as_ref()),
                             "retracting completion turn with no visible output"
                         );
                         if let Some(hook) = &hook {
@@ -1275,12 +1281,21 @@ fn owned_loop_stream(
                         );
                     }
                     MidStreamDirective::Fail { reason } => {
+                        let verdict = match empty_kind.terminal_disposition() {
+                            crate::completion_retry::EmptyTerminalDisposition::BackendUnavailable => {
+                                crate::error::LoopVerdict::BackendUnavailable
+                            }
+                            crate::completion_retry::EmptyTerminalDisposition::NoVisibleOutput => {
+                                crate::error::LoopVerdict::NoVisibleOutput
+                            }
+                        };
+                        let finish_metadata = format_wire_finish_metadata(wire.as_ref());
                         Err(loop_verdict_error(
-                            crate::error::LoopVerdict::NoVisibleOutput,
+                            verdict,
                             format!(
                                 "{NO_VISIBLE_OUTPUT_PREFIX}{reason}; \
                                  raw_output_preview=\"\"; \
-                                 finish_metadata=unavailable_at_streaming_boundary"
+                                 finish_metadata={finish_metadata}"
                             ),
                         ))?;
                         unreachable!("Err(..)? above ends the stream");
@@ -1289,6 +1304,9 @@ fn owned_loop_stream(
             }
 
             if let Some(error) = structured_output_error {
+                let wire = activity
+                    .as_deref()
+                    .map(crate::provider_activity::ProviderActivity::wire_diagnostics);
                 let capped = config
                     .structured_output
                     .as_ref()
@@ -1338,9 +1356,12 @@ fn owned_loop_stream(
                         );
                     }
                     MidStreamDirective::Fail { reason } => {
+                        let finish_metadata = format_wire_finish_metadata(wire.as_ref());
                         Err(loop_verdict_error(
                             crate::error::LoopVerdict::StructuredOutputInvalid,
-                            format!("structured-output validation failed: {error}; {reason}"),
+                            format!(
+                                "structured-output validation failed: {error}; finish_metadata={finish_metadata}; {reason}"
+                            ),
                         ))?;
                         unreachable!("Err(..)? above ends the stream");
                     }
@@ -2005,6 +2026,37 @@ async fn replace_core_chat_history(
     let history = request_assembly::provider_rows(config, history);
     request.chat_history = assemble_chat_history(config, &prompt, &history, &prior).await?;
     Ok(())
+}
+
+fn empty_completion_kind_for_wire(
+    wire: Option<&crate::provider_activity::WireDiagnostics>,
+) -> crate::completion_retry::EmptyCompletionKind {
+    match wire {
+        Some(wire) if wire.http_status.is_some() && wire.finish_reason.is_none() => {
+            crate::completion_retry::EmptyCompletionKind::WithoutFinishMetadata
+        }
+        _ => crate::completion_retry::EmptyCompletionKind::WithStopFinish,
+    }
+}
+
+fn format_wire_finish_metadata(wire: Option<&crate::provider_activity::WireDiagnostics>) -> String {
+    let Some(wire) = wire.filter(|wire| {
+        wire.http_status.is_some()
+            || wire.bytes_received > 0
+            || wire.last_sse_event.is_some()
+            || wire.finish_reason.is_some()
+    }) else {
+        return "none_observed".to_string();
+    };
+    let finish = wire.finish_reason.as_deref().unwrap_or("none");
+    let status = wire
+        .http_status
+        .map_or_else(|| "none".to_string(), |status| status.to_string());
+    let last_event = wire.last_sse_event.as_deref().unwrap_or("none");
+    format!(
+        "finish_reason={finish},http_status={status},bytes_received={},last_sse_event={last_event}",
+        wire.bytes_received
+    )
 }
 
 #[cfg(test)]

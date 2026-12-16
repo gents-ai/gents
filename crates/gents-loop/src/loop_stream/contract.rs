@@ -281,35 +281,48 @@ pub enum TurnCompactionOutcome {
 
 type TurnReductionCommitFuture =
     Pin<Box<dyn Future<Output = Result<(), TurnCompactionError>> + Send>>;
-type TurnReductionCommitFn = Box<dyn FnOnce() -> TurnReductionCommitFuture + Send>;
+type TurnReductionCommitFn = Box<dyn FnMut() -> TurnReductionCommitFuture + Send>;
 
 /// Makes a staged reduction durable. The loop runs it only once the rebuilt
 /// request fits; dropping it discards the reduction, so a request that cannot
 /// fit leaves no durable reduction behind
 /// (`Compaction.ReductionEngine.commitRequestLocalAfterRebuild`).
+///
+/// The commit callback is repeatable because `ProviderContextReduction::commit`
+/// is idempotent, allowing bounded retries on transient store timeouts
+/// (`Compaction.DurableReduction.decideCompactionPersistFallback`).
 pub struct TurnReductionCommit(TurnReductionCommitFn);
 
 impl TurnReductionCommit {
-    pub fn new<F, Fut>(commit: F) -> Self
+    pub fn new<F, Fut>(mut commit: F) -> Self
     where
-        F: FnOnce() -> Fut + Send + 'static,
+        F: FnMut() -> Fut + Send + 'static,
         Fut: Future<Output = Result<(), TurnCompactionError>> + Send + 'static,
     {
         Self(Box::new(move || Box::pin(commit())))
     }
 
-    pub(crate) fn run(self) -> TurnReductionCommitFuture {
+    pub(crate) fn run(&mut self) -> TurnReductionCommitFuture {
         (self.0)()
     }
 
-    pub fn on_commit<F>(self, callback: F) -> Self
+    pub fn on_commit<F>(mut self, callback: F) -> Self
     where
         F: FnOnce() + Send + 'static,
     {
+        let callback = Arc::new(std::sync::Mutex::new(Some(callback)));
         Self(Box::new(move || {
+            let future = (self.0)();
+            let callback = Arc::clone(&callback);
             Box::pin(async move {
-                (self.0)().await?;
-                callback();
+                future.await?;
+                if let Some(callback) = callback
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+                {
+                    callback();
+                }
                 Ok(())
             })
         }))
@@ -327,16 +340,24 @@ pub enum TurnCompactionError {
     #[error(transparent)]
     Compaction(#[from] CompactionError),
     #[error(fmt = gents_protocol::error_chain::held)]
+    TransientStore(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(fmt = gents_protocol::error_chain::held)]
     Compactor(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl TurnCompactionError {
+    pub fn is_transient_store(&self) -> bool {
+        matches!(self, Self::TransientStore(_))
+    }
+
     pub fn aggregate_token_budget_exhaustion(&self) -> Option<String> {
         match self {
             Self::Compaction(error) => error
                 .aggregate_token_budget_exhaustion()
                 .map(ToString::to_string),
-            Self::Compactor(error) => aggregate_token_budget_exhaustion_message(error.as_ref()),
+            Self::TransientStore(error) | Self::Compactor(error) => {
+                aggregate_token_budget_exhaustion_message(error.as_ref())
+            }
         }
     }
 }
@@ -369,14 +390,12 @@ impl StructuredOutputConfig {
         Self {
             schema: schemars::schema_for!(T),
             validate: Arc::new(|raw| {
-                serde_json::from_str::<T>(raw)
-                    .map(|_| ())
-                    .map_err(|error| {
-                        format!(
-                            "{error}; raw_output_preview={}; finish_metadata=unavailable_at_streaming_boundary",
-                            bounded_structured_output_preview(raw)
-                        )
-                    })
+                serde_json::from_str::<T>(raw).map(|_| ()).map_err(|error| {
+                    format!(
+                        "{error}; raw_output_preview={}",
+                        bounded_structured_output_preview(raw)
+                    )
+                })
             }),
             max_invalid_retries: None,
         }

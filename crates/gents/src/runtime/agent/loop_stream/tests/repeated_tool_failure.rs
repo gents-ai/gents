@@ -91,12 +91,6 @@ async fn repeated_tool_failures_follow_the_lean_model() {
                 .iter()
                 .find(|row| row["tool_call_id"] == format!("repeat-{index}"))
                 .unwrap_or_else(|| panic!("{label}: missing durable row {index}"));
-            if matches!(
-                row["tool_failure_class"].as_str(),
-                Some("argumentInvalid" | "policyDenied")
-            ) {
-                charged += 1;
-            }
             if result.contains("repeated_tool_call_not_run") {
                 assert_eq!(row["lifecycle_state"], "failed", "{label}: {row}");
                 assert_eq!(row["tool_failure_class"], "policyDenied", "{label}: {row}");
@@ -105,8 +99,17 @@ async fn repeated_tool_failures_follow_the_lean_model() {
                     output.contains("repeated_tool_call_not_run"),
                     "{label}: durable notice {output}"
                 );
+                charged += 1;
                 actions.push("suppress".to_string());
             } else if dispatched.contains(&index) || !row["tool_failure_class"].is_null() {
+                if matches!(
+                    row["tool_failure_class"].as_str(),
+                    Some("argumentInvalid" | "policyDenied")
+                ) {
+                    charged += 1;
+                } else {
+                    charged = 0;
+                }
                 actions.push("dispatch".to_string());
             } else {
                 actions.push("skip".to_string());

@@ -1,4 +1,5 @@
 import Proofs.Shared.CanonicalOutput.State
+import Proofs.Shared.RenderedCapture
 
 namespace CompletionRetry
 
@@ -45,6 +46,44 @@ def FailureOrigin.class : FailureOrigin → FailureClass
   | .providerStreamMalformed => .transport
   | .providerReasoningRejected => .reasoningRejected
   | .providerAccountLimited => .accountLimited
+
+/-- Classify a pre-send rendered-request capture failure into its completion
+failure origin. Transient store timeouts before any provider send are retryable
+transport failures; decode, build and integrity failures are permanent. -/
+def captureFailureOrigin : RenderedCapture.CaptureFailureKind → FailureOrigin
+  | .decodeBody => .localRequestBuild
+  | .buildFact => .localRequestBuild
+  | .persistIntegrity => .localRequestBuild
+  | .persistTransientStore => .retryableTransport
+
+/-- Why a completed provider stream produced no visible output.
+`withoutFinishMetadata` means the stream carried no explicit stop/finish reason
+on the wire (transient provider overload or silent truncation);
+`withStopFinish` means the provider explicitly reported a normal stop
+(`stop`, `end_turn`, `response.completed`) with empty content. -/
+inductive EmptyCompletionKind where
+  | withoutFinishMetadata
+  | withStopFinish
+  deriving DecidableEq, Repr
+
+/-- Retry lane for an empty completion: missing finish metadata routes through
+the deadline-bounded transport backoff lane, while an explicit stop finish uses
+the empty-sample resample lane. -/
+def EmptyCompletionKind.failureClass : EmptyCompletionKind → FailureClass
+  | .withoutFinishMetadata => .transport
+  | .withStopFinish => .emptySample
+
+/-- Terminal disposition when retries for an empty completion are exhausted:
+missing finish metadata ends as transient backend unavailability rather than
+permanent `NoVisibleOutput`. -/
+inductive EmptyTerminalDisposition where
+  | backendUnavailable
+  | noVisibleOutput
+  deriving DecidableEq, Repr
+
+def EmptyCompletionKind.terminalDisposition : EmptyCompletionKind → EmptyTerminalDisposition
+  | .withoutFinishMetadata => .backendUnavailable
+  | .withStopFinish => .noVisibleOutput
 
 structure Budget where
   transportRetries : Nat

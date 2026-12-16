@@ -447,9 +447,19 @@ impl DefraRenderedRequestSink {
                 Ok(None) => Err(create_error.context(
                     "no RenderedRequest matches the capture key to reconcile with the failed create",
                 )),
-                Err(lookup_error) => Err(create_error.context(format!(
-                    "re-reading the RenderedRequest by capture key after the failed create also failed: {lookup_error:#}"
-                ))),
+                Err(lookup_error) => {
+                    if gents_store::config_client::is_transient_store_failure_in(
+                        create_error.as_ref(),
+                    ) {
+                        Err(create_error.context(format!(
+                            "re-reading the RenderedRequest by capture key after the failed create also failed: {lookup_error:#}"
+                        )))
+                    } else {
+                        Err(lookup_error.context(format!(
+                            "re-reading the RenderedRequest by capture key failed after create error: {create_error:#}"
+                        )))
+                    }
+                }
             },
         }
     }
@@ -880,7 +890,13 @@ fn capture_factory(sink: DefraRenderedRequestSink) -> RenderedRequestCaptureFact
             let sink = sink.clone();
             Box::pin(async move {
                 sink.capture(rendered).await.map(|_| ()).map_err(|error| {
-                    gents_loop::rendered_request::RenderedRequestError::Sink(error.into())
+                    if gents_store::config_client::is_transient_store_failure_in(error.as_ref()) {
+                        gents_loop::rendered_request::RenderedRequestError::TransientStore(
+                            error.into(),
+                        )
+                    } else {
+                        gents_loop::rendered_request::RenderedRequestError::Sink(error.into())
+                    }
                 })
             })
         });

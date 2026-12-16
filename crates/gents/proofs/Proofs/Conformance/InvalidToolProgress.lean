@@ -21,13 +21,17 @@ def defaultLimitCases : List (String × List Outcome) :=
   , ⟨"seven_invalids_allow_next", List.replicate 7 .policyDenied⟩
   , ⟨"eighth_invalid_exhausts", List.replicate 8 .invalidArguments⟩
   , ⟨"ninth_invalid_not_dispatched", List.replicate 9 .unknownTool⟩
-  , ⟨"success_does_not_reset", [.policyDenied,.success,.invalidArguments,.success,
+  , ⟨"success_resets_streak", [.policyDenied,.success,.invalidArguments,.success,
       .unknownTool,.success,.policyDenied,.success,.invalidArguments,.success,
       .unknownTool,.success,.policyDenied,.success,.invalidArguments]⟩
-  , ⟨"ordinary_failure_does_not_reset", [.policyDenied,.ordinaryFailure,.invalidArguments,
+  , ⟨"ordinary_failure_resets_streak", [.policyDenied,.ordinaryFailure,.invalidArguments,
       .ordinaryFailure,.unknownTool,.ordinaryFailure,.policyDenied,.ordinaryFailure,
       .invalidArguments,.ordinaryFailure,.unknownTool,.ordinaryFailure,.policyDenied,
       .ordinaryFailure,.invalidArguments]⟩
+  , ⟨"seven_invalids_then_success_then_seven_invalids_allow_next",
+      List.replicate 7 .invalidArguments ++ [.success] ++ List.replicate 7 .policyDenied⟩
+  , ⟨"seven_invalids_then_success_then_eight_invalids_exhaust",
+      List.replicate 7 .invalidArguments ++ [.success] ++ List.replicate 8 .policyDenied⟩
   , ⟨"success_after_exhaustion_not_dispatched",
       List.replicate 8 .policyDenied ++ [.success]⟩ ]
 

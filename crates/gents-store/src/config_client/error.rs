@@ -672,9 +672,42 @@ impl ConfigClientError {
             Self::HttpQuery { source, .. } | Self::StorageFailure(source) => {
                 source.is_query_timeout()
             }
+            Self::EmbeddedGraphqlErrors { errors } => matches!(
+                errors.as_slice(),
+                [error]
+                    if error.code().is_none()
+                        && gents_protocol::database_error::is_query_timeout_message(&error.message)
+            ),
             error => error
                 .database_failure()
                 .is_some_and(gents_protocol::database_error::GraphqlFailure::is_query_timeout),
+        }
+    }
+
+    /// Whether this store error is a transient contention or timeout failure
+    /// (query timeout, write-admission or phase timeout, abandoned native step,
+    /// or conflict) rather than a permanent permission, schema, integrity, or
+    /// storage-full error.
+    pub fn is_transient_store_failure(&self) -> bool {
+        if gents_protocol::database_error::is_storage_full(self) || self.is_permission_denied() {
+            return false;
+        }
+        match self.access() {
+            Self::StorageFailure(source) | Self::HttpQuery { source, .. } => {
+                source.is_transient_store_failure()
+            }
+            Self::TransactionConflict(_)
+            | Self::WriteAdmissionTimeout { .. }
+            | Self::PhaseTimeout { .. }
+            | Self::ExecuteCallerTimeout(_)
+            | Self::AutoCommitCallerTimeout(_)
+            | Self::PoisonedByAbandonedOperation(_)
+            | Self::CommitAfterAbandonedOperation(_)
+            | Self::RollbackDeferred(_)
+            | Self::ExecutionTaskEnded(_)
+            | Self::AutoCommitTaskEnded(_)
+            | Self::OwnedOperationEnded(_) => true,
+            error => error.is_query_timeout() || error.is_retryable_database_conflict(),
         }
     }
 
@@ -1093,5 +1126,51 @@ mod tests {
             acp::Error::InvalidRelation("unknown".into()),
         )));
         assert!(!invalid.is_permission_denied());
+    }
+
+    #[test]
+    fn embedded_query_timeout_and_store_timeouts_classify_as_transient_store_failures() {
+        let embedded_timeout = ConfigClientError::EmbeddedGraphqlErrors {
+            errors: vec![query::QueryResponseError::new(
+                "query execution timed out after 30 seconds; raise or turn off the node's query timeout: api.query_timeout",
+            )],
+        };
+        assert!(embedded_timeout.is_query_timeout());
+        assert!(embedded_timeout.is_transient_store_failure());
+        assert!(super::super::is_transient_store_failure_in(
+            anyhow::Error::new(embedded_timeout)
+                .context("persisting rendered request")
+                .as_ref()
+        ));
+
+        let admission_timeout = ConfigClientError::WriteAdmissionTimeout {
+            operation: "rendered_request.capture",
+            timeout: std::time::Duration::from_secs(30),
+            active_owner_count: 1,
+            owner_operation: "other",
+            owner_held_ms: 30_000,
+        };
+        assert!(admission_timeout.is_transient_store_failure());
+
+        let phase_timeout = ConfigClientError::PhaseTimeout {
+            phase: "commit",
+            timeout: std::time::Duration::from_secs(30),
+        };
+        assert!(phase_timeout.is_transient_store_failure());
+
+        let storage_full =
+            ConfigClientError::Database(gents_protocol::database_error::GraphqlFailure::new(
+                "create",
+                serde_json::json!([{
+                    "message": "disk full",
+                    "extensions": { "code": gents_protocol::database_error::STORAGE_FULL_CODE }
+                }]),
+            ));
+        assert!(!storage_full.is_transient_store_failure());
+
+        let denied = ConfigClientError::Node(Box::new(defra_node::Error::Transaction(
+            query::TransactionError::Storage(storage::corekv::Error::ProjectionPermissionDenied),
+        )));
+        assert!(!denied.is_transient_store_failure());
     }
 }

@@ -1095,9 +1095,12 @@ async fn turn_rebuild_matches_the_lean_model() {
                         TaggedMessage::unassociated(Message::user("compacted prompt")),
                     ],
                     reduction_key: "reduced".to_string(),
-                    commit: crate::loop_stream::TurnReductionCommit::new(move || async move {
-                        commits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        Ok(())
+                    commit: crate::loop_stream::TurnReductionCommit::new(move || {
+                        let commits = commits.clone();
+                        async move {
+                            commits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            Ok(())
+                        }
                     }),
                 })
             })

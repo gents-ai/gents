@@ -33,6 +33,7 @@ impl CompletionRetryProfileFields {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureClass {
     Transport,
+    EmptySample,
     ParseBadRequest,
     ReasoningRejected,
     ContextOverflow,
@@ -40,6 +41,61 @@ pub enum FailureClass {
     /// pool can serve the request (Lean: `FailureClass.accountLimited`).
     AccountLimited,
     Permanent,
+}
+
+/// Lean `CompletionRetry.FailureOrigin`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureOrigin {
+    LocalRequestBuild,
+    RetryableTransport,
+    ProviderStreamMalformed,
+    ProviderReasoningRejected,
+    ProviderAccountLimited,
+}
+
+/// Lean `CompletionRetry.captureFailureOrigin`.
+pub fn capture_failure_origin(
+    kind: crate::rendered_request::scope::CaptureFailureKind,
+) -> FailureOrigin {
+    use crate::rendered_request::scope::CaptureFailureKind;
+    match kind {
+        CaptureFailureKind::DecodeBody
+        | CaptureFailureKind::BuildFact
+        | CaptureFailureKind::PersistIntegrity => FailureOrigin::LocalRequestBuild,
+        CaptureFailureKind::PersistTransientStore => FailureOrigin::RetryableTransport,
+    }
+}
+
+/// Lean `CompletionRetry.EmptyCompletionKind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmptyCompletionKind {
+    WithoutFinishMetadata,
+    WithStopFinish,
+}
+
+/// Lean `CompletionRetry.EmptyTerminalDisposition`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmptyTerminalDisposition {
+    BackendUnavailable,
+    NoVisibleOutput,
+}
+
+impl EmptyCompletionKind {
+    /// Lean `CompletionRetry.EmptyCompletionKind.failureClass`.
+    pub fn failure_class(self) -> FailureClass {
+        match self {
+            Self::WithoutFinishMetadata => FailureClass::Transport,
+            Self::WithStopFinish => FailureClass::EmptySample,
+        }
+    }
+
+    /// Lean `CompletionRetry.EmptyCompletionKind.terminalDisposition`.
+    pub fn terminal_disposition(self) -> EmptyTerminalDisposition {
+        match self {
+            Self::WithoutFinishMetadata => EmptyTerminalDisposition::BackendUnavailable,
+            Self::WithStopFinish => EmptyTerminalDisposition::NoVisibleOutput,
+        }
+    }
 }
 
 pub fn failure_class(failure: &ClassifiedFailure) -> FailureClass {
@@ -416,6 +472,9 @@ impl CompletionRetryState {
                     _ => failure.report.context_overflow.unwrap_or_default(),
                 },
             },
+            FailureClass::EmptySample => PreStreamDirective::Fail {
+                reason: "empty completion retry budget exhausted".to_string(),
+            },
             FailureClass::ParseBadRequest => {
                 let is_fresh = self.last_parse_error.as_deref() != Some(error_text);
                 let resample_budget_spent = self.resample_used >= self.policy.max_resample;
@@ -452,25 +511,31 @@ impl CompletionRetryState {
 
     pub fn on_no_visible_output(
         &mut self,
+        kind: EmptyCompletionKind,
         now: DateTime<Utc>,
         deadline: Option<DateTime<Utc>>,
     ) -> MidStreamDirective {
-        if self.empty_used >= self.policy.max_empty_resample {
-            return MidStreamDirective::Fail {
-                reason: "empty completion retry budget exhausted".to_string(),
-            };
+        match kind.failure_class() {
+            FailureClass::Transport => self.on_mid_stream_failure(false, now, deadline),
+            _ => {
+                if self.empty_used >= self.policy.max_empty_resample {
+                    return MidStreamDirective::Fail {
+                        reason: "empty completion retry budget exhausted".to_string(),
+                    };
+                }
+                let base_delay = resample_delay(&self.policy.transport_backoff, self.empty_used)
+                    .unwrap_or(Duration::ZERO);
+                let delay = jitter(base_delay, &mut rand::rng());
+                if exceeds_deadline(now, delay, deadline) {
+                    return MidStreamDirective::Fail {
+                        reason: deadline_reason(delay, deadline),
+                    };
+                }
+                self.empty_used += 1;
+                self.empty_total = self.empty_total.saturating_add(1);
+                MidStreamDirective::RetractAndResample { delay }
+            }
         }
-        let base_delay = resample_delay(&self.policy.transport_backoff, self.empty_used)
-            .unwrap_or(Duration::ZERO);
-        let delay = jitter(base_delay, &mut rand::rng());
-        if exceeds_deadline(now, delay, deadline) {
-            return MidStreamDirective::Fail {
-                reason: deadline_reason(delay, deadline),
-            };
-        }
-        self.empty_used += 1;
-        self.empty_total = self.empty_total.saturating_add(1);
-        MidStreamDirective::RetractAndResample { delay }
     }
 
     pub fn on_mid_stream_failure(

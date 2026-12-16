@@ -374,4 +374,48 @@ theorem source_boundary_pins_bounded_canonical_high_water :
       [⟨1, 1, none, 2⟩, ⟨1, 1, none, 1⟩, ⟨2, 1, none, 3⟩] = some 2 := by
   decide
 
+/-- Classification of why persisting a staged per-turn reduction failed. -/
+inductive CompactionPersistFailure where
+  | transientStore
+  | permanent
+  deriving DecidableEq, Repr
+
+/-- How the turn loop responds when persisting a staged per-turn compaction
+reduction fails. Threshold-triggered compaction (`inputFitsHardWindow = true`)
+retries transient store failures boundedly and, if still failing while the
+uncompacted input still fits the hard context window, continues the turn
+uncompacted instead of killing the turn. Forced overflow compaction
+(`inputFitsHardWindow = false`) retries boundedly and fails when exhausted.
+Permanent persist errors always fail hard. -/
+inductive CompactionFallbackDecision where
+  | retryPersist
+  | continueUncompacted
+  | failHard
+  deriving DecidableEq, Repr
+
+def defaultPersistRetries : Nat := 2
+
+def decideCompactionPersistFallback
+    (failure : CompactionPersistFailure)
+    (hasRetryBudget : Bool)
+    (inputFitsHardWindow : Bool) : CompactionFallbackDecision :=
+  match failure with
+  | .permanent => .failHard
+  | .transientStore =>
+      if hasRetryBudget then .retryPersist
+      else if inputFitsHardWindow then .continueUncompacted
+      else .failHard
+
+theorem transient_with_budget_retries (fits : Bool) :
+    decideCompactionPersistFallback .transientStore true fits = .retryPersist := rfl
+
+theorem transient_exhausted_within_hard_window_continues_uncompacted :
+    decideCompactionPersistFallback .transientStore false true = .continueUncompacted := rfl
+
+theorem transient_exhausted_overflow_fails_hard :
+    decideCompactionPersistFallback .transientStore false false = .failHard := rfl
+
+theorem permanent_always_fails_hard (budget fits : Bool) :
+    decideCompactionPersistFallback .permanent budget fits = .failHard := rfl
+
 end Compaction.DurableReduction

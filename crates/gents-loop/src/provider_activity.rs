@@ -10,6 +10,16 @@ pub enum ActivityPhase {
     Settled,
 }
 
+/// Wire-level HTTP/SSE diagnostics observed for one provider attempt
+/// (Lean `InferenceCall.Persistence.WireDiagnostics`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WireDiagnostics {
+    pub http_status: Option<u16>,
+    pub bytes_received: u64,
+    pub last_sse_event: Option<String>,
+    pub finish_reason: Option<String>,
+}
+
 #[derive(Debug, Default)]
 struct ActivityState {
     phase: ActivityPhase,
@@ -17,6 +27,7 @@ struct ActivityState {
     stall_reason: Option<String>,
     token_limit_reached: bool,
     unterminated_eof: bool,
+    wire: WireDiagnostics,
 }
 
 #[derive(Debug, Default)]
@@ -89,5 +100,32 @@ impl ProviderActivity {
 
     pub fn stall_reason(&self) -> Option<String> {
         self.lock().stall_reason.clone()
+    }
+
+    pub(crate) fn observe_http_status(&self, status: u16) {
+        self.lock().wire.http_status = Some(status);
+    }
+
+    pub(crate) fn observe_bytes_received(&self, bytes: u64) {
+        let mut state = self.lock();
+        state.wire.bytes_received = state.wire.bytes_received.saturating_add(bytes);
+    }
+
+    pub(crate) fn observe_wire_event(
+        &self,
+        last_sse_event: Option<&str>,
+        finish_reason: Option<&str>,
+    ) {
+        let mut state = self.lock();
+        if let Some(event) = last_sse_event {
+            state.wire.last_sse_event = Some(event.to_owned());
+        }
+        if let Some(reason) = finish_reason {
+            state.wire.finish_reason = Some(reason.to_owned());
+        }
+    }
+
+    pub fn wire_diagnostics(&self) -> WireDiagnostics {
+        self.lock().wire.clone()
     }
 }

@@ -82,6 +82,12 @@ pub(super) fn access_error_in<'a>(
     gents_protocol::error_chain::find_map_source(error, access_owner)
 }
 
+/// Whether an erased error carries a transient store timeout or contention
+/// failure owned by [`ConfigClientError`].
+pub fn is_transient_store_failure_in(error: &(dyn std::error::Error + 'static)) -> bool {
+    access_error_in(error).is_some_and(ConfigClientError::is_transient_store_failure)
+}
+
 /// The access error `cause` carries when it is an access owner, held directly
 /// or through a box. Both owners wrap each other transparently, so each is
 /// asked for its access error rather than found by `source()` alone. No other

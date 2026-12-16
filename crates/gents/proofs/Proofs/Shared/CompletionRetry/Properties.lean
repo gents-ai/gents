@@ -240,4 +240,46 @@ theorem compact_issue_at_most_once_across_trace {before after later : State}
     (compact_issue_consumes_capability hcompact).2.1
   simp [step?, hlater]
 
+theorem capture_transient_store_failure_is_transport :
+    (captureFailureOrigin .persistTransientStore).class = .transport := rfl
+
+theorem capture_non_transient_failures_are_permanent (k : RenderedCapture.CaptureFailureKind)
+    (h : k ≠ .persistTransientStore) :
+    (captureFailureOrigin k).class = .permanent := by
+  cases k <;> simp_all [captureFailureOrigin, FailureOrigin.class]
+
+theorem empty_without_finish_uses_transport_lane :
+    EmptyCompletionKind.withoutFinishMetadata.failureClass = .transport ∧
+      EmptyCompletionKind.withoutFinishMetadata.terminalDisposition = .backendUnavailable :=
+  ⟨rfl, rfl⟩
+
+theorem empty_with_stop_uses_empty_sample_lane :
+    EmptyCompletionKind.withStopFinish.failureClass = .emptySample ∧
+      EmptyCompletionKind.withStopFinish.terminalDisposition = .noVisibleOutput :=
+  ⟨rfl, rfl⟩
+
+theorem empty_without_finish_schedules_transport_backoff (s : State) (error : String)
+    (wake : Time)
+    (hphase : s.phase = .retracted EmptyCompletionKind.withoutFinishMetadata.failureClass error wake)
+    (hwait : withinMaxWait s.now wake s.budget.maxWait)
+    (hbudget : s.transportUsed < s.budget.transportRetries)
+    (hdeadline : fitsDeadline wake s.deadline)
+    (hnow : s.now ≤ wake) :
+    step? s .schedule =
+      some { s with phase := .backingOff wake,
+                    transportUsed := s.transportUsed + 1,
+                    attempt := s.attempt + 1 } := by
+  simp [step?, hphase, EmptyCompletionKind.failureClass, hwait, hbudget, hdeadline, hnow]
+
+theorem empty_with_stop_schedules_empty_resample (s : State) (error : String) (wake : Time)
+    (hphase : s.phase = .retracted EmptyCompletionKind.withStopFinish.failureClass error wake)
+    (hbudget : s.emptyUsed < s.budget.emptyRetries)
+    (hdeadline : fitsDeadline wake s.deadline)
+    (hnow : s.now ≤ wake) :
+    step? s .schedule =
+      some { s with phase := .backingOff wake,
+                    emptyUsed := s.emptyUsed + 1,
+                    attempt := s.attempt + 1 } := by
+  simp [step?, hphase, EmptyCompletionKind.failureClass, hbudget, hdeadline, hnow]
+
 end CompletionRetry

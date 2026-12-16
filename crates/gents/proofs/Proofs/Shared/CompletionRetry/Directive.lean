@@ -142,7 +142,7 @@ def apply (p : Policy) (s : State) (step : Step) : List Outcome × Option State 
         (preStreamKind step.failure)
   | .midStream => midStreamOutcome p s step.effects
   | .noVisibleOutput =>
-      failureOutcome s .emptySample "" (wakeFor p s .emptySample) retractKind
+      failureOutcome s step.failure "" (wakeFor p s step.failure) retractKind
   | .repairIssued => ([], (step? s .repairIssue).bind (step? · .issue))
   | .compactionIssued => ([], (step? s .compactIssue).bind (step? · .issue))
 
