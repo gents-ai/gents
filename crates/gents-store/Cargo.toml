@@ -92,7 +92,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
 
 [dev-dependencies]
-defra-node = { workspace = true, features = ["http"] }
+defra-node = { workspace = true, features = ["http", "wasmtime-runtime"] }
 gents-claude = { workspace = true, features = ["transport"] }
 gents-store = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }
