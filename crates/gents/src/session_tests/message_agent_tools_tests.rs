@@ -21,11 +21,7 @@ async fn steer_reachability_matches_lean() {
                     "queued" => (QueueDelivery::Queue, QueueSource::User, false),
                     "user_steer" => (QueueDelivery::Steer, QueueSource::User, false),
                     "agent_steer" => (QueueDelivery::Steer, QueueSource::Steering, true),
-                    "blocked" => (
-                        QueueDelivery::Queue,
-                        QueueSource::BackgroundCompletion,
-                        false,
-                    ),
+                    "blocked" => (QueueDelivery::Steer, QueueSource::Goal, false),
                     other => panic!("unexpected modeled boundary kind: {other}"),
                 };
                 let mut input = head.input.clone();
