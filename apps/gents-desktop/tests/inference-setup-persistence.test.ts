@@ -215,8 +215,12 @@ describe("inference setup persistence", () => {
         maxConcurrent: "1",
       },
     });
-    expect(plan.document.inference_backends?.[0]?.backend_id).toBe("workstation-1-8000");
-    expect(plan.document.inference_profiles?.[0]?.backend_id).toBe("workstation-1-8000");
+    expect(plan.document.inference_backends?.[0]?.backend_id).toBe(
+      "workstation-1-8000",
+    );
+    expect(plan.document.inference_profiles?.[0]?.backend_id).toBe(
+      "workstation-1-8000",
+    );
     expect(plan.profileId).toBe("profile-workstation-1-8000");
   });
 
@@ -410,7 +414,7 @@ it("suffixes both backend_id and name when adding a second account for the same 
       enabled: true,
     },
   ];
-  const anthropicDiscovery = {
+  const anthropicDiscovery: InferenceDiscoveryResult = {
     ...discovery,
     backendName: "Anthropic",
     providerKind: "ClaudeCliSubscription",

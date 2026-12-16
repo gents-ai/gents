@@ -709,9 +709,7 @@ export function RefRow({
             const l = labelOf(v);
             return (
               !q ||
-              `${l.name} ${l.hint} ${l.subtitle} ${packOf(v)}`
-                .toLowerCase()
-                .includes(q)
+              `${l.name} ${l.hint} ${l.subtitle} ${packOf(v)}`.toLowerCase().includes(q)
             );
           }}
         >

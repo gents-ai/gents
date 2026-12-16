@@ -386,7 +386,9 @@ export function InferencePanel({
         key={renamingBackend?.backendId ?? "none"}
         title="Rename backend"
         description="The name this backend goes by in pickers and lists on this node."
-        value={renamingBackend ? (renamingBackend.name ?? renamingBackend.backendId) : null}
+        value={
+          renamingBackend ? (renamingBackend.name ?? renamingBackend.backendId) : null
+        }
         onSave={async (name) => {
           if (!renamingBackend) return;
           await changeConfig("patchConfigComponents", {

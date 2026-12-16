@@ -112,9 +112,7 @@ describe("local home replacement re-pairing", () => {
 
     renderIn(app, <SessionsScreen />);
 
-    expect(
-      await screen.findByText("This node doesn’t accept this app"),
-    ).toBeVisible();
+    expect(await screen.findByText("This node doesn’t accept this app")).toBeVisible();
     const pairButton = screen.getByRole("button", { name: "Pair with this node" });
     expect(pairButton).toBeVisible();
 
@@ -156,9 +154,7 @@ describe("local home replacement re-pairing", () => {
     expect(screen.getByTestId("composer-reason")).toHaveTextContent(
       /doesn't accept this app/,
     );
-    expect(
-      screen.getByRole("button", { name: "Pair with this node" }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Pair with this node" })).toBeVisible();
     localView.unmount();
 
     const remoteDid = "did:key:z6MkRemotePeer";
@@ -197,8 +193,6 @@ describe("local home replacement re-pairing", () => {
     expect(screen.getByTestId("composer-reason")).toHaveTextContent(
       /doesn't accept this app/,
     );
-    expect(
-      screen.queryByRole("button", { name: "Pair with this node" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pair with this node" })).toBeNull();
   });
 });
