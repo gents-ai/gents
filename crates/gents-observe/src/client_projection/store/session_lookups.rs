@@ -227,6 +227,8 @@ impl ClientStore {
             + self.node_readiness.len()
             + self.requests.len()
             + self.mailbox_items.len()
+            + self.questions.len()
+            + self.question_answers.len()
             + self.transcript_messages.len()
             + self.output_segments.len()
             + self.sessions.len()

@@ -908,3 +908,136 @@ async fn title_request_patch_preserves_existence_without_public_projection() {
         "the observer's missing-document predicate must distinguish this batch"
     );
 }
+
+#[nuclei::test]
+async fn open_questions_put_to_the_reader_arrive_and_answers_follow_by_patch() {
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .expect("node"),
+    );
+    ensure_runtime_schemas(node.as_ref())
+        .await
+        .expect("schemas");
+    let reader = node.node_identity_did().expect("fixture reader identity");
+    let question = |alias: &str, addressee: &str, status: &str, at: &str| {
+        format!(
+            r#"{alias}: create_Question(input: {{
+                question_key: "{alias}",
+                node_did: "did:alpha",
+                asker_did: "did:agent",
+                addressee_did: "{}",
+                status: "{status}",
+                title: "Plan",
+                question: "{{\"prompt\":\"Which plan?\",\"options\":[{{\"id\":\"small\",\"label\":\"Small\"}},{{\"id\":\"large\",\"label\":\"Large\"}}]}}",
+                session_id: "alpha-1",
+                request_id: "asking",
+                reply_agent_did: "did:agent",
+                created_at: "{at}",
+                updated_at: "{at}"
+            }}) {{ _docID }}"#,
+            gents_protocol::graphql::escape_graphql_string(addressee)
+        )
+    };
+    let response = node
+        .execute(&format!(
+            r#"mutation {{
+                root: create_Node(input: {{
+                    node_did: "did:alpha",
+                    display_name: "alpha",
+                    enabled: true,
+                    created_at: "2026-05-07T00:00:00Z",
+                    created_by: "user"
+                }}) {{ _docID }}
+                {}
+                {}
+                {}
+            }}"#,
+            question("mine", reader, "open", "2026-05-07T00:00:00Z"),
+            question("theirs", "did:someone-else", "open", "2026-05-07T00:00:00Z"),
+            question("settled", reader, "answered", "2026-05-08T00:00:00Z")
+        ))
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let data = response.data.expect("created questions");
+    let mine = data["mine"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+    let theirs = data["theirs"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+    let answer = |alias: &str, question: &str| {
+        format!(
+            r#"{alias}: create_QuestionAnswer(input: {{
+                question_doc_id: "{}",
+                answerer_did: "did:person",
+                answer: "{{\"option_ids\":[\"small\"]}}",
+                question_hash: "hash",
+                reply_request_doc_id: "reply",
+                created_at: "2026-05-07T00:01:00Z"
+            }}) {{ _docID }}"#,
+            gents_protocol::graphql::escape_graphql_string(question)
+        )
+    };
+    let response = node
+        .execute(&format!(
+            "mutation {{ {} {} }}",
+            answer("mine", &mine),
+            answer("theirs", &theirs)
+        ))
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let data = response.data.expect("created answers");
+    let answer_doc = data["mine"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+
+    let access = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(reader).expect("fixture DID"),
+    );
+    let store = load_node_snapshot_on(&access, "did:alpha")
+        .await
+        .expect("snapshot");
+    assert_eq!(
+        store
+            .questions
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![mine.as_str()],
+        "the open questions put to the reader, however many newer ones are settled"
+    );
+    assert_eq!(
+        store
+            .question_answers
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        Vec::<&str>::new(),
+        "an open question has no answer yet; answers arrive by patch"
+    );
+
+    let response = node
+        .execute(&format!(
+            r#"mutation {{ update_Question(docID: "{}", input: {{ status: "answered" }}) {{ _docID }} }}"#,
+            gents_protocol::graphql::escape_graphql_string(&mine)
+        ))
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let patch = fetch_doc_patch(&access, "did:alpha", QUESTION_NAME, &[&mine, &theirs])
+        .await
+        .expect("question patch");
+    assert_eq!(patch.store.questions.len(), 1);
+    assert_eq!(patch.store.questions[0].status, "answered");
+    let patch = fetch_doc_patch(&access, "did:alpha", QUESTION_ANSWER_NAME, &[&answer_doc])
+        .await
+        .expect("answer patch");
+    assert_eq!(patch.store.question_answers.len(), 1);
+    assert!(supports_doc_patch_collection(QUESTION_NAME));
+    assert!(supports_doc_patch_collection(QUESTION_ANSWER_NAME));
+}

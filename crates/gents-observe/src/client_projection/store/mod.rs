@@ -28,7 +28,7 @@ use gents_protocol::client_protocol::ClientTurnState;
 use gents_protocol::output::rows::{OutputSegmentRow, TranscriptMessageRow};
 use gents_protocol::row::{
     AgentRequestRow, AgentToolCallRow, CompactionEntryRow, GoalRow, MailboxItemRow,
-    NodeReadinessRow, NodeRuntimeRow,
+    NodeReadinessRow, NodeRuntimeRow, QuestionAnswerRow, QuestionRow,
 };
 use gents_protocol::session::AgentSession;
 use serde::Serialize;
@@ -45,6 +45,8 @@ pub struct ClientStoreRows {
     pub node_readiness: Vec<NodeReadinessRow>,
     pub requests: Vec<AgentRequestRow>,
     pub mailbox_items: Vec<MailboxItemRow>,
+    pub questions: Vec<QuestionRow>,
+    pub question_answers: Vec<QuestionAnswerRow>,
     #[serde(skip)]
     pub transcript_messages: Vec<TranscriptMessageRow>,
     #[serde(skip)]
@@ -84,6 +86,8 @@ pub struct ClientStore {
     pub node_readiness: Vec<NodeReadinessRow>,
     pub requests: Vec<AgentRequestRow>,
     pub mailbox_items: Vec<MailboxItemRow>,
+    pub questions: Vec<QuestionRow>,
+    pub question_answers: Vec<QuestionAnswerRow>,
     pub transcript_messages: Vec<TranscriptMessageRow>,
     pub output_segments: Vec<OutputSegmentRow>,
     pub sessions: Vec<AgentSession>,

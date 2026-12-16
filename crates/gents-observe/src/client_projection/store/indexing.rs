@@ -49,6 +49,17 @@ pub(super) fn normalize_rows(rows: &mut ClientStoreRows) {
             .cmp(&left.created_at)
             .then_with(|| left.doc_id.cmp(&right.doc_id))
     });
+    rows.questions.sort_by(|left, right| {
+        right
+            .created_at
+            .cmp(&left.created_at)
+            .then_with(|| left.doc_id.cmp(&right.doc_id))
+    });
+    rows.question_answers.sort_by(|left, right| {
+        left.created_at
+            .cmp(&right.created_at)
+            .then_with(|| left.doc_id.cmp(&right.doc_id))
+    });
     rows.goals.sort_by(|left, right| {
         left.node_did
             .cmp(&right.node_did)
@@ -113,6 +124,8 @@ impl ClientStore {
             node_readiness: rows.node_readiness,
             requests: rows.requests,
             mailbox_items: rows.mailbox_items,
+            questions: rows.questions,
+            question_answers: rows.question_answers,
             transcript_messages: rows.transcript_messages,
             output_segments: rows.output_segments,
             sessions: rows.sessions,

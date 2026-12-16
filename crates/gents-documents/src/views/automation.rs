@@ -253,12 +253,23 @@ impl View for QuestionRows {
 /// no node of its own, so it is narrowed by its question.
 #[derive(Debug, Clone)]
 pub struct QuestionAnswerRows {
-    question_doc_ids: Vec<String>,
+    question_doc_ids: Option<Vec<String>>,
+    doc_ids: Option<Vec<String>>,
 }
 
 impl QuestionAnswerRows {
     pub fn for_questions(question_doc_ids: Vec<String>) -> Self {
-        Self { question_doc_ids }
+        Self {
+            question_doc_ids: Some(question_doc_ids),
+            doc_ids: None,
+        }
+    }
+
+    pub fn doc_ids(doc_ids: Vec<String>) -> Self {
+        Self {
+            question_doc_ids: None,
+            doc_ids: Some(doc_ids),
+        }
     }
 }
 
@@ -268,8 +279,14 @@ impl View for QuestionAnswerRows {
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         use fields::question_answer as f;
-        Query::select(Selection::all().field(f::DOC_ID))
-            .filter(Filter::any_of(f::QUESTION_DOC_ID, &self.question_doc_ids))
-            .order_by(f::CREATED_AT, Direction::Asc)
+        let mut query = Query::select(Selection::all().field(f::DOC_ID))
+            .order_by(f::CREATED_AT, Direction::Asc);
+        if let Some(ids) = &self.question_doc_ids {
+            query = query.filter(Filter::any_of(f::QUESTION_DOC_ID, ids));
+        }
+        if let Some(ids) = &self.doc_ids {
+            query = query.filter(Filter::any_of(f::DOC_ID, ids));
+        }
+        query
     }
 }
