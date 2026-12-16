@@ -41,6 +41,65 @@ def groups(selection):
     return {entry["job"][len("test:"):]: entry["packages"].split() for entry in selection["matrix"]}
 
 
+class LocalPrerequisitePreflight(unittest.TestCase):
+    def fake_tools(self, directory):
+        tools = {
+            "node": "echo v22.0.0",
+            "python3": "echo 'Python 3.9.6'",
+            "lake": "echo 'Lake version 5'",
+            "cargo": '[ "$1" = fmt ]',
+            "rustup": "echo x86_64-unknown-linux-gnu",
+        }
+        for name, command in tools.items():
+            path = Path(directory) / name
+            path.write_text(f"#!/bin/sh\n{command}\n")
+            path.chmod(0o755)
+
+    def test_reports_only_missing_tools_for_selected_jobs(self):
+        selection = {
+            "jobs": ["fmt", "lint", "lint-variants", "contract", "ts-unit"],
+            "contract": {"ts_lean": True},
+            "lint_variants": [{"variant": "wasi"}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            self.fake_tools(directory)
+            with mock.patch.dict(os.environ, {"PATH": directory, "LAKE": "lake"}):
+                self.assertEqual(gate.missing_local_prerequisites(selection), {
+                    "lint": ["cargo hakari (cargo install cargo-hakari)", "cargo clippy"],
+                    "lint-variants": ["cargo", "wasm32-wasip1 (rustup target add wasm32-wasip1)"],
+                    "contract": ["npm", "Python 3.10+"],
+                    "ts-unit": ["npm"],
+                })
+
+    def test_all_stops_before_dispatch_or_skips_only_jobs_missing_tools(self):
+        selection = {"jobs": ["fmt", "ts-unit"]}
+        for flags in ([], ["--skip-missing"]):
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as directory:
+                self.fake_tools(directory)
+                with contextlib.ExitStack() as stack:
+                    for patch in (
+                        mock.patch.dict(os.environ, {"PATH": directory}),
+                        mock.patch.object(sys, "platform", "linux"),
+                        mock.patch.object(sys, "argv", ["gate.py", "all", *flags]),
+                        mock.patch.object(gate, "resolve_plan", return_value=selection),
+                        mock.patch.object(gate, "results", []),
+                        mock.patch.object(gate, "report", return_value=True),
+                    ):
+                        stack.enter_context(patch)
+                    run = stack.enter_context(mock.patch.object(gate, "run"))
+                    error = stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+                    if flags:
+                        gate.main()
+                        run.assert_called_once_with(selection, "fmt")
+                        self.assertEqual(gate.results, [("ts-unit", "skipped: missing npm", "", 0)])
+                    else:
+                        with self.assertRaises(SystemExit) as caught:
+                            gate.main()
+                        self.assertEqual(caught.exception.code, 2)
+                        self.assertIn("ts-unit: npm", error.getvalue())
+                        run.assert_not_called()
+
+
 class ScheduledRun(unittest.TestCase):
     def scheduled(self, **environment):
         names = ("GATE_EVENT", "GATE_PLAN", "GATE_PORTABLE_SHARDS")
