@@ -1,10 +1,14 @@
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
+#[cfg(feature = "embedded-node")]
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+#[cfg(feature = "embedded-node")]
 use nuclei::sync::watch;
 
 use gents_store::graphql::escape_graphql_string;
@@ -159,6 +163,7 @@ pub async fn interrupt_active_session_in_txn(
 
 /// Interrupts a request as its working Agent, signed by that Agent's managed
 /// key, selecting only a request naming that Agent.
+#[cfg(feature = "embedded-node")]
 pub async fn interrupt_request(
     node: &Arc<EmbeddedNode>,
     agent: &dyn gents_store::identity::NodeIdentity,
@@ -186,6 +191,7 @@ pub async fn interrupt_request(
 /// request accepts only that Agent's signed update, so the caller supplies the
 /// Agent's managed signer; without one the interrupt is refused rather than
 /// attempted as another actor.
+#[cfg(feature = "embedded-node")]
 pub async fn interrupt_request_by_doc_id(
     node: &Arc<EmbeddedNode>,
     signer: Option<&gents_store::identity::ManagedAgentSigner>,
@@ -643,7 +649,9 @@ pub struct InterruptIntent {
     pub at: DateTime<Utc>,
 }
 
+#[cfg(feature = "embedded-node")]
 const OBSERVER_POLL_INTERVAL: Duration = Duration::from_secs(2);
+#[cfg(feature = "embedded-node")]
 const OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Spawn an observer task that signals the channel once the session's
@@ -652,6 +660,7 @@ const OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL: Duration = Duration::from_secs(30);
 /// a slower fallback tick in case the change subscription overflows or
 /// closes. Exits when signaled once, the shutdown receiver changes, or the
 /// handle is aborted.
+#[cfg(feature = "embedded-node")]
 pub fn spawn_request_interrupt_observer(
     node: Arc<EmbeddedNode>,
     access: gents_store::config_client::ConfigAccess,
@@ -689,6 +698,7 @@ pub fn spawn_request_interrupt_observer(
     })
 }
 
+#[cfg(feature = "embedded-node")]
 struct WatchedRequest {
     doc_id: String,
     node_did: String,
@@ -696,6 +706,7 @@ struct WatchedRequest {
     recorded: Option<i64>,
 }
 
+#[cfg(feature = "embedded-node")]
 impl WatchedRequest {
     async fn marker(&self, access: &gents_store::config_client::ConfigAccess) -> Option<String> {
         let read = access
@@ -745,6 +756,7 @@ pub(crate) trait InterruptChangeFeed: Send {
     ) -> impl std::future::Future<Output = Option<events::DocumentChangeBatch>> + Send;
 }
 
+#[cfg(feature = "embedded-node")]
 impl InterruptChangeFeed for gents_store::subscription_source::ChangeSubscription {
     fn recv(
         &mut self,
@@ -756,6 +768,7 @@ impl InterruptChangeFeed for gents_store::subscription_source::ChangeSubscriptio
 /// The fallback tick is polled before the change feed so a feed that is
 /// always ready with unrelated documents cannot starve the initial read or
 /// the periodic re-read.
+#[cfg(feature = "embedded-node")]
 async fn observe_request_interrupt<F, R, Fut>(
     watched_doc_id: &str,
     mut changes: Option<F>,

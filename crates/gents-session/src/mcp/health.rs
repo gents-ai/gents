@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use nuclei::sync::CancellationToken;
 use nuclei::sync::RwLock;
@@ -308,12 +309,14 @@ impl ServiceHealthMap {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 #[derive(Clone, Copy)]
 pub struct HealthPersistenceContext<'a> {
     pub node: &'a Arc<EmbeddedNode>,
     pub node_did: &'a str,
 }
 
+#[cfg(feature = "embedded-node")]
 impl HealthPersistenceContext<'_> {
     fn runtime_access(&self) -> Result<gents_store::config_client::ConfigAccess> {
         anyhow::ensure!(
@@ -413,6 +416,7 @@ impl McpHealthCheckService {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub struct HealthCheckerRuntime {
     pub node: Arc<EmbeddedNode>,
     pub node_did: String,
@@ -423,6 +427,7 @@ pub struct HealthCheckerRuntime {
     pub options: HealthCheckerOptions,
 }
 
+#[cfg(feature = "embedded-node")]
 impl HealthCheckerRuntime {
     fn scope(&self) -> HealthCycleScope<'_> {
         HealthCycleScope {
@@ -464,6 +469,7 @@ pub struct HealthCycleScope<'a> {
     pub options: &'a HealthCheckerOptions,
 }
 
+#[cfg(feature = "embedded-node")]
 pub fn spawn_health_checker(
     runtime: HealthCheckerRuntime,
     cancel: CancellationToken,
@@ -493,7 +499,7 @@ pub fn spawn_health_checker(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 async fn run_health_check(
     node: &EmbeddedNode,
     scope: HealthCycleScope<'_>,
@@ -502,6 +508,7 @@ async fn run_health_check(
     run_health_check_with_cancel(node, scope, persistence, None).await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn run_health_check_with_cancel(
     node: &EmbeddedNode,
     scope: HealthCycleScope<'_>,
@@ -542,6 +549,7 @@ async fn run_health_check_with_cancel(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn run_health_check_cycle(
     services: Vec<McpHealthCheckService>,
     now: DateTime<Utc>,
@@ -568,7 +576,16 @@ pub async fn run_health_check_cycle_for_actor(
     actor: &str,
 ) -> Result<()> {
     identity::Did::new(actor)?;
-    run_health_check_cycle_with_cancel(services, now, scope, None, Some(actor), None).await
+    run_health_check_cycle_with_cancel(
+        services,
+        now,
+        scope,
+        #[cfg(feature = "embedded-node")]
+        None,
+        Some(actor),
+        None,
+    )
+    .await
 }
 
 /// Cancelling a remote observation is not evidence of a failed service. Persisted
@@ -577,7 +594,7 @@ async fn run_health_check_cycle_with_cancel(
     services: Vec<McpHealthCheckService>,
     now: DateTime<Utc>,
     scope: HealthCycleScope<'_>,
-    persistence: Option<HealthPersistenceContext<'_>>,
+    #[cfg(feature = "embedded-node")] persistence: Option<HealthPersistenceContext<'_>>,
     outbound_actor: Option<&str>,
     cancel: Option<&CancellationToken>,
 ) -> Result<()> {
@@ -593,6 +610,7 @@ async fn run_health_check_cycle_with_cancel(
         if cancel.is_some_and(CancellationToken::is_cancelled) {
             return Ok(());
         }
+        #[cfg(feature = "embedded-node")]
         let service = if let Some(context) = persistence.as_ref() {
             let current = crate::mcp::registry::configured_mcp_service_on(
                 &context.runtime_access()?,
@@ -658,6 +676,7 @@ async fn run_health_check_cycle_with_cancel(
             .and_then(|observed_at| now.signed_duration_since(observed_at).to_std().ok())
             .is_some_and(|age| age > options.staleness_threshold);
 
+        #[cfg(feature = "embedded-node")]
         if let Some(context) = persistence.as_ref() {
             let current = crate::mcp::registry::configured_mcp_service_on(
                 &context.runtime_access()?,
@@ -779,6 +798,7 @@ async fn run_health_check_cycle_with_cancel(
         .retain_services(&online_service_ids, now, options)
         .await;
 
+    #[cfg(feature = "embedded-node")]
     if let Some(persistence) = persistence {
         let snapshot = health_map.snapshot_full(options.failure_threshold_k).await;
         persist_health_snapshot(&persistence, health_map, &snapshot, now).await;
@@ -957,6 +977,7 @@ fn classify_last_error(error: &str) -> &'static str {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 async fn persist_health_snapshot(
     persistence: &HealthPersistenceContext<'_>,
     health_map: &ServiceHealthMap,
@@ -1013,6 +1034,7 @@ fn persisted_health_fields(
     .clone()
 }
 
+#[cfg(feature = "embedded-node")]
 async fn upsert_persisted_health_state(
     persistence: &HealthPersistenceContext<'_>,
     previous: Option<&MCPServiceHealthSnapshot>,
@@ -1073,6 +1095,7 @@ async fn upsert_persisted_health_state(
     }).await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn delete_persisted_health_state(
     persistence: &HealthPersistenceContext<'_>,
     service_id: &str,
@@ -1105,6 +1128,7 @@ async fn delete_persisted_health_state(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 async fn load_persisted_service_ids(
     persistence: &HealthPersistenceContext<'_>,
 ) -> Result<RapidHashSet<String>> {
@@ -1188,6 +1212,7 @@ mod registry_parsing_tests {
 #[cfg(test)]
 mod tests {
     use chrono::Duration as ChronoDuration;
+    #[cfg(feature = "embedded-node")]
     use defra_node::Node as EmbeddedNode;
     use gents_protocol::mcp::ListToolsResult;
     use gents_store::node_scope::ContextCalls as _;

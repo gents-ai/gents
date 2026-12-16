@@ -2,6 +2,7 @@ use gents_protocol::tool_names::DB_TOOL_NAME;
 use std::sync::Arc;
 
 use anyhow::anyhow;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use serde_json::{json, Map, Value};
 
@@ -99,6 +100,7 @@ pub(crate) struct QueryHelpCapabilities {
     pub(crate) holds_tools: bool,
 }
 
+#[cfg(feature = "embedded-node")]
 #[derive(Clone)]
 pub struct DefraQueryTool {
     node: Arc<EmbeddedNode>,
@@ -129,6 +131,7 @@ pub fn db_query_args(args: &QueryParams) -> Value {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl DefraQueryTool {
     pub fn new(node: Arc<EmbeddedNode>, scope: CollectionScope) -> Self {
         Self {
@@ -263,6 +266,7 @@ impl DefraQueryTool {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub fn build_defra_query_tool(
     node: Arc<EmbeddedNode>,
     scope: CollectionScope,

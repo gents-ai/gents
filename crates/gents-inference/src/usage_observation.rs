@@ -1,22 +1,25 @@
 //! Runtime-owned observations of provider limits. No usage observation is persisted.
 
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
 use crate::backends::registry::backend_fields;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 pub use gents_loop::account_usage;
-use gents_loop::account_usage::{
-    usage_from_headers, UsagePlan, UsageReport, UsageSource, READ_SKIP_WINDOW,
-};
+#[cfg(feature = "embedded-node")]
+use gents_loop::account_usage::usage_from_headers;
+use gents_loop::account_usage::{UsagePlan, UsageReport, UsageSource, READ_SKIP_WINDOW};
+#[cfg(feature = "embedded-node")]
 use net::http::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::auth::credential::{
-    resolve_oauth_credential, AccountPick, BearerSource, OAuthCredential,
-};
+#[cfg(feature = "embedded-node")]
+use crate::auth::credential::BearerSource;
+use crate::auth::credential::{resolve_oauth_credential, AccountPick, OAuthCredential};
 use crate::backends::provider::BackendProviderOauthExt;
 use crate::resolved::ResolvedAgent;
 use gents_documents::{BackendAuth, InferenceBackend};
@@ -316,6 +319,7 @@ pub async fn load_usage(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn record_usage(
     cache: &UsageCache,
     node: &Arc<EmbeddedNode>,
@@ -325,6 +329,7 @@ pub async fn record_usage(
     write(cache, node, account, report, None).await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn write(
     cache: &UsageCache,
     node: &Arc<EmbeddedNode>,
@@ -356,6 +361,7 @@ pub(crate) struct RotationFeed {
     pub(crate) family: gents_claude::rotation::Family,
 }
 
+#[cfg(feature = "embedded-node")]
 pub struct UsageReporter {
     cache: Arc<UsageCache>,
     node: Arc<EmbeddedNode>,
@@ -363,12 +369,14 @@ pub struct UsageReporter {
     rotation: Option<RotationFeed>,
 }
 
+#[cfg(feature = "embedded-node")]
 impl std::fmt::Debug for UsageReporter {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("UsageReporter").finish_non_exhaustive()
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl UsageReporter {
     pub(crate) fn new(
         cache: Arc<UsageCache>,
@@ -480,6 +488,7 @@ pub struct UsageReadParams<'a> {
     pub now: DateTime<Utc>,
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn read_account_usage(
     cache: &UsageCache,
     node: Arc<EmbeddedNode>,
@@ -506,6 +515,7 @@ pub async fn read_account_usage(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn read_account_usage_as(
     cache: &UsageCache,
     node: Arc<EmbeddedNode>,
@@ -706,6 +716,7 @@ impl AccountUsageRead {
 }
 
 /// Uses the held Node identity for operational credential and metadata reads.
+#[cfg(feature = "embedded-node")]
 pub async fn read_node_usage(
     cache: &UsageCache,
     node: Arc<EmbeddedNode>,
@@ -733,6 +744,7 @@ pub async fn read_node_usage(
 
 /// Reads usage strictly for the accounts and backends visible to `access` under DefraDB ACP,
 /// without substituting the Node DID.
+#[cfg(feature = "embedded-node")]
 pub async fn read_usage_as(
     cache: &UsageCache,
     node: Arc<EmbeddedNode>,

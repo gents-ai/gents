@@ -2,7 +2,11 @@
 //! only when its owner reads as this Node, a file only while its owner still
 //! updates the workspace (Lean `Identity.SourceWorkspaceAccess`).
 
-use gents_protocol::schemas::{SOURCE_FILE_NAME, SOURCE_RECEIPT_NAME, SOURCE_WORKSPACE_NAME};
+#[cfg(feature = "embedded-node")]
+use gents_protocol::schemas::SOURCE_FILE_NAME;
+use gents_protocol::schemas::SOURCE_RECEIPT_NAME;
+#[cfg(feature = "embedded-node")]
+use gents_protocol::schemas::SOURCE_WORKSPACE_NAME;
 use gents_store::config_client::{ConfigApplyTxn, ConfigClientError};
 use serde::{Deserialize, Serialize};
 
@@ -83,6 +87,7 @@ pub async fn read_owner_as(
 /// Whether the build trusts a file: its owner, read as the Node `node`,
 /// holds `update` on the workspace now. An owner the read does not establish
 /// is not trusted.
+#[cfg(feature = "embedded-node")]
 pub async fn file_writer_current(
     txn: &ConfigApplyTxn<'_>,
     node: &identity::Did,

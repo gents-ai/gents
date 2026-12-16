@@ -299,8 +299,6 @@ inductive StoreWrapper where
   | grantSetErrorRevoke
   | legacyBackendPreflightErrorQuery
   | journalSchemaErrorAccess
-  | outboxErrorAccess
-  | outboxErrorResponse
   | receiverErrorStore
   | receiverErrorResponse
   | clientAccessErrorAccess
@@ -398,13 +396,6 @@ inductive DesktopBridgeWrapper where
 
 def DesktopBridgeWrapper.holding (_ : DesktopBridgeWrapper) : Holding := .sourced
 
-/-- `gents-desktop-core`. -/
-inductive DesktopCoreWrapper where
-  | journalErrorAccess
-  deriving DecidableEq, Repr
-
-def DesktopCoreWrapper.holding (_ : DesktopCoreWrapper) : Holding := .sourced
-
 /-- `gents-eval`. -/
 inductive EvalWrapper where
   | promoteTxnErrorAccess
@@ -463,10 +454,6 @@ def observeWrapped (wrapper : ObserveWrapper) (failure : Failure) (erasure : Era
   Error.held wrapper.holding failure erasure
 
 def desktopBridgeWrapped (wrapper : DesktopBridgeWrapper) (failure : Failure) (erasure : Erasure) :
-    Classification :=
-  Error.held wrapper.holding failure erasure
-
-def desktopCoreWrapped (wrapper : DesktopCoreWrapper) (failure : Failure) (erasure : Erasure) :
     Classification :=
   Error.held wrapper.holding failure erasure
 
@@ -538,11 +525,6 @@ theorem observe_wrapping_preserves_classification (wrapper : ObserveWrapper)
 theorem desktop_bridge_wrapping_preserves_classification (wrapper : DesktopBridgeWrapper)
     (failure : Failure) (erasure : Erasure) :
     desktopBridgeWrapped wrapper failure erasure = failure.classification :=
-  Error.held_preserves_classification wrapper.holding (by cases wrapper <;> decide) failure erasure
-
-theorem desktop_core_wrapping_preserves_classification (wrapper : DesktopCoreWrapper)
-    (failure : Failure) (erasure : Erasure) :
-    desktopCoreWrapped wrapper failure erasure = failure.classification :=
   Error.held_preserves_classification wrapper.holding (by cases wrapper <;> decide) failure erasure
 
 /-- A failure read through a typed view (`gents_store::views::ViewError`) and

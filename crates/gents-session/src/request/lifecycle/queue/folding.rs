@@ -77,6 +77,7 @@ pub(crate) fn folded_request_doc_id(key: &str) -> Option<&str> {
 }
 
 #[derive(Debug, Clone)]
+#[cfg(feature = "embedded-node")]
 pub struct FoldedConsumption {
     pub(crate) folded_request_doc_id: String,
     pub(crate) head_request_id: String,
@@ -92,6 +93,7 @@ pub struct FoldedConsumption {
     verified: bool,
 }
 
+#[cfg(feature = "embedded-node")]
 impl FoldedConsumption {
     pub(crate) fn for_key(
         head: &AgentRequest,
@@ -177,6 +179,7 @@ fn folds_into(
         && input.has_authored_input(row.content.as_deref().unwrap_or_default())
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn fold_candidates(
     node: &std::sync::Arc<EmbeddedNode>,
     head: &AgentRequest,
@@ -203,6 +206,7 @@ pub async fn fold_candidates(
         .collect()
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn select_fold_in_claim_txn(
     txn: &ConfigApplyTxn<'_>,
     head: &AgentRequest,
@@ -261,6 +265,7 @@ pub(crate) async fn select_fold_in_claim_txn(
     Ok(selected)
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn consume_folded_in_txn(
     txn: &ConfigApplyTxn<'_>,
     consumption: &FoldedConsumption,
@@ -411,6 +416,7 @@ pub(crate) async fn consume_folded_in_txn(
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn ensure_folded_consumed_in_txn(
     txn: &ConfigApplyTxn<'_>,
     consumption: &FoldedConsumption,

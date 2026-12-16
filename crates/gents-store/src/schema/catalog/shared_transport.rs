@@ -1,6 +1,10 @@
+#[cfg(feature = "embedded-node")]
 use defra_node::Node;
-use gents_protocol::schemas::{identity_policy_resource, BuiltInPolicy, HomePolicyIds};
+#[cfg(feature = "embedded-node")]
+use gents_protocol::schemas::BuiltInPolicy;
+use gents_protocol::schemas::{identity_policy_resource, HomePolicyIds};
 
+#[cfg(feature = "embedded-node")]
 use super::{BaselineCollection, SchemaError};
 
 /// The account and object IDs selected during household admission. Installation
@@ -137,6 +141,7 @@ pub(super) fn resource(ids: &HomePolicyIds, collection: &str) -> Option<&'static
 
 /// Recheck every installed collection against its certified registration before
 /// serving a reopened shared home. This path must not recreate a withdrawn grant.
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn verify_installed_transport(node: &Node) -> Result<(), SchemaError> {
     let ids = crate::local::document_acp::node_policy_ids(node);
     for entry in super::runtime_catalog(ids).baseline {
@@ -154,6 +159,7 @@ pub(crate) async fn verify_installed_transport(node: &Node) -> Result<(), Schema
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) async fn verify(
     node: &Node,
     entry: &BaselineCollection<'_>,

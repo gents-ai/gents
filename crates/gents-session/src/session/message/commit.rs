@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use serde::Deserialize;
@@ -22,6 +23,7 @@ pub enum ToolCallTerminal {
 /// reloaded call carries the signer of the call it was reloaded from, so a
 /// commit outcome observed after an unconfirmed publication is still written
 /// as the same managed Agent.
+#[cfg(feature = "embedded-node")]
 pub trait SessionMessageCall: Sized + Send + Sync {
     type ReceiptBinding: Send + Sync;
     type DispatchStart: Send + Sync;
@@ -136,6 +138,7 @@ impl gents_store::config_client::TransactionFailure for CommitError {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn commit<C>(
     node: &Arc<EmbeddedNode>,
     goals: &dyn SessionMessageGoals,
@@ -227,6 +230,7 @@ where
     Ok(receipt)
 }
 
+#[cfg(feature = "embedded-node")]
 async fn observe_unconfirmed_child<C>(
     node: &Arc<EmbeddedNode>,
     cause: &SessionMessageCause,
@@ -395,6 +399,7 @@ fn agent_new_create(plan: &Plan) -> Option<&gents_protocol::request_admission::A
     .then_some(create)
 }
 
+#[cfg(feature = "embedded-node")]
 async fn complete_new_child_relationships<C>(
     _node: &Arc<EmbeddedNode>,
     lifecycle: &C,
@@ -419,6 +424,7 @@ async fn complete_new_child_relationships<C>(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 async fn commit_once<C>(
     _node: &std::sync::Arc<EmbeddedNode>,
     goals: &dyn SessionMessageGoals,
@@ -794,6 +800,7 @@ async fn ensure_planned_hop_current(
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 async fn start_dispatch<C>(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     start: &C::DispatchStart,
@@ -807,6 +814,7 @@ where
         .context("session-message row was altered or is no longer pending")
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_receipt<C>(
     access: &gents_store::config_client::ConfigAccess,
     tool_call_doc_id: &str,

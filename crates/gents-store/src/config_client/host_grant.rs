@@ -194,7 +194,7 @@ pub(super) async fn submit(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "http-server"))]
 mod tests {
     use super::*;
     use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};

@@ -7,10 +7,10 @@ repository.workspace = true
 description = "DefraDB access, identity and schema owners for Gents"
 
 [features]
-default = ["native", "http-server"]
-native = ["defra-node/native"]
-http-server = ["defra-node/http", "dep:defra-http", "dep:axum", "dep:hyper"]
-p2p = ["defra-node/p2p", "dep:defra-p2p-adapter", "dep:p2p"]
+default = ["embedded-node", "http-server"]
+embedded-node = ["dep:defra-node", "defra-node/native", "dep:workers"]
+http-server = ["embedded-node", "defra-node/http", "dep:defra-http", "dep:axum", "dep:hyper"]
+p2p = ["embedded-node", "defra-node/p2p", "dep:defra-p2p-adapter", "dep:p2p"]
 typescript = ["gents-protocol/typescript"]
 # Carries the single-validator Vera node a home may decide document access
 # through. It runs on a runtime of its own; see AGENTS.md.
@@ -22,6 +22,7 @@ test-fixtures = ["http-server", "test-home-guard", "gents-fs-runner/test-fixture
 [dependencies]
 ts-rs = { version = "10.1", default-features = false, features = ["serde-compat", "no-serde-warnings"] }
 acp.workspace = true
+aes-gcm = "0.11"
 schema.workspace = true
 storage.workspace = true
 db.workspace = true
@@ -45,7 +46,7 @@ p2p = { workspace = true, optional = true }
 gents-fs-runner = { path = "../gents-fs-runner" }
 gents-protocol.workspace = true
 gents-schemas.workspace = true
-defra-node.workspace = true
+defra-node = { workspace = true, optional = true }
 dirs.workspace = true
 edge.workspace = true
 events.workspace = true
@@ -74,7 +75,7 @@ thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
-workers.workspace = true
+workers = { workspace = true, optional = true }
 vera-crypto.workspace = true
 vera-delegation.workspace = true
 hex = "0.4"

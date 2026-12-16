@@ -2,12 +2,17 @@ use crate::config_client::WriteRoute;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use futures::future::BoxFuture;
+#[cfg(feature = "embedded-node")]
 use identity::Did;
 
+#[cfg(feature = "embedded-node")]
 use super::apply_txn::EmbeddedTransactionPurpose;
+#[cfg(feature = "embedded-node")]
 use super::native::NativeOperationTracker;
+#[cfg(feature = "embedded-node")]
 use super::rollback::begin_http_detached;
 use super::telemetry::backend_for_access;
 #[cfg(test)]
@@ -18,11 +23,15 @@ use super::transact::TransactionOutcome;
 use super::transact::{
     expect_committed, transact_starter_erased, CallbackAdapter, TransactionMode,
 };
+#[cfg(feature = "embedded-node")]
+use super::LocalConfigAccess;
 use super::{
     ConfigAccess, ConfigApplyTxn, ConfigClientError, GraphqlEndpoint, IdempotentTransactionRetry,
-    LocalConfigAccess, Result, TransactionFailure,
+    Result, TransactionFailure,
 };
+#[cfg(feature = "embedded-node")]
 use crate::config_client::schema_management::{staged_locally, staged_over_http};
+#[cfg(feature = "embedded-node")]
 use crate::config_client::schema_view::SchemaChange;
 use crate::config_client::write_telemetry::{WriteBackend, WriteOperation};
 
@@ -31,14 +40,17 @@ pub(super) enum TransactionStarter<'a> {
         access: &'a ConfigAccess,
         publication_observer: Option<Arc<dyn crate::config_client::AgentPublicationObserver>>,
     },
+    #[cfg(feature = "embedded-node")]
     ReadOnlyLocal(&'a LocalConfigAccess),
     ReadOnlyHttp(&'a GraphqlEndpoint),
+    #[cfg(feature = "embedded-node")]
     LocalOwned {
         node: &'a Arc<EmbeddedNode>,
         identity: Option<Did>,
         signer: Option<Box<crate::identity::ManagedAgentSigner>>,
         purpose: EmbeddedTransactionPurpose,
     },
+    #[cfg(feature = "embedded-node")]
     VerifiedPack {
         node: &'a Arc<EmbeddedNode>,
         actor: Did,
@@ -76,6 +88,7 @@ impl<'a> TransactionStarter<'a> {
                     Ok(txn)
                 })
             }
+            #[cfg(feature = "embedded-node")]
             Self::ReadOnlyLocal(local) => {
                 let local = *local;
                 Box::pin(async move {
@@ -95,6 +108,7 @@ impl<'a> TransactionStarter<'a> {
                 let endpoint = *endpoint;
                 Box::pin(async move { ConfigApplyTxn::begin_http(endpoint, rollback, true).await })
             }
+            #[cfg(feature = "embedded-node")]
             Self::LocalOwned {
                 node,
                 identity,
@@ -127,6 +141,7 @@ impl<'a> TransactionStarter<'a> {
                     }
                 })
             }
+            #[cfg(feature = "embedded-node")]
             Self::VerifiedPack {
                 node,
                 actor,
@@ -271,11 +286,13 @@ impl ConfigAccess {
                     ConfigApplyTxn::begin_http(endpoint, cancellation_rollback_scheduled, false)
                         .await?;
                 txn.operation = Some(operation.as_str());
+                #[cfg(feature = "embedded-node")]
                 if let Self::Local(local) = self {
                     txn.loopback_node = Some(Arc::clone(local.node()));
                 }
                 Ok(txn)
             }
+            #[cfg(feature = "embedded-node")]
             WriteRoute::Local(local) => {
                 local.require_mutation_signer()?;
                 let mut txn = ConfigApplyTxn::begin_local_owned_with_signer(
@@ -306,6 +323,7 @@ impl ConfigAccess {
 
     fn readonly_starter(&self) -> (WriteBackend, TransactionStarter<'_>) {
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => (
                 WriteBackend::Embedded,
                 TransactionStarter::ReadOnlyLocal(local),
@@ -377,7 +395,9 @@ impl ConfigAccess {
             WriteRoute::Http(endpoint) if endpoint.pack_replay.is_some() => {
                 TransactionMode::SingleAttempt
             }
-            WriteRoute::Http(_) | WriteRoute::Local(_) => TransactionMode::ConflictRetry,
+            WriteRoute::Http(_) => TransactionMode::ConflictRetry,
+            #[cfg(feature = "embedded-node")]
+            WriteRoute::Local(_) => TransactionMode::ConflictRetry,
         }
     }
 
@@ -509,6 +529,7 @@ impl ConfigAccess {
         .await
     }
 
+    #[cfg(feature = "embedded-node")]
     pub async fn transact_local_write<'a, T, E, F>(
         node: &'a Arc<EmbeddedNode>,
         identity: Option<Did>,
@@ -536,6 +557,7 @@ impl ConfigAccess {
     }
 
     /// Native snapshot reads retain the supplied ACP DID without taking the mutation gate.
+    #[cfg(feature = "embedded-node")]
     pub async fn transact_local_readonly<'a, T, E, F>(
         node: &'a Arc<EmbeddedNode>,
         identity: Option<Did>,
@@ -566,6 +588,7 @@ impl ConfigAccess {
     /// ordinary writes under the mutation gate. Authorization is re-checked
     /// before commit admission; native commit does not atomically check wall
     /// clock, so this is not a durable-commit-before-expiry guarantee.
+    #[cfg(feature = "embedded-node")]
     pub async fn renew_execution_lease_with_signer<'a, T, E, F>(
         node: &'a Arc<EmbeddedNode>,
         identity: Option<Did>,
@@ -599,6 +622,7 @@ impl ConfigAccess {
         result
     }
 
+    #[cfg(feature = "embedded-node")]
     pub async fn transact_local_idempotent<'a, T, E, F>(
         node: &'a Arc<EmbeddedNode>,
         identity: Option<Did>,
@@ -634,6 +658,7 @@ impl ConfigAccess {
     /// patch or an activation in a transaction runs the checks and writes it
     /// runs alone, its definitions are visible to that transaction's reads,
     /// and discarding the transaction leaves none of them.
+    #[cfg(feature = "embedded-node")]
     pub(in crate::config_client) async fn collection_versions_after(
         &self,
         change: SchemaChange,

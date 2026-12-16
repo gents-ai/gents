@@ -267,6 +267,7 @@ async fn watch_declaration(access: &ConfigAccess, request: &UxDataCall) -> Resul
 
 /// One operator-owned local subscription. It emits query results, never raw
 /// document change events. Drop it to close the underlying subscription.
+#[cfg(feature = "embedded-node")]
 pub struct UxDataWatch {
     access: ConfigAccess,
     request: UxDataCall,
@@ -276,6 +277,7 @@ pub struct UxDataWatch {
     closed: bool,
 }
 
+#[cfg(feature = "embedded-node")]
 impl UxDataWatch {
     pub fn initial(&self) -> &Value {
         &self.last
@@ -317,6 +319,7 @@ impl UxDataWatch {
 /// Subscription precedes the initial read so a concurrent change remains pending
 /// for the next read. Callers must pass the authenticated caller's `ConfigAccess`
 /// (User DID) rather than escalating to the Node DID.
+#[cfg(feature = "embedded-node")]
 pub async fn watch_local(
     node: Arc<defra_node::Node>,
     access: ConfigAccess,

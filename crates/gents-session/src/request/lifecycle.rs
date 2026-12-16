@@ -17,91 +17,109 @@ pub use client::{
 pub(crate) use client::{
     recover_delegated_client_request_relationships_with_access, stage_pending_child_request_in_txn,
 };
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::background_completion::is_background_completion_notification_message_key;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 
 use crate::session;
 use gents_protocol::row::AgentRequest;
+#[cfg(feature = "embedded-node")]
 use gents_store::graphql::{escape_graphql_string, response_has_documents};
 
 pub mod backend_wait;
 pub mod presentation_origin;
-pub(crate) use backend_wait::{
-    fresh_healthy, repark_expired_resume, wake_backend_allowed, WaitKind,
-};
+#[cfg(feature = "embedded-node")]
+pub(crate) use backend_wait::repark_expired_resume;
+pub(crate) use backend_wait::{fresh_healthy, wake_backend_allowed, WaitKind};
 mod background_wake_recovery;
 pub use background_wake_recovery::{
     background_wake_next_retry_at, background_wake_retry_delay, load_background_wake_retry,
     BackgroundWakeRetryReadError,
 };
 pub mod arrival_order;
+#[cfg(feature = "embedded-node")]
 pub mod claim;
+#[cfg(feature = "embedded-node")]
 pub(crate) use claim::supersede_pending_in_txn;
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use claim::{claim_gate_in_txn, ClaimGate};
+#[cfg(feature = "embedded-node")]
 pub mod execution_lease;
+#[cfg(feature = "embedded-node")]
 mod execution_renewal;
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use execution_renewal::renew_in_transaction;
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use execution_renewal::renew_once_at_with_access as renew_execution_lease_once_at_with_access;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 pub(crate) use execution_renewal::renew_with_recheck_at;
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use execution_renewal::RenewalAttemptOutcome;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 pub(crate) use execution_renewal::RenewalError;
 mod terminal_binding;
 pub use terminal_binding::is_exact_invocation_reply;
+#[cfg(feature = "embedded-node")]
 pub mod terminal_tools;
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use execution_lease::revoke_execution_preserving_output_at_with_access;
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use execution_lease::terminalize_owned_at_with_access;
+#[cfg(feature = "embedded-node")]
 pub use execution_lease::{
     stage_revoke_execution_preserving_output, stage_supersede_parked_execution,
     terminalize_parked_request, terminalize_unassigned_parked_request, ExecutionOwnershipLost,
     RequestExecutionLease,
 };
+#[cfg(feature = "embedded-node")]
 pub use execution_lease::{RequestTerminalOutcome, TerminalizeResult};
 pub(crate) use gents_loop::execution_policy;
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use terminal_tools::ToolAccountingRejection;
+#[cfg(feature = "embedded-node")]
 pub mod manual;
 pub mod materialize;
+#[cfg(feature = "embedded-node")]
 pub(crate) mod pending_settlement;
 mod session_message_presentation;
 pub(crate) use session_message_presentation::session_message_display_body_with_content;
 pub use session_message_presentation::{
     session_message_display_body, signed_session_message_display_body,
 };
+#[cfg(feature = "embedded-node")]
 pub mod query;
 pub mod queue;
+#[cfg(feature = "embedded-node")]
 mod recovery;
 pub mod requested_create;
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use recovery::{
     recover_expired_generation_with_access_for_test, RecoveryFacts, RecoveryResult,
     RecoverySelectionChoice, RecoverySelectionRejected,
 };
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub mod test_support;
+#[cfg(feature = "embedded-node")]
 mod transition;
 
+#[cfg(feature = "embedded-node")]
 pub use manual::{
     write_manual_agent_request, write_manual_agent_request_with_conversation_title,
     ManualRequestTarget,
 };
 pub use materialize::build_session_message_request;
+#[cfg(feature = "embedded-node")]
 pub(crate) use materialize::write_pending_agent_request_with_lineage_workspace_and_conversation_title;
 pub use materialize::{
     build_signed_request, ExecutionBinding, ParentLink, RequestIdentity, RequestSigner,
     RequestSpec, RetryLink, SessionMessageRequest,
 };
+#[cfg(feature = "embedded-node")]
 pub use queue::enqueue_local_steering_request;
 pub use queue::validate_position as validate_queue_position;
 pub use queue::{
@@ -316,7 +334,7 @@ pub fn is_runtime_control_message(
         })
 }
 
-pub fn extract_single_doc_id(response: &defra_node::QueryResponse, key: &str) -> Option<String> {
+pub fn extract_single_doc_id(response: &::query::QueryResponse, key: &str) -> Option<String> {
     // DefraDB's GraphQL surface accepts `create_<Collection>` while the
     // response data may expose the normalized `add_<Collection>` field.
     let normalized_add_key = key
@@ -573,6 +591,7 @@ impl TriggerExecutionContext {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub struct RequestLifecycle {
     node: Arc<EmbeddedNode>,
     agent_did: String,
@@ -605,7 +624,7 @@ pub struct RequestLifecycle {
     executed_inference: Option<gents_protocol::row::ExecutedInferenceSettings>,
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 impl RequestLifecycle {
     pub fn holds_execution_lease(&self) -> bool {
         self.execution_lease.is_some()
@@ -620,6 +639,7 @@ impl RequestLifecycle {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl RequestLifecycle {
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn managed_agent_signer(&self) -> Option<gents_store::identity::ManagedAgentSigner> {
@@ -823,6 +843,7 @@ impl TerminalRepairReport {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 #[async_trait::async_trait]
 impl gents_loop::request_lifecycle::RequestLifecycleControl for RequestLifecycle {
     type Error = crate::request::seam_error::RuntimeSeamError;

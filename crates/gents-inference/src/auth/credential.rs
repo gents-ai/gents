@@ -10,6 +10,7 @@ pub(crate) mod runtime_account;
 mod serving;
 mod serving_accounts;
 mod sign_in;
+#[cfg(feature = "embedded-node")]
 mod static_backend;
 pub(crate) mod token_endpoint;
 
@@ -29,9 +30,9 @@ pub use auth_error::{
     account_failure_state, classify_chatgpt_auth_error, classify_oauth_auth_error, OAuthAuthProblem,
 };
 pub(crate) use auth_error::{OAuthCredentialAuthError, OAuthCredentialError};
-pub use bearer::{
-    apply_refreshed_tokens, shared_bearer, token_is_fresh, BearerSource, DbCredentialBearer,
-};
+pub use bearer::{apply_refreshed_tokens, token_is_fresh, BearerSource};
+#[cfg(feature = "embedded-node")]
+pub use bearer::{shared_bearer, DbCredentialBearer};
 use document::{
     enabled_oauth_credentials_query, oauth_credential_summaries_from_response,
     oauth_credentials_of_provider_query, pick_row_from_value, refresh_update_mutation,
@@ -56,17 +57,19 @@ pub use resolve::{provider_default_account_ref, resolve_oauth_credential_in_txn}
 pub(crate) use resolve::{
     runtime_account_from_response, runtime_account_query, RuntimeAccountSelection,
 };
-pub use rows::runtime_credential_access;
+#[cfg(feature = "embedded-node")]
 pub use rows::{
-    list_oauth_credentials, list_oauth_credentials_on, lookup_oauth_credential_by_doc_id,
-    upsert_oauth_credential, upsert_oauth_credential_on,
+    list_oauth_credentials, lookup_oauth_credential_by_doc_id, runtime_credential_access,
+    upsert_oauth_credential,
 };
+pub use rows::{list_oauth_credentials_on, upsert_oauth_credential_on};
 use rows::{lookup_oauth_credential_by_id_on, provider_rows_in_txn};
 use runtime_account::runtime_default_oauth_account_ref;
 pub use runtime_account::runtime_oauth_account_served_before;
 pub use serving::{backend_account, serving_account, AccountState, ServingAccount};
 pub use serving_accounts::{agent_accounts, serving_accounts};
 pub use sign_in::{store_sign_in, SignIn, SignInResult};
+#[cfg(feature = "embedded-node")]
 pub use static_backend::resolve_runtime_backend_auth;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

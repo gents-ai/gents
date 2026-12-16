@@ -14,12 +14,14 @@ use gents_protocol::request_admission::{
 use gents_protocol::request_input::AttachmentFile;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
+#[cfg(feature = "embedded-node")]
 use gents_protocol::schemas::{
     AGENT_MESSAGE_NAME, AGENT_OUTPUT_SEGMENT_NAME, AGENT_REQUEST_NAME, AGENT_TOOL_CALL_NAME,
 };
 use gents_store::config_client::{ConfigAccess, ConfigClientError, GraphqlSubscription};
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
+#[cfg(feature = "embedded-node")]
 use gents_store::subscription_source::{subscribe_collections, ChangeSubscription};
 
 use crate::request::lifecycle::{
@@ -433,12 +435,14 @@ const WAIT_REMOTE_SUBSCRIBED_FALLBACK: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy)]
 enum WaitWakeMode {
+    #[cfg(feature = "embedded-node")]
     Local,
     Remote,
     Polling,
 }
 
 enum WaitWakeStream {
+    #[cfg(feature = "embedded-node")]
     Local(ChangeSubscription),
     /// A node-wide scope re-runs every waiter's query on every update.
     Remote {
@@ -450,6 +454,7 @@ enum WaitWakeStream {
 impl WaitWakeStream {
     fn mode(&self) -> WaitWakeMode {
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(_) => WaitWakeMode::Local,
             Self::Remote { .. } => WaitWakeMode::Remote,
         }
@@ -471,6 +476,7 @@ fn wait_fallback_delay(
     terminal_loading: bool,
 ) -> Duration {
     match (mode, terminal_loading) {
+        #[cfg(feature = "embedded-node")]
         (WaitWakeMode::Local, _) => WAIT_LOCAL_SUBSCRIBED_FALLBACK.max(fallback_poll),
         (WaitWakeMode::Remote, true) | (WaitWakeMode::Polling, _) => fallback_poll,
         (WaitWakeMode::Remote, false) => WAIT_REMOTE_SUBSCRIBED_FALLBACK.max(fallback_poll),
@@ -497,6 +503,7 @@ impl<'a> WaitWake<'a> {
         if self.unsupported {
             return;
         }
+        #[cfg(feature = "embedded-node")]
         if let Some(node) = self.access.local_node() {
             if self.stream.is_some() {
                 return;
@@ -568,6 +575,7 @@ impl<'a> WaitWake<'a> {
         let fallback = wait_fallback_delay(mode, fallback_poll, terminal_loading);
         let delay = remaining.min(fallback);
         match self.stream.as_mut() {
+            #[cfg(feature = "embedded-node")]
             Some(WaitWakeStream::Local(sub)) => {
                 nuclei::select! {
                     _ = nuclei::time::sleep(delay) => {}

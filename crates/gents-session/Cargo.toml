@@ -16,18 +16,19 @@ name = "log_rate_filter"
 path = "tests/log_rate_filter.rs"
 
 [features]
-default = ["skill-import"]
+default = ["embedded-node", "skill-import"]
+embedded-node = ["dep:defra-node", "gents-store/embedded-node", "gents-documents/embedded-node", "gents-inference/embedded-node"]
 skill-import = ["gents-documents/skill-import"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard"]
-test-fixtures = ["skill-import", "defra-node/http", "defra-node/p2p", "gents-store/p2p", "test-home-guard", "dep:gents-lean-vocab", "dep:notify", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures"]
+test-fixtures = ["embedded-node", "skill-import", "defra-node/http", "defra-node/p2p", "gents-store/p2p", "test-home-guard", "dep:gents-lean-vocab", "dep:notify", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures"]
 
 [dependencies]
 # Decoder of Lean-generated cases; compiled in only for test-fixtures.
 gents-lean-vocab = { workspace = true, optional = true }
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"], optional = true }
-gents-store = { path = "../gents-store", default-features = false, features = ["native"] }
+gents-store = { path = "../gents-store", default-features = false }
 gents-documents = { path = "../gents-documents", default-features = false }
 gents-fs-runner = { path = "../gents-fs-runner" }
 gents-inference = { path = "../gents-inference", default-features = false }
@@ -49,7 +50,7 @@ cursor.workspace = true
 defra-core.workspace = true
 gents-loop.workspace = true
 gents-protocol.workspace = true
-defra-node.workspace = true
+defra-node = { workspace = true, optional = true }
 edge.workspace = true
 events.workspace = true
 eventsource-stream = "0.2.3"

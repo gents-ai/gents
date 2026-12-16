@@ -311,16 +311,26 @@ pub async fn stage_admitted_request_in_txn(
     let doc_id = if let Some(existing) = options.published_doc_id {
         existing.to_owned()
     } else if let Some(graph) = options.signer {
-        let session = create
-            .session_doc_id
-            .as_deref()
-            .context("client Goal request has no physical session")?;
-        let agent = create
-            .agent_doc_id
-            .as_deref()
-            .context("client Goal request has no physical Agent")?;
-        txn.stage_verified_edit_request(create, graph.clone(), session, agent)
-            .await?
+        #[cfg(feature = "embedded-node")]
+        {
+            let session = create
+                .session_doc_id
+                .as_deref()
+                .context("client Goal request has no physical session")?;
+            let agent = create
+                .agent_doc_id
+                .as_deref()
+                .context("client Goal request has no physical Agent")?;
+            txn.stage_verified_edit_request(create, graph.clone(), session, agent)
+                .await?
+        }
+        #[cfg(not(feature = "embedded-node"))]
+        {
+            let _ = graph;
+            return Err(
+                gents_store::config_client::ConfigClientError::EmbeddedAccessRequired.into(),
+            );
+        }
     } else {
         match create.admission.kind {
             AgentRequestAdmissionKind::RuntimeInternal => {

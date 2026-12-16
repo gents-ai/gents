@@ -7,15 +7,16 @@ repository.workspace = true
 description = "Configuration documents and desired-state apply for Gents"
 
 [features]
-default = ["skill-import"]
+default = ["embedded-node", "skill-import"]
+embedded-node = ["dep:defra-node", "gents-store/embedded-node"]
 skill-import = ["dep:serde_yaml"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript"]
 live-e2e = ["gents-store/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard"]
-test-fixtures = ["skill-import", "defra-node/http", "test-home-guard", "gents-store/test-fixtures"]
+test-fixtures = ["embedded-node", "skill-import", "defra-node/http", "test-home-guard", "gents-store/test-fixtures"]
 
 [dependencies]
-gents-store = { path = "../gents-store", default-features = false, features = ["native"] }
+gents-store = { path = "../gents-store", default-features = false }
 gents-fs-runner = { path = "../gents-fs-runner" }
 acp.workspace = true
 db.workspace = true
@@ -28,7 +29,7 @@ chrono-tz.workspace = true
 defra-core.workspace = true
 gents-loop.workspace = true
 gents-protocol.workspace = true
-defra-node.workspace = true
+defra-node = { workspace = true, optional = true }
 dirs.workspace = true
 identity.workspace = true
 minijinja.workspace = true

@@ -45,7 +45,6 @@ impl ClientRuntime {
                 store_key_custody: options.store_key_custody,
                 store_key_provider: options.store_key_provider.take(),
             },
-            edge,
         )
         .await?;
         if let Some(stages) = &completed_stage {
@@ -81,7 +80,7 @@ impl ClientRuntime {
             delivery_cancel: Default::default(),
             delivery_lock: Default::default(),
             access_requests: Default::default(),
-            node: journal.node().clone(),
+            edge,
             journal,
             paths,
             options,

@@ -2,16 +2,20 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
+#[cfg(feature = "embedded-node")]
 use anyhow::{Context, Result};
 use bytes::Bytes;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_loop::provider::http::{
     self as http_client, HeaderMap, Request, StreamingResponse, Transport,
 };
 use gents_loop::provider_call::ProviderCall;
 
+use crate::auth::credential::BearerSource;
+#[cfg(feature = "embedded-node")]
 use crate::auth::credential::{
-    classify_oauth_auth_error, resolve_oauth_credential, shared_bearer, AccountPick, BearerSource,
+    classify_oauth_auth_error, resolve_oauth_credential, shared_bearer, AccountPick,
     DbCredentialBearer, OAuthAuthProblem, OAuthCredential, OAuthProduct, OAuthRefreshKind,
 };
 
@@ -217,6 +221,7 @@ where
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn bootstrap_oauth_client(
     node: Arc<EmbeddedNode>,
     node_did: &str,
@@ -230,6 +235,7 @@ pub async fn bootstrap_oauth_client(
         .map_err(Into::into)
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn bootstrap_oauth_client_typed(
     node: Arc<EmbeddedNode>,
     node_did: &str,
@@ -272,7 +278,7 @@ pub(crate) async fn bootstrap_oauth_client_typed(
     Ok((bearer, credential))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests {
     use super::*;
 

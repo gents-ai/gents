@@ -1393,16 +1393,16 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
             )
             .await?,
         );
-        let local = gents_store::config_client::ConfigAccess::local(reopened.node_arc())
-            .execute("{ PendingChatSubmission { _docID } }")
-            .await;
+        let goals = gents_store::client_journal::records::goal::list(
+            reopened.journal_store(),
+            reopened.node_identity().did(),
+        )
+        .await;
         reopened.shutdown().await?;
-        let local = local?;
+        let goals = goals?;
         ensure!(
-            local["data"]["PendingChatSubmission"]
-                .as_array()
-                .is_some_and(|rows| !rows.is_empty()),
-            "ordinary client routes must not replicate raw Goal documents: {local}"
+            !goals.is_empty(),
+            "ordinary client routes must retain Goal caller receipts in the encrypted client journal"
         );
     }
     Ok(())

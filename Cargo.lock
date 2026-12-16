@@ -5518,7 +5518,6 @@ dependencies = [
  "chrono",
  "clap",
  "crypto",
- "defra-node",
  "dirs 7.0.0",
  "edge",
  "futures",
@@ -5580,9 +5579,7 @@ dependencies = [
  "axum",
  "blake3",
  "defra-core",
- "defra-node",
  "dirs 7.0.0",
- "edge",
  "gents-desktop-core",
  "gents-lean-contract",
  "gents-lean-vocab",
@@ -5596,7 +5593,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "ts-rs",
- "workers",
 ]
 
 [[package]]
@@ -5656,7 +5652,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "workers",
 ]
 
 [[package]]
@@ -6300,6 +6295,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "plist",
+ "schema",
  "security-framework",
  "semver 1.0.28",
  "serde",
@@ -6441,6 +6437,7 @@ name = "gents-store"
 version = "1.0.0-rc8"
 dependencies = [
  "acp",
+ "aes-gcm",
  "anyhow",
  "async-stream",
  "async-trait",

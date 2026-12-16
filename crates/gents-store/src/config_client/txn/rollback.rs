@@ -1,24 +1,38 @@
+#[cfg(feature = "embedded-node")]
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::Arc;
+#[cfg(feature = "embedded-node")]
+use std::sync::Mutex as StdMutex;
+#[cfg(feature = "embedded-node")]
 use std::time::Instant;
 
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
+#[cfg(feature = "embedded-node")]
 use futures::future::BoxFuture;
+#[cfg(feature = "embedded-node")]
 use query::TransactionHandle;
+#[cfg(feature = "embedded-node")]
 use tracing::{instrument::WithSubscriber, Instrument};
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 use super::fault_injection::mark_cleanup_scheduled_for_test;
+#[cfg(feature = "embedded-node")]
 use super::gate::{MutationWriteGate, MutationWriteGuard};
+#[cfg(feature = "embedded-node")]
 use super::native::NativeOperationTracker;
+#[cfg(feature = "embedded-node")]
 use super::{
-    embedded_phase_timeout, graphql, retry, ConfigClientError, GraphqlEndpoint, Result,
-    EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT, EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
+    embedded_phase_timeout, EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT,
+    EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
 };
+use super::{graphql, retry, ConfigClientError, GraphqlEndpoint, Result};
+#[cfg(feature = "embedded-node")]
 use crate::config_client::write_telemetry::{record_slow_native_phase, WriteOperation};
 use crate::drop_cleanup::DropCleanup;
 
+#[cfg(feature = "embedded-node")]
 pub(super) async fn cleanup_while_holding_write_gate<G, F, T>(
     write_guard: Option<G>,
     cleanup: F,
@@ -32,6 +46,7 @@ where
 
 // Cleanup owners may drop on threads without a Tokio context, so each retains
 // the runtime that created it.
+#[cfg_attr(not(feature = "embedded-node"), allow(clippy::large_enum_variant))]
 pub(super) enum RollbackOnDrop {
     PackReplay {
         runtime: DropCleanup,
@@ -45,6 +60,7 @@ pub(super) enum RollbackOnDrop {
         client: net::http::Client,
         armed: bool,
     },
+    #[cfg(feature = "embedded-node")]
     Embedded {
         runtime: DropCleanup,
         node: Arc<EmbeddedNode>,
@@ -58,7 +74,7 @@ pub(super) enum RollbackOnDrop {
     },
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub(crate) struct RollbackDropCleanupPause {
     pub(crate) started: Arc<nuclei::sync::Notify>,
     pub(crate) release: Arc<nuclei::sync::Notify>,
@@ -67,9 +83,9 @@ pub(crate) struct RollbackDropCleanupPause {
 impl RollbackOnDrop {
     pub(super) fn disarm(&mut self) {
         match self {
-            Self::Http { armed, .. }
-            | Self::Embedded { armed, .. }
-            | Self::PackReplay { armed, .. } => *armed = false,
+            Self::Http { armed, .. } | Self::PackReplay { armed, .. } => *armed = false,
+            #[cfg(feature = "embedded-node")]
+            Self::Embedded { armed, .. } => *armed = false,
         }
     }
 }
@@ -110,6 +126,7 @@ impl Drop for RollbackOnDrop {
                     }
                 });
             }
+            #[cfg(feature = "embedded-node")]
             Self::Embedded {
                 runtime,
                 node,
@@ -188,6 +205,7 @@ impl Drop for RollbackOnDrop {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) struct EmbeddedOwnerHandles {
     pub(super) node: Arc<EmbeddedNode>,
     pub(super) native_gate: Arc<MutationWriteGate>,
@@ -195,12 +213,14 @@ pub(super) struct EmbeddedOwnerHandles {
     pub(super) cancellation_rollback_scheduled: Arc<AtomicBool>,
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) struct EmbeddedBegin {
     pub(super) read_only: bool,
     pub(super) operation: WriteOperation,
     pub(super) write_guard: Option<MutationWriteGuard>,
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) async fn begin_embedded_owned<F, Fut>(
     handles: EmbeddedOwnerHandles,
     begin: EmbeddedBegin,

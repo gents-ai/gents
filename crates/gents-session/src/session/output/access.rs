@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::output::OutputSource;
 use rapidhash::{HashMapExt, RapidHashMap};
@@ -10,6 +11,7 @@ use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 
 #[derive(Clone, Copy)]
 pub enum ReadAccess<'a, 'txn> {
+    #[cfg(feature = "embedded-node")]
     Node(&'a EmbeddedNode),
     Txn(&'a ConfigApplyTxn<'txn>),
     Config(&'a ConfigAccess),
@@ -169,32 +171,34 @@ impl ReadAccess<'_, '_> {
     }
 
     pub(super) async fn query(self, document: &str, operation: &str) -> Result<serde_json::Value> {
-        let response =
-            match self {
-                Self::Node(node) => {
-                    gents_store::graphql::graphql_response_with_transaction_retry(
-                        node, document, operation,
-                    )
-                    .await?
-                }
-                Self::Txn(txn) => return Ok(txn.execute(document).await?),
-                Self::Config(access) => {
-                    let value = access.execute(document).await?;
-                    anyhow::ensure!(
-                        value.get("errors").is_none_or(|errors| errors.is_null()
+        match self {
+            #[cfg(feature = "embedded-node")]
+            Self::Node(node) => {
+                let response = gents_store::graphql::graphql_response_with_transaction_retry(
+                    node, document, operation,
+                )
+                .await?;
+                anyhow::ensure!(
+                    !response.has_errors(),
+                    "{operation} failed: {:?}",
+                    response.errors
+                );
+                Ok(gents_store::graphql::into_data_envelope(response.data))
+            }
+            Self::Txn(txn) => Ok(txn.execute(document).await?),
+            Self::Config(access) => {
+                let value = access.execute(document).await?;
+                anyhow::ensure!(
+                    value
+                        .get("errors")
+                        .is_none_or(|errors| errors.is_null()
                             || errors.as_array().is_some_and(Vec::is_empty)),
-                        "{operation} failed: {}",
-                        value["errors"]
-                    );
-                    return Ok(value);
-                }
-            };
-        anyhow::ensure!(
-            !response.has_errors(),
-            "{operation} failed: {:?}",
-            response.errors
-        );
-        Ok(gents_store::graphql::into_data_envelope(response.data))
+                    "{operation} failed: {}",
+                    value["errors"]
+                );
+                Ok(value)
+            }
+        }
     }
 }
 

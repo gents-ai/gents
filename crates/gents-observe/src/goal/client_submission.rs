@@ -288,6 +288,7 @@ pub async fn submit_prepared_session_goal_control(
     };
     enum ReceiptWait {
         Graphql(gents_store::config_client::GraphqlSubscription),
+        #[cfg(feature = "embedded-node")]
         Local(gents_store::subscription_source::ChangeSubscription),
     }
     let answered = async {
@@ -302,6 +303,7 @@ pub async fn submit_prepared_session_goal_control(
                         .await?,
                 )
             }
+            #[cfg(feature = "embedded-node")]
             ConfigAccess::Local(_) => {
                 let node = access
                     .local_node()
@@ -342,6 +344,7 @@ pub async fn submit_prepared_session_goal_control(
                         );
                     }
                 }
+                #[cfg(feature = "embedded-node")]
                 ReceiptWait::Local(subscription) => {
                     if subscription.recv().await.is_none() {
                         anyhow::bail!(

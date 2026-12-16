@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
@@ -14,6 +15,7 @@ use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ConfigClientError
 use gents_store::graphql::escape_graphql_string;
 
 use super::queue::{row_queue, RequestQueue};
+#[cfg(feature = "embedded-node")]
 use super::{BackgroundWakeRedriveReport, RequestLifecycle};
 use crate::request::scoped_scan::{collect_scoped_scans, ActorScan};
 
@@ -111,6 +113,7 @@ fn background_wake_retry_key(doc_id: &str) -> String {
     format!("retry:doc:{doc_id}")
 }
 
+#[cfg(feature = "embedded-node")]
 impl RequestLifecycle {
     pub async fn redrive_failed_background_wakeups_with_identities(
         node: &std::sync::Arc<EmbeddedNode>,

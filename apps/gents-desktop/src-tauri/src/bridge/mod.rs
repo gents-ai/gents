@@ -39,15 +39,6 @@ use gents_desktop_bridge::{
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Manager;
 
-/// On a phone the default worker pool starts on the phone's settings before
-/// first use, returned for the app to hold; async I/O runs on `DESKTOP_EDGE`.
-#[cfg(mobile)]
-fn start_phone_runtimes() -> Option<workers::Pool> {
-    gents_desktop_core::client::phone::start_default_pool()
-        .inspect_err(|error| tracing::warn!(%error, "the default worker pool starts on first use"))
-        .ok()
-}
-
 /// The app's Tauri context. It expands once per crate, since it embeds the
 /// macOS Info.plist under a fixed symbol.
 pub(crate) fn context() -> tauri::Context<tauri::Wry> {
@@ -68,8 +59,6 @@ pub fn run() {
     install_runtime();
     #[cfg(target_os = "ios")]
     crate::backup_exclusion::exclude_app_data();
-    #[cfg(mobile)]
-    let phone_pool = start_phone_runtimes();
 
     #[cfg(all(feature = "native-e2e", debug_assertions))]
     let native_e2e = native_e2e_launch();
@@ -126,10 +115,6 @@ pub fn run() {
             #[cfg(all(feature = "native-e2e", debug_assertions))]
             if let Some(launch) = native_e2e {
                 app.manage(launch);
-            }
-            #[cfg(mobile)]
-            if let Some(pool) = phone_pool {
-                app.manage(pool);
             }
             let telemetry_path = app
                 .path()
