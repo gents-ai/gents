@@ -5,7 +5,7 @@ use gents_protocol::{
     },
     request_input::GoalAssignmentInput,
     request_lifecycle::RequestLifecycleState,
-    row::{AgentRequestRow, MailboxItemRow},
+    row::{AgentRequestRow, MailboxItemRow, QuestionRow},
     session::SessionRequestObservation,
 };
 use gents_store::identity::{KeyIdentity, NodeIdentity};
@@ -182,24 +182,43 @@ async fn question_wait_requires_the_authenticated_current_goal_assignment() {
             "wrong-current-request" => latest.request_id = "different-logical-request".into(),
             _ => {}
         }
-        let actual = crate::goal::awaiting_goal_question_ids(
-            &observation,
-            &latest,
-            &requests,
-            std::slice::from_ref(&item),
-            now,
-        );
-        assert_eq!(
-            actual,
-            if matches!(
-                fault,
-                "none" | "foreign-row" | "created-in-turn" | "bound-followup"
-            ) {
-                vec!["question".to_string()]
-            } else {
-                Vec::new()
-            },
-            "{fault}"
-        );
+        let question = QuestionRow {
+            doc_id: "question".into(),
+            question_key: "question".into(),
+            node_did: did.into(),
+            asker_did: "agent".into(),
+            addressee_did: did.into(),
+            status: "open".into(),
+            title: "Next step".into(),
+            question: json!({"prompt": "Next step?", "options": [], "allow_free_text": true})
+                .to_string(),
+            session_id: Some("chat".into()),
+            request_id: item.request_id.clone(),
+            reply_agent_did: Some("agent".into()),
+            created_at: now.to_rfc3339(),
+            updated_at: None,
+        };
+        let expected = if matches!(
+            fault,
+            "none" | "foreign-row" | "created-in-turn" | "bound-followup"
+        ) {
+            vec!["question".to_string()]
+        } else {
+            Vec::new()
+        };
+        for (items, questions) in [
+            (std::slice::from_ref(&item), &[][..]),
+            (&[][..], std::slice::from_ref(&question)),
+        ] {
+            let actual = crate::goal::awaiting_goal_question_ids(
+                &observation,
+                &latest,
+                &requests,
+                items,
+                questions,
+                now,
+            );
+            assert_eq!(actual, expected, "{fault} ({} core)", questions.len());
+        }
     }
 }

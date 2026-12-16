@@ -44,7 +44,11 @@ struct Booted {
 }
 
 async fn boot(test: &str, plan: StreamPlan) -> Booted {
-    let backend = ScriptedBackend::start_with_plans(MODEL, vec![plan]).unwrap();
+    boot_with(test, vec![plan]).await
+}
+
+async fn boot_with(test: &str, plans: Vec<StreamPlan>) -> Booted {
+    let backend = ScriptedBackend::start_with_plans(MODEL, plans).unwrap();
     let db = trial_store(test).await;
     let actors = builder_actors(&db, BACKEND, backend.endpoint(), MODEL, 1).await;
     let agent = fixture_agent(runtime_builder(&db, &actors), &actors, actors.agent_did())
@@ -946,5 +950,149 @@ async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_
     assert_eq!(complete_result["accepted"], true, "{complete_result}");
     assert_eq!(complete_result["status"], "complete", "{complete_result}");
 
+    runtime.shutdown().await;
+}
+
+/// A Goal turn that asks a required question with `ask` holds the Goal: the request `ask`
+/// stamps on the question is the parent the Goal would continue from, so nothing continues from
+/// that turn. The answer's turn is the parent of the next continuation.
+#[nuclei::test(threads = 2)]
+async fn a_goal_turn_that_asks_holds_the_goal_until_the_answer() {
+    use gents_protocol::operations::question::{QuestionListInput, QuestionListScope};
+    use gents_protocol::operations::request::{DeliveryChoice, MessageSendInput};
+    use gents_protocol::question::QuestionResponse;
+    use gents_protocol::request_input::RequestInput;
+    use gents_session::operations::question;
+
+    const MARKER: &str = "choose-pallet-size-goal";
+    const DECISION: &str = "Decision on Pallets";
+    let ask = serde_json::json!({
+        "title": "Pallets",
+        "question": {"prompt": "Which pallet size?", "options": [
+            {"id": "small", "label": "Small"},
+            {"id": "large", "label": "Large"}
+        ]},
+    });
+    let complete = serde_json::json!({"argv": ["update"], "options": {"status": "complete"}});
+    let plans = vec![
+        StreamPlan::current_authored_user(
+            MARKER,
+            vec![
+                StreamResponse::streams(
+                    MARKER,
+                    vec![StreamChunk::tool_call("ask-1", "ask", ask.to_string())],
+                ),
+                StreamResponse::completes(MARKER, ["Asked which pallet size to use."]),
+                StreamResponse::streams(
+                    MARKER,
+                    vec![StreamChunk::tool_call(
+                        "complete-1",
+                        "goal",
+                        complete.to_string(),
+                    )],
+                ),
+                StreamResponse::completes(MARKER, ["Packed the small pallets."]),
+            ],
+        ),
+        StreamPlan::current_authored_user(
+            DECISION,
+            vec![StreamResponse::completes(DECISION, ["Small it is."])],
+        ),
+    ];
+    let Booted {
+        backend,
+        actors,
+        runtime,
+        session,
+        _db,
+    } = boot_with("goal-core-question", plans).await;
+    seed_goal_from_access(
+        &actors.agent_access,
+        actors.node_did(),
+        &session,
+        Some(&format!("{MARKER}: pack the pallets")),
+        Some(GoalStatus::Active),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+
+    let (_, asking) = goal_when(&actors, &session, |_, requests| {
+        requests.len() == 1 && all_terminal(requests)
+    })
+    .await;
+    let asking = &asking[0];
+    let listed = question::list(
+        &actors.fixture.access,
+        &QuestionListInput {
+            node_did: actors.node_did().into(),
+            scope: QuestionListScope::All,
+            limit: 10,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    let asked = &listed[0];
+    assert_eq!(asked.status, "open");
+    assert_eq!(
+        asked.request_id.as_deref(),
+        Some(asking.request_id.as_str()),
+        "ask stamps the Goal turn's request"
+    );
+
+    wait_for_observed_goal_root(&actors, &session).await;
+    let reply = question::prepare_reply(
+        asked,
+        QuestionResponse {
+            option_ids: vec!["small".into()],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let answer = gents::operations::request::send(
+        &actors.fixture.access,
+        &actors.fixture.user,
+        MessageSendInput {
+            node_did: reply.node_did,
+            session_id: Some(reply.session_id),
+            agent_did: Some(reply.agent_did),
+            request_id: Some("goal-core-question-answer".into()),
+            content: reply.content,
+            input: RequestInput {
+                question_reply: Some(reply.question_reply),
+                ..Default::default()
+            },
+            mailbox_item_id: Some(reply.question_doc_id),
+            delivery: DeliveryChoice::Queue,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    let (_, continuations) = goal_when(&actors, &session, |goal, requests| {
+        goal["status"] == "complete" && all_terminal(requests)
+    })
+    .await;
+    let continued_from = |parent: &str| {
+        continuations
+            .iter()
+            .filter(|request| request.runtime_source_request_id.as_deref() == Some(parent))
+            .count()
+    };
+    assert_eq!(continuations.len(), 2, "{continuations:?}");
+    assert_eq!(
+        continued_from(&asking.request_id),
+        0,
+        "the open question held the Goal"
+    );
+    assert_eq!(
+        continued_from(&answer.request_id),
+        1,
+        "the answer's turn continued it"
+    );
+    assert_eq!(backend.observed_requests(DECISION), 1);
     runtime.shutdown().await;
 }
