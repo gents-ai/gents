@@ -17,6 +17,7 @@ deriving instance Lean.ToJson for
   InferenceError,
   InstallRepairBlocker,
   MailboxError,
+  QuestionError,
   McpServiceError,
   RegistryError,
   PackOperation,
@@ -42,6 +43,7 @@ attribute [conformance_function]
   inferenceRecovery
   installRepairBlockerNextCall
   mailboxRecovery
+  questionRecovery
   mcpServiceRecovery
   registryRecovery
   packRecovery

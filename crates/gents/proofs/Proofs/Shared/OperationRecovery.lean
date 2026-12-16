@@ -74,6 +74,7 @@ def validResource : String → Bool
   | "p2p-template"
   | "pack"
   | "profile"
+  | "question"
   | "request"
   | "schedule"
   | "server"
@@ -111,6 +112,7 @@ def validVerbHelpPair : String → String → Bool
   | "profile", "update"
   | "profile", "remove"
   | "profile", "rm"
+  | "question", "answer"
   | "request", "submit"
   | "server", "run"
   | "service", "update-status"
@@ -447,6 +449,23 @@ def mailboxRecovery (error : MailboxError) : NextCall :=
   | .questionChanged | .question | .questionReply => NextCall.inspect "mailbox"
   | .notAQuestion | .needsAnswer => NextCall.verbHelp "mailbox" "reply"
   | .actorRequired | .passthrough => NextCall.resourceHelp "mailbox"
+
+/-! ## Question operations (`operations/question.rs`) -/
+
+inductive QuestionError where
+  | missing
+  | ambiguous
+  | unrouted
+  | response
+  | passthrough
+  deriving DecidableEq, Repr
+
+def questionRecovery (error : QuestionError) : NextCall :=
+  match error with
+  | .missing | .ambiguous => NextCall.list "question"
+  | .unrouted => NextCall.inspect "question"
+  | .response => NextCall.verbHelp "question" "answer"
+  | .passthrough => NextCall.resourceHelp "question"
 
 /-! ## MCP service operations (`operations/mcp_service.rs`) -/
 
@@ -965,6 +984,11 @@ theorem install_repair_blocker_recovery_contract (b : InstallRepairBlocker) :
 /-- Every `mailboxRecovery` output is a well-formed `NextCall`. -/
 theorem mailbox_recovery_well_formed (e : MailboxError) :
     (mailboxRecovery e).wellFormed = true := by
+  cases e <;> decide
+
+/-- Every `questionRecovery` output is a well-formed `NextCall`. -/
+theorem question_recovery_well_formed (e : QuestionError) :
+    (questionRecovery e).wellFormed = true := by
   cases e <;> decide
 
 /-- Every `mcpServiceRecovery` output is a well-formed `NextCall`. -/

@@ -349,3 +349,61 @@ pub(crate) struct MailboxItemArgs {
     #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
     pub(crate) output: OutputFormat,
 }
+
+#[derive(Subcommand)]
+pub(crate) enum QuestionCommand {
+    #[command(about = "List the open questions Agents asked you")]
+    List(QuestionListArgs),
+    #[command(about = "Show one question")]
+    Show(QuestionItemArgs),
+    #[command(about = "Answer a question in the session that asked it")]
+    Answer(QuestionAnswerArgs),
+}
+
+#[derive(clap::Args)]
+pub(crate) struct QuestionAccessArgs {
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long, help = "GraphQL endpoint for a running runtime")]
+    pub(crate) graphql: Option<String>,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct QuestionListArgs {
+    #[command(flatten)]
+    pub(crate) access: QuestionAccessArgs,
+    #[arg(long, help = "Include answered and withdrawn questions")]
+    pub(crate) all: bool,
+    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
+    pub(crate) output: OutputFormat,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct QuestionItemArgs {
+    #[command(flatten)]
+    pub(crate) access: QuestionAccessArgs,
+    #[arg(value_name = "DOC_ID")]
+    pub(crate) doc_id: String,
+    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
+    pub(crate) output: OutputFormat,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct QuestionAnswerArgs {
+    #[command(flatten)]
+    pub(crate) item: QuestionItemArgs,
+    #[arg(
+        long = "option",
+        value_name = "ID",
+        help = "An option to choose (repeat for a multi-select question)"
+    )]
+    pub(crate) options: Vec<String>,
+    #[arg(
+        long,
+        value_name = "TEXT",
+        help = "Free text, where the question allows it"
+    )]
+    pub(crate) text: Option<String>,
+    #[arg(long, help = "Skip an optional question")]
+    pub(crate) skip: bool,
+}

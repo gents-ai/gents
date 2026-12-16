@@ -507,6 +507,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             AutomationCommand::Task { command } => commands::task::dispatch(command).await,
             AutomationCommand::Job { command } => commands::job::dispatch(command).await,
             AutomationCommand::Mailbox { command } => commands::mailbox::dispatch(command).await,
+            AutomationCommand::Question { command } => commands::question::dispatch(command).await,
         },
         Command::Accounts { command } => match command {
             AuthCommand::Login { command } => match command {

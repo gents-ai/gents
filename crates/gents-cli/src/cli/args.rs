@@ -369,6 +369,11 @@ pub(crate) enum AutomationCommand {
         #[command(subcommand)]
         command: MailboxCommand,
     },
+    #[command(about = "List and answer the questions Agents ask you")]
+    Question {
+        #[command(subcommand)]
+        command: QuestionCommand,
+    },
 }
 
 #[derive(Subcommand)]
