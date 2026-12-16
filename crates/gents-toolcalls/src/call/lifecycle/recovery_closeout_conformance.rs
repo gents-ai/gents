@@ -214,8 +214,35 @@ async fn generated_orphan_background_recovery_cases_use_accepted_native_call() {
             ))
             .await
             .unwrap();
+        let parent_state = if input.parent_interrupted {
+            gents_protocol::request_lifecycle::RequestLifecycleState::Interrupted
+        } else if input.parent_terminal {
+            gents_protocol::request_lifecycle::RequestLifecycleState::Completed
+        } else {
+            gents_protocol::request_lifecycle::RequestLifecycleState::Processing
+        };
+        let expected_disposition =
+            gents_session::request::lifecycle::wake_eligibility::completion_wake_disposition(
+                parent_state,
+                true,
+                !input.owner_session_stopped,
+                false,
+                false,
+                false,
+            );
+        let expected_status = match expected_disposition {
+            gents_session::request::lifecycle::wake_eligibility::CompletionWakeDisposition::Wake => {
+                gents_protocol::background_completion::CompletionDelivery::Delivered.render()
+            }
+            gents_session::request::lifecycle::wake_eligibility::CompletionWakeDisposition::SettleWithoutWake(reason) => {
+                gents_protocol::background_completion::CompletionDelivery::SettledWithoutWake {
+                    reason: reason.settlement_reason(),
+                }
+                .render()
+            }
+        };
         assert_eq!(
-            response["data"]["AgentToolCall"][0]["status"], "completed",
+            response["data"]["AgentToolCall"][0]["status"], expected_status,
             "{name}"
         );
         let row = recovered_row(&access, &tool_doc_id).await;
@@ -227,7 +254,13 @@ async fn generated_orphan_background_recovery_cases_use_accepted_native_call() {
             admission.tool.requester_did(),
         )
         .await;
-        assert_eq!(wakes.len(), notifications.len(), "{name}");
+        let expected_wakes = match expected_disposition {
+            gents_session::request::lifecycle::wake_eligibility::CompletionWakeDisposition::Wake => {
+                notifications.len()
+            }
+            gents_session::request::lifecycle::wake_eligibility::CompletionWakeDisposition::SettleWithoutWake(_) => 0,
+        };
+        assert_eq!(wakes.len(), expected_wakes, "{name}");
         let second = ToolCallLifecycle::reconcile_orphaned_background_tools(
             &admission.node,
             &admission.node_did,

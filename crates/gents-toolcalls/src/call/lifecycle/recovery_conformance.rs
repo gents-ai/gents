@@ -87,6 +87,14 @@ pub(super) fn observed_restart(
     };
     let (notification_reason, queue_source, queue_key_prefix) = match (messages, wakes) {
         ([], []) => (None, None, None),
+        ([message], []) => {
+            let reason = message
+                .split_once("<reason>")
+                .and_then(|(_, rest)| rest.split_once("</reason>"))
+                .map(|(reason, _)| reason.to_owned())
+                .expect("restart notification names its reason");
+            (Some(reason), None, None)
+        }
         ([message], [wake]) => {
             let reason = message
                 .split_once("<reason>")
