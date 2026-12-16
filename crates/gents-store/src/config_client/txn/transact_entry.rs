@@ -45,6 +45,7 @@ pub(super) enum TransactionStarter<'a> {
         approval: Option<Arc<super::super::pack_effect::PackInterpreterApproval>>,
         presented: Option<crate::config_client::user_write::PresentedDelegation>,
     },
+    #[cfg(feature = "http-server")]
     VerifiedClientOwnerStaged {
         node: &'a Arc<EmbeddedNode>,
         actor: Did,
@@ -150,6 +151,7 @@ impl<'a> TransactionStarter<'a> {
                     Ok(txn)
                 })
             }
+            #[cfg(feature = "http-server")]
             Self::VerifiedClientOwnerStaged {
                 node,
                 actor,

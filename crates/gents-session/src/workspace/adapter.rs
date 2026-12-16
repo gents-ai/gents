@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::exec::native_spawn::{output_std, spawn_std, status_std};
+use gents_store::native_spawn::{output_std, spawn_std, status_std};
 
 use super::action_plan::CreateWorkspaceAction;
 use super::documents::ProvisioningObservation;

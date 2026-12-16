@@ -12,7 +12,7 @@ anyhow.workspace = true
 thiserror.workspace = true
 async-trait = "0.1"
 blake3 = "1"
-gents-store = { workspace = true }
+gents-store = { path = "../gents-store", default-features = false, features = ["native"] }
 gents-protocol.workspace = true
 defra-node.workspace = true
 dirs.workspace = true

@@ -1,15 +1,23 @@
 use std::sync::{Arc, Mutex};
 
+#[cfg(feature = "http-server")]
 use axum::body::Body;
+#[cfg(feature = "http-server")]
 use axum::extract::{FromRequestParts as _, Request, State};
+#[cfg(feature = "http-server")]
 use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode};
+#[cfg(feature = "http-server")]
 use axum::middleware::Next;
+#[cfg(feature = "http-server")]
 use axum::response::{IntoResponse as _, Response};
 use defra_node::Node as EmbeddedNode;
-use rapidhash::{RapidHashMap, RapidHashSet};
+use rapidhash::RapidHashMap;
+#[cfg(feature = "http-server")]
+use rapidhash::RapidHashSet;
 
 use crate::node_scope::ContextCalls as _;
 
+#[cfg(feature = "http-server")]
 use super::owner_staged_route::OwnerStagedRoute;
 
 /// Header carrying the detached grant's baseline revocation fence epoch over HTTP.
@@ -19,9 +27,13 @@ pub(crate) const DETACHED_GRANT_EPOCH_HEADER: &str = "x-gents-detached-grant-epo
 /// transaction begin.
 pub(crate) const FENCE_EPOCH_HEADER: &str = "x-gents-relationship-fence-epoch";
 
+#[cfg(feature = "http-server")]
 const RELATIONSHIP_PATH: &str = "/api/v0/acp/document/relationship";
+#[cfg(feature = "http-server")]
 const TX_PATH: &str = "/api/v0/tx";
+#[cfg(feature = "http-server")]
 const TX_PREFIX: &str = "/api/v0/tx/";
+#[cfg(feature = "http-server")]
 const MAX_RELATIONSHIP_BODY_BYTES: usize = 64 * 1024;
 
 /// Whether a relationship grant is a detached post-commit completion or an
@@ -80,8 +92,11 @@ struct FenceState {
     revoked_epoch: RapidHashMap<RelationshipTuple, u64>,
     detached_grant_seq: u64,
     last_detached_grant: RapidHashMap<RelationshipTuple, u64>,
+    #[cfg(feature = "http-server")]
     http_tx_begin_seq: RapidHashMap<String, u64>,
+    #[cfg(feature = "http-server")]
     pending_http_tx: RapidHashMap<String, Vec<StagedRevocation>>,
+    #[cfg(feature = "http-server")]
     pending_http_tx_auth_changes: RapidHashSet<String>,
 }
 
@@ -200,6 +215,7 @@ impl RelationshipRevocationFence {
         Arc::clone(&self.gate).lock_owned().await
     }
 
+    #[cfg(feature = "http-server")]
     fn record_http_tx_begin(&self, tx_id: String, begin_seq: u64) {
         self.state
             .lock()
@@ -208,6 +224,7 @@ impl RelationshipRevocationFence {
             .insert(tx_id, begin_seq);
     }
 
+    #[cfg(feature = "http-server")]
     fn stage_http_tx_revocation(&self, tx_id: &str, revocation: StagedRevocation) {
         self.state
             .lock()
@@ -218,6 +235,7 @@ impl RelationshipRevocationFence {
             .push(revocation);
     }
 
+    #[cfg(feature = "http-server")]
     fn stage_http_tx_auth_change(&self, tx_id: &str) {
         self.state
             .lock()
@@ -226,6 +244,7 @@ impl RelationshipRevocationFence {
             .insert(tx_id.to_owned());
     }
 
+    #[cfg(feature = "http-server")]
     fn has_http_tx_revocations(&self, tx_id: &str) -> bool {
         self.state
             .lock()
@@ -235,6 +254,7 @@ impl RelationshipRevocationFence {
             .is_some_and(|staged| !staged.is_empty())
     }
 
+    #[cfg(feature = "http-server")]
     fn take_http_tx_revocations(&self, tx_id: &str) -> (u64, Vec<StagedRevocation>, bool) {
         let mut state = self
             .state
@@ -246,6 +266,7 @@ impl RelationshipRevocationFence {
         (begin_seq, staged, auth_changed)
     }
 
+    #[cfg(feature = "http-server")]
     fn discard_http_tx(&self, tx_id: &str) {
         let mut state = self
             .state
@@ -257,6 +278,7 @@ impl RelationshipRevocationFence {
     }
 }
 
+#[cfg(feature = "http-server")]
 #[derive(serde::Deserialize)]
 struct RelationshipBody {
     collection: String,
@@ -265,6 +287,7 @@ struct RelationshipBody {
     target_actor: String,
 }
 
+#[cfg(feature = "http-server")]
 impl RelationshipBody {
     fn into_tuple(self) -> RelationshipTuple {
         RelationshipTuple {
@@ -276,6 +299,7 @@ impl RelationshipBody {
     }
 }
 
+#[cfg(feature = "http-server")]
 pub(crate) fn parse_detached_epoch(headers: &axum::http::HeaderMap) -> Option<u64> {
     headers
         .get(DETACHED_GRANT_EPOCH_HEADER)
@@ -283,6 +307,7 @@ pub(crate) fn parse_detached_epoch(headers: &axum::http::HeaderMap) -> Option<u6
         .and_then(|value| value.trim().parse::<u64>().ok())
 }
 
+#[cfg(feature = "http-server")]
 pub(super) fn wrap_relationship_fence(
     route: OwnerStagedRoute,
     router: axum::Router,
@@ -293,6 +318,7 @@ pub(super) fn wrap_relationship_fence(
     ))
 }
 
+#[cfg(feature = "http-server")]
 async fn fence_relationship_http(
     State(route): State<OwnerStagedRoute>,
     request: Request,
@@ -366,6 +392,7 @@ async fn fence_relationship_http(
     next.run(request).await
 }
 
+#[cfg(feature = "http-server")]
 async fn handle_http_tx_begin(node: &Arc<EmbeddedNode>, request: Request, next: Next) -> Response {
     let fence = RelationshipRevocationFence::for_node(node);
     let epoch = fence.current_epoch();
@@ -399,6 +426,7 @@ async fn handle_http_tx_begin(node: &Arc<EmbeddedNode>, request: Request, next: 
     Response::from_parts(parts, Body::from(bytes))
 }
 
+#[cfg(feature = "http-server")]
 async fn handle_http_revocation(
     node: &Arc<EmbeddedNode>,
     request: Request,
@@ -465,6 +493,7 @@ async fn handle_http_revocation(
     response
 }
 
+#[cfg(feature = "http-server")]
 async fn handle_http_detached_grant(
     node: &Arc<EmbeddedNode>,
     request: Request,

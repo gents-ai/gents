@@ -7,32 +7,43 @@ repository.workspace = true
 description = "Home state, native service supervision and managed updates for the Gents runtime"
 
 [features]
+default = ["cli", "p2p", "telemetry"]
+cli = ["dep:clap"]
+p2p = ["defra-node/p2p"]
+telemetry = [
+    "dep:opentelemetry",
+    "dep:opentelemetry-http",
+    "dep:opentelemetry-otlp",
+    "dep:opentelemetry_sdk",
+    "dep:tracing-opentelemetry",
+    "dep:gents-session",
+]
 # Debug native desktop acceptance must never address the user's daily service.
 native-e2e = []
 test-home-guard = ["gents-store/test-home-guard"]
 test-fixtures = ["test-home-guard"]
 
 [dependencies]
-defra-node = { workspace = true, features = ["p2p"] }
-gents-observe = { workspace = true }
-gents-store = { workspace = true }
-gents-session = { workspace = true }
+defra-node.workspace = true
+gents-observe = { path = "../gents-observe", default-features = false }
+gents-store = { path = "../gents-store", default-features = false, features = ["native"] }
+gents-session = { path = "../gents-session", default-features = false, optional = true }
 gents-desktop-core.workspace = true
 gents-protocol.workspace = true
 anyhow.workspace = true
 async-trait = "0.1"
 thiserror.workspace = true
 chrono.workspace = true
-clap.workspace = true
+clap = { workspace = true, optional = true }
 edge.workspace = true
 hostname.workspace = true
 net.workspace = true
 nuclei.workspace = true
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
-opentelemetry.workspace = true
-opentelemetry-http.workspace = true
-opentelemetry-otlp.workspace = true
-opentelemetry_sdk.workspace = true
+opentelemetry = { workspace = true, optional = true }
+opentelemetry-http = { workspace = true, optional = true }
+opentelemetry-otlp = { workspace = true, optional = true }
+opentelemetry_sdk = { workspace = true, optional = true }
 plist = "1.8"
 serde.workspace = true
 serde_json.workspace = true
@@ -41,7 +52,7 @@ socket2 = "0.6"
 sha2.workspace = true
 tempfile = "3"
 tracing.workspace = true
-tracing-opentelemetry.workspace = true
+tracing-opentelemetry = { workspace = true, optional = true }
 tracing-subscriber.workspace = true
 url = "2"
 uuid.workspace = true

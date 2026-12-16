@@ -11,6 +11,7 @@ pub mod clients;
 pub mod compaction;
 pub mod connection_fingerprint;
 pub mod inference_observation;
+#[cfg(feature = "provider-clients")]
 pub mod llm;
 pub mod operations;
 pub mod profile_switch;

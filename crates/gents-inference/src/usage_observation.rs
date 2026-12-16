@@ -203,6 +203,7 @@ impl UsageCache {
     }
 
     /// Rotation state of this runtime's Claude accounts, keyed by `credential_id`.
+    #[cfg(feature = "provider-clients")]
     pub(crate) fn claude_accounts(&self) -> &gents_claude::pool::AccountPool<String> {
         &self.claude_accounts
     }
@@ -383,6 +384,7 @@ impl UsageReporter {
     }
 
     /// A reporter for the same account that also feeds rotation for one model family.
+    #[cfg(feature = "provider-clients")]
     pub(crate) fn with_rotation(&self, feed: RotationFeed) -> Arc<Self> {
         Arc::new(Self {
             cache: self.cache.clone(),
@@ -621,10 +623,8 @@ async fn read_account_usage_as(
                     account_usage::grok_billing,
                 ),
                 Kind::ClaudeCliSubscription => (
-                    http.get(&endpoints.claude_usage).header(
-                        "anthropic-beta",
-                        crate::clients::claude_messages::OAUTH_BETA,
-                    ),
+                    http.get(&endpoints.claude_usage)
+                        .header("anthropic-beta", gents_claude::betas::OAUTH),
                     account_usage::claude_oauth_usage,
                 ),
                 // A new provider kind must fail to compile here rather than

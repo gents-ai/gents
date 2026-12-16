@@ -186,7 +186,7 @@ async fn user_signed_node(
     let mut url = url::Url::parse(endpoint.url())?;
     anyhow::ensure!(url.set_scheme("ws").is_ok(), "test endpoint must be HTTP");
     url.set_path(&format!("{}/client-sign", url.path()));
-    let request = defra_http::client_signed::websocket_request(
+    let request = gents_store::config_client::client_signed_socket::websocket_request(
         url.as_str(),
         &endpoint
             .runtime_authorization()
@@ -195,15 +195,17 @@ async fn user_signed_node(
     )?;
     let (socket, _) = gents_store::ws::connect_with_config(
         request,
-        Some(defra_http::client_signed::websocket_config()),
+        Some(gents_store::config_client::client_signed_socket::websocket_config()),
     )
     .await?;
     let query = query::QueryRequest::new(
         "mutation($input: NodeMutationInputArg!) { create_Node(input: $input) { _docID } }",
     )
     .with_variables(json!({"input": input}));
-    let response =
-        defra_http::client_signed::execute_with_socket(socket, query, None, &mut graph).await?;
+    let response = gents_store::config_client::client_signed_socket::execute_with_socket(
+        socket, query, None, &mut graph,
+    )
+    .await?;
     gents_store::graphql::created_doc_id(&serde_json::to_value(response)?, "Node")
         .map_err(Into::into)
 }

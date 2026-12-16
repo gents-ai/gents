@@ -1,12 +1,16 @@
+#[cfg(feature = "provider-clients")]
 use std::future::Future;
 use std::sync::Arc;
 
 use super::controller::PendingCallMetadata;
+#[cfg(feature = "provider-clients")]
 use super::permit::AdmissionPermit;
 use super::AdmissionRegistry;
 use gents_loop::provider_call::admission::AdmissionCallContext;
+#[cfg(feature = "provider-clients")]
 use gents_loop::provider_call::ProviderCall;
 
+#[cfg(feature = "provider-clients")]
 const CANCELLED_BY_INTERRUPT_MSG: &str = "inference cancelled by request interrupt";
 
 /// Admission refused, cancelled, or could not record a provider call.
@@ -15,6 +19,7 @@ const CANCELLED_BY_INTERRUPT_MSG: &str = "inference cancelled by request interru
 pub struct AdmissionError(pub(crate) String);
 
 /// A provider call that did not complete under admission.
+#[cfg(feature = "provider-clients")]
 #[derive(Debug)]
 pub(crate) enum AdmittedCallError<E> {
     Admission(AdmissionError),
@@ -61,6 +66,7 @@ impl<M> AdmittedCompletionModel<M> {
 
     /// Run one provider call under an admission permit, racing the request's
     /// interrupt token. On success the caller owns the permit's terminal.
+    #[cfg(feature = "provider-clients")]
     pub(crate) async fn admit<T, E>(
         &self,
         call: &ProviderCall,

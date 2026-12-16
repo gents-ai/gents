@@ -4,6 +4,7 @@ mod custody;
 mod init_config;
 mod lock;
 mod retire;
+#[cfg(feature = "http-server")]
 mod served;
 mod test_guard;
 
@@ -24,6 +25,7 @@ pub use lock::{
 pub use retire::{
     archive_preflight, home_entries, retire_entries, HomeEntries, RetireDisposition, RetireGroup,
 };
+#[cfg(feature = "http-server")]
 pub use served::{
     agent_routes, HomeRoutes, HomeServing, NodeConfigure, NodeProjection, ServedHome,
     ServedHomeError, ServedNode,

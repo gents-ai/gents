@@ -1,12 +1,16 @@
+#[cfg(feature = "skill-import")]
 use std::path::Path;
 
+#[cfg(feature = "skill-import")]
 use gents_fs_runner::beneath::{Intent, Located};
 
 use gents_protocol::document_query::{fields::skill as fields, Filter, Query, Selection};
 use gents_protocol::operations::document::{
     DocumentDeleteReceipt, DocumentOperationError, DocumentReceipt, OperationActor, WriteMode,
 };
-use gents_protocol::operations::skill::{SkillImportOutcome, SkillOperationError};
+#[cfg(feature = "skill-import")]
+use gents_protocol::operations::skill::SkillImportOutcome;
+use gents_protocol::operations::skill::SkillOperationError;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use serde_json::{json, Map, Value};
 
@@ -14,12 +18,14 @@ use super::write::{candidate_in_txn, publish_in_txn, DocumentWrite};
 use super::OperationFailure;
 use crate::inference_backend::AdvertisedProfilePolicy;
 use crate::patch::{SelfConfigPatch, SelfConfigTarget};
+#[cfg(feature = "skill-import")]
 use crate::skills::import::load_skill_source;
 use crate::{ConfigurationNodeBinding, SkillDocument, SKILL_FIELDS};
 
 pub type SkillFailure = OperationFailure<SkillOperationError>;
 
 /// Lean `DocumentOperations.importOutcome`.
+#[cfg(feature = "skill-import")]
 pub fn decide_import(
     actor: OperationActor,
     inside_tool_root: bool,
@@ -120,6 +126,7 @@ pub fn document_patch(document: &SkillDocument) -> anyhow::Result<SelfConfigPatc
 }
 
 /// How the path of a skill source is admitted before it is read.
+#[cfg(feature = "skill-import")]
 pub enum SkillSourceRoot<'a> {
     /// A User reads any path the process can.
     Unconfined,
@@ -128,6 +135,7 @@ pub enum SkillSourceRoot<'a> {
     ToolRoot(&'a (dyn Fn(&Path) -> anyhow::Result<Located> + Send + Sync)),
 }
 
+#[cfg(feature = "skill-import")]
 impl SkillSourceRoot<'_> {
     fn actor(&self) -> OperationActor {
         match self {
@@ -137,6 +145,7 @@ impl SkillSourceRoot<'_> {
     }
 }
 
+#[cfg(feature = "skill-import")]
 pub struct SkillImport<'a> {
     pub owner: &'a str,
     pub skill_id: &'a str,
@@ -148,6 +157,7 @@ pub struct SkillImport<'a> {
 }
 
 /// Reads one skill directory or `SKILL.md` as `import.root` admits it.
+#[cfg(feature = "skill-import")]
 pub fn load_source(import: &SkillImport<'_>) -> Result<SkillDocument, SkillOperationError> {
     let path = import.source.display().to_string();
     let confined = match &import.root {
@@ -184,6 +194,7 @@ pub fn load_source(import: &SkillImport<'_>) -> Result<SkillDocument, SkillOpera
     Ok(document)
 }
 
+#[cfg(feature = "skill-import")]
 async fn import_in_txn(
     txn: &ConfigApplyTxn<'_>,
     import: &SkillImport<'_>,
@@ -221,6 +232,7 @@ async fn import_in_txn(
 }
 
 /// Imports one skill source as a Skill of `import.owner`.
+#[cfg(feature = "skill-import")]
 pub async fn import(
     access: &ConfigAccess,
     import: &SkillImport<'_>,

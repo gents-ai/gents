@@ -12,15 +12,21 @@ name = "integration"
 path = "tests/integration.rs"
 
 [features]
-default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime"]
+default = ["provider-clients"]
+provider-clients = [
+    "gents-claude/transport",
+    "dep:aws-lc-rs",
+    "dep:opentelemetry",
+    "dep:tracing-opentelemetry",
+]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard"]
-test-fixtures = ["dep:axum", "dep:hyper-util", "gents-loop/test-fixtures", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures"]
+test-fixtures = ["provider-clients", "dep:axum", "dep:hyper-util", "gents-loop/test-fixtures", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures"]
 
 [dependencies]
-gents-store.workspace = true
-gents-documents.workspace = true
+gents-store = { path = "../gents-store", default-features = false, features = ["native"] }
+gents-documents = { path = "../gents-documents", default-features = false }
 acp.workspace = true
 document.workspace = true
 rapidhash = { workspace = true }
@@ -37,17 +43,17 @@ tower-service.workspace = true
 url.workspace = true
 async-stream = "0.3"
 async-trait = "0.1"
-aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"], optional = true }
 base64.workspace = true
 bytes.workspace = true
 chrono.workspace = true
-gents-claude = { workspace = true, features = ["transport"] }
+gents-claude.workspace = true
 gents-loop.workspace = true
 gents-protocol.workspace = true
 defra-node.workspace = true
 futures = "0.3"
 identity.workspace = true
-opentelemetry.workspace = true
+opentelemetry = { workspace = true, optional = true }
 query.workspace = true
 rand.workspace = true
 serde.workspace = true
@@ -56,7 +62,7 @@ sha2.workspace = true
 hmac.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-tracing-opentelemetry.workspace = true
+tracing-opentelemetry = { workspace = true, optional = true }
 uuid.workspace = true
 
 [dev-dependencies]

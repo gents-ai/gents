@@ -9,10 +9,12 @@ mod indexes;
 mod install;
 mod node_policies;
 mod shared_transport;
+#[cfg(feature = "http-server")]
+pub(crate) use shared_transport::ensure_admission_schema;
+pub(crate) use shared_transport::verify_installed_transport;
 #[cfg(test)]
 pub(crate) use shared_transport::HostAdmissionError;
 pub use shared_transport::SharedTransportHome;
-pub(crate) use shared_transport::{ensure_admission_schema, verify_installed_transport};
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "vera")]

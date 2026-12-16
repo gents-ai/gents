@@ -54,7 +54,7 @@ pub(super) fn prepare(
     backup_inventory(&home)?;
     let prior_network = NetworkSettings::read(&home)?;
     let network = prior_network.apply(&args.network);
-    network.validate()?;
+    network.validate_change(&prior_network)?;
     let environment = args
         .environment_file
         .as_deref()

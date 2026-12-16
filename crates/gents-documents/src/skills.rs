@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
+#[cfg(feature = "skill-import")]
 pub mod import;
+#[cfg(feature = "skill-import")]
 pub use import::{parse_skill_md, SkillFrontmatter};
 
 #[derive(Debug, Clone)]

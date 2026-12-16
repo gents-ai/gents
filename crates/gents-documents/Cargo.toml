@@ -7,14 +7,15 @@ repository.workspace = true
 description = "Configuration documents and desired-state apply for Gents"
 
 [features]
-default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime"]
+default = ["skill-import"]
+skill-import = ["dep:serde_yaml"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript"]
 live-e2e = ["gents-store/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard"]
-test-fixtures = ["test-home-guard", "gents-store/test-fixtures"]
+test-fixtures = ["skill-import", "defra-node/http", "test-home-guard", "gents-store/test-fixtures"]
 
 [dependencies]
-gents-store.workspace = true
+gents-store = { path = "../gents-store", default-features = false, features = ["native"] }
 gents-fs-runner = { path = "../gents-fs-runner" }
 acp.workspace = true
 db.workspace = true
@@ -35,7 +36,7 @@ query.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error = "0.1"
-serde_yaml.workspace = true
+serde_yaml = { workspace = true, optional = true }
 schemars = "1"
 sha2.workspace = true
 thiserror.workspace = true
@@ -54,6 +55,7 @@ tempfile = "3"
 libc = "0.2"
 
 [dev-dependencies]
+defra-node = { workspace = true, features = ["http"] }
 gents-claude = { workspace = true, features = ["transport"] }
 gents-documents = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }

@@ -80,7 +80,7 @@ pub enum ConfigClientError {
     #[error("joining client-signed Agent graph preparation: {0}")]
     ClientAgentGraphJoin(String),
     #[error("client-signed Agent conversation failed")]
-    ClientAgentSigning(#[source] Box<defra_http::HttpError>),
+    ClientAgentSigning(#[source] Box<super::client_signed_socket::ClientSignedTransportError>),
     #[error("client-signed Agent connection failed")]
     ClientAgentConnection(#[source] Box<crate::ws::WsConnectError>),
     #[error("client-signed Agent conversation timed out")]

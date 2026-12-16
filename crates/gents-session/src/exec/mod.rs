@@ -1,4 +1,3 @@
-pub mod native_spawn;
 mod output;
 pub mod ownership;
 mod process;
