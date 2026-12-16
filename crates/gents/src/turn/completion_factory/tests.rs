@@ -194,6 +194,25 @@ fn a_narrowing_request_reports_its_own_budget_and_provenance() {
     assert_eq!(config.max_turns, 5, "the loop enforces the narrowed budget");
 }
 
+/// A redrive enforces the budget the first claim pinned: a request whose live
+/// `max_turns` asks for more than the pin still runs under the pin.
+#[test]
+fn a_redrive_enforces_the_pin_its_first_claim_wrote() {
+    let agent = agent_with_retry(CompletionRetryProfileFields::default());
+    let mut request = request();
+    request.input.max_turns = Some(5);
+    request.max_turns = Some(2);
+
+    let budget = request_turn_budget(&agent, &request).unwrap();
+    assert_eq!(budget.turns, 2);
+    let config =
+        loop_config_for_request(&agent, "preamble".to_string(), &request, None, 0, 0).unwrap();
+    assert_eq!(
+        config.max_turns, 2,
+        "the loop enforces the pin, not the request"
+    );
+}
+
 fn agent_with_retry(completion_retry: CompletionRetryProfileFields) -> ResolvedAgent {
     let identity = Arc::new(
         KeyIdentity::load_or_create(

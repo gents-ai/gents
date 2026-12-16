@@ -249,14 +249,17 @@ pub(crate) fn loop_config_for_request(
 }
 
 /// The turns this request runs under and where they came from. The claim pins
-/// the value and the loop enforces it, while the failure reason reports the
-/// provenance, so a reader is told whether the caller or the agent set it.
+/// the value and the loop enforces it, so a redrive enforces the pin its first
+/// claim wrote rather than re-resolving the live request; the failure reason
+/// reports the provenance, so a reader is told whether the caller or the agent
+/// set it.
 pub(crate) fn request_turn_budget(
     agent_config: &ResolvedAgent,
     request: &AgentRequest,
 ) -> anyhow::Result<gents_inference::resolved::TurnBudget> {
     gents_inference::resolved::request_turn_budget(
         request.input.max_turns,
+        request.max_turns,
         gents_inference::resolved::ResolvedMaxTurns {
             value: agent_config.max_turns,
             provenance: agent_config.max_turns_provenance,

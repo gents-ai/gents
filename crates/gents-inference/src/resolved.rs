@@ -427,21 +427,42 @@ pub struct TurnBudget {
     pub provenance: MaxTurnsProvenance,
 }
 
-/// Lean `CompletionBudget.resolve`: absence inherits the agent's ceiling, a
-/// lower request narrows it, a higher request is clamped because the ceiling is
-/// a ceiling rather than a default, and zero admits no dispatch at all, so a
+/// Lean `CompletionBudget.resolve`: a claim's pin, when one was written, is the
+/// budget its redrive enforces, so a ceiling that rose after the claim cannot
+/// widen what the run already ran under; only an unpinned request resolves its
+/// `max_turns`. Resolving one: absence inherits the agent's ceiling, a lower
+/// request narrows it, a higher request is clamped because the ceiling is a
+/// ceiling rather than a default, and zero admits no dispatch at all, so a
 /// request asking for it is refused instead of run to an empty result.
 pub fn request_turn_budget(
     requested: Option<u32>,
+    pinned: Option<i64>,
     ceiling: ResolvedMaxTurns,
 ) -> Result<TurnBudget> {
+    let requested = requested
+        .map(|turns| usize::try_from(turns).context("requested max_turns is out of range"))
+        .transpose()?;
+    if let Some(pinned) = pinned {
+        let pinned = usize::try_from(pinned).context("pinned max_turns is out of range")?;
+        anyhow::ensure!(
+            pinned > 0,
+            "pinned max_turns must be positive: a budget of no turn admits no dispatch"
+        );
+        return Ok(TurnBudget {
+            turns: pinned,
+            provenance: if requested == Some(pinned) {
+                MaxTurnsProvenance::Request
+            } else {
+                ceiling.provenance
+            },
+        });
+    }
     let Some(requested) = requested else {
         return Ok(TurnBudget {
             turns: ceiling.value,
             provenance: ceiling.provenance,
         });
     };
-    let requested = usize::try_from(requested).context("requested max_turns is out of range")?;
     if requested == 0 {
         anyhow::bail!(
             "requested max_turns must be positive: a budget of no turn admits no dispatch"
@@ -1025,7 +1046,10 @@ mod tests {
             let requested = input
                 .requested
                 .map(|turns| u32::try_from(turns).expect("modeled request fits u32"));
-            match request_turn_budget(requested, ceiling) {
+            let pinned = input
+                .pinned
+                .map(|turns| i64::try_from(turns).expect("modeled pin fits i64"));
+            match request_turn_budget(requested, pinned, ceiling) {
                 Ok(budget) => family::Observation {
                     budget: u64::try_from(budget.turns).expect("enforced budget fits u64"),
                     provenance: budget.provenance.into(),

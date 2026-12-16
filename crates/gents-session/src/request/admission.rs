@@ -1101,6 +1101,7 @@ async fn verify_request_input(
     if input.max_turns.is_some_and(|turns| {
         gents_inference::resolved::request_turn_budget(
             Some(turns),
+            None,
             gents_inference::resolved::ResolvedMaxTurns {
                 value: 1,
                 provenance: gents_inference::resolved::MaxTurnsProvenance::Default,
