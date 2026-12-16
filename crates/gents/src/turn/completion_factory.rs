@@ -156,10 +156,11 @@ pub(crate) fn loop_config(
         provider_idle_timeout: settings.provider_idle_timeout,
         deadline: None,
         max_turns: settings.max_turns,
-        // Every request spends its budget's last turn on the wrap-up and ends on
-        // the no-progress streak: the Lean owner fixes both, so neither is a
-        // per-agent setting that could silently differ between requests.
-        summary_at_limit: true,
+        // Lean `CompletionWrapUp.summaryAtLimit`: the wrap-up spends the budget's
+        // last turn asking the run to account for itself, which only the request's
+        // own loop has to do; a one-shot auxiliary run would spend its only turn
+        // on the reminder instead of its task.
+        summary_at_limit: capture_scope == CaptureScopeKind::Inference,
         no_progress_stop: true,
         max_invalid_tool_calls: agent_config.max_invalid_tool_calls,
         repeated_tool_failure_limit: agent_config.repeated_tool_failure_limit,

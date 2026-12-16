@@ -597,6 +597,24 @@ async fn every_loop_config_arms_the_capture_scope_it_was_built_for() {
     .await;
 }
 
+/// The one place the owner's wrap-up rule meets the loop: every scope the
+/// family emits runs through the config the loop is built from.
+#[test]
+fn generated_completion_wrap_up_matches_the_lean_owner() {
+    use gents_lean_vocab::families::completion_wrap_up_summary_at_limit as family;
+
+    let agent = agent_with_retry(CompletionRetryProfileFields::default());
+    family::replay::<ModelScope>(|input| {
+        loop_config(
+            &agent,
+            "preamble".to_string(),
+            0,
+            CaptureScopeKind::from(*input),
+        )
+        .summary_at_limit
+    });
+}
+
 #[test]
 fn service_tier_loop_config_follows_the_lean_model() {
     gents_lean_vocab::families::contracts_service_tier_loop_config::replay(|input| {
@@ -637,6 +655,37 @@ fn service_tier_loop_config_follows_the_lean_model() {
                 .map(str::to_owned),
         }
     });
+}
+
+/// The family names a loop scope by its production label, which is not the
+/// Rust variant's snake_case name.
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+enum ModelScope {
+    #[serde(rename = "inference")]
+    Inference,
+    #[serde(rename = "compaction")]
+    Compaction,
+    #[serde(rename = "compaction_fallback")]
+    CompactionFallback,
+    #[serde(rename = "title")]
+    Title,
+    #[serde(rename = "oneshot")]
+    OneShot,
+    #[serde(rename = "access_review")]
+    AccessReview,
+}
+
+impl From<ModelScope> for CaptureScopeKind {
+    fn from(scope: ModelScope) -> Self {
+        match scope {
+            ModelScope::Inference => Self::Inference,
+            ModelScope::Compaction => Self::Compaction,
+            ModelScope::CompactionFallback => Self::CompactionFallback,
+            ModelScope::Title => Self::Title,
+            ModelScope::OneShot => Self::OneShot,
+            ModelScope::AccessReview => Self::AccessReview,
+        }
+    }
 }
 
 fn calibration_accounting(estimator: &str, estimated: usize, ratio: Option<u64>) -> String {
