@@ -53,14 +53,14 @@ pub enum CompactionFallbackDecision {
 pub fn decide_compaction_persist_fallback(
     stage: CompactionStage,
     failure: CompactionPersistFailure,
-    has_retry_budget: bool,
+    attempt: usize,
     input_fits_hard_window: bool,
 ) -> CompactionFallbackDecision {
     match failure {
         CompactionPersistFailure::Permanent => CompactionFallbackDecision::FailHard,
         CompactionPersistFailure::TransientUncommitted => match stage {
             CompactionStage::Persist => {
-                if has_retry_budget {
+                if attempt < COMPACTION_PERSIST_MAX_RETRIES {
                     CompactionFallbackDecision::RetryPersist
                 } else if input_fits_hard_window {
                     CompactionFallbackDecision::ContinueUncompacted
@@ -78,7 +78,7 @@ pub fn decide_compaction_persist_fallback(
         },
         CompactionPersistFailure::TransientUnknownOutcome => match stage {
             CompactionStage::Persist => {
-                if has_retry_budget {
+                if attempt < COMPACTION_PERSIST_MAX_RETRIES {
                     CompactionFallbackDecision::RetryPersist
                 } else if input_fits_hard_window {
                     CompactionFallbackDecision::ContinueUncompactedUncertain
@@ -335,7 +335,7 @@ async fn reduce_and_rebuild(
                 decide_compaction_persist_fallback(
                     CompactionStage::Compactor,
                     error.persist_failure(),
-                    false,
+                    0,
                     uncompacted_fallback.is_some(),
                 ),
                 CompactionFallbackDecision::ContinueUncompacted
@@ -449,7 +449,7 @@ async fn reduce_and_rebuild(
                     Err(error) => match decide_compaction_persist_fallback(
                         CompactionStage::Persist,
                         error.persist_failure(),
-                        attempt < COMPACTION_PERSIST_MAX_RETRIES,
+                        attempt,
                         uncompacted_fallback.is_some(),
                     ) {
                         CompactionFallbackDecision::RetryPersist => {
@@ -560,7 +560,11 @@ mod persist_fallback_tests {
 
     #[test]
     fn compaction_persist_fallback_follows_the_lean_model() {
-        gents_lean_vocab::families::compaction_durable_reduction_decide_compaction_persist_fallback::replay::<String, String, String>(|input| {
+        gents_lean_vocab::families::contract_cases_compaction_persist_fallback::replay::<
+            String,
+            String,
+            String,
+        >(|input| {
             let stage = match input.stage.as_str() {
                 "compactor" => CompactionStage::Compactor,
                 "persist" => CompactionStage::Persist,
@@ -575,7 +579,7 @@ mod persist_fallback_tests {
             match decide_compaction_persist_fallback(
                 stage,
                 failure,
-                input.has_retry_budget,
+                usize::try_from(input.attempt).unwrap(),
                 input.input_fits_hard_window,
             ) {
                 CompactionFallbackDecision::RetryPersist => "retry_persist",

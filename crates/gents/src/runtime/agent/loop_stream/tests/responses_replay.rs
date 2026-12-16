@@ -307,6 +307,18 @@ async fn real_defra_capture_sink_retries_transient_store_timeout_and_fails_fast_
     assert!(collected.error.is_none(), "{:?}", collected.error);
     assert_eq!(collected.final_text.as_deref(), Some("done"));
     assert_eq!(
+        collected.attempts.len(),
+        1,
+        "expected attempt 0 timeout to be observed and retried once: {:?}",
+        collected.attempts
+    );
+    assert_eq!(collected.attempts[0].attempt, 0);
+    assert!(
+        collected.attempts[0].will_retry,
+        "transient capture timeout must schedule a retry: {:?}",
+        collected.attempts
+    );
+    assert_eq!(
         received.lock().unwrap().len(),
         1,
         "attempt 0 failed in capture before send; attempt 1 succeeded"
@@ -389,6 +401,11 @@ async fn real_defra_capture_sink_retries_transient_store_timeout_and_fails_fast_
     assert!(
         error.contains("integrity") || error.contains("different fact"),
         "unexpected error: {error}"
+    );
+    assert!(
+        collected.attempts.iter().all(|event| !event.will_retry),
+        "permanent capture integrity conflict must fail fast without retrying: {:?}",
+        collected.attempts
     );
     assert_eq!(
         received.lock().unwrap().len(),
