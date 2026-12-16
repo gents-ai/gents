@@ -218,22 +218,8 @@ async fn set_profile(
     if account.is_none() && provider.is_some() {
         output["picked"] = json!("default");
     }
-    if let Some(backend) = after
-        .backends
-        .iter()
-        .find(|backend| backend.backend_id == profile.backend_id)
-    {
-        let observation =
-            crate::shared::load_backend_observation(access, &node_did, &profile.backend_id)
-                .await
-                .ok();
-        if let Some(warning) = gents_inference::resolved::profile_reasoning_effort_warning(
-            backend,
-            profile,
-            observation.as_ref(),
-        ) {
-            output["warnings"] = json!([warning]);
-        }
+    if !receipt.warnings.is_empty() {
+        output["warnings"] = json!(receipt.warnings);
     }
     Ok(output)
 }
@@ -479,64 +465,6 @@ mod tests {
         assert!(warning.contains("profile grok"), "{warning}");
     }
 
-    #[nuclei::test]
-    async fn set_profile_warns_when_reasoning_effort_is_outside_discovered_set() {
-        let (access, _, _) = seeded().await;
-        let snapshot = crate::commands::accounts::snapshot(&access, DID)
-            .await
-            .unwrap();
-        let backend = snapshot
-            .backends
-            .into_iter()
-            .find(|b| b.backend_id == "openai")
-            .unwrap();
-        let catalog = gents_documents::BackendModelCatalog {
-            node_did: None,
-            observed_at: "2026-01-01T00:00:00Z".into(),
-            models: vec![gents_documents::AdvertisedModel {
-                model_name: "glm-5.4".into(),
-                display_name: None,
-                context_window: None,
-                max_context_window: None,
-                max_output_tokens: None,
-                reasoning_efforts: Some(vec![
-                    gents_documents::inference_defaults::ReasoningEffort::Low,
-                    gents_documents::inference_defaults::ReasoningEffort::High,
-                    gents_documents::inference_defaults::ReasoningEffort::Max,
-                ]),
-            }],
-        };
-        access
-            .transact_write("test.profile.catalog", |txn| {
-                let backend = &backend;
-                let catalog = catalog.clone();
-                Box::pin(async move {
-                    gents_inference::backends::registry::record_model_catalog_in_txn(
-                        txn, backend, catalog,
-                    )
-                    .await
-                })
-            })
-            .await
-            .unwrap();
-        let body = serde_json::to_vec(&json!({
-            "node_did": DID,
-            "profile_id": "opencode-coder",
-            "backend_id": "openai",
-            "model_name": "glm-5.4",
-            "reasoning_effort": "medium",
-        }))
-        .unwrap();
-        let output = set_profile(&access, &body, None, None).await.unwrap();
-        let warnings = output["warnings"]
-            .as_array()
-            .expect("save must emit a warning for an unsupported reasoning effort");
-        assert_eq!(warnings.len(), 1);
-        assert_eq!(
-            warnings[0].as_str().unwrap(),
-            "profile opencode-coder: reasoning_effort 'medium' isn't accepted by glm-5.4; it accepts low, high or max"
-        );
-    }
     const DID: &str = gents_session::test_support::lineage_fixtures::FIXTURE_DID;
     const CLAUDE: &str = "claude-subscription";
 

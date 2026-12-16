@@ -63,8 +63,8 @@ pub(crate) async fn ensure_managed_runtime_pairing(
             return Ok::<_, anyhow::Error>(());
         }
         let receipt = if connection.access_request.is_some() {
-            match core.runtime_access_status(&target.node_did).await {
-                Ok(receipt) if receipt.state == ClientAccessState::Pending => receipt,
+            match core.runtime_access_status(&target.node_did).await? {
+                receipt if receipt.state == ClientAccessState::Pending => receipt,
                 _ => core.request_runtime_access(connection).await?,
             }
         } else {

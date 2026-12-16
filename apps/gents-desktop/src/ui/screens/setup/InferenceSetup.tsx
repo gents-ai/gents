@@ -388,7 +388,9 @@ export function InferenceSetup({
       accountRef: oauthAccountRef,
       discovery,
       model,
-      backendName: setupBackendName(form.model).trim(),
+      backendName: form.model.backendNameEdited
+        ? setupBackendName(form.model).trim()
+        : undefined,
       profileName: setupProfileName(form.model).trim(),
       recommendation: selectedRecommendation,
       settings,
@@ -461,11 +463,13 @@ export function InferenceSetup({
       if (!backendName) throw new Error("Backend name is required");
       const profileName = setupProfileName(form.model).trim();
       if (!profileName) throw new Error("Profile name is required");
-      const { profileId, defaultAgentDid } = await persistInference();
+      const plan = await persistInference();
+      const savedBackendName =
+        plan.document.inference_backends?.[0]?.name ?? backendName;
       const snapshot = await waitForSelectedAgent(
-        profileId,
-        defaultAgentDid,
-        backendName,
+        plan.profileId,
+        plan.defaultAgentDid,
+        savedBackendName,
         profileName,
       );
       onDone(snapshot);

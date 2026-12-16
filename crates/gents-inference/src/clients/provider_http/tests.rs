@@ -739,15 +739,18 @@ async fn scripted_backend_400_refusing_reasoning_effort_produces_actionable_mess
     let classified = classify_completion_error(
         &gents_loop::provider::error::StreamingError::Completion(error),
     );
-    let actionable = crate::resolved::actionable_reasoning_effort_error(
-        "opencode-coder",
-        Some(ReasoningEffort::Medium),
-        "glm-5.4",
-        &classified,
-    )
-    .expect("adapter classifier must recognize reasoning_effort 400 refusal");
+    let rejected = classified
+        .report
+        .reasoning_effort_rejected
+        .expect("adapter classifier must recognize reasoning_effort 400 refusal");
+    let accepted = rejected.accepted();
     assert_eq!(
-        actionable,
+        crate::resolved::format_reasoning_effort_rejection(
+            Some("opencode-coder"),
+            Some(ReasoningEffort::Medium),
+            "glm-5.4",
+            &accepted,
+        ),
         "profile opencode-coder: reasoning_effort 'medium' isn't accepted by glm-5.4; it accepts low, high or max"
     );
 }

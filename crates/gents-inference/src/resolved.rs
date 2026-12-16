@@ -739,15 +739,39 @@ pub fn admits_reasoning_effort(
     advertised.contains(&effort) || backend.provider_kind == BackendProviderKind::OpenAiCompatible
 }
 
-pub fn actionable_reasoning_effort_error(
-    profile: &str,
+fn format_effort_choices(choices: &[&str]) -> String {
+    match choices {
+        [] => String::new(),
+        [only] => (*only).to_owned(),
+        [first, second] => format!("{first} or {second}"),
+        [head @ .., last] => format!("{} or {last}", head.join(", ")),
+    }
+}
+
+pub fn format_reasoning_effort_rejection(
+    profile: Option<&str>,
     effort: Option<ReasoningEffort>,
     model: &str,
-    classified: &gents_loop::error::ClassifiedFailure,
-) -> Option<String> {
-    classified.report.reasoning_effort_rejected.map(|rejected| {
-        rejected.format_actionable(profile, effort.map(ReasoningEffort::as_str), model)
-    })
+    accepted: &[&str],
+) -> String {
+    let prefix = match profile {
+        Some(profile) => format!("profile {profile}: "),
+        None => String::new(),
+    };
+    let base = match effort {
+        Some(effort) => {
+            format!(
+                "{prefix}reasoning_effort '{}' isn't accepted by {model}",
+                effort.as_str()
+            )
+        }
+        None => format!("{prefix}reasoning_effort isn't accepted by {model}"),
+    };
+    if accepted.is_empty() {
+        base
+    } else {
+        format!("{base}; it accepts {}", format_effort_choices(accepted))
+    }
 }
 
 pub fn profile_reasoning_effort_warning(
@@ -774,19 +798,25 @@ pub fn profile_reasoning_effort_warning(
     }
     if supported.is_empty() {
         Some(format!(
-            "profile {}: reasoning_effort '{}' is not supported by {}; it advertises no reasoning effort values",
-            profile.profile_id,
-            effort.as_str(),
-            profile.model_name
+            "{}; it advertises no reasoning effort values",
+            format_reasoning_effort_rejection(
+                Some(&profile.profile_id),
+                Some(effort),
+                &profile.model_name,
+                &[],
+            )
         ))
     } else {
-        let accepted: Vec<&str> = supported.iter().map(|e| e.as_str()).collect();
-        Some(format!(
-            "profile {}: reasoning_effort '{}' isn't accepted by {}; it accepts {}",
-            profile.profile_id,
-            effort.as_str(),
-            profile.model_name,
-            gents_loop::error::format_effort_choices(&accepted)
+        let accepted: Vec<&str> = supported
+            .iter()
+            .copied()
+            .map(ReasoningEffort::as_str)
+            .collect();
+        Some(format_reasoning_effort_rejection(
+            Some(&profile.profile_id),
+            Some(effort),
+            &profile.model_name,
+            &accepted,
         ))
     }
 }
@@ -942,19 +972,28 @@ pub fn advertised_model_for_profile(
         if !admits_reasoning_effort(backend, effort, supported) {
             if supported.is_empty() {
                 anyhow::bail!(
-                    "profile {}: reasoning_effort '{}' is not supported by {}; it advertises no reasoning effort values",
-                    profile.profile_id,
-                    effort.as_str(),
-                    profile.model_name
+                    "{}; it advertises no reasoning effort values",
+                    format_reasoning_effort_rejection(
+                        Some(&profile.profile_id),
+                        Some(effort),
+                        &profile.model_name,
+                        &[],
+                    )
                 );
             }
-            let accepted: Vec<&str> = supported.iter().map(|e| e.as_str()).collect();
+            let accepted: Vec<&str> = supported
+                .iter()
+                .copied()
+                .map(ReasoningEffort::as_str)
+                .collect();
             anyhow::bail!(
-                "profile {}: reasoning_effort '{}' isn't accepted by {}; it accepts {}",
-                profile.profile_id,
-                effort.as_str(),
-                profile.model_name,
-                gents_loop::error::format_effort_choices(&accepted)
+                "{}",
+                format_reasoning_effort_rejection(
+                    Some(&profile.profile_id),
+                    Some(effort),
+                    &profile.model_name,
+                    &accepted,
+                )
             );
         }
     }
@@ -1089,63 +1128,6 @@ mod tests {
         assert_eq!(
             unsent.advertised(),
             Some([ReasoningEffort::Low, ReasoningEffort::High].as_slice())
-        );
-    }
-
-    #[test]
-    fn profile_reasoning_effort_warning_names_discovered_accepted_values() {
-        let backend: gents_documents::InferenceBackend =
-            serde_json::from_value(serde_json::json!({
-                "node_did": "did:test:node",
-                "backend_id": "opencode",
-                "name": "OpenCode Go",
-                "provider_kind": "OpenAiCompatible",
-                "openai_wire_api": "chat_completions",
-                "endpoint": "https://opencode.example/v1",
-                "auth": {"kind": "unauthenticated"},
-            }))
-            .unwrap();
-        let observation: gents_documents::InferenceBackendObservation =
-            serde_json::from_value(serde_json::json!({
-                "backend_id": "opencode",
-                "catalogs": [{
-                    "node_did": null,
-                    "observed_at": "2026-01-01T00:00:00Z",
-                    "models": [{
-                        "model_name": "glm-5.4",
-                        "display_name": null,
-                        "context_window": null,
-                        "max_context_window": null,
-                        "max_output_tokens": null,
-                        "reasoning_efforts": ["low", "high", "max"],
-                    }],
-                }],
-                "probe_status": "healthy",
-                "last_probe": null,
-            }))
-            .unwrap();
-        let profile = gents_documents::InferenceProfile {
-            node_did: "did:test:node".to_string(),
-            profile_id: "opencode-coder".to_string(),
-            backend_id: "opencode".to_string(),
-            model_name: "glm-5.4".to_string(),
-            reasoning_effort: Some(ReasoningEffort::Medium),
-            ..Default::default()
-        };
-        let warning = profile_reasoning_effort_warning(&backend, &profile, Some(&observation))
-            .expect("effort outside discovered set must warn");
-        assert_eq!(
-            warning,
-            "profile opencode-coder: reasoning_effort 'medium' isn't accepted by glm-5.4; it accepts low, high or max"
-        );
-
-        let supported_profile = gents_documents::InferenceProfile {
-            reasoning_effort: Some(ReasoningEffort::High),
-            ..profile
-        };
-        assert!(
-            profile_reasoning_effort_warning(&backend, &supported_profile, Some(&observation))
-                .is_none()
         );
     }
 

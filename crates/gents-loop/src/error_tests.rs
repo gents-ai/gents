@@ -337,10 +337,6 @@ fn provider_400_refusing_reasoning_effort_is_classified_with_accepted_values() {
         .reasoning_effort_rejected
         .expect("thinking refusal must be classified");
     assert_eq!(rejected.accepted(), vec!["low", "high", "max"]);
-    assert_eq!(
-        rejected.format_actionable("opencode-coder", Some("medium"), "glm-5.4"),
-        "profile opencode-coder: reasoning_effort 'medium' isn't accepted by glm-5.4; it accepts low, high or max"
-    );
 
     let openai = provider_error(
         r#"Invalid status code 400 Bad Request with message: {"error":{"type":"invalid_request_error","message":"Unsupported value: 'xhigh' is not supported for reasoning_effort. Supported values are: 'low', 'medium', and 'high'."}}"#,
@@ -351,10 +347,6 @@ fn provider_400_refusing_reasoning_effort_is_classified_with_accepted_values() {
         .reasoning_effort_rejected
         .expect("reasoning_effort refusal must be classified");
     assert_eq!(rejected.accepted(), vec!["low", "medium", "high"]);
-    assert_eq!(
-        rejected.format_actionable("default", Some("xhigh"), "gpt-5"),
-        "profile default: reasoning_effort 'xhigh' isn't accepted by gpt-5; it accepts low, medium or high"
-    );
 
     let replayed_thinking = provider_error(
         r#"Claude Messages HTTP 400 Bad Request body={"type":"error","error":{"type":"invalid_request_error","message":"messages.1.content.0: Expected `thinking` or `redacted_thinking`, but found `text`."}}"#,

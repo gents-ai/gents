@@ -128,6 +128,8 @@ pub struct WriteReceipt<D> {
     pub created: bool,
     pub changed: Vec<D>,
     pub doc_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

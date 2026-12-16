@@ -56,7 +56,11 @@ export function backendSubtitle(
     if (b.authKind === "node_oauth_pool") return "Account pool";
     return backendAccount(accounts, b) ? null : sub.title;
   }
-  return endpointHost(b.endpoint);
+  const host = endpointHost(b.endpoint);
+  if (!host) return null;
+  return host.toLowerCase() === (b.name ?? b.backendId).trim().toLowerCase()
+    ? null
+    : host;
 }
 
 export function profileBackend(

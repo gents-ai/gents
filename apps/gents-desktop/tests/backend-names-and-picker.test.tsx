@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
 import { renderIn, testApp } from "./app-fixture";
@@ -155,5 +156,22 @@ describe("OpenAI-compatible backend names, picker hosts, and rename", () => {
         ],
       }),
     );
+  });
+
+  it("surfaces save warnings returned on DesktopClientSnapshot via toast.warning", async () => {
+    const warnSpy = vi.spyOn(toast, "warning");
+    const warning =
+      "profile opencode-coder: reasoning_effort 'medium' isn't accepted by glm-5.4; it accepts low, high or max";
+    const { api, app } = setupApp();
+    const baseSnapshot = await api.fetchDesktopSnapshot();
+    vi.spyOn(api, "applyConfigComponents").mockResolvedValue({
+      ...baseSnapshot,
+      warnings: [warning],
+    });
+    await app.actions.changeConfig("applyConfigComponents", {
+      document: { node: { node_did: NODE_DID } },
+    });
+    expect(warnSpy).toHaveBeenCalledWith(warning);
+    warnSpy.mockRestore();
   });
 });

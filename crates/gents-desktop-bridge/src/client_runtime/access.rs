@@ -126,7 +126,7 @@ impl ClientRuntime {
             retained.node_did != connection.node_did
                 && retained.local_node_home.as_deref() == Some(home_str.as_str())
         }) {
-            self.directory.remove(&stale.node_did).await?;
+            self.forget_runtime(&stale.node_did).await?;
         }
         Ok(connection)
     }

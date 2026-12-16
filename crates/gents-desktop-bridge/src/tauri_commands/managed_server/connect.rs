@@ -5,8 +5,8 @@ use tauri::{AppHandle, Runtime, State};
 
 use super::pairing::enroll_managed_runtime;
 use super::port::{
-    observe_port_readiness, occupied_port_message, status_unreadable_error, user_status_signer,
-    PortReadiness,
+    observe_port_readiness, occupied_port_message, pairing_status_from_denied,
+    status_unreadable_error, user_status_signer, PortReadiness,
 };
 use super::start::reconnect_started_runtime;
 use crate::state::{current_core, DesktopAppState};
@@ -63,7 +63,7 @@ where
         )
     })?;
     let lifecycle = state.managed_server_lifecycle.lock().await;
-    let enrolled = enroll_managed_runtime(&state, core).await;
+    let enrolled = enroll_managed_runtime(&state, core, node_home, &status).await;
     drop(lifecycle);
     enrolled.map_err(|failure| {
         BridgeError::new(
@@ -73,48 +73,6 @@ where
     })?;
     reconnect_started_runtime(&state, &status).await;
     Ok(())
-}
-
-pub(super) async fn pairing_status_from_denied(
-    node_home: &Path,
-    mut public: ManagedServerStatus,
-) -> Result<ManagedServerStatus, BridgeError> {
-    let discovered = gents_observe::client_runtime::discover_standard_runtime(node_home)
-        .await
-        .map_err(|error| BridgeError::untyped(error.to_string()))?;
-    if public
-        .node_did
-        .as_deref()
-        .is_none_or(|did| did.trim().is_empty())
-    {
-        public.node_did = Some(discovered.node_did);
-    }
-    if public
-        .graphql
-        .as_deref()
-        .is_none_or(|url| url.trim().is_empty())
-    {
-        public.graphql = Some(discovered.graphql);
-    }
-    if public
-        .node_name
-        .as_deref()
-        .is_none_or(|name| name.trim().is_empty())
-    {
-        let init_name = std::fs::File::open(gents_store::local::home::init_config_path(node_home))
-            .ok()
-            .and_then(|file| {
-                serde_json::from_reader::<
-                    _,
-                    gents_store::local::home::StoredInitConfig<String, String>,
-                >(file)
-                .ok()
-            })
-            .map(|config| config.node_name)
-            .filter(|name| !name.trim().is_empty());
-        public.node_name = Some(init_name.unwrap_or_else(|| "Local node".to_owned()));
-    }
-    Ok(public)
 }
 
 async fn serving_node(

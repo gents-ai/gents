@@ -104,33 +104,6 @@ pub fn default_backend_name_for_endpoint(endpoint: &str) -> String {
     "Local server".to_owned()
 }
 
-pub fn default_backend_id(name_or_endpoint: &str, fallback: &str) -> String {
-    let source = if name_or_endpoint.contains("://") {
-        default_backend_name_for_endpoint(name_or_endpoint)
-    } else {
-        name_or_endpoint.trim().to_owned()
-    };
-    let mut slug = String::with_capacity(source.len());
-    let mut last_dash = true;
-    for ch in source.chars() {
-        if ch.is_ascii_alphanumeric() {
-            slug.push(ch.to_ascii_lowercase());
-            last_dash = false;
-        } else if !last_dash {
-            slug.push('-');
-            last_dash = true;
-        }
-    }
-    while slug.ends_with('-') {
-        slug.pop();
-    }
-    if slug.is_empty() {
-        fallback.to_owned()
-    } else {
-        slug
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -1219,11 +1192,5 @@ mod tests {
         )
         .unwrap();
         assert_eq!(custom_port.backend_name, "workstation-1:8000");
-
-        assert_eq!(
-            default_backend_id("https://api.example.com/v1", "local"),
-            "api-example-com"
-        );
-        assert_eq!(default_backend_id("OpenCode Go", "local"), "opencode-go");
     }
 }

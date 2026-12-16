@@ -114,12 +114,14 @@ fn stream_failure_reason(
         ),
         _ => {
             let classified = gents_loop::error::classify_loop_failure(failure, error_display);
-            if let Some(actionable) = gents_inference::resolved::actionable_reasoning_effort_error(
-                profile_id.unwrap_or("default"),
-                reasoning_effort,
-                model_name,
-                &classified,
-            ) {
+            if let Some(rejected) = classified.report.reasoning_effort_rejected {
+                let accepted = rejected.accepted();
+                let actionable = gents_inference::resolved::format_reasoning_effort_rejection(
+                    profile_id,
+                    reasoning_effort,
+                    model_name,
+                    &accepted,
+                );
                 format!("agent stream failed: {actionable}")
             } else {
                 format!("agent stream failed: {error_display}")
@@ -584,6 +586,22 @@ pub(super) mod tests {
         assert_eq!(
             reason,
             "agent stream failed: profile opencode-coder: reasoning_effort 'medium' isn't accepted by glm-5.4; it accepts low, high or max"
+        );
+
+        let without_profile = stream_failure_reason(
+            body,
+            &LoopFailureCause::Completion {
+                failure: gents_loop::error::CompletionFailure::Http { status: Some(400) },
+                reason: body.to_owned(),
+            },
+            MaxTurnsProvenance::Default,
+            None,
+            Some(gents_documents::inference_defaults::ReasoningEffort::Medium),
+            "glm-5.4",
+        );
+        assert_eq!(
+            without_profile,
+            "agent stream failed: reasoning_effort 'medium' isn't accepted by glm-5.4; it accepts low, high or max"
         );
     }
 

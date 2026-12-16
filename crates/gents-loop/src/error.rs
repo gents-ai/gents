@@ -493,21 +493,6 @@ impl RejectedReasoningEffort {
             .collect()
     }
 
-    pub fn format_actionable(&self, profile: &str, effort: Option<&str>, model: &str) -> String {
-        let base = match effort {
-            Some(effort) => {
-                format!("profile {profile}: reasoning_effort '{effort}' isn't accepted by {model}")
-            }
-            None => format!("profile {profile}: reasoning_effort isn't accepted by {model}"),
-        };
-        let accepted = self.accepted();
-        if accepted.is_empty() {
-            base
-        } else {
-            format!("{base}; it accepts {}", format_effort_choices(&accepted))
-        }
-    }
-
     fn from_lowercase_text(lower: &str) -> Option<Self> {
         let accepted_mask = accepted_efforts_mask(lower);
         let names_effort_field = [
@@ -552,15 +537,6 @@ impl RejectedReasoningEffort {
         } else {
             None
         }
-    }
-}
-
-pub fn format_effort_choices(choices: &[&str]) -> String {
-    match choices {
-        [] => String::new(),
-        [only] => (*only).to_owned(),
-        [first, second] => format!("{first} or {second}"),
-        [head @ .., last] => format!("{} or {last}", head.join(", ")),
     }
 }
 

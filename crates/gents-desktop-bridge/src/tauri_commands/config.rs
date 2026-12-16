@@ -27,6 +27,31 @@ use crate::types::{
     ToolServiceTestResult, ToolsDeleteRequest, ToolsSaveRequest, TriggerDeleteRequest,
 };
 
+async fn mutate_and_snapshot_with_warnings<R, F, Fut>(
+    app: &AppHandle<R>,
+    state: &State<'_, DesktopAppState>,
+    mutate: F,
+) -> Result<DesktopClientSnapshot, BridgeError>
+where
+    R: Runtime,
+    F: FnOnce(Arc<ClientRuntime>) -> Fut + Send + 'static,
+    Fut: Future<Output = anyhow::Result<Vec<String>>> + Send + 'static,
+{
+    let Some(core) = current_core(state) else {
+        return Err(BridgeError::untyped("desktop client is not running"));
+    };
+    let run_core = Arc::clone(&core);
+    let warnings = run_bridge_on_edge(async move {
+        mutate(run_core)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await?;
+    let mut snapshot = emit_config_update_and_snapshot(app, &core, state).await?;
+    snapshot.warnings = (!warnings.is_empty()).then_some(warnings);
+    Ok(snapshot)
+}
+
 async fn mutate_and_snapshot<R, F, Fut>(
     app: &AppHandle<R>,
     state: &State<'_, DesktopAppState>,
@@ -37,17 +62,11 @@ where
     F: FnOnce(Arc<ClientRuntime>) -> Fut + Send + 'static,
     Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
 {
-    let Some(core) = current_core(state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-    let run_core = Arc::clone(&core);
-    run_bridge_on_edge(async move {
-        mutate(run_core)
-            .await
-            .map_err(BridgeError::classify_transport_error)
+    mutate_and_snapshot_with_warnings(app, state, |core| async move {
+        mutate(core).await?;
+        Ok(Vec::new())
     })
-    .await?;
-    emit_config_update_and_snapshot(app, &core, state).await
+    .await
 }
 
 #[tauri::command]
@@ -164,7 +183,7 @@ pub async fn desktop_inference_profile_save<R>(
 where
     R: Runtime,
 {
-    mutate_and_snapshot(&app, &state, |core| async move {
+    mutate_and_snapshot_with_warnings(&app, &state, |core| async move {
         save_inference_profile_config(core.as_ref(), request).await
     })
     .await
@@ -360,7 +379,7 @@ pub async fn desktop_config_components_apply<R>(
 where
     R: Runtime,
 {
-    mutate_and_snapshot(&app, &state, |core| async move {
+    mutate_and_snapshot_with_warnings(&app, &state, |core| async move {
         crate::commands::apply_config_components(core.as_ref(), request).await
     })
     .await

@@ -101,8 +101,34 @@ struct OpenAiModelRecord {
     max_input_tokens: Option<i64>,
     max_tokens: Option<i64>,
     capabilities: Option<serde_json::Value>,
-    reasoning_efforts: Option<Vec<String>>,
-    supported_reasoning_levels: Option<Vec<serde_json::Value>>,
+    reasoning_efforts: Option<Vec<ReasoningLevelEntry>>,
+    supported_reasoning_levels: Option<Vec<ReasoningLevelEntry>>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ReasoningLevelEntry {
+    Name(String),
+    Object { effort: String },
+}
+
+impl ReasoningLevelEntry {
+    fn as_str(&self) -> &str {
+        match self {
+            Self::Name(value) | Self::Object { effort: value } => value.as_str(),
+        }
+    }
+}
+
+fn parse_reasoning_efforts(
+    entries: &[ReasoningLevelEntry],
+) -> Vec<gents_documents::inference_defaults::ReasoningEffort> {
+    entries
+        .iter()
+        .filter_map(|entry| {
+            gents_documents::inference_defaults::ReasoningEffort::parse(entry.as_str()).ok()
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -149,30 +175,10 @@ impl OpenAiModelRecord {
                     .collect(),
             )
         } else {
-            let parse_effort = |value: &str| {
-                gents_documents::inference_defaults::ReasoningEffort::parse(value).ok()
-            };
             self.reasoning_efforts
-                .as_ref()
-                .map(|efforts| {
-                    efforts
-                        .iter()
-                        .filter_map(|effort| parse_effort(effort))
-                        .collect()
-                })
-                .or_else(|| {
-                    self.supported_reasoning_levels.as_ref().map(|levels| {
-                        levels
-                            .iter()
-                            .filter_map(|entry| {
-                                entry.as_str().or_else(|| {
-                                    entry.get("effort").and_then(serde_json::Value::as_str)
-                                })
-                            })
-                            .filter_map(parse_effort)
-                            .collect()
-                    })
-                })
+                .as_deref()
+                .or(self.supported_reasoning_levels.as_deref())
+                .map(parse_reasoning_efforts)
         };
         let (name, context_window) = (
             if matches!(
@@ -236,7 +242,7 @@ struct ChatGptCodexModelRecord {
     context_window: Option<i64>,
     #[serde(default, deserialize_with = "deserialize_optional_i64_tolerant")]
     max_context_window: Option<i64>,
-    supported_reasoning_levels: Option<Vec<CodexReasoningLevel>>,
+    supported_reasoning_levels: Option<Vec<ReasoningLevelEntry>>,
 }
 
 fn deserialize_optional_i64_tolerant<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
@@ -244,11 +250,6 @@ where
     D: serde::Deserializer<'de>,
 {
     Ok(Option::<serde_json::Value>::deserialize(deserializer)?.and_then(|value| value.as_i64()))
-}
-
-#[derive(Deserialize)]
-struct CodexReasoningLevel {
-    effort: String,
 }
 
 impl ChatGptCodexModelRecord {
@@ -267,14 +268,10 @@ impl ChatGptCodexModelRecord {
             .max_context_window
             .filter(|value| *value > 0)
             .filter(|value| context_window.is_some_and(|default| *value >= default));
-        let reasoning_efforts = self.supported_reasoning_levels.as_ref().map(|levels| {
-            levels
-                .iter()
-                .filter_map(|level| {
-                    gents_documents::inference_defaults::ReasoningEffort::parse(&level.effort).ok()
-                })
-                .collect()
-        });
+        let reasoning_efforts = self
+            .supported_reasoning_levels
+            .as_deref()
+            .map(parse_reasoning_efforts);
         let model_name = self.identifier()?;
         Some(AdvertisedModel {
             model_name,

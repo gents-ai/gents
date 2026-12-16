@@ -391,6 +391,7 @@ mod tests {
                 unkept_changes: Vec::new(),
             }),
             repair_note: None,
+            warnings: None,
         }
     }
 

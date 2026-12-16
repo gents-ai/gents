@@ -391,4 +391,34 @@ theorem credentialed_contact_needs_person_evidence (signer : Signer) (did : Acti
   | person => rfl
   | agent => rw [hk] at h; simp [discoveryAnswer] at h
 
+/-- How a candidate backend's trimmed name compares to other backends on the
+same node (case-insensitively). Empty names skip the uniqueness check; keeping
+the same backend ID is admitted, and stored backends being replaced in the same
+bulk plan are checked through the plan rather than against their pre-plan names. -/
+inductive BackendNameMatch where
+  | empty
+  | unique
+  | sameBackendId
+  | anotherBackendInPlan
+  | anotherStoredBackend
+  | storedBackendReplacedByPlan
+  deriving DecidableEq, Repr
+
+/-- Whether a backend write's name passes per-node uniqueness. -/
+def backendNameAdmitted : BackendNameMatch → Bool
+  | .empty | .unique | .sameBackendId | .storedBackendReplacedByPlan => true
+  | .anotherBackendInPlan | .anotherStoredBackend => false
+
+theorem another_backend_in_plan_refused :
+    backendNameAdmitted .anotherBackendInPlan = false := rfl
+
+theorem another_stored_backend_refused :
+    backendNameAdmitted .anotherStoredBackend = false := rfl
+
+theorem same_backend_id_admitted :
+    backendNameAdmitted .sameBackendId = true := rfl
+
+theorem replaced_stored_backend_admitted :
+    backendNameAdmitted .storedBackendReplacedByPlan = true := rfl
+
 end InferenceOperations

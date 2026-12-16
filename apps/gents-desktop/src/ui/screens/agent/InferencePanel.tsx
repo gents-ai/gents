@@ -10,7 +10,6 @@ import type { ProviderId } from "../setup/inferenceSetupForm";
 import { toast } from "sonner";
 import type { InferenceBackendView } from "@source-inc/gents-desktop-client";
 import {
-  endpointHost,
   projectAgentOperationalStatus,
   selectedNodeReadinessDecision,
 } from "@source-inc/gents-desktop-client";
@@ -30,7 +29,12 @@ import { useApp } from "@/app/AppContext";
 import { useAccounts, useProviderUsage, useSetupCatalog } from "@/hooks/useProviders";
 import { healthy, KINDS, SUBSCRIPTION } from "./inferenceKinds";
 import { UsageSummary, AllProviderLimits } from "./ProviderUsage";
-import { AccountDialogs, backendAccount, type AccountAction } from "./ProviderAccounts";
+import {
+  AccountDialogs,
+  backendAccount,
+  backendSubtitle,
+  type AccountAction,
+} from "./ProviderAccounts";
 import { RenameDialog } from "../AgentsScreen";
 import { BackendEditor } from "./BackendEditor";
 import { addItem, addingFrom } from "./draftItems";
@@ -171,14 +175,6 @@ export function InferencePanel({
       .filter(Boolean)
       .join(" · ");
   };
-  const rowSubtitle = (b: InferenceBackendView) => {
-    if (SUBSCRIPTION[b.providerKind ?? ""]) return undefined;
-    const host = endpointHost(b.endpoint);
-    if (!host) return undefined;
-    return host.toLowerCase() === (b.name ?? b.backendId).trim().toLowerCase()
-      ? undefined
-      : host;
-  };
   return (
     <>
       {accountRecovery && (
@@ -238,7 +234,9 @@ export function InferencePanel({
                 : title;
             })(),
             meta: rowMeta(b),
-            subtitle: rowSubtitle(b),
+            subtitle: SUBSCRIPTION[b.providerKind ?? ""]
+              ? undefined
+              : (backendSubtitle(accounts, b) ?? undefined),
             icon: <ProviderLogo kind={b.providerKind} endpoint={b.endpoint} />,
             badge: healthy(b.probeStatus) ? undefined : (b.probeStatus ?? undefined),
             badgeTone: "bad" as const,

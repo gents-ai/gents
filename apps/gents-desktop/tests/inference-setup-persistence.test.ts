@@ -384,4 +384,92 @@ it("preserves an existing profile name when selecting a different model", () => 
   expect(plan.document.inference_profiles?.[0]?.display_name).toBe(
     existing.display_name,
   );
+  expect(plan.document.inference_backends?.[0]?.name).toBe(
+    deployment.inferenceBackends[0]!.name,
+  );
+});
+
+it("suffixes both backend_id and name when adding a second account for the same provider", () => {
+  const deployment = structuredClone(fixtureDeployment);
+  deployment.inferenceBackends = [
+    {
+      ...deployment.inferenceBackends[0]!,
+      backendId: "anthropic",
+      name: "Anthropic",
+      providerKind: "ClaudeCliSubscription",
+      endpoint: "https://api.anthropic.com",
+      authKind: "node_oauth",
+      accountRef: "acct-1",
+      enabled: true,
+    },
+  ];
+  const plan = buildInferenceSetupPlan({
+    deployment,
+    purpose: "add-backend",
+    provider: "anthropic",
+    apiKey: "",
+    oauth: true,
+    accountRef: "acct-2",
+    discovery: {
+      ...discovery,
+      backendName: "Anthropic",
+      providerKind: "ClaudeCliSubscription",
+      effectiveEndpoint: "https://api.anthropic.com",
+    },
+    model: "claude-sonnet-4-6",
+    recommendation,
+    settings: {
+      contextWindow: "",
+      maxOutputTokens: "",
+      temperature: "",
+      topP: "",
+      reasoningEffort: "",
+      maxConcurrent: "1",
+    },
+  });
+  expect(plan.document.inference_backends?.[0]).toMatchObject({
+    backend_id: "anthropic-2",
+    name: "Anthropic 2",
+  });
+});
+
+it("preserves a renamed backend's custom name when re-running setup without editing the name", () => {
+  const deployment = structuredClone(fixtureDeployment);
+  deployment.inferenceBackends = [
+    {
+      ...deployment.inferenceBackends[0]!,
+      backendId: "opencode-go",
+      name: "My Custom OpenCode",
+      providerKind: "OpenAiCompatible",
+      endpoint: "https://opencode.example.com/v1",
+      enabled: true,
+    },
+  ];
+  const plan = buildInferenceSetupPlan({
+    deployment,
+    purpose: "onboarding",
+    provider: "local",
+    apiKey: "",
+    oauth: false,
+    discovery: {
+      ...discovery,
+      backendName: "opencode.example.com",
+      providerKind: "OpenAiCompatible",
+      effectiveEndpoint: "https://opencode.example.com/v1",
+    },
+    model: "glm-5.4",
+    recommendation,
+    settings: {
+      contextWindow: "",
+      maxOutputTokens: "",
+      temperature: "",
+      topP: "",
+      reasoningEffort: "",
+      maxConcurrent: "1",
+    },
+  });
+  expect(plan.document.inference_backends?.[0]).toMatchObject({
+    backend_id: "opencode-go",
+    name: "My Custom OpenCode",
+  });
 });

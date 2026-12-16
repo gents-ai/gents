@@ -110,16 +110,13 @@ export function buildInferenceSetupPlan({
       backendIsConfigured(backend) &&
       backend.backendId !== sameConnection?.backendId,
   );
-  const resolvedBackendName =
-    backendName?.trim() ||
-    discovery.backendName.trim() ||
-    defaultBackendNameForEndpoint(discovery.effectiveEndpoint);
+  const explicitBackendName = backendName?.trim() || "";
   const baseId =
-    provider === "local" || backendName?.trim()
+    provider === "local" || explicitBackendName
       ? backendIdSlug(
-          backendName?.trim() ||
+          explicitBackendName ||
             endpointHost(discovery.effectiveEndpoint) ||
-            resolvedBackendName,
+            discovery.backendName,
           provider,
         )
       : provider;
@@ -135,6 +132,25 @@ export function buildInferenceSetupPlan({
         )
       ) {
         candidate = `${baseId}-${suffix++}`;
+      }
+      return candidate;
+    })();
+  const preservedName = !addingBackend ? sameConnection?.name?.trim() || "" : "";
+  const resolvedBackendName =
+    explicitBackendName ||
+    preservedName ||
+    (() => {
+      const base = discovery.backendName.trim();
+      const taken = new Set(
+        deployment.inferenceBackends
+          .filter((backend) => backend.backendId !== backendId)
+          .map((backend) => (backend.name ?? "").trim().toLowerCase())
+          .filter(Boolean),
+      );
+      let candidate = base;
+      let suffix = 2;
+      while (taken.has(candidate.toLowerCase())) {
+        candidate = `${base} ${suffix++}`;
       }
       return candidate;
     })();
