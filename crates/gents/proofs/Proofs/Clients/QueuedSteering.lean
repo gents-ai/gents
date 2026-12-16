@@ -72,8 +72,8 @@ theorem agent_steer_does_not_enter_a_later_turn (planned active : Nat)
     (h : planned ≠ active) : agentSteerTargets planned active = false := by
   simp [agentSteerTargets, h]
 
-/-- Earlier compatible steers are consumed in arrival order. An ordinary
-queued turn may be passed by a direct steer without changing its position. -/
+/-- Earlier compatible steers are consumed in arrival order. A readable queued
+turn may be passed by a direct steer without changing its position. -/
 def agentSteerReachable (target : Nat) (inputs : List (Nat × BoundaryInputKind × Bool)) : Bool :=
   let rec walk : List (Nat × BoundaryInputKind × Bool) → Bool
     | [] => false
