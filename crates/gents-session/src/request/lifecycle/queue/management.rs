@@ -154,20 +154,11 @@ pub async fn pending_user_queue_projection(
         .await
 }
 
-fn editable(row: &AgentRequestRow, requester: &str) -> bool {
+fn authored_queued_row(row: &AgentRequestRow, requester: &str) -> bool {
     row.requester_did.as_deref() == Some(requester)
         && (row.admission_kind.as_deref() == Some("client")
             || row.admission_signer_did.as_deref() == Some(requester))
         && gents_store::identity::request_receipt::verify_request_receipt_signature(row).is_ok()
-        && matches!(
-            crate::request::lifecycle::parse_valid_until(
-                row.valid_until.as_deref(),
-                chrono::Utc::now()
-            ),
-            crate::request::lifecycle::TtlOutcome::NotSet
-                | crate::request::lifecycle::TtlOutcome::Live(_)
-        )
-        && row.lifecycle_state == Some(RequestLifecycleState::Pending)
         && row.execution_generation.is_none()
         && row.execution_origin.as_deref() == Some("interactive")
         && row.retry_parent_request.is_none()
@@ -183,6 +174,83 @@ fn editable(row: &AgentRequestRow, requester: &str) -> bool {
                         && queue.interrupted_request_id.is_none()
                 })
         })
+}
+
+fn editable_author(row: &AgentRequestRow, requester: &str) -> bool {
+    authored_queued_row(row, requester)
+        && matches!(
+            crate::request::lifecycle::parse_valid_until(
+                row.valid_until.as_deref(),
+                chrono::Utc::now()
+            ),
+            crate::request::lifecycle::TtlOutcome::NotSet
+                | crate::request::lifecycle::TtlOutcome::Live(_)
+        )
+}
+
+fn editable(row: &AgentRequestRow, requester: &str) -> bool {
+    editable_author(row, requester) && row.lifecycle_state == Some(RequestLifecycleState::Pending)
+}
+
+/// A removal whose selected messages are already interrupted by removal has
+/// reached its postcondition. It names no replacement, so the terminal rows
+/// are the only available evidence; another matching command must not turn
+/// that completed removal into a queue-conflict error.
+pub async fn pending_removal_completed_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+    requester_did: &str,
+    edit: &PendingQueueEdit,
+) -> Result<bool> {
+    if !edit.messages.is_empty() || edit.selected_request_doc_ids.is_empty() {
+        return Ok(false);
+    }
+    let mut selected = rapidhash::RapidHashSet::default();
+    if edit
+        .selected_request_doc_ids
+        .iter()
+        .any(|id| !selected.insert(id.as_str()))
+        || edit
+            .selected_request_doc_ids
+            .iter()
+            .any(|id| !edit.expected_request_doc_ids.contains(id))
+    {
+        return Ok(false);
+    }
+    let rendered = {
+        use gents_protocol::document_query::{
+            fields::agent_request as fields, Filter, Query, Selection,
+        };
+        Query::select(
+            Selection::owned(gents_protocol::request_admission::SIGNED_REQUEST_FIELDS)
+                .field(fields::FAILURE_REASON),
+        )
+        .filter(Filter::eq(fields::NODE_DID, node_did))
+        .filter(Filter::eq(fields::SESSION_ID, session_id))
+        .filter(Filter::any_of(
+            fields::DOC_ID,
+            edit.selected_request_doc_ids.iter().map(String::as_str),
+        ))
+        .render()
+    };
+    let response = txn.run(&rendered).await?;
+    let rows = crate::views::requests::decode_request_rows(
+        response["data"]["AgentRequest"].clone(),
+        |_| None,
+    )
+    .context("decode removed session requests")?;
+    if rows.len() != selected.len() {
+        return Ok(false);
+    }
+    Ok(rows.iter().all(|row| {
+        row.doc_id
+            .as_deref()
+            .is_some_and(|id| selected.contains(id))
+            && authored_queued_row(row, requester_did)
+            && row.lifecycle_state == Some(RequestLifecycleState::Interrupted)
+            && row.failure_reason.as_deref() == Some(REMOVED_REASON)
+    }))
 }
 
 fn selected_group<'a>(
@@ -414,11 +482,25 @@ pub(super) async fn prepare_pending_user_edit_with_deliveries(
         deliveries.is_none_or(|values| values.len() == edit.messages.len()),
         "Replacement delivery count changed."
     );
-    let rows = access
+    let (rows, removal_completed) = access
         .transact_readonly("queue.read_pending_edit", |txn| {
-            Box::pin(async move { pending_in_txn(txn, node_did, session_id).await })
+            Box::pin(async move {
+                let rows = pending_in_txn(txn, node_did, session_id).await?;
+                let removal_completed = pending_removal_completed_in_txn(
+                    txn,
+                    node_did,
+                    session_id,
+                    requester_did,
+                    edit,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>((rows, removal_completed))
+            })
         })
         .await?;
+    if removal_completed {
+        return Ok(Vec::new());
+    }
     let selected = selected_group(&rows, edit, requester_did)?;
     let mut creates = Vec::new();
     for (index, (slot, message)) in selected.iter().zip(&edit.messages).enumerate() {
