@@ -8,10 +8,11 @@ use gents_toolcalls::call::lifecycle::admission_fixture::{
 
 #[nuclei::test(threads = 6)]
 async fn generated_session_message_recovery_cases_use_accepted_call() {
-    use futures::StreamExt;
+    use futures::{FutureExt, StreamExt};
     let cases = gents_lean_vocab::families::recovery_sweeps_session_message::cases();
-    futures::stream::iter(cases)
+    let failures: Vec<String> = futures::stream::iter(cases)
         .map(|case| {
+            let label = case.input.name.clone();
             nuclei::spawn(async move {
                 let input = &case.input;
                 let name = input.name.as_str();
@@ -311,10 +312,19 @@ async fn generated_session_message_recovery_cases_use_accepted_call() {
                     .expect("remove exact recovery fixture");
                 case.check(observed);
             })
+            // A worker's panic is its own case's verdict: awaiting the handle
+            // would unwind the concurrent stream and drop the cases still in
+            // flight unexamined.
+            .join()
+            .map(move |outcome| (label, outcome))
         })
         .buffer_unordered(6)
-        .for_each(|()| async {})
+        .filter_map(|(label, outcome)| async move {
+            outcome.err().map(|error| format!("{label}: {error}"))
+        })
+        .collect::<Vec<_>>()
         .await;
+    assert!(failures.is_empty(), "recovery cases failed: {failures:#?}");
 }
 
 async fn lifecycle_state(
