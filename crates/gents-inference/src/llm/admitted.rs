@@ -3,6 +3,8 @@
 
 use async_stream::try_stream;
 use futures::StreamExt;
+use gents_documents::inference_defaults::ReasoningEffort;
+use gents_loop::error::ProviderReport;
 use gents_loop::provider::completion::{
     CachedInputTokensObservation, CompletionRequest, StreamEnd,
 };
@@ -54,9 +56,73 @@ where
     );
     admitted.model_name = Some(agent.model_name.clone());
     admitted.profile_id = agent.profile_id.clone();
+    admitted.reasoning_effort = agent.sampling.reasoning_effort;
     admitted.separate_reasoning = separate_reasoning;
     admitted.agent_signer = agent.agent_identity.managed_agent_signer();
     admitted
+}
+
+#[derive(Clone)]
+struct EffortRefusalContext {
+    profile_id: String,
+    model_name: String,
+    reasoning_effort: ReasoningEffort,
+}
+
+impl EffortRefusalContext {
+    fn for_model<M>(model: &AdmittedCompletionModel<M>) -> Option<Self> {
+        Some(Self {
+            profile_id: model.profile_id.clone()?,
+            model_name: model.model_name.clone()?,
+            reasoning_effort: model.reasoning_effort?,
+        })
+    }
+}
+
+fn enrich_effort_refusal(
+    context: Option<&EffortRefusalContext>,
+    error: CompletionError,
+) -> CompletionError {
+    let Some(context) = context else {
+        return error;
+    };
+    let provider_text = error.to_string();
+    let Some(rejection) =
+        ProviderReport::classify_failure_text(&provider_text).reasoning_effort_rejected
+    else {
+        return error;
+    };
+    let mut message = format!(
+        "profile {}: reasoning_effort '{}' isn't accepted by {}",
+        context.profile_id,
+        context.reasoning_effort.as_str(),
+        context.model_name,
+    );
+    if let Some(accepted) = format_effort_choices(&rejection.accepted) {
+        message.push_str("; it accepts ");
+        message.push_str(&accepted);
+    }
+    message.push_str(". Provider response: ");
+    message.push_str(&provider_text);
+    CompletionError::ProviderError(message)
+}
+
+fn format_effort_choices(accepted: &[String]) -> Option<String> {
+    match accepted {
+        [] => None,
+        [one] => Some(one.clone()),
+        [first, second] => Some(format!("{first} or {second}")),
+        [head @ .., last] => Some(format!("{} or {last}", head.join(", "))),
+    }
+}
+
+fn map_stream_errors(stream: ModelStream, context: Option<EffortRefusalContext>) -> ModelStream {
+    let Some(context) = context else {
+        return stream;
+    };
+    stream
+        .map(move |item| item.map_err(|error| enrich_effort_refusal(Some(&context), error)))
+        .boxed()
 }
 
 impl<M> ProviderModel for AdmittedCompletionModel<M>
@@ -68,10 +134,20 @@ where
         request: &CompletionRequest,
         call: &ProviderCall,
     ) -> Result<ModelStream, CompletionError> {
+        let context = EffortRefusalContext::for_model(self);
+        let provider_context = context.clone();
+        let inner = &self.inner;
+        let provider = async move {
+            inner
+                .stream(request, call)
+                .await
+                .map_err(|error| enrich_effort_refusal(provider_context.as_ref(), error))
+        };
         let (stream, permit) = self
-            .admit(call, self.inner.stream(request, call))
+            .admit(call, provider)
             .await
             .map_err(admitted_call_error)?;
+        let stream = map_stream_errors(stream, context);
         Ok(hold_stream_guard(stream, permit, self.separate_reasoning))
     }
 }

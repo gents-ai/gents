@@ -324,3 +324,22 @@ fn non_overflow_invalid_and_413_requests_are_not_context_overflows() {
         );
     }
 }
+
+#[test]
+fn reasoning_effort_refusal_records_the_values_the_provider_accepts() {
+    let error = http_error(
+        "400",
+        r#"{"error":{"type":"invalid_request_error","message":"Model does not support disabling thinking. Please use low, high, or max."}}"#,
+    );
+    let classified = crate::provider::error::classify_completion_error(&error);
+    assert_eq!(
+        classified.report.reasoning_effort_rejected,
+        Some(ReasoningEffortRejection {
+            accepted: vec!["low".into(), "high".into(), "max".into()],
+        })
+    );
+    assert!(matches!(
+        classified.error,
+        InferenceError::PermanentFailure { .. }
+    ));
+}

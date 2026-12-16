@@ -731,16 +731,6 @@ pub fn backend_catalog<'a>(
         .flatten())
 }
 
-pub fn admits_reasoning_effort(
-    backend: &gents_documents::InferenceBackend,
-    effort: ReasoningEffort,
-    advertised: &[ReasoningEffort],
-) -> bool {
-    advertised.contains(&effort)
-        || (backend.provider_kind == BackendProviderKind::OpenAiCompatible
-            && crate::backends::setup::is_xai_api_endpoint(&backend.endpoint))
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnsentReasoningEffortReason {
     NoCatalog,
@@ -799,6 +789,37 @@ impl std::fmt::Display for UnsentReasoningEffort {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnadvertisedReasoningEffort {
+    pub profile_id: String,
+    pub model_name: String,
+    pub effort: ReasoningEffort,
+    pub advertised: Vec<ReasoningEffort>,
+}
+
+impl std::fmt::Display for UnadvertisedReasoningEffort {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "profile {}: reasoning_effort '{}' isn't accepted by {}; it accepts {}",
+            self.profile_id,
+            self.effort.as_str(),
+            self.model_name,
+            format_reasoning_effort_choices(&self.advertised),
+        )
+    }
+}
+
+fn format_reasoning_effort_choices(efforts: &[ReasoningEffort]) -> String {
+    let choices: Vec<_> = efforts.iter().map(|effort| effort.as_str()).collect();
+    match choices.as_slice() {
+        [] => "no reasoning effort".to_owned(),
+        [one] => (*one).to_owned(),
+        [first, second] => format!("{first} or {second}"),
+        [head @ .., last] => format!("{} or {last}", head.join(", ")),
+    }
+}
+
 pub fn unsent_reasoning_effort(
     backend: &gents_documents::InferenceBackend,
     profile: &gents_documents::InferenceProfile,
@@ -829,6 +850,27 @@ pub fn unsent_reasoning_effort(
         model_name: profile.model_name.clone(),
         effort,
         reason: unsent_reasoning_effort_reason(model.is_some(), advertised),
+    })
+}
+
+pub fn unadvertised_reasoning_effort(
+    backend: &gents_documents::InferenceBackend,
+    profile: &gents_documents::InferenceProfile,
+    observation: Option<&gents_documents::InferenceBackendObservation>,
+) -> Option<UnadvertisedReasoningEffort> {
+    let effort = profile.reasoning_effort?;
+    let model = backend_catalog(backend, observation)
+        .ok()
+        .flatten()?
+        .models
+        .iter()
+        .find(|model| model.model_name == profile.model_name)?;
+    let advertised = model.reasoning_efforts.as_ref()?;
+    (!advertised.contains(&effort)).then(|| UnadvertisedReasoningEffort {
+        profile_id: profile.profile_id.clone(),
+        model_name: profile.model_name.clone(),
+        effort,
+        advertised: advertised.clone(),
     })
 }
 
@@ -886,15 +928,6 @@ pub fn advertised_model_for_profile(
         "ambiguous advertised model {}",
         profile.model_name
     );
-    if let (Some(effort), Some(supported)) =
-        (profile.reasoning_effort, model.reasoning_efforts.as_ref())
-    {
-        anyhow::ensure!(
-            admits_reasoning_effort(backend, effort, supported),
-            "model {} does not advertise selected reasoning effort {effort:?}",
-            profile.model_name
-        );
-    }
     validate_advertised_context_override(profile, model)?;
     Ok(Some(model.clone()))
 }
@@ -1027,6 +1060,59 @@ mod tests {
             unsent.advertised(),
             Some([ReasoningEffort::Low, ReasoningEffort::High].as_slice())
         );
+    }
+
+    #[test]
+    fn an_effort_outside_the_discovered_set_names_the_accepted_values() {
+        let backend: gents_documents::InferenceBackend =
+            serde_json::from_value(serde_json::json!({
+                "node_did": "did:test:node",
+                "backend_id": "opencode",
+                "name": "OpenCode Go",
+                "provider_kind": "OpenAiCompatible",
+                "endpoint": "https://opencode.example/v1",
+                "auth": {"kind": "unauthenticated"},
+            }))
+            .unwrap();
+        let observation: gents_documents::InferenceBackendObservation =
+            serde_json::from_value(serde_json::json!({
+                "backend_id": "opencode",
+                "catalogs": [{
+                    "node_did": null,
+                    "observed_at": "2026-01-01T00:00:00Z",
+                    "models": [{
+                        "model_name": "glm-5.4",
+                        "display_name": null,
+                        "context_window": null,
+                        "max_context_window": null,
+                        "max_output_tokens": null,
+                        "reasoning_efforts": ["low", "high", "max"],
+                    }],
+                }],
+                "probe_status": null,
+                "last_probe": null,
+            }))
+            .unwrap();
+        let profile = gents_documents::InferenceProfile {
+            node_did: "did:test:node".to_string(),
+            profile_id: "opencode-coder".to_string(),
+            backend_id: "opencode".to_string(),
+            model_name: "glm-5.4".to_string(),
+            reasoning_effort: Some(ReasoningEffort::Medium),
+            ..Default::default()
+        };
+        let warning = unadvertised_reasoning_effort(&backend, &profile, Some(&observation))
+            .expect("medium is outside the discovered set");
+        assert_eq!(
+            warning.to_string(),
+            "profile opencode-coder: reasoning_effort 'medium' isn't accepted by glm-5.4; \
+             it accepts low, high or max"
+        );
+        let supported = gents_documents::InferenceProfile {
+            reasoning_effort: Some(ReasoningEffort::High),
+            ..profile
+        };
+        assert!(unadvertised_reasoning_effort(&backend, &supported, Some(&observation)).is_none());
     }
 
     #[test]

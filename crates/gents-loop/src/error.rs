@@ -370,9 +370,12 @@ fn classify_cause(
 /// status alone never reports one. Anthropic refuses a model the account must
 /// buy usage credits for with a 429 `rate_limit_error` whose
 /// `error.details.error_code` is `credits_required`, within the body prefix
-/// the Claude Messages transport keeps. This is the one reader of that text;
-/// the loop decides on the report.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// the Claude Messages transport keeps. An OpenAI-compatible provider refuses
+/// an unsupported reasoning effort with a 400 whose message says the model
+/// does not support disabling thinking and names the accepted values after
+/// `Please use`. This is the one reader of that text; the loop decides on the
+/// report.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProviderReport {
     pub context_overflow: Option<ContextOverflow>,
     /// A 400 for a tool call whose JSON the provider could not parse.
@@ -383,6 +386,7 @@ pub struct ProviderReport {
     /// refusal, so it is permanent and never resampled.
     pub refusal: bool,
     pub reasoning_rejected: bool,
+    pub reasoning_effort_rejected: Option<ReasoningEffortRejection>,
     pub permanent_status: bool,
     pub rejected_credentials_or_request: bool,
     /// The provider serves this model only once the account buys usage
@@ -433,6 +437,11 @@ impl ProviderReport {
                 || (lower.contains("encrypted")
                     && (lower.contains("could not be decrypted")
                         || lower.contains("could not be verified"))),
+            reasoning_effort_rejected: lower.contains("does not support disabling thinking").then(
+                || ReasoningEffortRejection {
+                    accepted: accepted_efforts_after(&lower, "please use"),
+                },
+            ),
             permanent_status: PERMANENT_HTTP_STATUSES
                 .iter()
                 .any(|status| has_status(*status)),
@@ -450,6 +459,25 @@ impl ProviderReport {
             account_limited: false,
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReasoningEffortRejection {
+    pub accepted: Vec<String>,
+}
+
+fn accepted_efforts_after(text: &str, marker: &str) -> Vec<String> {
+    let Some((_, rest)) = text.split_once(marker) else {
+        return Vec::new();
+    };
+    let list = rest.split(['.', '\n']).next().unwrap_or_default().trim();
+    let list = list.strip_prefix("one of:").unwrap_or(list).trim();
+    let list = list.strip_prefix("one of ").unwrap_or(list);
+    list.split([',', ' ', '\t'])
+        .map(|word| word.trim_matches(|character: char| !character.is_ascii_alphanumeric()))
+        .filter(|word| !word.is_empty() && !matches!(*word, "or" | "and"))
+        .map(str::to_owned)
+        .collect()
 }
 
 const CONTEXT_OVERFLOW_MARKERS: &[&str] = &[

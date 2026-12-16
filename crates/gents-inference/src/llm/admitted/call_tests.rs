@@ -106,3 +106,25 @@ async fn codex_calls_sharing_an_affinity_carry_its_session_and_retained_turn_sta
         Some("turn-1")
     );
 }
+
+#[test]
+fn effort_refusal_names_the_profile_field_and_accepted_values() {
+    let context = super::EffortRefusalContext {
+        profile_id: "opencode-coder".into(),
+        model_name: "glm-5.4".into(),
+        reasoning_effort: gents_documents::inference_defaults::ReasoningEffort::Medium,
+    };
+    let error = gents_loop::provider::error::CompletionError::ProviderError(
+        "Invalid status code 400 Bad Request with message: \
+         Model does not support disabling thinking. Please use low, high, or max."
+            .into(),
+    );
+    let message = super::enrich_effort_refusal(Some(&context), error).to_string();
+    assert!(
+        message.contains(
+            "profile opencode-coder: reasoning_effort 'medium' isn't accepted by glm-5.4; \
+             it accepts low, high or max"
+        ),
+        "{message}"
+    );
+}

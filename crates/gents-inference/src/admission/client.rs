@@ -37,6 +37,7 @@ pub struct AdmittedCompletionModel<M> {
     connection: Arc<str>,
     pub(crate) model_name: Option<String>,
     pub(crate) profile_id: Option<String>,
+    pub(crate) reasoning_effort: Option<gents_documents::inference_defaults::ReasoningEffort>,
     /// The agent's rate-limit wait cap, which the owned loop driving this
     /// model holds; each call's permit records its provider-limit verdict
     /// under it.
@@ -58,6 +59,7 @@ impl<M> AdmittedCompletionModel<M> {
             connection: connection.into(),
             model_name: None,
             profile_id: None,
+            reasoning_effort: None,
             max_rate_limit_wait,
             separate_reasoning: false,
             agent_signer: None,

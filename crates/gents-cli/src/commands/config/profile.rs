@@ -18,15 +18,17 @@ pub(super) async fn inference_profile_set(args: InferenceProfileSetArgs) -> Resu
         std::fs::read(&args.file).with_context(|| format!("reading {}", args.file.display()))?;
     let (access, _) =
         crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    crate::print_json(
-        &set_profile(
-            &access,
-            &contents,
-            args.account.as_deref(),
-            args.provider.as_deref(),
-        )
-        .await?,
+    let (output, warning) = set_profile(
+        &access,
+        &contents,
+        args.account.as_deref(),
+        args.provider.as_deref(),
     )
+    .await?;
+    if let Some(warning) = warning {
+        eprintln!("warning: {warning}");
+    }
+    crate::print_json(&output)
 }
 
 pub(super) async fn profile_set_account(args: InferenceProfileSetAccountArgs) -> Result<()> {
@@ -120,7 +122,7 @@ async fn set_profile(
     contents: &[u8],
     account: Option<&str>,
     provider: Option<&str>,
-) -> Result<Value> {
+) -> Result<(Value, Option<String>)> {
     let fail = |error| InferenceFailure::new(error, InferenceDocument::Profile, "update");
     let mut value: Value =
         serde_json::from_slice(contents).context("decoding canonical InferenceProfile document")?;
@@ -214,7 +216,8 @@ async fn set_profile(
     if account.is_none() && provider.is_some() {
         output["picked"] = json!("default");
     }
-    Ok(output)
+    let warning = profile_effort_warning_for_profile(access, &node_did, profile).await;
+    Ok((output, warning))
 }
 
 async fn set_account(
@@ -419,6 +422,14 @@ pub(super) async fn profile_effort_warning(
     row.as_object_mut()?.remove("_docID");
     row.as_object_mut()?.remove("account");
     let profile: InferenceProfile = gents_documents::decode_desired_state_document(&row).ok()?;
+    profile_effort_warning_for_profile(access, node_did, &profile).await
+}
+
+async fn profile_effort_warning_for_profile(
+    access: &crate::config_writes::ConfigAccess,
+    node_did: &str,
+    profile: &InferenceProfile,
+) -> Option<String> {
     profile.reasoning_effort?;
     let backend = super::crud::load_one(
         access,
@@ -433,8 +444,16 @@ pub(super) async fn profile_effort_warning(
         crate::shared::load_backend_observation(access, node_did, &profile.backend_id)
             .await
             .ok();
-    gents_inference::resolved::unsent_reasoning_effort(&backend, &profile, observation.as_ref())
+    gents_inference::resolved::unsent_reasoning_effort(&backend, profile, observation.as_ref())
         .map(|unsent| unsent.to_string())
+        .or_else(|| {
+            gents_inference::resolved::unadvertised_reasoning_effort(
+                &backend,
+                profile,
+                observation.as_ref(),
+            )
+            .map(|unadvertised| unadvertised.to_string())
+        })
 }
 
 #[cfg(test)]
@@ -690,7 +709,7 @@ mod tests {
             .await
             .unwrap();
 
-        let output = set_profile(&access, &file("new-p", None), Some("label-b"), Some(CLAUDE))
+        let (output, _) = set_profile(&access, &file("new-p", None), Some("label-b"), Some(CLAUDE))
             .await
             .unwrap();
         assert_eq!(output["backend_id"], json!(b_backend));
@@ -714,13 +733,13 @@ mod tests {
     #[nuclei::test]
     async fn set_with_a_provider_picks_the_default_account_and_says_so() {
         let (access, b_backend, _) = seeded().await;
-        let output = set_profile(&access, &file("new-p", None), None, Some(CLAUDE))
+        let (output, _) = set_profile(&access, &file("new-p", None), None, Some(CLAUDE))
             .await
             .unwrap();
         assert_eq!(output["backend_id"], json!("claude"));
         assert_eq!(output["picked"], json!("default"));
         disable(&access, &original_id()).await;
-        let output = set_profile(&access, &file("new-q", None), None, Some(CLAUDE))
+        let (output, _) = set_profile(&access, &file("new-q", None), None, Some(CLAUDE))
             .await
             .unwrap();
         assert_eq!(
@@ -731,6 +750,61 @@ mod tests {
         assert_eq!(
             output["account"],
             json!({"label": "label-b", "state": "enabled"})
+        );
+    }
+
+    #[nuclei::test]
+    async fn set_profile_warns_when_the_discovered_model_does_not_accept_the_effort() {
+        let (access, _, _) = seeded().await;
+        let backend_value =
+            super::super::crud::load_one(&access, super::super::crud::BACKEND_SPEC, DID, "openai")
+                .await
+                .unwrap();
+        let backend: gents_documents::InferenceBackend =
+            gents_documents::InferenceBackend::from_value(&backend_value).unwrap();
+        let catalog: gents_documents::BackendModelCatalog = serde_json::from_value(json!({
+            "node_did": null,
+            "observed_at": "2026-01-01T00:00:00Z",
+            "models": [{
+                "model_name": "model-x",
+                "display_name": null,
+                "context_window": null,
+                "max_context_window": null,
+                "max_output_tokens": null,
+                "reasoning_efforts": ["low", "high", "max"],
+            }],
+        }))
+        .unwrap();
+        access
+            .transact_write("test.profile.set.effort_catalog", |txn| {
+                let backend = &backend;
+                let catalog = catalog.clone();
+                Box::pin(async move {
+                    gents_inference::backends::registry::record_model_catalog_in_txn(
+                        txn, backend, catalog,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+        let mut value: Value = serde_json::from_slice(&file("codex", Some("openai"))).unwrap();
+        value["reasoning_effort"] = json!("medium");
+        let (output, warning) =
+            set_profile(&access, &serde_json::to_vec(&value).unwrap(), None, None)
+                .await
+                .unwrap();
+        assert_eq!(output["profile_id"], json!("codex"));
+        assert_eq!(
+            warning.as_deref(),
+            Some(
+                "profile codex: reasoning_effort 'medium' isn't accepted by model-x; \
+                 it accepts low, high or max"
+            )
+        );
+        assert_eq!(
+            stored(&access, "codex").await.unwrap().reasoning_effort,
+            Some(gents_documents::inference_defaults::ReasoningEffort::Medium)
         );
     }
 
