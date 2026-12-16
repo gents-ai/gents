@@ -417,9 +417,9 @@ theorem renewalRetryDelayMs_lt_remaining (duration remaining : Nat) (attempt jit
   exact Nat.lt_of_le_of_lt (Nat.min_le_right _ _) (by omega)
 
 /-- Expired-lease terminal recovery atomically transitions the request to its
-terminal state (`failed` or `interrupted`) with a fresh terminal generation,
-releasing active lease ownership for both the expired generation and the fresh
-generation so session and workspace follow-ups can be claimed immediately. -/
+terminal state (`failed` or `interrupted`) with a fresh terminal generation and
+neither the expired nor the fresh generation remains admitted on the mutation
+write gate. -/
 theorem expired_recovery_terminal_releases_active_lease
     (pre post : World Generation) (expected freshGen : Generation) (outcome : Outcome)
     (h : step? pre (.recoverExpiredTerminal .mutationWriteGate expected freshGen outcome) = some post) :

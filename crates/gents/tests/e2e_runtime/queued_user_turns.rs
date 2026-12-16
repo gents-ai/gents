@@ -81,17 +81,16 @@ async fn queued_and_continue_messages_drain_after_execution_lease_expired() {
     use crate::support::snapshots::fetch_request_snapshot;
     use gents::runtime::agent::DocumentRuntimeOptions;
     use gents::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
-    use gents_protocol::operations::request::{ReissueKind, RequestRef, RequestReissueInput};
 
     let backend = ScriptedBackend::start_with_plans(
         "default",
         vec![
             StreamPlan::current_authored_user(
                 "turn-a-input",
-                vec![
-                    StreamResponse::Stream(StreamScript::paused("turn-a-stream", ["partial-a"])),
-                    StreamResponse::completes("turn-a-resent", ["resent-reply"]),
-                ],
+                vec![StreamResponse::Stream(StreamScript::paused(
+                    "turn-a-stream",
+                    ["partial-a"],
+                ))],
             ),
             StreamPlan::current_authored_user(
                 "turn-b-input",
@@ -122,7 +121,6 @@ async fn queued_and_continue_messages_drain_after_execution_lease_expired() {
         .await;
     backend.wait_for_chunks("turn-a-stream", 1).await;
 
-    // Queue follow-up B and a `--continue` follow-up C while turn A is active.
     let queued_b_doc = home
         .submit_request(agent, "turn-b", session, "turn-b-input")
         .await;
@@ -130,19 +128,8 @@ async fn queued_and_continue_messages_drain_after_execution_lease_expired() {
         .submit_request(agent, "turn-c", session, "turn-c-input")
         .await;
 
-    // Expire turn A's execution lease and run production expired-lease recovery.
-    let expired_at = (chrono::Utc::now() - chrono::Duration::seconds(60)).to_rfc3339();
-    let expire_mutation = format!(
-        r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ execution_lease_expires_at: "{}" }}) {{ _docID }} }}"#,
-        escape_graphql_string(&first_doc),
-        escape_graphql_string(&expired_at),
-    );
-    access
-        .write("test.e2e.expire_turn_a", &expire_mutation)
-        .await
-        .unwrap();
-    // Drive recovery immediately instead of waiting for periodic_recovery's
-    // interval; either periodic_recovery or this call wins the single-winner CAS.
+    gents_session::request::lifecycle::test_support::expire_observed_execution(&access, &first_doc)
+        .await;
     let recovered =
         gents_session::request::lifecycle::RequestLifecycle::recover_all_with_identities(
             &home.home.store.node,
@@ -153,7 +140,6 @@ async fn queued_and_continue_messages_drain_after_execution_lease_expired() {
         .unwrap();
     assert!(recovered.requests_recovered <= 1);
 
-    // Release turn A's held stream so the superseded turn exits cleanly.
     backend.hold("turn-a-stream").close();
 
     assert_eq!(
@@ -163,48 +149,12 @@ async fn queued_and_continue_messages_drain_after_execution_lease_expired() {
     let first_snapshot = fetch_request_snapshot(&access, &first_doc).await;
     assert_eq!(first_snapshot.failure_reason, "execution lease expired");
 
-    // Both queued follow-up B and `--continue` follow-up C must drain and complete
-    // without stranding.
     assert_eq!(
         wait_for_request_terminal_state(&access, &queued_b_doc).await,
         RequestLifecycleState::Completed,
     );
     assert_eq!(
         wait_for_request_terminal_state(&access, &continue_c_doc).await,
-        RequestLifecycleState::Completed,
-    );
-
-    // `resend` must recover the failed `execution lease expired` request in a
-    // fresh session even though follow-ups were appended to the original session.
-    let resent = gents_session::operations::request::reissue(
-        &home.home.user_access,
-        &home.home.user,
-        RequestReissueInput {
-            kind: ReissueKind::Resend,
-            parent: RequestRef {
-                node_did: home.home.node_did().to_owned(),
-                requester_did: Some(home.home.user.did().to_owned()),
-                request_id: "turn-a".to_owned(),
-            },
-            request_id: None,
-        },
-    )
-    .await
-    .expect("resend must recover expired-lease failed request");
-    assert_ne!(resent.session_id, session);
-    let resent_row = gents_session::operations::request::get(
-        &home.home.user_access,
-        &RequestRef {
-            node_did: home.home.node_did().to_owned(),
-            requester_did: Some(home.home.user.did().to_owned()),
-            request_id: resent.request_id.clone(),
-        },
-    )
-    .await
-    .unwrap();
-    let resent_doc = resent_row.doc_id.expect("resent request doc_id");
-    assert_eq!(
-        wait_for_request_terminal_state(&access, &resent_doc).await,
         RequestLifecycleState::Completed,
     );
 

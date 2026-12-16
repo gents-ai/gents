@@ -11,9 +11,9 @@ use gents_store::identity::NodeIdentity;
 
 use super::{fresh_id, read, reissue_decision, rfc3339, target};
 use crate::request::lifecycle::{
-    build_signed_client_request, client_request_key, held_client_request, reconcile_client_retry,
-    send_client_request, send_client_retry, ClientRequestScope, ExecutionOrigin, RequestIdentity,
-    RequestSigner, RequestSpec, RetryLink,
+    build_signed_client_request, reconcile_client_retry, send_client_retry,
+    send_client_retry_with_files, ExecutionOrigin, RequestIdentity, RequestSigner, RequestSpec,
+    RetryLink,
 };
 use crate::session::attachments::read_attachment;
 
@@ -65,10 +65,11 @@ pub(super) struct ReissueFacts {
 }
 
 impl ReissueFacts {
-    fn decide(&self, kind: ReissueKind, latest: bool) -> ReissueDecision {
+    fn decide(&self, kind: ReissueKind, successor_exists: bool, latest: bool) -> ReissueDecision {
         reissue_decision(
             kind,
             self.class,
+            successor_exists,
             self.interactive,
             self.budget_remains,
             self.deadline_open,
@@ -97,23 +98,26 @@ pub(super) async fn retry(
     if let Some(existing) = reconcile_client_retry(
         access,
         &lineage.node_did,
-        &session_id,
         &requester,
         &lineage.parent_doc_id,
     )
     .await
     .map_err(|error| target::submission_error(&successor, error))?
     {
-        return Ok(lineage.receipt(existing, session_id, parent.agent_did.clone()));
+        debug_assert_eq!(
+            facts.decide(ReissueKind::Retry, true, true),
+            ReissueDecision::ReturnExisting
+        );
+        return Ok(lineage.receipt(existing.request_id, existing.session_id, existing.agent_did));
     }
-    let mut decision = facts.decide(ReissueKind::Retry, true);
+    let mut decision = facts.decide(ReissueKind::Retry, false, true);
     let mut latest_request_id = None;
     if decision == ReissueDecision::Admit {
         let latest =
             read::latest_session_request(access, &lineage.node_did, &session_id, &requester)
                 .await?;
         let is_latest = latest.as_deref() == Some(lineage.parent_request_id.as_str());
-        decision = facts.decide(ReissueKind::Retry, is_latest);
+        decision = facts.decide(ReissueKind::Retry, false, is_latest);
         latest_request_id = latest;
     }
     refuse(
@@ -167,7 +171,7 @@ pub(super) async fn retry(
     let held = send_client_retry(access, &create)
         .await
         .map_err(|error| target::submission_error(&successor, error))?;
-    Ok(lineage.receipt(held, session_id, Some(agent_did)))
+    Ok(lineage.receipt(held.request_id, held.session_id, held.agent_did))
 }
 
 pub(super) async fn resend(
@@ -198,22 +202,23 @@ pub(super) async fn resend(
     } = crate::session::client_session_scope(access, &lineage.node_did, &session_id, actor)
         .await
         .map_err(RequestOperationError::passthrough)?;
-    let held = held_client_request(
+    if let Some(existing) = reconcile_client_retry(
         access,
-        ClientRequestScope {
-            node_did: &lineage.node_did,
-            session_id: &session_id,
-            requester_did: &requester,
-            request_id: &successor,
-        },
+        &lineage.node_did,
+        &requester,
+        &lineage.parent_doc_id,
     )
     .await
-    .map_err(|error| target::submission_error(&successor, error))?;
-    if let Some(held) = held {
-        return Ok(lineage.receipt(held.request_id, held.session_id, held.agent_did));
+    .map_err(|error| target::submission_error(&successor, error))?
+    {
+        debug_assert_eq!(
+            facts.decide(ReissueKind::Resend, true, true),
+            ReissueDecision::ReturnExisting
+        );
+        return Ok(lineage.receipt(existing.request_id, existing.session_id, existing.agent_did));
     }
     refuse(
-        facts.decide(ReissueKind::Resend, true),
+        facts.decide(ReissueKind::Resend, false, true),
         ReissueKind::Resend,
         parent,
         &lineage,
@@ -228,6 +233,7 @@ pub(super) async fn resend(
         parent.agent_did.as_deref(),
     )
     .await?;
+    read::ensure_request_id_fresh(access, &lineage.node_did, &successor).await?;
     let input = parent
         .input
         .as_ref()
@@ -239,7 +245,7 @@ pub(super) async fn resend(
         access,
         RequestSpec {
             retry: Some(lineage.link()),
-            retry_key: Some(client_request_key(signer.did(), &successor)),
+            retry_key: Some(format!("retry:doc:{}", lineage.parent_doc_id)),
             input,
             valid_until: Some(rfc3339(Utc::now() + chrono::Duration::minutes(5))),
             ..RequestSpec::new(
@@ -261,10 +267,10 @@ pub(super) async fn resend(
     )
     .await
     .map_err(RequestOperationError::passthrough)?;
-    let held = send_client_request(access, &create, &files)
+    let held = send_client_retry_with_files(access, &create, &files)
         .await
         .map_err(|error| target::submission_error(&successor, error))?;
-    Ok(lineage.receipt(held, session_id, Some(agent_did)))
+    Ok(lineage.receipt(held.request_id, held.session_id, held.agent_did))
 }
 
 /// The files `input` names, read from the session of `parent`.
@@ -303,7 +309,7 @@ fn refuse(
 ) -> Result<(), RequestOperationError> {
     let request_id = lineage.parent_request_id.clone();
     match decision {
-        ReissueDecision::Admit => Ok(()),
+        ReissueDecision::Admit | ReissueDecision::ReturnExisting => Ok(()),
         ReissueDecision::RefuseParentState => Err(RequestOperationError::ReissueParentState {
             kind: kind.as_str(),
             request_id,

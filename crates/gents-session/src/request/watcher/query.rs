@@ -72,7 +72,6 @@ pub struct PendingRequestScan {
     pub requests: Vec<AgentRequest>,
     pub failures: Vec<WatcherScanError>,
     pub terminalized_incoherent: Vec<String>,
-    pub(super) blocked_sessions: RapidHashSet<String>,
 }
 
 /// One actor's read phase: its `AgentRequest` view plus everything the merge
@@ -303,15 +302,6 @@ impl DefraWatcher {
         let due_parked = self
             .due_parked_rows(&rows, &wait_metadata, now, &mut health_cache)
             .await;
-        let blocked_sessions = rows
-            .iter()
-            .filter(|row| {
-                !row.purpose
-                    .is_some_and(gents_protocol::request_admission::RequestPurpose::is_auxiliary)
-            })
-            .filter(|row| !is_pending(row))
-            .filter_map(|row| row.session_id.clone())
-            .collect::<RapidHashSet<_>>();
         let mut terminalized_incoherent = Vec::new();
         let requests = self
             .hydrate_and_validate_candidates(&rows, &due_parked, now, &mut terminalized_incoherent)
@@ -320,7 +310,6 @@ impl DefraWatcher {
             requests,
             failures,
             terminalized_incoherent,
-            blocked_sessions,
         })
     }
 

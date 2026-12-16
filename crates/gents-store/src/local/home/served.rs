@@ -257,8 +257,7 @@ impl ServedHome {
         let stand_in_builder = match &self.serving.edge {
             Some(edge) => defra_node::Node::builder().with_edge(edge.clone()),
             None => defra_node::Node::builder(),
-        }
-        .with_query_timeout(crate::config_client::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT);
+        };
         let stand_in = Arc::new(stand_in_builder.build().await?);
         match Arc::try_unwrap(std::mem::replace(&mut self.node, stand_in)) {
             Ok(owned) => drop(owned),

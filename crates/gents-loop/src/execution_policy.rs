@@ -252,6 +252,14 @@ mod conformance {
     use super::*;
 
     #[test]
+    fn renewal_attempt_disposition_matches_lean() {
+        gents_lean_vocab::families::request_execution_lease_renewal_attempt_disposition::replay::<
+            RenewalAttemptResult,
+            RenewalLoopAction,
+        >(|case| renewal_attempt_disposition(case.result, case.before_deadline));
+    }
+
+    #[test]
     fn renewal_retry_delay_matches_the_generated_model() {
         gents_lean_vocab::families::request_execution_lease_contracts_renewal_retry_delay::replay(
             |case| {

@@ -477,18 +477,12 @@ pub fn persistent_builder(
     memory: crate::local::storage_backend::StoreMemory,
 ) -> Result<defra_node::NodeBuilder> {
     crate::local::storage_backend::reject_legacy_store(data_path)?;
-    // Align DefraDB's query runner timeout with the store's own embedded step
-    // bound so internal runtime transactions are not prematurely killed by
-    // DefraDB's 30s default `api.query_timeout`.
     Ok(crate::local::crdt_extension::composed().register(
         key.encrypt(
             defra_node::Node::builder()
                 .data_path(data_path)
                 .with_storage_backend(defra_node::StorageBackend::Regolith)
-                .with_regolith_options(crate::local::storage_backend::regolith_options(memory))
-                .with_query_timeout(
-                    crate::config_client::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
-                ),
+                .with_regolith_options(crate::local::storage_backend::regolith_options(memory)),
         ),
     ))
 }

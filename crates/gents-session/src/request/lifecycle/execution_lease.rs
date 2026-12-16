@@ -1211,23 +1211,14 @@ async fn write_terminal_dependents(
         ..
     } = site;
     if !matches!(site.authority, TerminalAuthority::Owner(_)) {
-        if let (Some(workspace_id), Some(workspace_owner)) = (
-            row.workspace_id
-                .as_deref()
-                .filter(|value| !value.trim().is_empty()),
-            row.workspace_owner_node_did
-                .as_deref()
-                .filter(|value| !value.trim().is_empty()),
-        ) {
-            crate::request::workspace_binding::release_writer_binding_in_txn(
-                txn,
-                request_doc_id,
-                &row.request_id,
-                workspace_id,
-                workspace_owner,
-            )
-            .await?;
-        }
+        crate::request::workspace_binding::release_optional_writer_binding_in_txn(
+            txn,
+            request_doc_id,
+            &row.request_id,
+            row.workspace_id.as_deref(),
+            row.workspace_owner_node_did.as_deref(),
+        )
+        .await?;
     }
     if !auxiliary {
         super::terminal_tools::account_tools_in_txn(

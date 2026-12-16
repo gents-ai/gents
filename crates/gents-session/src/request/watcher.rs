@@ -1,4 +1,4 @@
-use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
+use rapidhash::{HashMapExt, RapidHashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -16,8 +16,7 @@ mod tests;
 
 pub(crate) use cooldown::GOSSIP_FALLBACK_POLL;
 use cooldown::{
-    earliest_cooldown_remaining, prune_processed_requests, release_unblocked_session_cooldowns,
-    take_next_eligible_pending_request, PROCESSED_REQUEST_COOLDOWN,
+    prune_processed_requests, take_next_eligible_pending_request, PROCESSED_REQUEST_COOLDOWN,
 };
 pub use query::{agent_request_from_mutation_response, PendingRequestScan, WatcherScanError};
 
@@ -43,7 +42,6 @@ pub struct DefraWatcher {
     node_did: String,
     subscription: gents_store::subscription_source::ChangeSubscription,
     processed_request_ids: cooldown::ProcessedRequests,
-    blocked_sessions: RapidHashSet<String>,
     agents: Vec<Arc<dyn gents_store::identity::NodeIdentity>>,
     scan_failed: bool,
     backend_health: Option<gents_inference::backends::health::BackendHealthMap>,
@@ -104,7 +102,6 @@ impl DefraWatcher {
             node_did: node_did.to_string(),
             subscription,
             processed_request_ids: RapidHashMap::new(),
-            blocked_sessions: RapidHashSet::new(),
             agents: Vec::new(),
             scan_failed: false,
             backend_health: None,
@@ -251,24 +248,13 @@ impl Watcher for DefraWatcher {
             let scan = self.scan_pending_requests().await;
             #[cfg(any(test, feature = "test-fixtures"))]
             self.scans.send_modify(|scans| *scans += 1);
-            let cooldown_wait = match scan {
+            match scan {
                 Ok(scan) => {
                     let needs_rescan = scan.needs_rescan();
                     let PendingRequestScan {
-                        requests,
-                        failures,
-                        blocked_sessions,
-                        ..
+                        requests, failures, ..
                     } = scan;
-                    release_unblocked_session_cooldowns(
-                        &mut self.processed_request_ids,
-                        &self.blocked_sessions,
-                        &blocked_sessions,
-                    );
-                    self.blocked_sessions = blocked_sessions;
                     let pending_count = requests.len();
-                    let next_cooldown =
-                        earliest_cooldown_remaining(&self.processed_request_ids, &requests, now);
                     if let Some(request) = take_next_eligible_pending_request(
                         &mut self.processed_request_ids,
                         requests,
@@ -287,27 +273,21 @@ impl Watcher for DefraWatcher {
                             cooldown_secs = PROCESSED_REQUEST_COOLDOWN.as_secs(),
                             "all pending requests are cooling down"
                         );
-                        next_cooldown
-                    } else {
-                        None
                     }
                 }
                 Err(e) => {
                     self.scan_failed = true;
                     return Some(Err(e));
                 }
-            };
+            }
 
             let watch_health = self.has_parked.load(std::sync::atomic::Ordering::Relaxed);
             let parked_wait = Duration::from_millis(
                 self.parked_wait_ms
                     .load(std::sync::atomic::Ordering::Relaxed),
             );
-            let wait_budget = cooldown_wait
-                .map(|remaining| self.fallback.min(remaining.max(Duration::from_millis(1))))
-                .unwrap_or(self.fallback);
             let batch = match nuclei::select! {
-                result = wait_for_change_within(&mut self.subscription, wait_budget) => result,
+                result = wait_for_change_within(&mut self.subscription, self.fallback) => result,
                 _ = nuclei::time::sleep(parked_wait), if watch_health => continue,
                 result = async {
                     match self.backend_observations.as_mut() {

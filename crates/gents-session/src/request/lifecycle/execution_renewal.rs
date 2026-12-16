@@ -68,11 +68,11 @@ impl RenewalTask {
 }
 
 fn renewal_jitter_slot(request_doc_id: &str, generation: &str) -> u64 {
-    let mut acc: u64 = 0;
-    for byte in request_doc_id.bytes().chain(generation.bytes()) {
-        acc = acc.wrapping_mul(31).wrapping_add(u64::from(byte));
-    }
-    acc % 4
+    use std::hash::{Hash, Hasher};
+    let mut hasher = rapidhash::fast::RapidHasher::default();
+    request_doc_id.hash(&mut hasher);
+    generation.hash(&mut hasher);
+    hasher.finish() % 4
 }
 
 #[expect(clippy::too_many_arguments, reason = "internal renewal task runner")]
@@ -140,27 +140,13 @@ async fn run_renewal_loop(
             );
         }
         let now_ms = Utc::now().timestamp_millis();
-        let attempt_result = match &result {
-            Ok(ObservedRenewal {
-                outcome: RenewalAttemptOutcome::Committed,
-                ..
-            }) => RenewalAttemptResult::Committed,
-            Ok(ObservedRenewal {
-                outcome: RenewalAttemptOutcome::Skipped,
-                ..
-            }) => RenewalAttemptResult::Skipped,
-            Ok(ObservedRenewal {
-                outcome: RenewalAttemptOutcome::Lost,
-                ..
-            }) => RenewalAttemptResult::Lost,
-            Err(_) => RenewalAttemptResult::TransientError,
-        };
-        let effective_deadline_ms = match &result {
-            Ok(ObservedRenewal {
-                deadline_ms: Some(deadline),
-                ..
-            }) => *deadline,
-            _ => known_deadline_ms,
+        let (attempt_result, effective_deadline_ms) = match &result {
+            Ok(
+                observed @ (ObservedRenewal::Committed { deadline_ms, .. }
+                | ObservedRenewal::Skipped { deadline_ms, .. }),
+            ) => (observed.attempt_result(), *deadline_ms),
+            Ok(ObservedRenewal::Lost) => (RenewalAttemptResult::Lost, known_deadline_ms),
+            Err(_) => (RenewalAttemptResult::TransientError, known_deadline_ms),
         };
         let before_deadline = now_ms < effective_deadline_ms;
         match renewal_attempt_disposition(attempt_result, before_deadline) {
@@ -177,18 +163,16 @@ async fn run_renewal_loop(
             RenewalLoopAction::WaitUntilDue => {
                 consecutive_errors = 0;
                 match result {
-                    Ok(ObservedRenewal {
-                        outcome: RenewalAttemptOutcome::Committed,
-                        deadline_ms: Some(new_deadline),
-                        duration_ms: Some(dur),
+                    Ok(ObservedRenewal::Committed {
+                        deadline_ms: new_deadline,
+                        duration_ms: dur,
                     }) => {
                         known_deadline_ms = new_deadline;
                         next_due_ms = super::execution_policy::renewal_due_ms(dur, new_deadline);
                     }
-                    Ok(ObservedRenewal {
-                        outcome: RenewalAttemptOutcome::Skipped,
-                        deadline_ms: Some(obs_deadline),
-                        duration_ms: Some(dur),
+                    Ok(ObservedRenewal::Skipped {
+                        deadline_ms: obs_deadline,
+                        duration_ms: dur,
                     }) => {
                         known_deadline_ms = obs_deadline;
                         next_due_ms = super::execution_policy::renewal_due_ms(dur, obs_deadline);
@@ -196,13 +180,9 @@ async fn run_renewal_loop(
                             min_backoff_ms = 10;
                         }
                     }
-                    other => {
-                        tracing::warn!(
-                            ?other, %request_doc_id, %generation,
-                            "execution lease renewal returned unexpected outcome metadata"
-                        );
-                        consecutive_errors = consecutive_errors.saturating_add(1);
-                    }
+                    Ok(ObservedRenewal::Lost) | Err(_) => unreachable!(
+                        "renewalAttemptDisposition never returns WaitUntilDue for Lost or TransientError"
+                    ),
                 }
             }
             RenewalLoopAction::RetrySoon => {
@@ -258,10 +238,29 @@ pub enum RenewalAttemptOutcome {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct ObservedRenewal {
-    outcome: RenewalAttemptOutcome,
-    deadline_ms: Option<i64>,
-    duration_ms: Option<i64>,
+enum ObservedRenewal {
+    Committed { deadline_ms: i64, duration_ms: i64 },
+    Skipped { deadline_ms: i64, duration_ms: i64 },
+    Lost,
+}
+
+impl ObservedRenewal {
+    #[cfg(any(test, feature = "test-fixtures"))]
+    fn outcome(self) -> RenewalAttemptOutcome {
+        match self {
+            Self::Committed { .. } => RenewalAttemptOutcome::Committed,
+            Self::Skipped { .. } => RenewalAttemptOutcome::Skipped,
+            Self::Lost => RenewalAttemptOutcome::Lost,
+        }
+    }
+
+    fn attempt_result(self) -> RenewalAttemptResult {
+        match self {
+            Self::Committed { .. } => RenewalAttemptResult::Committed,
+            Self::Skipped { .. } => RenewalAttemptResult::Skipped,
+            Self::Lost => RenewalAttemptResult::Lost,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -355,7 +354,7 @@ async fn renew_once_with_time(
         gate,
     )
     .await
-    .map(|observed| observed.outcome)
+    .map(ObservedRenewal::outcome)
 }
 
 async fn renew_once_observed(
@@ -390,13 +389,7 @@ async fn renew_once_observed(
             .await
         };
         match attempt {
-            Err(RenewalError::Expired) => {
-                return Ok(ObservedRenewal {
-                    outcome: RenewalAttemptOutcome::Lost,
-                    deadline_ms: None,
-                    duration_ms: None,
-                })
-            }
+            Err(RenewalError::Expired) => return Ok(ObservedRenewal::Lost),
             Err(error)
                 if gents_store::config_client::is_classified_transaction_conflict(&error) =>
             {
@@ -462,7 +455,7 @@ pub async fn renew_in_transaction(
         fixture_now,
     )
     .await
-    .map(|observed| observed.outcome)
+    .map(ObservedRenewal::outcome)
 }
 
 async fn renew_in_transaction_observed(
@@ -474,11 +467,6 @@ async fn renew_in_transaction_observed(
 ) -> std::result::Result<ObservedRenewal, RenewalError> {
     use gents_protocol::document_query::{
         fields::agent_request as fields, Filter, Input, Query, Selection, Update,
-    };
-    let lost = ObservedRenewal {
-        outcome: RenewalAttemptOutcome::Lost,
-        deadline_ms: None,
-        duration_ms: None,
     };
     let started = std::time::Instant::now();
     let rendered = Query::select(
@@ -497,11 +485,11 @@ async fn renew_in_transaction_observed(
     let Some(row) = gents_store::graphql::first_row::<AgentRequestRow>(&result, "AgentRequest")
         .map_err(anyhow::Error::from)?
     else {
-        return Ok(lost);
+        return Ok(ObservedRenewal::Lost);
     };
     let state = row.lifecycle_state.context("missing execution lifecycle")?;
     if !renewable_lifecycle(state) || row.execution_generation.as_deref() != Some(generation) {
-        return Ok(lost);
+        return Ok(ObservedRenewal::Lost);
     }
     let owner = row
         .execution_generation
@@ -535,19 +523,18 @@ async fn renew_in_transaction_observed(
             lease_duration_ms = duration,
             "execution lease renewal observed an expired lease"
         );
-        return Ok(lost);
+        return Ok(ObservedRenewal::Lost);
     }
     let expected = expected_deadline
         .as_ref()
         .map_or(deadline, DateTime::timestamp_millis);
     if expected != deadline {
-        return Ok(lost);
+        return Ok(ObservedRenewal::Lost);
     }
     let Some(next_ms) = authorize_renewal(observed, generation, expected, duration, now) else {
-        return Ok(ObservedRenewal {
-            outcome: RenewalAttemptOutcome::Skipped,
-            deadline_ms: Some(deadline),
-            duration_ms: Some(duration),
+        return Ok(ObservedRenewal::Skipped {
+            deadline_ms: deadline,
+            duration_ms: duration,
         });
     };
     let next = DateTime::<Utc>::from_timestamp_millis(next_ms).context("renewal date overflow")?;
@@ -582,21 +569,8 @@ async fn renew_in_transaction_observed(
         );
         return Err(RenewalError::Expired);
     }
-    Ok(ObservedRenewal {
-        outcome: RenewalAttemptOutcome::Committed,
-        deadline_ms: Some(next_ms),
-        duration_ms: Some(duration),
+    Ok(ObservedRenewal::Committed {
+        deadline_ms: next_ms,
+        duration_ms: duration,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn renewal_attempt_disposition_matches_lean() {
-        gents_lean_vocab::families::request_execution_lease_renewal_attempt_disposition::replay(
-            |case| renewal_attempt_disposition(case.result, case.before_deadline),
-        );
-    }
 }

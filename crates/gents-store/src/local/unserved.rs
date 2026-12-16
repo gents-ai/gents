@@ -13,14 +13,7 @@ pub struct UnservedStore {
 impl UnservedStore {
     pub async fn open() -> Result<Self, ConfigClientError> {
         Ok(Self {
-            node: Arc::new(
-                defra_node::Node::builder()
-                    .with_query_timeout(
-                        crate::config_client::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
-                    )
-                    .build()
-                    .await?,
-            ),
+            node: Arc::new(defra_node::Node::builder().build().await?),
         })
     }
 

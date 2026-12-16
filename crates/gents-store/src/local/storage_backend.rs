@@ -160,8 +160,7 @@ pub async fn refuse_other_version_schema(
     let builder = defra_node::Node::builder()
         .data_path(data_path)
         .with_storage_backend(defra_node::StorageBackend::Regolith)
-        .with_regolith_options(regolith_options(StoreMemory::SERVER))
-        .with_query_timeout(crate::config_client::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT);
+        .with_regolith_options(regolith_options(StoreMemory::SERVER));
     let builder = match key {
         Some(key) => key.encrypt(builder),
         None => builder,
