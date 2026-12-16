@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gents::DocumentRuntimeOptions;
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
-use gents_inference::resolved::MaxTurnsProvenance;
+use gents_inference::resolved::DEFAULT_MAX_TURNS;
 use gents_protocol::operations::session::SessionRef;
 use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
 use gents_session::request::lifecycle::{
@@ -35,9 +35,10 @@ const PARENT_TOOL_CALL_ID: &str = "e2e-session-limit-tool-call";
 const PARENT_PROMPT: &str = "e2e-session-limit-parent-prompt";
 const CHILD_PROMPT: &str = "e2e-session-limit-child-prompt";
 const EXPLICIT_CHILD_MAX_TURNS: i64 = 3;
-/// The max-turns display, matched as a fixed byte string by
-/// `scripts/harbor/run_gents.sh`.
-const PINNED_PREFIX: &str = "agent stream failed: PromptError: MaxTurnError: ";
+/// Lean `RequestEndReason.resolve .turnBudget`: the run spent the budget's last
+/// turn on the wrap-up, which is a reply and so a `completed` request that still
+/// records why it ended.
+const TURN_BUDGET_END_REASON: &str = "turn_budget";
 
 #[derive(Debug, Deserialize)]
 struct ChildRequestRow {
@@ -50,6 +51,7 @@ struct ChildRequestRow {
     agent_did: Option<String>,
     lifecycle_state: Option<String>,
     failure_reason: Option<String>,
+    end_reason: Option<String>,
     max_turns: Option<i64>,
 }
 
@@ -260,7 +262,7 @@ async fn child_of(
     child_did: &str,
 ) -> Option<ChildRequestRow> {
     let escaped = escape_graphql_string(parent_request_id);
-    let response = access.execute(&format!(r#"{{ AgentRequest(filter: {{ caused_by_parent_request_id: {{ _eq: "{escaped}" }} }}) {{ _docID session_id session_doc_id agent_doc_id relationships_pending agent_did lifecycle_state failure_reason max_turns }} }}"#)).await.expect("read child request");
+    let response = access.execute(&format!(r#"{{ AgentRequest(filter: {{ caused_by_parent_request_id: {{ _eq: "{escaped}" }} }}) {{ _docID session_id session_doc_id agent_doc_id relationships_pending agent_did lifecycle_state failure_reason end_reason max_turns }} }}"#)).await.expect("read child request");
     response["data"]["AgentRequest"]
         .as_array()
         .into_iter()
@@ -505,30 +507,37 @@ async fn started_session_loop_enforces_its_execution_documents_turn_limit() {
     )
     .await;
     assert_eq!(child.agent_did.as_deref(), Some(child_did.as_str()));
-    assert_eq!(child.lifecycle_state.as_deref(), Some("failed"));
+    assert_eq!(
+        child.lifecycle_state.as_deref(),
+        Some("completed"),
+        "the wrap-up spends the budget's last turn on a reply, which is the run's answer"
+    );
     assert_eq!(
         child.max_turns,
         Some(EXPLICIT_CHILD_MAX_TURNS),
         "the first claim pins the budget the run is enforced under"
     );
-    let reason = child.failure_reason.unwrap_or_default();
-    assert!(
-        reason.starts_with(PINNED_PREFIX),
-        "child failure must keep the pinned prefix: {reason}"
+    // A run that answered records the bare end reason, so the provenance
+    // sentence `MaxTurnsProvenance::describe` renders belongs to the failed
+    // path alone: the knob that set the applied limit is read off the pin.
+    assert_ne!(
+        child.max_turns,
+        Some(DEFAULT_MAX_TURNS as i64),
+        "the run enforced the execution document's knob, not the built-in default"
+    );
+    let reason = child.end_reason.unwrap_or_default();
+    assert_eq!(
+        reason, TURN_BUDGET_END_REASON,
+        "the run records the budget's wrap-up as why a reply it produced still ended"
     );
     assert!(
-        reason.contains(&format!(
-            "reached max turn limit: {EXPLICIT_CHILD_MAX_TURNS})"
-        )),
-        "child loop must enforce the configured limit, not another one: {reason}"
-    );
-    assert!(
-        reason.contains(MaxTurnsProvenance::ExecutionProfile.describe()),
-        "the failure must name the knob that set the applied limit: {reason}"
-    );
-    assert!(
-        !reason.contains(MaxTurnsProvenance::Default.describe()),
-        "a document-bound limit must not report the built-in default: {reason}"
+        child
+            .failure_reason
+            .as_deref()
+            .unwrap_or_default()
+            .is_empty(),
+        "a run that answered keeps no failure account: {:?}",
+        child.failure_reason
     );
     assert_session_reports_the_run(&db, &access, &child.session_id, &reason).await;
     assert_wrap_up_offers_no_tools(&runtime).await;
