@@ -27,7 +27,7 @@ impl Intent {
             node_did,
             command_id,
             session_id,
-            authored_hash: format!("sha256:{:x}", Sha256::digest(authored)),
+            authored_hash: format!("sha256:{}", hex::encode(Sha256::digest(authored))),
         }
     }
 }

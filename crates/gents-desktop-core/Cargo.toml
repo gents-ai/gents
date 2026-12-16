@@ -20,13 +20,13 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile = "3"
 tracing.workspace = true
-ts-rs = { version = "10.1", default-features = false, features = [
+ts-rs = { version = "10.1", optional = true, default-features = false, features = [
     "serde-compat",
     "no-serde-warnings",
 ] }
 
 [features]
-typescript = ["gents-protocol/typescript"]
+typescript = ["dep:ts-rs", "gents-protocol/typescript", "gents-store/typescript"]
 # Test seams for downstream crates' tests; never enabled by production builds.
 test-fixtures = []
 

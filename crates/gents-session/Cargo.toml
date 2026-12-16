@@ -59,7 +59,6 @@ identity.workspace = true
 libc = "0.2"
 net.workspace = true
 query.workspace = true
-regex = "1"
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error = "0.1"
