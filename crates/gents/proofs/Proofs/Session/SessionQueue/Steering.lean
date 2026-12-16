@@ -2,9 +2,10 @@ import Proofs.Session.SessionQueue.State
 
 namespace SessionQueue
 
-/-- A direct steer may pass ordinary queued turns without moving or consuming them.
-Earlier steering inputs retain their own order and block later steers when incompatible.
-An input the runtime cannot read may be either, so it blocks. -/
+/-- A direct steer may pass any readable queued turn without moving or consuming
+it, whatever its source or policy. Earlier steering inputs retain their own
+order and block later steers when incompatible. An input the runtime cannot
+read may be either, so it blocks. -/
 inductive BoundaryInputKind where
   | queued | userSteer | agentSteer | blocked | unreadable
   deriving DecidableEq, Repr
@@ -38,15 +39,14 @@ instance (active candidate : QueueEntry) : Decidable (steersInto active candidat
   unfold steersInto
   infer_instance
 
-/-- How the intake boundary of the active turn sees one pending entry. An
-ordinary queued turn is passed whatever its freshness or author; a steer the
-active turn may take is a candidate; an entry it cannot read and anything else
-stop intake. -/
+/-- How the intake boundary of the active turn sees one pending entry. A
+readable queued turn is passed whatever its freshness, author or source; a
+steer the active turn may take is a candidate; an entry it cannot read and
+anything else stop intake. -/
 def boundaryKind (active : QueueEntry) (admitted : List RequestId) (entry : QueueEntry) :
     BoundaryInputKind :=
   if entry.readable = false then .unreadable
-  else if entry.delivery = .queue ∧ entry.policy = .append ∧ entry.appendWellFormed ∧
-      entry.origin = .interactive then .queued
+  else if entry.delivery = .queue then .queued
   else if steersInto active entry ∧ entry.requestId ∈ admitted then
     if entry.source = .user then .userSteer else .agentSteer
   else .blocked
@@ -90,7 +90,7 @@ theorem boundaryKind_queued {active entry : QueueEntry} {admitted : List Request
   · cases h
   · split at h
     · rename_i hc
-      exact hc.1
+      exact hc
     · split at h
       · split at h <;> cases h
       · cases h
@@ -165,7 +165,7 @@ theorem steeringRest_sublist (active : QueueEntry) (admitted : List RequestId)
       · exact List.Sublist.refl _
       · exact List.Sublist.refl _
 
-/-- Intake passes only ordinary queued turns: whatever it leaves pending ahead
+/-- Intake passes only queued turns: whatever it leaves pending ahead
 of a selected entry has queue delivery. -/
 theorem steeringRest_before_selected_is_queued (active : QueueEntry) (admitted : List RequestId)
     (entries : List QueueEntry) (h_order : CreatedOrdered entries) :
