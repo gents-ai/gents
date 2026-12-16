@@ -13,7 +13,6 @@ use gents_inference::resolved::ResolvedConfiguration;
 use gents_protocol::row::AgentRequest;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
-use gents_store::graphql::escape_graphql_string;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -87,21 +86,25 @@ pub(in crate::runtime::agent) async fn routed_configuration_admission(
 pub(in crate::runtime::agent) async fn routed_workspace_root_unavailable_admission(
     node: &Arc<defra_node::Node>,
     node_did: &str,
+    reader_did: &str,
     snapshot_revision: Option<&str>,
 ) -> Result<StaleRefusalAdmission> {
-    let Ok(reader) = identity::Did::new(node_did) else {
+    let Ok(reader) = identity::Did::new(reader_did) else {
         return Ok(workspace_root_unavailable_admission(true));
     };
     let access = ConfigAccess::local_as(node.clone(), reader);
-    let query = format!(
-        "{{ Node(filter: {{ node_did: {{ _eq: \"{}\" }} }}, limit: 1) {{ workspace_root_revision }} }}",
-        escape_graphql_string(node_did),
-    );
+    let rendered = {
+        use gents_protocol::document_query::{fields::node as fields, Filter, Query, Selection};
+        Query::select(Selection::new().field(fields::WORKSPACE_ROOT_REVISION))
+            .filter(Filter::eq(fields::NODE_DID, node_did))
+            .limit(1)
+            .render()
+    };
     let live_revision = access
         .transact_readonly("router.workspace_root_revision", |txn| {
-            let query = &query;
+            let rendered = &rendered;
             Box::pin(async move {
-                let response = txn.execute(query).await?;
+                let response = txn.run(rendered).await?;
                 let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Node");
                 Ok::<_, anyhow::Error>(rows.into_iter().next().map(|row| {
                     row.get("workspace_root_revision")
@@ -126,12 +129,13 @@ pub(in crate::runtime::agent) async fn routed_workspace_root_unavailable_admissi
 pub(in crate::runtime::agent) async fn routed_unassigned_agent_admission(
     node: &Arc<defra_node::Node>,
     node_did: &str,
+    reader_did: &str,
     agent_did: &str,
 ) -> Result<StaleRefusalAdmission> {
     if gents_protocol::canonical::is_retired_reserved_id(agent_did) {
         return Ok(unassigned_agent_admission(false));
     }
-    let Ok(reader) = identity::Did::new(node_did) else {
+    let Ok(reader) = identity::Did::new(reader_did) else {
         return Ok(unassigned_agent_admission(false));
     };
     let access = ConfigAccess::local_as(node.clone(), reader);

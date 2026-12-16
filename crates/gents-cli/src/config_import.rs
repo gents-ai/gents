@@ -61,13 +61,7 @@ pub(crate) async fn apply_desired_state_changes(
     }
     let mut plan = DesiredStateApplyPlan::new(documents)?.with_removals(removals)?;
     gents_inference::operations::admit_plan_in_txn(txn, &mut plan).await?;
-    let counts = apply_selected_plan(txn, &plan).await?;
-    if txn.actor_did().is_some() {
-        if let Some(engineer_did) = applied_engineer_agent_did(&bundle.config) {
-            gents_documents::provision_admin_engineer(txn, &bundle.node_did, engineer_did).await?;
-        }
-    }
-    Ok(counts)
+    apply_selected_plan(txn, &plan).await
 }
 
 pub(crate) fn applied_engineer_agent_did(

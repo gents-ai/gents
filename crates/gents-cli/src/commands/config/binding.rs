@@ -82,7 +82,7 @@ pub(crate) async fn load_bound_manifest(
         });
     };
 
-    manifest_node_dids(&manifest)?;
+    let source_owners = manifest_node_dids(&manifest)?;
 
     if bind_mode == ManifestBindMode::Manifest {
         let target_node_did = manifest.node.node_did.clone();
@@ -101,8 +101,13 @@ pub(crate) async fn load_bound_manifest(
         resolve_bound_node_did(bind_mode, options.home, options.graphql, options.access).await?
     };
     enforce_manifest_rebind_safety(&manifest, &target_did, options.force_rebind_concrete_did)?;
+    let node_did_changed = source_owners.iter().any(|owner| owner != &target_did);
     rebind_manifest_node_did(&mut manifest, &target_did)?;
-    if let Some(runtime) = load_local_runtime_identity(options.home, &target_did) {
+    if node_did_changed
+        && has_derivable_agents(&manifest)
+        && (bind_mode == ManifestBindMode::Home || options.graphql.is_none())
+    {
+        let runtime = require_local_runtime_identity(options.home, &target_did)?;
         rebind_manifest_agent_dids(&mut manifest, runtime.as_ref())?;
     }
 
@@ -159,20 +164,40 @@ async fn resolve_bound_node_did(
     gents_client_ops::access::resolve_bound_node_did(bind_arg, home, graphql, access).await
 }
 
-fn load_local_runtime_identity(
+fn has_derivable_agents(manifest: &DesiredStateManifest) -> bool {
+    manifest.agents.iter().any(|agent| {
+        agent.creation_nonce.len() == 64
+            && agent
+                .creation_nonce
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+fn require_local_runtime_identity(
     home: Option<&Path>,
     target_did: &str,
-) -> Option<std::sync::Arc<dyn gents_store::identity::NodeIdentity>> {
+) -> Result<std::sync::Arc<dyn gents_store::identity::NodeIdentity>> {
     let home_dir = gents_service::home_state::resolve_home_dir(home);
-    let stored = gents_service::home_state::read_init_config(&home_dir)
-        .ok()
-        .flatten()?;
-    if stored.node_did.trim() != target_did {
-        return None;
-    }
-    let identity =
-        gents_service::home_state::load_initialized_home_identity(&home_dir, &stored).ok()?;
-    (identity.did() == target_did).then_some(identity)
+    let stored = gents_service::home_state::read_init_config(&home_dir)?.ok_or_else(|| {
+        anyhow::anyhow!(
+            "cannot re-derive imported agent identities: {} has no init.json",
+            home_dir.display()
+        )
+    })?;
+    anyhow::ensure!(
+        stored.node_did.trim() == target_did,
+        "cannot re-derive imported agent identities: {} belongs to node {}, not {target_did}",
+        home_dir.display(),
+        stored.node_did
+    );
+    let identity = gents_service::home_state::load_initialized_home_identity(&home_dir, &stored)?;
+    anyhow::ensure!(
+        identity.did() == target_did,
+        "cannot re-derive imported agent identities: loaded runtime key resolves to {}, not {target_did}",
+        identity.did()
+    );
+    Ok(identity)
 }
 
 mod owner;

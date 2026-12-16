@@ -114,10 +114,9 @@ async fn config_export_and_apply_preserve_tool_ceiling_and_tool_root_on_new_home
         &["config", "export", "--root", export_dir.to_str().unwrap()],
     )?;
     let exported_home = read_json_file(&export_dir.join("home.json"))?;
-    assert_eq!(exported_home["tool_ceiling"], "readwrite");
+    assert_eq!(exported_home["tool_ceiling"], "Readwrite");
     assert_eq!(exported_home["tool_root"], canonical_workspace);
 
-    // Initialize a brand-new target home with default readonly ceiling and a different root.
     let other_root = tempdir.path().join("other-root");
     fs::create_dir_all(&other_root)?;
     let target_init = run_init_json(
@@ -130,6 +129,42 @@ async fn config_export_and_apply_preserve_tool_ceiling_and_tool_root_on_new_home
         ],
     )?;
     assert_eq!(target_init["tool_ceiling"], "readonly");
+
+    let missing_root = tempdir.path().join("does-not-exist");
+    let bad_export = tempdir.path().join("bad-export");
+    fs::create_dir_all(&bad_export)?;
+    for entry in fs::read_dir(&export_dir)? {
+        let entry = entry?;
+        let dest = bad_export.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_all(&entry.path(), &dest)?;
+        } else {
+            fs::copy(entry.path(), dest)?;
+        }
+    }
+    write_json_file(
+        &bad_export.join("home.json"),
+        &serde_json::json!({
+            "tool_ceiling": "Readwrite",
+            "tool_root": missing_root.to_string_lossy(),
+        }),
+    )?;
+    let missing_stderr = run_cli_failure_stderr(
+        &target_home,
+        &[
+            "config",
+            "apply",
+            "--root",
+            bad_export.to_str().unwrap(),
+            "--bind-node-did",
+            "home",
+            "--force-rebind-concrete-did",
+        ],
+    )?;
+    assert!(
+        missing_stderr.contains(&missing_root.to_string_lossy().to_string()),
+        "missing imported tool_root must be refused naming the path: {missing_stderr}"
+    );
 
     let applied = run_cli_json(
         &target_home,
@@ -144,7 +179,7 @@ async fn config_export_and_apply_preserve_tool_ceiling_and_tool_root_on_new_home
         ],
     )?;
     assert_eq!(applied["ok"], true, "{applied}");
-    assert_eq!(applied["home"]["tool_ceiling"], "readwrite", "{applied}");
+    assert_eq!(applied["home"]["tool_ceiling"], "Readwrite", "{applied}");
     assert_eq!(
         applied["home"]["tool_root"], canonical_workspace,
         "{applied}"
@@ -181,5 +216,19 @@ async fn config_export_and_apply_preserve_tool_ceiling_and_tool_root_on_new_home
             .is_empty(),
         "imported agent must be granted reader on the imported tool_root: {published_root}"
     );
+    Ok(())
+}
+
+fn copy_dir_all(src: &std::path::Path, dst: &std::path::Path) -> Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let dest = dst.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_all(&entry.path(), &dest)?;
+        } else {
+            fs::copy(entry.path(), dest)?;
+        }
+    }
     Ok(())
 }

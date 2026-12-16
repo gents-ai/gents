@@ -1403,7 +1403,6 @@ async fn agent_create_with_root_grants_reader_and_first_request_runs_host_tool()
     assert!(receipt.host_root_access.is_none(), "{receipt:?}");
     assert_eq!(receipt.granted_workspace_roots, vec![root_text]);
 
-    // Immediately submit a request without waiting for the control watcher to settle.
     let new_agent_identity =
         gents_store::identity::resolve_agent_identity(identity.as_ref(), &new_binding)
             .expect("resolve new agent identity");
@@ -1544,7 +1543,6 @@ async fn workspace_root_grant_reader_takes_effect_on_immediately_next_request() 
         gents_store::identity::resolve_agent_identity(identity.as_ref(), &binding).unwrap();
     let agent_access = fixture.access_for_agent(agent_identity.as_ref());
 
-    // Grant reader and immediately submit the next request with zero wait or retry.
     gents_session::surface_root::root_publication::grant_workspace_root_reader(
         &fixture.home.user_access,
         &root_text,

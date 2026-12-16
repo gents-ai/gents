@@ -1,9 +1,8 @@
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use gents_service::args::{ToolCeilingArg, ToolPackageArg};
+use gents_service::args::ToolCeilingArg;
 use gents_service::state::StoredInitConfig;
 use gents_store::config_client::ConfigAccess;
 use serde::{Deserialize, Serialize};
@@ -12,57 +11,34 @@ use super::DesiredStateManifest;
 
 pub(crate) const HOME_CONFIG_FILE_NAME: &str = "home.json";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub(crate) enum ExportedToolCeiling {
-    #[serde(alias = "MetaOnly")]
-    MetaOnly,
-    #[serde(alias = "Readonly")]
-    Readonly,
-    #[serde(alias = "Readwrite")]
-    Readwrite,
-}
-
-impl From<ToolCeilingArg> for ExportedToolCeiling {
-    fn from(value: ToolCeilingArg) -> Self {
-        match value {
-            ToolCeilingArg::MetaOnly => Self::MetaOnly,
-            ToolCeilingArg::Readonly => Self::Readonly,
-            ToolCeilingArg::Readwrite => Self::Readwrite,
-        }
-    }
-}
-
-impl From<ExportedToolCeiling> for ToolCeilingArg {
-    fn from(value: ExportedToolCeiling) -> Self {
-        match value {
-            ExportedToolCeiling::MetaOnly => Self::MetaOnly,
-            ExportedToolCeiling::Readonly => Self::Readonly,
-            ExportedToolCeiling::Readwrite => Self::Readwrite,
-        }
-    }
-}
-
 /// Home-level host tool settings from `init.json` that travel beside
 /// `pack_config.json` in a `gents config export` manifest root.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExportedHomeConfig {
-    pub(crate) tool_ceiling: ExportedToolCeiling,
+    pub(crate) tool_ceiling: ToolCeilingArg,
     pub(crate) tool_root: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct HomeConfigApplyReport {
-    pub(crate) tool_ceiling: ExportedToolCeiling,
+    pub(crate) tool_ceiling: ToolCeilingArg,
     pub(crate) tool_root: Option<String>,
     pub(crate) changed: bool,
+}
+
+pub(crate) struct PreparedHomeConfig {
+    init: StoredInitConfig,
+    tool_ceiling: ToolCeilingArg,
+    tool_root: Option<String>,
+    published_root: Option<String>,
+    changed: bool,
 }
 
 impl ExportedHomeConfig {
     pub(crate) fn from_init(init: &StoredInitConfig) -> Self {
         Self {
-            tool_ceiling: init.tool_ceiling.into(),
+            tool_ceiling: init.tool_ceiling,
             tool_root: init.tool_root.clone(),
         }
     }
@@ -79,7 +55,7 @@ impl ExportedHomeConfig {
             );
         }
         gents_host::tool_ceiling::host_tool_ceiling(
-            self.tool_ceiling.into(),
+            self.tool_ceiling,
             self.tool_root.as_deref().map(Path::new),
         )
         .with_context(|| format!("invalid host tool ceiling in {HOME_CONFIG_FILE_NAME}"))?;
@@ -108,16 +84,15 @@ pub(crate) fn read_exported_home_config(root: &Path) -> Result<Option<ExportedHo
     Ok(Some(config))
 }
 
-pub(crate) async fn apply_exported_home_config(
+/// Validates target home ownership, served-state lock, and imported `tool_root`
+/// existence before any schema or configuration document is committed.
+pub(crate) fn prepare_exported_home_config(
     home: &Path,
     target_node_did: &str,
     access: &ConfigAccess,
-    manifest: &DesiredStateManifest,
     exported: &ExportedHomeConfig,
-) -> Result<HomeConfigApplyReport> {
-    exported.validate()?;
-    let ceiling: ToolCeilingArg = exported.tool_ceiling.into();
-    let Some(mut init) = gents_service::home_state::read_init_config(home)? else {
+) -> Result<PreparedHomeConfig> {
+    let Some(init) = gents_service::home_state::read_init_config(home)? else {
         anyhow::bail!(
             "manifest carries home tool_ceiling/tool_root in {HOME_CONFIG_FILE_NAME}, \
              but {} has no init.json; run `gents config apply --home <node-home>` against an initialized home",
@@ -131,136 +106,146 @@ pub(crate) async fn apply_exported_home_config(
         home.display(),
         init.node_did,
     );
-    let changed = init.tool_ceiling != ceiling || init.tool_root != exported.tool_root;
-    if changed {
-        init.tool_ceiling = ceiling;
-        init.tool_root = exported.tool_root.clone();
-        init.tool_package = reconciled_tool_package(init.tool_package, ceiling);
-        gents_service::home_state::write_init_config(home, &init)?;
+    let published_root = if exported.tool_ceiling != ToolCeilingArg::MetaOnly {
+        exported
+            .tool_root
+            .as_deref()
+            .map(|raw_root| {
+                let resolved =
+                    gents_session::workspace::root_resolution::resolve_configured_tool_root(
+                        Path::new(raw_root),
+                    )
+                    .with_context(|| {
+                        format!(
+                            "{HOME_CONFIG_FILE_NAME}: imported tool_root {raw_root:?} cannot be resolved; create the directory or update {HOME_CONFIG_FILE_NAME} before running `gents config apply`"
+                        )
+                    })?;
+                anyhow::ensure!(
+                    resolved.is_dir(),
+                    "{HOME_CONFIG_FILE_NAME}: imported tool_root {raw_root:?} does not exist or is not a directory; create the directory or update {HOME_CONFIG_FILE_NAME} before running `gents config apply`"
+                );
+                Ok::<_, anyhow::Error>(resolved.to_string_lossy().into_owned())
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    let effective_root = published_root
+        .clone()
+        .or_else(|| exported.tool_root.clone());
+    let changed = init.tool_ceiling != exported.tool_ceiling || init.tool_root != effective_root;
+    if changed && access.local_node().is_none() {
+        anyhow::bail!(
+            "cannot update tool_ceiling/tool_root in {} while {} is being served (or via --graphql); \
+             stop the node first, re-run `gents config apply --home {}`, then restart it",
+            HOME_CONFIG_FILE_NAME,
+            home.display(),
+            home.display(),
+        );
+    }
+    Ok(PreparedHomeConfig {
+        init,
+        tool_ceiling: exported.tool_ceiling,
+        tool_root: effective_root,
+        published_root,
+        changed,
+    })
+}
+
+pub(crate) async fn commit_prepared_home_config(
+    home: &Path,
+    target_node_did: &str,
+    access: &ConfigAccess,
+    manifest: &DesiredStateManifest,
+    mut prepared: PreparedHomeConfig,
+) -> Result<HomeConfigApplyReport> {
+    if prepared.changed {
+        prepared.init.tool_ceiling = prepared.tool_ceiling;
+        prepared.init.tool_root = prepared.tool_root.clone();
+        gents_service::home_state::write_init_config(home, &prepared.init)?;
     }
 
-    if ceiling != ToolCeilingArg::MetaOnly {
-        if let Some(raw_root) = exported.tool_root.as_deref() {
-            let published_root = published_tool_root_path(raw_root)?;
-            let readers = host_tool_reader_agents(manifest, &published_root)?;
-            let created =
-                gents_session::surface_root::root_publication::ensure_workspace_root_if_absent_with_readers(
+    if let Some(published_root) = prepared.published_root.as_deref() {
+        gents_session::surface_root::root_publication::ensure_workspace_root_if_absent_with_readers(
+            access,
+            target_node_did,
+            published_root,
+            Some("Default workspace"),
+            &[],
+        )
+        .await
+        .with_context(|| format!("publishing imported workspace root {published_root:?}"))?;
+
+        for agent in manifest.agents.iter().filter(|agent| agent.enabled) {
+            let needs_reader = match gents_session::surface_root::agent_tool_root_reader(
+                access,
+                target_node_did,
+                &agent.agent_did,
+            )
+            .await?
+            {
+                gents_session::surface_root::ToolRootReader::Published(root) => {
+                    root == published_root
+                }
+                gents_session::surface_root::ToolRootReader::Unpublished(_) => false,
+                gents_session::surface_root::ToolRootReader::NotNeeded => {
+                    agent_uses_rootless_host_tools(manifest, agent)?
+                }
+            };
+            if needs_reader {
+                gents_session::surface_root::root_publication::grant_workspace_root_reader(
                     access,
-                    target_node_did,
-                    &published_root,
-                    Some("Default workspace"),
-                    &readers,
+                    published_root,
+                    &agent.agent_did,
                 )
                 .await
                 .with_context(|| {
-                    format!("publishing imported workspace root {published_root:?}")
-                })?;
-            if created.is_none() {
-                for agent_did in &readers {
-                    gents_session::surface_root::root_publication::grant_workspace_root_reader(
-                        access,
-                        &published_root,
-                        agent_did,
+                    format!(
+                        "granting imported agent {:?} reader on workspace root {published_root:?}",
+                        agent.agent_did
                     )
-                    .await
-                    .with_context(|| {
-                        format!(
-                            "granting imported agent {agent_did:?} reader on workspace root {published_root:?}"
-                        )
-                    })?;
-                }
+                })?;
             }
         }
     }
 
     Ok(HomeConfigApplyReport {
-        tool_ceiling: exported.tool_ceiling,
-        tool_root: exported.tool_root.clone(),
-        changed,
+        tool_ceiling: prepared.tool_ceiling,
+        tool_root: prepared.tool_root,
+        changed: prepared.changed,
     })
 }
 
-fn reconciled_tool_package(
-    current: Option<ToolPackageArg>,
-    ceiling: ToolCeilingArg,
-) -> Option<ToolPackageArg> {
-    match ceiling {
-        ToolCeilingArg::MetaOnly => match current {
-            Some(ToolPackageArg::Minimal | ToolPackageArg::Introspection) => current,
-            _ => Some(ToolPackageArg::Minimal),
-        },
-        ToolCeilingArg::Readonly => Some(ToolPackageArg::Readonly),
-        ToolCeilingArg::Readwrite => match current {
-            Some(ToolPackageArg::Write | ToolPackageArg::Yolo) => current,
-            _ => Some(ToolPackageArg::Write),
-        },
-    }
-}
-
-fn published_tool_root_path(raw_root: &str) -> Result<String> {
-    let path = Path::new(raw_root);
-    if path.exists() {
-        let resolved =
-            gents_session::workspace::root_resolution::resolve_configured_tool_root(path)?;
-        return Ok(resolved.to_string_lossy().into_owned());
-    }
-    Ok(gents_protocol::operations::workspace_root::normalize_root_path(raw_root)?)
-}
-
-fn host_tool_reader_agents(
+fn agent_uses_rootless_host_tools(
     manifest: &DesiredStateManifest,
-    published_root: &str,
-) -> Result<Vec<String>> {
-    let published_path = Path::new(published_root);
-    let mut readers = BTreeSet::new();
-    for agent in &manifest.agents {
-        if !agent.enabled {
-            continue;
-        }
-        let Some(context_id) = agent.context_id.as_deref() else {
-            continue;
-        };
-        let Some(context) = manifest
-            .contexts
-            .iter()
-            .find(|ctx| ctx.context_id == context_id)
-        else {
-            continue;
-        };
-        let Some(tools_id) = context.tools_id.as_deref() else {
-            continue;
-        };
-        let Some(tools) = manifest.tools.iter().find(|t| t.tools_id == tools_id) else {
-            continue;
-        };
-        let selection = gents_session::surface_root::ResolvedToolSelection::from_document(tools)?;
-        if !selection.requires_filesystem_root() {
-            continue;
-        }
-        let covered = match tools.host.as_ref().and_then(|host| host.root.as_deref()) {
-            None => true,
-            Some(agent_root) => {
-                let candidate = Path::new(agent_root);
-                if candidate.exists() && published_path.exists() {
-                    matches!(
-                        gents_session::workspace::root_resolution::resolve_admitted_tool_root(
-                            candidate,
-                            [published_path],
-                        ),
-                        Ok(gents_session::workspace::root_resolution::RootAdmission::Admitted(_))
-                    )
-                } else {
-                    gents_protocol::operations::workspace_root::normalize_root_path(agent_root)
-                        .ok()
-                        .is_some_and(|norm| Path::new(&norm).starts_with(published_path))
-                }
-            }
-        };
-        if covered {
-            readers.insert(agent.agent_did.clone());
-        }
+    agent: &gents_documents::Agent,
+) -> Result<bool> {
+    let Some(context_id) = agent.context_id.as_deref() else {
+        return Ok(false);
+    };
+    let Some(tools_id) = manifest
+        .contexts
+        .iter()
+        .find(|ctx| ctx.context_id == context_id)
+        .and_then(|ctx| ctx.tools_id.as_deref())
+    else {
+        return Ok(false);
+    };
+    let Some(tools) = manifest.tools.iter().find(|t| t.tools_id == tools_id) else {
+        return Ok(false);
+    };
+    let has_explicit_root = tools
+        .host
+        .as_ref()
+        .and_then(|h| h.root.as_deref())
+        .is_some();
+    if has_explicit_root {
+        return Ok(false);
     }
-    Ok(readers.into_iter().collect())
+    Ok(
+        gents_session::surface_root::ResolvedToolSelection::from_document(tools)?
+            .requires_filesystem_root(),
+    )
 }
 
 #[cfg(test)]
@@ -271,14 +256,14 @@ mod tests {
     fn exported_home_config_round_trips_and_validates() {
         let dir = tempfile::tempdir().unwrap();
         let exported = ExportedHomeConfig {
-            tool_ceiling: ExportedToolCeiling::Readwrite,
+            tool_ceiling: ToolCeilingArg::Readwrite,
             tool_root: Some("/tmp/workspace".to_owned()),
         };
         write_exported_home_config(dir.path(), &exported).unwrap();
         let raw: serde_json::Value =
             serde_json::from_slice(&fs::read(dir.path().join(HOME_CONFIG_FILE_NAME)).unwrap())
                 .unwrap();
-        assert_eq!(raw["tool_ceiling"], "readwrite");
+        assert_eq!(raw["tool_ceiling"], "Readwrite");
         assert_eq!(raw["tool_root"], "/tmp/workspace");
         assert_eq!(
             read_exported_home_config(dir.path()).unwrap(),
@@ -286,13 +271,13 @@ mod tests {
         );
 
         let missing_root = ExportedHomeConfig {
-            tool_ceiling: ExportedToolCeiling::Readwrite,
+            tool_ceiling: ToolCeilingArg::Readwrite,
             tool_root: None,
         };
         assert!(missing_root.validate().is_err());
 
         let relative_root = ExportedHomeConfig {
-            tool_ceiling: ExportedToolCeiling::Readonly,
+            tool_ceiling: ToolCeilingArg::Readonly,
             tool_root: Some("relative/path".to_owned()),
         };
         assert!(relative_root.validate().is_err());

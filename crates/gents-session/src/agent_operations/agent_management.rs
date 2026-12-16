@@ -672,10 +672,6 @@ pub async fn agent_apply_in_txn(
             if report.prompt_warning {
                 prompt_warning = Some("The cloned prompt names config, but the clone does not have self_config. To grant it, run not_copied[0].grant_command against the intended node.".to_owned());
             }
-            // Lean `WorkspaceRootOperations.createRootAction`: a User caller
-            // grants reader on the covering published root in this transaction
-            // (or refuses up front); a self-config Agent caller reports
-            // `host_root_access` (`waiting_for_user`).
             let (step, grant) = plan_create_root_access(
                 txn,
                 owner,
@@ -922,16 +918,19 @@ pub async fn agent_apply_in_txn(
             {
                 if error
                     .config_client_error()
-                    .is_some_and(ConfigClientError::is_transaction_conflict)
+                    .is_some_and(ConfigClientError::is_permission_denied)
                 {
-                    return Err(error.into());
+                    return Err(AgentOperationError::WorkspaceRootGrantRefused {
+                        agent_did: id.clone(),
+                        root: root_path.to_owned(),
+                        remedy: format!(
+                            "re-run `gents config agent create` as a User who administers WorkspaceRoot {root_path:?}"
+                        ),
+                        source: Some(error.into()),
+                    }
+                    .into());
                 }
-                return Err(AgentOperationError::WorkspaceRootGrantRefused {
-                    agent_did: id.clone(),
-                    root: root_path.to_owned(),
-                    remedy: root_grant_remedy(&id, root_path, true, home),
-                }
-                .into());
+                return Err(error.into());
             }
             granted_workspace_roots.push(root_path.to_owned());
         }
@@ -941,8 +940,6 @@ pub async fn agent_apply_in_txn(
                 carry_call: format!("memory carry from_agent={source}"),
             });
         }
-    } else if let Some(root_path) = pending_root_grant {
-        granted_workspace_roots.push(root_path);
     }
     let mut experience = None;
     if !preview {
@@ -1023,37 +1020,22 @@ async fn plan_create_root_access(
         }
         CreateRootAction::Refuse => {
             let root = root_path.unwrap_or_default();
+            let publish_cmd = match home {
+                Some(home) => format!(
+                    "gents config workspace-root set --path {root} --home {}",
+                    home.display()
+                ),
+                None => format!("gents config workspace-root set --path {root}"),
+            };
             Err(AgentOperationError::WorkspaceRootGrantRefused {
                 agent_did: agent_did.to_owned(),
-                root: root.clone(),
-                remedy: root_grant_remedy(agent_did, &root, false, home),
+                root,
+                remedy: format!(
+                    "publish the root first (`{publish_cmd}`), then re-run `gents config agent create`"
+                ),
+                source: None,
             }
             .into())
         }
-    }
-}
-
-fn root_grant_remedy(
-    agent_did: &str,
-    root: &str,
-    published: bool,
-    home: Option<&std::path::Path>,
-) -> String {
-    let grant = match home {
-        Some(home) => gents_protocol::node_readiness::workspace_root_reader_grant(
-            root,
-            agent_did,
-            &home.display().to_string(),
-        ),
-        None => format!(
-            "gents config workspace-root grant-reader --path {root} --agent-did {agent_did}"
-        ),
-    };
-    if published {
-        format!("grant it with `{grant}`")
-    } else {
-        format!(
-            "publish the root first (`gents config workspace-root publish --path {root}`) and grant it with `{grant}`"
-        )
     }
 }

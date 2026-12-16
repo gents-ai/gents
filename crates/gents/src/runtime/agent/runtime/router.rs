@@ -413,6 +413,7 @@ where
                     match routed_workspace_root_unavailable_admission(
                         &node,
                         &node_did,
+                        &routed_snapshot.local_did,
                         routed_snapshot.workspace_root_revision.as_deref(),
                     )
                     .await
@@ -470,8 +471,13 @@ where
                 }
             }
             EffectiveAgentAdmission::Unassigned => {
-                match routed_unassigned_agent_admission(&node, &node_did, &resolution.agent_did)
-                    .await
+                match routed_unassigned_agent_admission(
+                    &node,
+                    &node_did,
+                    &routed_snapshot.local_did,
+                    &resolution.agent_did,
+                )
+                .await
                 {
                     Ok(StaleRefusalAdmission::AwaitNewerGeneration) => {
                         tracing::info!(

@@ -93,9 +93,15 @@ pub(super) fn rebind_manifest_agent_dids(
         if agent.node_did != target_node_did {
             continue;
         }
-        let Ok(derived) = derive_agent_identity(runtime, &agent.creation_nonce) else {
+        let valid_nonce = agent.creation_nonce.len() == 64
+            && agent
+                .creation_nonce
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        if !valid_nonce {
             continue;
-        };
+        }
+        let derived = derive_agent_identity(runtime, &agent.creation_nonce)?;
         let derived_did = derived.did().to_owned();
         if derived_did != agent.agent_did {
             mapping.insert(agent.agent_did.clone(), derived_did.clone());

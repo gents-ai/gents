@@ -111,7 +111,8 @@ pub use desired_state::validate::{
 };
 pub use desired_state::{
     apply_desired_state_plan, grant_node_administration, grant_selected_self_configuration,
-    provision_admin_engineer, provision_tenant_engineer, revoke_node_administration,
+    provision_admin_engineer, provision_default_admin_engineer, provision_tenant_engineer,
+    revoke_node_administration,
 };
 pub use desired_state::{
     apply_desired_state_plan_with_node_binding, configuration_node_doc, ConfigurationNodeBinding,

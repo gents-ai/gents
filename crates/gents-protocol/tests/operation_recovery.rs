@@ -186,7 +186,8 @@ lean_map!(LeanAgentError => AgentOperationError {
     WorkspaceRootGrantRefused => AgentOperationError::WorkspaceRootGrantRefused {
         agent_did: "did:key:a".into(),
         root: "/workspace".into(),
-        remedy: "grant it with `gents config workspace-root grant-reader --path /workspace --agent-did did:key:a`".into(),
+        remedy: "publish the root first".into(),
+        source: None,
     },
     Passthrough => AgentOperationError::Passthrough(passthrough()),
 });

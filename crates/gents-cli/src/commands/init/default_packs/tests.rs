@@ -1592,7 +1592,6 @@ async fn starter_packs_enable_cleanly_over_exported_and_applied_config() {
             .to_string_lossy()
             .into_owned();
 
-    // 1. Initialize source home A with Engineer + write ceiling + all starter packs.
     let home_a = tmp.path().join("home-a");
     let mut args_a = init_args(&home_a, &["--write", "--tool-root", &canonical_root]);
     args_a.node_name = "imported-starter-node".into();
@@ -1607,7 +1606,6 @@ async fn starter_packs_enable_cleanly_over_exported_and_applied_config() {
     assert_eq!(init_a["tool_ceiling"], "readwrite");
     assert_eq!(init_a["tool_root"], canonical_root);
 
-    // 2. Export home A's config (pack_config.json + home.json).
     let export_dir = tmp.path().join("export");
     let cli_export = crate::cli::Cli::try_parse_from([
         "gents",
@@ -1629,9 +1627,6 @@ async fn starter_packs_enable_cleanly_over_exported_and_applied_config() {
         .await
         .expect("config export from home A");
 
-    // Simulate real-world drift between the exported home and the current release:
-    // - modify an exported pack-owned skill's content (preserving its pack origin tag)
-    // - replace plugin pins in the Engineer's Tools with stale digests from an older build
     let skill_sidecar = export_dir.join("skills/core_web/SKILL.md");
     std::fs::write(&skill_sidecar, "Older exported skill text.\n").unwrap();
     let pack_config_path = export_dir.join("pack_config.json");
@@ -1650,7 +1645,6 @@ async fn starter_packs_enable_cleanly_over_exported_and_applied_config() {
             }
         }
     }
-    // Also seed a pack-owned standalone Tools document for gents/script (like script-compute).
     let exported_node_did = exported_json["node"]["node_did"].clone();
     exported_json["tools"].as_array_mut().unwrap().push(json!({
         "node_did": exported_node_did,
@@ -1667,7 +1661,6 @@ async fn starter_packs_enable_cleanly_over_exported_and_applied_config() {
     )
     .unwrap();
 
-    // 3. Create a brand-new home B (--identity-only, fresh node DID, default ceiling).
     let home_b = tmp.path().join("home-b");
     let cli_init_b = crate::cli::Cli::try_parse_from([
         "gents",
@@ -1693,7 +1686,6 @@ async fn starter_packs_enable_cleanly_over_exported_and_applied_config() {
     .await
     .expect("init home B identity-only");
 
-    // 4. Apply home A's exported config into home B, rebinding to home B's node DID.
     let cli_apply = crate::cli::Cli::try_parse_from([
         "gents",
         "config",
@@ -1726,7 +1718,6 @@ async fn starter_packs_enable_cleanly_over_exported_and_applied_config() {
     );
     assert_eq!(stored_b.tool_root.as_deref(), Some(canonical_root.as_str()));
 
-    // 5. Enable ALL starter packs on home B over the imported config.
     let report = enable(&home_b, &borrowed, BUNDLE.packs(), None)
         .await
         .expect("starter --enable on imported home");
@@ -1741,7 +1732,6 @@ async fn starter_packs_enable_cleanly_over_exported_and_applied_config() {
         "all starter packs enabled: {report}"
     );
 
-    // Verify plugin pins on the Engineer's Tools moved away from the stale digest to the installed digests.
     let (access, owner) = command::resolve_scope_owner(&scope(&home_b)).await.unwrap();
     let engineer = engineer_of(&access, &owner)
         .await
@@ -1775,8 +1765,6 @@ async fn starter_packs_enable_cleanly_over_exported_and_applied_config() {
     }
     release(access).await;
 
-    // 6. Negative check: a user-authored Skill (without pack origin tag) with a colliding ID
-    // must still refuse and name that exact single document.
     let home_c = tmp.path().join("home-c");
     let mut args_c = init_args(
         &home_c,

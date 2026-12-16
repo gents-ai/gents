@@ -323,6 +323,8 @@ pub enum AgentOperationError {
         agent_did: String,
         root: String,
         remedy: String,
+        #[source]
+        source: Option<Box<dyn Error + Send + Sync>>,
     },
     /// Another owner's failure (root policy, the account and compaction
     /// fences, plan validation, the store), unchanged.

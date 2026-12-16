@@ -313,8 +313,6 @@ mod root_grant_tests {
             "created agent must hold ACP reader on {root_path:?}: {visible_roots:?}"
         );
 
-        // An unpublished root outside the published workspace must be refused up front
-        // without creating an Agent document.
         let outside_dir = tempfile::tempdir().expect("outside dir");
         let outside_path =
             crate::workspace::root_resolution::resolve_configured_tool_root(outside_dir.path())
@@ -323,10 +321,10 @@ mod root_grant_tests {
                 .into_owned();
         let refused_binding = home.provision_agent().await;
         let refused_did = refused_binding.agent_did.clone();
-        let err = create(
+        let policy_err = create(
             &home.user_access,
             &node_did,
-            refused_binding,
+            refused_binding.clone(),
             &AgentCreateInput {
                 operation: AgentCreateOperation::Create,
                 clone_from: None,
@@ -334,18 +332,92 @@ mod root_grant_tests {
                 display_name: "Refused".to_owned(),
                 description: StringUpdate::Omitted,
                 system_prompt: StringUpdate::Set("Should not be created.".to_owned()),
-                profile_id,
+                profile_id: profile_id.clone(),
                 preset: Some("write".to_owned()),
-                root: StringUpdate::Set(outside_path),
+                root: StringUpdate::Set(outside_path.clone()),
                 make_default: false,
             },
             &SelfConfigProcessCeiling::default(),
         )
         .await
-        .expect_err("unpublished root must be refused up front");
+        .expect_err("outside root must be refused by workspace root policy");
         assert!(
-            !err.to_string().is_empty(),
-            "refusal should explain why creation was rejected"
+            policy_err
+                .to_string()
+                .contains("not admitted by published WorkspaceRoot policy"),
+            "unexpected outside-root error: {policy_err}"
+        );
+
+        let ungranted_tools = serde_json::json!({
+            "node_did": node_did,
+            "tools_id": "ungranted-context-tools",
+            "host": {
+                "root": outside_path,
+                "files": { "mode": "ReadOnly" }
+            }
+        });
+        let ungranted_context = serde_json::json!({
+            "node_did": node_did,
+            "context_id": "ungranted-context",
+            "system_prompt": "Bound to an unpublished root.",
+            "tools_id": "ungranted-context-tools"
+        });
+        let seed_plan = gents_documents::DesiredStateApplyPlan::new(vec![
+            gents_documents::DesiredStateApplyDocument {
+                collection: gents_store::collection::Collection::Tools,
+                add: ungranted_tools.clone(),
+                update: ungranted_tools,
+            },
+            gents_documents::DesiredStateApplyDocument {
+                collection: gents_store::collection::Collection::AgentContext,
+                add: ungranted_context.clone(),
+                update: ungranted_context,
+            },
+        ])
+        .expect("seed plan");
+        home.user_access
+            .transact_signed_conflict_rebuild("test.seed_unpublished_context", |txn| {
+                let seed_plan = &seed_plan;
+                Box::pin(async move {
+                    gents_documents::apply_desired_state_plan(
+                        txn,
+                        seed_plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                    .map(|_| ())
+                })
+            })
+            .await
+            .expect("seed unpublished context");
+
+        let err = create(
+            &home.user_access,
+            &node_did,
+            refused_binding,
+            &AgentCreateInput {
+                operation: AgentCreateOperation::Create,
+                clone_from: None,
+                context_id: Some("ungranted-context".to_owned()),
+                display_name: "RefusedContext".to_owned(),
+                description: StringUpdate::Omitted,
+                system_prompt: StringUpdate::Omitted,
+                profile_id,
+                preset: None,
+                root: StringUpdate::Omitted,
+                make_default: false,
+            },
+            &SelfConfigProcessCeiling::default(),
+        )
+        .await
+        .expect_err("unpublished context root must be refused with WorkspaceRootGrantRefused");
+        assert!(
+            matches!(err, AgentOperationError::WorkspaceRootGrantRefused { .. }),
+            "expected WorkspaceRootGrantRefused, got: {err:?}"
+        );
+        assert!(
+            err.to_string().contains("workspace-root set --path"),
+            "refusal should name `workspace-root set --path`: {err}"
         );
         let stored_agents = home
             .user_access

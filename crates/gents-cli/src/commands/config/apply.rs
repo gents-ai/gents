@@ -17,11 +17,6 @@ pub(crate) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
         resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
     let exported_home = desired_state::home::read_exported_home_config(&args.root)?;
 
-    let schemas =
-        gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(&access, &args.root)
-            .await
-            .context("config apply: pack-local schemas/")?;
-
     let bound = super::binding::load_bound_manifest(super::binding::ManifestBindingOptions {
         root: &args.root,
         home: args.home.as_deref(),
@@ -32,15 +27,32 @@ pub(crate) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
     })
     .await?
     .require_valid()?;
+    let prepared_home = exported_home
+        .as_ref()
+        .map(|exported| {
+            desired_state::home::prepare_exported_home_config(
+                &home,
+                &bound.context.target_node_did,
+                &access,
+                exported,
+            )
+        })
+        .transpose()?;
+
+    let schemas =
+        gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(&access, &args.root)
+            .await
+            .context("config apply: pack-local schemas/")?;
+
     let mut report = apply_bound_desired_manifest(&args.root, &access, &bound, args.prune).await?;
     report.schemas = schemas;
-    if let Some(exported_home) = exported_home.as_ref() {
-        let home_report = desired_state::home::apply_exported_home_config(
+    if let Some(prepared) = prepared_home {
+        let home_report = desired_state::home::commit_prepared_home_config(
             &home,
             &bound.context.target_node_did,
             &access,
             &bound.manifest,
-            exported_home,
+            prepared,
         )
         .await?;
         report.home = Some(home_report);
@@ -127,13 +139,14 @@ pub(crate) async fn apply_bound_desired_manifest(
         if let Some(engineer_did) =
             crate::config_import::applied_engineer_agent_did(desired_manifest)
         {
-            let engineer_did = identity::Did::new(engineer_did)?;
-            gents_store::identity::GrantSet::for_recipient(
-                gents_store::identity::Recipient::DefaultAgent,
+            gents_documents::provision_default_admin_engineer(
+                access,
+                access,
+                &bound.context.target_node_did,
+                engineer_did,
             )
-            .grant_direct(access, &engineer_did)
             .await
-            .context("config apply: granting default Engineer policy delegation")?;
+            .context("config apply: provisioning default Engineer authority")?;
         }
     }
 
