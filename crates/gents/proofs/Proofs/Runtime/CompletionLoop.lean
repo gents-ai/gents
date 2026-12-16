@@ -1,6 +1,7 @@
 import Lean
 import Proofs.Shared.CompletionRetry.Executable
 import Proofs.Session.PromptAssembly.AggregateBudget
+import Proofs.Runtime.TurnProgress
 
 namespace CompletionLoop
 open Lean CompletionRetry
@@ -49,6 +50,13 @@ structure Input where
   /-- The accepted tool turn whose tool call commits a change to the request's
   own Tools and stages the rebuilt toolset (`RuntimeReconcile.ToolRebinding`). -/
   rebindAt : Option Nat := none
+  /-- The run spends its budget on one final turn with no tools, told to report
+  what it did. Its reply is the run's text and the run ends as
+  `summaryAtLimit`; the caller keeps what the run found instead of losing it. -/
+  summaryAtLimit : Bool := false
+  /-- The run ends when this many of its provider turns in a row make no
+  progress (`TurnProgress`). -/
+  noProgressStop : Bool := false
   deriving ToJson
 
 structure Coordinate where
@@ -81,6 +89,15 @@ inductive Failure where
   /-- The provider rejected the input as over its context window and the loop
   has no compactor to reduce it. -/
   | contextOverflow
+  /-- Every provider turn in the streak made no progress. -/
+  | noProgress
+  deriving BEq, Repr, ToJson
+
+/-- Why a run that produced a reply still ended: a reader tells a request that
+spent its whole budget from one that finished on its own. -/
+inductive StopReason where
+  /-- The budget's last turn was the wrap-up turn, whose reply is the run's. -/
+  | turnBudget
   deriving BEq, Repr, ToJson
 
 structure Observation where
@@ -90,6 +107,7 @@ structure Observation where
   retractions : List Coordinate := []
   retries : List Retry := []
   finalText : Option String := none
+  stopReason : Option StopReason := none
   failure : Option Failure := none
   dirtyInputs : List Bool := []
   contextInputs : List Bool := []
@@ -131,7 +149,11 @@ context overflow is retried at once on the compacted input, at most once per
 turn, and the compacted input no longer threads the tool results it replaced;
 without a compactor it ends the run as that overflow. A toolset staged by a
 tool call is taken at the next turn boundary: every attempt of a later turn
-offers it, and no attempt of the turn that staged it does. -/
+offers it, and no attempt of the turn that staged it does. A run that spends
+its last turn on the wrap-up offers no tool there and runs none a reply
+requests, so a reply is text and the run reports `turnBudget` beside it; a
+wrap-up turn without a reply ends as the budget's `turnLimit`, and a streak of
+turns without progress ends the run as `noProgress`. -/
 def run (input : Input) : Observation := Id.run do
   let budget : Budget := ⟨input.transport, input.resample, 1, input.repair, 0, none⟩
   let mut state := { baseState with phase := .issuing, turn := input.priorTurns, now := 0, budget := budget, deadline := if input.deadlineFits then none else some 0 }
@@ -145,16 +167,27 @@ def run (input : Input) : Observation := Id.run do
   let mut ledger := input.limit.map fun limit =>
     (⟨limit, (input.nestedUsage.map fun usage => usage.input + usage.output).getD 0⟩ : PromptAssembly.AggregateBudget.Ledger)
   result := { result with ledgerUsed := ledger.map (·.used) }
+  let mut streak : _root_.Runtime.TurnProgress.Streak := _root_.Runtime.TurnProgress.Streak.start
+  let mut wrapUp : Option Nat := none
   for call in input.calls do
     if result.failure.isSome || result.finalText.isSome then break
-    if state.turn ≥ input.maxTurns then
+    if input.summaryAtLimit && state.turn ≥ input.maxTurns then
+      if wrapUp.isSome then
+        result := { result with failure := some .turnLimit }
+        break
+      wrapUp := some state.turn
+    else if state.turn ≥ input.maxTurns then
       result := { result with failure := some .turnLimit }
+      break
+    if input.noProgressStop && streak.stopped then
+      result := { result with failure := some .noProgress }
       break
     if ledger.isSome && (ledger.map (·.remaining)).getD 0 == 0 then
       result := { result with failure := some .budgetExhausted }
       break
+    let offered := wrapUp != some state.turn
     result := { result with allowances := result.allowances ++ (ledger.map (·.remaining)).toList }
-    result := { result with dirtyInputs := result.dirtyInputs ++ [dirty], contextInputs := result.contextInputs ++ [input.context], offered := result.offered ++ [true], rebound := result.rebound ++ [bound], text := result.text ++ call.text, reasoning := result.reasoning ++ call.reasoning }
+    result := { result with dirtyInputs := result.dirtyInputs ++ [dirty], contextInputs := result.contextInputs ++ [input.context], offered := result.offered ++ [offered], rebound := result.rebound ++ [bound], text := result.text ++ call.text, reasoning := result.reasoning ++ call.reasoning }
     result := { result with captures := result.captures ++ [⟨state.turn, state.attempt, if repairAttempt then "repair" else "budgeted", input.context || repaired, threaded, true⟩] }
     if input.missingCapture then
       result := { result with failure := some .captureMissing, text := [], reasoning := [] }
@@ -178,15 +211,22 @@ def run (input : Input) : Observation := Id.run do
       if failure.isSome then
         result := { result with failure }
         break
+    if call.failure.isNone && call.tool && wrapUp == some state.turn then
+      result := { result with failure := some .turnLimit }
+      break
     if call.failure.isNone && call.tool then
       result := { result with tools := result.tools ++ ["ECHOED"] }
       threaded := threaded ++ ["ECHOED"]
-      bound := bound || input.rebindAt == some state.turn
+      let rebind := input.rebindAt == some state.turn
+      bound := bound || rebind
       dirty := dirty || call.poison
+      streak := streak.record [⟨"echo", "note"⟩] (rebind || repairAttempt)
       repairAttempt := false
       state := { state with phase := .issuing, turn := state.turn + 1, attempt := 0, emptyUsed := 0, compactUsed := false }
     else if call.failure.isNone && !call.text.isEmpty && (!input.structured || structuredValid call.text) then
       result := { result with finalText := some (String.join call.text) }
+      if wrapUp == some state.turn then result := { result with stopReason := some .turnBudget }
+      streak := streak.record [] (repairAttempt || wrapUp == some state.turn)
     else
       let preview := !call.text.isEmpty || !call.reasoning.isEmpty || call.tool
       let empty := call.failure.isNone && !input.structured
@@ -225,7 +265,9 @@ def run (input : Input) : Observation := Id.run do
           dirty := false
           repaired := true
           repairAttempt := true
-      else result := { result with failure := some (terminalFailure failure) }
+      else
+        streak := streak.record [] repairAttempt
+        result := { result with failure := some (terminalFailure failure) }
   return result
 
 structure TextObservation where
