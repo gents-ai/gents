@@ -345,15 +345,15 @@ export function MarkdownRow({
   rows = 12,
   error,
   disabled,
-  importFrom,
+  importFile,
 }: Common & {
   value: string;
   onChange: (v: string) => void;
   /** what the rendered view says while there is no text */
   empty: string;
   rows?: number;
-  /** file types whose text may replace the value, as an input's `accept` */
-  importFrom?: string;
+  /** a local file whose text the caller takes in, of the `accept` types */
+  importFile?: { accept: string; onLoad: (text: string) => Promise<void> | void };
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const read = useRef<HTMLDivElement>(null);
@@ -376,13 +376,13 @@ export function MarkdownRow({
       error={error ?? importError ?? undefined}
       action={
         <div className="flex items-center gap-2">
-          {importFrom && !disabled && (
+          {importFile && !disabled && (
             <ImportTextButton
               label={label}
-              accept={importFrom}
-              onLoad={(text) => {
+              accept={importFile.accept}
+              onLoad={async (text) => {
                 setImportError(null);
-                onChange(text);
+                await importFile.onLoad(text);
               }}
               onError={setImportError}
             />
@@ -471,7 +471,7 @@ export function ImportTextButton({
 }: {
   label: ReactNode;
   accept: string;
-  onLoad: (text: string) => void;
+  onLoad: (text: string) => Promise<void> | void;
   onError: (message: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -497,9 +497,9 @@ export function ImportTextButton({
           e.currentTarget.value = "";
           if (!file) return;
           try {
-            onLoad(await readText(file));
+            await onLoad(await readText(file));
           } catch (failure) {
-            onError(`Could not read ${file.name}: ${errorText(failure)}`);
+            onError(`Could not import ${file.name}: ${errorText(failure)}`);
           }
         }}
       />

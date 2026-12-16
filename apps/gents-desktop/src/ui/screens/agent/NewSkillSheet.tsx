@@ -19,7 +19,7 @@ import {
 import { Textarea } from "@gents/ui/components/textarea";
 import { newId } from "./draft";
 import { ImportTextButton } from "./editors";
-import { SKILL_FILE_TYPES } from "./SkillsPanel";
+import { SKILL_FILE_TYPES, useReadSkillFile } from "./skillFile";
 import { useApp } from "@/app/AppContext";
 import { errorText } from "../../../lib/errorText";
 
@@ -45,6 +45,7 @@ export function NewSkillSheet({
   const [instructions, setInstructions] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const readSkillFile = useReadSkillFile();
   const reset = () => {
     setName("");
     setDescription("");
@@ -132,9 +133,12 @@ export function NewSkillSheet({
               <ImportTextButton
                 label="Instructions"
                 accept={SKILL_FILE_TYPES}
-                onLoad={(text) => {
+                onLoad={async (text) => {
                   setError(null);
-                  setInstructions(text);
+                  const file = await readSkillFile(text);
+                  setInstructions(file.instructions);
+                  if (file.name) setName(file.name);
+                  if (file.description) setDescription(file.description);
                 }}
                 onError={setError}
               />
