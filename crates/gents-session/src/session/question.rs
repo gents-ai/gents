@@ -12,6 +12,8 @@ mod waiting;
 #[cfg(feature = "embedded-node")]
 pub(crate) use addressee::addressee;
 #[cfg(feature = "embedded-node")]
+pub use reply::question_hash;
+#[cfg(feature = "embedded-node")]
 pub use tool::{AskParams, AskTool, AskToolError};
 pub use waiting::{awaiting_question_ids, required_question_in_txn};
 
