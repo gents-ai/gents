@@ -374,6 +374,17 @@ pub(crate) struct QuestionListArgs {
     pub(crate) access: QuestionAccessArgs,
     #[arg(long, help = "Include answered and withdrawn questions")]
     pub(crate) all: bool,
+    #[arg(
+        long,
+        help = "Node whose questions to list (default: this home's node)"
+    )]
+    pub(crate) node_did: Option<String>,
+    #[arg(
+        long,
+        default_value_t = 100,
+        help = "Most questions to list, newest first"
+    )]
+    pub(crate) limit: u64,
     #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
     pub(crate) output: OutputFormat,
 }
@@ -406,4 +417,14 @@ pub(crate) struct QuestionAnswerArgs {
     pub(crate) text: Option<String>,
     #[arg(long, help = "Skip an optional question")]
     pub(crate) skip: bool,
+    #[arg(long, help = "Print the sent reply without waiting for its outcome")]
+    pub(crate) no_wait: bool,
+    #[arg(
+        long,
+        default_value_t = 120,
+        help = "Seconds without progress before giving up on the outcome"
+    )]
+    pub(crate) timeout_secs: u64,
+    #[arg(long, default_value_t = 1)]
+    pub(crate) poll_secs: u64,
 }

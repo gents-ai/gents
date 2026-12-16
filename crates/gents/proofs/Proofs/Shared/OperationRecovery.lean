@@ -457,13 +457,16 @@ inductive QuestionError where
   | ambiguous
   | unrouted
   | response
+  /-- The reply was sent and did not answer: the claim refused it, or another
+  reply answered first. Show the question to see where it stands. -/
+  | refused
   | passthrough
   deriving DecidableEq, Repr
 
 def questionRecovery (error : QuestionError) : NextCall :=
   match error with
   | .missing | .ambiguous => NextCall.list "question"
-  | .unrouted => NextCall.inspect "question"
+  | .unrouted | .refused => NextCall.inspect "question"
   | .response => NextCall.verbHelp "question" "answer"
   | .passthrough => NextCall.resourceHelp "question"
 

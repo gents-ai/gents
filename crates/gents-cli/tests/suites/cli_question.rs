@@ -1,7 +1,5 @@
 use crate::support::*;
 
-use std::time::Duration;
-
 use anyhow::{Context, Result};
 use gents_inference::test_support::scripted_backend::StreamResponse;
 use serde_json::Value;
@@ -43,27 +41,19 @@ fn question_cli(home: &std::path::Path, graphql: &str, args: &[&str]) -> Result<
     run_cli_json(home, &argv)
 }
 
-#[nuclei::test(threads = 2)]
-async fn a_question_asked_in_a_session_is_listed_and_answered_from_the_cli() -> Result<()> {
-    let runtime = CliServedMockHome::builder("cli-question")
-        .scripted(|builder| builder.respond(asking_model))
-        .boot()
-        .await?;
-    let home = runtime.home_dir().to_path_buf();
-    let graphql = runtime.graphql().to_owned();
-    let node_did = runtime.node_did().to_owned();
-
+/// A turn that asks, run to its end.
+fn ask(home: &std::path::Path, graphql: &str, node_did: &str) -> Result<()> {
     run_cli_json(
-        &home,
+        home,
         &[
             "utils",
             "debug",
             "request",
             "submit",
             "--graphql",
-            &graphql,
+            graphql,
             "--node-did",
-            &node_did,
+            node_did,
             "--content",
             "Ask me which size to use.",
             "--timeout-secs",
@@ -72,12 +62,26 @@ async fn a_question_asked_in_a_session_is_listed_and_answered_from_the_cli() -> 
             "1",
         ],
     )?;
+    Ok(())
+}
+
+#[nuclei::test(threads = 2)]
+async fn a_question_asked_in_a_session_is_listed_and_answered_from_the_cli() -> Result<()> {
+    let runtime = CliServedMockHome::builder("cli-question")
+        .scripted(|builder| builder.respond(asking_model))
+        .boot()
+        .await?;
+    let home = runtime.home_dir().to_path_buf();
+    let graphql = runtime.graphql().to_owned();
+    ask(&home, &graphql, runtime.node_did())?;
 
     let open = question_cli(&home, &graphql, &["list"])?;
     let rows = open.as_array().context("question list array")?;
     assert_eq!(rows.len(), 1, "{open}");
     assert_eq!(rows[0]["title"], "Probe");
     assert_eq!(rows[0]["status"], "open");
+    assert_eq!(rows[0]["question"]["prompt"], "Which size?");
+    assert_eq!(rows[0]["answer"], Value::Null);
     let doc_id = rows[0]["_docID"]
         .as_str()
         .context("question doc id")?
@@ -85,40 +89,48 @@ async fn a_question_asked_in_a_session_is_listed_and_answered_from_the_cli() -> 
     let shown = question_cli(&home, &graphql, &["show", &doc_id])?;
     assert_eq!(shown["_docID"], doc_id.as_str());
 
-    let answered = question_cli(&home, &graphql, &["answer", &doc_id, "--option", "small"])?;
-    assert_eq!(answered["question_doc_id"], doc_id.as_str());
-    assert_eq!(answered["session_id"], rows[0]["session_id"]);
-    let request_id = answered["request_id"]
-        .as_str()
-        .context("reply request id")?;
-    wait_for_request_lifecycle_state(
+    let answered = question_cli(
+        &home,
         &graphql,
-        request_id,
-        &["completed"],
-        Duration::from_secs(60),
-    )
-    .await?;
+        &[
+            "answer",
+            &doc_id,
+            "--option",
+            "small",
+            "--timeout-secs",
+            "60",
+        ],
+    )?;
+    assert_eq!(answered["outcome"], "answered", "{answered}");
+    assert_eq!(answered["question"]["_docID"], doc_id.as_str());
+    assert_eq!(answered["question"]["status"], "answered");
+    assert_eq!(answered["request"]["session_id"], rows[0]["session_id"]);
+    assert_eq!(
+        answered["question"]["answer"]["reply_request_doc_id"],
+        answered["request"]["request_doc_id"]
+    );
 
     let shown = question_cli(&home, &graphql, &["show", &doc_id])?;
     assert_eq!(shown["status"], "answered", "{shown}");
-    let answers = graphql_query(
-        &graphql,
-        &format!(
-            r#"{{ QuestionAnswer(filter: {{ question_doc_id: {{ _eq: "{}" }} }}) {{ _docID reply_request_doc_id }} }}"#,
-            escape_graphql_string(&doc_id)
-        ),
-    )
-    .await?;
-    let answer = first_graphql_row(&answers, "QuestionAnswer")?;
-    assert_eq!(answer["reply_request_doc_id"], answered["request_doc_id"]);
-    assert!(
-        runtime
-            .mock()
-            .observed_completion_bodies()
-            .iter()
-            .any(|body| last_user_text(body).contains(DECISION)),
-        "the session went on with the answer"
+    assert_eq!(
+        shown["answer"]["reply_request_doc_id"],
+        answered["request"]["request_doc_id"]
     );
+    assert_eq!(
+        shown["answer"]["response"],
+        serde_json::json!({"option_ids": ["small"]})
+    );
+    // The answer is reported once the claim accepts it; the Agent's turn on it
+    // follows, seen as the model request that carries the decision.
+    runtime
+        .mock()
+        .wait_for_completion_bodies("the session went on with the answer", |bodies| {
+            bodies
+                .iter()
+                .any(|body| last_user_text(body).contains(DECISION))
+                .then_some(())
+        })
+        .await;
     assert_eq!(
         question_cli(&home, &graphql, &["list"])?
             .as_array()
@@ -163,5 +175,52 @@ async fn a_question_asked_in_a_session_is_listed_and_answered_from_the_cli() -> 
         ],
     )?;
     assert!(unseen.contains("Question not found"), "{unseen}");
+    Ok(())
+}
+
+/// The claim decides an answer before the Agent's next turn: `answer` reports it while that
+/// turn is still running, held here until the end.
+#[nuclei::test(threads = 2)]
+async fn an_answer_is_reported_once_claimed_while_the_next_turn_runs() -> Result<()> {
+    const HELD: &str = "the turn after the answer";
+    let runtime = CliServedMockHome::builder("cli-question-held")
+        .scripted(|builder| {
+            builder.respond(|request| {
+                Some(if last_user_text(request).contains(DECISION) {
+                    StreamResponse::text("answer received").after(HELD)
+                } else if request_has_tool_result_message(request) {
+                    StreamResponse::text("asked")
+                } else {
+                    StreamResponse::tool_call("call-ask", "ask", ASK)
+                })
+            })
+        })
+        .boot()
+        .await?;
+    let home = runtime.home_dir().to_path_buf();
+    let graphql = runtime.graphql().to_owned();
+    ask(&home, &graphql, runtime.node_did())?;
+    let open = question_cli(&home, &graphql, &["list"])?;
+    let doc_id = open[0]["_docID"]
+        .as_str()
+        .context("question doc id")?
+        .to_owned();
+
+    let answered = question_cli(
+        &home,
+        &graphql,
+        &[
+            "answer",
+            &doc_id,
+            "--option",
+            "small",
+            "--timeout-secs",
+            "10",
+        ],
+    );
+    runtime.mock().release(HELD);
+    let answered = answered?;
+    assert_eq!(answered["outcome"], "answered", "{answered}");
+    assert_eq!(answered["question"]["status"], "answered");
     Ok(())
 }

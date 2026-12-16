@@ -473,6 +473,7 @@ lean_map!(LeanQuestionError => QuestionOperationError {
     Ambiguous => QuestionOperationError::Ambiguous,
     Unrouted => QuestionOperationError::Unrouted,
     Response => QuestionOperationError::Response(gents_protocol::question::QuestionError::Empty),
+    Refused => QuestionOperationError::Refused("refused".into()),
     Passthrough => QuestionOperationError::Passthrough(passthrough()),
 });
 
