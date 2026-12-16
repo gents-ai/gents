@@ -6,7 +6,7 @@ use std::{
 };
 
 use futures::FutureExt as _;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 #[cfg(feature = "http-server")]
 use nuclei::io::AsyncWriteExt;
 use sha2::Sha256;

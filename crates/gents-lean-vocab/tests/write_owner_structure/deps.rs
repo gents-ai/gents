@@ -63,14 +63,9 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
         "alloy-primitives / k256 0.13 pull elliptic-curve 0.13 while defradb.rs/vera use 0.14",
     ),
     (
-        "hkdf",
-        2,
-        "gents-store / defradb.rs crypto use hkdf 0.12 while hpke 0.15 pulls hkdf 0.13",
-    ),
-    (
         "hmac",
         2,
-        "gents / defradb.rs use hmac 0.12 while hpke / rfc6979 pull hmac 0.13",
+        "vera-node -> alloy-primitives -> k256 0.13 -> rfc6979 0.4 pulls hmac 0.12 while gents / defradb.rs / hpke use hmac 0.13",
     ),
     (
         "k256",

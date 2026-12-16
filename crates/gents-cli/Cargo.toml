@@ -54,7 +54,6 @@ rapidhash = { workspace = true }
 anyhow.workspace = true
 thiserror.workspace = true
 async-trait = "0.1"
-async-tungstenite.workspace = true
 axum.workspace = true
 bs58 = "0.5"
 chrono.workspace = true
@@ -77,7 +76,6 @@ gents-session = { workspace = true }
 gents-tools = { workspace = true }
 gents-plugin-exec = { workspace = true }
 gents-toolcalls = { workspace = true }
-gents-automation = { workspace = true }
 gents-observe = { workspace = true }
 gents-loop = { workspace = true }
 gents-fs-runner = { path = "../gents-fs-runner" }
@@ -116,7 +114,6 @@ wait-timeout = "0.2"
 afterburner-cloud = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSBundle"] }
@@ -134,9 +131,6 @@ tikv-jemallocator = { version = "0.7", optional = true, features = ["profiling"]
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console"] }
-
 [dev-dependencies]
 gents-desktop-core = { workspace = true, features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }
@@ -152,6 +146,7 @@ gents-shared-home = { workspace = true, features = ["test-fixtures"] }
 gents-pack = { workspace = true, features = ["test-fixtures"] }
 ctor = "0.2"
 acp.workspace = true
+async-tungstenite.workspace = true
 crypto.workspace = true
 db.workspace = true
 defra-core.workspace = true

@@ -41,7 +41,6 @@ http.workspace = true
 hyper-util = { workspace = true, optional = true }
 net.workspace = true
 nuclei.workspace = true
-tower-service.workspace = true
 url.workspace = true
 async-stream = "0.3"
 async-trait = "0.1"
@@ -60,7 +59,7 @@ query.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
+sha2 = "0.11"
 hmac.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
