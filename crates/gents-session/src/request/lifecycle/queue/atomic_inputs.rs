@@ -528,12 +528,51 @@ async fn background_completion_transaction_attempt(
                 #[cfg(any(test, feature = "test-fixtures"))]
                 message_sequence: row.message.sequence,
                 created_request: false,
+                settled_without_wake_reason: None,
             },
             Some(
                 gents_store::config_client::session_children::SessionChildTarget::message(
                     row.doc_id,
                 ),
             ),
+        ));
+    }
+
+    let marker = crate::session::interrupt_marker::read_for_session_in_txn(
+        txn,
+        &parent.node_did,
+        &parent.session_id,
+    )
+    .await?;
+    let parent_ctx = super::super::wake_eligibility::load_parent_wake_context_in_txn(
+        txn,
+        &parent.node_did,
+        &parent.session_id,
+        parent.requester_did.as_deref(),
+        Some(&parent.doc_id),
+        marker.as_ref().map(|m| m.generation),
+    )
+    .await?;
+    let disposition = super::super::wake_eligibility::completion_wake_disposition(
+        parent_ctx.parent_state,
+        parent_ctx.session_exists,
+        parent_ctx.session_open,
+        parent_ctx.parent_has_later_active_or_completed_turn,
+        parent_ctx.wake_on_failed_parent,
+        false,
+    );
+    if let super::super::wake_eligibility::CompletionWakeDisposition::SettleWithoutWake(reason) =
+        disposition
+    {
+        return Ok((
+            EnqueuedBackgroundCompletionInput {
+                request: None,
+                #[cfg(any(test, feature = "test-fixtures"))]
+                message_sequence: 0,
+                created_request: false,
+                settled_without_wake_reason: Some(reason.settlement_reason().to_owned()),
+            },
+            None,
         ));
     }
 
@@ -579,12 +618,6 @@ async fn background_completion_transaction_attempt(
             break;
         }
     }
-    let marker = crate::session::interrupt_marker::read_for_session_in_txn(
-        txn,
-        &parent.node_did,
-        &parent.session_id,
-    )
-    .await?;
     let matching = match (matching, &marker) {
         (Some(row), Some(marker))
             if crate::session::interrupt_marker::wake_drained_at_claim(
@@ -732,6 +765,7 @@ async fn background_completion_transaction_attempt(
             #[cfg(any(test, feature = "test-fixtures"))]
             message_sequence,
             created_request,
+            settled_without_wake_reason: None,
         },
         deferred_target,
     ))

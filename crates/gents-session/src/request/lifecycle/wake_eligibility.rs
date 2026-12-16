@@ -1,0 +1,741 @@
+use gents_protocol::request_lifecycle::RequestLifecycleState;
+use rapidhash::RapidHashSet;
+
+#[cfg(feature = "embedded-node")]
+use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
+use gents_protocol::row::AgentRequestRow;
+#[cfg(feature = "embedded-node")]
+use gents_store::config_client::ConfigApplyTxn;
+#[cfg(feature = "embedded-node")]
+use gents_store::graphql::escape_graphql_string;
+#[cfg(feature = "embedded-node")]
+use rapidhash::RapidHashMap;
+
+/// Lean `BackgroundCompletion.WakeSkipReason`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WakeSkipReason {
+    ParentFailed,
+    ParentInterrupted,
+    AlreadyConsumed,
+    SessionMissing,
+    SessionClosedOrArchived,
+}
+
+impl WakeSkipReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ParentFailed => "parent_failed",
+            Self::ParentInterrupted => "parent_interrupted",
+            Self::AlreadyConsumed => "already_consumed",
+            Self::SessionMissing => "session_missing",
+            Self::SessionClosedOrArchived => "session_closed_or_archived",
+        }
+    }
+
+    pub fn settlement_reason(self) -> &'static str {
+        match self {
+            Self::ParentFailed => "not resumed: the parent request failed",
+            Self::ParentInterrupted => "not resumed: the parent request was interrupted",
+            Self::AlreadyConsumed => "notifications already consumed",
+            Self::SessionMissing => "not resumed: session is missing",
+            Self::SessionClosedOrArchived => "not resumed: session is closed or archived",
+        }
+    }
+}
+
+/// Lean `BackgroundCompletion.CompletionWakeDisposition`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompletionWakeDisposition {
+    Wake,
+    SettleWithoutWake(WakeSkipReason),
+}
+
+impl CompletionWakeDisposition {
+    pub fn skip_reason(self) -> Option<WakeSkipReason> {
+        match self {
+            Self::Wake => None,
+            Self::SettleWithoutWake(reason) => Some(reason),
+        }
+    }
+}
+
+/// Lean `BackgroundCompletion.completionWakeDisposition`.
+pub fn completion_wake_disposition(
+    parent_state: RequestLifecycleState,
+    session_exists: bool,
+    session_open: bool,
+    parent_has_later_active_or_completed_turn: bool,
+    wake_on_failed_parent: bool,
+    completion_already_consumed: bool,
+) -> CompletionWakeDisposition {
+    if !session_exists {
+        CompletionWakeDisposition::SettleWithoutWake(WakeSkipReason::SessionMissing)
+    } else if !session_open {
+        CompletionWakeDisposition::SettleWithoutWake(WakeSkipReason::SessionClosedOrArchived)
+    } else if completion_already_consumed {
+        CompletionWakeDisposition::SettleWithoutWake(WakeSkipReason::AlreadyConsumed)
+    } else if parent_state == RequestLifecycleState::Interrupted
+        && !parent_has_later_active_or_completed_turn
+    {
+        CompletionWakeDisposition::SettleWithoutWake(WakeSkipReason::ParentInterrupted)
+    } else if matches!(
+        parent_state,
+        RequestLifecycleState::Failed | RequestLifecycleState::Dead
+    ) && !parent_has_later_active_or_completed_turn
+        && !wake_on_failed_parent
+    {
+        CompletionWakeDisposition::SettleWithoutWake(WakeSkipReason::ParentFailed)
+    } else {
+        CompletionWakeDisposition::Wake
+    }
+}
+
+/// Lean `BackgroundCompletion.claimWakeDisposition`.
+pub fn claim_wake_disposition(
+    parent_state: RequestLifecycleState,
+    session_exists: bool,
+    session_open: bool,
+    parent_has_later_active_or_completed_turn: bool,
+    wake_on_failed_parent: bool,
+    has_unacknowledged_notifications: bool,
+) -> CompletionWakeDisposition {
+    completion_wake_disposition(
+        parent_state,
+        session_exists,
+        session_open,
+        parent_has_later_active_or_completed_turn,
+        wake_on_failed_parent,
+        !has_unacknowledged_notifications,
+    )
+}
+
+/// Lean `BackgroundCompletion.RedriveDecision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RedriveDecision {
+    Ineligible,
+    Coalesced,
+    Deferred,
+    Redriven,
+}
+
+impl RedriveDecision {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ineligible => "ineligible",
+            Self::Coalesced => "coalesced",
+            Self::Deferred => "deferred",
+            Self::Redriven => "redriven",
+        }
+    }
+}
+
+/// Lean `BackgroundCompletion.redriveCandidateEligible`.
+#[allow(clippy::too_many_arguments)]
+pub fn redrive_candidate_decision(
+    budget_open: bool,
+    session_exists: bool,
+    session_open: bool,
+    is_session_head: bool,
+    has_unacknowledged_notifications: bool,
+    parent_failed: bool,
+    explicitly_resumed: bool,
+    pending_sibling: bool,
+    backoff_due: bool,
+) -> RedriveDecision {
+    if !budget_open
+        || !session_exists
+        || !session_open
+        || !is_session_head
+        || !has_unacknowledged_notifications
+        || (parent_failed && !explicitly_resumed)
+    {
+        RedriveDecision::Ineligible
+    } else if pending_sibling {
+        RedriveDecision::Coalesced
+    } else if !backoff_due {
+        RedriveDecision::Deferred
+    } else {
+        RedriveDecision::Redriven
+    }
+}
+
+/// Lean `BackgroundCompletion.selectRedriveBatch`: filters non-redrivable rows
+/// and deduplicates per session BEFORE applying `limit`, returning `(batch, has_more_eligible)`.
+pub fn select_redrive_batch<T, K, S, D>(
+    limit: usize,
+    rows: Vec<T>,
+    session_key: S,
+    decision: D,
+) -> (Vec<T>, bool)
+where
+    K: Eq + std::hash::Hash,
+    S: Fn(&T) -> K,
+    D: Fn(&T) -> RedriveDecision,
+{
+    let mut seen = RapidHashSet::default();
+    let mut selected = Vec::with_capacity(limit.min(rows.len()));
+    let mut has_more_eligible = false;
+    for row in rows {
+        if decision(&row) != RedriveDecision::Redriven {
+            continue;
+        }
+        if !seen.insert(session_key(&row)) {
+            continue;
+        }
+        if selected.len() < limit {
+            selected.push(row);
+        } else {
+            has_more_eligible = true;
+            break;
+        }
+    }
+    (selected, has_more_eligible)
+}
+
+pub fn session_is_open(session: &gents_protocol::session::AgentSession) -> bool {
+    session.archived_at.is_none() && session.closed_at.is_none() && session.stopped_at.is_none()
+}
+
+pub fn is_failed_or_interrupted_parent(state: RequestLifecycleState) -> bool {
+    matches!(
+        state,
+        RequestLifecycleState::Failed
+            | RequestLifecycleState::Dead
+            | RequestLifecycleState::Interrupted
+    )
+}
+
+#[cfg(feature = "embedded-node")]
+#[derive(Debug, Clone)]
+pub struct ParentWakeContext {
+    pub parent_state: RequestLifecycleState,
+    pub session_exists: bool,
+    pub session_open: bool,
+    pub parent_has_later_active_or_completed_turn: bool,
+    pub wake_on_failed_parent: bool,
+}
+
+#[cfg(feature = "embedded-node")]
+#[derive(Debug, Default, Clone)]
+pub struct AcknowledgedNotifications {
+    acknowledged_by_wake: RapidHashMap<String, u64>,
+    completed_interactive_max_user_sequence: Option<u64>,
+}
+
+#[cfg(feature = "embedded-node")]
+impl AcknowledgedNotifications {
+    pub fn from_maps(
+        acknowledged_by_wake: RapidHashMap<String, u64>,
+        completed_interactive_max_user_sequence: Option<u64>,
+    ) -> Self {
+        Self {
+            acknowledged_by_wake,
+            completed_interactive_max_user_sequence,
+        }
+    }
+
+    pub fn is_consumed(&self, message_key: &str, sequence: u64) -> bool {
+        self.acknowledged_by_wake
+            .get(message_key)
+            .is_some_and(|cutoff| sequence <= *cutoff)
+            || self
+                .completed_interactive_max_user_sequence
+                .is_some_and(|interactive_seq| sequence < interactive_seq)
+    }
+
+    pub fn completed_interactive_max_user_sequence(&self) -> Option<u64> {
+        self.completed_interactive_max_user_sequence
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+fn effective_parent_state(
+    raw_state: RequestLifecycleState,
+    interrupt_generation: Option<i64>,
+    marker_generation: Option<i64>,
+) -> RequestLifecycleState {
+    if !raw_state.is_terminal()
+        && marker_generation.is_some_and(|current| {
+            crate::session::interrupt_marker::running_interrupted(interrupt_generation, current)
+        })
+    {
+        RequestLifecycleState::Interrupted
+    } else {
+        raw_state
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+fn is_later_interactive_turn(
+    candidate: &AgentRequestRow,
+    parent_doc_id: &str,
+    parent_created_at: Option<&str>,
+    parent_request_id: &str,
+) -> bool {
+    if candidate.doc_id.as_deref() == Some(parent_doc_id) {
+        return false;
+    }
+    if candidate
+        .purpose
+        .is_some_and(|p| p != gents_protocol::request_admission::RequestPurpose::Normal)
+    {
+        return false;
+    }
+    if candidate.execution_origin.as_deref() != Some("interactive") {
+        return false;
+    }
+    if candidate
+        .input
+        .as_ref()
+        .is_some_and(super::is_background_completion_request)
+    {
+        return false;
+    }
+    if !matches!(
+        candidate.lifecycle_state,
+        Some(
+            RequestLifecycleState::Pending
+                | RequestLifecycleState::Claimed
+                | RequestLifecycleState::Processing
+                | RequestLifecycleState::WaitingForBackend
+                | RequestLifecycleState::ResumingBackend
+                | RequestLifecycleState::Completed
+        )
+    ) {
+        return false;
+    }
+    match (candidate.created_at.as_deref(), parent_created_at) {
+        (Some(cand_at), Some(parent_at)) => {
+            cand_at > parent_at
+                || (cand_at == parent_at && candidate.request_id.as_str() > parent_request_id)
+        }
+        _ => false,
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+pub async fn resolve_originating_parent_doc_id_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    wake_doc_id: &str,
+) -> Result<Option<String>> {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, Filter, Query, Selection,
+    };
+    let mut current_doc_id = wake_doc_id.to_owned();
+    for _ in 0..64 {
+        let query = Query::select(
+            Selection::doc_id()
+                .field(fields::RETRY_PARENT_REQUEST_DOC_ID)
+                .field(fields::CAUSED_BY_PARENT_REQUEST_DOC_ID),
+        )
+        .filter(Filter::eq(fields::DOC_ID, &current_doc_id))
+        .limit(1)
+        .render();
+        let response = txn.run(&query).await?;
+        let Some(row) = response
+            .pointer("/data/AgentRequest/0")
+            .and_then(serde_json::Value::as_object)
+        else {
+            return Ok(None);
+        };
+        if let Some(retry_parent) = row
+            .get("retry_parent_request_doc_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            current_doc_id = retry_parent.to_owned();
+            continue;
+        }
+        return Ok(row
+            .get("caused_by_parent_request_doc_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned));
+    }
+    Ok(None)
+}
+
+#[cfg(feature = "embedded-node")]
+pub async fn load_parent_wake_context_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+    parent_request_doc_id: Option<&str>,
+    marker_generation: Option<i64>,
+) -> Result<ParentWakeContext> {
+    let session = gents_store::config_client::agent_session::load_agent_session_row_in_txn(
+        txn,
+        node_did,
+        session_id,
+        requester_did,
+    )
+    .await?;
+    let session_exists = session.is_some();
+    let session_open = session
+        .as_ref()
+        .is_some_and(|row| session_is_open(&row.session));
+
+    let Some(parent_doc_id) = parent_request_doc_id else {
+        return Ok(ParentWakeContext {
+            parent_state: RequestLifecycleState::Completed,
+            session_exists,
+            session_open,
+            parent_has_later_active_or_completed_turn: false,
+            wake_on_failed_parent: false,
+        });
+    };
+
+    let escaped_doc_id = escape_graphql_string(parent_doc_id);
+    let escaped_node_did = escape_graphql_string(node_did);
+    let escaped_session_id = escape_graphql_string(session_id);
+    let query = format!(
+        r#"{{
+            parent: AgentRequest(filter: {{ _docID: {{ _eq: "{escaped_doc_id}" }} }}, limit: 2) {{
+                _docID request_id lifecycle_state created_at interrupt_generation
+            }}
+            interactive: AgentRequest(filter: {{
+                node_did: {{ _eq: "{escaped_node_did}" }},
+                session_id: {{ _eq: "{escaped_session_id}" }},
+                execution_origin: {{ _eq: "interactive" }},
+                lifecycle_state: {{ _in: ["pending", "claimed", "processing", "waitingForBackend", "resumingBackend", "completed"] }}
+            }}) {{
+                _docID request_id purpose execution_origin lifecycle_state created_at input
+            }}
+        }}"#
+    );
+    let response = txn.execute(&query).await?;
+    let data = response
+        .get("data")
+        .context("parent wake context query omitted data")?;
+    let parent_rows: Vec<AgentRequestRow> =
+        serde_json::from_value(data["parent"].clone()).context("decode parent request row")?;
+    let Some(parent_row) = parent_rows.first() else {
+        return Ok(ParentWakeContext {
+            parent_state: RequestLifecycleState::Completed,
+            session_exists,
+            session_open,
+            parent_has_later_active_or_completed_turn: false,
+            wake_on_failed_parent: false,
+        });
+    };
+    let raw_state = parent_row
+        .lifecycle_state
+        .unwrap_or(RequestLifecycleState::Completed);
+    let parent_state = effective_parent_state(
+        raw_state,
+        parent_row.interrupt_generation,
+        marker_generation,
+    );
+    let interactive_rows: Vec<AgentRequestRow> =
+        serde_json::from_value(data["interactive"].clone())
+            .context("decode interactive request rows")?;
+    let parent_has_later_active_or_completed_turn = interactive_rows.iter().any(|row| {
+        is_later_interactive_turn(
+            row,
+            parent_doc_id,
+            parent_row.created_at.as_deref(),
+            &parent_row.request_id,
+        )
+    });
+
+    Ok(ParentWakeContext {
+        parent_state,
+        session_exists,
+        session_open,
+        parent_has_later_active_or_completed_turn,
+        wake_on_failed_parent: false,
+    })
+}
+
+/// Loads every completed wake's acknowledged notification keys AND the highest
+/// user-message sequence of any completed interactive turn in this session.
+/// A notification at sequence `S` is already consumed if acknowledged by a
+/// completed wake at `cutoff >= S` OR if a completed interactive turn wrote its
+/// own user prompt at `seq > S` (meaning `S` was already in the transcript).
+#[cfg(feature = "embedded-node")]
+pub async fn load_acknowledged_notifications_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+    exclude_request_doc_id: Option<&str>,
+    exclude_parent_doc_id: Option<&str>,
+    max_sequence: Option<u32>,
+) -> Result<AcknowledgedNotifications> {
+    use gents_protocol::document_query::{
+        fields::agent_message as message, fields::agent_request as request, session_scope, Filter,
+        Query, QuerySet, Selection,
+    };
+
+    let scope = session_scope(node_did, session_id, requester_did);
+    let mut completed_wakes = Query::select(
+        Selection::doc_id()
+            .field(request::BACKGROUND_COMPLETION_INPUT_THROUGH_SEQUENCE)
+            .field(request::BACKGROUND_COMPLETION_NOTIFICATION_KEYS_JSON),
+    )
+    .filter(scope.clone())
+    .filter(Filter::eq(
+        request::LIFECYCLE_STATE,
+        RequestLifecycleState::Completed.as_str(),
+    ))
+    .filter(Filter::not_null(
+        request::BACKGROUND_COMPLETION_NOTIFICATION_KEYS_JSON,
+    ));
+    if let Some(exclude) = exclude_request_doc_id {
+        completed_wakes = completed_wakes.filter(Filter::ne(request::DOC_ID, exclude));
+    }
+    if let Some(cutoff) = max_sequence {
+        completed_wakes = completed_wakes.filter(Filter::le(
+            request::BACKGROUND_COMPLETION_INPUT_THROUGH_SEQUENCE,
+            cutoff,
+        ));
+    }
+
+    let mut completed_interactive = Query::select(Selection::doc_id().field(request::PURPOSE))
+        .filter(scope.clone())
+        .filter(Filter::eq(
+            request::LIFECYCLE_STATE,
+            RequestLifecycleState::Completed.as_str(),
+        ))
+        .filter(Filter::eq(request::EXECUTION_ORIGIN, "interactive"));
+    if let Some(exclude) = exclude_request_doc_id {
+        completed_interactive = completed_interactive.filter(Filter::ne(request::DOC_ID, exclude));
+    }
+    if let Some(exclude_parent) = exclude_parent_doc_id {
+        completed_interactive =
+            completed_interactive.filter(Filter::ne(request::DOC_ID, exclude_parent));
+    }
+
+    let rendered = QuerySet::new()
+        .root("wakes", &completed_wakes)
+        .root("interactive", &completed_interactive)
+        .render();
+    let response = txn.run(&rendered).await?;
+
+    let mut acknowledged_by_wake = RapidHashMap::default();
+    if let Some(rows) = response.pointer("/data/wakes").and_then(|v| v.as_array()) {
+        for row in rows {
+            let Some(keys_json) = row["background_completion_notification_keys_json"].as_str()
+            else {
+                continue;
+            };
+            let Some(through) = row["background_completion_input_through_sequence"].as_u64() else {
+                continue;
+            };
+            let keys = super::notification_receipt_keys(keys_json)?;
+            for key in keys {
+                acknowledged_by_wake
+                    .entry(key)
+                    .and_modify(|prior: &mut u64| *prior = (*prior).max(through))
+                    .or_insert(through);
+            }
+        }
+    }
+
+    let interactive_doc_ids: Vec<String> = response
+        .pointer("/data/interactive")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|row| row["purpose"].as_str().is_none_or(|p| p == "normal"))
+        .filter_map(|row| row["_docID"].as_str().map(str::to_owned))
+        .collect();
+
+    let mut completed_interactive_max_user_sequence = None::<u64>;
+    if !interactive_doc_ids.is_empty() {
+        let mut min_user_seq_by_request = RapidHashMap::<String, u64>::default();
+        for chunk in interactive_doc_ids.chunks(64) {
+            let mut msg_query = Query::select(
+                Selection::new()
+                    .field(message::SEQUENCE)
+                    .field(message::MESSAGE_KEY)
+                    .field(message::REQUEST_DOC_ID)
+                    .field(message::PUBLICATION),
+            )
+            .filter(session_scope(node_did, session_id, requester_did))
+            .filter(Filter::eq(message::ROLE, "user"))
+            .filter(Filter::any_of(
+                message::REQUEST_DOC_ID,
+                chunk.iter().map(String::as_str),
+            ));
+            if let Some(cutoff) = max_sequence {
+                msg_query = msg_query.filter(Filter::le(message::SEQUENCE, cutoff));
+            }
+            let msg_response = txn.run(&msg_query.render()).await?;
+            for row in msg_response
+                .pointer("/data/AgentMessage")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+            {
+                if row["message_key"].as_str().is_some_and(
+                    gents_protocol::background_completion::is_background_completion_notification_message_key,
+                ) {
+                    continue;
+                }
+                if row["publication"]["kind"].as_str() == Some("tool_delivery") {
+                    continue;
+                }
+                if let (Some(req_doc_id), Some(seq)) =
+                    (row["request_doc_id"].as_str(), row["sequence"].as_u64())
+                {
+                    min_user_seq_by_request
+                        .entry(req_doc_id.to_owned())
+                        .and_modify(|cur| *cur = (*cur).min(seq))
+                        .or_insert(seq);
+                }
+            }
+        }
+        completed_interactive_max_user_sequence = min_user_seq_by_request.into_values().max();
+    }
+
+    Ok(AcknowledgedNotifications {
+        acknowledged_by_wake,
+        completed_interactive_max_user_sequence,
+    })
+}
+
+/// Returns whether this session has at least one unacknowledged background
+/// completion notification `AgentMessage`.
+#[cfg(feature = "embedded-node")]
+pub async fn session_has_unacknowledged_notifications_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+    exclude_request_doc_id: Option<&str>,
+    exclude_parent_doc_id: Option<&str>,
+) -> Result<bool> {
+    let ack = load_acknowledged_notifications_in_txn(
+        txn,
+        node_did,
+        session_id,
+        requester_did,
+        exclude_request_doc_id,
+        exclude_parent_doc_id,
+        None,
+    )
+    .await?;
+    let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+    let response = txn
+        .execute(&format!(
+            r#"{{ AgentMessage(filter: {{ {scope}, message_key: {{ _ge: "background-completion-notification:", _lt: "background-completion-notification;" }} }}) {{ sequence message_key }} }}"#
+        ))
+        .await?;
+    let Some(rows) = response
+        .pointer("/data/AgentMessage")
+        .and_then(|v| v.as_array())
+    else {
+        return Ok(false);
+    };
+    Ok(rows.iter().any(|row| {
+        let Some(key) = row["message_key"].as_str() else {
+            return false;
+        };
+        let Some(seq) = row["sequence"].as_u64() else {
+            return false;
+        };
+        !ack.is_consumed(key, seq)
+    }))
+}
+
+#[cfg(test)]
+mod conformance_tests {
+    use super::*;
+
+    #[test]
+    fn completion_wake_skip_reason_matches_lean_owner() {
+        gents_lean_vocab::families::background_completion_completion_wake_skip_reason::replay::<
+            RequestLifecycleState,
+            String,
+        >(|input| {
+            completion_wake_disposition(
+                input.parent_state,
+                input.session_exists,
+                input.session_open,
+                input.parent_has_later_active_or_completed_turn,
+                input.wake_on_failed_parent,
+                input.completion_already_consumed,
+            )
+            .skip_reason()
+            .map(|reason| reason.as_str().to_owned())
+        });
+    }
+
+    #[test]
+    fn claim_wake_skip_reason_matches_lean_owner() {
+        gents_lean_vocab::families::background_completion_claim_wake_skip_reason::replay::<
+            RequestLifecycleState,
+            String,
+        >(|input| {
+            claim_wake_disposition(
+                input.parent_state,
+                input.session_exists,
+                input.session_open,
+                input.parent_has_later_active_or_completed_turn,
+                input.wake_on_failed_parent,
+                input.has_unacknowledged_notifications,
+            )
+            .skip_reason()
+            .map(|reason| reason.as_str().to_owned())
+        });
+    }
+
+    #[test]
+    fn redrive_candidate_eligible_matches_lean_owner() {
+        gents_lean_vocab::families::background_completion_redrive_candidate_eligible::replay(
+            |input| {
+                redrive_candidate_decision(
+                    input.budget_open,
+                    input.session_exists,
+                    input.session_open,
+                    input.is_session_head,
+                    input.has_unacknowledged_notifications,
+                    input.parent_failed,
+                    input.explicitly_resumed,
+                    input.pending_sibling,
+                    input.backoff_due,
+                )
+                .as_str()
+                .to_owned()
+            },
+        );
+    }
+
+    #[test]
+    fn redrive_batch_selection_matches_lean_owner() {
+        use gents_lean_vocab::families::wake_redrive_sweep_batch_selection;
+        wake_redrive_sweep_batch_selection::replay(|input| {
+            let limit = usize::try_from(input.limit).expect("batch limit fits usize");
+            let (selected, has_more_eligible) = select_redrive_batch(
+                limit,
+                input.rows.clone(),
+                |row| row.session_id,
+                |row| {
+                    let retry_count = i64::try_from(row.retry_count).unwrap();
+                    let backoff_secs =
+                        super::super::background_wake_retry_delay(retry_count).num_seconds() as u64;
+                    redrive_candidate_decision(
+                        row.retry_count < row.max_retries,
+                        row.session_exists,
+                        row.session_open,
+                        row.is_session_head,
+                        row.has_unacknowledged_notifications,
+                        row.parent_failed,
+                        row.explicitly_resumed,
+                        row.pending_sibling,
+                        row.elapsed_seconds >= backoff_secs,
+                    )
+                },
+            );
+            wake_redrive_sweep_batch_selection::BatchOutput {
+                selected_session_ids: selected.into_iter().map(|row| row.session_id).collect(),
+                has_more_eligible,
+            }
+        });
+    }
+}

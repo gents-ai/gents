@@ -4,9 +4,9 @@ use std::sync::Arc;
 #[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::operations::session::{
-    SessionArchiveInput, SessionEntry, SessionForkBoundary, SessionForkCopied, SessionForkInput,
-    SessionForkReceipt, SessionListInput, SessionOperationError, SessionRef, SessionRenameInput,
-    SessionRenameReceipt, SessionState,
+    OutstandingBackgroundWork, SessionArchiveInput, SessionEntry, SessionForkBoundary,
+    SessionForkCopied, SessionForkInput, SessionForkReceipt, SessionListInput,
+    SessionOperationError, SessionRef, SessionRenameInput, SessionRenameReceipt, SessionState,
 };
 #[cfg(feature = "embedded-node")]
 use gents_protocol::operations::session::{SessionResumeReceipt, SessionStopReceipt};
@@ -86,6 +86,7 @@ pub async fn list(
                 .unwrap_or_default(),
             state: SessionState::of(&session),
             session,
+            outstanding_background_work: Vec::new(),
         })
         .collect();
     Ok(entries)
@@ -125,12 +126,81 @@ async fn resolve(
     )
 }
 
+async fn load_outstanding_background_work(
+    access: &ConfigAccess,
+    session: &AgentSession,
+) -> Result<Vec<OutstandingBackgroundWork>, SessionOperationError> {
+    use gents_protocol::document_query::{
+        fields::agent_tool_call as fields, session_scope, Filter, Query, Selection,
+    };
+    const SETTLED_WITHOUT_WAKE_PREFIX: &str = "settledWithoutWake:";
+
+    let query = Query::select(
+        Selection::doc_id()
+            .field(fields::TOOL_CALL_ID)
+            .field(fields::TOOL_NAME)
+            .field(fields::REQUEST_ID)
+            .field(fields::LIFECYCLE_STATE)
+            .field(fields::STATUS)
+            .field(fields::STARTED_AT)
+            .field(fields::COMPLETED_AT),
+    )
+    .filter(session_scope(
+        &session.node_did,
+        &session.session_id,
+        session.requester_did.as_deref(),
+    ))
+    .filter(Filter::eq(fields::AWAIT_MODE, "background"))
+    .render();
+    let response = access
+        .read(&query)
+        .await
+        .map_err(SessionOperationError::passthrough_error)?;
+    let mut items = Vec::new();
+    for row in response
+        .pointer("/data/AgentToolCall")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let lifecycle_state = row["lifecycle_state"].as_str().unwrap_or_default();
+        let status = row["status"].as_str().unwrap_or_default();
+        let is_active = gents_protocol::tool_call::ToolCallState::from_persisted(lifecycle_state)
+            .is_some_and(|state| !state.is_terminal());
+        let is_pending_delivery = status.starts_with("completionPending");
+        let settlement_reason = status
+            .strip_prefix(SETTLED_WITHOUT_WAKE_PREFIX)
+            .map(str::to_owned);
+        if !is_active && !is_pending_delivery && settlement_reason.is_none() {
+            continue;
+        }
+        let Some(tool_call_doc_id) = row["_docID"].as_str() else {
+            continue;
+        };
+        items.push(OutstandingBackgroundWork {
+            tool_call_doc_id: tool_call_doc_id.to_owned(),
+            tool_call_id: row["tool_call_id"].as_str().unwrap_or_default().to_owned(),
+            tool_name: row["tool_name"].as_str().unwrap_or_default().to_owned(),
+            request_id: row["request_id"].as_str().unwrap_or_default().to_owned(),
+            lifecycle_state: lifecycle_state.to_owned(),
+            status: status.to_owned(),
+            settlement_reason,
+            started_at: row["started_at"].as_str().map(str::to_owned),
+            completed_at: row["completed_at"].as_str().map(str::to_owned),
+        });
+    }
+    Ok(items)
+}
+
 pub async fn get(
     access: &ConfigAccess,
     reference: &SessionRef,
 ) -> Result<SessionEntry, SessionOperationError> {
     require_ref(reference)?;
-    exactly_one(list(access, &selector(reference)).await?, reference)
+    let mut entry = exactly_one(list(access, &selector(reference)).await?, reference)?;
+    entry.outstanding_background_work =
+        load_outstanding_background_work(access, &entry.session).await?;
+    Ok(entry)
 }
 
 pub async fn rename(

@@ -3,10 +3,12 @@ use gents_protocol::tool_call::ToolCallState;
 const DELIVERED: &str = "completed";
 const PENDING: &str = "completionPending";
 const PENDING_REASON_PREFIX: &str = "completionPending:";
+const SETTLED_WITHOUT_WAKE_PREFIX: &str = "settledWithoutWake:";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompletionDelivery<'a> {
     Delivered,
+    SettledWithoutWake { reason: &'a str },
     Pending { reason: Option<&'a str> },
 }
 
@@ -19,6 +21,11 @@ impl<'a> CompletionDelivery<'a> {
                 .strip_prefix(PENDING_REASON_PREFIX)
                 .map(|reason| Self::Pending {
                     reason: Some(reason),
+                })
+                .or_else(|| {
+                    status
+                        .strip_prefix(SETTLED_WITHOUT_WAKE_PREFIX)
+                        .map(|reason| Self::SettledWithoutWake { reason })
                 }),
         }
     }
@@ -26,6 +33,7 @@ impl<'a> CompletionDelivery<'a> {
     pub fn render(self) -> String {
         match self {
             Self::Delivered => DELIVERED.to_owned(),
+            Self::SettledWithoutWake { reason } => format!("{SETTLED_WITHOUT_WAKE_PREFIX}{reason}"),
             Self::Pending { reason: None } => PENDING.to_owned(),
             Self::Pending {
                 reason: Some(reason),
@@ -50,6 +58,9 @@ mod tests {
     fn completion_delivery_status_round_trips_and_rejects_other_words() {
         for delivery in [
             CompletionDelivery::Delivered,
+            CompletionDelivery::SettledWithoutWake {
+                reason: "not resumed: the parent request failed",
+            },
             CompletionDelivery::Pending { reason: None },
             CompletionDelivery::Pending { reason: Some("") },
             CompletionDelivery::Pending {

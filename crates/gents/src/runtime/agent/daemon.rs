@@ -173,6 +173,10 @@ where
 
 enum HandleRequestOutcome {
     Completed,
+    /// A claimed background-completion wake whose notifications were already
+    /// consumed before inference began; terminalized as `Superseded` without
+    /// dispatching a provider turn.
+    SettledWithoutInference,
     FailedAfterResponse(anyhow::Error),
     /// The provider stayed unavailable through the transport budget; the
     /// request may wait for it instead of failing.

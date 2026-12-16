@@ -44,6 +44,7 @@ pub use background_wake_recovery::{
 pub mod arrival_order;
 #[cfg(feature = "embedded-node")]
 pub mod claim;
+pub mod wake_eligibility;
 #[cfg(feature = "embedded-node")]
 pub(crate) use claim::supersede_pending_in_txn;
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
@@ -829,6 +830,7 @@ pub struct BackgroundWakeRedriveReport {
     pub coalesced: usize,
     pub ineligible: usize,
     pub failed: usize,
+    pub has_more_eligible: bool,
 }
 
 impl BackgroundWakeRedriveReport {

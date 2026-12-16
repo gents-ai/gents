@@ -225,12 +225,32 @@ pub(super) async fn load(
                         .all(|pair| pair[0].message.sequence < pair[1].message.sequence),
                     "current wake notifications have ambiguous sequence order"
                 );
+                let originating_parent =
+                    gents_session::request::lifecycle::wake_eligibility::resolve_originating_parent_doc_id_in_txn(
+                        txn,
+                        &request.doc_id,
+                    )
+                    .await?;
+                let interactive_ack =
+                    gents_session::request::lifecycle::wake_eligibility::load_acknowledged_notifications_in_txn(
+                        txn,
+                        &request.node_did,
+                        &request.session_id,
+                        request.requester_did.as_deref(),
+                        Some(&request.doc_id),
+                        originating_parent.as_deref(),
+                        Some(cutoff),
+                    )
+                    .await?;
                 let settled = headers
                     .iter()
                     .filter(|header| {
                         acknowledged
                             .get(&header.message.message_key)
                             .is_some_and(|cutoff| u64::from(header.message.sequence) <= *cutoff)
+                            || interactive_ack
+                                .completed_interactive_max_user_sequence()
+                                .is_some_and(|seq| u64::from(header.message.sequence) < seq)
                     })
                     .map(|header| header.message.message_key.clone())
                     .collect::<Vec<_>>();
