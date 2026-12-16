@@ -8,7 +8,10 @@ use gents_store::identity::{KeyIdentity, NodeIdentity};
 use gents_store::node_scope::ContextCalls as _;
 use std::{sync::Arc, time::Duration};
 
-async fn node(identity: Arc<KeyIdentity>, directory: &std::path::Path) -> Arc<defra_node::Node> {
+pub(crate) async fn node(
+    identity: Arc<KeyIdentity>,
+    directory: &std::path::Path,
+) -> Arc<defra_node::Node> {
     let node = Arc::new(
         defra_node::Node::builder()
             .enable_signing()

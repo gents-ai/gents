@@ -12,6 +12,8 @@ mod memory_carry;
 mod memory_experience;
 #[path = "p2p.rs"]
 mod p2p;
+#[path = "question_p2p_isolation.rs"]
+mod question_p2p_isolation;
 #[path = "session_index.rs"]
 mod session_index;
 #[path = "session_recall.rs"]
