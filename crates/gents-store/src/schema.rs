@@ -1,11 +1,14 @@
 pub mod catalog;
 pub mod export;
+#[cfg(feature = "embedded-node")]
 pub mod journal;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod pushdown_tests;
 
+#[cfg(feature = "embedded-node")]
 use anyhow::Result;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 
 pub use gents_protocol::schemas::{
@@ -26,6 +29,7 @@ pub use gents_protocol::schemas::{
     TOOL_SERVICE_REGISTRY as TOOL_SERVICE_REGISTRY_SCHEMA,
 };
 
+#[cfg(feature = "embedded-node")]
 #[derive(Debug, thiserror::Error)]
 pub enum LegacyBackendPreflightError {
     #[error("legacy InferenceBackend documents may contain credentials in their history; they must remain inaccessible to Agents")]
@@ -44,6 +48,7 @@ pub enum LegacyBackendPreflightError {
 /// collection may filter them, so an empty result there cannot prove absence.
 /// Block every legacy document because a current value cannot establish that
 /// no earlier signed block contains an inline secret.
+#[cfg(feature = "embedded-node")]
 pub async fn preflight_legacy_backend_history(
     node: &EmbeddedNode,
 ) -> Result<(), LegacyBackendPreflightError> {
@@ -76,6 +81,7 @@ pub async fn preflight_legacy_backend_history(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn ensure_runtime_schemas(node: &EmbeddedNode) -> Result<()> {
     if let Some(access) = crate::config_client::ConfigAccess::claimed_for_node(node) {
         return Ok(access
@@ -90,6 +96,7 @@ pub async fn ensure_runtime_schemas(node: &EmbeddedNode) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg(feature = "embedded-node")]
 mod legacy_backend_tests {
     use super::*;
     use std::sync::Arc;

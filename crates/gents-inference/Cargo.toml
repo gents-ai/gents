@@ -12,8 +12,10 @@ name = "integration"
 path = "tests/integration.rs"
 
 [features]
-default = ["provider-clients"]
+default = ["embedded-node", "provider-clients"]
+embedded-node = ["dep:defra-node", "gents-store/embedded-node", "gents-documents/embedded-node"]
 provider-clients = [
+    "embedded-node",
     "gents-claude/transport",
     "dep:aws-lc-rs",
     "dep:opentelemetry",
@@ -22,10 +24,10 @@ provider-clients = [
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard"]
-test-fixtures = ["provider-clients", "dep:axum", "dep:hyper-util", "gents-loop/test-fixtures", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures"]
+test-fixtures = ["embedded-node", "provider-clients", "dep:axum", "dep:hyper-util", "gents-loop/test-fixtures", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures"]
 
 [dependencies]
-gents-store = { path = "../gents-store", default-features = false, features = ["native"] }
+gents-store = { path = "../gents-store", default-features = false }
 gents-documents = { path = "../gents-documents", default-features = false }
 acp.workspace = true
 document.workspace = true
@@ -50,7 +52,7 @@ chrono.workspace = true
 gents-claude.workspace = true
 gents-loop.workspace = true
 gents-protocol.workspace = true
-defra-node.workspace = true
+defra-node = { workspace = true, optional = true }
 futures = "0.3"
 identity.workspace = true
 opentelemetry = { workspace = true, optional = true }

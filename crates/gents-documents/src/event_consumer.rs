@@ -408,6 +408,7 @@ pub(crate) async fn seed_planned_consumers(
 
 /// Cached runtime snapshots cannot authorize new admissions after a committed
 /// disable or source replacement.
+#[cfg(feature = "embedded-node")]
 pub async fn validate_event_admission(
     txn: &ConfigApplyTxn<'_>,
     fire: &gents_protocol::trigger_delivery::TriggerFire,

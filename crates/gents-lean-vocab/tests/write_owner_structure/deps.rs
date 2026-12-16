@@ -367,8 +367,10 @@ const DESKTOP_TRANSITIVE_BANNED_CRATES: &[&str] = &[
     "clap",
     "cranelift-codegen",
     "defra-http",
+    "defra-node",
     "defra-p2p-adapter",
     "defra-pinc",
+    "defra-version",
     "gents",
     "gents-automation",
     "gents-client-ops",
@@ -378,6 +380,7 @@ const DESKTOP_TRANSITIVE_BANNED_CRATES: &[&str] = &[
     "gents-plugin-exec",
     "gents-toolcalls",
     "gents-tools",
+    "keyring",
     "libdeflater",
     "libz-ng-sys",
     "opentelemetry",
@@ -393,9 +396,9 @@ const DESKTOP_TRANSITIVE_BANNED_CRATES: &[&str] = &[
     "zstd",
 ];
 
-// Direct workspace-manifest bans additionally exclude `p2p` and `serde_yaml`,
-// which embedded DefraDB (`db`/`acp`) still pulls transitively.
-const DESKTOP_WORKSPACE_EXTRA_BANNED_CRATES: &[&str] = &["p2p", "serde_yaml"];
+// Direct workspace-manifest bans additionally exclude `p2p`, `serde_yaml`, and
+// `workers`, which upstream `defradb.rs` (`edge`/`db`/`acp`) still pulls transitively.
+const DESKTOP_WORKSPACE_EXTRA_BANNED_CRATES: &[&str] = &["p2p", "serde_yaml", "workers"];
 
 const DESKTOP_BANNED_FEATURES: &[(&str, &str)] = &[
     ("defra-node", "embedded-vera"),
@@ -404,15 +407,22 @@ const DESKTOP_BANNED_FEATURES: &[(&str, &str)] = &[
     ("defra-node", "vera"),
     ("defra-node", "wasmtime-runtime"),
     ("gents-claude", "transport"),
+    ("gents-documents", "embedded-node"),
     ("gents-documents", "skill-import"),
+    ("gents-inference", "embedded-node"),
     ("gents-inference", "provider-clients"),
+    ("gents-observe", "embedded-node"),
     ("gents-observe", "http-server"),
     ("gents-service", "cli"),
+    ("gents-service", "embedded-node"),
     ("gents-service", "p2p"),
     ("gents-service", "telemetry"),
+    ("gents-session", "embedded-node"),
     ("gents-session", "skill-import"),
+    ("gents-shared-home", "embedded-node"),
     ("gents-shared-home", "hub"),
     ("gents-shared-home", "vera"),
+    ("gents-store", "embedded-node"),
     ("gents-store", "http-server"),
     ("gents-store", "p2p"),
     ("gents-store", "vera"),

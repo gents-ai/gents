@@ -584,14 +584,25 @@ fn plan_reset(
     };
     reject_symlink_if_present(desktop_paths.root(), "desktop client state")?;
     reject_symlink_if_present(desktop_paths.node_data_dir(), "desktop client store")?;
-    let client = inspect(desktop_paths.node_data_dir())?
-        .map(
-            |kind| gents_protocol::operations::install_repair::IncompatibleStore {
-                kind,
-                data_path: desktop_paths.node_data_dir().to_path_buf(),
-            },
+    let client = gents_store::client_journal::store::client_journal_incompatible_store_kind(
+        desktop_paths.node_data_dir(),
+    )
+    .map_err(|error| {
+        BridgeError::new(
+            BridgeErrorCode::Backend,
+            format!(
+                "Inspecting {}: {error}",
+                desktop_paths.node_data_dir().display()
+            ),
         )
-        .or(client_store);
+    })?
+    .map(
+        |kind| gents_protocol::operations::install_repair::IncompatibleStore {
+            kind,
+            data_path: desktop_paths.node_data_dir().to_path_buf(),
+        },
+    )
+    .or(client_store);
     let orphaned_client = binding == ClientBinding::Orphaned;
     let runtime = runtime_home.filter(|(home, store)| {
         // Starting fresh retires the client's pairing with this home; left in

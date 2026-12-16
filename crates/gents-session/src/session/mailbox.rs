@@ -1,41 +1,56 @@
+#[cfg(feature = "embedded-node")]
 use std::collections::BTreeMap;
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
+#[cfg(feature = "embedded-node")]
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
-use chrono::{DateTime, Utc};
+use chrono::DateTime;
+#[cfg(feature = "embedded-node")]
+use chrono::Utc;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use serde_json::json;
 use serde_json::Value;
 
-use gents_documents::mailbox_write_decl::{
-    MailboxAction, MailboxKind, MailboxWriteOutcome, NotificationIdentity,
-};
+use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
+#[cfg(feature = "embedded-node")]
+use gents_documents::mailbox_write_decl::{MailboxWriteOutcome, NotificationIdentity};
+#[cfg(feature = "embedded-node")]
 use gents_protocol::row::MAILBOX_COLLECTION;
-use gents_store::graphql::{
-    escape_graphql_string, rows, single_mutation_document, validate_collection_identifier,
-    validate_graphql_name,
-};
+#[cfg(feature = "embedded-node")]
+use gents_store::graphql::{escape_graphql_string, rows, single_mutation_document};
+use gents_store::graphql::{validate_collection_identifier, validate_graphql_name};
 
+#[cfg(feature = "embedded-node")]
 mod domain;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod native_policy_conformance;
+#[cfg(feature = "embedded-node")]
 mod notification;
+#[cfg(feature = "embedded-node")]
 mod recipient;
+#[cfg(feature = "embedded-node")]
 pub use recipient::resolve_tenant_mailbox_recipient;
+#[cfg(feature = "embedded-node")]
 mod reply;
+#[cfg(feature = "embedded-node")]
 mod tool;
 mod waiting;
+#[cfg(feature = "embedded-node")]
 pub(crate) use reply::claim_reply_in_txn;
+#[cfg(feature = "embedded-node")]
 pub use tool::{MailboxParams, MailboxTool, MailboxToolError};
 pub use waiting::awaiting_question_ids;
 pub use waiting::required_question_in_txn;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod reply_tests;
+#[cfg(feature = "embedded-node")]
 pub use notification::MailboxWriteReceipt;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod notification_tests;
 
 pub const MAILBOX_FIELDS: &str = r#"
@@ -229,6 +244,7 @@ fn item_key_occurrence(item_key: &str) -> Option<u64> {
     item_key.rsplit_once(':')?.1.parse().ok()
 }
 
+#[cfg(feature = "embedded-node")]
 async fn load_prefix_items(
     access: &gents_store::config_client::ConfigAccess,
     requester_did: &str,
@@ -253,6 +269,7 @@ async fn load_prefix_items(
     )?)
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_mailbox_item(node: &EmbeddedNode, doc_id: &str) -> Result<Option<MailboxItem>> {
     let response =
         gents_store::graphql::read_rendered(node, &mailbox_item_query(doc_id), "load mailbox item")
@@ -288,6 +305,7 @@ fn single_mailbox_item(mut found: Vec<MailboxItem>) -> Result<Option<MailboxItem
     Ok(found.pop())
 }
 
+#[cfg(feature = "embedded-node")]
 async fn load_mailbox_item_by_key(
     access: &gents_store::config_client::ConfigAccess,
     item_key: &str,
@@ -349,6 +367,7 @@ fn validate_file_args(
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn stamp_create(
     node: &Arc<EmbeddedNode>,
     context: &MailboxStampContext,
@@ -357,6 +376,7 @@ pub async fn stamp_create(
     stamp_create_with_close_collections(node, context, args, MAILBOX_CLOSE_COLLECTIONS).await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn stamp_create_with_close_collections(
     node: &Arc<EmbeddedNode>,
     context: &MailboxStampContext,
@@ -370,6 +390,7 @@ pub async fn stamp_create_with_close_collections(
     stamp_create_with_access(node, &access, context, args, close_collections).await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn stamp_create_with_access(
     node: &Arc<EmbeddedNode>,
     access: &gents_store::config_client::ConfigAccess,
@@ -395,6 +416,7 @@ pub async fn stamp_create_with_access(
     .item)
 }
 
+#[cfg(feature = "embedded-node")]
 async fn stamp_notification(
     node: &std::sync::Arc<EmbeddedNode>,
     access: &gents_store::config_client::ConfigAccess,
@@ -415,6 +437,7 @@ async fn stamp_notification(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn stamp_notification_with_source(
     node: &std::sync::Arc<EmbeddedNode>,
     access: &gents_store::config_client::ConfigAccess,
@@ -628,6 +651,7 @@ pub fn validate_close_collections(entries: &[MailboxCloseCollection]) -> Result<
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 async fn transition_open_item(
     access: &gents_store::config_client::ConfigAccess,
     item: &MailboxItem,
@@ -668,6 +692,7 @@ async fn transition_open_item(
     Ok(single_mutation_document(&response, "update_MailboxItem")?.is_some())
 }
 
+#[cfg(feature = "embedded-node")]
 async fn domain_document_satisfying_item(
     node: &EmbeddedNode,
     access: &gents_store::config_client::ConfigAccess,
@@ -718,9 +743,12 @@ pub struct MailboxSweepPage {
     pub next_cursor: Option<String>,
 }
 
+#[cfg(feature = "embedded-node")]
 const MAILBOX_SWEEP_PAGE_SIZE: usize = 16;
+#[cfg(feature = "embedded-node")]
 const MAILBOX_SWEEP_TIME_BUDGET: Duration = Duration::from_millis(500);
 
+#[cfg(feature = "embedded-node")]
 pub async fn sweep_open_mailbox_items(
     node: &Arc<EmbeddedNode>,
     local_did: &str,
@@ -739,6 +767,7 @@ pub async fn sweep_open_mailbox_items(
 
 // Keep this complete order aligned with the ordinary index: Defra only seeks
 // cursor pages when the declared order is fully covered by one index.
+#[cfg(feature = "embedded-node")]
 fn open_mailbox_page_query(local_did: &str, agent_did: &str, after_cursor: Option<&str>) -> String {
     let after_arg = after_cursor
         .map(|cursor| format!(", after: \"{}\"", escape_graphql_string(cursor)))
@@ -755,6 +784,7 @@ fn open_mailbox_page_query(local_did: &str, agent_did: &str, after_cursor: Optio
     )
 }
 
+#[cfg(feature = "embedded-node")]
 fn mailbox_item_cursor(raw_item: &Value) -> Result<String> {
     let doc_id = raw_item
         .get("_docID")
@@ -790,6 +820,7 @@ fn mailbox_item_cursor(raw_item: &Value) -> Result<String> {
     .encode())
 }
 
+#[cfg(feature = "embedded-node")]
 async fn sweep_open_mailbox_items_with_close_collections(
     node: &Arc<EmbeddedNode>,
     local_did: &str,
@@ -808,6 +839,7 @@ async fn sweep_open_mailbox_items_with_close_collections(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn sweep_open_mailbox_items_with_clock(
     node: &Arc<EmbeddedNode>,
     local_did: &str,

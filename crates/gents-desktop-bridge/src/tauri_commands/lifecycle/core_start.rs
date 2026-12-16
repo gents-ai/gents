@@ -8,7 +8,6 @@ use super::ClientLifecycleGuard;
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
 
-const CLIENT_START_STACK_SIZE: usize = 16 * 1024 * 1024;
 pub(super) const NO_STAGE_COMPLETED: &str = "none";
 
 pub(super) const CLIENT_LIFECYCLE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
@@ -33,13 +32,9 @@ pub(super) type ClientStartFailure = (
     Option<Box<gents_protocol::operations::install_repair::IncompatibleStore>>,
 );
 
-/// Open the embedded node on a large-stack OS thread without blocking a Tokio
-/// worker: the worker awaits a oneshot instead of `thread::join`. The thread
-/// owns the lifecycle guard and hands it back with the core.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "dedicated large-stack OS thread outside the runtime workers; the caller awaits a oneshot"
-)]
+/// Opens the client runtime on `DESKTOP_EDGE` without blocking a Tauri IPC
+/// worker: the caller awaits a oneshot. The spawned task owns the lifecycle
+/// guard and hands it back with the core.
 pub(super) async fn start_client_core_async(
     paths: gents_store::client_journal::paths::DesktopPaths,
     store_key_custody: gents_store::local::store_key::StoreKeyCustodyChoice,
@@ -48,34 +43,19 @@ pub(super) async fn start_client_core_async(
     let node_data_dir = paths.node_data_dir().to_path_buf();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let (stage_tx, stage_rx) = watch::channel(NO_STAGE_COMPLETED.to_string());
-    std::thread::Builder::new()
-        .name("desktop-client-start".to_string())
-        .stack_size(CLIENT_START_STACK_SIZE)
-        .spawn(move || {
-            let _ = crate::runtime_setup::desktop_edge().block_on(async move {
-                let options = crate::client_runtime::ClientRuntimeOptions {
-                    store_key_custody,
-                    edge: Some(crate::runtime_setup::desktop_edge().clone()),
-                    ..Default::default()
-                };
-                let result =
-                    ClientRuntime::start_with_paths_reporting_stages(paths, options, stage_tx)
-                        .await;
-                deliver_client_start(tx, result, lifecycle, |core: ClientRuntime| async move {
-                    Arc::new(core).shutdown().await
-                })
-                .await;
-            });
+    drop(crate::runtime_setup::desktop_edge().spawn(async move {
+        let options = crate::client_runtime::ClientRuntimeOptions {
+            store_key_custody,
+            edge: Some(crate::runtime_setup::desktop_edge().clone()),
+            ..Default::default()
+        };
+        let result =
+            ClientRuntime::start_with_paths_reporting_stages(paths, options, stage_tx).await;
+        deliver_client_start(tx, result, lifecycle, |core: ClientRuntime| async move {
+            Arc::new(core).shutdown().await
         })
-        .map_err(|error| {
-            (
-                BridgeError::new(
-                    BridgeErrorCode::ClientStartFailed,
-                    format!("spawning desktop client startup thread: {error}"),
-                ),
-                None,
-            )
-        })?;
+        .await;
+    }));
     bounded_client_start(rx, stage_rx, CLIENT_START_STALL_TIMEOUT, node_data_dir).await
 }
 

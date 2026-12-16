@@ -321,7 +321,7 @@ where
     )?)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 pub(crate) async fn load_prompt_compaction_state(
     node: &std::sync::Arc<EmbeddedNode>,
     agent_did: &str,

@@ -110,7 +110,7 @@ pub async fn claim_continuation_from_access(
     let response = access
         .write_rendered("goal.claim_continuation", &rendered)
         .await?;
-    let response: defra_node::QueryResponse = serde_json::from_value(response)?;
+    let response: query::QueryResponse = serde_json::from_value(response)?;
     Ok(response
         .data
         .as_ref()
@@ -147,7 +147,7 @@ pub async fn claim_retry_continuation_from_access(
     let response = access
         .write_rendered("goal.claim_retry_continuation", &rendered)
         .await?;
-    let response: defra_node::QueryResponse = serde_json::from_value(response)?;
+    let response: query::QueryResponse = serde_json::from_value(response)?;
     Ok(response
         .data
         .as_ref()

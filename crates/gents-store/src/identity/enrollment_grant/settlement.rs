@@ -306,6 +306,7 @@ pub fn permission_grant_admitted(owed: bool) -> bool {
 
 /// The runtime principal's access to `node`, when `node` serves a runtime
 /// that keeps enrollment grant receipts.
+#[cfg(feature = "embedded-node")]
 fn receipt_reader(node: &std::sync::Arc<defra_node::Node>) -> Option<ConfigAccess> {
     let runtime = identity::Did::new(node.node_identity_did()?).ok()?;
     node.get_collection(super::RECEIPT_COLLECTION)
@@ -316,6 +317,7 @@ fn receipt_reader(node: &std::sync::Arc<defra_node::Node>) -> Option<ConfigAcces
 
 /// The receipts on `node` that owe the removal of `member`'s Node
 /// `administrator` relation (Lean `owedFor`), as the runtime reads them.
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn owed_removal_receipts(
     node: &std::sync::Arc<defra_node::Node>,
     member: &str,
@@ -323,6 +325,7 @@ pub(crate) async fn owed_removal_receipts(
     removal_receipts(node, member, None).await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn removal_receipts(
     node: &std::sync::Arc<defra_node::Node>,
     member: &str,
@@ -354,6 +357,7 @@ async fn removal_receipts(
 
 /// Take `member`'s owed removal on `node` over after a deliberate grant of
 /// the relation (Lean `grantOther`, `takeOver`).
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn close_owed_removal(
     node: &std::sync::Arc<defra_node::Node>,
     doc: &str,

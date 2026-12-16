@@ -24,8 +24,8 @@ use crate::identity::NodeIdentity;
 /// [`MARKER_PREFIX`] followed by [`VERSION`]. A new lineage bumps this name,
 /// [`VERSION`] and [`DOMAIN`] together.
 const MARKER: &str = ".gents-private-backend-v4";
-pub(crate) const MARKER_PREFIX: &str = ".gents-private-backend-v";
-const VERSION: u64 = 4;
+pub(crate) use super::store_migration::MARKER_PREFIX;
+const VERSION: u64 = super::store_migration::LINEAGE_VERSION;
 pub const LINEAGE_VERSION: u64 = VERSION;
 pub const PROVENANCE_MARKER: &str = MARKER;
 const DOMAIN: &[u8] = b"gents private backend fresh store v4\0";

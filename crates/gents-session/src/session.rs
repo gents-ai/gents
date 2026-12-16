@@ -1,4 +1,5 @@
 use anyhow::Result;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::message::Message;
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,7 @@ pub mod tool_output_rows;
 pub mod tool_presentation;
 pub use archive::set_session_archived_on;
 mod compaction_entries;
+#[cfg(feature = "embedded-node")]
 mod control;
 pub mod fork;
 #[cfg(test)]
@@ -71,8 +73,9 @@ pub use compaction_entries::{
     CompactionCursorNamesNoMessage, CompactionCursorRegression, CompactionIntegrityConflict,
     StaleCompactionGeneration,
 };
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 pub(crate) use control::stage_session_resume_in_txn;
+#[cfg(feature = "embedded-node")]
 pub use control::{
     resume_session_with_access, stop_session_with_access, SessionControlError,
     SessionExecutionWitness,
@@ -82,13 +85,19 @@ pub use fork::{
     fork_edit_on, fork_on, is_user_turn, publish_fork_relationships, ForkBoundary, ForkError,
     ForkOutcome, ForkParams, ForkRelationshipIntent,
 };
+#[cfg(feature = "embedded-node")]
+pub use history::load_history;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use history::load_history_with_access;
-pub use history::{load_history, sequence_message_key};
-pub use history::{load_sequenced_history_for_request, load_sequenced_history_projection_on};
+#[cfg(feature = "embedded-node")]
+pub use history::load_sequenced_history_for_request;
+pub use history::load_sequenced_history_projection_on;
+pub use history::sequence_message_key;
+#[cfg(feature = "embedded-node")]
 pub use history::{resumed_request_has_published_input, retry_has_published_input};
 pub use observations::load_latest_requests_in_txn;
 pub use observations::load_recent_titles_for_agent;
+#[cfg(feature = "embedded-node")]
 pub use observations::load_session_current_hop;
 pub use observations::load_session_current_hop_in_txn;
 pub(crate) use observations::{
@@ -111,13 +120,15 @@ pub(crate) use output::count_capture_row_queries;
 pub use output::count_request_output_scans;
 #[cfg(test)]
 pub(crate) use output::count_source_output_queries;
+pub use output::reader::load_canonical_message;
+#[cfg(feature = "embedded-node")]
+pub use output::reader::load_canonical_message_from_node;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use output::reader::load_canonical_payload_from_access;
 pub(crate) use output::reader::load_canonical_payload_in_txn;
 pub(crate) use output::reader::load_canonical_payload_with_access;
 pub use output::reader::load_output_segment_in_txn;
 pub use output::reader::load_source_rows_in_txn;
-pub use output::reader::{load_canonical_message, load_canonical_message_from_node};
 pub use output::replay_request::validate_canonical_replay_boundary;
 pub use output::replay_tags::resolve_canonical_replay_tags_on;
 pub use output::CanonicalOutputReadError;
@@ -134,19 +145,24 @@ pub use prune_entries::{
     PromptPruneState, PruneBelowReclaimFloor, PruneEntry, PruneIntegrityConflict,
     StalePruneGeneration,
 };
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use query::load_session_agent_did;
+#[cfg(feature = "embedded-node")]
 pub use query::require_session;
+#[cfg(feature = "embedded-node")]
 pub use query::session_is_stopped;
 pub use query::session_stopped_in_txn;
 pub use query::{
     client_requester_scope, client_session_scope, public_request_filter, ClientSessionScope,
 };
+#[cfg(feature = "embedded-node")]
 pub use query::{load_session_agent_selection, load_session_requester_scope};
 pub use request_output::canonical_read_loading;
 pub use request_output::{
     observe_request_output, CanonicalPresentation, CanonicalRequestOutput, CanonicalSelectedSource,
 };
+#[cfg(feature = "embedded-node")]
+pub use sessions::max_sequence_as;
 pub(crate) use sessions::{
     ensure_reserved_session_in_txn, finalize_agent_new_session_in_txn,
     finalize_plugin_job_session_in_txn, finalize_reserved_runtime_session_in_txn,
@@ -154,7 +170,7 @@ pub(crate) use sessions::{
     touch_session_in_txn,
 };
 pub use sessions::{
-    ensure_session_in_txn, grant_created_session_relationships, max_sequence_as,
+    ensure_session_in_txn, grant_created_session_relationships,
     stage_created_session_relationships_in_txn, NewAgentSession,
 };
 

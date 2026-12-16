@@ -1,4 +1,6 @@
+#[cfg(feature = "embedded-node")]
 use crate::node_scope::ContextCalls as _;
+#[cfg(feature = "embedded-node")]
 use gents_protocol::client_authentication::ClientAuthentication;
 
 use super::{ConfigAccess, ConfigClientError, GraphqlEndpoint, Result};
@@ -79,6 +81,7 @@ impl ClientAuthorization {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub fn client_graph_ready(
     node: &defra_node::Node,
     authorization: Option<&ClientAuthorization>,
@@ -91,15 +94,20 @@ pub fn client_graph_ready(
 impl ConfigAccess {
     pub fn with_client_authorization(mut self, authorization: ClientAuthorization) -> Result<Self> {
         match &mut self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => {
                 local.attach_client_authorization(authorization)?;
+                Ok(self)
             }
-            Self::Graphql(_) => return Err(ConfigClientError::EmbeddedAccessRequired),
+            Self::Graphql(_) => {
+                let _ = authorization;
+                Err(ConfigClientError::EmbeddedAccessRequired)
+            }
         }
-        Ok(self)
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn runtime_authentication(access: &ConfigAccess) -> Result<ClientAuthentication> {
     access
         .run_local_owned(|node| async move {
@@ -157,5 +165,5 @@ impl GraphqlEndpoint {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod conformance;

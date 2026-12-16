@@ -14,7 +14,7 @@ impl ClientRuntime {
         let access = self.operator_access(&row.node_did)?;
         let result = async {
             publication::ensure_recovered(
-                &self.node,
+                self.journal_store(),
                 &access,
                 self.node_identity.did(),
                 &row.node_did,
@@ -22,7 +22,7 @@ impl ClientRuntime {
             )
             .await?;
             let observer = publication::Observer::new(
-                self.node.clone(),
+                self.journal_store().clone(),
                 self.node_identity.did().to_owned(),
                 vec![(row.agent_did.clone(), row.node_did.clone())],
             );
@@ -135,7 +135,7 @@ impl ClientRuntime {
         let result = async {
             for agent in &document.agents {
                 publication::ensure_recovered(
-                    &self.node,
+                    self.journal_store(),
                     &access,
                     self.node_identity.did(),
                     &agent.node_did,
@@ -149,7 +149,7 @@ impl ClientRuntime {
                 .map(|agent| (agent.agent_did.clone(), agent.node_did.clone()))
                 .collect();
             let observer = publication::Observer::new(
-                self.node.clone(),
+                self.journal_store().clone(),
                 self.node_identity.did().to_owned(),
                 bindings,
             );

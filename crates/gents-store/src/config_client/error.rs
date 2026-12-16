@@ -9,6 +9,7 @@ use super::write_telemetry::{ConflictSource, WriteTelemetryError};
 pub enum ConfigClientError {
     #[error("shared device enrollment requires the account that owns the group and device Node")]
     SharedDeviceAdmission,
+    #[cfg(feature = "embedded-node")]
     #[error("reading the runtime's client authentication audience")]
     RuntimeAuthenticationRead(#[source] Box<defra_node::Error>),
     #[error("runtime endpoint cache is unavailable")]
@@ -130,6 +131,7 @@ pub enum ConfigClientError {
     Protocol(#[from] gents_protocol::graphql::GraphqlError),
     #[error(transparent)]
     Identity(Box<crate::identity::IdentityError>),
+    #[cfg(feature = "embedded-node")]
     #[error(transparent)]
     Node(Box<defra_node::Error>),
     #[error(transparent)]
@@ -253,6 +255,7 @@ pub enum ConfigClientError {
     OwnerStagedRelationshipUnmanaged { collection: String, doc_id: String },
     /// A relationship change by an actor that neither owns the document nor
     /// holds a relation managing the changed one (`Identity.Household.mayManage`).
+    #[cfg(feature = "embedded-node")]
     #[error(
         "only the identity that created this document, or one that manages this kind of access \
          to it, can change who it is shared with; make this change as one of those identities"
@@ -332,6 +335,7 @@ pub enum ConfigClientError {
         status: net::http::StatusCode,
         body: String,
     },
+    #[cfg(feature = "embedded-node")]
     #[error("adding schema SDL")]
     AddSchema(#[source] Box<defra_node::Error>),
     #[error("fetching collection versions from {url}")]
@@ -584,8 +588,11 @@ impl ConfigClientError {
             ),
             // A local relationship change the actor may not manage is the
             // native counterpart of the HTTP relationship endpoint's 401/403.
+            #[cfg(feature = "embedded-node")]
             Self::Node(error) => native_permission_denied(error),
-            Self::RelationshipNotManaged(_) | Self::SubscriptionRevoked => true,
+            #[cfg(feature = "embedded-node")]
+            Self::RelationshipNotManaged(_) => true,
+            Self::SubscriptionRevoked => true,
             Self::EmbeddedGraphqlErrors { errors } => errors.iter().any(|error| {
                 error.code() == Some(gents_protocol::database_error::PERMISSION_DENIED_CODE)
                     || gents_protocol::database_error::is_node_access_refusal_message(
@@ -924,6 +931,7 @@ impl From<query::error::QueryError> for ConfigClientError {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl From<defra_node::Error> for ConfigClientError {
     fn from(error: defra_node::Error) -> Self {
         Self::Node(Box::new(error))
@@ -995,6 +1003,7 @@ pub struct TransactionConflict {
 
 /// External premise: DefraDB can wrap a policy refusal in the document
 /// relationship operation that failed.
+#[cfg(feature = "embedded-node")]
 fn document_acp_cause(error: &defra_node::Error) -> Option<&db::DocAcpError> {
     let mut cause = match error {
         defra_node::Error::DocAcp(cause) => cause,
@@ -1006,6 +1015,7 @@ fn document_acp_cause(error: &defra_node::Error) -> Option<&db::DocAcpError> {
     Some(cause)
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) fn native_relationship_denied(error: &defra_node::Error) -> bool {
     let cause = match (error, document_acp_cause(error)) {
         (defra_node::Error::Acp(cause), _) | (_, Some(db::DocAcpError::Acp(cause))) => cause,
@@ -1017,6 +1027,7 @@ pub(super) fn native_relationship_denied(error: &defra_node::Error) -> bool {
     )
 }
 
+#[cfg(feature = "embedded-node")]
 fn native_permission_denied(error: &defra_node::Error) -> bool {
     match (error, document_acp_cause(error)) {
         (defra_node::Error::Transaction(txn), _) | (_, Some(db::DocAcpError::Transaction(txn))) => {
@@ -1031,7 +1042,7 @@ fn native_permission_denied(error: &defra_node::Error) -> bool {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests {
     use super::ConfigClientError;
 

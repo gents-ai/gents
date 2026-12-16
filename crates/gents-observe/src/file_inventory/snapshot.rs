@@ -200,23 +200,30 @@ async fn load_copied_facts(
         use gents_protocol::document_query::{
             fields::tool_file_inventory as fields, Filter, Query, Selection,
         };
-        txn.run_local_response(
-            &Query::select(
-                Selection::doc_id()
-                    .field(fields::TOOL_CALL_DOC_ID)
-                    .field(fields::OBSERVATION_DOC_ID)
-                    .field(fields::REQUEST_DOC_ID)
-                    .field(fields::NODE_DID)
-                    .field(fields::SESSION_ID)
-                    .field(fields::REQUESTER_DID)
-                    .field(fields::CHANGES)
-                    .field(fields::VERIFIED_UNCHANGED),
+        let value = txn
+            .run(
+                &Query::select(
+                    Selection::doc_id()
+                        .field(fields::TOOL_CALL_DOC_ID)
+                        .field(fields::OBSERVATION_DOC_ID)
+                        .field(fields::REQUEST_DOC_ID)
+                        .field(fields::NODE_DID)
+                        .field(fields::SESSION_ID)
+                        .field(fields::REQUESTER_DID)
+                        .field(fields::CHANGES)
+                        .field(fields::VERIFIED_UNCHANGED),
+                )
+                .filter(Filter::eq(fields::SESSION_ID, session_id))
+                .filter(Filter::eq(fields::NODE_DID, &input.scope.node_did))
+                .render(),
             )
-            .filter(Filter::eq(fields::SESSION_ID, session_id))
-            .filter(Filter::eq(fields::NODE_DID, &input.scope.node_did))
-            .render(),
+            .await?;
+        query::QueryResponse::success(
+            value
+                .get("data")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null),
         )
-        .await?
     };
     let candidates = required_rows::<Projection>(&response, "ToolFileInventory")?
         .into_iter()
@@ -535,24 +542,31 @@ impl FileInventorySnapshot {
                 use gents_protocol::document_query::{
                     fields::tool_file_inventory as fields, Filter, Query, Selection,
                 };
-                txn.run_local_response(
-                    &Query::select(
-                        Selection::doc_id()
-                            .field(fields::TOOL_CALL_DOC_ID)
-                            .field(fields::OBSERVATION_DOC_ID)
-                            .field(fields::REQUEST_DOC_ID)
-                            .field(fields::NODE_DID)
-                            .field(fields::SESSION_ID)
-                            .field(fields::REQUESTER_DID)
-                            .field(fields::CHANGES)
-                            .field(fields::VERIFIED_UNCHANGED),
+                let value = txn
+                    .run(
+                        &Query::select(
+                            Selection::doc_id()
+                                .field(fields::TOOL_CALL_DOC_ID)
+                                .field(fields::OBSERVATION_DOC_ID)
+                                .field(fields::REQUEST_DOC_ID)
+                                .field(fields::NODE_DID)
+                                .field(fields::SESSION_ID)
+                                .field(fields::REQUESTER_DID)
+                                .field(fields::CHANGES)
+                                .field(fields::VERIFIED_UNCHANGED),
+                        )
+                        .filter(Filter::eq(fields::TOOL_CALL_DOC_ID, &document.doc_id))
+                        .filter(Filter::eq(fields::SESSION_ID, &request.session_id))
+                        .limit(2)
+                        .render(),
                     )
-                    .filter(Filter::eq(fields::TOOL_CALL_DOC_ID, &document.doc_id))
-                    .filter(Filter::eq(fields::SESSION_ID, &request.session_id))
-                    .limit(2)
-                    .render(),
+                    .await?;
+                query::QueryResponse::success(
+                    value
+                        .get("data")
+                        .cloned()
+                        .unwrap_or(serde_json::Value::Null),
                 )
-                .await?
             };
             let mut projections = required_rows::<Projection>(&response, "ToolFileInventory")?;
             anyhow::ensure!(

@@ -1,6 +1,5 @@
 use super::*;
 use crate::host::protocol::ClientCommand;
-use gents_store::config_client::ConfigAccess;
 use serde_json::{json, Value};
 
 #[test]
@@ -119,14 +118,19 @@ async fn goal_resume_refuses_missing_or_reauthored_input_without_replacing_signe
                 .as_deref(),
             Some("another-chat")
         );
-        let rows = ConfigAccess::local(core.node_arc())
-            .execute(
-                "{ClientAuthoredSubmission {submission_id} PendingChatSubmission {request_id}}",
-            )
-            .await?;
-        for name in ["ClientAuthoredSubmission", "PendingChatSubmission"] {
-            assert_eq!(rows["data"][name], json!([]), "{name}");
-        }
+        assert!(gents_store::client_journal::outbox::pending(
+            core.journal_store(),
+            core.node_identity().did(),
+            "did:fixture:runtime",
+        )
+        .await?
+        .is_empty());
+        assert!(gents_store::client_journal::records::goal::list(
+            core.journal_store(),
+            core.node_identity().did(),
+        )
+        .await?
+        .is_empty());
     }
 
     // The desktop's client key is the User of a served runtime it routes to.
@@ -168,30 +172,35 @@ async fn goal_resume_refuses_missing_or_reauthored_input_without_replacing_signe
         }]);
         let submitted = request.clone();
         let submitting_core = core.clone();
-        let mut changes = gents_store::subscription_source::subscribe_collections(
-            core.node(),
-            ["PendingChatSubmission"],
-        )?;
+        let mut changes = core.journal_store().subscribe();
         let (done_tx, mut done_rx) = nuclei::sync::oneshot::channel();
         let submitting = nuclei::spawn(async move {
-            let result = super::super::goal::control_goal(&submitting_core, serde_json::from_value(submitted).unwrap()).await;
+            let result = super::super::goal::control_goal(
+                &submitting_core,
+                serde_json::from_value(submitted).unwrap(),
+            )
+            .await;
             let _ = done_tx.send(());
             result
         });
-        let access = ConfigAccess::local(core.node_arc());
         let pending = async {
             loop {
-                let response = access.execute("{PendingChatSubmission(filter:{request_id:{_eq:\"command\"}},limit:2){payload}}").await?;
-                if let Some(row) = response["data"]["PendingChatSubmission"].as_array().and_then(|rows| rows.first()) {
-                    let record: Value = serde_json::from_str(row["payload"].as_str().context("retained command")?)?;
-                    return Ok::<_, anyhow::Error>(record);
+                if let Some(record) = gents_store::client_journal::records::goal::lookup(
+                    core.journal_store(),
+                    &did,
+                    &node,
+                    "command",
+                )
+                .await?
+                {
+                    return Ok::<_, anyhow::Error>(json!({ "record": record }));
                 }
                 nuclei::select! {
                     _ = &mut done_rx => {
                         anyhow::bail!("Goal call finished without retaining its preparation");
                     }
-                    changed = changes.recv() => {
-                        changed.context("PendingChatSubmission subscription closed")?;
+                    changed = changes.changed() => {
+                        changed.context("client journal subscription closed")?;
                     }
                 }
             }
@@ -199,7 +208,8 @@ async fn goal_resume_refuses_missing_or_reauthored_input_without_replacing_signe
         let retained = nuclei::time::timeout(Duration::from_secs(5), pending).await;
         submitting.abort();
         let submitted = submitting.join().await;
-        let record = retained?.with_context(|| format!("native Goal preparation ended as {submitted:?}"))?;
+        let record =
+            retained?.with_context(|| format!("native Goal preparation ended as {submitted:?}"))?;
         let attached: gents_protocol::request_input::RequestAttachment =
             serde_json::from_value(request["attachments"][0].clone())?;
         assert_eq!(
@@ -213,27 +223,65 @@ async fn goal_resume_refuses_missing_or_reauthored_input_without_replacing_signe
         let receipt: GoalSubmissionReceipt = serde_json::from_value(receipt)?;
         let mut changed = request.clone();
         changed["action"]["objective"] = json!("Changed after the lost reply");
-        let error = resume_goal_submission(&core, serde_json::from_value(changed)?, receipt.clone()).await.unwrap_err();
-        assert_eq!(error.message, gents_store::client_journal::outbox::OutboxError::Binding.to_string());
+        let error =
+            resume_goal_submission(&core, serde_json::from_value(changed)?, receipt.clone())
+                .await
+                .unwrap_err();
+        assert_eq!(
+            error.message,
+            gents_store::client_journal::outbox::OutboxError::Binding.to_string()
+        );
         let mut changed_revision = request.clone();
-        changed_revision["expected"] = json!({"document":"another-goal","composite":"another-revision"});
-        assert!(resume_goal_submission(&core, serde_json::from_value(changed_revision)?, receipt.clone()).await.is_err());
+        changed_revision["expected"] =
+            json!({"document":"another-goal","composite":"another-revision"});
+        assert!(resume_goal_submission(
+            &core,
+            serde_json::from_value(changed_revision)?,
+            receipt.clone()
+        )
+        .await
+        .is_err());
         let mut changed_image = request.clone();
         changed_image["attachments"][0]["data"] = json!("bmV3LWltYWdl");
-        let error = resume_goal_submission(&core, serde_json::from_value(changed_image)?, receipt.clone()).await.unwrap_err();
-        assert_eq!(error.message, gents_store::client_journal::outbox::OutboxError::Binding.to_string());
+        let error = resume_goal_submission(
+            &core,
+            serde_json::from_value(changed_image)?,
+            receipt.clone(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.message,
+            gents_store::client_journal::outbox::OutboxError::Binding.to_string()
+        );
         let mut removed_image = request.clone();
         removed_image["attachments"] = json!([]);
-        assert!(resume_goal_submission(&core, serde_json::from_value(removed_image)?, receipt.clone()).await.is_err());
+        assert!(resume_goal_submission(
+            &core,
+            serde_json::from_value(removed_image)?,
+            receipt.clone()
+        )
+        .await
+        .is_err());
         let mut changed_capture = request;
         changed_capture["capturedContext"][0]["content"] = json!("recaptured later");
-        assert!(resume_goal_submission(&core, serde_json::from_value(changed_capture)?, receipt).await.is_err());
-        let after = access.execute("{PendingChatSubmission(filter:{request_id:{_eq:\"command\"}},limit:2){payload}}").await?;
-        let rows = after["data"]["PendingChatSubmission"].as_array().context("journal rows")?;
-        assert_eq!(rows.len(),1);
-        assert_eq!(serde_json::from_str::<Value>(rows[0]["payload"].as_str().context("payload")?)?, record);
+        assert!(
+            resume_goal_submission(&core, serde_json::from_value(changed_capture)?, receipt)
+                .await
+                .is_err()
+        );
+        let after = gents_store::client_journal::records::goal::lookup(
+            core.journal_store(),
+            &did,
+            &node,
+            "command",
+        )
+        .await?
+        .context("retained journal row")?;
+        assert_eq!(json!({ "record": after }), record);
         Ok::<_, anyhow::Error>(())
-    }.await;
+    }
+    .await;
     core.shutdown().await?;
     runtime.shutdown().await;
     result

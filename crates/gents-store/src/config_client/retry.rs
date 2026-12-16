@@ -99,6 +99,7 @@ pub(crate) fn access_owner<'a>(
 
 /// Whether the native node reported `error` as a transaction it aborted
 /// because another committed first.
+#[cfg(feature = "embedded-node")]
 pub(super) fn is_native_conflict(error: &defra_node::Error) -> bool {
     match error {
         defra_node::Error::TransactionConflict(_)
@@ -111,6 +112,7 @@ pub(super) fn is_native_conflict(error: &defra_node::Error) -> bool {
 
 /// A native call's failure inside a transaction its caller owns: a lost race
 /// is the typed conflict, anything else the node's own error.
+#[cfg(feature = "embedded-node")]
 pub(super) fn native_operation_error(error: defra_node::Error) -> ConfigClientError {
     if is_native_conflict(&error) {
         transaction_conflict(ConflictSource::TypedError)
@@ -122,6 +124,7 @@ pub(super) fn native_operation_error(error: defra_node::Error) -> ConfigClientEr
 /// A native commit's failure: a conflict aborted the transaction, so it may
 /// be repeated; any other failed commit is not known to have aborted and is
 /// never repeated (Lean `TransactionReplay.clientMayRepeat`).
+#[cfg(feature = "embedded-node")]
 pub(super) fn native_commit_error(error: defra_node::Error) -> ConfigClientError {
     if is_native_conflict(&error) {
         transaction_conflict_with_detail(ConflictSource::TypedError, error.to_string())
@@ -584,7 +587,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod storage_failure_tests {
     use super::*;
 

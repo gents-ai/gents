@@ -1,8 +1,10 @@
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 
 use super::{MessageBody, RenderedBody};
 
+#[cfg(feature = "embedded-node")]
 pub async fn render_body(
     node: &std::sync::Arc<EmbeddedNode>,
     caller_agent_did: &str,

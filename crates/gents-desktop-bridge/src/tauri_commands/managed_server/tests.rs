@@ -44,6 +44,18 @@ fn lineage_refusal(
     }
 }
 
+fn write_bytes(path: &Path, contents: &[u8]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, contents).unwrap();
+}
+
+fn write_healthy_client_journal(desktop: &gents_store::client_journal::paths::DesktopPaths) {
+    let mut bytes = Vec::from(*b"GENTSJRN");
+    bytes.extend_from_slice(&1_u32.to_be_bytes());
+    bytes.extend_from_slice(b"healthy client");
+    write_bytes(&desktop.journal_path(), &bytes);
+}
+
 fn dirty_home(temp: &Path) -> (PathBuf, gents_store::client_journal::paths::DesktopPaths) {
     let home = temp.join(".gents");
     write(&home.join("data/MANIFEST"), "REGOMAN old lineage");
@@ -60,10 +72,7 @@ fn dirty_home(temp: &Path) -> (PathBuf, gents_store::client_journal::paths::Desk
     );
     write(&home.join("grok-port-home/data/MANIFEST"), "REGOMAN other");
     let desktop = gents_store::client_journal::paths::DesktopPaths::from_root(temp.join("desktop"));
-    write(
-        &desktop.node_data_dir().join("MANIFEST"),
-        "REGOMAN old client",
-    );
+    write_healthy_client_journal(&desktop);
     write(desktop.runtime_directory_path(), "{}");
     write(
         desktop.principal_metadata_path(),

@@ -314,7 +314,13 @@ async fn load_origin_headers(
                 .limit(2)
                 .render()
         };
-        let response = txn.run_local_response(&rendered).await?;
+        let response = txn.run(&rendered).await?;
+        let response = query::QueryResponse::success(
+            response
+                .get("data")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null),
+        );
         let decoded = required_rows::<serde_json::Value>(&response, "AgentMessage")?
             .iter()
             .map(|row| decode_transcript_message_row(row).map_err(anyhow::Error::from))
@@ -456,9 +462,15 @@ async fn load_referenced_bases(
         } else {
             "_docID requester_did node_did session_id"
         };
-        let response = txn.execute_local_response(&format!(
+        let response = txn.execute(&format!(
             r#"{{ {name}(filter: {{ _docID: {{ _eq: "{id}" }}, node_did: {{ _eq: "{agent}" }}, requester_did: {{ _eq: "{requester}" }} }}, limit: 2) {{ {fields} }} }}"#
         )).await?;
+        let response = query::QueryResponse::success(
+            response
+                .get("data")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null),
+        );
         if collection == SessionCollection::AgentToolCall {
             let found = required_rows::<gents_protocol::row::AgentToolCallRow>(&response, name)?;
             anyhow::ensure!(

@@ -105,12 +105,14 @@ fn retained(response: &serde_json::Value) -> Result<Option<RetainedRequest>, Cli
         .map_err(Into::into)
 }
 
+#[cfg(feature = "embedded-node")]
 pub struct ClientAccessOwner {
     node: Arc<defra_node::Node>,
     identity: Arc<dyn NodeIdentity>,
     decisions: Arc<nuclei::sync::Mutex<()>>,
 }
 
+#[cfg(feature = "embedded-node")]
 impl ClientAccessOwner {
     pub fn new(
         node: Arc<defra_node::Node>,
@@ -348,6 +350,7 @@ impl ClientAccessOwner {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl ClientAccessOwner {
     /// One owed-settlement pass's withdrawals for `caller`: the runtime acts
     /// as the caller under the credential its request carried and signs
@@ -413,7 +416,7 @@ pub async fn list_requests(
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod conformance;
 
 #[cfg(all(test, feature = "vera"))]

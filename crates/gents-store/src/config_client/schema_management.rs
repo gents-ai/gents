@@ -2,46 +2,14 @@ use crate::node_scope::ContextCalls as _;
 use serde_json::{json, Value};
 
 use super::schema_view::{SchemaChange, SchemaChangeWindow};
-use super::{graphql_api_base, ConfigAccess, ConfigClientError, GraphqlEndpoint, SchemaViewError};
+use super::{
+    graphql_api_base, schema_response, ConfigAccess, ConfigClientError, GraphqlEndpoint,
+    SchemaViewError,
+};
 
 type Result<T, E = ConfigClientError> = std::result::Result<T, E>;
 
 impl ConfigAccess {
-    pub async fn collection_versions(&self) -> Result<Vec<Value>> {
-        match self {
-            Self::Local(local) => {
-                let context = local.request_context();
-                local
-                    .run_owned(move |node| async move {
-                        let versions = match context.identity() {
-                            Some(_) => {
-                                let selector = schema::CollectionSelector {
-                                    get_inactive: true,
-                                    ..Default::default()
-                                };
-                                node.get_collections_as(&context, &selector).await?
-                            }
-                            None => node.get_all_collection_versions().await?,
-                        };
-                        versions
-                            .into_iter()
-                            .map(|v| serde_json::to_value(v).map_err(Into::into))
-                            .collect::<Result<_>>()
-                    })
-                    .await
-            }
-            Self::Graphql(_) => serde_json::from_value(
-                self.schema_request(
-                    net::http::Method::GET,
-                    "collections?get_inactive=true",
-                    None,
-                )
-                .await?,
-            )
-            .map_err(Into::into),
-        }
-    }
-
     /// Patches a collection definition after checking `SchemaView.changeRefusal`.
     /// Embedded access executes the gate (`SchemaCall::Patch`: `get-collection`
     /// and `patch-collection`), patch, and view check inside one
@@ -345,33 +313,6 @@ impl ConfigAccess {
             }
         }
     }
-
-    async fn schema_request(
-        &self,
-        method: net::http::Method,
-        route: &str,
-        body: Option<Value>,
-    ) -> Result<Value> {
-        let Self::Graphql(endpoint) = self else {
-            return Err(ConfigClientError::SchemaEndpointRequired);
-        };
-        let url = format!("{}/{}", graphql_api_base(endpoint.url())?, route);
-        let client = super::graphql::http_client().await?;
-        let response = endpoint
-            .send_resolving(|endpoint| {
-                let request = endpoint.authorize(client.request(method.clone(), &url))?;
-                Ok(match &body {
-                    Some(body) => request.json(body),
-                    None => request,
-                })
-            })
-            .await?
-            .map_err(|source| ConfigClientError::SchemaOperation {
-                url: url.clone(),
-                source: Box::new(source),
-            })?;
-        schema_response(response).await
-    }
 }
 
 /// The collection versions `change` leaves inside the open embedded
@@ -475,22 +416,6 @@ async fn staged_request(
             source: Box::new(source),
         })?;
     schema_response(response).await
-}
-
-async fn schema_response(response: net::http::Response) -> Result<Value> {
-    let status = response.status();
-    let bytes = response.bytes().await?;
-    if !status.is_success() {
-        return Err(ConfigClientError::SchemaOperationStatus {
-            status,
-            body: String::from_utf8_lossy(&bytes).into_owned(),
-        });
-    }
-    if bytes.is_empty() {
-        Ok(Value::Null)
-    } else {
-        Ok(serde_json::from_slice(&bytes)?)
-    }
 }
 
 #[cfg(test)]

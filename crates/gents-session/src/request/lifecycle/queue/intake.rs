@@ -224,6 +224,7 @@ pub fn steer_reachable(
     Err(SteerAdmissionRefusal::Blocked)
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn steering_snapshot(
     node: &std::sync::Arc<EmbeddedNode>,
     head: &AgentRequest,
@@ -303,6 +304,7 @@ pub async fn steering_snapshot(
     })
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn steering_inputs(
     node: &std::sync::Arc<EmbeddedNode>,
     head: &AgentRequest,

@@ -12,6 +12,7 @@ pub enum SchemaError {
     #[error("collection {collection} was retired before 1.0 and is no longer supported. Use a separate fresh runtime home for this build; the existing store has not been changed")]
     RetiredCollection { collection: String },
 
+    #[cfg(feature = "embedded-node")]
     #[error("baseline schema registration failed for {collection}: {source}")]
     BaselineRegister {
         collection: String,
@@ -50,6 +51,7 @@ pub enum SchemaError {
         actual: String,
     },
 
+    #[cfg(feature = "embedded-node")]
     #[error("defra node error: {0}")]
     Node(#[source] Box<defra_node::Error>),
 
@@ -85,6 +87,7 @@ pub enum SchemaError {
     ForeignFileImageOwner,
 }
 
+#[cfg(feature = "embedded-node")]
 impl From<defra_node::Error> for SchemaError {
     fn from(error: defra_node::Error) -> Self {
         Self::Node(Box::new(error))
@@ -106,19 +109,7 @@ impl SchemaError {
             | Self::IncompatibleIdentityPolicy { .. } => {
                 Some(IncompatibleStoreKind::OtherVersionSchema)
             }
-            Self::BaselineRegister { .. }
-            | Self::SharedTransportAdmission { .. }
-            | Self::CollectionMissing { .. }
-            | Self::VersionPinMismatch { .. }
-            | Self::Node(_)
-            | Self::MissingNodeIdentity
-            | Self::FileImagePolicyMismatch
-            | Self::IncompatibleFileImagePolicy
-            | Self::IdentityPolicyMismatch
-            | Self::InvalidIdentityCollectionOwner { .. }
-            | Self::ForeignIdentityCollectionOwner { .. }
-            | Self::InvalidImageOwner { .. }
-            | Self::ForeignFileImageOwner => None,
+            _ => None,
         }
     }
 }

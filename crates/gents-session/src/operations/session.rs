@@ -1,19 +1,27 @@
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::operations::session::{
     SessionArchiveInput, SessionEntry, SessionForkBoundary, SessionForkCopied, SessionForkInput,
     SessionForkReceipt, SessionListInput, SessionOperationError, SessionRef, SessionRenameInput,
-    SessionRenameReceipt, SessionResumeReceipt, SessionState, SessionStopReceipt,
+    SessionRenameReceipt, SessionState,
 };
+#[cfg(feature = "embedded-node")]
+use gents_protocol::operations::session::{SessionResumeReceipt, SessionStopReceipt};
 use gents_protocol::session::{AgentSession, SessionArchiveReceipt, SessionScope};
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
 use rapidhash::{HashMapExt, RapidHashMap};
 
 use crate::session::{
-    fork_edit_on, fork_on, rename_session_on, resume_session_with_access, set_session_archived_on,
-    stop_session_with_access, ForkBoundary, ForkError, ForkParams, SessionControlError,
+    fork_edit_on, fork_on, rename_session_on, set_session_archived_on, ForkBoundary, ForkError,
+    ForkParams,
+};
+#[cfg(feature = "embedded-node")]
+use crate::session::{
+    resume_session_with_access, stop_session_with_access, SessionControlError,
     SessionExecutionWitness,
 };
 
@@ -278,6 +286,7 @@ pub async fn fork(
     })
 }
 
+#[cfg(feature = "embedded-node")]
 fn control_failure(error: SessionControlError, found: &AgentSession) -> SessionOperationError {
     match error {
         SessionControlError::IdentityRequired => SessionOperationError::IdentityRequired,
@@ -309,6 +318,7 @@ fn control_failure(error: SessionControlError, found: &AgentSession) -> SessionO
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn stop(
     node: &Arc<EmbeddedNode>,
     access: &ConfigAccess,
@@ -326,6 +336,7 @@ pub async fn stop(
     .map_err(|error| control_failure(error, &found))
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn resume(
     node: &Arc<EmbeddedNode>,
     access: &ConfigAccess,

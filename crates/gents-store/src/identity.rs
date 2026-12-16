@@ -11,6 +11,7 @@ mod application_policy;
 pub mod client_access;
 mod enrollment_approval;
 mod enrollment_authority;
+#[cfg(feature = "embedded-node")]
 mod enrollment_gate;
 mod enrollment_grant;
 mod error;
@@ -25,10 +26,14 @@ pub mod request_receipt;
 pub mod tenant;
 
 pub use agent::{
-    derive_agent_identity, observe_agent_admission, observe_document_permissions,
-    provision_agent_identity, provision_agent_identity_authorized,
-    provision_agent_identity_for_agent, resolve_agent_identity, AgentAdmissionObservationError,
-    AgentProvisionError, ObservedDocumentPermissions, RuntimeAgentProof,
+    derive_agent_identity, provision_agent_identity, resolve_agent_identity,
+    AgentAdmissionObservationError, AgentProvisionError, ObservedDocumentPermissions,
+    RuntimeAgentProof,
+};
+#[cfg(feature = "embedded-node")]
+pub use agent::{
+    observe_agent_admission, observe_document_permissions, provision_agent_identity_authorized,
+    provision_agent_identity_for_agent,
 };
 pub use application_policy::{
     ApplicationPolicy, PolicyIdError, PolicyParent, PolicyPermission, PolicyRefusal,
@@ -40,11 +45,13 @@ pub use enrollment_approval::{
     EnrollmentApprovalError, EnrollmentStanding,
 };
 pub use enrollment_authority::{EnrollmentAuthorityLookupError, EnrollmentAuthorizationLookup};
+#[cfg(feature = "embedded-node")]
 pub use enrollment_gate::enrollment_decision_gate;
 #[cfg(all(test, feature = "vera"))]
 pub(crate) use enrollment_grant::NativeTuples;
 #[cfg(test)]
 pub(crate) use enrollment_grant::TupleChanges;
+pub(crate) use enrollment_grant::NODE_ADMINISTRATOR_RELATION;
 pub use enrollment_grant::{
     administration_owed, after_removal, grant_enrollment_authority, lapse_clock,
     load_enrollment_grant_receipts, load_enrollment_grant_receipts_owned_by, membership_lapsed,
@@ -53,9 +60,8 @@ pub use enrollment_grant::{
     AfterRemoval, EnrollmentGrantError, EnrollmentGrantOutcome, EnrollmentGrantReceipt,
     EnrollmentGrantTuple, EnrollmentGrantWithdrawal, RestorationStep, SettlementStep,
 };
-pub(crate) use enrollment_grant::{
-    close_owed_removal, owed_removal_receipts, NODE_ADMINISTRATOR_RELATION,
-};
+#[cfg(feature = "embedded-node")]
+pub(crate) use enrollment_grant::{close_owed_removal, owed_removal_receipts};
 pub use error::{identity_key_unavailable, IdentityError, IdentityKeyUnavailable};
 pub use file_key::{load_file_identity, load_or_create_file_identity, InsecureKeyPermissions};
 pub(crate) use file_key::{publish_private_key_file, read_private_key_file};
@@ -79,18 +85,21 @@ pub use provision_client::{
 };
 use registered::raw_identity_from_signing_config;
 pub use registered::RegisteredIdentity;
+#[cfg(feature = "embedded-node")]
 pub use tenant::{
     actor_holds_node_update, actor_holds_shared_backend_use, actor_tenant_active,
-    agent_dispatch_tenant_active, create_tenant, decide_nac_suspension,
-    derived_tenant_enrollment_tuples, enroll_managed_tenant_agent_member, enroll_tenant_member,
-    enroll_tenant_member_receipt, ensure_default_tenant, grant_shared_backend_to_actor,
-    grant_shared_backend_to_tenant, is_node_tier_actor, is_tenant_active,
-    observe_tenant_mailbox_candidates, reactivate_tenant, resolve_actor_tenants,
+    agent_dispatch_tenant_active, create_tenant, enroll_managed_tenant_agent_member,
+    enroll_tenant_member, enroll_tenant_member_receipt, ensure_default_tenant,
+    grant_shared_backend_to_actor, grant_shared_backend_to_tenant, is_node_tier_actor,
+    is_tenant_active, observe_tenant_mailbox_candidates, reactivate_tenant, resolve_actor_tenants,
     resolve_agent_tenant_binding, resolve_agent_tier, revoke_tenant_member,
-    revoke_tenant_member_receipt, suspend_tenant, AgentTenantTier, CreatedTenant,
-    ManagedAgentEnrollment, NacSuspensionOutcome, TenantDerivedRoleSummary, TenantEnrollmentPlan,
-    TenantEnrollmentReceipt, TenantError, TenantRole, UserEnrollmentRole, DEFAULT_TENANT_ID,
-    SUSPENSION_REVOKED_NAC_PERMISSIONS, TENANT_ENGINEER_NAC_PERMISSIONS,
+    revoke_tenant_member_receipt, suspend_tenant, AgentTenantTier, ManagedAgentEnrollment,
+    TenantEnrollmentReceipt,
+};
+pub use tenant::{
+    decide_nac_suspension, derived_tenant_enrollment_tuples, CreatedTenant, NacSuspensionOutcome,
+    TenantDerivedRoleSummary, TenantEnrollmentPlan, TenantError, TenantRole, UserEnrollmentRole,
+    DEFAULT_TENANT_ID, SUSPENSION_REVOKED_NAC_PERMISSIONS, TENANT_ENGINEER_NAC_PERMISSIONS,
     TENANT_MEMBER_NAC_PERMISSIONS,
 };
 
@@ -166,6 +175,7 @@ pub struct ManagedAgentSigner {
     /// The proof of the runtime key this signer was derived from, so a local
     /// access the host builds for the Agent carries it (`hostAccess`).
     runtime_proof: Option<agent::RuntimeAgentProof>,
+    #[cfg(feature = "embedded-node")]
     signer: defra_node::EmbeddedSigner,
     identity: Arc<KeyIdentity>,
 }
@@ -199,19 +209,21 @@ impl NodeIdentity for ManagedAgentSigner {
 
 impl ManagedAgentSigner {
     pub fn did(&self) -> &str {
-        self.signer.did()
+        self.identity.did()
     }
 
     pub fn node_did(&self) -> &str {
         &self.node_did
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(crate) fn runtime_proof(&self) -> Option<&agent::RuntimeAgentProof> {
         self.runtime_proof.as_ref()
     }
 
     /// `request`, signed with this Agent's key and decided by document ACP
     /// even where node access control grants the Agent `bypass-dac`.
+    #[cfg(feature = "embedded-node")]
     pub fn attach(&self, request: query::QueryRequest) -> query::QueryRequest {
         Self::deny_dac_bypass(self.signer.attach(request))
     }

@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -276,6 +277,7 @@ impl StagedProviderContextReduction {
 
     /// The loop's turn outcome for this staged reduction: the checkpoint is
     /// measured in memory and the row is written only by the loop's commit.
+    #[cfg(feature = "embedded-node")]
     pub fn into_turn_outcome(
         self,
         node: std::sync::Arc<EmbeddedNode>,
@@ -297,6 +299,7 @@ impl StagedProviderContextReduction {
         })
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(crate) async fn commit(
         self,
         node: &std::sync::Arc<EmbeddedNode>,
@@ -529,7 +532,7 @@ pub async fn capture_source_boundary(
         .await
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub async fn persist(
     node: &std::sync::Arc<EmbeddedNode>,
     signer: &gents_store::identity::ManagedAgentSigner,

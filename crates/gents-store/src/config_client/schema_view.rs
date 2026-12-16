@@ -1,16 +1,21 @@
 //! Which views the node may hold (Lean `SchemaView`).
 
+#[cfg(feature = "embedded-node")]
 mod gate;
 mod reach;
 
 use rapidhash::RapidHashMap;
 use schema::CollectionVersion;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "embedded-node")]
 use serde_json::Value;
 
+#[cfg(feature = "embedded-node")]
 pub(super) use gate::SchemaChangeWindow;
 
-use super::{ConfigAccess, ConfigClientError};
+#[cfg(feature = "embedded-node")]
+use super::ConfigAccess;
+use super::ConfigClientError;
 
 /// Lean `SchemaView.Storage`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +101,7 @@ pub enum SchemaViewError {
     NoTarget,
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    #[cfg(feature = "embedded-node")]
     #[error(fmt = gents_protocol::error_chain::held)]
     Permission(#[source] Box<super::schema_gate::SchemaChangeError>),
     #[error("{0}")]
@@ -212,17 +218,20 @@ fn schema_change_refusal(
 }
 
 /// A schema change whose resulting views are decided before it is published.
+#[cfg(feature = "embedded-node")]
 pub(super) enum SchemaChange {
     Patch(Value),
     Activate(String),
 }
 
+#[cfg(feature = "embedded-node")]
 fn decoded(versions: Vec<Value>) -> Result<Vec<CollectionVersion>, serde_json::Error> {
     versions.into_iter().map(serde_json::from_value).collect()
 }
 
 /// Refuses a view over `live` that this node must not hold (Lean
 /// `SchemaView.refusal`).
+#[cfg(feature = "embedded-node")]
 pub(super) fn check_view_over(
     live: &[CollectionVersion],
     query: &str,
@@ -263,6 +272,7 @@ pub(super) fn check_view_over(
 
 /// Refuses a schema change leaving `after` from `before` when it introduces or
 /// widens an unpermitted view (Lean `SchemaView.changeRefusal`).
+#[cfg(feature = "embedded-node")]
 pub(super) fn check_change_over(
     before: &[CollectionVersion],
     after: &[CollectionVersion],
@@ -273,6 +283,7 @@ pub(super) fn check_change_over(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl ConfigAccess {
     /// Refuses a view this node must not hold (Lean `SchemaView.refusal`),
     /// before DefraDB is asked to create it.
@@ -314,5 +325,5 @@ impl ConfigAccess {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests;

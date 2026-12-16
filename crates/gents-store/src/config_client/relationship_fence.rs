@@ -1,3 +1,4 @@
+#[cfg(feature = "embedded-node")]
 use std::sync::{Arc, Mutex};
 
 #[cfg(feature = "http-server")]
@@ -10,11 +11,14 @@ use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 #[cfg(feature = "http-server")]
 use axum::response::{IntoResponse as _, Response};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
+#[cfg(feature = "embedded-node")]
 use rapidhash::RapidHashMap;
 #[cfg(feature = "http-server")]
 use rapidhash::RapidHashSet;
 
+#[cfg(feature = "embedded-node")]
 use crate::node_scope::ContextCalls as _;
 
 #[cfg(feature = "http-server")]
@@ -81,11 +85,13 @@ pub(crate) struct RelationshipTuple {
 /// A transactional revocation whose caller was authorized by DefraDB inside the
 /// transaction; retained until commit so any detached grant that landed after
 /// the transaction's snapshot is cleared atomically under the fence gate.
+#[cfg(feature = "embedded-node")]
 pub(crate) struct StagedRevocation {
     pub(crate) tuple: RelationshipTuple,
     pub(crate) context: defra_core::RequestContext,
 }
 
+#[cfg(feature = "embedded-node")]
 #[derive(Default)]
 struct FenceState {
     epoch: u64,
@@ -102,11 +108,13 @@ struct FenceState {
 
 /// Per-node revocation fence serializing detached grant completion against
 /// concurrent owner revocations (`tla/DetachedGrantRevocationFence.tla`).
+#[cfg(feature = "embedded-node")]
 pub(crate) struct RelationshipRevocationFence {
     gate: Arc<nuclei::sync::Mutex<()>>,
     state: Mutex<FenceState>,
 }
 
+#[cfg(feature = "embedded-node")]
 impl Default for RelationshipRevocationFence {
     fn default() -> Self {
         Self {
@@ -116,6 +124,7 @@ impl Default for RelationshipRevocationFence {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl RelationshipRevocationFence {
     pub(crate) fn for_node(node: &Arc<EmbeddedNode>) -> Arc<Self> {
         crate::node_extension::attached_or_default::<Self>(node)

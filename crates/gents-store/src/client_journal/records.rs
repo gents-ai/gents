@@ -1,102 +1,23 @@
-use crate::config_client::ConfigApplyTxn;
-use crate::views::journals::{PendingSubmission, PendingSubmissionRow};
-use anyhow::{Context, Result};
-use defra_node::Node as EmbeddedNode;
+use anyhow::Result;
+
+use super::store::ClientJournalStore;
 
 pub mod goal;
 pub mod publication;
 
-pub fn require_client_signer(node: &EmbeddedNode, client: &str) -> Result<()> {
+pub fn require_client_signer(store: &ClientJournalStore, client: &str) -> Result<()> {
     anyhow::ensure!(
-        !client.is_empty() && node.node_identity_did() == Some(client),
+        !client.is_empty() && store.client_did() == client,
         "client journal actor differs from the local client signer"
     );
     Ok(())
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(tag = "kind", content = "record", deny_unknown_fields)]
-enum Envelope {
-    #[serde(rename = "goalCallerReceipt-v1")]
-    Goal(Box<super::goal_delivery::Record>),
-    #[serde(rename = "agentPublication-v3")]
-    Publication(Box<publication::Record>),
-}
-
-enum Entry {
-    Goal(Box<super::goal_delivery::Record>),
-    Publication(Box<publication::Record>),
-}
-
-fn decode(payload: &str, request_id: &str) -> Result<Entry> {
-    let envelope: Envelope =
-        serde_json::from_str(payload).context("decoding a client journal record")?;
-    match envelope {
-        Envelope::Goal(record) => {
-            anyhow::ensure!(
-                record.intent.command_id == request_id
-                    && record.decision() != super::goal_delivery::Decision::Refused,
-                "retained Goal caller binding is invalid"
-            );
-            Ok(Entry::Goal(record))
-        }
-        Envelope::Publication(record) => {
-            anyhow::ensure!(
-                record.key() == request_id,
-                "retained publication binding is invalid"
-            );
-            record.validate()?;
-            Ok(Entry::Publication(record))
-        }
-    }
-}
-
-fn row(rows: Vec<PendingSubmissionRow>, request_id: &str) -> Result<Option<(String, Entry)>> {
-    anyhow::ensure!(rows.len() <= 1, "retained submission identity is ambiguous");
-    rows.into_iter()
-        .next()
-        .map(|row| Ok((row.doc_id, decode(&row.payload, request_id)?)))
-        .transpose()
-}
-
-async fn read_in_txn(
-    txn: &ConfigApplyTxn<'_>,
-    request_id: &str,
-) -> Result<Option<(String, Entry)>> {
-    row(
-        txn.read_view(&PendingSubmission { request_id }).await?,
-        request_id,
-    )
-}
-
-fn require_written(response: &serde_json::Value, field: &str) -> Result<()> {
-    let rows = crate::graphql::mutation_documents(response, field)?
-        .context("client journal mutation omitted its result")?;
-    anyhow::ensure!(
-        rows.len() == 1,
-        "client journal mutation did not write exactly one document"
-    );
-    Ok(())
-}
-
-#[cfg(test)]
-mod mutation_result_tests {
-    use super::require_written;
-
-    #[test]
-    fn journal_mutation_requires_one_written_document() {
-        let empty = serde_json::json!({"data": {"update_PendingChatSubmission": []}});
-        assert!(require_written(&empty, "update_PendingChatSubmission").is_err());
-        let written = serde_json::json!({"data": {"update_PendingChatSubmission": [{"_docID": "owner-document"}]}});
-        require_written(&written, "update_PendingChatSubmission").unwrap();
-    }
-}
-
 #[cfg(test)]
 mod signer_tests {
     use super::require_client_signer;
+    use crate::client_journal::store::ClientJournalStore;
     use crate::identity::NodeIdentity as _;
-    use defra_node::Node as EmbeddedNode;
 
     /// `Identity.ClientAgentJournal.privatePolicy`: only the local client key
     /// may write its private journal.
@@ -109,9 +30,7 @@ mod signer_tests {
         let other =
             crate::identity::KeyIdentity::load_or_create(home.path().join("other.key"), None)
                 .unwrap();
-        let node = EmbeddedNode::builder()
-            .with_node_identity_did(client.did())
-            .build()
+        let store = ClientJournalStore::open_ephemeral(&home.path().join("journal"), client.did())
             .await
             .unwrap();
         let cases = nuclei::task::spawn_blocking(|| {
@@ -127,8 +46,8 @@ mod signer_tests {
                 "empty" => "",
                 role => panic!("unknown modeled signer {role}"),
             };
-            case.check(require_client_signer(&node, actor).is_ok());
+            case.check(require_client_signer(&store, actor).is_ok());
         }
-        node.shutdown().await.unwrap();
+        store.close().await;
     }
 }

@@ -25,6 +25,7 @@ pub(super) fn row_matches_coalesced_source_and_key(
     queue_source_and_key_match(row.input.as_ref(), source, key)
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn reconcile_coalesced_pending_request(
     node: &std::sync::Arc<EmbeddedNode>,
     agent_did: &str,
@@ -39,6 +40,7 @@ pub async fn reconcile_coalesced_pending_request(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) async fn reconcile_coalesced_pending_request_for(
     node: &std::sync::Arc<EmbeddedNode>,
     agent_did: &str,
@@ -64,6 +66,7 @@ pub(super) async fn reconcile_coalesced_pending_request_for(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn reconcile_coalesced_pending_request_for_with_access(
     (node, access): (
         &std::sync::Arc<EmbeddedNode>,
@@ -203,6 +206,7 @@ pub fn supersede_pending_mutation(
     ))
 }
 
+#[cfg(feature = "embedded-node")]
 async fn matching_coalesced_pending_requests(
     node: &std::sync::Arc<EmbeddedNode>,
     agent_did: &str,

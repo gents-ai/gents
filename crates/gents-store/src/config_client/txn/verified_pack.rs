@@ -4,6 +4,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use serde_json::Value;
 
+#[cfg(feature = "embedded-node")]
 use super::apply_txn::TxnBackend;
 use super::transact::{
     expect_committed, transact_starter_erased, CallbackFailureInfo, ErasedTransactionError,
@@ -11,10 +12,11 @@ use super::transact::{
 };
 use super::transact_entry::TransactionStarter;
 use super::{ConfigAccess, ConfigApplyTxn, ConfigClientError, Result, TransactionFailure};
+#[cfg(feature = "embedded-node")]
+use crate::config_client::client_pack_evidence::{apply_pack_evidence, verify_pack_evidence};
 use crate::config_client::client_pack_evidence::{
-    apply_pack_evidence, verify_pack_evidence, verify_pack_relationship, PackApprovalScope,
-    PackEvidence, PackEvidenceError, PackMutation, PackRelationshipEvidence,
-    PackRelationshipTarget,
+    verify_pack_relationship, PackApprovalScope, PackEvidence, PackEvidenceError, PackMutation,
+    PackRelationshipEvidence, PackRelationshipTarget,
 };
 use crate::config_client::write_telemetry::WriteBackend;
 
@@ -68,10 +70,18 @@ impl VerifiedPackTxn<'_, '_> {
         mutation: &PackMutation,
         evidence: PackEvidence,
     ) -> std::result::Result<Value, PackEvidenceError> {
-        self.require_scope_node(scope)?;
-        let actor = self.inner.actor_did().ok_or(PackEvidenceError::Mismatch)?;
-        let graph = verify_pack_evidence(self.inner, actor, scope, mutation, evidence).await?;
-        apply_pack_evidence(self.inner, mutation, graph).await
+        #[cfg(feature = "embedded-node")]
+        {
+            self.require_scope_node(scope)?;
+            let actor = self.inner.actor_did().ok_or(PackEvidenceError::Mismatch)?;
+            let graph = verify_pack_evidence(self.inner, actor, scope, mutation, evidence).await?;
+            apply_pack_evidence(self.inner, mutation, graph).await
+        }
+        #[cfg(not(feature = "embedded-node"))]
+        {
+            let _ = (scope, mutation, evidence);
+            Err(PackEvidenceError::Mismatch)
+        }
     }
 
     /// Apply one User-approved relationship under the native User ACP check.
@@ -133,14 +143,14 @@ impl VerifiedPackTxn<'_, '_> {
         &self,
         scope: &PackApprovalScope,
     ) -> std::result::Result<(), PackEvidenceError> {
-        match &self.inner.backend {
-            TxnBackend::Embedded { node, .. }
-                if node.node_identity_did() == Some(scope.node_did.as_str()) =>
-            {
-                Ok(())
+        #[cfg(feature = "embedded-node")]
+        if let TxnBackend::Embedded { node, .. } = &self.inner.backend {
+            if node.node_identity_did() == Some(scope.node_did.as_str()) {
+                return Ok(());
             }
-            _ => Err(PackEvidenceError::Mismatch),
         }
+        let _ = scope;
+        Err(PackEvidenceError::Mismatch)
     }
 }
 
@@ -256,29 +266,37 @@ impl ConfigAccess {
         &self,
         approval: Option<Arc<super::super::pack_effect::PackInterpreterApproval>>,
     ) -> Result<(TransactionMode, TransactionStarter<'_>)> {
-        let Self::Local(local) = self else {
-            return Err(ConfigClientError::EmbeddedAccessRequired);
-        };
-        let Some(actor) = local.identity().cloned() else {
-            return Err(ConfigClientError::RelationshipActorRequired);
-        };
-        if local.node().node_identity_did() == Some(actor.as_str()) {
-            return Err(ConfigClientError::TransactionActorMismatch);
+        #[cfg(feature = "embedded-node")]
+        {
+            let Self::Local(local) = self else {
+                return Err(ConfigClientError::EmbeddedAccessRequired);
+            };
+            let Some(actor) = local.identity().cloned() else {
+                return Err(ConfigClientError::RelationshipActorRequired);
+            };
+            if local.node().node_identity_did() == Some(actor.as_str()) {
+                return Err(ConfigClientError::TransactionActorMismatch);
+            }
+            let mode = if approval.is_some() {
+                TransactionMode::SingleAttempt
+            } else {
+                TransactionMode::ConflictRetry
+            };
+            Ok((
+                mode,
+                TransactionStarter::VerifiedPack {
+                    node: local.node(),
+                    actor,
+                    approval,
+                    presented: local.presented_delegation(),
+                },
+            ))
         }
-        let mode = if approval.is_some() {
-            TransactionMode::SingleAttempt
-        } else {
-            TransactionMode::ConflictRetry
-        };
-        Ok((
-            mode,
-            TransactionStarter::VerifiedPack {
-                node: local.node(),
-                actor,
-                approval,
-                presented: local.presented_delegation(),
-            },
-        ))
+        #[cfg(not(feature = "embedded-node"))]
+        {
+            let _ = approval;
+            Err(ConfigClientError::EmbeddedAccessRequired)
+        }
     }
 
     async fn transact_verified_pack_inner<'a, T, E, F>(

@@ -13,13 +13,16 @@ pub mod timeouts;
 
 pub use root_admission::{
     admit_authored_root, agent_tool_root_reader, agents_tool_root_readers, canonicalize_tools_root,
-    ensure_configured_root_published, ensure_root_published_for_node, load_workspace_root_policy,
-    load_workspace_root_policy_in_txn, node_command_root, project_workspace_root_policy,
-    published_root_docs_covering_in_txn, reader_grant_step, reader_grant_step_for,
-    refuse_too_broad_root, tool_root_reader, tool_root_refusal, tool_surface_reason,
-    tools_root_reader_in_txn, RootAccessVisibility, RootDenialKind, RootExecutionGuard,
-    RootPublishing, TooBroadRoot, ToolRootReader, ToolRootRefusal, WorkspaceRootDocument,
-    WorkspaceRootPolicy,
+    ensure_root_published_for_node, load_workspace_root_policy_in_txn,
+    project_workspace_root_policy, published_root_docs_covering_in_txn, reader_grant_step,
+    reader_grant_step_for, refuse_too_broad_root, tool_root_reader, tool_root_refusal,
+    tool_surface_reason, tools_root_reader_in_txn, RootAccessVisibility, RootDenialKind,
+    RootExecutionGuard, RootPublishing, TooBroadRoot, ToolRootReader, ToolRootRefusal,
+    WorkspaceRootDocument, WorkspaceRootPolicy,
+};
+#[cfg(feature = "embedded-node")]
+pub use root_admission::{
+    ensure_configured_root_published, load_workspace_root_policy, node_command_root,
 };
 pub use root_publication::{
     change_workspace_root_reader, delete_workspace_root,

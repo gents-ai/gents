@@ -27,7 +27,6 @@ nuclei.workspace = true
 syn = { version = "2", features = ["full"], optional = true }
 heck = { version = "0.5", optional = true }
 tempfile = { version = "3", optional = true }
-defra-node.workspace = true
 thiserror.workspace = true
 gents-observe = { path = "../gents-observe", default-features = false, features = ["typescript"] }
 anyhow.workspace = true
@@ -39,7 +38,7 @@ blake3 = "1"
 chrono.workspace = true
 dirs.workspace = true
 futures = "0.3"
-gents-store = { path = "../gents-store", default-features = false, features = ["native"] }
+gents-store = { path = "../gents-store", default-features = false }
 gents-shared-home = { path = "../gents-shared-home", default-features = false }
 gents-documents = { path = "../gents-documents", default-features = false }
 gents-inference = { path = "../gents-inference", default-features = false }

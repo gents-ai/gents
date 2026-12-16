@@ -1,28 +1,39 @@
 use crate::config_client::WriteRoute;
 use std::future::Future;
-use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, Instant};
+#[cfg(feature = "embedded-node")]
+use std::sync::Arc;
+use std::sync::Mutex as StdMutex;
+#[cfg(feature = "embedded-node")]
+use std::time::Duration;
+use std::time::Instant;
 
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use futures::future::BoxFuture;
 use serde_json::Value;
+#[cfg(feature = "embedded-node")]
 use tracing::{instrument::WithSubscriber, Instrument};
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 use super::fault_injection::SUCCESSFUL_MUTATION_FAULT;
+#[cfg(feature = "embedded-node")]
 use super::gate::{existing_mutation_write_gate, mutation_write_gate};
+#[cfg(feature = "embedded-node")]
 use super::native::native_operation_abandoned;
 use super::telemetry::{
     auto_commit_telemetry, finish_auto_commit, AttemptReport, AttemptTelemetry,
-    AttemptTelemetryState, AutoCommitCallerObservation, AutoCommitNativeCompletion,
+    AttemptTelemetryState,
 };
-use super::{
-    graphql, retry, ConfigAccess, ConfigClientError, LocalConfigAccess, ReceiptWriteError, Result,
-    EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
-};
+#[cfg(feature = "embedded-node")]
+use super::telemetry::{AutoCommitCallerObservation, AutoCommitNativeCompletion};
+use super::{graphql, retry, ConfigAccess, ConfigClientError, ReceiptWriteError, Result};
+#[cfg(feature = "embedded-node")]
+use super::{LocalConfigAccess, EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT};
+#[cfg(feature = "embedded-node")]
+use crate::config_client::write_telemetry::record_slow_native_phase;
 use crate::config_client::write_telemetry::{
-    record_slow_native_phase, ConflictSource, ReceiptRecovery, RetryOwner, RollbackStatus,
-    WriteAttemptOrdinal, WriteBackend, WriteMode, WriteOperation, WriteOutcome,
+    ConflictSource, ReceiptRecovery, RetryOwner, RollbackStatus, WriteAttemptOrdinal, WriteBackend,
+    WriteMode, WriteOperation, WriteOutcome,
 };
 
 type ReceiptCheck<'r> = dyn Fn() -> BoxFuture<'r, Result<bool, Box<dyn std::error::Error + Send + Sync>>>
@@ -59,6 +70,7 @@ pub(crate) enum ReadAccess {
 }
 
 impl ReadAccess {
+    #[cfg(feature = "embedded-node")]
     fn context(self, context: defra_core::RequestContext) -> defra_core::RequestContext {
         match self {
             Self::Partial => context,
@@ -68,6 +80,7 @@ impl ReadAccess {
 }
 
 impl ConfigAccess {
+    #[cfg(feature = "embedded-node")]
     pub(crate) fn claimed_for_node(node: &EmbeddedNode) -> Option<Self> {
         let gate = existing_mutation_write_gate(node)?;
         let claim = gate.store_claim()?;
@@ -84,6 +97,7 @@ impl ConfigAccess {
         })))
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(crate) async fn read_local_response_owned(
         local: &LocalConfigAccess,
         document: &str,
@@ -96,6 +110,7 @@ impl ConfigAccess {
             .await
     }
 
+    #[cfg(feature = "embedded-node")]
     async fn read_local_response_owned_validated(
         local: &LocalConfigAccess,
         document: &str,
@@ -138,6 +153,7 @@ impl ConfigAccess {
             .await
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(crate) async fn read_local_response(
         node: &EmbeddedNode,
         document: &str,
@@ -147,6 +163,7 @@ impl ConfigAccess {
         Self::read_local_response_with_variables(node, document, None, operation, access).await
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(crate) async fn read_local_response_with_variables(
         node: &EmbeddedNode,
         document: &str,
@@ -187,6 +204,7 @@ impl ConfigAccess {
         .await
     }
 
+    #[cfg(feature = "embedded-node")]
     #[inline(never)]
     fn execute_local_read<'a>(
         node: &'a EmbeddedNode,
@@ -278,6 +296,7 @@ impl ConfigAccess {
                 let result = graphql::auto_commit(endpoint, mutation, variables).await;
                 finish_auto_commit(&telemetry, result, graphql::affected_documents)
             }
+            #[cfg(feature = "embedded-node")]
             WriteRoute::Local(local) => {
                 local.require_mutation_signer()?;
                 let telemetry = Arc::new(auto_commit_telemetry(operation, WriteBackend::Embedded)?);
@@ -328,10 +347,14 @@ impl ConfigAccess {
         receipt: &'r ReceiptCheck<'r>,
     ) -> Result<(), ReceiptWriteError> {
         graphql::ensure_mutation_document(mutation)?;
-        let Self::Graphql(endpoint) = self else {
+        #[cfg(feature = "embedded-node")]
+        let Self::Graphql(endpoint) = self
+        else {
             self.write(operation, mutation).await?;
             return Ok(());
         };
+        #[cfg(not(feature = "embedded-node"))]
+        let Self::Graphql(endpoint) = self;
         let operation = WriteOperation::new(operation).map_err(ConfigClientError::from)?;
         let max_attempts = retry::RECEIPT_WRITE_MAX_RETRIES + 1;
 
@@ -433,6 +456,7 @@ impl ConfigAccess {
         unreachable!("bounded receipt write loop returns on its final attempt")
     }
 
+    #[cfg(feature = "embedded-node")]
     pub async fn write_local(
         node: &Arc<EmbeddedNode>,
         operation: &'static str,
@@ -455,6 +479,7 @@ impl ConfigAccess {
     }
 
     /// [`Self::write_local`] for a rendered write.
+    #[cfg(feature = "embedded-node")]
     pub async fn write_local_rendered(
         node: &Arc<EmbeddedNode>,
         operation: &'static str,
@@ -476,6 +501,7 @@ impl ConfigAccess {
         Ok(crate::graphql::into_data_envelope(response.data))
     }
 
+    #[cfg(feature = "embedded-node")]
     pub async fn write_local_response(
         node: &Arc<EmbeddedNode>,
         operation: &'static str,
@@ -496,6 +522,7 @@ impl ConfigAccess {
         .await
     }
 
+    #[cfg(feature = "embedded-node")]
     async fn execute_local_mutation(
         node: &Arc<EmbeddedNode>,
         operation: WriteOperation,

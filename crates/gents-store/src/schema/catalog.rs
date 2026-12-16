@@ -1,28 +1,36 @@
 use std::sync::LazyLock;
 
+#[cfg(feature = "embedded-node")]
 use defra_core::RequestContext;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 
 mod compatibility;
 mod error;
 mod indexes;
+#[cfg(feature = "embedded-node")]
 mod install;
+#[cfg(feature = "embedded-node")]
 mod node_policies;
 mod shared_transport;
 #[cfg(feature = "http-server")]
 pub(crate) use shared_transport::ensure_admission_schema;
+#[cfg(feature = "embedded-node")]
 pub(crate) use shared_transport::verify_installed_transport;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 pub(crate) use shared_transport::HostAdmissionError;
 pub use shared_transport::SharedTransportHome;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests;
 #[cfg(feature = "vera")]
 pub mod vera_seed;
 
-pub use compatibility::{check_lineages, validate_existing_schema};
+pub use compatibility::check_lineages;
+#[cfg(feature = "embedded-node")]
+pub use compatibility::validate_existing_schema;
 pub use error::SchemaError;
 pub use indexes::ORDINARY_INDEXES;
+#[cfg(feature = "embedded-node")]
 pub use install::{ensure, ensure_runtime, ensure_runtime_owned, RuntimeSchemaError};
 
 #[derive(Debug, Clone, Copy)]
@@ -203,6 +211,7 @@ const FILE_COLLECTION_POLICIES: &[(&str, bool)] = &[
     (gents_protocol::schemas::FILE_INVENTORY_PROGRESS_NAME, false),
 ];
 
+#[cfg(feature = "embedded-node")]
 fn manages_identity(catalog: &Catalog<'_>) -> bool {
     catalog.managed_names().any(|name| {
         gents_protocol::schemas::IDENTITY_POLICY_BINDINGS
@@ -211,14 +220,17 @@ fn manages_identity(catalog: &Catalog<'_>) -> bool {
     })
 }
 
+#[cfg(feature = "embedded-node")]
 fn manages_client_journal(catalog: &Catalog<'_>) -> bool {
     catalog.manages(gents_protocol::schemas::PENDING_CHAT_SUBMISSION_NAME)
 }
 
+#[cfg(feature = "embedded-node")]
 fn manages_mailbox(catalog: &Catalog<'_>) -> bool {
     catalog.manages(gents_protocol::schemas::MAILBOX_ITEM_NAME)
 }
 
+#[cfg(feature = "embedded-node")]
 fn manages_file_images(catalog: &Catalog<'_>) -> bool {
     catalog.managed_names().any(|name| {
         FILE_COLLECTION_POLICIES
@@ -227,6 +239,7 @@ fn manages_file_images(catalog: &Catalog<'_>) -> bool {
     })
 }
 
+#[cfg(feature = "embedded-node")]
 fn node_context(node: &EmbeddedNode) -> RequestContext {
     RequestContext::default().with_identity(node.node_identity_did().map(str::to_owned))
 }

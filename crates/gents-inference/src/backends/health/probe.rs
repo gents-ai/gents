@@ -6,14 +6,14 @@ use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
 use nuclei::sync::CancellationToken;
 
-use crate::backends::registry::backend_fields;
 use gents_documents::inference_backend::UNKNOWN_PROBE_STATUS;
 use gents_documents::InferenceBackend;
 
 use super::oauth::{oauth_credential_for_probe, OAuthProbeContext};
 use super::{
-    bounded_probe_error, probe_event, step_backend, AdmittedCallProgress, BackendHealthEntry,
-    BackendHealthMap, BackendProberOptions, ProbeEvent, ProbeOutcome,
+    bounded_probe_error, probe_configuration_fingerprint, probe_event, step_backend,
+    AdmittedCallProgress, BackendHealthEntry, BackendHealthMap, BackendProberOptions, ProbeEvent,
+    ProbeOutcome,
 };
 
 #[derive(Debug, Default)]
@@ -52,14 +52,6 @@ impl ProbeSchedule {
             .collect();
         due
     }
-}
-
-pub(super) fn probe_configuration_fingerprint(backend: &InferenceBackend) -> String {
-    let connection = crate::admission::backend_connection_fingerprint(&backend_fields(backend));
-    format!(
-        "{connection}:connect={:?}:discovery={:?}",
-        backend.connect_timeout_secs, backend.discovery_timeout_secs
-    )
 }
 
 fn same_probe_inputs(previous: &InferenceBackend, current: &InferenceBackend) -> bool {

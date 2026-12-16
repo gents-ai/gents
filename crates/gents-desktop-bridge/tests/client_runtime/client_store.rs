@@ -358,12 +358,7 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
     .await
     .context("scoped resync must recover operator configuration after stale publication")?;
 
-    assert!(!core
-        .node()
-        .get_all_collection_versions()
-        .await?
-        .iter()
-        .any(|collection| collection.name == "Node"));
+    assert!(core.journal_store().path().is_file());
 
     server_task.abort();
     Arc::new(core).shutdown().await?;

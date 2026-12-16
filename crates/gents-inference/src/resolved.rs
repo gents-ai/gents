@@ -11,6 +11,7 @@ use gents_loop::completion_retry::CompletionRetryProfileFields;
 use gents_loop::openai_wire::OpenAiWireApi;
 use gents_store::identity::{NodeIdentity, RuntimeNode};
 
+#[cfg(feature = "embedded-node")]
 pub mod visibility;
 
 pub const DEFAULT_CONTEXT_WINDOW: usize = 131_072;
@@ -33,6 +34,7 @@ pub const DEFAULT_MODEL_NAME: &str = "default";
 #[derive(Clone, Debug)]
 pub enum ResolvedConfiguration {
     Static,
+    #[cfg(feature = "embedded-node")]
     Documents(SelectedConfiguration),
 }
 
@@ -44,6 +46,7 @@ pub struct SelectedConfigurationDocument {
     pub logical_id: Option<String>,
 }
 
+#[cfg(feature = "embedded-node")]
 #[derive(Clone)]
 pub struct SelectedConfiguration {
     pub node: Arc<defra_node::Node>,
@@ -52,6 +55,7 @@ pub struct SelectedConfiguration {
     pub summary_inference_doc_ids: Vec<String>,
 }
 
+#[cfg(feature = "embedded-node")]
 impl std::fmt::Debug for SelectedConfiguration {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -74,6 +78,7 @@ pub fn is_inference_collection(collection: gents_store::collection::Collection) 
     )
 }
 
+#[cfg(feature = "embedded-node")]
 impl SelectedConfiguration {
     pub fn new(
         node: Arc<defra_node::Node>,

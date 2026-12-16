@@ -6,9 +6,11 @@
 //! in-process nodes of offline commands, so a client change is decided the
 //! same way whichever node serves it.
 
+#[cfg(feature = "embedded-node")]
 use std::sync::{Arc, OnceLock, Weak};
 
 use chrono::{SecondsFormat, Utc};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::enrollment::{
     SIGNED_COMMAND_MAX_AGE_SECS, SIGNED_COMMAND_MAX_FUTURE_SKEW_SECS,
@@ -19,7 +21,10 @@ use gents_protocol::owner_staged::{
 };
 
 use super::txn::StagedRelation;
-use super::{ConfigAccess, ConfigClientError, GraphqlEndpoint, Result};
+#[cfg(feature = "embedded-node")]
+use super::ConfigAccess;
+use super::{ConfigClientError, GraphqlEndpoint, Result};
+#[cfg(feature = "embedded-node")]
 use crate::graphql::escape_graphql_string;
 
 #[cfg(feature = "http-server")]
@@ -118,6 +123,7 @@ async fn request_with_detached_epoch(
 /// The owner-staged route of one node. The node owns the HTTP server that
 /// holds this route, so the route holds it weakly and answers 503 until
 /// [`Self::serve`] binds it after the node starts.
+#[cfg(feature = "embedded-node")]
 #[derive(Clone, Default)]
 pub struct OwnerStagedRoute {
     served: Arc<
@@ -128,6 +134,7 @@ pub struct OwnerStagedRoute {
     >,
 }
 
+#[cfg(feature = "embedded-node")]
 impl OwnerStagedRoute {
     pub fn new() -> Self {
         Self::default()
@@ -214,6 +221,7 @@ const _: () = assert!(
 
 /// Consume `signer_did`'s `nonce` once, as the runtime. Enrollment operator
 /// commands and owner-staged commands share this one replay fence.
+#[cfg(feature = "embedded-node")]
 pub async fn consume_signed_command_nonce(
     node: &Arc<EmbeddedNode>,
     signer_did: &str,
@@ -280,5 +288,5 @@ pub async fn consume_signed_command_nonce(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests;

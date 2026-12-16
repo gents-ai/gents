@@ -1,5 +1,6 @@
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
@@ -12,6 +13,7 @@ use gents_store::graphql::{escape_graphql_string, rows};
 mod backed_request;
 pub mod blocked_turn;
 mod claimed_publication;
+#[cfg(feature = "embedded-node")]
 pub mod client_application;
 mod client_control;
 mod client_submission;
@@ -30,6 +32,7 @@ pub mod readiness_gate;
 mod request_assignment;
 mod request_head;
 mod reset_resume;
+#[cfg(feature = "embedded-node")]
 pub mod session_goal_control;
 pub mod session_message;
 mod state;
@@ -40,14 +43,13 @@ mod tool_context;
 mod transition;
 mod usage;
 mod write;
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
+pub use claimed_publication::publish_claimed_continuation;
+#[cfg(feature = "embedded-node")]
+pub use claimed_publication::publish_claimed_continuation_with_identity;
+pub use claimed_publication::stop_claimed_continuation_for_unavailable_agent_from_access;
 #[cfg(any(test, feature = "test-fixtures"))]
-pub use claimed_publication::{
-    publish_claimed_continuation, stage_claimed_continuation, ClaimedPublication,
-};
-pub use claimed_publication::{
-    publish_claimed_continuation_with_identity,
-    stop_claimed_continuation_for_unavailable_agent_from_access,
-};
+pub use claimed_publication::{stage_claimed_continuation, ClaimedPublication};
 pub(crate) use client_control::{
     attach_client_goal_graphs, prepare_goal_control, stage_goal_control,
 };
@@ -61,25 +63,29 @@ pub use first_request_binding::task_assignment_goal_id;
 pub(crate) use first_request_binding::validate_task_goal_identity_in_txn;
 use first_request_binding::{continuation_assignment, continuation_reference_matches};
 pub(crate) use history::{load_assignment_versions_for_session, GoalAssignmentVersion};
+#[cfg(feature = "embedded-node")]
+pub use observation::project_session_goal;
+#[cfg(feature = "embedded-node")]
+pub use observation::reconcile_goal_observations_with_identities;
+pub use observation::SOURCES as GOAL_OBSERVATION_SOURCES;
 pub use observation::{
     bind_goal_input, load_client_session_goal_observation_state, load_session_goal_observation,
-    observe_session_goal, prepare_client_goal_input, prepare_goal_input_in_txn,
-    project_session_goal, GoalInputRefused, SessionGoalNextAction, SessionGoalObservationState,
-    SessionGoalProjectionRead, SessionGoalUnknownCause,
-};
-pub use observation::{
-    reconcile_goal_observations_with_identities, SOURCES as GOAL_OBSERVATION_SOURCES,
+    observe_session_goal, prepare_client_goal_input, prepare_goal_input_in_txn, GoalInputRefused,
+    SessionGoalNextAction, SessionGoalObservationState, SessionGoalProjectionRead,
+    SessionGoalUnknownCause,
 };
 pub use operator_resume::{
     resume_goal_on_account, resume_goal_request, AccountMove, GoalResumeOnReceipt,
     GoalResumeReceipt,
 };
+#[cfg(feature = "embedded-node")]
+pub use readiness_gate::observe_goal_agent;
 pub use readiness_gate::{
     gate_claimed_goal_continuation, gate_goal_continuation, goal_agent_observation,
     goal_failure_cause, goal_readiness_newer_than_terminal, next_goal_infrastructure_retries,
-    observe_goal_agent, observe_goal_agent_readiness, GoalAgentObservation, GoalAgentReadiness,
-    GoalClaimedDecision, GoalContinuationFacts, GoalFailureCause, GoalGatedDecision,
-    ObservedGoalAgent, GOAL_READINESS_WAIT_PREFIX,
+    observe_goal_agent_readiness, GoalAgentObservation, GoalAgentReadiness, GoalClaimedDecision,
+    GoalContinuationFacts, GoalFailureCause, GoalGatedDecision, ObservedGoalAgent,
+    GOAL_READINESS_WAIT_PREFIX,
 };
 pub use readiness_gate::{
     goal_reconcile_settled, live_goal_reconcile_settled, GoalReconcileSettled,
@@ -96,12 +102,13 @@ pub use request_head::{
     authenticated_goal_request_members, goal_session_is_idle, latest_goal_request,
     request_selection_fields,
 };
-pub use reset_resume::{
-    next_reset_resume_at, resume_at_reset, resume_at_reset_with_deadline, ResetResume,
-};
+pub use reset_resume::ResetResume;
+#[cfg(feature = "embedded-node")]
+pub use reset_resume::{next_reset_resume_at, resume_at_reset, resume_at_reset_with_deadline};
 mod question_wait;
 pub(crate) use backed_request::fingerprint::GoalBackedRequestFingerprint;
 pub(crate) use backed_request::submit_goal_backed_request;
+#[cfg(feature = "embedded-node")]
 pub use backed_request::submit_goal_backed_request_with_identity;
 pub use backed_request::GoalBackedRequestDisposition;
 pub(crate) use backed_request::{
@@ -111,6 +118,7 @@ pub use controller::{
     claim_continuation_from_access, claim_retry_continuation_from_access,
     update_goal_fields_if_status_from_access,
 };
+#[cfg(feature = "embedded-node")]
 pub use creation::create_goal_for_request_from_access;
 pub(crate) use creation::load_goal_creation_claim_for_key_in_txn;
 pub use creation::{
@@ -142,10 +150,12 @@ pub use transition::{
     goal_submission_step, GoalContinuationAction, GoalContinuationPhase, GoalCreateDisposition,
     GoalCreateRequest, GoalCreationFingerprint, GoalSubmissionAction, GoalSubmissionState,
 };
+pub use usage::refresh_goal_usage_from_access;
+#[cfg(feature = "embedded-node")]
+pub use usage::session_token_usage;
 #[cfg(test)]
 pub(crate) use usage::session_token_usage_breakdown_in_txn;
 use usage::session_token_usage_in_txn;
-pub use usage::{refresh_goal_usage_from_access, session_token_usage};
 pub(crate) use usage::{refresh_goal_usage_observed, GoalUsageObservation};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use write::seed_goal_from_access;
@@ -163,6 +173,7 @@ fn optional_string_graphql_field(name: &str, value: Option<&str>) -> String {
         .unwrap_or_else(|| format!("{name}: null,"))
 }
 
+#[cfg(feature = "embedded-node")]
 pub mod goal_tools;
 pub mod progress;
 #[cfg(test)]

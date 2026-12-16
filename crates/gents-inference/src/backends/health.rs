@@ -14,17 +14,31 @@ use nuclei::sync::{watch, RwLock};
 
 use gents_documents::InferenceBackend;
 
+#[cfg(feature = "embedded-node")]
 pub(crate) mod oauth;
+#[cfg(feature = "embedded-node")]
 mod probe;
+#[cfg(feature = "embedded-node")]
 mod prober;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests;
 
+#[cfg(feature = "embedded-node")]
 pub use oauth::OAuthProbeContext;
+#[cfg(feature = "embedded-node")]
 pub use probe::{probe_backends_cycle, ProbeCycleOutcome};
+#[cfg(feature = "embedded-node")]
 pub use prober::{run_backend_probe_cycle, spawn_backend_prober};
 
-use probe::probe_configuration_fingerprint;
+pub(super) fn probe_configuration_fingerprint(backend: &InferenceBackend) -> String {
+    let connection = crate::admission::backend_connection_fingerprint(
+        &crate::backends::registry::backend_fields(backend),
+    );
+    format!(
+        "{connection}:connect={:?}:discovery={:?}",
+        backend.connect_timeout_secs, backend.discovery_timeout_secs
+    )
+}
 
 /// Node-local health observation settings, independent of an agent's
 /// inference execution and provider retry policy.
@@ -199,6 +213,7 @@ impl BackendHealthMap {
             .map(|entry| snapshot_from_entry(backend_id, entry))
     }
 
+    #[cfg(feature = "embedded-node")]
     pub async fn healthy_observed_at(
         &self,
         node: &defra_node::Node,

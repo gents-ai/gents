@@ -10,6 +10,7 @@ mod execute;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod fault_injection;
 mod finalize;
+#[cfg(feature = "embedded-node")]
 mod gate;
 mod home_provider;
 mod native;
@@ -18,13 +19,16 @@ mod pack_interpreter;
 mod rollback;
 mod runtime_actor_authority;
 mod runtime_hop_cap;
+#[cfg(feature = "embedded-node")]
 mod runtime_metadata;
 mod runtime_use;
 mod telemetry;
 mod transact;
 mod transact_entry;
+#[cfg(feature = "embedded-node")]
 mod verified_edit_request;
 mod verified_pack;
+#[cfg(feature = "embedded-node")]
 mod verified_request;
 
 use std::time::Duration;
@@ -42,24 +46,28 @@ pub(super) use change_fault::before_relationship_change_for_test;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use change_fault::{RelationshipChange, RelationshipChangeKind, RelationshipMatch};
 pub use cursor::ConfigCursor;
-pub use execute::{reconcile_tool_permissions_as_node, ResourceRelationship};
+#[cfg(feature = "embedded-node")]
+pub use execute::reconcile_tool_permissions_as_node;
+pub use execute::ResourceRelationship;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub(super) use fault_injection::record_statement;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use fault_injection::NativeOperationObservation;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use fault_injection::{count_statements, StatementCounts};
+#[cfg(feature = "embedded-node")]
 pub use gate::LocalConfigAccess;
 pub use native::{NativeOperationAbandoned, ReentrantEmbeddedWrite};
 pub use owner_staged::CallbackAgentSelection;
 pub(super) use owner_staged::OwnerStagedRevocations;
 pub(super) use owner_staged::StagedRelation;
 pub use runtime_actor_authority::{
-    actor_admitted, check_runtime_actor_authority, classify_acting_principal,
-    ensure_access_for_runtime_path, ensure_runtime_path_actor, is_runtime_actor_authority_error,
-    required_authority, ActingPrincipal, RequiredAuthority, RuntimeActorAuthorityError,
-    RuntimePath,
+    actor_admitted, check_runtime_actor_authority, ensure_access_for_runtime_path,
+    is_runtime_actor_authority_error, required_authority, ActingPrincipal, RequiredAuthority,
+    RuntimeActorAuthorityError, RuntimePath,
 };
+#[cfg(feature = "embedded-node")]
+pub use runtime_actor_authority::{classify_acting_principal, ensure_runtime_path_actor};
 #[cfg(test)]
 pub(super) use transact::client_signed_write_may_retry;
 pub use transact::{IdempotentTransactionRetry, TransactionFinalityError};
@@ -68,27 +76,27 @@ pub use verified_pack::{VerifiedPackTransactionError, VerifiedPackTxn};
 /// Tracing target of DefraDB transaction and read telemetry; tests observe it by this name.
 pub const TRACING_TARGET: &str = module_path!();
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 use super::write_telemetry::WriteOperation;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 use apply_txn::{EmbeddedTransactionPurpose, TxnBackend};
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 use fault_injection::{
     BoundaryPause, EmbeddedFinalizationBoundary, EmbeddedFinalizationLifecycle,
     EMBEDDED_FINALIZATION_LIFECYCLE, EMBEDDED_FINALIZATION_PAUSE,
 };
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 use gate::{
     existing_mutation_write_gate, mutation_write_gate, MutationWriteGate, MutationWriteGuard,
     MUTATION_WRITE_GATE_CAPACITY,
 };
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 use native::NativeOperationTracker;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 use rollback::RollbackDropCleanupPause;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 use rollback::{begin_embedded_owned, cleanup_while_holding_write_gate};
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 use transact::{transact_owned, TransactionMode, TransactionOutcome};
 
 type Result<T, E = ConfigClientError> = std::result::Result<T, E>;
@@ -119,35 +127,35 @@ fn embedded_phase_timeout(phase: &'static str, timeout: Duration) -> ConfigClien
     retry::transaction_storage_failure(ConfigClientError::PhaseTimeout { phase, timeout })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 #[path = "txn_owner_tests.rs"]
 mod owner_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 #[path = "txn_native_completion_conformance.rs"]
 mod native_completion_conformance;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 #[path = "txn_native_claim_lifetime_conformance.rs"]
 mod native_claim_lifetime_conformance;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 #[path = "receipt_owner_tests.rs"]
 mod receipt_owner_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 #[path = "txn_stream_waiter_conformance.rs"]
 mod stream_waiter_conformance;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod access_classification_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod variable_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod hot_counter_replay;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod pushdown_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod relationship_tests;

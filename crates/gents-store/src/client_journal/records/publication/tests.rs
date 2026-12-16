@@ -1,4 +1,6 @@
 use super::*;
+use crate::config_client::{ConfigAccess, GraphqlEndpoint};
+use crate::identity::NodeIdentity as _;
 
 fn grants() -> [ConfigRelationshipGrant; 3] {
     [
@@ -24,26 +26,25 @@ fn grants() -> [ConfigRelationshipGrant; 3] {
     ]
 }
 
-async fn client_node() -> Result<(Arc<defra_node::Node>, String)> {
-    let node = Arc::new(crate::test_support::node_builder().build().await?);
-    crate::schema::ensure_runtime_schemas(&node).await?;
-    let client = node
-        .node_identity_did()
-        .context("client identity")?
-        .to_owned();
-    Ok((node, client))
+async fn client_store() -> Result<(tempfile::TempDir, Arc<ClientJournalStore>, String)> {
+    let dir = tempfile::tempdir()?;
+    let identity =
+        crate::identity::KeyIdentity::load_or_create(dir.path().join("client.key"), None)?;
+    let client = identity.did().to_owned();
+    let store = ClientJournalStore::open_ephemeral(&dir.path().join("journal"), &client).await?;
+    Ok((dir, store, client))
 }
 
 /// Drives the observer the way the configuration transaction does, up to
 /// and including `before_grant` of `stop_before_granted`, then drops it as
 /// a crash would.
 async fn interrupted(
-    node: &Arc<defra_node::Node>,
+    store: &Arc<ClientJournalStore>,
     client: &str,
     stop_before_granted: Option<PublicationStage>,
 ) -> Result<()> {
     let observer = Observer::new(
-        node.clone(),
+        store.clone(),
         client.to_owned(),
         vec![("agent".into(), "node".into())],
     );
@@ -64,31 +65,34 @@ async fn interrupted(
     Ok(())
 }
 
-async fn recovered(node: &Arc<defra_node::Node>, client: &str) -> Result<()> {
-    let access = ConfigAccess::local_as(node.clone(), identity::Did::new(client)?);
-    ensure_recovered(node, &access, client, "node", "agent").await
+async fn recovered(store: &ClientJournalStore, client: &str) -> Result<()> {
+    let access = ConfigAccess::Graphql(GraphqlEndpoint::as_principal(
+        "http://127.0.0.1:1/api/v0/graphql",
+        client,
+    ));
+    ensure_recovered(store, &access, client, "node", "agent").await
 }
 
 #[nuclei::test]
 async fn crash_after_the_executor_grant_leaves_host_unfinished() -> Result<()> {
-    let (node, client) = client_node().await?;
-    interrupted(&node, &client, None).await?;
-    let retained = lookup(&node, &client, "node", "agent")
+    let (_dir, store, client) = client_store().await?;
+    interrupted(&store, &client, None).await?;
+    let retained = lookup(&store, &client, "node", "agent")
         .await?
         .context("retained record")?;
     assert_eq!(retained.journal.executor, PublicationStatus::Succeeded);
     assert_eq!(retained.journal.host, PublicationStatus::Fresh);
     assert!(!retained.terminal());
     assert!(!retained.journal.reads_host(false));
-    node.shutdown().await?;
+    store.close().await;
     Ok(())
 }
 
 #[nuclei::test]
 async fn crash_after_the_host_request_leaves_host_pending() -> Result<()> {
-    let (node, client) = client_node().await?;
-    interrupted(&node, &client, Some(PublicationStage::Host)).await?;
-    let retained = lookup(&node, &client, "node", "agent")
+    let (_dir, store, client) = client_store().await?;
+    interrupted(&store, &client, Some(PublicationStage::Host)).await?;
+    let retained = lookup(&store, &client, "node", "agent")
         .await?
         .context("retained record")?;
     assert_eq!(retained.journal.host, PublicationStatus::Pending);
@@ -96,7 +100,7 @@ async fn crash_after_the_host_request_leaves_host_pending() -> Result<()> {
     assert!(retained.journal.reads_host(false));
     assert!(!retained.journal.reads_host(true));
     let again = Observer::new(
-        node.clone(),
+        store.clone(),
         client.clone(),
         vec![("agent".into(), "node".into())],
     );
@@ -104,15 +108,15 @@ async fn crash_after_the_host_request_leaves_host_pending() -> Result<()> {
         again.before_commit(&client, &grants(), &[]).await.is_err(),
         "an interrupted publication is not replaced"
     );
-    node.shutdown().await?;
+    store.close().await;
     Ok(())
 }
 
 #[nuclei::test]
 async fn publication_is_terminal_only_after_the_host_grant() -> Result<()> {
-    let (node, client) = client_node().await?;
+    let (_dir, store, client) = client_store().await?;
     let observer = Observer::new(
-        node.clone(),
+        store.clone(),
         client.clone(),
         vec![("agent".into(), "node".into())],
     );
@@ -122,7 +126,7 @@ async fn publication_is_terminal_only_after_the_host_grant() -> Result<()> {
     for grant in &grants {
         observer.before_grant(grant).await?;
         observer.granted(grant).await?;
-        let retained = lookup(&node, &client, "node", "agent")
+        let retained = lookup(&store, &client, "node", "agent")
             .await?
             .context("retained record")?;
         assert_eq!(
@@ -130,20 +134,20 @@ async fn publication_is_terminal_only_after_the_host_grant() -> Result<()> {
             grant_stage(grant) == Some(PublicationStage::Host)
         );
     }
-    let retained = lookup(&node, &client, "node", "agent")
+    let retained = lookup(&store, &client, "node", "agent")
         .await?
         .context("retained record")?;
     assert!(retained.journal.complete());
-    recovered(&node, &client).await?;
-    node.shutdown().await?;
+    recovered(&store, &client).await?;
+    store.close().await;
     Ok(())
 }
 
 #[nuclei::test]
 async fn publication_without_a_host_grant_is_refused() -> Result<()> {
-    let (node, client) = client_node().await?;
+    let (_dir, store, client) = client_store().await?;
     let observer = Observer::new(
-        node.clone(),
+        store.clone(),
         client.clone(),
         vec![("agent".into(), "node".into())],
     );
@@ -151,8 +155,8 @@ async fn publication_without_a_host_grant_is_refused() -> Result<()> {
         .before_commit(&client, &grants()[..2], &[])
         .await
         .is_err());
-    assert!(lookup(&node, &client, "node", "agent").await?.is_none());
-    node.shutdown().await?;
+    assert!(lookup(&store, &client, "node", "agent").await?.is_none());
+    store.close().await;
     Ok(())
 }
 
@@ -196,11 +200,9 @@ fn host_binding_names_the_agent_document_and_its_node() {
 
 #[nuclei::test]
 async fn matching_attempt_id_cannot_replace_physical_grant_bindings() -> Result<()> {
-    let node = Arc::new(crate::test_support::node_builder().build().await?);
-    crate::schema::ensure_runtime_schemas(&node).await?;
-    let client = node.node_identity_did().context("client identity")?;
+    let (_dir, store, client) = client_store().await?;
     let mut journal = ClientAgentJournal::new(
-        client.into(),
+        client.clone(),
         "agent".into(),
         "node".into(),
         "agent-doc".into(),
@@ -232,31 +234,31 @@ async fn matching_attempt_id_cannot_replace_physical_grant_bindings() -> Result<
         host_credential: None,
     };
     record.validate()?;
-    reserve(&node, std::slice::from_ref(&record)).await?;
-    reserve(&node, std::slice::from_ref(&record)).await?;
+    reserve(&store, std::slice::from_ref(&record)).await?;
+    reserve(&store, std::slice::from_ref(&record)).await?;
     let mut different = record.clone();
     different.journal.node_doc = "different-node-doc".into();
     if let ConfigRelationshipGrant::Resource { target_doc_id, .. } = &mut different.parent {
         *target_doc_id = different.journal.node_doc.clone();
     }
     different.validate()?;
-    assert!(reserve(&node, &[different]).await.is_err());
-    let retained = lookup(&node, client, "node", "agent")
+    assert!(reserve(&store, &[different]).await.is_err());
+    let retained = lookup(&store, &client, "node", "agent")
         .await?
         .context("retained record")?;
     assert_eq!(
         serde_json::to_value(retained)?,
         serde_json::to_value(record)?
     );
-    node.shutdown().await?;
+    store.close().await;
     Ok(())
 }
 
 #[nuclei::test]
 async fn the_host_credential_is_retained_before_commit() -> Result<()> {
-    let (node, client) = client_node().await?;
+    let (_dir, store, client) = client_store().await?;
     let observer = Observer::new(
-        node.clone(),
+        store.clone(),
         client.clone(),
         vec![("agent".into(), "node".into())],
     );
@@ -271,11 +273,11 @@ async fn the_host_credential_is_retained_before_commit() -> Result<()> {
         Some(credential.clone())
     );
     assert_eq!(observer.host_credential(&grants[1]).await, None);
-    let retained = lookup(&node, &client, "node", "agent")
+    let retained = lookup(&store, &client, "node", "agent")
         .await?
         .context("retained record")?;
     assert_eq!(retained.host_credential, Some(credential.clone()));
     assert!(credential.holds_at(599) && !credential.holds_at(600));
-    node.shutdown().await?;
+    store.close().await;
     Ok(())
 }

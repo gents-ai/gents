@@ -32,16 +32,7 @@ async fn runtime_directory_and_client_identity_survive_reopen_without_a_peer() -
         Arc::new(ClientRuntime::start_with_paths_and_options(paths, file_journal_options()).await?);
     assert_eq!(core.node_identity().did(), identity);
     assert_eq!(core.runtime_connections(), saved);
-    assert!(core
-        .node()
-        .get_all_collection_versions()
-        .await?
-        .iter()
-        .all(|collection| {
-            collection.policy.as_ref().is_some_and(|policy| {
-                policy.resource_name == gents_protocol::schemas::CLIENT_JOURNAL_POLICY_RESOURCE
-            })
-        }));
+    assert!(core.journal_store().path().is_file());
     core.shutdown().await?;
     Ok(())
 }

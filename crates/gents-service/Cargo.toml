@@ -7,9 +7,10 @@ repository.workspace = true
 description = "Home state, native service supervision and managed updates for the Gents runtime"
 
 [features]
-default = ["cli", "p2p", "telemetry"]
+default = ["embedded-node", "cli", "p2p", "telemetry"]
+embedded-node = ["dep:defra-node", "gents-store/embedded-node", "gents-observe/embedded-node"]
 cli = ["dep:clap"]
-p2p = ["defra-node/p2p"]
+p2p = ["embedded-node", "defra-node/p2p"]
 telemetry = [
     "dep:opentelemetry",
     "dep:opentelemetry-http",
@@ -21,12 +22,12 @@ telemetry = [
 # Debug native desktop acceptance must never address the user's daily service.
 native-e2e = []
 test-home-guard = ["gents-store/test-home-guard"]
-test-fixtures = ["test-home-guard"]
+test-fixtures = ["embedded-node", "test-home-guard"]
 
 [dependencies]
-defra-node.workspace = true
+defra-node = { workspace = true, optional = true }
 gents-observe = { path = "../gents-observe", default-features = false }
-gents-store = { path = "../gents-store", default-features = false, features = ["native"] }
+gents-store = { path = "../gents-store", default-features = false }
 gents-session = { path = "../gents-session", default-features = false, optional = true }
 gents-desktop-core.workspace = true
 gents-protocol.workspace = true
@@ -45,6 +46,7 @@ opentelemetry-http = { workspace = true, optional = true }
 opentelemetry-otlp = { workspace = true, optional = true }
 opentelemetry_sdk = { workspace = true, optional = true }
 plist = "1.8"
+schema.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 semver = "1"

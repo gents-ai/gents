@@ -37,6 +37,7 @@ impl ClaimedPublication {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn publish_claimed_continuation_with_identity(
     node: &std::sync::Arc<EmbeddedNode>,
     identity: &dyn NodeIdentity,
@@ -55,6 +56,7 @@ pub async fn publish_claimed_continuation_with_identity(
     Ok(publication.receipt())
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn publish_claimed_continuation(
     node: &std::sync::Arc<EmbeddedNode>,
     identity: &dyn NodeIdentity,

@@ -113,7 +113,7 @@ fn explicit_unlock_preserves_history_when_the_editor_cannot_cache_its_key() {
             let custody = std::fs::read(paths.store_encryption_path())?;
             let identity = std::fs::read(paths.identity_key_path())?;
             let principal = std::fs::read(paths.principal_metadata_path())?;
-            let manifest = std::fs::read(paths.node_data_dir().join("MANIFEST"))?;
+            let journal = std::fs::read(paths.journal_path())?;
 
             let (locked, _) = open(&paths, false, Cache::Missing).await;
             assert!(HistoryUnlockRequired::occurs_in(&locked.err().unwrap()));
@@ -127,7 +127,7 @@ fn explicit_unlock_preserves_history_when_the_editor_cannot_cache_its_key() {
                 offered.as_deref() == Some(key.as_slice()),
                 "unlock replaced the native key"
             );
-            assert!(std::fs::read(paths.node_data_dir().join("MANIFEST"))? == manifest);
+            assert!(std::fs::read(paths.journal_path())? == journal);
             assert!(std::fs::read(paths.identity_key_path())? == identity);
             assert!(std::fs::read(paths.principal_metadata_path())? == principal);
             assert!(std::fs::read(paths.store_encryption_path())? == custody);

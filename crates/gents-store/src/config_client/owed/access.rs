@@ -1,10 +1,14 @@
+#[cfg(feature = "embedded-node")]
 use crate::node_scope::ContextCalls as _;
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 pub use gents_protocol::owed_settlement::GrantWait;
 use gents_protocol::owed_settlement::{OwedAwaitReport, OwedAwaitRequest, OWED_AWAIT_PATH};
+#[cfg(feature = "embedded-node")]
 use query::TransactionHandle;
 
 use crate::config_client::{ConfigClientError, GraphqlEndpoint};
@@ -42,7 +46,9 @@ pub fn observed_grant(external_provider: bool, provider: GrantWait) -> GrantWait
 /// transaction owes: the node, the transaction and the actor it ran as, or,
 /// for a transaction a client opened over HTTP, its runtime and transaction.
 #[derive(Clone)]
+#[cfg_attr(not(feature = "embedded-node"), allow(clippy::large_enum_variant))]
 pub enum OwedAccessTicket {
+    #[cfg(feature = "embedded-node")]
     Embedded {
         node: Arc<EmbeddedNode>,
         handle: TransactionHandle,
@@ -63,7 +69,9 @@ impl OwedAccessTicket {
     /// transaction owes, or nothing more will be sent, and say which. The
     /// node wakes the wait when an owed record changes.
     pub async fn wait(&self, deadline: Duration) -> Result<GrantWait, ConfigClientError> {
+        let _ = deadline;
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Embedded {
                 node,
                 handle,
@@ -126,6 +134,7 @@ impl OwedAccessTicket {
 
 /// Serve a client's wait for its own transaction's owed access changes, as
 /// the caller `context` authenticates.
+#[cfg(feature = "embedded-node")]
 pub async fn serve_await(
     node: &EmbeddedNode,
     context: &defra_core::RequestContext,
@@ -137,6 +146,7 @@ pub async fn serve_await(
     await_on(node, context, &handle, OWN_GRANT_DEADLINE).await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn await_on(
     node: &EmbeddedNode,
     context: &defra_core::RequestContext,

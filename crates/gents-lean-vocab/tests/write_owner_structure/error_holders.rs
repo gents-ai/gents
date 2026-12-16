@@ -47,10 +47,6 @@ const ACCESS_HOLDER_FAMILIES: &[(&str, &str)] = &[
         "access_classification_plugin_exec_wrapped",
     ),
     ("gents-toolcalls", "access_classification_toolcalls_wrapped"),
-    (
-        "gents-desktop-core",
-        "access_classification_desktop_core_wrapped",
-    ),
 ];
 
 /// Each crate's family enumerating its variants, other than the GraphQL

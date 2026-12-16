@@ -58,26 +58,34 @@ async fn runtime_oauth_account_selection(
     provider: &str,
     pick: AccountPick<'_>,
 ) -> Result<Option<RuntimeAccountSelection>, RuntimeAccountMetadataError> {
-    let response = txn
-        .execute_runtime_account_metadata_query(
-            node_did,
-            &runtime_account_query(node_did, provider),
-        )
-        .await
-        .map_err(|error| match error {
-            ConfigClientError::EmbeddedAccessRequired
-            | ConfigClientError::TransactionActorMismatch => {
-                RuntimeAccountMetadataError::RuntimeScope
-            }
-            error => RuntimeAccountMetadataError::Access(error),
-        })?;
-    let response = gents_store::graphql::into_data_envelope(response.data);
+    #[cfg(feature = "embedded-node")]
+    {
+        let response = txn
+            .execute_runtime_account_metadata_query(
+                node_did,
+                &runtime_account_query(node_did, provider),
+            )
+            .await
+            .map_err(|error| match error {
+                ConfigClientError::EmbeddedAccessRequired
+                | ConfigClientError::TransactionActorMismatch => {
+                    RuntimeAccountMetadataError::RuntimeScope
+                }
+                error => RuntimeAccountMetadataError::Access(error),
+            })?;
+        let response = gents_store::graphql::into_data_envelope(response.data);
 
-    runtime_account_from_response(&response, node_did, provider, pick)
-        .map_err(|_| RuntimeAccountMetadataError::Decode)
+        runtime_account_from_response(&response, node_did, provider, pick)
+            .map_err(|_| RuntimeAccountMetadataError::Decode)
+    }
+    #[cfg(not(feature = "embedded-node"))]
+    {
+        let _ = (txn, node_did, provider, pick);
+        Err(RuntimeAccountMetadataError::RuntimeScope)
+    }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests {
     use gents_store::config_client::{ConfigAccess, NodePermission};
     use gents_store::identity::NodeIdentity;

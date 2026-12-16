@@ -2,6 +2,7 @@ use futures::future::BoxFuture;
 
 use super::{graphql, graphql_api_base, ConfigAccess, ConfigClientError, NodePermission};
 use crate::config_client::WriteRoute;
+#[cfg(feature = "embedded-node")]
 use crate::node_scope::ContextCalls as _;
 
 const ADMIN_RELATION: &str = "admin";
@@ -74,6 +75,7 @@ impl ConfigAccess {
             status: String,
         }
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => {
                 local
                     .run_owned(move |node| async move {
@@ -122,6 +124,7 @@ impl ConfigAccess {
     ) -> BoxFuture<'a, Result<Vec<acp::nac::PermissionProvenance>, ConfigClientError>> {
         Box::pin(async move {
             match self {
+                #[cfg(feature = "embedded-node")]
                 Self::Local(local) => {
                     local.require_actor_signer()?;
                     local
@@ -182,6 +185,7 @@ impl ConfigAccess {
         Box::pin(async move {
             crate::graphql::validate_collection_identifier(collection)?;
             match self {
+                #[cfg(feature = "embedded-node")]
                 Self::Local(local) => {
                     local.require_actor_signer()?;
                     let context = local.request_context();
@@ -255,6 +259,7 @@ impl ConfigAccess {
         Box::pin(async move {
             crate::graphql::validate_collection_identifier(collection)?;
             match self {
+                #[cfg(feature = "embedded-node")]
                 Self::Local(local) => {
                     local.require_actor_signer()?;
                     local
@@ -317,10 +322,12 @@ impl ConfigAccess {
         doc_id: &str,
     ) -> Result<Vec<acp::DocumentRelationship>, ConfigClientError> {
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) if local.agent_signer().is_some() => {
                 self.list_document_relationships(collection, doc_id).await
             }
             // The client signing key proves the operator; nothing else does.
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) if local.client_endpoint().is_some() => {
                 self.list_document_relationships_unproved(collection, doc_id)
                     .await
@@ -331,6 +338,7 @@ impl ConfigAccess {
 
     /// [`Self::list_document_relationships`] without the signer gate, reachable
     /// only through [`Self::list_document_relationships_as_node`]'s proof.
+    #[cfg(feature = "embedded-node")]
     async fn list_document_relationships_unproved(
         &self,
         collection: &str,
@@ -375,6 +383,7 @@ impl ConfigAccess {
     ) -> BoxFuture<'a, Result<(), ConfigClientError>> {
         Box::pin(async move {
             match self.write_route() {
+                #[cfg(feature = "embedded-node")]
                 WriteRoute::Local(local) => {
                     local.require_mutation_signer()?;
                     let actor = local
@@ -458,6 +467,7 @@ impl ConfigAccess {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) async fn admit_permission_grant(
     node: &std::sync::Arc<defra_node::Node>,
     target: &identity::Did,
@@ -479,6 +489,7 @@ pub(super) async fn admit_permission_grant(
 /// A node with NAC disabled grants it to every caller, as the handshake does.
 /// A DID that does not parse holds nothing. A check that fails is an error,
 /// which the caller reads as unreadable (Lean `SubscriptionStream.gate`).
+#[cfg(feature = "embedded-node")]
 pub async fn holds_node_read(
     node: &defra_node::Node,
     did: &str,

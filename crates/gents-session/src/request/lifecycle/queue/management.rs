@@ -816,7 +816,13 @@ pub async fn apply_pending_user_edit_in_txn(
         creates,
     } = validated;
     let node_did = node_did.as_str();
+    #[cfg(feature = "embedded-node")]
     let mut receipt = PendingQueueReceipt {
+        request_doc_ids: Vec::new(),
+        request_ids: Vec::new(),
+    };
+    #[cfg(not(feature = "embedded-node"))]
+    let receipt = PendingQueueReceipt {
         request_doc_ids: Vec::new(),
         request_ids: Vec::new(),
     };
@@ -824,6 +830,11 @@ pub async fn apply_pending_user_edit_in_txn(
         graphs.len() == creates.len(),
         "replacement graph count changed"
     );
+    #[cfg(not(feature = "embedded-node"))]
+    if !creates.is_empty() {
+        return Err(gents_store::config_client::ConfigClientError::EmbeddedAccessRequired.into());
+    }
+    #[cfg(feature = "embedded-node")]
     for (create, graph) in creates.iter().zip(graphs) {
         let session = create
             .session_doc_id
