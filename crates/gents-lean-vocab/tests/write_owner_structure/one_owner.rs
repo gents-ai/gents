@@ -6,11 +6,11 @@ use syn::{ExprMethodCall, ItemFn, ItemImpl, ItemMod};
 fn workspace_consent_resolution_has_one_owner() {
     #[rustfmt::skip]
     const EXACT_KEY_READER_SITES: &[(&str, usize)] = &[
-        ("crates/gents-tools/src/plugin/approval/workspace.rs", 1),
-        ("crates/gents-tools/src/plugin/approval/workspace/context.rs", 1),
+        ("crates/gents-session/src/plugin_approval/workspace.rs", 1),
+        ("crates/gents-session/src/plugin_approval/workspace/context.rs", 1),
     ];
     let root = repo_root();
-    let owner = root.join("crates/gents-tools/src/plugin/approval/workspace.rs");
+    let owner = root.join("crates/gents-session/src/plugin_approval/workspace.rs");
     let source = std::fs::read_to_string(&owner).expect("workspace consent owner");
     assert_eq!(
         source

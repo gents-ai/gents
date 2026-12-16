@@ -67,8 +67,8 @@ struct InstallRequest {
     node_did: String,
     root: Archive,
     dependencies: Vec<Archive>,
-    root_source: gents_pack::pack::PackSource,
-    dependency_sources: Vec<gents_pack::pack::PackSource>,
+    root_source: gents_protocol::operations::pack::PackSource,
+    dependency_sources: Vec<gents_protocol::operations::pack::PackSource>,
     inference_slots: Vec<String>,
     dependency_variables: Vec<String>,
     /// `SLOT=AGENT_DID`: the agent slots this install binds to existing

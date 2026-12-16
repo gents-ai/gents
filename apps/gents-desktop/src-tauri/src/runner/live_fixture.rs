@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use gents::client_runtime::DesktopInitSummary;
 use gents::runtime::embedded::EmbeddedHome;
 use gents_desktop_bridge::client_runtime::{ClientRuntime, ClientRuntimeOptions};
+use gents_observe::client_runtime::DesktopInitSummary;
 use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_store::client_journal::paths::DesktopPaths;
 use tokio::sync::Mutex;

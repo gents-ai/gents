@@ -13,9 +13,9 @@ use axum::{routing::get, Router};
 use gents::defra_node::Node as EmbeddedNode;
 use gents::{DocumentRuntimeOptions, Gents, ProcessLifecycleObserver, ProcessLifecycleState};
 use gents_p2p::p2p_reconcile::intervals::P2pIntervals;
+use gents_session::mcp::pool::McpPool;
 use gents_store::local::storage_backend::StoreMemory;
 use gents_store::{identity::KeyIdentity, identity::NodeIdentity};
-use gents_tools::mcp::pool::McpPool;
 use nuclei::sync::watch;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -778,9 +778,9 @@ async fn serve_foreground(
         .enable_mcp
         .then(|| crate::http::mcp_server::McpServiceOptions {
             scope: if args.mcp_query_collections.is_empty() {
-                gents_tools::builtin::defra_query::CollectionScope::all()
+                gents_session::defra_tools::defra_query::CollectionScope::all()
             } else {
-                gents_tools::builtin::defra_query::CollectionScope::restricted(
+                gents_session::defra_tools::defra_query::CollectionScope::restricted(
                     args.mcp_query_collections.clone(),
                 )
             },
@@ -961,7 +961,7 @@ async fn serve_foreground(
                 .as_deref()
                 .map(gents_session::workspace::root_resolution::resolve_configured_tool_root)
             {
-                gents_tools::surface::ensure_configured_root_published(&node, &root)
+                gents_session::surface_root::root_admission::ensure_configured_root_published(&node, &root)
                     .await
                     .context("checking the configured host tool root against published WorkspaceRoot documents")?;
             }
@@ -2584,7 +2584,8 @@ fn clamp_tool_ceiling_bash(
                 gents_documents::BashMode::Unrestricted,
             );
             policy.lsp = lsp;
-            policy.bash.execution_mode = gents_tools::native::CommandExecutionMode::WorkspaceWrite;
+            policy.bash.execution_mode =
+                gents_session::command_policy::CommandExecutionMode::WorkspaceWrite;
             ceiling.with_policy(policy)
         }
     }

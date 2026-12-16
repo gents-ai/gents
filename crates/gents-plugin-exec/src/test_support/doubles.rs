@@ -11,8 +11,9 @@ use gents_loop::tool_call_lifecycle::ToolOutcome;
 use gents_loop::tool_effects::{
     EffectResult, ToolEffectCall, ToolEffectDispatcher, ToolEffectError,
 };
-use gents_pack::plugin::model_binding::{ModelBinding, ModelEndpoint, ModelResolver};
+use gents_pack::plugin::model_binding::{ModelEndpoint, ModelResolver};
 use gents_protocol::goal::GoalLimits;
+use gents_protocol::operations::pack::ModelBinding;
 use gents_protocol::request_admission::AgentRequestCreate;
 use gents_protocol::request_input::RequestInput;
 use gents_protocol::request_lifecycle::EnqueuedAgentRequest;
@@ -462,25 +463,25 @@ impl ToolEffectDispatcher for AskingToolEffects {
         let target = self.1.clone();
         let clock = self.2.clone();
         Box::pin(async move {
-            let resolved = gents_pack::plugin::allowed::resolve(
+            let resolved = gents_documents::plugin_allowed::resolve(
                 &target.display().to_string(),
                 None,
                 None,
                 &home,
             )
             .unwrap();
-            let request = gents_tools::plugin::approval::Request::new(
+            let request = gents_session::plugin_approval::Request::new(
                 "team/plugin",
                 &resolved,
-                gents_pack::pack::BindAccess::Read,
+                gents_protocol::operations::pack::BindAccess::Read,
                 None,
             );
             clock.advance(400);
-            let allowed = gents_tools::plugin::approval::ask(
+            let allowed = gents_session::plugin_approval::ask(
                 None,
                 &home,
                 &request,
-                gents_tools::plugin::approval::WAIT,
+                gents_session::plugin_approval::WAIT,
             )
             .await
             .unwrap();

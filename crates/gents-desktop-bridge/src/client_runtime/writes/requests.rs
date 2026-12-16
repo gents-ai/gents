@@ -7,7 +7,7 @@ use gents_protocol::operations::request::{
 use gents_protocol::row::AgentRequestRow;
 
 use super::{ensure_runtime_connection, observe_submitted_request, ClientRuntime};
-use gents::client_operations::SubmittedRequest;
+use gents_observe::client_operations::SubmittedRequest;
 use gents_store::client_error::request_operation_failure;
 
 fn request_in_scope(
@@ -149,6 +149,12 @@ impl ClientRuntime {
             valid_until: body.valid_until,
             mailbox_item_id: body.mailbox_item_id,
         };
+        self.refuse_files(
+            &input.node_did,
+            input.request_id.as_deref(),
+            &input.input.attachments,
+        )
+        .await?;
         let record = self.retain_chat(input.clone()).await?;
         if !record.pending {
             let session_id = match input.session_id.clone() {
@@ -168,23 +174,7 @@ impl ClientRuntime {
             });
         }
         self.require_reachable(&record)?;
-        let _delivery = self.delivery_lock.lock().await;
-        if !steer {
-            while let Some(next) = gents_store::client_journal::outbox::next(
-                &self.node,
-                self.node_identity.did(),
-                &record.node_did,
-                None,
-            )
-            .await?
-            {
-                let receipt = self.deliver_authored_record(&next).await?;
-                if next.submission_id == record.submission_id {
-                    return Ok(receipt);
-                }
-            }
-        }
-        self.deliver_authored_record(&record).await
+        self.deliver_through(&record, steer).await
     }
 
     /// The request as `node_did`'s store shows it.

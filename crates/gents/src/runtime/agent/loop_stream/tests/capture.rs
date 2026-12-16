@@ -25,7 +25,7 @@ async fn rendered_capture_follows_the_lean_model() {
         let input = &case.input;
         let db = gents_store::test_support::TestStore::start(
             "capture-case",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let root = db.node_identity.clone();

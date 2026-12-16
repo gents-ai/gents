@@ -394,6 +394,34 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             return gents_client_ops::packs::plugin_build(args.dir, args.test).await;
         }
         Some(Command::DocsBundle(args)) => return commands::docs_bundle::docs_bundle(args),
+        Some(Command::DesktopOp) => {
+            let input = nuclei::task::spawn_blocking(|| {
+                use std::io::Read;
+                let mut buf = String::new();
+                std::io::stdin().read_to_string(&mut buf)?;
+                Ok::<_, anyhow::Error>(buf)
+            })
+            .join()
+            .await
+            .map_err(|error| anyhow::anyhow!("reading __desktop-op request: {error}"))??;
+            let request: gents_protocol::desktop_op::DesktopOpRequest =
+                serde_json::from_str(&input)
+                    .map_err(|error| anyhow::anyhow!("decoding __desktop-op request: {error}"))?;
+            let response = gents_client_ops::desktop_op::execute(&runtime, request).await;
+            let encoded = serde_json::to_string(&response)
+                .map_err(|error| anyhow::anyhow!("encoding __desktop-op response: {error}"))?;
+            nuclei::task::spawn_blocking(move || {
+                use std::io::Write;
+                let mut stdout = std::io::stdout().lock();
+                stdout.write_all(encoded.as_bytes())?;
+                stdout.write_all(b"\n")?;
+                stdout.flush()
+            })
+            .join()
+            .await
+            .map_err(|error| anyhow::anyhow!("writing __desktop-op response: {error}"))??;
+            return Ok(());
+        }
         Some(Command::Shell(args)) => return commands::start::shell(args, runtime).await,
         Some(command) => command,
     };
@@ -529,7 +557,8 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
         Command::Shell(_)
         | Command::NativeFsRunner(_)
         | Command::PluginBuild(_)
-        | Command::DocsBundle(_) => {
+        | Command::DocsBundle(_)
+        | Command::DesktopOp => {
             unreachable!("handled before telemetry initialization")
         }
     };

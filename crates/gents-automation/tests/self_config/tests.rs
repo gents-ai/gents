@@ -20,14 +20,13 @@ async fn effective_config_reports_inherited_workspace_network_as_disabled() {
     fixture.grant_selected_configuration().await;
     let root = tempfile::tempdir().unwrap();
     fixture.publish_workspace_root(root.path()).await;
-    let core =
-        fixture
-            .core()
-            .with_process_ceiling(gents_tools::surface::SelfConfigProcessCeiling {
-                file_mode: gents_documents::FileToolMode::ReadWrite,
-                bash_mode: gents_documents::BashMode::Unrestricted,
-                root: Some(root.path().into()),
-            });
+    let core = fixture.core().with_process_ceiling(
+        gents_session::surface_root::SelfConfigProcessCeiling {
+            file_mode: gents_documents::FileToolMode::ReadWrite,
+            bash_mode: gents_documents::BashMode::Unrestricted,
+            root: Some(root.path().into()),
+        },
+    );
     core.apply(tools_request(
         &core,
         vec![(
@@ -169,7 +168,7 @@ async fn direct_tools_root_saves_follow_the_lean_model() {
         let selected = ceiling.path().join("selected");
         std::fs::create_dir_all(selected.join("project")).unwrap();
         std::fs::create_dir_all(ceiling.path().join("sibling")).unwrap();
-        gents_tools::surface::set_workspace_root_with_readers(
+        gents_session::surface_root::root_publication::set_workspace_root_with_readers(
             access,
             &owner,
             &selected.to_string_lossy(),
@@ -179,14 +178,13 @@ async fn direct_tools_root_saves_follow_the_lean_model() {
         )
         .await
         .unwrap();
-        let core =
-            fixture
-                .core()
-                .with_process_ceiling(gents_tools::surface::SelfConfigProcessCeiling {
-                    file_mode: gents_documents::FileToolMode::ReadOnly,
-                    bash_mode: gents_documents::BashMode::Off,
-                    root: Some(ceiling.path().to_path_buf()),
-                });
+        let core = fixture.core().with_process_ceiling(
+            gents_session::surface_root::SelfConfigProcessCeiling {
+                file_mode: gents_documents::FileToolMode::ReadOnly,
+                bash_mode: gents_documents::BashMode::Off,
+                root: Some(ceiling.path().to_path_buf()),
+            },
+        );
         let authored = case
             .input
             .authored
@@ -438,7 +436,7 @@ async fn a_created_agent_with_host_tools_names_the_users_root_reader_grant() {
     );
     let ceiled =
         core.clone()
-            .with_process_ceiling(gents_tools::surface::SelfConfigProcessCeiling {
+            .with_process_ceiling(gents_session::surface_root::SelfConfigProcessCeiling {
                 file_mode: gents_documents::FileToolMode::ReadOnly,
                 bash_mode: gents_documents::BashMode::ReadOnly,
                 root: Some(std::path::PathBuf::from(&root)),
@@ -451,9 +449,13 @@ async fn a_created_agent_with_host_tools_names_the_users_root_reader_grant() {
         observed["user_command"], access["user_command"],
         "{inspected}"
     );
-    gents_tools::surface::grant_workspace_root_reader(&fixture.user_access, &root, created)
-        .await
-        .unwrap();
+    gents_session::surface_root::root_publication::grant_workspace_root_reader(
+        &fixture.user_access,
+        &root,
+        created,
+    )
+    .await
+    .unwrap();
     let after_grant: Value =
         serde_json::from_str(&agent_inspect(&ceiled, created).await.unwrap()).unwrap();
     assert!(
@@ -534,7 +536,7 @@ async fn foreign_root_access_checks_all_covering_roots_and_parent_node_read() {
     // Grant reader ONLY on the SECOND covering root (`nested_root`), leaving `parent_root` ungranted.
     let canonical_parent = std::fs::canonicalize(&parent_root).unwrap();
     let canonical_nested = std::fs::canonicalize(&nested_root).unwrap();
-    gents_tools::surface::grant_workspace_root_reader(
+    gents_session::surface_root::root_publication::grant_workspace_root_reader(
         &fixture.user_access,
         canonical_nested.to_str().unwrap(),
         created,
@@ -544,7 +546,7 @@ async fn foreign_root_access_checks_all_covering_roots_and_parent_node_read() {
 
     let ceiled =
         core.clone()
-            .with_process_ceiling(gents_tools::surface::SelfConfigProcessCeiling {
+            .with_process_ceiling(gents_session::surface_root::SelfConfigProcessCeiling {
                 file_mode: gents_documents::FileToolMode::ReadOnly,
                 bash_mode: gents_documents::BashMode::ReadOnly,
                 root: Some(canonical_parent),

@@ -28,7 +28,7 @@ struct NodeReadinessRow {
 async fn test_node() -> gents_store::test_support::TestStore {
     let db = gents_store::test_support::TestStore::start(
         "status",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let did = db.node_identity.did();
@@ -397,7 +397,7 @@ async fn restart_publishes_fail_closed_readiness_before_other_runtime_work() {
 
 fn status_test_snapshot(
     generation: u64,
-    dispatcher: gents_automation::triggers::request_queue::RequestQueue,
+    dispatcher: gents_observe::triggers::request_queue::RequestQueue,
 ) -> ActiveRuntimeSnapshot {
     ActiveRuntimeSnapshot {
         placement_basis: Default::default(),
@@ -447,7 +447,7 @@ async fn replay_startup_claim_case(
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
     let case = &claim.input;
-    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
+    let (dispatcher, _requests) = gents_observe::triggers::request_queue::request_queue();
 
     let (killed_owner, killed) = RuntimeStatusHandle::start(
         node.clone(),
@@ -526,7 +526,7 @@ async fn runtime_status_persists_agent_executor_capacity_and_queue_depth() {
     let db = test_node().await;
     let node = db.node.clone();
 
-    let (tx, _rx) = gents_automation::triggers::request_queue::request_queue();
+    let (tx, _rx) = gents_observe::triggers::request_queue::request_queue();
     tx.send(status_test_request("queued-1")).unwrap();
     tx.send(status_test_request("queued-2")).unwrap();
 
@@ -580,7 +580,7 @@ async fn executor_metrics_do_not_republish_unchanged_node_readiness() {
     let db = test_node().await;
     let node = db.node.clone();
 
-    let (tx, _rx) = gents_automation::triggers::request_queue::request_queue();
+    let (tx, _rx) = gents_observe::triggers::request_queue::request_queue();
     let snapshot = ActiveRuntimeSnapshot {
         placement_basis: Default::default(),
         placement_bodies: Default::default(),
@@ -795,7 +795,7 @@ async fn goal_settled_uses_live_runtime_status_cases() {
             .to_owned();
         }
         let live = case.input.live_present.then_some(&status);
-        case.check(gents_automation::goal::live_goal_reconcile_settled(live).await);
+        case.check(gents_observe::goal::live_goal_reconcile_settled(live).await);
     }
 }
 
@@ -936,7 +936,7 @@ fn router_failed_unknown() -> gents_protocol::node_readiness::ProjectedNodeReadi
 async fn publish_ready_node(
     status: &RuntimeStatusHandle,
     generation: u64,
-    dispatcher: gents_automation::triggers::request_queue::RequestQueue,
+    dispatcher: gents_observe::triggers::request_queue::RequestQueue,
 ) {
     status.initialize_startup("general").await.unwrap();
     status
@@ -1011,7 +1011,7 @@ async fn router_failure_publishes_a_format_4_not_ready_row() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
+    let (dispatcher, _requests) = gents_observe::triggers::request_queue::request_queue();
     let (owner, status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     publish_ready_node(&status, 2, dispatcher).await;
@@ -1063,7 +1063,7 @@ async fn router_failure_survives_every_later_write_this_process_makes() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
+    let (dispatcher, _requests) = gents_observe::triggers::request_queue::request_queue();
     let (owner, status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     publish_ready_node(&status, 2, dispatcher.clone()).await;
@@ -1182,7 +1182,7 @@ async fn a_lost_router_failure_write_is_carried_by_every_later_write() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
+    let (dispatcher, _requests) = gents_observe::triggers::request_queue::request_queue();
     let (writer, owner, status) = status_rejecting_router_failed(&node, &node_did, usize::MAX);
     publish_ready_node(&status, 2, dispatcher).await;
 
@@ -1226,7 +1226,7 @@ async fn a_lost_router_failure_write_is_retried_until_it_lands() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
+    let (dispatcher, _requests) = gents_observe::triggers::request_queue::request_queue();
     let (writer, owner, status) = status_rejecting_router_failed(&node, &node_did, 3);
     publish_ready_node(&status, 2, dispatcher).await;
 
@@ -1270,7 +1270,7 @@ async fn router_failure_clears_when_a_new_process_claims_the_row() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
+    let (dispatcher, _requests) = gents_observe::triggers::request_queue::request_queue();
 
     let (failed_owner, failed) = RuntimeStatusHandle::start(
         node.clone(),
@@ -1322,7 +1322,7 @@ async fn router_failure_clears_on_restart_after_a_graceful_stop() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
+    let (dispatcher, _requests) = gents_observe::triggers::request_queue::request_queue();
 
     let (failed_owner, failed) = RuntimeStatusHandle::start(
         node.clone(),
@@ -1395,7 +1395,7 @@ async fn the_claim_clears_the_flag_on_a_row_whose_state_it_keeps() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
+    let (dispatcher, _requests) = gents_observe::triggers::request_queue::request_queue();
     let (owner, status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     publish_ready_node(&status, 2, dispatcher).await;
@@ -1437,7 +1437,7 @@ async fn a_format_3_row_left_by_an_older_build_is_claimed_as_format_4() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
+    let (dispatcher, _requests) = gents_observe::triggers::request_queue::request_queue();
     let (owner, status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     publish_ready_node(&status, 2, dispatcher).await;
@@ -1481,7 +1481,7 @@ async fn the_embedded_ready_wait_refuses_a_node_whose_router_failed() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
+    let (dispatcher, _requests) = gents_observe::triggers::request_queue::request_queue();
     let (owner, status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     publish_ready_node(&status, 2, dispatcher).await;

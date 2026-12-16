@@ -136,12 +136,12 @@ async fn load_goal(
     access: &gents_store::config_client::ConfigAccess,
     node_did: &str,
     session_id: &str,
-) -> gents_automation::goal::GoalDocument {
+) -> gents_observe::goal::GoalDocument {
     access
         .transact_readonly("test.session_control.goal", |txn| {
             Box::pin(async move {
                 Ok::<_, anyhow::Error>(
-                    gents_automation::goal::load_canonical_goal_in_txn(txn, node_did, session_id)
+                    gents_observe::goal::load_canonical_goal_in_txn(txn, node_did, session_id)
                         .await?
                         .expect("goal"),
                 )
@@ -166,7 +166,7 @@ async fn generated_session_control_cases_drive_native_interrupt_stop_and_resume(
         let SeededSession { access, .. } =
             seed_agent_session(&db, &fixture, &interrupted_session, "2026-10-20T10:00:00Z").await;
         seeded_access = Some(access.clone());
-        gents_automation::goal::seed_goal_from_access(
+        gents_observe::goal::seed_goal_from_access(
             &access,
             node_did,
             &interrupted_session,
@@ -228,7 +228,7 @@ async fn generated_session_control_cases_drive_native_interrupt_stop_and_resume(
             pending_ids.push(pending_id);
             pending_docs.push(pending_doc);
         }
-        gents_automation::goal::seed_goal_from_access(
+        gents_observe::goal::seed_goal_from_access(
             &access,
             node_did,
             &stopped_session,
@@ -290,7 +290,7 @@ async fn generated_session_control_cases_drive_native_interrupt_stop_and_resume(
             gents_lean_vocab::families::session_control_contracts_resume_terminal_goal::cases()
         {
             assert_eq!(resume_case.input.name, "resume_terminal_goal");
-            gents_automation::goal::seed_goal_from_access(
+            gents_observe::goal::seed_goal_from_access(
                 &access,
                 node_did,
                 &stopped_session,
@@ -310,7 +310,7 @@ async fn generated_session_control_cases_drive_native_interrupt_stop_and_resume(
                     None,
                 )
                 .with_session_goals(std::sync::Arc::new(
-                    gents_automation::goal::session_message::SessionGoals,
+                    gents_observe::goal::session_message::SessionGoals,
                 )),
             );
             gents_session::session::resume_session_with_access(
@@ -371,7 +371,7 @@ async fn generated_resume_after_settlement_stages_the_paused_goal_continuation()
         "mutation {{ update_AgentRequest(docID: \"{}\", input: {{lifecycle_state: \"processing\"}}) {{_docID}} }}",
         escape_graphql_string(&predecessor_doc),
     )).await.unwrap();
-        gents_automation::goal::seed_goal_from_access(
+        gents_observe::goal::seed_goal_from_access(
             &access,
             node_did,
             &session_id,
@@ -405,7 +405,7 @@ async fn generated_resume_after_settlement_stages_the_paused_goal_continuation()
                 None,
             )
             .with_session_goals(std::sync::Arc::new(
-                gents_automation::goal::session_message::SessionGoals,
+                gents_observe::goal::session_message::SessionGoals,
             )),
         );
         let resume = || {

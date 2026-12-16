@@ -100,7 +100,7 @@ impl ServedRuntimeHome {
 
     /// The User's endpoint in the shape `ClientRuntime::operator_access` builds.
     pub fn user_endpoint(&self) -> GraphqlEndpoint {
-        gents_automation::lifecycle_hooks::compose_endpoint(
+        gents_observe::lifecycle_hooks::compose_endpoint(
             GraphqlEndpoint::as_principal(self.graphql(), self.user.did())
                 .with_client_signing_capability(self.user.client_signing_capability().unwrap())
                 .unwrap()
@@ -244,14 +244,19 @@ impl ServedRuntimeHome {
     /// Runs the runtime over this home until the returned handle is shut
     /// down, as `gents serve` does, once it reports ready.
     pub async fn boot(&self) -> crate::runtime::embedded::RunningRuntime {
-        crate::runtime::embedded::boot_runtime(
-            &self.home,
-            self.runtime().clone(),
-            crate::DocumentRuntimeOptions::default(),
-        )
-        .await
-        .unwrap()
-        .0
+        self.boot_with(crate::DocumentRuntimeOptions::default())
+            .await
+    }
+
+    /// [`Self::boot`] with the operator's `options`.
+    pub async fn boot_with(
+        &self,
+        options: crate::DocumentRuntimeOptions,
+    ) -> crate::runtime::embedded::RunningRuntime {
+        crate::runtime::embedded::boot_runtime(&self.home, self.runtime().clone(), options)
+            .await
+            .unwrap()
+            .0
     }
 
     /// The managed Agent's own signed local access, holding the baseline

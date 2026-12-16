@@ -10,9 +10,9 @@ use gents_protocol::request_admission::AgentRequestCreate;
 use gents_protocol::trigger_delivery::TriggerFire;
 use serde_json::Value;
 
-use crate::triggers::engine::durable;
-use crate::triggers::TaskDeliveryAdmission;
 use gents_documents::{automation, event_consumer, event_trigger, EventSource, Task, Trigger};
+use gents_observe::triggers::engine::durable;
+use gents_observe::triggers::TaskDeliveryAdmission;
 use gents_session::request::lifecycle::ExecutionOwnershipLost;
 use gents_store::config_client::ConfigApplyTxn;
 use gents_store::identity::NodeIdentity;
@@ -154,7 +154,7 @@ pub async fn self_config_fixture(
 ) -> gents_plugin_exec::test_support::self_config::SelfConfigFixture {
     let db = gents_store::test_support::TestStore::start_with_tool_policy(
         name,
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
         std::sync::Arc::new(gents_tools::surface::ToolCeiling::meta_only()),
     )
     .await;

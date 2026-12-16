@@ -417,7 +417,7 @@ async fn publish_workspace_root(
         .into_iter()
         .find_map(|row| row.document.default_agent_did)
         .expect("the Node has a default Agent selection");
-    gents_tools::surface::set_workspace_root_with_readers(
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
         &access,
         node_did,
         root.to_str().unwrap(),

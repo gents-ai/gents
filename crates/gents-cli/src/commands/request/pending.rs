@@ -89,7 +89,11 @@ fn selected_queue_ids(expected: &[String], requested: &[String]) -> Vec<String> 
 async fn apply_pending_edit(
     args: RequestPendingMutationArgs,
     selected: Vec<String>,
-    messages: Vec<gents_session::request::lifecycle::PendingMessageEdit>,
+    messages: Vec<
+        gents_session::request::lifecycle::PendingMessageEdit<
+            gents_protocol::request_input::RequestAttachment,
+        >,
+    >,
 ) -> Result<()> {
     let output = args.scope.output.ensure_supported(
         "pending message edit",

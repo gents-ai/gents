@@ -7,10 +7,10 @@ use gents_protocol::job_settings::effective_ceiling;
 use super::super::admit::{HostFacts, StepContext};
 use super::super::origin::engine_guard;
 use super::JobRuntime;
-use crate::background::status::ProcessControlScope;
 use crate::call::lifecycle::ToolCallLifecycle;
 use gents_documents::plugin_coordinate::parse_coordinate;
 use gents_pack::plugin::store::InstalledPlugin;
+use gents_session::tool_control::background_status::ProcessControlScope;
 use gents_store::config_client::ConfigApplyTxn;
 use gents_tools::surface::EndpointScope;
 

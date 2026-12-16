@@ -226,7 +226,7 @@ pub(super) fn allow_scenario_folders(
     pack: &Path,
     manifest: &ScenarioManifest,
     home: &Path,
-) -> Result<Vec<gents_pack::plugin::allowed::AllowedDir>> {
+) -> Result<Vec<gents_documents::plugin_allowed::AllowedDir>> {
     if manifest.allowed_folders.is_empty() {
         return Ok(Vec::new());
     }
@@ -272,7 +272,7 @@ pub(super) fn allow_scenario_folders(
             if !inside(&canonical) {
                 return Err(outside(&canonical));
             }
-            gents_pack::plugin::allowed::add(home, &canonical, folder.access)
+            gents_documents::plugin_allowed::add(home, &canonical, folder.access)
         })
         .collect()
 }

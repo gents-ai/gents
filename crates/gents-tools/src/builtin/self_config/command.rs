@@ -11,10 +11,7 @@ mod authoring;
 mod automation;
 mod automation_inventory;
 mod cleanup;
-#[cfg(any(test, feature = "test-fixtures"))]
-pub mod contracts;
-#[cfg(not(any(test, feature = "test-fixtures")))]
-pub(super) mod contracts;
+pub(super) use gents_session::agent_operations::contracts;
 mod crud;
 mod datastore;
 mod discovery;
@@ -488,7 +485,7 @@ pub struct ConfigCommandTool {
     pub(super) process_ceiling: crate::surface::SelfConfigProcessCeiling,
     pub(super) execution: Arc<super::execution::ExecutionObservation>,
     pub(super) plugins: Arc<dyn crate::plugin_host::PluginHost>,
-    pub(super) tasks: Arc<dyn crate::task_run::TaskRunService>,
+    pub(super) tasks: Arc<dyn gents_session::task_run::TaskRunService>,
     /// The plugins the calling agent's Tools select for this request.
     pub(super) selected_plugins: Vec<gents_documents::PluginToolRef>,
     /// The plugin tool names the process ceiling admits; `None` is all.

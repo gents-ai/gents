@@ -14,7 +14,7 @@ pub(super) struct Policy {
 pub(super) async fn load(
     node: &Arc<EmbeddedNode>,
     parent: &AgentRequest,
-    selection: &gents_tools::plugin::approval::workspace::ReviewTaskSelection,
+    selection: &gents_session::plugin_approval::workspace::ReviewTaskSelection,
 ) -> Result<Policy> {
     let task_id = selection.task_id.as_str();
     let definition = gents_session::session::message::load_configured_task(
@@ -28,7 +28,7 @@ pub(super) async fn load(
     .await?
     .context("access review Task is not configured")?;
     anyhow::ensure!(
-        gents_tools::plugin::approval::workspace::review_task_matches_selection(
+        gents_session::plugin_approval::workspace::review_task_matches_selection(
             &definition,
             selection,
             &parent.node_did,
@@ -36,7 +36,7 @@ pub(super) async fn load(
         ),
         "The access review policy changed. Select Approve for me again to use the updated policy."
     );
-    let text = gents_tools::plugin::approval::workspace::review_task_policy(
+    let text = gents_session::plugin_approval::workspace::review_task_policy(
         &definition,
         &parent.node_did,
         task_id,

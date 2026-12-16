@@ -9,7 +9,7 @@ async fn generated_plugin_child_terminal_presentation_matches_execution_owner() 
             gents_toolcalls::call::lifecycle::admission_fixture::published_admission_with_owner(
                 gents_toolcalls::call::lifecycle::admission_fixture::PublishedAdmissionOptions {
                     name: format!("effect-terminal-{index}"),
-                    composition: gents_automation::lifecycle_hooks::composition(),
+                    composition: gents_observe::lifecycle_hooks::composition(),
                     ..Default::default()
                 },
             )

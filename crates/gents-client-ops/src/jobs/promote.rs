@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use gents_documents::Tools;
+use gents_observe::job_view::view::JobKey;
 use gents_pack::pack::authoring::check_dir;
 use gents_plugin_exec::authoring_test::run_plugin_cases;
 use gents_store::config_client::ConfigAccess;
@@ -11,7 +12,6 @@ use gents_toolcalls::background::job::promote::{
     generate_pack, load_dynamic_run, validate_name, write_promotion, PromoteRefusal,
     PromotionRecord,
 };
-use gents_toolcalls::background::job::view::JobKey;
 use serde::Serialize;
 use serde_json::Value;
 

@@ -10,7 +10,7 @@ use gents_plugin_exec::tool_calls;
 use serde_json::{json, Value};
 
 use crate::background::job::job_calls::JobCaller;
-use crate::background::status::ProcessControlScope;
+use gents_session::tool_control::background_status::ProcessControlScope;
 
 mod executor;
 

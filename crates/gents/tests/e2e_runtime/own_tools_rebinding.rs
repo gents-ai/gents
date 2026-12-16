@@ -82,7 +82,7 @@ async fn seed_agent_targets(db: &gents_store::test_support::TestStore, turn: &Si
             ..Default::default()
         },
         Arc::new(gents_plugin_exec::executor::PluginExecutor::default()),
-        Arc::new(gents_automation::triggers::task_run::TaskRuns),
+        Arc::new(gents_observe::triggers::task_run::TaskRuns),
     )
     .await
     .unwrap();

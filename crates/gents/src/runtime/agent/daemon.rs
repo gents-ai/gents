@@ -8,6 +8,7 @@ use nuclei::task::JoinError;
 /// Tracing target of the daemon's request interruption events; tests observe it by this name.
 pub(crate) const TRACING_TARGET: &str = module_path!();
 
+mod attachment_source;
 mod auxiliary_tasks;
 mod construction;
 #[cfg(test)]
@@ -68,9 +69,9 @@ fn permits_natural_finish(request: &AgentRequest, task_owned: bool) -> bool {
                 .workspace_authority
                 .as_deref()
                 .and_then(|authority| {
-                    gents_tools::native::WorkspaceAuthority::parse(authority).ok()
+                    gents_session::command_policy::WorkspaceAuthority::parse(authority).ok()
                 })
-                == Some(gents_tools::native::WorkspaceAuthority::ReadOnly))
+                == Some(gents_session::command_policy::WorkspaceAuthority::ReadOnly))
 }
 
 /// Authenticate the exact durable request immediately before claim so a stale
@@ -164,7 +165,7 @@ where
     approval_home: Option<PathBuf>,
     request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier,
     auxiliary_tasks: auxiliary_tasks::AuxiliaryTasks,
-    root_execution_guard: Option<gents_tools::surface::RootExecutionGuard>,
+    root_execution_guard: Option<gents_session::surface_root::root_admission::RootExecutionGuard>,
     tool_rebinding: Option<RebindingSource>,
     #[cfg(test)]
     driven_deadline: Option<Arc<nuclei::sync::Notify>>,

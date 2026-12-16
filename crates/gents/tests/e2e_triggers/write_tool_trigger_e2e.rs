@@ -5,9 +5,9 @@ use gents::DocumentRuntimeOptions;
 use gents_documents::{WriteToolDecl, WriteToolField};
 use gents_loop::tool::Tool;
 use gents_protocol::row::AgentRequestRow;
+use gents_session::defra_tools::defra_write::BoundedWriteTool;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::{collection::Collection, config_client::ConfigAccess};
-use gents_tools::builtin::defra_write::BoundedWriteTool;
 use gents_tools::surface::ToolCeiling;
 use serde_json::{json, Value};
 

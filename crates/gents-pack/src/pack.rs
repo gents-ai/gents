@@ -61,7 +61,7 @@ pub use inference::{
     bind_pack_install_config, inference_profile_options, inspect_pack_inference_bindings,
     install_pack_documents, install_pack_documents_with_expectations,
     install_pack_documents_with_plugins, preview_pack_inference_bindings,
-    PackInferenceBindingPreview, PackInferenceProfileOption, ShippedPlugins, SlotBindingError,
+    PackInferenceBindingPreview, ShippedPlugins, SlotBindingError,
 };
 pub(crate) use inference::{
     inspect_pack_inference_bindings_with_node_binding,
@@ -78,19 +78,18 @@ pub use installation::{
     ensure_plugins_unreferenced, hosted_document_graph, hosted_documents_release_allowed,
     install_prepared_document_graph, install_prepared_document_graph_with_finality,
     install_prepared_document_pack_with_options, installed_catalog, installed_pack_documents,
-    installed_pack_record, installed_packs, installer_tool_root, list_installed_packs,
-    listed_root_agents, observe_home_node, pack_root_record, plugin_data_unique_keys,
-    plugin_pin_conflicts, prepare_document_pack_archive,
-    prepare_document_pack_archive_with_runtime, prepare_document_pack_install,
-    prepare_hosted_document_pack_archive, read_installed_pack, readable_pack_installations,
-    record_plugin_retirement_as, record_plugin_store_change, record_plugin_store_change_as,
-    record_staged_plugin_store_change, recorded_sources, referenced_pack_digests, remove_pack,
-    tools_taking_installer_root, visible_plugin_selections, DependencyVariableOverrides,
-    DocumentGraphGuard, DocumentGraphPolicy, DocumentPackInstallOptions, DriftPolicy,
-    EditedDocumentRefusal, HostedDocumentGraph, HostedPackPreparation, HostedRefusal,
-    InstallReport, InstallTarget, InstalledCatalogEntry, InstalledPack, InstalledPackPlugin,
-    InstallerRootAgent, PackAgentRoot, PackChangeError, PackChangeSurface, PackGraphInputs,
-    PackIdentity, PackRemovalError, PackRootRecord, PackSource, PackSourceHistory,
+    installed_pack_record, installed_packs, installer_tool_root, listed_root_agents,
+    observe_home_node, pack_root_record, plugin_data_unique_keys, plugin_pin_conflicts,
+    prepare_document_pack_archive, prepare_document_pack_archive_with_runtime,
+    prepare_document_pack_install, prepare_hosted_document_pack_archive, read_installed_pack,
+    readable_pack_installations, record_plugin_retirement_as, record_plugin_store_change,
+    record_plugin_store_change_as, record_staged_plugin_store_change, recorded_sources,
+    referenced_pack_digests, remove_pack, tools_taking_installer_root, visible_plugin_selections,
+    DependencyVariableOverrides, DocumentGraphGuard, DocumentGraphPolicy,
+    DocumentPackInstallOptions, DriftPolicy, EditedDocumentRefusal, HostedDocumentGraph,
+    HostedPackPreparation, HostedRefusal, InstallReport, InstallTarget, InstalledCatalogEntry,
+    InstalledPackPlugin, InstallerRootAgent, PackAgentRoot, PackChangeError, PackChangeSurface,
+    PackGraphInputs, PackIdentity, PackRemovalError, PackRootRecord, PackSourceHistory,
     PluginPinConflict, PluginReferenceUnresolved, PluginRetirementDecision,
     PluginRetirementObservation, PluginSelection, PluginStoreChangeError, PluginStoreLocation,
     PreparedDependency, PreparedDocumentPackInstall, ReadablePackInstallation, RemoveReport,
@@ -109,25 +108,27 @@ pub use installation::{
     stage_hosted_pack, HostedHomePublication, HostedPackApproval, HostedPackStage,
     HostedPackStageError, HostedRejection,
 };
+pub(crate) use installation::{InstalledPack, PackSource};
 pub use loader::{
     authored_document_schema, authored_node_export_config_schema, authored_pack_config_schema,
     decode_node_export_config, decode_pack_config, load_pack_config, pin_callback_plugins,
     pin_pack_plugins, DependencyVariableResolver,
 };
 pub use manifest_validation::{validate_manifest, validate_pack_manifest};
+pub(crate) use plugin::BindAccess;
 pub use plugin::{
     admit_actor_declaration, is_valid_actor_protocol, tool_instructions, ActorAdmissionInput,
-    BindAccess, HostImport, PackPlugin, PluginActorDeclaration, PluginDirBinding, PluginLimits,
-    PluginService, MAX_TOOL_INSTRUCTIONS_BYTES, MIN_ACTOR_TICK_MS, PLUGIN_ARTIFACT_PREFIX,
+    HostImport, PackPlugin, PluginActorDeclaration, PluginDirBinding, PluginLimits, PluginService,
+    MAX_TOOL_INSTRUCTIONS_BYTES, MIN_ACTOR_TICK_MS, PLUGIN_ARTIFACT_PREFIX,
     SUPPORTED_PLUGIN_LANGUAGES,
 };
 pub use plugin_wiring::{
     consent_tool_calls, dynamic_enabled, operator_enable_dynamic, unwire_plugin, wire_plugin,
     DynamicEnableReceipt, NoJobBlock, PolicyWarning, PolicyWarningCode, RemedySurface, WireReport,
 };
-pub(crate) use provenance::pack_artifact_document_digest;
-pub use provenance::{
-    pack_document_digests, pack_origin_from_tags, pack_origin_tag, PackOriginError,
+pub use provenance::pack_document_digests;
+pub(crate) use provenance::{
+    pack_artifact_document_digest, pack_origin_from_tags, pack_origin_tag,
 };
 
 mod asset_path;

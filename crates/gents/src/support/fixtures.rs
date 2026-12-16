@@ -303,7 +303,7 @@ pub async fn configure_agent_tools_as(
             .expect("canonical tool root")
             .to_string_lossy()
             .into_owned();
-        gents_tools::surface::set_workspace_root_with_readers(
+        gents_session::surface_root::root_publication::set_workspace_root_with_readers(
             access,
             node_did,
             &root,

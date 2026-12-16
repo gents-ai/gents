@@ -293,3 +293,144 @@ impl PackOperationError {
         }
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{value:?} is not an access; use read or read_write")]
+pub struct InvalidBindAccess {
+    pub value: String,
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum BindAccess {
+    #[default]
+    Read,
+    ReadWrite,
+}
+
+impl BindAccess {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::ReadWrite => "read_write",
+        }
+    }
+
+    pub fn is_read(&self) -> bool {
+        *self == Self::Read
+    }
+}
+
+impl std::str::FromStr for BindAccess {
+    type Err = InvalidBindAccess;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text {
+            "read" => Ok(Self::Read),
+            "read_write" => Ok(Self::ReadWrite),
+            other => Err(InvalidBindAccess {
+                value: other.to_owned(),
+            }),
+        }
+    }
+}
+
+/// Portable description of how an operator obtained a pack archive.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PackSource {
+    Local {
+        file_name: Option<String>,
+    },
+    Installed,
+    Store,
+    Registry {
+        namespace: String,
+        name: String,
+        version: String,
+        artifact_digest: String,
+    },
+    /// A build of a source workspace, published by the install attempt its
+    /// Node's install receipt names. The attempt is named before the
+    /// publication and committed with it, so the receipt is written from this
+    /// record (Lean `SourceInstall.Target`).
+    Workspace {
+        workspace: String,
+        build_receipt: String,
+        attempt: String,
+    },
+}
+
+impl PackSource {
+    /// Retain only the final path component, which is portable between nodes.
+    pub fn local(path: &std::path::Path) -> Self {
+        Self::Local {
+            file_name: path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned()),
+        }
+    }
+
+    /// The serialized `kind` tag, which the model-facing installer reports
+    /// as a pack's source.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Local { .. } => "local",
+            Self::Installed => "installed",
+            Self::Store => "store",
+            Self::Registry { .. } => "registry",
+            Self::Workspace { .. } => "workspace",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstalledPack {
+    pub coordinate: String,
+    pub version: String,
+    pub digest: String,
+    pub source: Option<PackSource>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub struct ModelBinding {
+    pub node_did: String,
+    pub profile_id: String,
+}
+
+/// What an install refusal asks of the person in the install review.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum PackInstallRefusalClass {
+    DocumentsEdited,
+    AuthorityRequired,
+    DigestChanged,
+}
+
+/// A typed install refusal, with the sentence the install review shows.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PackInstallRefusal {
+    pub class: PackInstallRefusalClass,
+    pub coordinate: Option<String>,
+    pub named: Vec<String>,
+    pub unnamed: usize,
+    pub sentence: String,
+}

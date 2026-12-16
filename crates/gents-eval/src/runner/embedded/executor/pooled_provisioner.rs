@@ -17,14 +17,14 @@ use gents_pack::pack::{
 };
 use gents_pack::plugin::install::install_pack_plugins;
 use gents_pack::plugin::Manifold;
+use gents_session::surface_root::tenant_ceiling::{
+    clamp_tools_to_tenant_ceiling, validate_tools_against_tenant_ceiling,
+};
 use gents_store::collection::Collection;
 use gents_store::config_client::{ClientSigningCapability, ConfigAccess, NodePermission};
 use gents_store::identity::{
     create_tenant, grant_shared_backend_to_tenant, KeyIdentity, NodeIdentity,
     TENANT_ENGINEER_NAC_PERMISSIONS,
-};
-use gents_tools::surface::tenant_ceiling::{
-    clamp_tools_to_tenant_ceiling, validate_tools_against_tenant_ceiling,
 };
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde_json::{json, Value};

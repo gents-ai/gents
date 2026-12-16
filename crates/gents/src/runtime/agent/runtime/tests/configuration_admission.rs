@@ -4,10 +4,10 @@ use super::super::router::configuration_admission::{
 };
 use super::support::request;
 use crate::runtime::agent::{resolve_document_runtime_snapshot, DocumentResolveContext};
-use gents_automation::triggers::request_queue::request_queue;
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_inference::resolved::visibility::ConfigurationVisibilityError;
 use gents_inference::resolved::{ResolvedConfiguration, SelectedConfiguration};
+use gents_observe::triggers::request_queue::request_queue;
 use gents_store::collection::Collection;
 use gents_store::identity::NodeIdentity;
 use serde_json::json;

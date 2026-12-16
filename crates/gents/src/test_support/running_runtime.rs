@@ -19,15 +19,23 @@ use nuclei::sync::mpsc;
 use crate::runtime::agent::DocumentRuntimeOptions;
 use crate::runtime::embedded::{boot_runtime, RunningRuntime};
 
-/// A signed home whose default Agent's inference profile names one
-/// OpenAI-compatible backend at an endpoint: the Agent's own backend, or the
-/// one a test names.
+/// How an Agent's backend is called.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderWire {
+    Chat,
+    Responses,
+    Claude,
+}
+
+/// A signed home whose default Agent's inference profile names one backend at
+/// an endpoint: the Agent's own backend, or the one a test names.
 pub struct AgentRuntimeHome {
     pub home: SignedHome,
     pub binding: AgentIdentityBinding,
     pub agent: Arc<dyn NodeIdentity>,
     backend_id: String,
-    wire_api: Option<gents_loop::openai_wire::OpenAiWireApi>,
+    /// The backend document's provider, wire and auth fields.
+    provider: serde_json::Value,
 }
 
 impl AgentRuntimeHome {
@@ -58,6 +66,50 @@ impl AgentRuntimeHome {
         probe_status: &str,
         wire_api: Option<gents_loop::openai_wire::OpenAiWireApi>,
     ) -> Self {
+        let provider = serde_json::json!({
+            "provider_kind": "OpenAiCompatible",
+            "openai_wire_api": wire_api,
+            "auth": {"kind": "unauthenticated"},
+        });
+        Self::start_with_provider(
+            name,
+            backend_id,
+            endpoint,
+            max_concurrent,
+            probe_status,
+            provider,
+        )
+        .await
+    }
+
+    /// The home on a scripted backend's `endpoint`, called over `wire`.
+    pub async fn start_on(name: &str, endpoint: &str, wire: ProviderWire) -> Self {
+        use gents_loop::openai_wire::OpenAiWireApi;
+        let healthy = gents_inference::backends::registry::HEALTHY_PROBE_STATUS;
+        let wire_api = match wire {
+            ProviderWire::Chat => OpenAiWireApi::ChatCompletions,
+            ProviderWire::Responses => OpenAiWireApi::Responses,
+            ProviderWire::Claude => {
+                let provider = serde_json::json!({
+                    "provider_kind": "ClaudeFoundry",
+                    "claude_platform": {"resource": "scripted"},
+                    "auth": {"kind": "api_key", "key": "scripted"},
+                });
+                let endpoint = endpoint.trim_end_matches("/v1");
+                return Self::start_with_provider(name, None, endpoint, 1, healthy, provider).await;
+            }
+        };
+        Self::start_with_wire_api(name, None, endpoint, 1, healthy, Some(wire_api)).await
+    }
+
+    async fn start_with_provider(
+        name: &str,
+        backend_id: Option<&str>,
+        endpoint: &str,
+        max_concurrent: i64,
+        probe_status: &str,
+        provider: serde_json::Value,
+    ) -> Self {
         let home = SignedHome::enroll(crate::support::trial_store(name).await, name).await;
         let binding = gents_inference::test_support::default_agent(&home).await;
         let agent = gents_store::identity::resolve_agent_identity(
@@ -72,7 +124,7 @@ impl AgentRuntimeHome {
             binding,
             agent,
             backend_id,
-            wire_api,
+            provider,
         };
         runtime_home
             .write_backend(endpoint, max_concurrent, probe_status)
@@ -315,6 +367,12 @@ impl AgentRuntimeHome {
         use gents_store::collection::Collection;
         let node_did = self.home.node_did();
         let backend_id = self.backend_id.as_str();
+        let mut backend = self.provider.clone();
+        backend["node_did"] = node_did.into();
+        backend["backend_id"] = backend_id.into();
+        backend["name"] = backend_id.into();
+        backend["endpoint"] = endpoint.into();
+        backend["max_concurrent"] = max_concurrent.into();
         let documents = [
             (
                 Collection::InferenceProfile,
@@ -323,14 +381,7 @@ impl AgentRuntimeHome {
                     "backend_id": backend_id, "model_name": "default"
                 }),
             ),
-            (
-                Collection::InferenceBackend,
-                serde_json::json!({
-                    "node_did": node_did, "backend_id": backend_id, "name": backend_id,
-                    "provider_kind": "OpenAiCompatible", "endpoint": endpoint, "openai_wire_api": self.wire_api,
-                    "max_concurrent": max_concurrent, "auth": {"kind": "unauthenticated"}
-                }),
-            ),
+            (Collection::InferenceBackend, backend),
         ];
         let plan = DesiredStateApplyPlan::new(
             documents
@@ -395,17 +446,38 @@ impl AgentRuntimeHome {
         request_id: &str,
         session_id: &str,
         content: &str,
-        input: gents_protocol::request_input::RequestInput,
+        input: gents_protocol::request_input::RequestInput<
+            gents_protocol::request_input::RequestAttachment,
+        >,
+    ) -> String {
+        self.submit_request_until(agent_did, request_id, session_id, content, input, None)
+            .await
+    }
+
+    /// [`Self::submit_request_with_input`] that a claim refuses as stale after
+    /// `valid_until`.
+    pub async fn submit_request_until(
+        &self,
+        agent_did: &str,
+        request_id: &str,
+        session_id: &str,
+        content: &str,
+        input: gents_protocol::request_input::RequestInput<
+            gents_protocol::request_input::RequestAttachment,
+        >,
+        valid_until: Option<String>,
     ) -> String {
         use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
         use gents_session::request::lifecycle::{RequestIdentity, RequestSigner, RequestSpec};
         let access = &self.home.user_access;
         let user_did = self.home.user.did();
         let node_did = self.home.node_did();
+        let (input, files) = input.freeze().unwrap();
         let create = gents_session::request::lifecycle::build_signed_reserved_client_request(
             access,
             RequestSpec {
                 input,
+                valid_until,
                 ..RequestSpec::new(
                     RequestPurpose::Normal,
                     RequestIdentity {
@@ -437,9 +509,17 @@ impl AgentRuntimeHome {
         )
         .await
         .unwrap();
-        gents_session::request::lifecycle::submit_client_request(access, &create)
-            .await
-            .unwrap();
+        gents_session::request::lifecycle::submit_client_request_with_files(
+            access, &create, &files,
+        )
+        .await
+        .unwrap();
+        self.request_doc(request_id).await
+    }
+
+    /// The document ID of the one request named `request_id`.
+    pub async fn request_doc(&self, request_id: &str) -> String {
+        let access = &self.home.user_access;
         let request = escape_graphql_string(request_id);
         let response = access
             .execute(&format!(

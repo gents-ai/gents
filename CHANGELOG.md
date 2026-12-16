@@ -6,6 +6,14 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+## 1.0.0-rc8 - 2026-12-15
+
+- Desktop installer bundling fix: moved the `live-runner` test harness
+  `bridge_runner` out of `apps/gents-desktop/src-tauri/src/bin/` into
+  `examples/bridge_runner.rs` so `tauri-bundler` stops attempting to copy the
+  ungenerated `bridge_runner` binary when packaging signed macOS `.dmg` and
+  Linux `.deb`/`.AppImage` release installers (#4895).
+
 ## 1.0.0-rc7 - 2026-12-15
 
 - Desktop release compatibility on Rust 1.100 and startup resilience: upgraded

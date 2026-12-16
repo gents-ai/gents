@@ -1729,6 +1729,58 @@ export function createDesktopUiHarness(
         ],
       };
     },
+    async fetchSessionReview({ nodeDid, sessionId }) {
+      const edited = (toolCallDocId: string, path: string, agentDid: string) => ({
+        path: `/work/${path}`,
+        edits: [
+          {
+            toolCallDocId,
+            sessionId,
+            requestId: "request-intro",
+            agentDid,
+            editedAt: "2026-06-01T10:00:00Z",
+            change: {
+              root: "/work",
+              path,
+              before: { kind: "file" as const, content_hash: "before" },
+              after: { kind: "file" as const, content_hash: "after" },
+            },
+          },
+        ],
+      });
+      const coding = scenario === "coding" && sessionId === "session-intro";
+      return {
+        nodeDid,
+        sessionId,
+        working: false,
+        sessionsElsewhere: 0,
+        unreadableEdits: 0,
+        files: coding
+          ? [
+              edited(HARNESS_LEXER_CALL, "src/lexer.rs", "did:agent"),
+              edited(HARNESS_EDIT_CALL, "src/parser.rs", "did:agent"),
+            ]
+          : [],
+        commands: coding
+          ? [
+              {
+                toolCallDocId: "call-intro-command",
+                sessionId,
+                requestId: "request-intro",
+                agentDid: "did:agent",
+                ranAt: "2026-06-01T10:00:00Z",
+              },
+            ]
+          : [],
+      };
+    },
+    async undoReviewedFile({ path }) {
+      if (path.endsWith("lexer.rs"))
+        throw new Error(
+          "This file changed after the agent's last edit. Undo would lose that work.",
+        );
+      return "restored";
+    },
     async fetchSessionGoal() {
       return null;
     },
@@ -1740,6 +1792,9 @@ export function createDesktopUiHarness(
     },
     async resumeGoalSubmission() {
       throw new Error("Goal submission resumption is unavailable in this fixture.");
+    },
+    async withdrawSubmission() {
+      return "withdrawn" as const;
     },
     async acknowledgeGoalSubmission() {
       throw new Error(

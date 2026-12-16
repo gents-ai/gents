@@ -200,20 +200,4 @@ pub(super) fn millis(duration: Duration) -> u64 {
     millis.min(u128::from(u64::MAX)) as u64
 }
 
-pub(crate) fn shell_join(argv: &[String]) -> String {
-    argv.iter()
-        .map(|arg| shell_quote(arg))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn shell_quote(arg: &str) -> String {
-    if !arg.is_empty()
-        && arg
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-' | ':' | '='))
-    {
-        return arg.to_string();
-    }
-    format!("'{}'", arg.replace('\'', "'\"'\"'"))
-}
+pub(crate) use gents_session::command_policy::shell_join;

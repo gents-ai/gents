@@ -23,7 +23,6 @@ use super::rows::{load_lifecycle, read_lifecycle_state, read_step_row, read_step
 use super::settle::settle_plugin_job_in_txn;
 use super::{step_failure, JobRuntime, StepFailure};
 use crate::background::job::job_calls::JobCaller;
-use crate::background::status::ProcessControlScope;
 use crate::call::lifecycle::{PluginJobTerminal, ToolCallLifecycle};
 use gents_documents::plugin_coordinate::parse_coordinate;
 use gents_pack::plugin::store::{InstalledPlugin, PublishedPluginReadError};
@@ -33,6 +32,7 @@ use gents_protocol::job::keys::job_session_id;
 use gents_protocol::request_lifecycle::SessionMessageCause;
 use gents_protocol::session::SessionScope;
 use gents_protocol::tool_call::ToolCallState;
+use gents_session::tool_control::background_status::ProcessControlScope;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 
 /// What one `run_step` did.

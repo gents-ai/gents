@@ -28,6 +28,7 @@ defra-core.workspace = true
 gents-loop.workspace = true
 gents-protocol.workspace = true
 defra-node.workspace = true
+dirs.workspace = true
 identity.workspace = true
 minijinja.workspace = true
 query.workspace = true
@@ -46,7 +47,11 @@ edge.workspace = true
 net.workspace = true
 url.workspace = true
 regex = "1"
+same-file = "1.0.6"
 tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 gents-claude = { workspace = true, features = ["transport"] }

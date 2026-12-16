@@ -83,7 +83,7 @@ pub fn local_pack_source(dir: &Path, home: &Path) -> gents_pack::pack::resolved_
             .unwrap_or_else(|error| panic!("opening {}: {error:#}", dir.display()));
     gents_pack::pack::resolved_pack::ResolvedPack::received(
         archive,
-        gents_pack::pack::PackSource::Local { file_name: None },
+        gents_protocol::operations::pack::PackSource::Local { file_name: None },
     )
     .unwrap_or_else(|error| panic!("receiving {}: {error:#}", dir.display()))
 }

@@ -14,7 +14,7 @@ test-fixtures = ["test-home-guard"]
 
 [dependencies]
 defra-node = { workspace = true, features = ["p2p"] }
-gents-automation = { workspace = true }
+gents-observe = { workspace = true }
 gents-store = { workspace = true }
 gents-session = { workspace = true }
 gents-desktop-core.workspace = true

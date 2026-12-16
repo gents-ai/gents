@@ -79,7 +79,10 @@ function fixture(kept: SendAttachmentStore = memorySendAttachments()) {
     .mockRejectedValue(new Error("Outer reply was lost"));
   const delivery = () =>
     createChatDelivery(
-      { sendChatMessage: send } as unknown as DesktopApiAdapter,
+      {
+        sendChatMessage: send,
+        withdrawSubmission: async () => "withdrawn",
+      } as unknown as DesktopApiAdapter,
       stores,
       kept,
     );
@@ -125,7 +128,7 @@ it("drops the kept bytes when a failed send is discarded", async () => {
   await expect(f.submit()).rejects.toThrow();
   const [failed] = loadChatDrafts().chatDrafts;
   expect(await f.kept.get(chatDraftKey(failed))).toHaveLength(2);
-  const handed = await f.delivery().discard(failed.requestId);
+  const { handed } = await f.delivery().discard(failed.requestId);
   expect(handed?.attachments).toEqual([LARGE, SECOND]);
   expect(loadChatDrafts().chatDrafts).toEqual([]);
   expect(await f.kept.get(chatDraftKey(failed))).toBeUndefined();
@@ -160,7 +163,7 @@ it("fails a retry clearly when the kept bytes are gone or changed, without sendi
   expect(f.send).toHaveBeenCalledTimes(1);
   const [still] = loadChatDrafts().chatDrafts;
   expect(still.failure?.message).toMatch(/Discard it and attach the files again/);
-  const handed = await f.delivery().discard(still.requestId);
+  const { handed } = await f.delivery().discard(still.requestId);
   expect(handed).toMatchObject({ content: "Two files", attachments: undefined });
 });
 

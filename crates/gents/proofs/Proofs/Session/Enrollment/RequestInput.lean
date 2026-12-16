@@ -1,3 +1,4 @@
+import Proofs.Shared.Decimal
 import Proofs.Session.AgentSession
 import Proofs.Session.SessionQueue.State
 import Proofs.P2P.Enrollment.State
@@ -35,9 +36,9 @@ structure GoalAssignmentInput where
   rootRequestDocId : Option String := none
   deriving DecidableEq, Repr
 
-/-- Attachment bytes travel in the signed request, never as paths to reopen.
-Base64 validity and media decoding are wire-codec obligations. Bounds apply to
-the encoded payload to bound document replication as well as provider input. -/
+/-- A file with its bytes in base64, as a person attaches it and as a provider
+receives it; never a path to reopen. Base64 validity and media decoding are
+wire-codec obligations. -/
 structure RequestAttachment where
   name : String
   mediaType : String
@@ -80,10 +81,95 @@ introduce new header lines. Keep attached file text distinct from authored prose
 def attachmentTextHeader (quotedName : String) : String :=
   "Attached file " ++ quotedName ++ ":\n\n"
 
+/-- What a signed request, a stored message and the record of a model call hold
+of a file. The session stores the bytes once, under the digest
+(`AttachmentStaging.decide`), and they are read back before a provider's wire
+format is built. `digest` is the BLAKE3 hash of the raw bytes in 64 lowercase
+hexadecimal digits and `size` is their count.
+
+External premise: BLAKE3 has no collisions, so signing a digest signs the bytes
+and equal digests name equal bytes. -/
+structure AttachmentReference where
+  name : String
+  mediaType : String
+  digest : String
+  size : Nat
+  deriving DecidableEq, Repr
+
+/-- The reference a file is signed and stored under. The codec supplies the
+digest and the count of the decoded bytes. -/
+def RequestAttachment.freeze (a : RequestAttachment) (digest : String) (size : Nat) :
+    AttachmentReference :=
+  ⟨a.name, a.mediaType, digest, size⟩
+
+/-- The file a reference names, with the bytes the session stores for it. -/
+def AttachmentReference.open (r : AttachmentReference) (data : String) : RequestAttachment :=
+  ⟨r.name, r.mediaType, data⟩
+
+theorem frozen_file_opens_unchanged (a : RequestAttachment) (digest : String) (size : Nat) :
+    (a.freeze digest size).open a.data = a := rfl
+
+/-- The length of `size` bytes in canonical base64. -/
+def encodedLength (size : Nat) : Nat := 4 * ((size + 2) / 3)
+
+/-- The limits of one file. They bound the encoded length, the one a provider
+receives, whether or not the bytes are at hand. -/
+def fileWellFormed (name mediaType : String) (encoded : Nat) : Bool :=
+  !name.trim.isEmpty && name.utf8ByteSize <= 1024 &&
+    ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "text/plain"].contains mediaType &&
+    encoded != 0 && encoded <= 5592408
+
 def RequestAttachment.wellFormed (a : RequestAttachment) : Bool :=
-  !a.name.trim.isEmpty && a.name.utf8ByteSize <= 1024 &&
-    ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "text/plain"].contains a.mediaType &&
-    !a.data.isEmpty && a.data.utf8ByteSize <= 5592408
+  fileWellFormed a.name a.mediaType a.data.utf8ByteSize
+
+def digestWellFormed (digest : String) : Bool :=
+  digest.length == 64 &&
+    digest.data.all fun c => ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'f')
+
+def AttachmentReference.wellFormed (r : AttachmentReference) : Bool :=
+  fileWellFormed r.name r.mediaType (encodedLength r.size) && digestWellFormed r.digest
+
+/-- Naming a file neither admits nor refuses it: the reference meets the limits
+exactly when the file does. `canonical` and `hash` are the codec's facts. -/
+theorem frozen_wellFormed_iff (a : RequestAttachment) (digest : String) (size : Nat)
+    (canonical : a.data.utf8ByteSize = encodedLength size)
+    (hash : digestWellFormed digest = true) :
+    (a.freeze digest size).wellFormed = true ↔ a.wellFormed = true := by
+  simp [AttachmentReference.wellFormed, RequestAttachment.wellFormed,
+    RequestAttachment.freeze, canonical, hash]
+
+def attachmentScheme : String := "gents-attachment:"
+
+/-- How a message names a file: the source of its media block is this URL. The
+size in it lets a reader count the file without reading it. -/
+def AttachmentReference.url (r : AttachmentReference) : String :=
+  attachmentScheme ++ r.digest ++ ":" ++ toString r.size
+
+/-- The digest a URL of `AttachmentReference.url` names. -/
+def referencedDigest (url : String) : Option String :=
+  if attachmentScheme.data.isPrefixOf url.data then
+    some ⟨(url.data.drop attachmentScheme.length).takeWhile (· != ':')⟩
+  else none
+
+theorem reference_url_names_its_digest (r : AttachmentReference) (h : r.wellFormed = true) :
+    referencedDigest r.url = some r.digest := by
+  have colon : ':' ∉ r.digest.data := by
+    intro member
+    simp only [AttachmentReference.wellFormed, digestWellFormed, Bool.and_eq_true,
+      List.all_eq_true] at h
+    exact absurd (h.2.2 ':' member) (by decide)
+  have split : r.url.data =
+      attachmentScheme.data ++ (r.digest.data ++ ':' :: (toString r.size).data) := by
+    simp [AttachmentReference.url, String.data_append]
+  have chosen : (r.url.data.drop attachmentScheme.length).takeWhile (· != ':') =
+      r.digest.data := by
+    rw [split, show attachmentScheme.length = attachmentScheme.data.length from rfl,
+      List.drop_left]
+    exact Decimal.before_colon _ _ colon
+  have scheme : attachmentScheme.data.isPrefixOf r.url.data = true := by
+    rw [split]
+    simp [List.isPrefixOf_iff_prefix]
+  simp [referencedDigest, scheme, chosen]
 
 private def ascii (text : String) : List UInt8 := text.toList.map (·.toNat.toUInt8)
 
@@ -108,20 +194,25 @@ theorem sniffed_media_type_is_accepted (bytes : List UInt8) (mediaType : String)
 
 theorem no_bytes_have_no_media_type : sniffedMediaType [] = none := by decide
 
-def attachmentsWellFormed (attachments : List RequestAttachment) : Bool :=
-  attachments.length <= 4 && attachments.all RequestAttachment.wellFormed &&
-    (attachments.map (fun a => a.data.utf8ByteSize)).sum <= 11184816
+def attachmentsWellFormed (attachments : List AttachmentReference) : Bool :=
+  attachments.length <= 4 && attachments.all AttachmentReference.wellFormed &&
+    (attachments.map (fun a => encodedLength a.size)).sum <= 11184816
 
-def attachmentFields (attachments : List RequestAttachment) : List String :=
+def attachmentFields (attachments : List AttachmentReference) : List String :=
   if attachments.isEmpty then [] else
     ["attachments", toString attachments.length] ++
-      attachments.flatMap (fun a => [a.name, a.mediaType, a.data])
+      attachments.flatMap (fun a => [a.name, a.mediaType, a.digest, toString a.size])
 
-theorem attachment_singleton_binds_content (a b : RequestAttachment)
+theorem attachment_singleton_binds_content (a b : AttachmentReference)
     (h : attachmentFields [a] = attachmentFields [b]) : a = b := by
+  have fields (file : AttachmentReference) : attachmentFields [file] =
+      ["attachments", toString 1, file.name, file.mediaType, file.digest, toString file.size] := rfl
+  rw [fields, fields] at h
   cases a
   cases b
-  simp_all [attachmentFields]
+  simp only [List.cons.injEq, true_and, and_true] at h
+  simp only [AttachmentReference.mk.injEq]
+  exact ⟨h.1, h.2.1, h.2.2.1, Decimal.toString_nat_injective _ _ h.2.2.2⟩
 
 theorem empty_attachments_keep_existing_framing : attachmentFields [] = [] := rfl
 
@@ -132,7 +223,7 @@ structure RequestInput where
   queue : Option RequestQueue := none
   goalContinuation : Option GoalContinuationInput := none
   capturedContext : List CapturedContext := []
-  attachments : List RequestAttachment := []
+  attachments : List AttachmentReference := []
   goalAssignment : Option GoalAssignmentInput := none
   unrestrictedRun : Bool := false
   deriving DecidableEq, Repr
@@ -146,13 +237,14 @@ def hasAuthoredInput (input : RequestInput) (prose : String) : Bool :=
 /-- This observation prevents sending typed captures to a process that cannot
 decode them. It grants no authority; the selected runtime's identity, readiness
 and request admission retain their existing owners. Plain input does not need
-this new contract advertisement. -/
+this new contract advertisement. Files need version 4, the one that signs a file
+by reference. -/
 def capturedInputCompatible (input : RequestInput) (runtimeVersion : Option Nat) : Bool :=
-  (input.attachments.isEmpty || runtimeVersion == some 2 || runtimeVersion == some 3) &&
+  (input.attachments.isEmpty || runtimeVersion == some 4) &&
     (input.capturedContext.isEmpty || runtimeVersion == some 1 || runtimeVersion == some 2 ||
-      runtimeVersion == some 3) &&
+      runtimeVersion == some 3 || runtimeVersion == some 4) &&
     (input.capturedContext.all (fun context => context.source != .composer) ||
-      runtimeVersion == some 3)
+      runtimeVersion == some 3 || runtimeVersion == some 4)
 
 def goalAssignmentCompatible (input : RequestInput) (runtimeVersion : Option Nat) : Bool :=
   input.goalAssignment.isNone || runtimeVersion == some 3

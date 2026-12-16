@@ -14,7 +14,7 @@ pub struct SessionGoalView {
     pub waiting_question_ids: Option<Vec<String>>,
 }
 
-pub use gents_automation::goal::SessionGoalNextAction;
+pub use gents_observe::goal::SessionGoalNextAction;
 
 /// One session's Goal state as the desktop reads it from its runtime. The
 /// state, its next action and an unknown state's reason come from the
@@ -32,7 +32,7 @@ pub enum SessionGoalState {
         next: SessionGoalNextAction,
     },
     Unknown {
-        cause: gents_automation::goal::SessionGoalUnknownCause,
+        cause: gents_observe::goal::SessionGoalUnknownCause,
         next: SessionGoalNextAction,
         /// The refusal a send or Goal change from this state returns.
         reason: String,
@@ -155,6 +155,10 @@ pub enum GoalSubmissionRecovery {
         node_did: String,
         command_id: String,
         session_id: String,
+        /// Why the connected runtime cannot take it now, as a live refusal says.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        refusal: Option<String>,
     },
     Unconfirmed {
         #[serde(rename = "nodeDid")]
@@ -168,3 +172,16 @@ pub enum GoalSubmissionRecovery {
         acknowledged: bool,
     },
 }
+
+/// Names a saved message by its request identity, or a saved Goal by its
+/// command identity.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SubmissionWithdrawRequest {
+    pub client_did: String,
+    pub node_did: String,
+    pub session_id: String,
+    pub submission_id: String,
+}
+
+pub use crate::client_runtime::SubmissionWithdrawal;

@@ -3,7 +3,7 @@ import Proofs.ToolCalls.PluginJob.Admission
 import Proofs.Session.ToolExecution.Transition
 import Proofs.Tools.ToolPolicy.PluginReceipt
 
-open private toString_nat_injective prefix_cancel from Proofs.ToolCalls.PluginJob.Keys
+open private prefix_cancel from Proofs.ToolCalls.PluginJob.Keys
 open private admitStep_pinned from Proofs.ToolCalls.PluginJob.Admission
 
 /-!
@@ -283,7 +283,7 @@ theorem adopted_handle_unique_in_session (taken : List String) (h : String) :
       have hnd : ((List.range (taken.length + 1)).map
           fun i => h ++ "-" ++ toString (i + 2)).Nodup := by
         refine List.Nodup.map (fun a b hab => ?_) (List.nodup_range _)
-        have := toString_nat_injective _ _ (prefix_cancel _ _ _ hab)
+        have := Decimal.toString_nat_injective _ _ (prefix_cancel _ _ _ hab)
         omega
       have hlen := (hnd.subperm hall).length_le
       simp at hlen
@@ -411,7 +411,7 @@ theorem splitAddress_roundtrip (s t : String) (h : ':' ∉ t.data) :
   have hd : (s ++ ":" ++ t).data.reverse = t.data.reverse ++ ':' :: s.data.reverse := by
     simp [String.data_append]
   have ht : (t.data.reverse ++ ':' :: s.data.reverse).takeWhile (· != ':') = t.data.reverse :=
-    Triggers.Durable.before_colon _ _ (by simpa using h)
+    Decimal.before_colon _ _ (by simpa using h)
   have hr : (t.data.reverse ++ ':' :: s.data.reverse).drop t.data.reverse.length =
       ':' :: s.data.reverse := List.drop_left' rfl
   simp only [splitAddress, hd, ht, hr, List.reverse_reverse]

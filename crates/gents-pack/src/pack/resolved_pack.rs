@@ -1,4 +1,5 @@
 use crate::pack::archive::PackArchive;
+use crate::pack::installation::PackSourceExt as _;
 use crate::pack::resolve::{resolve_named, ResolveOptions, ResolvedFrom};
 use crate::pack::PackManifest;
 use anyhow::Result;

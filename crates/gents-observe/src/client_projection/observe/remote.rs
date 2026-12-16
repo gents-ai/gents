@@ -184,15 +184,27 @@ impl Sources {
         now: Instant,
         metrics: &ObserverMetrics,
     ) {
+        self.prepare_observe(node, origin, event, now, metrics);
+        stores.observe_runtime_connection(node, event);
+    }
+
+    pub(super) fn prepare_observe(
+        &mut self,
+        node: &str,
+        origin: Origin,
+        event: RuntimeConnectionEvent,
+        now: Instant,
+        metrics: &ObserverMetrics,
+    ) {
         match event {
             RuntimeConnectionEvent::TransportFailed => {
-                metrics.transport_failures.fetch_add(1, Ordering::Relaxed);
+                metrics.transport_failures.fetch_add(1, Ordering::Release);
                 metrics.notify_changed();
             }
             RuntimeConnectionEvent::Renewed => {
                 metrics
                     .subscription_renewals
-                    .fetch_add(1, Ordering::Relaxed);
+                    .fetch_add(1, Ordering::Release);
                 metrics.notify_changed();
             }
             _ => {}
@@ -203,7 +215,6 @@ impl Sources {
         if reconnects(origin, event) {
             self.schedule_reconnect(node, now, metrics);
         }
-        stores.observe_runtime_connection(node, event);
     }
 
     fn schedule_reconnect(&mut self, node: &str, now: Instant, metrics: &ObserverMetrics) {
@@ -216,7 +227,7 @@ impl Sources {
             connected_for,
         );
         if let Some(source) = self.entries.get_mut(node) {
-            metrics.reconnects.fetch_add(1, Ordering::Relaxed);
+            metrics.reconnects.fetch_add(1, Ordering::Release);
             metrics.notify_changed();
             source.reconnect_at = Some(now + reconnect_delay(attempt));
             source.abort.abort();

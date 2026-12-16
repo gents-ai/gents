@@ -18,15 +18,16 @@ pub(super) enum Metadata<'a> {
 }
 
 /// The caller owns the winning terminal and, for image captures, the observation
-/// in this same transaction. Metadata keeps its own identity; it grants no image
-/// reader relation and is never included in ordinary replication catalogs.
+/// in this same transaction. Metadata keeps its own identity, returned here; the
+/// caller grants its readers, and it is never included in ordinary replication
+/// catalogs.
 pub(super) async fn retain_inventory(
     txn: &ConfigApplyTxn<'_>,
     capture: Metadata<'_>,
     tool_call_doc_id: &str,
     request_doc_id: &str,
     scope: &SessionScope,
-) -> Result<()> {
+) -> Result<String> {
     let (observation_doc_id, changes, verified_unchanged) = match capture {
         Metadata::Images {
             observation_doc_id,
@@ -109,18 +110,15 @@ pub(super) async fn retain_inventory(
                     .is_some_and(|owner| owner.as_str() == session.session.agent_did),
             "file inventory projection is not owned by its selected agent"
         );
-        return Ok(());
+        return Ok(id);
     }
     ensure!(rows.is_empty(), "file inventory has multiple projections");
     let result = txn.execute_with_variables(
         "mutation($input: ToolFileInventoryMutationInputArg!) { create_ToolFileInventory(input: $input) { _docID } }",
         &serde_json::json!({"input": input}),
     ).await?;
-    ensure!(
-        gents_store::graphql::mutation_documents(&result, "create_ToolFileInventory")?
-            .is_some_and(|rows| rows.len() == 1 && rows[0]["_docID"].as_str().is_some()),
-        "file inventory projection was not retained"
-    );
+    let retained = gents_store::graphql::created_doc_id(&result, "ToolFileInventory")
+        .context("file inventory projection was not retained")?;
     #[cfg(any(test, feature = "test-fixtures"))]
     {
         let mut failures = FAIL_NEXT.lock().unwrap();
@@ -129,7 +127,7 @@ pub(super) async fn retain_inventory(
             return Err(gents_store::config_client::classified_conflict_for_test().into());
         }
     }
-    Ok(())
+    Ok(retained)
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]

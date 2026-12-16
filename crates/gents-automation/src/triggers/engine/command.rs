@@ -221,10 +221,12 @@ impl CommandHost for ProductionCommandHost {
                 anyhow::bail!("command Tasks require host.bash write access")
             });
         }
-        Box::pin(gents_tools::surface::node_command_root(
-            &self.node,
-            self.ceiling_root.as_deref(),
-        ))
+        Box::pin(
+            gents_session::surface_root::root_admission::node_command_root(
+                &self.node,
+                self.ceiling_root.as_deref(),
+            ),
+        )
     }
 
     fn record_run<'a>(
@@ -546,11 +548,14 @@ impl TriggerEngine {
                 CommandAdmission::SupersedeThenStart | CommandAdmission::Start => {}
             }
             if let Some(schedule) = &schedule {
-                if super::durable::fire_budget_exhausted(schedule.max_fires_per_hour, admitted) {
+                if gents_observe::triggers::engine::durable::fire_budget_exhausted(
+                    schedule.max_fires_per_hour,
+                    admitted,
+                ) {
                     drop(runs);
                     let (_, logical_trigger_id) =
                         gents_protocol::trigger_delivery::split_scoped_automation_key(&key);
-                    let reason = super::durable::budget_stop_reason(
+                    let reason = gents_observe::triggers::engine::durable::budget_stop_reason(
                         logical_trigger_id,
                         schedule.max_fires_per_hour,
                     );

@@ -49,6 +49,7 @@ impl Scope {
         ))
         .public()
         .order(RequestOrder::Physical)
+        .show_unreadable()
     }
 
     fn owns(&self, row: &AgentRequestRow) -> bool {

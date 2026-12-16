@@ -128,7 +128,7 @@ pub enum ClientCommand {
         node_did: String,
         collection: String,
         id: String,
-        revision: gents::client_operations::ConfigEditorRevision,
+        revision: gents_observe::client_operations::ConfigEditorRevision,
         content: String,
     },
     #[serde(rename = "client_action_catalog")]
@@ -304,6 +304,10 @@ pub enum ClientCommand {
     AcknowledgeGoalSubmission {
         receipt: crate::types::GoalSubmissionReceipt,
     },
+    #[serde(rename = "desktop_submission_withdraw")]
+    WithdrawSubmission {
+        request: crate::types::SubmissionWithdrawRequest,
+    },
     #[serde(rename = "desktop_chat_send")]
     Send { request: ChatSendRequest },
     #[serde(rename = "desktop_request_retry")]
@@ -391,6 +395,7 @@ impl ClientCommand {
         "desktop_goal_submission_recover",
         "desktop_goal_submission_resume",
         "desktop_goal_submission_acknowledge",
+        "desktop_submission_withdraw",
         "desktop_chat_send",
         "desktop_request_retry",
         "desktop_pending_queue_edit",

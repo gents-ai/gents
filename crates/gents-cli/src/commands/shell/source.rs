@@ -40,6 +40,7 @@ use gents_shell::source::{
     Queued, Readiness, SavedAccount, Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
+use gents_store::runtime_status::{takes_files, FilesRefused};
 use nuclei::sync::mpsc;
 use nuclei::sync::CancellationToken;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
@@ -2834,7 +2835,7 @@ impl Source {
         session: Option<String>,
         agent: &str,
         text: String,
-        (input, delivery): (RequestInput, DeliveryChoice),
+        (input, delivery): (RequestInput<RequestAttachment>, DeliveryChoice),
         request: Option<String>,
     ) -> Option<(String, String)> {
         let work = match self.work.clone() {
@@ -2874,7 +2875,7 @@ impl Source {
             delivery,
             ..Default::default()
         };
-        let submitted = submit(&work, input).await;
+        let submitted = submit(&work, &self.node.name, input).await;
         if self.open.insert(session.clone()) {
             self.reread_work();
         }
@@ -3195,7 +3196,7 @@ impl Source {
                 objective: objective.clone(),
                 token_budget: None,
             };
-            gents_automation::operations::goal::start(&access, principal, &input, &create)
+            gents_observe::operations::goal::start(&access, principal, &input, &create)
                 .await
                 .map_err(anyhow::Error::from)
         };
@@ -3238,7 +3239,7 @@ impl Source {
 }
 
 /// The input that carries the box's images as the request's attachments.
-fn attached(images: Vec<Image>) -> RequestInput {
+fn attached(images: Vec<Image>) -> RequestInput<RequestAttachment> {
     let attachments = images.into_iter().map(|image| RequestAttachment {
         name: image.name,
         media_type: image.media_type,
@@ -3252,7 +3253,15 @@ fn attached(images: Vec<Image>) -> RequestInput {
 
 /// The user's message, queued behind a turn still running in the session unless it steers into
 /// it.
-async fn submit(work: &Work, input: MessageSendInput) -> anyhow::Result<RequestReceipt> {
+async fn submit(
+    work: &Work,
+    runtime: &str,
+    input: MessageSendInput,
+) -> anyhow::Result<RequestReceipt> {
+    if !input.input.attachments.is_empty() && !takes_files(&work.endpoint, &input.node_did).await? {
+        let runtime = runtime.to_owned();
+        return Err(FilesRefused { runtime }.into());
+    }
     let access = work.access();
     let signer = crate::request_helpers::client_signer(&access)?;
     let sent = gents::operations::request::send(&access, &signer, input).await;

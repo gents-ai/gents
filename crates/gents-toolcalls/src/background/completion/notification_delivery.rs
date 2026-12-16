@@ -3,9 +3,11 @@ use crate::call::lifecycle::completion_delivery::{owes_completion_delivery, Comp
 use gents_protocol::background_completion::{
     background_completion_notification_message_key, BACKGROUND_COMPLETION_WAKE_PROMPT,
 };
+use gents_protocol::rendering::{
+    replay_tool_completion_presentation, tool_completion_presentation,
+};
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::request::lifecycle::queue::BackgroundCompletionNotification;
-use gents_tools::rendering::{replay_tool_completion_presentation, tool_completion_presentation};
 
 pub(super) struct SideEffects {
     pub(super) wake_request_id: Option<String>,
@@ -113,7 +115,7 @@ async fn append_with_parent(
                 tool_name,
             )
             .await
-            .min(gents_tools::rendering::NOTIFICATION_SUMMARY_BYTES);
+            .min(gents_protocol::rendering::NOTIFICATION_SUMMARY_BYTES);
             tool_completion_presentation(&tool_call_id, tool_name, status, result, reason, budget)
         }
     };

@@ -25,7 +25,7 @@ pub async fn interrupt_request(
     let access = core
         .operator_access(&node_did)
         .map_err(BridgeError::classify_transport_error)?;
-    let receipt = gents::operations::request::interrupt(
+    let receipt = gents_session::operations::request::interrupt(
         &access,
         RequestInterruptInput {
             request: RequestRef {

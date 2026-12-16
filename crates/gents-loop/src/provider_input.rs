@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use gents_protocol::request_input::RequestInputError;
 use serde_json::Value;
 
@@ -163,6 +165,26 @@ pub fn captured_context_for_provider(
         }
     }
     Ok(message)
+}
+
+/// `message` with a filler of the same length in place of each stored file it
+/// names, no longer than the largest file a request may carry: base64, so it
+/// is also a text of that length.
+pub fn stand_in(
+    message: &gents_protocol::message::Message,
+) -> Cow<'_, gents_protocol::message::Message> {
+    use base64::Engine;
+    if !crate::request_files::names_a_file(message) {
+        return Cow::Borrowed(message);
+    }
+    let largest = gents_protocol::request_input::MAX_ATTACHMENT_ENCODED_BYTES / 4 * 3;
+    let mut message = message.clone();
+    for (key, _, source) in crate::request_files::references(&mut message) {
+        *source = gents_protocol::message::DocumentSourceKind::Base64(
+            base64::engine::general_purpose::STANDARD.encode(vec![b'x'; key.size.min(largest)]),
+        );
+    }
+    Cow::Owned(message)
 }
 
 #[derive(
@@ -409,10 +431,18 @@ impl ProviderInputCounter {
         &self,
         messages: &[gents_protocol::message::Message],
     ) -> Result<usize> {
-        match self.project_message_request(messages) {
+        let messages = if messages.iter().any(crate::request_files::names_a_file) {
+            let sized = messages
+                .iter()
+                .map(|message| stand_in(message).into_owned());
+            Cow::Owned(sized.collect())
+        } else {
+            Cow::Borrowed(messages)
+        };
+        match self.project_message_request(&messages) {
             Ok(tokens) => Ok(tokens),
             Err(error) => {
-                let tokens = message_byte_estimate(messages);
+                let tokens = message_byte_estimate(&messages);
                 tracing::warn!(
                     profile = ?self.profile,
                     model = %self.model,

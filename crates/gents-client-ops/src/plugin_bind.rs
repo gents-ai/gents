@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use gents_pack::plugin::install::set_model_binding;
-use gents_pack::plugin::model_binding::{AccessModels, ModelBinding, ModelResolver};
+use gents_pack::plugin::model_binding::{AccessModels, ModelResolver};
+use gents_protocol::operations::pack::ModelBinding;
 use serde_json::json;
 
 use crate::args::{PluginBindArgs, PluginUnbindArgs};

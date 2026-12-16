@@ -44,6 +44,12 @@ export type { ManagedServerToolCeiling } from "./generated/ManagedServerToolCeil
 export type { FileChangeImages } from "./generated/FileChangeImages.js";
 export type { FileImage } from "./generated/FileImage.js";
 export type { ToolFileChanges } from "./generated/ToolFileChanges.js";
+export type { ReviewedCommand } from "./generated/ReviewedCommand.js";
+export type { ReviewedEdit } from "./generated/ReviewedEdit.js";
+export type { ReviewedFile } from "./generated/ReviewedFile.js";
+export type { ReviewUndoRequest } from "./generated/ReviewUndoRequest.js";
+export type { ReviewUndone } from "./generated/ReviewUndone.js";
+export type { SessionReview } from "./generated/SessionReview.js";
 export * from "./events.js";
 export * from "./operationalState.js";
 export * from "./turnState.js";

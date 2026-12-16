@@ -8,6 +8,8 @@ import type { TranscriptEntry } from "@/screens/transcript-groups";
     after copies are read from, and the size of its reported diff. */
 export type FileEdit = {
   path: string;
+  /** the session it ran in, when not the one its file is shown for */
+  sessionId?: string;
   requestId: string;
   toolCallDocId: string;
   added: number;
@@ -23,6 +25,8 @@ export type ChangedFile = {
   removed: number;
   edits: FileEdit[];
   whole: boolean;
+  /** agents other than the chat's own that edited it, by DID */
+  helpers?: readonly string[];
 };
 
 /** A file's line counts, when they are its net change in the turn. */

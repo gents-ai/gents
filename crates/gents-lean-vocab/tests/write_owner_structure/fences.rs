@@ -4,47 +4,47 @@
 /// the vocabulary of Lean `TransactionFence.DeclaredFence`. Only shrinks.
 pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
-        "crates/gents-automation/src/goal/claimed_publication.rs::stage_claimed_continuation",
+        "crates/gents-observe/src/goal/claimed_publication.rs::stage_claimed_continuation",
         1,
         "CommonWrite(Goal): the continuation is a filtered update of the Goal on its status and continuation_sequence, which every other continuation of the Goal also writes",
     ),
     (
-        "crates/gents-automation/src/goal/controller.rs::update_goal_fields_if_status_observed::transact_write",
+        "crates/gents-observe/src/goal/controller.rs::update_goal_fields_if_status_observed::transact_write",
         1,
         "CommonWrite(Goal): the change is a filtered update of the Goal on the status it observed",
     ),
     (
-        "crates/gents-automation/src/goal/creation.rs::finish_goal_relationships::transact_signed_conflict_rebuild",
+        "crates/gents-observe/src/goal/creation.rs::finish_goal_relationships::transact_signed_conflict_rebuild",
         1,
         "Idempotent(each repair is a filtered update of one unlinked row on parent_linked; a row the scan misses is linked by its creator's own repair)",
     ),
     (
-        "crates/gents-automation/src/goal/first_request_binding.rs::bind_goal_first_request_in_txn",
+        "crates/gents-observe/src/goal/first_request_binding.rs::bind_goal_first_request_in_txn",
         1,
         "CommonWrite(Goal): the binding is a filtered update of the Goal on an unset assignment_root_request_doc_id",
     ),
     (
-        "crates/gents-automation/src/goal/observation.rs::project_session_goal_for_agent::transact_idempotent",
+        "crates/gents-observe/src/goal/observation.rs::project_session_goal_for_agent::transact_idempotent",
         1,
         "UniqueIndex(GoalObservation(session_doc_id)): a session's observation is created only under its unique session document id, otherwise updated by document id",
     ),
     (
-        "crates/gents-automation/src/goal/session_goal_control.rs::process_command_with_clock::transact_idempotent",
+        "crates/gents-observe/src/goal/session_goal_control.rs::process_command_with_clock::transact_idempotent",
         1,
         "UniqueIndex(AgentSessionGoalControl(command_id)): no twin of the command can exist, so the twin scan only reads; the receipt is unique on command_doc_id",
     ),
     (
-        "crates/gents-automation/src/operations/goal.rs::apply_set_in_txn",
+        "crates/gents-observe/src/operations/goal.rs::apply_set_in_txn",
         1,
         "CommonWrite(Goal): the change is a filtered update of the Goal on its status and continuation_sequence",
     ),
     (
-        "crates/gents-automation/src/triggers/engine/durable.rs::stage_fire_receipt",
+        "crates/gents-observe/src/triggers/engine/durable.rs::stage_fire_receipt",
         1,
         "UniqueIndex(TriggerFire(owner_did, trigger_id, actor_did, fire_sequence)): each receipt takes the sequence one past the admitting actor's receipts its admission counted",
     ),
     (
-        "crates/gents-automation/src/triggers/engine/durable.rs::supersede_trigger_requests_in_txn",
+        "crates/gents-observe/src/triggers/engine/durable.rs::supersede_trigger_requests_in_txn",
         1,
         "SingleWriter(the trigger engine's per-trigger dispatch lock; supersession runs only for a LatestOnly fire, which the engine dispatches under its Trigger's lock): each superseded request is a filtered update on its lifecycle state",
     ),

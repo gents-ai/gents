@@ -493,7 +493,6 @@ mod job_control {
     use crate::background::job::records::{
         write_pin_in_txn, write_progress_in_txn, write_step_state_in_txn, HostProgressFacts,
     };
-    use crate::background::status::ProcessControlScope;
     use crate::call::control::{cancel_background_tool_call, CancelBackgroundToolCallOutcome};
     use crate::call::lifecycle::admission_fixture::{
         fixture_job_pin, publish_accepted_on_claimed_request, AcceptedFixtureCall,
@@ -505,6 +504,7 @@ mod job_control {
     };
     use gents_protocol::plugin::{PluginExecutionReceipt, PluginExecutionVerdict};
     use gents_protocol::tool_call::AwaitMode;
+    use gents_session::tool_control::background_status::ProcessControlScope;
     use gents_store::config_client::ConfigAccess;
 
     struct JobHook {

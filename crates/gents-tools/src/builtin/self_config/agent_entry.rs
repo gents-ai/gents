@@ -1,104 +1,14 @@
-use super::agent_admission::{admission_facts, AdmissionFacts, AgentCaller};
-use super::agent_management::{
-    agent_apply_access, agent_apply_in_txn, AgentApplyError, AgentApplyRequest, AgentApplySeams,
-};
-use super::agent_params::{create_params, receipt_text, recovery_for, requested_operation};
 use super::*;
-use agent::admit;
 use gents_documents::Agent;
 use gents_protocol::operations::agent::{
-    AgentCreateInput, AgentCreateOperation, AgentOperationError, AgentOutcome, AgentReceipt,
+    AgentCreateInput, AgentCreateOperation, AgentOutcome, AgentReceipt,
+};
+use gents_session::agent_operations::{
+    agent_apply_access, create_params, receipt_text, recovery_for, requested_operation,
+    AgentApplyError, AgentApplySeams, AgentCaller, AttemptStager,
 };
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
-
-/// The grants and default observed for one access, for a caller that
-/// admits agent writes inside a transaction it already holds on that access.
-pub struct ObservedAdmission {
-    facts: AdmissionFacts,
-    actor_did: String,
-    /// The node home the runtime runs under, when its caller knows one.
-    node_home: Option<std::path::PathBuf>,
-}
-
-/// Observes what `access` holds over `targets` before its transaction opens:
-/// a transaction reads only as its own actor, and the default must be read
-/// authoritatively.
-pub async fn observe_admission(
-    access: &ConfigAccess,
-    owner: &str,
-    targets: &[String],
-) -> Result<ObservedAdmission, AgentOperationError> {
-    Ok(ObservedAdmission {
-        facts: admission_facts(access, owner, targets).await?,
-        actor_did: access.actor_did().unwrap_or_default(),
-        node_home: None,
-    })
-}
-
-impl ObservedAdmission {
-    /// Attach the node home the runtime runs under, so a reader-grant step
-    /// names the `--home` the grant must run against.
-    pub fn with_node_home(mut self, home: Option<std::path::PathBuf>) -> Self {
-        self.node_home = home;
-        self
-    }
-}
-
-/// The operations layer's commit inside the caller's transaction, for a
-/// front end whose agent write is one part of a larger atomic save. The
-/// transaction must be on the access `admission` was observed for.
-pub async fn apply_agent_in_txn(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    owner: &str,
-    admission: &ObservedAdmission,
-    args: &ConfigureAgentParams,
-    ceiling: &crate::surface::SelfConfigProcessCeiling,
-) -> Result<AgentReceipt<Agent>, AgentOperationError> {
-    admit(
-        txn.actor_did().unwrap_or_default() == admission.actor_did,
-        AgentOperationError::AdmissionActorMismatch,
-    )?;
-    Ok(agent_apply_in_txn(
-        txn,
-        &AgentApplyRequest {
-            owner,
-            args,
-            ceiling,
-            preview: false,
-            facts: &admission.facts,
-            actor_did: &admission.actor_did,
-            caller: AgentCaller::default(),
-            home: admission.node_home.as_deref(),
-            attempt: None,
-        },
-    )
-    .await?)
-}
-
-#[cfg(any(test, feature = "test-fixtures"))]
-pub(super) async fn agent_apply(
-    node: &Arc<EmbeddedNode>,
-    owner: &str,
-    args: &ConfigureAgentParams,
-    ceiling: &crate::surface::SelfConfigProcessCeiling,
-    preview: bool,
-) -> Result<String> {
-    let receipt = agent_apply_access(
-        &ConfigAccess::local(node.clone()),
-        owner,
-        args,
-        ceiling,
-        AgentApplySeams {
-            preview,
-            caller: AgentCaller::default(),
-            home: None,
-            attempt: None,
-        },
-    )
-    .await?;
-    receipt_text(&receipt)
-}
 
 /// The model's preview text: the receipt when admitted; when refused, the
 /// refusal with the message and next call the commit's guidance carries.
@@ -239,7 +149,7 @@ pub(crate) async fn model_agent_apply(
                 lockout: Some(core),
             },
             home: core.node_home(),
-            attempt,
+            attempt: attempt.map(|a| a as &dyn AttemptStager),
         },
     )
     .await?;

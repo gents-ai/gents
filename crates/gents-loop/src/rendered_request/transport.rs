@@ -257,7 +257,7 @@ async fn capture_or_refuse(
     let claimed = pending.clone();
     match scope::capture_body(
         scope.as_ref(),
-        call.admission.as_ref(),
+        call,
         *pending,
         source,
         provider_endpoint,

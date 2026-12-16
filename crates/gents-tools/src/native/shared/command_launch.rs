@@ -175,7 +175,7 @@ pub(super) struct CommandLaunch {
     pub(super) sandbox: &'static str,
     pub(super) linux_sandbox: Option<LinuxSandboxConfig>,
     pub(super) writable_root: Option<PathBuf>,
-    pub(super) protection: Option<gents_pack::plugin::allowed::CommandProtection>,
+    pub(super) protection: Option<gents_documents::plugin_allowed::CommandProtection>,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub(super) credentials: Option<command_credentials::CredentialProtection>,
 }
@@ -266,7 +266,7 @@ pub(super) async fn prepare_command_launch(
     )
     .map_err(command_guard_error)?
     .map(|home| {
-        gents_pack::plugin::allowed::CommandProtection::capture(
+        gents_documents::plugin_allowed::CommandProtection::capture(
             &home,
             workspace_write_sandbox_enforced(),
         )
@@ -459,7 +459,7 @@ pub(crate) async fn prepare_declared_cli_command(
     )
     .map_err(command_guard_error)?
     .map(|home| {
-        gents_pack::plugin::allowed::CommandProtection::capture(
+        gents_documents::plugin_allowed::CommandProtection::capture(
             &home,
             workspace_write_sandbox_enforced(),
         )
@@ -584,7 +584,7 @@ fn protected_command_for_policy(
     command: &str,
     args: &[String],
     policy: &CommandExecutionPolicy,
-    protection: &gents_pack::plugin::allowed::CommandProtection,
+    protection: &gents_documents::plugin_allowed::CommandProtection,
 ) -> Result<BuiltCommand> {
     let bounded = matches!(
         policy.mode,
@@ -659,7 +659,7 @@ fn protected_command_for_policy(
     command: &str,
     args: &[String],
     policy: &CommandExecutionPolicy,
-    protection: &gents_pack::plugin::allowed::CommandProtection,
+    protection: &gents_documents::plugin_allowed::CommandProtection,
 ) -> Result<BuiltCommand> {
     let bounded = matches!(
         policy.mode,
@@ -724,7 +724,7 @@ fn protected_command_for_policy(
     _command: &str,
     _args: &[String],
     _policy: &CommandExecutionPolicy,
-    _protection: &gents_pack::plugin::allowed::CommandProtection,
+    _protection: &gents_documents::plugin_allowed::CommandProtection,
 ) -> Result<BuiltCommand> {
     anyhow::bail!("Command isolation for runtime permissions is unavailable on this platform.")
 }

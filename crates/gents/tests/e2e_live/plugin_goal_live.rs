@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use gents::DocumentRuntimeOptions;
+use gents_observe::job_view::view::{load_job_view, JobKey};
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::job::{JobChildState, JobState};
 use gents_protocol::request_admission::{
@@ -11,7 +12,6 @@ use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
-use gents_toolcalls::background::job::view::{load_job_view, JobKey};
 use serde_json::{json, Value};
 
 use crate::support::agent_requests::canonical_now;
@@ -229,7 +229,7 @@ pub(super) async fn completed_live_job(name: &str, value: Value) -> LiveJobHarne
         Some("Follow the user's requested job call. Acknowledge its receipt and completion without starting another job.".into()),
         tools, Vec::new(),
     ).await;
-    gents_tools::surface::set_workspace_root_with_readers(
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
         &live.access,
         &live.node_did,
         cwd.to_str().unwrap(),
@@ -461,7 +461,7 @@ async fn live_waited_process_defers_goal_until_its_completion_wake() {
     )
     .await;
     assert_eq!(wait_result["status"], "running");
-    let goal = gents_automation::goal::seed_goal_from_access(
+    let goal = gents_observe::goal::seed_goal_from_access(
         &actors.agent_access,
         actors.node_did(),
         SESSION,

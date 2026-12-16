@@ -806,7 +806,7 @@ async fn bootstrap_wave_home(
     let root = workspace_dir
         .to_str()
         .with_context(|| format!("{} is not UTF-8", workspace_dir.display()))?;
-    gents_tools::surface::set_workspace_root_with_readers(
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
         &access,
         &node_did,
         root,

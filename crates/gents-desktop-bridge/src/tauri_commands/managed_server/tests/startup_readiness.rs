@@ -74,7 +74,7 @@ async fn managed_readiness_reads_status_as_the_user_and_never_the_node_key() {
     };
     assert!(matches!(
         cause,
-        gents::client_runtime::HostedRuntimeStatusError::NoUserSigner
+        gents_observe::client_runtime::HostedRuntimeStatusError::NoUserSigner
     ));
     assert!(validate_ready_runtime(&public, &authority, &home).is_err());
     assert!(server

@@ -97,7 +97,7 @@ async fn load_request_show_snapshot(
 
     let request_terminal = canonical_request.is_terminal();
     let request_node_did = canonical_request.node_did.unwrap_or_default();
-    let blocked = gents_automation::goal::blocked_turn::blocked_turn(
+    let blocked = gents_observe::goal::blocked_turn::blocked_turn(
         &access,
         &request_node_did,
         request_id,

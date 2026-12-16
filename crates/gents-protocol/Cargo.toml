@@ -30,6 +30,7 @@ regex = "1"
 rapidhash = { workspace = true }
 ts-rs = { version = "10.1", optional = true, default-features = false, features = ["serde-compat", "serde-json-impl", "no-serde-warnings"] }
 base64.workspace = true
+blake3 = "1"
 bs58 = "0.5"
 chrono = { workspace = true }
 ciborium = "0.2"

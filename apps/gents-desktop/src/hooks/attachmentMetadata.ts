@@ -1,11 +1,11 @@
 import type {
-  AttachmentView,
+  AttachmentReference,
   RequestAttachment,
 } from "@source-inc/gents-desktop-client";
 
 export async function attachmentMetadata(
   content: RequestAttachment,
-): Promise<AttachmentView> {
+): Promise<AttachmentReference> {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(content.data),

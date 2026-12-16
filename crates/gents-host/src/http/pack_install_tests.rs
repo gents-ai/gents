@@ -25,9 +25,11 @@ fn body_wiring(
     wire: Vec<String>,
 ) -> Vec<u8> {
     encode_request(root, dependencies, |root, dependencies| InstallRequest {
-        root_source: gents_pack::pack::PackSource::Local { file_name: None },
+        root_source: gents_protocol::operations::pack::PackSource::Local { file_name: None },
         dependency_sources: vec![
-            gents_pack::pack::PackSource::Local { file_name: None };
+            gents_protocol::operations::pack::PackSource::Local {
+                file_name: None
+            };
             dependencies.len()
         ],
         node_did: node_did.into(),
@@ -82,7 +84,7 @@ fn remote_sources_keep_file_names_but_reject_paths() {
     let received = decode_request(&serde_json::to_vec(&request).unwrap(), NODE).unwrap();
     assert_eq!(
         received.root.provenance(),
-        gents_pack::pack::PackSource::Local {
+        gents_protocol::operations::pack::PackSource::Local {
             file_name: Some("demo.pack".into())
         }
     );
@@ -117,7 +119,7 @@ fn remote_dependency_sources_follow_their_archives() {
     let received = decode_request(&serde_json::to_vec(&request).unwrap(), NODE).unwrap();
     assert_eq!(
         received.dependencies[0].provenance(),
-        gents_pack::pack::PackSource::Store
+        gents_protocol::operations::pack::PackSource::Store
     );
     request["dependency_sources"] = serde_json::json!([{"kind": "store"}, {"kind": "store"}]);
     assert!(refusal(&serde_json::to_vec(&request).unwrap()).contains("dependency source count"));

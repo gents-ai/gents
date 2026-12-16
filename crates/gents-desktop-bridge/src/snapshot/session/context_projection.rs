@@ -78,7 +78,7 @@ pub(super) fn build_session_context_view(
             })
         })
         .map(|backend| {
-            gents::ProviderInputProfile::resolve(
+            gents_loop::provider_input::ProviderInputProfile::resolve(
                 backend.provider_kind,
                 gents_loop::openai_wire::OpenAiWireApi::effective_for_provider(
                     backend.provider_kind,
@@ -134,6 +134,16 @@ pub(super) fn build_session_context_view(
             .then_with(|| left.compaction_key.cmp(&right.compaction_key))
     });
 
+    let durable_messages = durable_messages
+        .into_iter()
+        .map(|(sequence, message)| {
+            let sized = match gents_loop::provider_input::stand_in(&message) {
+                std::borrow::Cow::Owned(sized) => Some(sized),
+                std::borrow::Cow::Borrowed(_) => None,
+            };
+            (sequence, sized.unwrap_or(message))
+        })
+        .collect::<Vec<_>>();
     let durable_message_count = durable_messages.len();
     let durable_message_refs = durable_messages
         .iter()
@@ -163,8 +173,8 @@ pub(super) fn build_session_context_view(
         })
         .map(|(_, message)| message)
         .collect::<Vec<_>>();
-    let display_profile =
-        selected_provider_profile.unwrap_or(gents::ProviderInputProfile::OpenAiChatCompletions);
+    let display_profile = selected_provider_profile
+        .unwrap_or(gents_loop::provider_input::ProviderInputProfile::OpenAiChatCompletions);
     let (active_provider_messages, _, _) =
         gents_inference::compaction::provider_view(display_profile, provider_input);
     let summaries = compaction_rows
@@ -172,7 +182,7 @@ pub(super) fn build_session_context_view(
         .filter_map(|row| row.summary.clone())
         .map(gents_inference::compaction::bounded_summary)
         .collect::<Vec<_>>();
-    let displayed_provider_messages = gents::turn::prompt::compaction_summary_message(&summaries)
+    let displayed_provider_messages = gents_loop::prompt::compaction_summary_message(&summaries)
         .into_iter()
         .chain(active_provider_messages.iter().cloned())
         .collect::<Vec<_>>();
@@ -192,10 +202,12 @@ pub(super) fn build_session_context_view(
         context_window: usize_to_i64(context_window),
         context_window_error,
         compaction_threshold,
-        compaction_threshold_tokens: usize_to_i64(gents::provider_budget::threshold_budget(
-            context_window,
-            compaction_threshold,
-        )),
+        compaction_threshold_tokens: usize_to_i64(
+            gents_loop::provider_input::budget::threshold_budget(
+                context_window,
+                compaction_threshold,
+            ),
+        ),
         compaction_strategy,
         durable_message_count: usize_to_i64(durable_message_count),
         provider_message_count: usize_to_i64(active_provider_messages.len()),
@@ -301,6 +313,36 @@ pub fn attach_last_request_context(
 #[cfg(test)]
 mod order_profile_tests {
     use super::*;
+
+    #[test]
+    fn the_meter_counts_a_stored_file_by_its_own_length() {
+        use base64::Engine;
+        let file = gents_protocol::request_input::RequestAttachment {
+            name: "file.png".into(),
+            media_type: "image/png".into(),
+            data: base64::engine::general_purpose::STANDARD.encode([b'y'; 60_000]),
+        };
+        let meter = |part| {
+            let store = ClientStore::default();
+            let message = Message::User {
+                content: vec![gents_protocol::message::UserContent::text("look"), part],
+            };
+            let messages = vec![(Some(1), message)];
+            let view =
+                build_session_context_view(&store, &store, None, None, "session", messages, true);
+            (
+                view.estimated_durable_tokens,
+                view.estimated_conversation_tokens,
+            )
+        };
+        let inline = meter(file.to_content());
+        assert!(inline.0 > 20_000);
+        assert_eq!(
+            meter(file.freeze().unwrap().reference().to_content()),
+            inline
+        );
+    }
+
     use gents_observe::client_projection::store::ClientStoreRows;
     use gents_protocol::message::{AssistantContent, Reasoning, ReasoningContent};
 

@@ -1535,7 +1535,7 @@ async fn compact_exec_envelope_omits_command_echo_and_preserves_stream_split_saf
         .split_once('\n')
         .map(|(_, rest)| rest)
         .unwrap_or("");
-    let streams = crate::rendering::command_streams(body, meta.as_object());
+    let streams = gents_protocol::rendering::command_streams(body, meta.as_object());
     assert_eq!(streams.stdout, "line1\nstderr:\nfake");
     assert_eq!(streams.stderr, "real_err");
 
@@ -1560,7 +1560,7 @@ async fn compact_exec_envelope_omits_command_echo_and_preserves_stream_split_saf
         .map(|(_, rest)| rest)
         .unwrap_or("");
     let trailing_streams =
-        crate::rendering::command_streams(trailing_body, trailing_meta.as_object());
+        gents_protocol::rendering::command_streams(trailing_body, trailing_meta.as_object());
     assert_eq!(trailing_streams.stdout, "head\nstderr:");
     assert_eq!(trailing_streams.stderr, "tail_err");
 
@@ -1593,7 +1593,8 @@ async fn compact_exec_envelope_omits_command_echo_and_preserves_stream_split_saf
         .split_once('\n')
         .map(|(_, rest)| rest)
         .unwrap_or("");
-    let trunc_streams = crate::rendering::command_streams(trunc_body, trunc_meta.as_object());
+    let trunc_streams =
+        gents_protocol::rendering::command_streams(trunc_body, trunc_meta.as_object());
     assert!(trunc_streams.stdout.starts_with("prefix\nstderr:\n"));
     assert_eq!(trunc_streams.stderr, "actual_err");
 }

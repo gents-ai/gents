@@ -1,10 +1,11 @@
 use std::io::{IsTerminal, Write};
 
 use anyhow::Result;
-pub(crate) use gents_client_ops::accounts::{
-    remove_account, request_usage_reads, snapshot, AccountSnapshot as Snapshot, UsageReads,
-};
+pub(crate) use gents_client_ops::accounts::remove_account;
 use gents_documents::InferenceBackend;
+pub(crate) use gents_inference::accounts::{
+    request_usage_reads, snapshot, AccountSnapshot as Snapshot, UsageReads,
+};
 use gents_inference::auth::credential::{backend_account, AccountSummary};
 use gents_inference::backends::provider::BackendProviderKind;
 use gents_inference::backends::provider::BackendProviderOauthExt;

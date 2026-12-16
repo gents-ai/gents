@@ -144,8 +144,7 @@ pub(super) fn project_pending_turn(
         content: content.to_string(),
         captured_context: (!request_input.captured_context.is_empty())
             .then_some(request_input.captured_context),
-        attachments: Some(request_input.attachments.iter().map(|a| a.view()).collect())
-            .filter(|v: &Vec<_>| !v.is_empty()),
+        attachments: Some(request_input.attachments).filter(|v| !v.is_empty()),
         selected_skill_ids: request_input.selected_skill_ids,
         lifecycle_state,
         folded_into_request_id: folded_into.map(str::to_owned),

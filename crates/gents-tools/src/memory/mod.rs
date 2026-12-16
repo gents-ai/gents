@@ -380,14 +380,7 @@ pub fn change_summary(
     format!("{collection} {target_id}: {fields}")
 }
 
-/// Lean `SelfConfig.StructuredConfig.experienceStaged`: a write stages its
-/// attempt exactly when it commits outside a preview; the transaction is the
-/// guarantee.
-#[derive(Debug)]
-pub struct StagedAttempt {
-    pub attempt_key: String,
-    pub problem_key: String,
-}
+pub(crate) use gents_session::agent_operations::StagedAttempt;
 
 /// The attempt a configuration write carries, with the request facts its
 /// provenance reads.
@@ -402,6 +395,25 @@ pub struct AttemptRequest {
     /// The item this attempt records within its call; a batch item number for
     /// a self-config batch, zero otherwise.
     pub item_index: usize,
+}
+
+#[async_trait::async_trait]
+impl gents_session::agent_operations::AttemptStager for AttemptRequest {
+    async fn stage_changes_in_txn(
+        &self,
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+        owner: &str,
+        collection: &str,
+        target_id: &str,
+        doc_id: Option<String>,
+        changes: &[gents_documents::patch::FieldDelta],
+    ) -> anyhow::Result<StagedAttempt> {
+        let targets = [ExperienceTarget::from_changes(
+            collection, target_id, doc_id, changes,
+        )];
+        let summary = change_summary(collection, target_id, changes);
+        self.stage_in_txn(txn, owner, &targets, &summary).await
+    }
 }
 
 impl AttemptRequest {

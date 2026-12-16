@@ -65,46 +65,19 @@ pub use removal::{
 const RECORD: &str = "PackInstallation";
 const HISTORY_LIMIT: usize = 32;
 
-/// Portable description of how an operator obtained a pack archive.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum PackSource {
-    Local {
-        file_name: Option<String>,
-    },
-    Installed,
-    Store,
-    Registry {
-        namespace: String,
-        name: String,
-        version: String,
-        artifact_digest: String,
-    },
-    /// A build of a source workspace, published by the install attempt its
-    /// Node's install receipt names. The attempt is named before the
-    /// publication and committed with it, so the receipt is written from this
-    /// record (Lean `SourceInstall.Target`).
-    Workspace {
-        workspace: String,
-        build_receipt: String,
-        attempt: String,
-    },
+pub(crate) use gents_protocol::operations::pack::{InstalledPack, PackSource};
+
+pub(crate) trait PackSourceExt: Sized {
+    fn of_local_name(name: &crate::pack::local::LocalName<'_>) -> Self;
+    fn of_resolution(resolved: &crate::pack::resolve::ResolvedNamedPack) -> Self;
+    fn validate(&self) -> Result<()>;
+    fn validate_for(&self, coordinate: &str, installed_version: &str) -> Result<()>;
 }
 
-impl PackSource {
-    /// Retain only the final path component, which is portable between nodes.
-    pub fn local(path: &Path) -> Self {
-        Self::Local {
-            file_name: path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned()),
-        }
-    }
-
+impl PackSourceExt for PackSource {
     /// A pack named by store digest came from the store; one named by path
     /// is local.
-    pub fn of_local_name(name: &crate::pack::local::LocalName<'_>) -> Self {
+    fn of_local_name(name: &crate::pack::local::LocalName<'_>) -> Self {
         match name {
             crate::pack::local::LocalName::Digest(_) => Self::Store,
             crate::pack::local::LocalName::Path(path) => Self::local(path),
@@ -112,7 +85,7 @@ impl PackSource {
     }
 
     /// Where the resolver found a named pack.
-    pub fn of_resolution(resolved: &crate::pack::resolve::ResolvedNamedPack) -> Self {
+    fn of_resolution(resolved: &crate::pack::resolve::ResolvedNamedPack) -> Self {
         match &resolved.from {
             crate::pack::resolve::ResolvedFrom::Installed => Self::Installed,
             crate::pack::resolve::ResolvedFrom::Store => Self::Store,
@@ -131,19 +104,7 @@ impl PackSource {
         }
     }
 
-    /// The serialized `kind` tag, which the model-facing installer reports
-    /// as a pack's source.
-    pub fn kind(&self) -> &'static str {
-        match self {
-            Self::Local { .. } => "local",
-            Self::Installed => "installed",
-            Self::Store => "store",
-            Self::Registry { .. } => "registry",
-            Self::Workspace { .. } => "workspace",
-        }
-    }
-
-    pub fn validate(&self) -> Result<()> {
+    fn validate(&self) -> Result<()> {
         if let Self::Local {
             file_name: Some(name),
         } = self
@@ -196,7 +157,7 @@ impl PackSource {
         Ok(())
     }
 
-    pub(crate) fn validate_for(&self, coordinate: &str, installed_version: &str) -> Result<()> {
+    fn validate_for(&self, coordinate: &str, installed_version: &str) -> Result<()> {
         self.validate()?;
         if let Self::Registry {
             namespace,
@@ -2016,43 +1977,7 @@ pub async fn remove_pack(
         .await
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct InstalledPack {
-    pub coordinate: String,
-    pub version: String,
-    pub digest: String,
-    pub source: Option<PackSource>,
-}
-
-fn installed_pack_row(row: crate::views::InstalledPackRow) -> Result<InstalledPack> {
-    let required = |value: Option<String>, field: &str| {
-        value.with_context(|| {
-            format!(
-                "installation record {} has a missing or malformed {field} field",
-                row.doc_id
-            )
-        })
-    };
-    Ok(InstalledPack {
-        coordinate: required(row.coordinate, "coordinate")?,
-        version: required(row.version, "version")?,
-        digest: required(row.digest, "digest")?,
-        source: row.source,
-    })
-}
-
-pub async fn list_installed_packs(
-    access: &ConfigAccess,
-    owner: &str,
-) -> Result<Vec<InstalledPack>> {
-    access
-        .read_view(&crate::views::InstalledPacks::new(owner))
-        .await?
-        .into_iter()
-        .filter(|row| row.plugin_store != Some(true))
-        .map(installed_pack_row)
-        .collect()
-}
+pub(crate) use gents_documents::views::packs::{installed_pack_row, list_installed_packs};
 
 pub async fn read_installed_pack(
     access: &ConfigAccess,
@@ -2060,7 +1985,9 @@ pub async fn read_installed_pack(
     coordinate: &str,
 ) -> Result<Option<InstalledPack>> {
     let rows = access
-        .read_view(&crate::views::InstalledPacks::new(owner).coordinate(coordinate))
+        .read_view(
+            &gents_documents::views::packs::InstalledPacks::new(owner).coordinate(coordinate),
+        )
         .await?;
     anyhow::ensure!(
         rows.len() <= 1,

@@ -76,7 +76,7 @@ async fn check_turn_chronology(retry: bool) -> Option<Vec<u64>> {
     let (fixture, mut first_request) = published_admission_with_owner(PublishedAdmissionOptions {
         name: name.into(),
         real_identity: true,
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await
@@ -260,7 +260,7 @@ async fn check_turn_chronology(retry: bool) -> Option<Vec<u64>> {
     let reopened = gents_store::test_support::TestStore::open_at(
         &fixture.path,
         None,
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await
     .unwrap();

@@ -3,11 +3,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gents::defra_node::Node as EmbeddedNode;
-use gents_automation::goal::{seed_goal_from_access, session_token_usage};
 use gents_automation::{
     triggers::engine::goal_source::GoalSource, triggers::engine::TriggerSource,
     triggers::runtime_snapshot::ActiveRuntimeSnapshot,
 };
+use gents_observe::goal::{seed_goal_from_access, session_token_usage};
 use gents_protocol::goal_status::GoalStatus;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::subscription_source::UpdateSubscriptionSource;
@@ -58,10 +58,10 @@ async fn goal_creation_actors(
 async fn load_goal_as(
     access: &ConfigAccess,
     node_did: &str,
-) -> Option<gents_automation::goal::GoalDocument> {
+) -> Option<gents_observe::goal::GoalDocument> {
     access
         .transact_readonly("test.load_client_goal", |txn| {
-            Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+            Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                 txn, node_did, SESSION,
             ))
         })
@@ -938,9 +938,9 @@ async fn wait_for_goal_transition_as<F>(
     source: &mut GoalSource,
     description: &str,
     reached: F,
-) -> gents_automation::goal::GoalDocument
+) -> gents_observe::goal::GoalDocument
 where
-    F: Fn(&gents_automation::goal::GoalDocument) -> bool,
+    F: Fn(&gents_observe::goal::GoalDocument) -> bool,
 {
     let mut updates = node.subscribe_updates();
     nuclei::time::timeout(STALL_CEILING, async {

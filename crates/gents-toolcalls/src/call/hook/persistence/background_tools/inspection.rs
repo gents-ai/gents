@@ -123,7 +123,7 @@ impl DefraSessionHook {
                 .background_tool_registry
                 .timeouts()
                 .for_execution(target.tool_name(), target.selected_service_id()),
-            Err(_) => gents_tools::surface::BackgroundTimeoutPolicy::default(),
+            Err(_) => gents_session::surface_root::timeouts::BackgroundTimeoutPolicy::default(),
         }
         .wait;
         let wait_deadline_at = chrono::Utc::now()

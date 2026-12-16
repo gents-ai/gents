@@ -171,7 +171,7 @@ pub(super) fn adds(tags: &[Vec<Vec<String>>]) -> BTreeMap<String, String> {
     for (documents, (one, many)) in tags.iter().zip(KINDS) {
         let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
         for tags in documents {
-            if let Ok(Some(pack)) = gents_pack::pack::pack_origin_from_tags(tags) {
+            if let Ok(Some(pack)) = gents_documents::pack_origin::pack_origin_from_tags(tags) {
                 *counts.entry(pack).or_default() += 1;
             }
         }

@@ -3,10 +3,10 @@ use std::sync::Arc;
 use gents_protocol::process_control::{
     OperatorProcessControlRequest, ProcessControlOutcome, ToolControlReceiptOutcome,
 };
+use gents_session::tool_control::client::{submit, ClientControlError};
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::identity::NodeIdentity as _;
 use gents_store::test_support::STALL_CEILING;
-use gents_toolcalls::call::control::client::{submit, ClientControlError};
 use serde_json::Value;
 
 use gents_inference::test_support::scripted_backend::{
@@ -185,7 +185,7 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
     };
     let target_call = command(&workers[0].0);
     let sibling_call = command(&workers[1].0);
-    let target = gents_toolcalls::call::control::client::prepare(
+    let target = gents_session::tool_control::client::prepare(
         &user_access,
         user,
         &did,
@@ -195,7 +195,7 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
     )
     .await
     .unwrap();
-    let sibling = gents_toolcalls::call::control::client::prepare(
+    let sibling = gents_session::tool_control::client::prepare(
         &user_access,
         user,
         &did,
@@ -261,7 +261,7 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
         .await
         .expect("control must save a durable intent");
     let receipt = loop {
-        if let Some(receipt) = gents_toolcalls::call::control::client::read_receipt(
+        if let Some(receipt) = gents_session::tool_control::client::read_receipt(
             &user_access,
             &did,
             &intent_doc_id,
@@ -300,7 +300,7 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
         .await
         .expect("sibling control must save a durable intent");
     let receipt = loop {
-        if let Some(receipt) = gents_toolcalls::call::control::client::read_receipt(
+        if let Some(receipt) = gents_session::tool_control::client::read_receipt(
             &user_access,
             &did,
             &intent_doc_id,
@@ -418,7 +418,7 @@ async fn configure_background_bash(
         .await
         .unwrap();
     // Host tools run only under a User-published root their Agent may read.
-    gents_tools::surface::set_workspace_root_with_readers(
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
         &home.access,
         &node_did,
         &root.display().to_string(),

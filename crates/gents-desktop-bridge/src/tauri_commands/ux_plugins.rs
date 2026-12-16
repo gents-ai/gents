@@ -11,8 +11,8 @@ use ts_rs::TS;
 use crate::runtime_pack_watch::{WatchAcquireError, WatchDelivery, WatchNotice};
 use crate::state::{current_core, DesktopAppState};
 use crate::ux_watch::can_start;
-use gents_client_ops::packs;
-use gents_pack::plugin::ux::page::page_id;
+use gents_documents::ux_page::{self, page_id};
+use gents_session::defra_tools::ux_data::{self, UxDataCall};
 use gents_store::client_error::{BridgeError, BridgeErrorCode};
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 
@@ -49,7 +49,7 @@ pub async fn desktop_ux_plugins_list(
     let mut pages_error = None;
     if let Some(node_did) = node_did {
         match operator_access(&state, &node_did) {
-            Ok(access) => match packs::ux_pages(access, node_did).await {
+            Ok(access) => match ux_page::list(&access, &node_did).await {
                 Ok(pages) => plugins.extend(pages),
                 Err(error) => pages_error = Some(format!("{error:#}")),
             },
@@ -82,9 +82,10 @@ pub async fn desktop_ux_plugin_source(
         )
     })?;
     let access = operator_access(&state, &node_did)?;
-    let module = packs::ux_page_module(access, node_did, id)
+    let page = ux_page::find(&access, &node_did, &id)
         .await
         .map_err(failed)?;
+    let module = ux_page::load(&page).map_err(failed)?;
     serde_json::to_value(module).map_err(|error| BridgeError::untyped(error.to_string()))
 }
 
@@ -185,9 +186,9 @@ where
 {
     check_window_scope(&state, window.label(), &request.ux, &request.node_did)?;
     let access = operator_access(&state, &request.node_did)?;
-    packs::ux_data_call(
-        access,
-        gents_tools::ux_data::UxDataCall {
+    ux_data::call(
+        &access,
+        UxDataCall {
             ux: request.ux,
             node_did: request.node_did,
             surface: request.surface,
@@ -219,7 +220,7 @@ where
 {
     check_window_scope(&state, window.label(), &request.ux, &request.node_did)?;
     let access = operator_access(&state, &request.node_did)?;
-    packs::ux_data_surfaces(access, request.ux, request.node_did)
+    ux_data::surfaces(&access, &request.ux, &request.node_did)
         .await
         .map_err(failed)
 }

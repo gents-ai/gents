@@ -516,7 +516,7 @@ function spawnLiveBridge(options) {
     "gents-desktop-tauri",
     "--features",
     "live-runner",
-    "--bin",
+    "--example",
     "bridge_runner",
     "--quiet",
     "--",

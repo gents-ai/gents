@@ -49,7 +49,7 @@ async fn dispatch_renders_goal_objective_with_the_request_template_scope() {
         ..Default::default()
     };
     assert_eq!(
-        trigger_display_body(&request),
+        gents_observe::triggers::engine::trigger_display_body(&request),
         Some("work on release for runtime")
     );
     assert_eq!(

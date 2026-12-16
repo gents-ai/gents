@@ -37,7 +37,6 @@ use super::records::{
 };
 use super::JobBinding;
 use crate::background::job::job_calls::JobCaller;
-use crate::background::status::ProcessControlScope;
 use crate::call::hook::persistence::count_live_backgrounded_rows_in;
 use crate::call::hook::DefraSessionHook;
 use crate::call::lifecycle::plugin_receipt::decide;
@@ -54,6 +53,7 @@ use gents_plugin_exec::tool::PluginToolWrites;
 use gents_protocol::job_settings::effective_ceiling;
 use gents_protocol::request_lifecycle::SessionMessageCause;
 use gents_protocol::tool_call::{AwaitMode, ToolCallState};
+use gents_session::tool_control::background_status::ProcessControlScope;
 use gents_store::config_client::ConfigAccess;
 use gents_tools::surface::EndpointScope;
 
@@ -478,13 +478,6 @@ pub fn unique_handle(taken: &[String], handle: &str) -> String {
         .map(|n| format!("{handle}-{n}"))
         .find(|candidate| !taken.contains(candidate))
         .expect("a finite list leaves a free suffix")
-}
-
-/// Lean `splitAddress`: `(session_id, tool_call_id)` at the last `:`.
-pub fn split_address(address: &str) -> Option<(String, String)> {
-    address
-        .rsplit_once(':')
-        .map(|(session, call)| (session.to_owned(), call.to_owned()))
 }
 
 /// What the adoption transaction decided.

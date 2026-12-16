@@ -384,7 +384,7 @@ impl super::ToolCallLifecycle {
             let deadline_at = parse_datetime(row.deadline_at.as_deref());
 
             if registered && session_stopped {
-                let process = if gents_tools::native::is_bash_tool_name(&row.tool_name) {
+                let process = if gents_session::command_policy::is_bash_tool_name(&row.tool_name) {
                     executions
                         .stop_native_process(&row.tool_call_id, &row.doc_id)
                         .await
@@ -401,7 +401,7 @@ impl super::ToolCallLifecycle {
                     );
                     continue;
                 };
-                if gents_tools::native::is_bash_tool_name(&row.tool_name) {
+                if gents_session::command_policy::is_bash_tool_name(&row.tool_name) {
                     let mut retained = load_recovery_lifecycle(node, access, row).await?;
                     if executions.settle_retained_stop(&mut retained).await? {
                         report.tool_calls_terminalized += usize::from(retained.is_terminal());
@@ -440,7 +440,7 @@ impl super::ToolCallLifecycle {
 
             if registered {
                 let cause = RecoveryOutcome::TaskDeleted;
-                let process = if gents_tools::native::is_bash_tool_name(&row.tool_name) {
+                let process = if gents_session::command_policy::is_bash_tool_name(&row.tool_name) {
                     executions
                         .stop_native_process(&row.tool_call_id, &row.doc_id)
                         .await
@@ -457,7 +457,7 @@ impl super::ToolCallLifecycle {
                     tracing::warn!(doc_id = %row.doc_id, tool_call_id = %row.tool_call_id, process = process.as_str(), "background process was not observed to stop");
                     continue;
                 }
-                if gents_tools::native::is_bash_tool_name(&row.tool_name) {
+                if gents_session::command_policy::is_bash_tool_name(&row.tool_name) {
                     let mut retained = load_recovery_lifecycle(node, access, row).await?;
                     if executions.settle_retained_stop(&mut retained).await? {
                         report.tool_calls_terminalized += usize::from(retained.is_terminal());

@@ -177,7 +177,7 @@ impl DefraSessionHook {
                 "running spawn_process parent lacks physical identity"
             ))?
         );
-        let effective_timeout = if gents_tools::native::is_bash_tool_name(target_name) {
+        let effective_timeout = if gents_session::command_policy::is_bash_tool_name(target_name) {
             let requested = parsed.args.get("timeout_secs").and_then(|v| v.as_u64());
             gents_tools::native::background_command_timeout(requested).min(lifetime)
         } else {
@@ -295,7 +295,7 @@ impl DefraSessionHook {
             .canonical_writer_for(lifecycle.tool_output_binding()?)
             .await;
         let executions = self.background_executions.clone();
-        let process_tool = gents_tools::native::is_bash_tool_name(target_name);
+        let process_tool = gents_session::command_policy::is_bash_tool_name(target_name);
         let process_recorder =
             executions.process_recorder(&execution_call_id, &execution_tool_doc_id);
         let envelope = crate::call::spawned_envelope::background_envelope(

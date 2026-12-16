@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::client_runtime::ClientRuntime;
 use gents_protocol::job::JobProgress;
@@ -124,6 +125,16 @@ impl RunningDesktop {
     pub async fn start(
         plans: Vec<gents_inference::test_support::scripted_backend::StreamPlan>,
     ) -> Self {
+        Self::start_with_files(plans, None).await
+    }
+
+    /// [`Self::start`] with Agents that edit the files under `root`, on a
+    /// runtime another User set up and that approved this desktop: it holds
+    /// what native document ACP grants it and no administrator bypass.
+    pub async fn start_with_files(
+        plans: Vec<gents_inference::test_support::scripted_backend::StreamPlan>,
+        root: Option<&std::path::Path>,
+    ) -> Self {
         let provider =
             gents_inference::test_support::scripted_backend::ScriptedBackend::start_with_plans(
                 SCRIPTED_MODEL,
@@ -139,12 +150,17 @@ impl RunningDesktop {
             .await
             .unwrap(),
         );
-        let runtime = gents::client_test_support::ServedRuntimeHome::start_unpublished_for(
-            Arc::new(core.node_identity().clone()),
-        )
-        .await;
+        let runtime = match root {
+            Some(_) => gents::client_test_support::ServedRuntimeHome::start_unpublished().await,
+            None => {
+                gents::client_test_support::ServedRuntimeHome::start_unpublished_for(Arc::new(
+                    core.node_identity().clone(),
+                ))
+                .await
+            }
+        };
         runtime.publish_node(serde_json::json!({})).await;
-        let (lead, _worker) = runtime
+        let (lead, worker) = runtime
             .publish_delegating_agents(provider.endpoint(), SCRIPTED_MODEL)
             .await;
         runtime
@@ -159,8 +175,55 @@ impl RunningDesktop {
                 )],
             )
             .await;
+        let mut options = gents::DocumentRuntimeOptions::default();
+        if let Some(root) = root {
+            options.tool_ceiling = gents_tools::surface::ToolCeiling::readwrite(root);
+            runtime
+                .apply_as_user(
+                    "test.served_runtime.lead_files",
+                    vec![
+                        (
+                            gents_store::collection::Collection::Tools,
+                            serde_json::json!({
+                                "node_did": runtime.node_did(),
+                                "tools_id": "lead-tools",
+                                "agents": {"target_ids": ["worker-target"], "enabled": true},
+                                "host": {"root": root, "files": {"mode": "ReadWrite"}},
+                            }),
+                        ),
+                        (
+                            gents_store::collection::Collection::Tools,
+                            serde_json::json!({
+                                "node_did": runtime.node_did(),
+                                "tools_id": "worker-tools",
+                                "host": {"root": root, "files": {"mode": "ReadWrite"}},
+                            }),
+                        ),
+                        (
+                            gents_store::collection::Collection::AgentContext,
+                            serde_json::json!({
+                                "node_did": runtime.node_did(),
+                                "context_id": "worker-context",
+                                "tools_id": "worker-tools",
+                            }),
+                        ),
+                    ],
+                )
+                .await;
+            gents_session::surface_root::root_publication::set_workspace_root_with_readers(
+                &runtime.user_access(),
+                runtime.node_did(),
+                root.to_str().unwrap(),
+                None,
+                true,
+                &[lead.agent_did.clone(), worker.agent_did],
+            )
+            .await
+            .unwrap();
+            approve_desktop(&runtime, &core).await;
+        }
         crate::client_test_support::connect_runtime(&runtime, &core).await;
-        let running = runtime.boot().await;
+        let running = runtime.boot_with(options).await;
         Self {
             core,
             runtime,
@@ -197,7 +260,7 @@ impl RunningDesktop {
         shape: impl FnOnce(&mut gents_protocol::request_admission::AgentRequestCreate),
     ) -> String {
         submit_signed(
-            &self.runtime.user_access(),
+            &self.core.operator_access(self.node_did()).unwrap(),
             self.core.node_identity(),
             &self.runtime,
             &self.lead,
@@ -284,6 +347,34 @@ impl RunningDesktop {
         self.core.shutdown().await.unwrap();
         self.runtime.shutdown().await;
     }
+}
+
+/// `core` asks for access to `runtime` and the User who set it up approves.
+async fn approve_desktop(
+    runtime: &gents::client_test_support::ServedRuntimeHome,
+    core: &ClientRuntime,
+) {
+    use gents_protocol::client_access::{ClientAccessDecision, DecideClientAccess};
+    let requested = core
+        .request_runtime_access(gents_protocol::runtime_connection::RuntimeConnection {
+            node_did: runtime.node_did().into(),
+            label: "Served Runtime".into(),
+            graphql: runtime.graphql().into(),
+            local_node_home: Some(runtime.home_path().to_string_lossy().into_owned()),
+            access_request: None,
+            access_state: None,
+        })
+        .await
+        .unwrap();
+    runtime
+        .user_endpoint()
+        .decide_runtime_access(&DecideClientAccess {
+            node_did: runtime.node_did().into(),
+            request_id: requested.request_id,
+            decision: ClientAccessDecision::Approve,
+        })
+        .await
+        .unwrap();
 }
 
 /// The session lineage a running runtime produces from a User's request:
@@ -663,6 +754,9 @@ pub async fn refresh_request_and_assert_fresh_projection(
 /// no daemon status route.
 pub struct ServingStatusProxy {
     url: String,
+    status: Arc<Mutex<serde_json::Value>>,
+    asked: Arc<AtomicUsize>,
+    failing: Arc<AtomicBool>,
     task: nuclei::Task<()>,
 }
 
@@ -682,13 +776,16 @@ impl ServingStatusProxy {
                 gents_protocol::request_input::REQUEST_INPUT_CONTRACT_VERSION,
             gents_protocol::goal_control::STATUS_GOAL_STOP_CONTRACT_FIELD:
                 gents_protocol::goal_control::GOAL_STOP_CONTRACT_VERSION,
-        })
-        .to_string();
+        });
+        let status = Arc::new(Mutex::new(status));
+        let asked = Arc::new(AtomicUsize::new(0));
+        let failing = Arc::new(AtomicBool::new(false));
+        let (answer, count, fails) = (status.clone(), asked.clone(), failing.clone());
         let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
         let task = nuclei::spawn(async move {
             while let Ok((mut client, _)) = listener.accept().await {
-                let status = status.clone();
+                let (answer, count, fails) = (answer.clone(), count.clone(), fails.clone());
                 nuclei::spawn(async move {
                     let mut head = Vec::new();
                     let mut byte = [0_u8; 1];
@@ -699,12 +796,25 @@ impl ServingStatusProxy {
                         }
                     }
                     if head.starts_with(b"GET /status ") {
+                        count.fetch_add(1, Ordering::SeqCst);
+                        if fails.load(Ordering::SeqCst) {
+                            let _ = client
+                                .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                                .await;
+                            return;
+                        }
+                        let status = answer.lock().unwrap().to_string();
                         let response = format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{status}",
                             status.len()
                         );
                         let _ = client.write_all(response.as_bytes()).await;
                         return;
+                    }
+                    // A pooled connection would carry the next status read past
+                    // this front.
+                    if head.starts_with(b"GET /status?") {
+                        head.extend_from_slice(b"connection: close\r\n");
                     }
                     let Ok(mut server) = nuclei::net::TcpStream::connect(upstream).await else {
                         return;
@@ -717,11 +827,32 @@ impl ServingStatusProxy {
                 .detach();
             }
         });
-        Self { url, task }
+        Self {
+            url,
+            status,
+            asked,
+            failing,
+            task,
+        }
     }
 
     pub fn url(&self) -> &str {
         &self.url
+    }
+
+    /// The request-input version the status gives from now on, or none.
+    pub fn set_input_version(&self, version: Option<u64>) {
+        self.status.lock().unwrap()["request_input_contract_version"] = version.into();
+    }
+
+    /// Whether the public status answers with an error from now on.
+    pub fn fail_status(&self, failing: bool) {
+        self.failing.store(failing, Ordering::SeqCst);
+    }
+
+    /// How often the public status was read.
+    pub fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
     }
 }
 

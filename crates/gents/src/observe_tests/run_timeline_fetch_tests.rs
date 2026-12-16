@@ -35,7 +35,7 @@ async fn timeline_resolves_fork_origin_payloads_without_cross_request_membership
     use gents_store::identity::NodeIdentity;
     let signed_home = gents_documents::test_support::SignedHome::start(
         "timeline-fork",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let binding = gents_inference::test_support::default_agent(&signed_home).await;
@@ -93,7 +93,7 @@ async fn timeline_batches_request_local_events_and_restores_request_sequence_ord
     use gents_store::identity::NodeIdentity;
     let signed_home = gents_documents::test_support::SignedHome::start(
         "timeline-batch",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let binding = gents_inference::test_support::default_agent(&signed_home).await;
@@ -315,7 +315,7 @@ async fn accepted_pending_tool_uses_authoritative_lifecycle_state_when_status_is
 
     let signed_home = gents_documents::test_support::SignedHome::start(
         "timeline-pending-tool",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let binding = gents_inference::test_support::default_agent(&signed_home).await;
@@ -505,7 +505,7 @@ async fn accepted_tool_arguments_read_only_the_accepted_message() {
         real_identity: true,
         await_mode: AwaitMode::Background,
         tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.into()),
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await
@@ -658,7 +658,7 @@ async fn accepted_tool_arguments_read_only_the_accepted_message() {
 async fn list_processes_skip_publishes_canonical_tool_result() {
     let node_db = gents_store::test_support::TestStore::start(
         "list-processes-skip-publishes-canonical-",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -707,7 +707,7 @@ async fn list_processes_skip_publishes_canonical_tool_result() {
 async fn wait_and_cancel_process_skip_publish_canonical_tool_results() {
     let node_db = gents_store::test_support::TestStore::start(
         "wait-and-cancel-process-skip-publish-can",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = node_db.node.clone();
@@ -832,7 +832,7 @@ async fn timeline_fetch_filters_out_of_scope_session_rows_and_preserves_fork_ori
 
     let signed_home = gents_documents::test_support::SignedHome::start(
         "timeline-filter-scope",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let binding = gents_inference::test_support::default_agent(&signed_home).await;

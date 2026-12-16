@@ -55,9 +55,9 @@ use crate::runner::executor::{
 use crate::runner::harness::{self, server::FixtureServer};
 use gents::DocumentRuntimeOptions;
 use gents_documents::{BashMode, FileToolMode};
+use gents_session::command_policy::CommandExecutionMode;
 use gents_store::config_client::{ClientSigningCapability, ConfigAccess, GraphqlEndpoint};
 use gents_store::identity::NodeIdentity;
-use gents_tools::native::CommandExecutionMode;
 use gents_tools::surface::{ToolCeiling, ToolPolicySurface};
 
 const POLL: Duration = Duration::from_millis(250);

@@ -377,7 +377,7 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
             projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["turnState"] == "completed").await?;
         }
         if goal {
-            let seeded = gents_automation::goal::seed_goal_from_access(&access, node, session,
+            let seeded = gents_observe::goal::seed_goal_from_access(&access, node, session,
                 Some(r#"Give one short completion sentence, then call goal {"argv":["update"],"options":{"status":"complete"}}."#),
                 Some(gents_protocol::goal_status::GoalStatus::Paused), Some(Some(16000)), None).await?;
             let view = wait_goal(&mut client, &mut updates, &mut id, node, session, "paused").await?;

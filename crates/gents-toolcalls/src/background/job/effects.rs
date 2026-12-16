@@ -663,7 +663,6 @@ mod tests {
     }
 
     use crate::background::job::admit::{HostFacts, StepCall, StepChild, StepContext, StepRow};
-    use crate::background::status::ProcessControlScope;
     use crate::call::lifecycle::admission_fixture::{
         published_admission, PublishedAdmissionOptions,
     };
@@ -673,6 +672,7 @@ mod tests {
         JobPolicy, JobSpawn, JobState,
     };
     use gents_protocol::request_lifecycle::SessionMessageCause;
+    use gents_session::tool_control::background_status::ProcessControlScope;
     use gents_tools::surface::EndpointScope;
 
     struct Harness {

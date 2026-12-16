@@ -34,6 +34,7 @@ use command_validation::{policy_denial, validate_command_policy_with_resolved_ex
 #[cfg(all(test, target_os = "macos"))]
 #[path = "command_protection_tests.rs"]
 mod command_protection_tests;
+#[cfg(test)]
 use gents_session::workspace::sandbox::workspace_write_sandbox_enforced;
 
 pub(crate) fn apply_workspace_authority(
@@ -74,162 +75,9 @@ pub(crate) fn effective_command_policy(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CommandExecutionPolicy {
-    pub mode: CommandExecutionMode,
-    pub allowed_argv_prefixes: Vec<Vec<String>>,
-    pub forbidden_argv_prefixes: Vec<Vec<String>>,
-    pub network_mode: CommandNetworkMode,
-    read_only_allowlist: Vec<String>,
-    deny_all_argv: bool,
-    deny_git_metadata_writes: bool,
-}
-
-impl CommandExecutionPolicy {
-    pub fn read_only(allowlist: Vec<String>) -> Self {
-        Self {
-            mode: CommandExecutionMode::ReadOnly,
-            allowed_argv_prefixes: Vec::new(),
-            forbidden_argv_prefixes: Vec::new(),
-            network_mode: CommandNetworkMode::Inherit,
-            read_only_allowlist: allowlist,
-            deny_all_argv: false,
-            deny_git_metadata_writes: false,
-        }
-    }
-
-    pub fn write_capable() -> Self {
-        Self {
-            mode: if workspace_write_sandbox_enforced() {
-                CommandExecutionMode::WorkspaceWrite
-            } else {
-                CommandExecutionMode::Unrestricted
-            },
-            allowed_argv_prefixes: Vec::new(),
-            forbidden_argv_prefixes: Vec::new(),
-            network_mode: CommandNetworkMode::Inherit,
-            read_only_allowlist: Vec::new(),
-            deny_all_argv: false,
-            deny_git_metadata_writes: false,
-        }
-    }
-
-    pub fn with_mode(mut self, mode: CommandExecutionMode) -> Self {
-        self.mode = mode;
-        self
-    }
-
-    pub fn with_allowed_argv_prefixes(mut self, prefixes: Vec<Vec<String>>) -> Self {
-        self.allowed_argv_prefixes = prefixes;
-        self
-    }
-
-    pub fn with_forbidden_argv_prefixes(mut self, prefixes: Vec<Vec<String>>) -> Self {
-        self.forbidden_argv_prefixes = prefixes;
-        self
-    }
-
-    pub fn read_only_allowlist(&self) -> &[String] {
-        &self.read_only_allowlist
-    }
-
-    pub fn with_read_only_allowlist(mut self, allowlist: Vec<String>) -> Self {
-        self.read_only_allowlist = allowlist;
-        self
-    }
-
-    pub fn with_deny_all_argv(mut self, deny_all_argv: bool) -> Self {
-        self.deny_all_argv = deny_all_argv;
-        self
-    }
-
-    pub fn deny_all_argv(&self) -> bool {
-        self.deny_all_argv
-    }
-
-    pub fn with_network_mode(mut self, network_mode: CommandNetworkMode) -> Self {
-        self.network_mode = network_mode;
-        self
-    }
-
-    pub fn with_deny_git_metadata_writes(mut self, deny: bool) -> Self {
-        self.deny_git_metadata_writes = deny;
-        self
-    }
-
-    pub fn with_git_worktree_diff(self) -> Self {
-        self.with_deny_git_metadata_writes(true)
-    }
-
-    pub fn deny_git_metadata_writes(&self) -> bool {
-        self.deny_git_metadata_writes
-    }
-
-    pub fn network_enforcement_disclosure(&self) -> &'static str {
-        if self.effective_network_mode() == CommandNetworkMode::Loopback {
-            return "loopback only: requires a workspace or artifact sandbox with localhost isolation";
-        }
-        if self.effective_network_mode() != CommandNetworkMode::Disabled {
-            return "network is not disabled by this agent policy";
-        }
-        match self.mode {
-            CommandExecutionMode::Unrestricted => {
-                "fail_closed: unrestricted commands are denied because disabled network cannot be enforced"
-            }
-            CommandExecutionMode::WorkspaceWrite | CommandExecutionMode::ArtifactWrite => {
-                "required_at_execution: command sandbox must enforce disabled network or the command is denied"
-            }
-            CommandExecutionMode::ReadOnly => {
-                "validated_at_execution: known network commands are denied, and the read-only sandbox refuses every connection where the host provides one"
-            }
-        }
-    }
-
-    pub fn effective_network_mode(&self) -> CommandNetworkMode {
-        self.network_mode.for_execution(self.mode)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommandConstraints {
-    pub allowed_argv_prefixes: Vec<Vec<String>>,
-    pub forbidden_argv_prefixes: Vec<Vec<String>>,
-    pub network_mode: CommandNetworkMode,
-    pub execution_mode: CommandExecutionMode,
-    pub sandbox: CommandExecutionMode,
-    pub deny_all_argv: bool,
-    pub deny_git_metadata_writes: bool,
-}
-
-impl CommandConstraints {
-    pub fn to_spawn_policy(&self) -> CommandExecutionPolicy {
-        CommandExecutionPolicy {
-            mode: self.sandbox,
-            allowed_argv_prefixes: self.allowed_argv_prefixes.clone(),
-            forbidden_argv_prefixes: self.forbidden_argv_prefixes.clone(),
-            network_mode: self.network_mode,
-            read_only_allowlist: Vec::new(),
-            deny_all_argv: self.deny_all_argv,
-            deny_git_metadata_writes: self.deny_git_metadata_writes,
-        }
-    }
-}
-
-pub fn default_lsp_network_mode() -> CommandNetworkMode {
-    if workspace_write_sandbox_enforced() {
-        CommandNetworkMode::Disabled
-    } else {
-        CommandNetworkMode::Inherit
-    }
-}
-
-pub fn lsp_server_sandbox(execution_mode: CommandExecutionMode) -> Option<CommandExecutionMode> {
-    match execution_mode {
-        CommandExecutionMode::ReadOnly => None,
-        mode => Some(mode),
-    }
-}
+pub(crate) use gents_session::command_policy::{
+    default_lsp_network_mode, lsp_server_sandbox, CommandConstraints, CommandExecutionPolicy,
+};
 
 pub(crate) struct PreparedManagedCommand {
     pub(crate) program: PathBuf,

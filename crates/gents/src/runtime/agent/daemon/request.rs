@@ -79,6 +79,7 @@ where
             request,
             aggregate_token_budget,
             resume_from_history,
+            files,
             ..
         } = inputs;
         let prepare::PromptAssembly {
@@ -97,6 +98,7 @@ where
             self.account_hops,
         )?;
         config.configuration_guard = inputs.in_flight_selection.configuration_guard();
+        config.provider_call.files = Some(files.clone());
         let provider_history = built.messages.clone();
         let has_stored_context = provider_history
             .iter()
@@ -229,6 +231,17 @@ where
                     request_token.clone(),
                     shutdown.clone(),
                 ));
+            let files = std::sync::Arc::new(gents_loop::request_files::RequestFiles::new(
+                std::sync::Arc::new(super::attachment_source::SessionAttachments::new(
+                    super::managed_agent_access(
+                        &self.node,
+                        &self.agent_config,
+                        &request.agent_did,
+                    )?,
+                    request.node_did.clone(),
+                    request.session_id.clone(),
+                )),
+            ));
             let inputs = prepare::RequestInputs {
                 request: &request,
                 request_commit_cid: &request_commit_cid,
@@ -241,6 +254,7 @@ where
                 resume_same_request,
                 admission: &admission_context,
                 capture: capture_scope.as_ref(),
+                files: &files,
                 in_flight_selection: &in_flight_selection,
                 worker,
             };

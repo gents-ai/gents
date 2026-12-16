@@ -7,7 +7,7 @@ use gents_protocol::row::AgentRequestRow;
 use gents_store::config_client::ConfigAccess;
 
 use super::ClientRuntime;
-use gents::client_operations::SubmittedRequest;
+use gents_observe::client_operations::SubmittedRequest;
 use gents_observe::client_projection::observe::ObservedStore;
 use gents_protocol::runtime_connection::{ConnectionRefusalCause, RuntimeConnection};
 

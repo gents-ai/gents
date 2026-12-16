@@ -4,22 +4,22 @@ use super::{home, store_key::StoreKey};
 use crate::identity::NodeIdentity;
 use anyhow::Context;
 
-/// A store created before `agent_manager` took only the Node administrators'
-/// userset carries the previous lineage marker. It is refused as an older home
-/// before any node opens it.
+/// A store whose signed requests and messages hold their files' bytes carries
+/// the previous lineage marker. It is refused as an older home before any node
+/// opens it.
 #[nuclei::test]
 async fn a_store_with_the_previous_lineage_marker_is_refused_unopened() -> anyhow::Result<()> {
     use super::backend_protection::{BackendProtectionError, PROVENANCE_MARKER};
     let directory = tempfile::tempdir()?;
     let home = directory.path().to_owned();
     let data = fresh_protected_store(&home).await?;
-    assert!(PROVENANCE_MARKER.ends_with("-v3"));
+    assert!(PROVENANCE_MARKER.ends_with("-v4"));
     let manifest = data.join(super::store_migration::STORE_MANIFEST_FILE);
     let manifest_bytes = std::fs::read(&manifest)?;
     std::fs::remove_file(&manifest)?;
     std::fs::rename(
         data.join(PROVENANCE_MARKER),
-        data.join(".gents-private-backend-v2"),
+        data.join(".gents-private-backend-v3"),
     )?;
     let before = store_bytes(&home)?;
     assert!(before
@@ -49,7 +49,7 @@ async fn a_store_with_the_previous_lineage_marker_is_refused_unopened() -> anyho
     // pass to the lock.
     std::fs::write(&manifest, &manifest_bytes)?;
     std::fs::rename(
-        data.join(".gents-private-backend-v2"),
+        data.join(".gents-private-backend-v3"),
         data.join(PROVENANCE_MARKER),
     )?;
     super::backend_protection::refuse_other_lineage(&data)?;
@@ -566,10 +566,10 @@ async fn a_store_from_a_newer_release_is_never_reported_as_older() -> anyhow::Re
     let directory = tempfile::tempdir()?;
     let home = directory.path().to_owned();
     let data = fresh_protected_store(&home).await?;
-    assert!(PROVENANCE_MARKER.ends_with("-v3"));
+    assert!(PROVENANCE_MARKER.ends_with("-v4"));
     std::fs::rename(
         data.join(PROVENANCE_MARKER),
-        data.join(".gents-private-backend-v4"),
+        data.join(".gents-private-backend-v5"),
     )?;
     let before = store_bytes(&home)?;
     assert!(before
@@ -604,7 +604,7 @@ async fn a_home_with_a_store_from_a_newer_release_is_never_reported_as_older() -
     let data = fresh_protected_store(&home).await?;
     std::fs::rename(
         data.join(PROVENANCE_MARKER),
-        data.join(".gents-private-backend-v4"),
+        data.join(".gents-private-backend-v5"),
     )?;
     assert!(data.join("MANIFEST").is_file(), "the home holds a store");
 
@@ -642,7 +642,7 @@ async fn a_home_with_an_earlier_or_no_lineage_marker_is_reported_as_older() -> a
     let directory = tempfile::tempdir()?;
     let home = directory.path().to_owned();
     let data = fresh_protected_store(&home).await?;
-    let earlier = data.join(".gents-private-backend-v2");
+    let earlier = data.join(".gents-private-backend-v3");
     std::fs::remove_file(data.join(super::store_migration::STORE_MANIFEST_FILE))?;
     std::fs::rename(data.join(PROVENANCE_MARKER), &earlier)?;
     assert_eq!(

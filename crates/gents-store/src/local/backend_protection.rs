@@ -21,12 +21,12 @@ use crate::identity::NodeIdentity;
 /// This build's lineage marker (Lean `BackendPreflight.markerPrefix`):
 /// [`MARKER_PREFIX`] followed by [`VERSION`]. A new lineage bumps this name,
 /// [`VERSION`] and [`DOMAIN`] together.
-const MARKER: &str = ".gents-private-backend-v3";
+const MARKER: &str = ".gents-private-backend-v4";
 pub(crate) const MARKER_PREFIX: &str = ".gents-private-backend-v";
-const VERSION: u64 = 3;
+const VERSION: u64 = 4;
 pub const LINEAGE_VERSION: u64 = VERSION;
 pub const PROVENANCE_MARKER: &str = MARKER;
-const DOMAIN: &[u8] = b"gents private backend fresh store v3\0";
+const DOMAIN: &[u8] = b"gents private backend fresh store v4\0";
 type MarkerMac = Hmac<Sha256>;
 
 #[derive(Debug, thiserror::Error)]

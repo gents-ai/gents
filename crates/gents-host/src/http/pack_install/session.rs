@@ -774,7 +774,7 @@ async fn run_inner(
     let report = gents_pack::pack::assemble_document_graph_report(&prepared, reports)
         .map_err(SessionFailure::unconfirmed(Class::ReceiptFailed))?;
     let manifest = received.root.manifest();
-    let origin_tag = gents_pack::pack::pack_origin_tag(&format!(
+    let origin_tag = gents_documents::pack_origin::pack_origin_tag(&format!(
         "{}/{}",
         manifest.metadata.namespace, manifest.name
     ))

@@ -464,6 +464,8 @@ fn status_route(served: ServedNode) -> axum::Router {
                     let mut status = serde_json::json!({
                         "node_did": runtime.did(),
                         (gents_protocol::client_authentication::STATUS_FIELD): authentication,
+                        (gents_protocol::request_input::STATUS_INPUT_CONTRACT_FIELD):
+                            gents_protocol::request_input::REQUEST_INPUT_CONTRACT_VERSION,
                     });
                     if let Some(nonce) = &nonce {
                         crate::identity::home_status::attest(

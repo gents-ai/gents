@@ -1420,7 +1420,7 @@ async fn startup_tool_admission_cascade_follows_the_lean_model() {
         let tool_runtime = gents_tools::surface::ToolRuntimeContext::new_with_node_did(
             agent.node.clone(),
             agent.mcp_pool.clone(),
-            gents_tools::mcp::health::ServiceHealthMap::new(),
+            gents_session::mcp::health::ServiceHealthMap::new(),
             agent.local_hostname.clone(),
             agent.local_subnet.clone(),
             node_did.clone(),

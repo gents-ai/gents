@@ -17,9 +17,9 @@ use super::admit::{
 };
 use super::driver::{read_step_row_in_txn, settle_plugin_job_in_txn, Settlement};
 use super::input::chain_of;
-use crate::background::status::ProcessControlScope;
 use crate::call::lifecycle::{PluginJobTerminal, ToolCallLifecycle, ToolRowKind};
 use gents_protocol::job::keys::job_spawn_key;
+use gents_session::tool_control::background_status::ProcessControlScope;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 
 /// Why a job row is killed: a control, the deadline, or a fail-closed refusal.

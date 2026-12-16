@@ -14,13 +14,13 @@ use super::data::{self, DataCaller};
 use super::job_calls::{self, JobRoundHost};
 use super::model_calls;
 use super::rounds::{self, HostCalls};
+use gents_documents::plugin_allowed as allowed;
 use gents_loop::tool::ToolCallEnvelope;
-use gents_pack::plugin::allowed;
 use gents_pack::plugin::http_calls;
 use gents_pack::plugin::model_binding::ModelResolver;
 use gents_pack::plugin::store::{self, InstalledPlugin};
 use gents_pack::plugin::{BoundDir, Manifold, PluginBudget, PluginOutcome, PluginRunner};
-use gents_tools::plugin::approval;
+use gents_session::plugin_approval as approval;
 
 const ADMITTED_BYTES_BUDGET: u64 = 512 * 1024 * 1024;
 
@@ -79,14 +79,14 @@ impl BindContext<'_> {
 
 fn not_allowed(
     resolved: &allowed::Resolved,
-    access: gents_pack::pack::BindAccess,
-    granted: Option<gents_pack::pack::BindAccess>,
+    access: gents_protocol::operations::pack::BindAccess,
+    granted: Option<gents_protocol::operations::pack::BindAccess>,
     write_fields: &[&str],
     context: &BindContext<'_>,
 ) -> String {
     let flag = match access {
-        gents_pack::pack::BindAccess::Read => "",
-        gents_pack::pack::BindAccess::ReadWrite => " --access read_write",
+        gents_protocol::operations::pack::BindAccess::Read => "",
+        gents_protocol::operations::pack::BindAccess::ReadWrite => " --access read_write",
     };
     let asked = if context.interactive {
         "the operator declined it; "
@@ -103,11 +103,11 @@ fn not_allowed(
         .collect::<Vec<_>>()
         .join(", ");
     match granted {
-        Some(gents_pack::pack::BindAccess::Read) if !write_fields.is_empty() => format!(
+        Some(gents_protocol::operations::pack::BindAccess::Read) if !write_fields.is_empty() => format!(
             "{} is allowed read-only and this call writes because it sets {fields} ({asked}{allow}, or call again without {fields} to only read)",
             resolved.target.display(),
         ),
-        Some(gents_pack::pack::BindAccess::Read) => format!(
+        Some(gents_protocol::operations::pack::BindAccess::Read) => format!(
             "{} is allowed read-only and this plugin writes on every call ({asked}{allow})",
             resolved.target.display(),
         ),
@@ -301,7 +301,7 @@ pub struct PluginExecutor {
     actor_calls: Option<Arc<gents_pack::actor::PackActorCallRouter>>,
     admitted: std::sync::Mutex<AdmittedCache>,
     services: super::service::Services,
-    release: allowed::ReleaseDigests,
+    release: gents_pack::plugin::allowed::ReleaseDigests,
     clock: Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
 }
 
@@ -357,7 +357,7 @@ impl PluginExecutor {
             actor_calls: None,
             admitted: std::sync::Mutex::new(AdmittedCache::default()),
             services: super::service::Services::default(),
-            release: allowed::ReleaseDigests::embedded(),
+            release: gents_pack::plugin::allowed::ReleaseDigests::embedded(),
             clock: Arc::new(std::time::Instant::now),
         }
     }
@@ -378,7 +378,7 @@ impl PluginExecutor {
 
     /// Replaces the core pack digests of this build, which decide whose
     /// plugins write their agent's own folder.
-    pub fn with_release(mut self, release: allowed::ReleaseDigests) -> Self {
+    pub fn with_release(mut self, release: gents_pack::plugin::allowed::ReleaseDigests) -> Self {
         self.release = release;
         self
     }
@@ -539,7 +539,7 @@ impl PluginExecutor {
                 Some(decision) => {
                     let binding = decision.binding.clone();
                     let consent_context = decision.context().clone();
-                    let allowed = approval::workspace::consent_binding(
+                    let allowed = gents_tools::plugin::approval::workspace::consent_binding(
                         call,
                         home,
                         decision,
@@ -588,17 +588,21 @@ impl PluginExecutor {
             .map_err(|error| refuse(format!("{error:#}")))?
             .granted(resolved.folder())
             .is_some();
-        nuclei::task::spawn_blocking(move || allowed::bind(&resolved, access, folder_allowed))
-            .join()
-            .await
-            .map_err(|error| refuse(format!("path binding task failed: {error}")))?
-            .map(|bound| {
-                bound.with_consent(consent.map(|consent| {
-                    Arc::new(consent) as Arc<dyn gents_pack::plugin::InvocationConsent>
-                }))
-            })
-            .map(Some)
-            .map_err(refuse)
+        nuclei::task::spawn_blocking(move || {
+            gents_pack::plugin::allowed::bind(&resolved, access, folder_allowed)
+        })
+        .join()
+        .await
+        .map_err(|error| refuse(format!("path binding task failed: {error}")))?
+        .map(|bound| {
+            bound.with_consent(consent.map(|consent| {
+                Arc::new(gents_tools::plugin::approval::workspace::ActionConsent(
+                    consent,
+                )) as Arc<dyn gents_pack::plugin::InvocationConsent>
+            }))
+        })
+        .map(Some)
+        .map_err(refuse)
     }
 
     pub async fn call_data_bound(

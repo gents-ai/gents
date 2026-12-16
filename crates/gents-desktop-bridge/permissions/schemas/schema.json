@@ -1591,6 +1591,18 @@
           "markdownDescription": "Denies the desktop_request_timeline command without any pre-configured scope."
         },
         {
+          "description": "Enables the desktop_review_undo command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-review-undo",
+          "markdownDescription": "Enables the desktop_review_undo command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_review_undo command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-review-undo",
+          "markdownDescription": "Denies the desktop_review_undo command without any pre-configured scope."
+        },
+        {
           "description": "Enables the desktop_runtime_access_decide command without any pre-configured scope.",
           "type": "string",
           "const": "allow-desktop-runtime-access-decide",
@@ -1783,6 +1795,18 @@
           "markdownDescription": "Denies the desktop_session_rename command without any pre-configured scope."
         },
         {
+          "description": "Enables the desktop_session_review command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-session-review",
+          "markdownDescription": "Enables the desktop_session_review command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_session_review command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-session-review",
+          "markdownDescription": "Denies the desktop_session_review command without any pre-configured scope."
+        },
+        {
           "description": "Enables the desktop_session_rows command without any pre-configured scope.",
           "type": "string",
           "const": "allow-desktop-session-rows",
@@ -1841,6 +1865,18 @@
           "type": "string",
           "const": "deny-desktop-skill-save",
           "markdownDescription": "Denies the desktop_skill_save command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_submission_withdraw command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-submission-withdraw",
+          "markdownDescription": "Enables the desktop_submission_withdraw command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_submission_withdraw command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-submission-withdraw",
+          "markdownDescription": "Denies the desktop_submission_withdraw command without any pre-configured scope."
         },
         {
           "description": "Enables the desktop_task_delete command without any pre-configured scope.",
@@ -2113,10 +2149,10 @@
           "markdownDescription": "Client start/shutdown, selected-agent, runtime reconnect, and application quit\n#### This permission set includes:\n\n- `allow-desktop-client-start`\n- `allow-desktop-client-shutdown`\n- `allow-desktop-set-selected-node`\n- `allow-desktop-node-reconnect`\n- `allow-desktop-app-quit`"
         },
         {
-          "description": "Session/conversation snapshot, live-delta and selected attachment reads\n#### This permission set includes:\n\n- `allow-desktop-session-snapshot`\n- `allow-desktop-attachment-read`\n- `allow-desktop-request-attachments`\n- `allow-desktop-session-context-details`\n- `allow-desktop-session-live-delta`\n- `allow-desktop-session-rows`\n- `allow-desktop-tool-file-changes`\n- `allow-desktop-session-goal`",
+          "description": "Session/conversation snapshot, live-delta and selected attachment reads\n#### This permission set includes:\n\n- `allow-desktop-session-snapshot`\n- `allow-desktop-attachment-read`\n- `allow-desktop-request-attachments`\n- `allow-desktop-session-context-details`\n- `allow-desktop-session-live-delta`\n- `allow-desktop-session-rows`\n- `allow-desktop-tool-file-changes`\n- `allow-desktop-session-review`\n- `allow-desktop-session-goal`",
           "type": "string",
           "const": "session-read",
-          "markdownDescription": "Session/conversation snapshot, live-delta and selected attachment reads\n#### This permission set includes:\n\n- `allow-desktop-session-snapshot`\n- `allow-desktop-attachment-read`\n- `allow-desktop-request-attachments`\n- `allow-desktop-session-context-details`\n- `allow-desktop-session-live-delta`\n- `allow-desktop-session-rows`\n- `allow-desktop-tool-file-changes`\n- `allow-desktop-session-goal`"
+          "markdownDescription": "Session/conversation snapshot, live-delta and selected attachment reads\n#### This permission set includes:\n\n- `allow-desktop-session-snapshot`\n- `allow-desktop-attachment-read`\n- `allow-desktop-request-attachments`\n- `allow-desktop-session-context-details`\n- `allow-desktop-session-live-delta`\n- `allow-desktop-session-rows`\n- `allow-desktop-tool-file-changes`\n- `allow-desktop-session-review`\n- `allow-desktop-session-goal`"
         },
         {
           "description": "Explicit selected-session hydration retry\n#### This permission set includes:\n\n- `allow-desktop-session-reload`",
@@ -2125,16 +2161,22 @@
           "markdownDescription": "Explicit selected-session hydration retry\n#### This permission set includes:\n\n- `allow-desktop-session-reload`"
         },
         {
+          "description": "Undo of an agent's recorded edits to files on this computer\n#### This permission set includes:\n\n- `allow-desktop-review-undo`",
+          "type": "string",
+          "const": "review-control",
+          "markdownDescription": "Undo of an agent's recorded edits to files on this computer\n#### This permission set includes:\n\n- `allow-desktop-review-undo`"
+        },
+        {
           "description": "Request timeline read\n#### This permission set includes:\n\n- `allow-desktop-request-timeline`",
           "type": "string",
           "const": "trace-read",
           "markdownDescription": "Request timeline read\n#### This permission set includes:\n\n- `allow-desktop-request-timeline`"
         },
         {
-          "description": "Chat submission, branching, rename and archive\n#### This permission set includes:\n\n- `allow-desktop-chat-send`\n- `allow-desktop-pending-queue-edit`\n- `allow-desktop-pending-message-steer`\n- `allow-desktop-goal-control`\n- `allow-desktop-goal-submission-recover`\n- `allow-desktop-goal-submission-resume`\n- `allow-desktop-goal-submission-acknowledge`\n- `allow-desktop-session-fork-before-message`\n- `allow-desktop-session-rename`\n- `allow-desktop-session-archive`",
+          "description": "Chat submission, branching, rename and archive\n#### This permission set includes:\n\n- `allow-desktop-chat-send`\n- `allow-desktop-pending-queue-edit`\n- `allow-desktop-pending-message-steer`\n- `allow-desktop-goal-control`\n- `allow-desktop-goal-submission-recover`\n- `allow-desktop-goal-submission-resume`\n- `allow-desktop-goal-submission-acknowledge`\n- `allow-desktop-submission-withdraw`\n- `allow-desktop-session-fork-before-message`\n- `allow-desktop-session-rename`\n- `allow-desktop-session-archive`",
           "type": "string",
           "const": "chat-write",
-          "markdownDescription": "Chat submission, branching, rename and archive\n#### This permission set includes:\n\n- `allow-desktop-chat-send`\n- `allow-desktop-pending-queue-edit`\n- `allow-desktop-pending-message-steer`\n- `allow-desktop-goal-control`\n- `allow-desktop-goal-submission-recover`\n- `allow-desktop-goal-submission-resume`\n- `allow-desktop-goal-submission-acknowledge`\n- `allow-desktop-session-fork-before-message`\n- `allow-desktop-session-rename`\n- `allow-desktop-session-archive`"
+          "markdownDescription": "Chat submission, branching, rename and archive\n#### This permission set includes:\n\n- `allow-desktop-chat-send`\n- `allow-desktop-pending-queue-edit`\n- `allow-desktop-pending-message-steer`\n- `allow-desktop-goal-control`\n- `allow-desktop-goal-submission-recover`\n- `allow-desktop-goal-submission-resume`\n- `allow-desktop-goal-submission-acknowledge`\n- `allow-desktop-submission-withdraw`\n- `allow-desktop-session-fork-before-message`\n- `allow-desktop-session-rename`\n- `allow-desktop-session-archive`"
         },
         {
           "description": "Owner-scoped mailbox envelope reads\n#### This permission set includes:\n\n- `allow-desktop-mailbox-observe`",
@@ -2257,10 +2299,10 @@
           "markdownDescription": "Debug-only native E2E commands\n#### This permission set includes:\n\n- `allow-desktop-native-e2e-config`\n- `allow-desktop-native-e2e-status`"
         },
         {
-          "description": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`",
+          "description": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`",
           "type": "string",
           "const": "full",
-          "markdownDescription": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`"
+          "markdownDescription": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`"
         }
       ]
     }

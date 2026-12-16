@@ -18,7 +18,7 @@ pub(super) fn form(current: Option<&Value>, id: &str, users: &[String]) -> Form 
     let skill = current.unwrap_or(&stub);
     let text = |key: &str, label: &str, kind| field(key, label, kind, &shown(&skill[key]));
     let tags: Vec<String> = serde_json::from_value(skill["tags"].clone()).unwrap_or_default();
-    let pack = gents_pack::pack::pack_origin_from_tags(&tags)
+    let pack = gents_documents::pack_origin::pack_origin_from_tags(&tags)
         .ok()
         .flatten();
     let users = match users {

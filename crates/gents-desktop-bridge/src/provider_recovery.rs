@@ -121,7 +121,7 @@ pub async fn plan(
     request: &ProviderRecoveryRequest,
 ) -> Result<Option<ProviderRecoveryPlan>> {
     validate_scope(access, request).await?;
-    let Some(blocked) = gents_automation::goal::blocked_turn::blocked_turn(
+    let Some(blocked) = gents_observe::goal::blocked_turn::blocked_turn(
         access,
         &request.node_did,
         &request.request_id,
@@ -132,7 +132,7 @@ pub async fn plan(
     };
     let goal = access
         .transact_readonly("desktop.provider_recovery.goal", |txn| {
-            Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+            Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                 txn,
                 &request.node_did,
                 &request.session_id,
@@ -180,14 +180,10 @@ pub async fn plan(
     }
     Ok(Some(ProviderRecoveryPlan {
         reason: match blocked.reason {
-            gents_automation::goal::blocked_turn::BlockedReason::UsageLimit => "usage_limit",
-            gents_automation::goal::blocked_turn::BlockedReason::AccountDisabled => {
-                "account_disabled"
-            }
-            gents_automation::goal::blocked_turn::BlockedReason::AccountRemoved => {
-                "account_removed"
-            }
-            gents_automation::goal::blocked_turn::BlockedReason::AccountSignedOut => {
+            gents_observe::goal::blocked_turn::BlockedReason::UsageLimit => "usage_limit",
+            gents_observe::goal::blocked_turn::BlockedReason::AccountDisabled => "account_disabled",
+            gents_observe::goal::blocked_turn::BlockedReason::AccountRemoved => "account_removed",
+            gents_observe::goal::blocked_turn::BlockedReason::AccountSignedOut => {
                 "account_signed_out"
             }
         }
@@ -269,13 +265,13 @@ pub async fn apply(
                     reason: "That account is no longer eligible for this model.".into(),
                 });
             }
-            gents_automation::goal::resume_goal_on_account(
+            gents_observe::goal::resume_goal_on_account(
                 access,
                 identity,
                 &scope.node_did,
                 &scope.session_id,
                 &scope.request_id,
-                gents_automation::goal::AccountMove {
+                gents_observe::goal::AccountMove {
                     target_backend_id: backend_id,
                     move_companions: *with_compaction,
                 },
@@ -306,15 +302,10 @@ pub async fn apply(
                 )),
                 ..Default::default()
             };
-            gents_automation::operations::goal::set(
-                access,
-                &scope.node_did,
-                &scope.session_id,
-                &input,
-            )
-            .await
-            .map(|_| ("Reset resume preference saved.".into(), None))
-            .map_err(anyhow::Error::from)
+            gents_observe::operations::goal::set(access, &scope.node_did, &scope.session_id, &input)
+                .await
+                .map(|_| ("Reset resume preference saved.".into(), None))
+                .map_err(anyhow::Error::from)
         }
     };
     Ok(match result {

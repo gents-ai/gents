@@ -55,14 +55,7 @@ pub struct ContextReductionEvidence {
     pub compacted_through_sequence: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct LastRequestContextSnapshot {
-    pub request_id: String,
-    pub call_id: String,
-    pub call_sequence: i64,
-    pub queued_at: Option<String>,
-    pub accounting: gents_protocol::rendered_request::ContextAccounting,
-}
+pub(crate) use gents_session::usage::LastRequestContextSnapshot;
 
 /// Identity the snapshot is scoped to. Every persisted row the tool reads must
 /// belong to this node, this agent and this session; a node-wide scan would

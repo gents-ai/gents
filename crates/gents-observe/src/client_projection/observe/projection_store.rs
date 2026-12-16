@@ -46,21 +46,21 @@ pub struct ObserverMetricsSnapshot {
 impl ObserverMetrics {
     pub fn snapshot(&self) -> ObserverMetricsSnapshot {
         ObserverMetricsSnapshot {
-            events_received: self.events_received.load(Ordering::Relaxed),
-            document_change_batches: self.document_change_batches.load(Ordering::Relaxed),
-            coalesced_updates: self.coalesced_updates.load(Ordering::Relaxed),
-            docs_fetched: self.docs_fetched.load(Ordering::Relaxed),
-            debounce_flushes: self.debounce_flushes.load(Ordering::Relaxed),
-            scope_reloads: self.scope_reloads.load(Ordering::Relaxed),
-            drop_recoveries: self.drop_recoveries.load(Ordering::Relaxed),
+            events_received: self.events_received.load(Ordering::Acquire),
+            document_change_batches: self.document_change_batches.load(Ordering::Acquire),
+            coalesced_updates: self.coalesced_updates.load(Ordering::Acquire),
+            docs_fetched: self.docs_fetched.load(Ordering::Acquire),
+            debounce_flushes: self.debounce_flushes.load(Ordering::Acquire),
+            scope_reloads: self.scope_reloads.load(Ordering::Acquire),
+            drop_recoveries: self.drop_recoveries.load(Ordering::Acquire),
             local_write_redundant_fetches: self
                 .local_write_redundant_fetches
-                .load(Ordering::Relaxed),
-            fetch_failures: self.fetch_failures.load(Ordering::Relaxed),
-            transcript_invalidations: self.transcript_invalidations.load(Ordering::Relaxed),
-            transport_failures: self.transport_failures.load(Ordering::Relaxed),
-            subscription_renewals: self.subscription_renewals.load(Ordering::Relaxed),
-            reconnects: self.reconnects.load(Ordering::Relaxed),
+                .load(Ordering::Acquire),
+            fetch_failures: self.fetch_failures.load(Ordering::Acquire),
+            transcript_invalidations: self.transcript_invalidations.load(Ordering::Acquire),
+            transport_failures: self.transport_failures.load(Ordering::Acquire),
+            subscription_renewals: self.subscription_renewals.load(Ordering::Acquire),
+            reconnects: self.reconnects.load(Ordering::Acquire),
         }
     }
 
@@ -542,9 +542,59 @@ impl ObservedStores {
             .copied()
     }
 
+    fn apply_runtime_connection_locked(
+        &self,
+        connections: &mut BTreeMap<String, (RuntimeConnectionStatus, u64)>,
+        node_did: &str,
+        status: Option<RuntimeConnectionStatus>,
+    ) -> bool {
+        match status {
+            Some(status) => {
+                if connections
+                    .get(node_did)
+                    .is_some_and(|(previous, _)| *previous == status)
+                {
+                    false
+                } else {
+                    let previous = self
+                        .connection_epoch
+                        .try_update(Ordering::Relaxed, Ordering::Relaxed, |epoch| {
+                            Some(epoch.saturating_add(1))
+                        })
+                        .expect("connection epoch always advances");
+                    connections.insert(node_did.to_owned(), (status, previous.saturating_add(1)));
+                    true
+                }
+            }
+            None => connections.remove(node_did).is_some(),
+        }
+    }
+
+    fn observe_runtime_connection_locked(
+        &self,
+        connections: &mut BTreeMap<String, (RuntimeConnectionStatus, u64)>,
+        node_did: &str,
+        event: RuntimeConnectionEvent,
+    ) -> bool {
+        let current = connections.get(node_did).map(|(status, _)| *status);
+        match event.observe(current) {
+            Some(status) => {
+                self.apply_runtime_connection_locked(connections, node_did, Some(status))
+            }
+            None => false,
+        }
+    }
+
     pub(crate) fn observe_runtime_connection(&self, node_did: &str, event: RuntimeConnectionEvent) {
-        if let Some(status) = event.observe(self.runtime_connection(node_did)) {
-            self.set_runtime_connection(node_did, Some(status));
+        let changed = {
+            let mut connections = self
+                .runtime_connections
+                .write()
+                .expect("runtime connections lock poisoned");
+            self.observe_runtime_connection_locked(&mut connections, node_did, event)
+        };
+        if changed {
+            self.fleet.changed();
         }
     }
 
@@ -558,29 +608,86 @@ impl ObservedStores {
                 .runtime_connections
                 .write()
                 .expect("runtime connections lock poisoned");
-            match status {
-                Some(status) => {
-                    if connections
-                        .get(node_did)
-                        .is_some_and(|(previous, _)| *previous == status)
-                    {
-                        false
-                    } else {
-                        let previous = self
-                            .connection_epoch
-                            .try_update(Ordering::Relaxed, Ordering::Relaxed, |epoch| {
-                                Some(epoch.saturating_add(1))
-                            })
-                            .expect("connection epoch always advances");
-                        connections
-                            .insert(node_did.to_owned(), (status, previous.saturating_add(1)));
-                        true
-                    }
-                }
-                None => connections.remove(node_did).is_some(),
-            }
+            self.apply_runtime_connection_locked(&mut connections, node_did, status)
         };
         if changed {
+            self.fleet.changed();
+        }
+    }
+
+    /// Publishes a full reload into `store`, applies `event` to its node's
+    /// connection status, and runs `on_published` while holding both locks
+    /// (`store.state` then `runtime_connections`, `ObserverSettlementVisibility.tla`),
+    /// then sends one fleet change notice.
+    pub(crate) fn replace_reloaded_snapshot_with_connection<F>(
+        &self,
+        store: &ObservedStore,
+        captured: &StoreReadFence,
+        incoming: ClientStore,
+        event: RuntimeConnectionEvent,
+        on_published: F,
+    ) -> bool
+    where
+        F: FnOnce(),
+    {
+        let mutation = StoreMutation::Replace(incoming.into_observer_projection());
+        let outcome = {
+            let mut state = store.state.write().expect("store snapshot lock poisoned");
+            if !mutation.accepts(&state, captured) {
+                None
+            } else {
+                let mut connections = self
+                    .runtime_connections
+                    .write()
+                    .expect("runtime connections lock poisoned");
+                let notice =
+                    ObservedStore::apply_mutation_locked(&mut state, Some(captured), mutation)
+                        .expect("accepted full reload");
+                let connection_changed = self.observe_runtime_connection_locked(
+                    &mut connections,
+                    store.node_did(),
+                    event,
+                );
+                on_published();
+                Some((notice, connection_changed))
+            }
+        };
+        let Some((notice, connection_changed)) = outcome else {
+            return false;
+        };
+        let store_published = notice.is_some_and(|notice| store.publish_store_notice(notice));
+        if store_published || connection_changed {
+            self.fleet.changed();
+        }
+        true
+    }
+
+    /// Clears `node_did`'s observed rows (when present) and applies `event`
+    /// while holding both locks (`store.state` then `runtime_connections`,
+    /// `ObserverSettlementVisibility.tla`), then sends one fleet change notice.
+    pub(crate) fn clear_node_with_connection(&self, node_did: &str, event: RuntimeConnectionEvent) {
+        let Some(store) = self.store(node_did) else {
+            self.observe_runtime_connection(node_did, event);
+            return;
+        };
+        let (notice, connection_changed) = {
+            let mut state = store.state.write().expect("store snapshot lock poisoned");
+            let mut connections = self
+                .runtime_connections
+                .write()
+                .expect("runtime connections lock poisoned");
+            let notice = ObservedStore::apply_mutation_locked(
+                &mut state,
+                None,
+                StoreMutation::Replace(ClientStore::default()),
+            )
+            .expect("unconditional store clear");
+            let connection_changed =
+                self.observe_runtime_connection_locked(&mut connections, node_did, event);
+            (notice, connection_changed)
+        };
+        let store_published = notice.is_some_and(|notice| store.publish_store_notice(notice));
+        if store_published || connection_changed {
             self.fleet.changed();
         }
     }
@@ -822,9 +929,23 @@ impl ObservedStore {
         read: PartialRead,
         incoming: ClientStore,
     ) -> PartialPublication {
-        match self.update_if(
+        self.publish_partial_at_read_with(captured, read, incoming, || {})
+    }
+
+    pub(crate) fn publish_partial_at_read_with<F>(
+        &self,
+        captured: &StoreReadFence,
+        read: PartialRead,
+        incoming: ClientStore,
+        on_published: F,
+    ) -> PartialPublication
+    where
+        F: FnOnce(),
+    {
+        match self.update_if_with(
             Some(captured),
             StoreMutation::Partial(read, incoming.into_observer_projection()),
+            on_published,
         ) {
             Ok(_) => PartialPublication::Published,
             Err(Rejected::Superseded) => PartialPublication::Superseded,
@@ -899,7 +1020,7 @@ impl ObservedStore {
         state.revision.request_event_version
     }
 
-    fn publish_notice(&self, notice: StoreUpdateNotice) {
+    fn publish_store_notice(&self, notice: StoreUpdateNotice) -> bool {
         let mut published = self.version_tx.send_if_modified(|current| {
             if *current >= notice.revision.store_version {
                 return false;
@@ -914,7 +1035,11 @@ impl ObservedStore {
             *current = notice;
             true
         });
-        if published {
+        published
+    }
+
+    fn publish_notice(&self, notice: StoreUpdateNotice) {
+        if self.publish_store_notice(notice) {
             self.fleet.changed();
         }
     }
@@ -951,52 +1076,76 @@ impl ObservedStore {
         (fence_accepted, rows_current)
     }
 
+    fn apply_mutation_locked(
+        state: &mut ObservedState,
+        captured: Option<&StoreReadFence>,
+        mutation: StoreMutation,
+    ) -> Result<Option<StoreUpdateNotice>, Rejected> {
+        if !mutation.derivable(state.snapshot.as_ref()) {
+            return Err(Rejected::Deferred);
+        }
+        if captured.is_some_and(|captured| !mutation.accepts(state, captured)) {
+            return Err(Rejected::Superseded);
+        }
+        let is_chat_patch = matches!(mutation, StoreMutation::Chat(_));
+        let provenance = mutation.provenance();
+        let (step, named) = mutation.patch_step();
+        let next = mutation.apply(state.snapshot.as_ref());
+        state.fences.touch();
+        state.patch_step(step, named.iter().map(String::as_str));
+        if is_chat_patch && !chat_patch_changes_projection(&state.snapshot, &next) {
+            return Ok(None);
+        }
+        let store_version = state.revision.store_version.saturating_add(1);
+        let provenance_version =
+            state
+                .revision
+                .provenance_version
+                .saturating_add(u64::from(match provenance {
+                    None => false,
+                    Some(ProvenanceUpdate::Compare) => {
+                        !same_provenance_inputs(state.snapshot.as_ref(), &next)
+                    }
+                    Some(ProvenanceUpdate::Invalidate) => true,
+                }));
+        state.snapshot = Arc::new(next);
+        state.revision = StoreProjectionRevision {
+            store_version,
+            provenance_version,
+            request_event_version: state.revision.request_event_version,
+        };
+        Ok(Some(StoreUpdateNotice {
+            revision: state.revision,
+        }))
+    }
+
     fn update_if(
         &self,
         captured: Option<&StoreReadFence>,
         mutation: StoreMutation,
     ) -> Result<u64, Rejected> {
-        let notice = {
+        self.update_if_with(captured, mutation, || {})
+    }
+
+    fn update_if_with<F>(
+        &self,
+        captured: Option<&StoreReadFence>,
+        mutation: StoreMutation,
+        on_published: F,
+    ) -> Result<u64, Rejected>
+    where
+        F: FnOnce(),
+    {
+        let (version, notice) = {
             let mut state = self.state.write().expect("store snapshot lock poisoned");
-            if !mutation.derivable(state.snapshot.as_ref()) {
-                return Err(Rejected::Deferred);
-            }
-            if captured.is_some_and(|captured| !mutation.accepts(&state, captured)) {
-                return Err(Rejected::Superseded);
-            }
-            let is_chat_patch = matches!(mutation, StoreMutation::Chat(_));
-            let provenance = mutation.provenance();
-            let (step, named) = mutation.patch_step();
-            let next = mutation.apply(state.snapshot.as_ref());
-            state.fences.touch();
-            state.patch_step(step, named.iter().map(String::as_str));
-            if is_chat_patch && !chat_patch_changes_projection(&state.snapshot, &next) {
-                return Ok(state.revision.store_version);
-            }
-            let store_version = state.revision.store_version.saturating_add(1);
-            let provenance_version =
-                state
-                    .revision
-                    .provenance_version
-                    .saturating_add(u64::from(match provenance {
-                        None => false,
-                        Some(ProvenanceUpdate::Compare) => {
-                            !same_provenance_inputs(state.snapshot.as_ref(), &next)
-                        }
-                        Some(ProvenanceUpdate::Invalidate) => true,
-                    }));
-            state.snapshot = Arc::new(next);
-            state.revision = StoreProjectionRevision {
-                store_version,
-                provenance_version,
-                request_event_version: state.revision.request_event_version,
-            };
-            StoreUpdateNotice {
-                revision: state.revision,
-            }
+            let notice = Self::apply_mutation_locked(&mut state, captured, mutation)?;
+            on_published();
+            (state.revision.store_version, notice)
         };
-        self.publish_notice(notice);
-        Ok(notice.revision.store_version)
+        if let Some(notice) = notice {
+            self.publish_notice(notice);
+        }
+        Ok(version)
     }
 }
 

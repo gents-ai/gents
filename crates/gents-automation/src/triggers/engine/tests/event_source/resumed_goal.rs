@@ -5,9 +5,9 @@ use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestScope,
 };
 use gents_protocol::row::AgentRequestRow;
+use gents_session::defra_tools::defra_write::{BoundedWriteParams, BoundedWriteTool};
 use gents_store::identity::NodeIdentity;
 use gents_store::test_support::fixture_root;
-use gents_tools::builtin::defra_write::{BoundedWriteParams, BoundedWriteTool};
 
 #[nuclei::test]
 async fn resumed_goal_tool_output_reaches_correlation_keyed_event_trigger() {
@@ -31,7 +31,7 @@ async fn resumed_goal_tool_output_reaches_correlation_keyed_event_trigger() {
         Some(agent.did()),
     )
     .await;
-    let goal = crate::goal::seed_goal_from_access(
+    let goal = gents_observe::goal::seed_goal_from_access(
         &access,
         identity.did(),
         "resumed-event-session",
@@ -72,12 +72,12 @@ async fn resumed_goal_tool_output_reaches_correlation_keyed_event_trigger() {
         let goal = &goal;
         let parent_doc = &parent_doc;
         Box::pin(async move {
-            crate::goal::bind_goal_first_request_in_txn(txn, goal, parent_doc, None).await?;
+            gents_observe::goal::bind_goal_first_request_in_txn(txn, goal, parent_doc, None).await?;
             txn.execute(&format!(r#"mutation {{ update_AgentRequest(docID: "{}", input: {{lifecycle_state: "completed"}}) {{_docID}} }}"#, escape_graphql_string(parent_doc))).await?;
             Ok::<_, anyhow::Error>(())
         })
     }).await.unwrap();
-    let receipt = crate::goal::resume_goal_request(
+    let receipt = gents_observe::goal::resume_goal_request(
         &access,
         agent.as_ref(),
         identity.did(),

@@ -97,7 +97,7 @@ struct Streams {
 }
 
 fn split_command_streams(body: &str, meta: Option<&Map<String, Value>>) -> Streams {
-    let streams = gents_tools::rendering::command_streams(body, meta);
+    let streams = gents_protocol::rendering::command_streams(body, meta);
     Streams {
         stdout: normalize_stream(streams.stdout),
         stderr: normalize_stream(streams.stderr),

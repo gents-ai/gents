@@ -178,6 +178,7 @@ fn compact_turn(
             .for_call(CallKind::Compaction, 1);
         options.provider_call.admission = Some(call_admission.clone());
         options.provider_call.capture = compaction_request.provider_call.capture.clone();
+        options.provider_call.files = compaction_request.provider_call.files.clone();
         let result = compactor
             .reduce(
                 native_messages,
@@ -469,12 +470,8 @@ where
             self.tool_config.goal_creation_requested(),
         )
         .with_output_obligation_gate(output_obligation_gate.clone())
-        .with_session_goals(Arc::new(
-            gents_automation::goal::session_message::SessionGoals,
-        ))
-        .with_goal_tools(Arc::new(
-            gents_automation::goal::goal_tools::GoalToolAnswers,
-        ));
+        .with_session_goals(Arc::new(gents_observe::goal::session_message::SessionGoals))
+        .with_goal_tools(Arc::new(gents_observe::goal::goal_tools::GoalToolAnswers));
         // Lean `CurrentInput.answersSelection`: a resumed retry
         // publishes no authored input, so steered messages stay
         // queued for a later turn instead of folding into it.

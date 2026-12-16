@@ -10,10 +10,10 @@ use nuclei::task::JoinSet;
 use crate::runtime::agent::retry::RetryPolicy;
 use crate::runtime::agent::worker_capacity::WorkerCapacity;
 use crate::runtime::startup_readiness::{BuildOutcome, BuildStanding};
-use gents_automation::triggers::request_queue::{request_queue, RequestReceiver};
 use gents_automation::triggers::runtime_snapshot::{AgentDispatcher, ResolvedRuntimeSnapshot};
 use gents_documents::request_workers_valid;
 use gents_documents::resolve_wait_cap;
+use gents_observe::triggers::request_queue::{request_queue, RequestReceiver};
 use gents_tools::surface::AgentWithTools;
 use gents_tools::surface::ToolSurface;
 

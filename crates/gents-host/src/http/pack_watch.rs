@@ -20,7 +20,7 @@ pub(super) async fn watch(
     State(state): State<RuntimeHttpState>,
     identity: defra_http::ExtractIdentity,
     headers: axum::http::HeaderMap,
-    Json(request): Json<gents_tools::ux_data::UxDataCall>,
+    Json(request): Json<gents_session::defra_tools::ux_data::UxDataCall>,
 ) -> Response {
     let reader =
         match crate::http::private_reader::authorize_private_reader(&state, &identity, &headers)

@@ -641,7 +641,7 @@ async fn owned_test_hook_with_identity_policy(
     // and its loop writes are all signed actors.
     let db = gents_store::test_support::TestStore::start(
         "owned-loop",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let root = db.node_identity.clone();

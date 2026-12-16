@@ -5,6 +5,7 @@
 // The recovery tests hold a home whose DefraDB node nests deeper than the default limit.
 #![recursion_limit = "256"]
 
+pub mod accounts;
 pub mod admission;
 pub mod auth;
 pub mod backends;
@@ -22,6 +23,7 @@ pub mod resolved;
 pub mod test_support;
 pub mod trace_context;
 pub mod usage_observation;
+pub mod usage_read;
 pub mod usage_refusal;
 pub mod views;
 

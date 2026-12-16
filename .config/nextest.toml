@@ -14,7 +14,7 @@ client-runtime-journey = { max-threads = 1 }
 
 [[profile.default.overrides]]
 # live_fixture_test_lock: one live bridge fixture (node, mock model) at a time.
-filter = 'binary_id(=gents-desktop-tauri::bin/bridge_runner) & test(/^live_fixture::tests::/)'
+filter = 'binary_id(=gents-desktop-tauri::example/bridge_runner) & test(/^live_fixture::tests::/)'
 test-group = "desktop-live-fixture"
 
 [[profile.default.overrides]]

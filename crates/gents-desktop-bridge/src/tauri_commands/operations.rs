@@ -54,7 +54,7 @@ where
         let access = ConfigAccess::Graphql(endpoint.clone());
         let (tool_call_rows, status) = futures::future::join(
             fetch_background_tool_calls(&access, &node_did),
-            gents::client_runtime::fetch_runtime_status_for_node(&endpoint, &node_did),
+            gents_observe::client_runtime::fetch_runtime_status_for_node(&endpoint, &node_did),
         )
         .await;
         let tool_call_rows = tool_call_rows?;

@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gents_pack::pack::BindAccess;
-use gents_tools::plugin::approval::{self, Answer, Request};
+use gents_protocol::operations::pack::BindAccess;
+use gents_session::plugin_approval::{self as approval, Answer, Request};
 use notify::event::{AccessKind, CreateKind, Flag, ModifyKind, RenameMode};
 use notify::{Event, EventKind};
 use nuclei::sync::{mpsc, watch};
@@ -25,7 +25,7 @@ fn now_ms() -> u64 {
 fn question(id: &str) -> Request {
     let mut request = Request::new(
         "team/ocr",
-        &gents_pack::plugin::allowed::Resolved {
+        &gents_documents::plugin_allowed::Resolved {
             target: PathBuf::from("/data/x.pdf"),
             is_dir: false,
         },

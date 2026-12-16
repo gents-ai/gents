@@ -39,19 +39,12 @@ blake3 = "1"
 chrono.workspace = true
 dirs.workspace = true
 futures = "0.3"
-gents = { path = "../gents", default-features = false, features = ["runtime-core", "typescript"] }
 gents-store = { workspace = true }
 gents-shared-home = { workspace = true }
 gents-documents = { workspace = true }
 gents-inference = { workspace = true }
-gents-pack = { workspace = true }
 gents-session = { workspace = true }
-gents-tools = { workspace = true }
-gents-plugin-exec = { workspace = true }
-gents-toolcalls = { workspace = true }
-gents-automation = { workspace = true }
 gents-loop = { workspace = true }
-gents-client-ops = { path = "../gents-client-ops", default-features = false }
 gents-service.workspace = true
 gents-chatgpt-login.workspace = true
 gents-claude-login.workspace = true
@@ -106,6 +99,9 @@ gents-host = { workspace = true, features = ["test-fixtures"] }
 gents-service = { workspace = true, features = ["test-home-guard"] }
 gents-workspace-hack = { workspace = true }
 gents-automation = { workspace = true, features = ["test-fixtures"] }
+gents-pack = { workspace = true }
+gents-tools = { workspace = true }
+gents-client-ops = { workspace = true }
 gents = { path = "../gents", features = ["test-fixtures", "typescript"] }
 clap.workspace = true
 crypto.workspace = true

@@ -4,9 +4,11 @@
 //! concurrent rename or link swap cannot redirect an operation out of the
 //! root. Links are read and resolved again beneath the root.
 
+mod aside;
 pub mod decision;
 mod tree;
 
+pub use aside::{Aside, Identity, Placed, Swapped};
 pub use tree::{Entry, Kind, LocateTarget, OpenRoot, Walk};
 
 use std::collections::VecDeque;

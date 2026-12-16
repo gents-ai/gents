@@ -258,7 +258,10 @@ pub(crate) async fn aggregate_token_budget_for_request(
     };
     let used = match request.purpose {
         RequestPurpose::Normal => {
-            gents_tools::native::load_parent_inclusive_budget_usage(access, request).await?
+            gents_session::usage::title_audit_usage::load_parent_inclusive_budget_usage(
+                access, request,
+            )
+            .await?
         }
         RequestPurpose::TitleAudit => load_prior_charged_tokens(access, &request.doc_id).await?,
         RequestPurpose::AccessReview => unreachable!("review cannot mint a ledger"),

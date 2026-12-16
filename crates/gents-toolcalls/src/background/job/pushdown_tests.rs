@@ -1,7 +1,7 @@
 use crate::background::job::admit;
 use crate::background::job::admit::{is_stalled, Refusal};
 use crate::background::job::control::{self, KillCause, KillObservation};
-use crate::background::job::dispatch::{host_pin, split_address, unique_handle, Delivery};
+use crate::background::job::dispatch::{host_pin, unique_handle, Delivery};
 use crate::background::job::driver;
 use crate::background::job::job_calls;
 use crate::background::job::recovery::{
@@ -9,6 +9,7 @@ use crate::background::job::recovery::{
 };
 use crate::test_support::plugin_job::*;
 use gents_lean_vocab::families::plugin_job_recoveries::PluginJobRow;
+use gents_observe::job_view::split_address;
 use gents_protocol::job::{JobControlKind, JobControlOutcome, JobResume, JobState, JobStepOutput};
 use std::collections::{BTreeMap, BTreeSet};
 

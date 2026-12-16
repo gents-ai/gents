@@ -256,7 +256,7 @@ async fn a_followup_stage_submission_binds_goal_assignment_from_the_verified_obs
         serde_json::from_value(req1_response["data"]["AgentRequest"][0].clone()).unwrap();
     let req1_doc_id = req1_row.doc_id.clone().unwrap();
 
-    let created = gents_automation::goal::create_goal_for_request_from_access(
+    let created = gents_observe::goal::create_goal_for_request_from_access(
         &home.node,
         Some(&agent_access),
         &req1_row,

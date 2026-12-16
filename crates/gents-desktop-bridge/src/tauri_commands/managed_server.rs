@@ -24,8 +24,8 @@ use crate::types::{
 use authority::{
     runtime_tool_ceiling, validate_ready_runtime, validate_tool_root, EffectiveManagedAuthority,
 };
-use gents::client_workspace::select_agent_workspace_root;
 use gents_desktop_core::preference::StoredManagedServer;
+use gents_observe::client_workspace::select_agent_workspace_root;
 use gents_protocol::operations::service::ServiceLifecycleAction;
 use gents_protocol::operations::workspace_root::AgentWorkspaceRoot;
 use gents_service::args::ServiceAction;
@@ -370,12 +370,18 @@ where
         .collect();
     let outcome = std::sync::Arc::new(tokio::sync::Mutex::new(None));
     let restarted = restart_managed_server(&app, restart, &state, || {
-        let (home, outcome) = (home.clone(), outcome.clone());
+        let (home, outcome, app, state) =
+            (home.clone(), outcome.clone(), app.clone(), state.inner());
         async move {
             *outcome.lock().await = Some(
-                super::packs::run::<serde_json::Value, _, _>(move || {
-                    gents_client_ops::packs::enable_core_packs(home, enabling)
-                })
+                super::desktop_op::run::<_, serde_json::Value>(
+                    &app,
+                    state,
+                    gents_protocol::desktop_op::DesktopOpRequest::EnableCorePacks {
+                        home,
+                        packs: enabling,
+                    },
+                )
                 .await,
             );
             Ok(())
@@ -395,8 +401,12 @@ where
         .ok_or_else(|| BridgeError::untyped("the node restarted without enabling the packs"))??;
     let failed = serde_json::from_value(report["failed"].clone())
         .map_err(|error| BridgeError::untyped(format!("invalid pack report: {error}")))?;
-    let listed: crate::types::DefaultPacksView =
-        super::packs::run(move || gents_client_ops::packs::core_packs(home)).await?;
+    let listed: crate::types::DefaultPacksView = super::desktop_op::run(
+        &app,
+        &state,
+        gents_protocol::desktop_op::DesktopOpRequest::CorePacks { home },
+    )
+    .await?;
     Ok(crate::types::DefaultPacksApprovalView {
         packs: listed.packs,
         failed,
@@ -533,7 +543,7 @@ where
     ensure_native_owns_running_endpoint(&port, service_status.job_loaded)?;
     drain_managed_runtime_pairing(state).await;
     let was_enabled = service_status.enabled;
-    let provision = gents_client_ops::server_host::ProvisionOptions {
+    let provision = super::desktop_op::StandardHomeOptions {
         home: node_home.clone(),
         desktop_root: state.policy.desktop_paths.root().to_path_buf(),
         node_name: request.node_name.clone(),
@@ -552,12 +562,7 @@ where
         },
         || async {
             if !managed_selection {
-                gents_client_ops::server_host::ensure_standard_home(
-                    crate::runtime_setup::desktop_edge(),
-                    provision,
-                )
-                .await
-                .map_err(|error| BridgeError::untyped(format!("{error:#}")))?;
+                super::desktop_op::ensure_standard_home(app, state, provision).await?;
             }
             while_stopped().await
         },

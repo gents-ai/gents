@@ -70,8 +70,7 @@ async fn offline_authored_intents_retain_order_binding_and_preparation_after_reo
         vec!["offline-chat", "offline-goal"]
     );
     assert_eq!(
-        next(&node, client.did(), chat.node_did(), Some("offline-goal"))
-            .await?
+        next(&before, Some(true), Some("offline-goal"))
             .unwrap()
             .submission_id,
         second.submission_id
@@ -109,10 +108,13 @@ async fn offline_authored_intents_retain_order_binding_and_preparation_after_reo
     assert!(!acknowledge(&node, &unrelated, true).await?);
     assert!(acknowledge(&node, &restored[0], true).await?);
     assert_eq!(
-        next(&node, client.did(), chat.node_did(), None)
-            .await?
-            .unwrap()
-            .submission_id,
+        next(
+            &pending(&node, client.did(), chat.node_did()).await?,
+            Some(true),
+            None
+        )
+        .unwrap()
+        .submission_id,
         second.submission_id
     );
     let confirmed = reserve(&node, client.did(), &chat).await?;
@@ -122,6 +124,46 @@ async fn offline_authored_intents_retain_order_binding_and_preparation_after_reo
     assert!(matches!(
         reserve(&node, client.did(), &changed).await,
         Err(OutboxError::Binding)
+    ));
+
+    let take_back =
+        async |client: &str, id: &str| withdraw(&node, client, chat.node_did(), id).await;
+    let other = crate::identity::KeyIdentity::load_or_create(home.path().join("other.key"), None)?;
+    assert!(take_back(other.did(), "offline-goal").await.is_err());
+    assert_eq!(
+        take_back(client.did(), "offline-chat").await?,
+        Withdrawal::Delivered
+    );
+    let kept = async |id: &str| lookup(&node, client.did(), chat.node_did(), id).await;
+    assert!(kept("offline-chat").await?.is_some());
+    assert!(kept("offline-goal").await?.is_some());
+    for _ in 0..2 {
+        assert_eq!(
+            take_back(client.did(), "offline-goal").await?,
+            Withdrawal::InDoubt
+        );
+        let tombstone = kept("offline-goal")
+            .await?
+            .expect("the identity stays taken back");
+        assert!(!tombstone.pending && tombstone.payload.is_none());
+    }
+    assert!(matches!(
+        reserve(&node, client.did(), &goal).await,
+        Err(OutboxError::Withdrawn)
+    ));
+    let mut early = chat.clone();
+    if let AuthoredSubmission::Chat(input) = &mut early {
+        input.request_id = Some("never-saved".into());
+    }
+    for _ in 0..2 {
+        assert_eq!(
+            take_back(client.did(), "never-saved").await?,
+            Withdrawal::Withdrawn
+        );
+    }
+    assert!(matches!(
+        reserve(&node, client.did(), &early).await,
+        Err(OutboxError::Withdrawn)
     ));
     node.shutdown().await?;
     Ok(())

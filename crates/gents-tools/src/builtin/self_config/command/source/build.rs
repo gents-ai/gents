@@ -15,7 +15,6 @@ use crate::builtin::self_config::source_install::{
 };
 use futures::future::BoxFuture;
 use gents_documents::source_workspace::{LensBinding, SourceSpec, StoredReceipt, ViewSpec};
-use gents_pack::pack::authoring::export::{collection_sdl, collection_sdl_without_policy};
 use gents_pack::source::lens::{build_lens_workspace, lens_modules, run_lens, LensBuildRequest};
 use gents_pack::source::page::{build_page_workspace, PageBuildRequest};
 use gents_pack::source::view::{
@@ -27,6 +26,7 @@ use gents_pack::source::{
     SourceCaseRunner, SourceCompiler, SourceSnapshot, Target, Verdict,
 };
 use gents_store::local::scratch::ScratchRoot;
+use gents_store::schema::export::{collection_sdl, collection_sdl_without_policy};
 
 /// The host compiler, run in the command sandbox with no network and writes
 /// confined to the attempt directory. It runs no case.

@@ -288,6 +288,8 @@ fn home_status_body(
     let mut status = serde_json::json!({
         gents_protocol::delegation_audience::STATUS_NODE_DID_FIELD: node_did,
         gents_protocol::client_authentication::STATUS_FIELD: authentication,
+        gents_protocol::request_input::STATUS_INPUT_CONTRACT_FIELD:
+            gents_protocol::request_input::REQUEST_INPUT_CONTRACT_VERSION,
     });
     if let Some(reported) = reports.status_value() {
         status[gents_protocol::delegation_audience::STATUS_DELEGATION_AUDIENCE_FIELD] = reported;
@@ -582,11 +584,11 @@ pub fn local_authentication_route(
                             )
                             .await
                         }
-                        None => serde_json::json!({
-                            "node_did": node.did(),
-                            (gents_protocol::client_authentication::STATUS_FIELD):
-                                gents_protocol::client_authentication::ClientAuthentication::Local,
-                        }),
+                        None => home_status_body(
+                            node.did(),
+                            &gents_protocol::delegation_audience::ReportedDelegationAudience::Absent,
+                            None,
+                        ),
                     })
                 }
             },

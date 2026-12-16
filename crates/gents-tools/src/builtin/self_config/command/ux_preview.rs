@@ -6,7 +6,6 @@
 use super::*;
 
 use crate::ux_preview::{self as preview, PreviewRequest, Viewport};
-use gents_pack::plugin::ux;
 
 const HELP: &str = r#"ux preview: render a UX plugin's page in the real sandbox frame with this node's real data, at light and dark, and report what it shows.
 
@@ -61,7 +60,9 @@ impl ConfigCommandTool {
         // A page document needs no file access. Any other target is a draft
         // file, read only inside the calling agent's effective tool root and
         // only with its file-read grant, as pack authoring reads its files.
-        let source = if ux::page::page_id(plugin).is_some() || self.categories.contains("tools") {
+        let source = if gents_documents::ux_page::page_id(plugin).is_some()
+            || self.categories.contains("tools")
+        {
             self.page_named(plugin).await?.map(PreviewSource::Page)
         } else {
             None

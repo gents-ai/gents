@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use futures::future::BoxFuture;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use gents_documents::inference_defaults::{
@@ -15,12 +14,7 @@ use gents_loop::openai_wire::OpenAiWireApi;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-pub struct ModelBinding {
-    pub node_did: String,
-    pub profile_id: String,
-}
+pub(crate) use gents_protocol::operations::pack::ModelBinding;
 
 pub struct ModelEndpoint {
     pub url: String,

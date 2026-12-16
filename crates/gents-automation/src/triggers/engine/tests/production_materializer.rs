@@ -113,7 +113,7 @@ async fn create_session_fire(
                     )
                     .await?
                     .ok_or_else(|| anyhow::anyhow!("fire session is visible to its Agent"))?;
-                crate::triggers::engine::durable::stage_session_child_relationships(
+                gents_observe::triggers::engine::durable::stage_session_child_relationships(
                     txn,
                     "TriggerFire",
                     &doc,
@@ -143,7 +143,7 @@ async fn task_opening_grants_same_node_interrupt_only_with_verified_fire() {
         source_collection: "Schedule".into(),
         source_doc_id: "authority-occurrence".into(),
     };
-    let prepared = crate::triggers::engine::durable::PreparedFire {
+    let prepared = gents_observe::triggers::engine::durable::PreparedFire {
         receipt: gents_protocol::trigger_delivery::TriggerFire {
             fire_key: identity.fire_key(),
             request_id: identity.request_id(),
@@ -573,7 +573,7 @@ async fn goal_task_materialization_is_atomic_and_idempotent_for_one_durable_fire
         command: None,
     };
     let fire_key = "event:release-trigger:doc:release-42";
-    let identity = crate::goal::task_goal_fire_identity(&node_did, &task.task_id, fire_key);
+    let identity = gents_observe::goal::task_goal_fire_identity(&node_did, &task.task_id, fire_key);
 
     let invalid = materializer
         .materialize(FireMaterialization {
@@ -598,7 +598,7 @@ async fn goal_task_materialization_is_atomic_and_idempotent_for_one_durable_fire
     assert!(
         access
             .transact_readonly("test.no_invalid_task_goal", |txn| {
-                Box::pin(crate::goal::load_canonical_goal_in_txn(
+                Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                     txn,
                     &node_did,
                     &identity.session_id,
@@ -707,7 +707,7 @@ async fn goal_task_materialization_is_atomic_and_idempotent_for_one_durable_fire
 
     let goal = access
         .transact_readonly("test.task_goal", |txn| {
-            Box::pin(crate::goal::load_canonical_goal_in_txn(
+            Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                 txn,
                 &node_did,
                 &identity.session_id,
@@ -846,8 +846,11 @@ async fn goal_task_materialization_is_atomic_and_idempotent_for_one_durable_fire
             hooks: Vec::new(),
             command: None,
         };
-        let scheduled_identity =
-            crate::goal::task_goal_fire_identity(&node_did, &scheduled.task_id, &modeled.fire_key);
+        let scheduled_identity = gents_observe::goal::task_goal_fire_identity(
+            &node_did,
+            &scheduled.task_id,
+            &modeled.fire_key,
+        );
         let published = materializer
             .materialize(FireMaterialization {
                 task: &scheduled,
@@ -955,8 +958,11 @@ async fn goal_task_replay_traces_match_the_lean_admission_model() {
             .await
             .unwrap();
         let initial = gents_protocol::goal::deterministic_goal_id(&owner, session);
-        let selected =
-            crate::goal::replacement_goal_identity(&owner, session, &case.input.current_goal);
+        let selected = gents_observe::goal::replacement_goal_identity(
+            &owner,
+            session,
+            &case.input.current_goal,
+        );
         access.transact_write("test.replay_current_goal", |txn| {
             let selected = &selected;
             let agent_did = &agent_did;
@@ -986,7 +992,7 @@ async fn goal_task_replay_traces_match_the_lean_admission_model() {
             source_collection: "Schedule".into(),
             source_doc_id: "original-due-occurrence".into(),
         };
-        let prepared = crate::triggers::engine::durable::PreparedFire {
+        let prepared = gents_observe::triggers::engine::durable::PreparedFire {
             receipt: gents_protocol::trigger_delivery::TriggerFire {
                 fire_key: identity.fire_key(),
                 request_id: identity.request_id(),
@@ -1047,7 +1053,8 @@ async fn goal_task_replay_traces_match_the_lean_admission_model() {
                 return "initial".to_string();
             }
             for name in ["first-replacement", "later-replacement"] {
-                if crate::goal::replacement_goal_identity(&owner, session, name).goal_id == goal_id
+                if gents_observe::goal::replacement_goal_identity(&owner, session, name).goal_id
+                    == goal_id
                 {
                     return name.to_string();
                 }
@@ -1057,7 +1064,7 @@ async fn goal_task_replay_traces_match_the_lean_admission_model() {
         let current_goal = || async {
             access
                 .transact_readonly("test.replay_goal", |txn| {
-                    Box::pin(crate::goal::load_canonical_goal_in_txn(
+                    Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                         txn, &owner, session,
                     ))
                 })
@@ -1119,7 +1126,7 @@ async fn goal_task_replay_traces_match_the_lean_admission_model() {
                 }
                 "replace_goal" => {
                     let goal = current_goal().await;
-                    let replacement = crate::goal::replacement_goal_identity(
+                    let replacement = gents_observe::goal::replacement_goal_identity(
                         &owner,
                         session,
                         step.goal.as_deref().unwrap(),
@@ -1228,7 +1235,8 @@ async fn goal_task_fire_recovery_matches_the_lean_recovery_model() {
         ));
         let materializer = ProductionMaterializer::new(node.clone(), rx);
         let task = recovery_task(&agent_did);
-        let identity = crate::goal::task_goal_fire_identity(&node_did, &task.task_id, fire_key);
+        let identity =
+            gents_observe::goal::task_goal_fire_identity(&node_did, &task.task_id, fire_key);
         let mut materialized = None;
         match case.input.row.as_deref() {
             None => {}
@@ -1585,7 +1593,7 @@ async fn group_marker_reads_match_the_lean_marker_model() {
             let request_id = match &row.goal_task {
                 None => key(&row.key),
                 Some(task) => {
-                    crate::goal::task_goal_fire_identity(&row_owner, task, &key(&row.key))
+                    gents_observe::goal::task_goal_fire_identity(&row_owner, task, &key(&row.key))
                         .request_id
                 }
             };
@@ -2221,7 +2229,7 @@ async fn replayed_dispatch_matches_the_lean_replay_model() {
             },
         };
         let fire = gents_protocol::trigger_delivery::TriggerFire {
-            fire_key: crate::triggers::engine::durable::fire_key(&identity),
+            fire_key: gents_observe::triggers::engine::durable::fire_key(&identity),
             request_id: identity.request_id(),
             identity,
             task_id: "replay-task".into(),
@@ -2243,7 +2251,7 @@ async fn replayed_dispatch_matches_the_lean_replay_model() {
             let fire = fire.clone();
             let agent_did = agent.agent_did.clone();
             Box::pin(async move {
-                assert!(crate::triggers::engine::durable::stage_fire_receipt(txn, &fire).await?);
+                assert!(gents_observe::triggers::engine::durable::stage_fire_receipt(txn, &fire).await?);
                 txn.execute_with_variables("mutation($input: AgentRequestMutationInputArg!) {create_AgentRequest(input: $input) {_docID}}", &serde_json::json!({"input": {
                     "request_id": fire.request_id, "node_did": fire.identity.owner_did,
                     "session_id": fire.session_id, "agent_did": agent_did, "purpose": "normal",
@@ -2792,7 +2800,7 @@ async fn co_tenant_same_logical_trigger_id_persists_logical_ids_without_collisio
         let row: gents_protocol::row::AgentRequestRow =
             serde_json::from_value(req.clone()).unwrap();
         assert_eq!(
-            crate::triggers::engine::trigger_display_body(&row),
+            gents_observe::triggers::engine::trigger_display_body(&row),
             Some("Digest for weekly-digest")
         );
 
@@ -2863,7 +2871,7 @@ async fn co_tenant_same_logical_trigger_id_persists_logical_ids_without_collisio
     );
 
     let budget_reason =
-        crate::triggers::engine::durable::budget_stop_reason(id_a.logical_trigger_id(), 5);
+        gents_observe::triggers::engine::durable::budget_stop_reason(id_a.logical_trigger_id(), 5);
     assert!(
         budget_reason.contains("Trigger weekly-digest") && !budget_reason.contains("tenant-a::"),
         "budget stop reason leaked tenant prefix: {budget_reason}"

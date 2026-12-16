@@ -37,7 +37,7 @@ def lineageListings (current : Nat) : List (List String) :=
 
 @[conformance_family]
 def lineageRefusal : Family LineageInput (Option _root_.BackendPreflight.Refusal) where
-  inputs := [1, 3].flatMap fun current => (lineageListings current).flatMap fun names =>
+  inputs := [1, 4].flatMap fun current => (lineageListings current).flatMap fun names =>
     [true, false].map fun beforeLock => { current, names, beforeLock }
   model := fun i =>
     _root_.BackendPreflight.refusal i.beforeLock (_root_.BackendPreflight.lineage i.current i.names)

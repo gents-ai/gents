@@ -1,64 +1,10 @@
-use anyhow::Result;
-use gents_protocol::operations::workspace_root::{
-    AgentWorkspaceRoot, AgentWorkspaceRootError, WorkspaceRootError, WorkspaceRootVerb,
-};
-use gents_protocol::operations::NextCall;
-use gents_store::config_client::ConfigAccess;
-
-pub async fn select_agent_workspace_root(
-    access: &ConfigAccess,
-    node_did: &str,
-    agent_did: &str,
-    root_path: &str,
-) -> Result<AgentWorkspaceRoot> {
-    gents_tools::surface::root_selection::select_agent_workspace_root(
-        access, node_did, agent_did, root_path,
-    )
-    .await
-    .map_err(selection_failure)
-}
-
-fn selection_failure(error: AgentWorkspaceRootError) -> anyhow::Error {
-    match error {
-        AgentWorkspaceRootError::Publication(error) => refusal(error),
-        error @ AgentWorkspaceRootError::Retarget { .. } => {
-            let message = gents_protocol::error_chain::ErrorChain(&error).to_string();
-            let mut classified =
-                gents_store::client_error::BridgeError::classify_transport_error(error.into());
-            classified.message = message;
-            classified.into()
-        }
-        error => error.into(),
-    }
-}
-
-/// A refused publication as the message the UI shows: what happened, then
-/// the next step in desktop terms for the call the operation names.
-fn refusal(error: WorkspaceRootError) -> anyhow::Error {
-    let next = match error.recovery(WorkspaceRootVerb::Publish) {
-        NextCall::List { resource: "agent" } => "Choose an enabled agent of this node.",
-        NextCall::List { .. } => "Choose a folder that no other node has published.",
-        NextCall::Inspect { .. } => {
-            "Ask the node's owner or an administrator to choose the folder."
-        }
-        NextCall::VerbHelp { .. }
-        | NextCall::ResourceHelp { .. }
-        | NextCall::Preview { .. }
-        | NextCall::Verb { .. } => "Choose the folder by its full path.",
-    };
-    let message = format!(
-        "{}. {next}",
-        gents_protocol::error_chain::ErrorChain(&error)
-            .to_string()
-            .trim_end_matches('.')
-    );
-    anyhow::Error::new(error).context(message)
-}
+use gents_observe::client_workspace::*;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anyhow::Context;
+    use anyhow::{Context, Result};
+    use gents_protocol::operations::workspace_root::AgentWorkspaceRootError;
     use gents_store::graphql::escape_graphql_string;
     use serde_json::json;
 
@@ -165,15 +111,16 @@ mod tests {
         assert_eq!(published_roots().await?, 0, "a refusal publishes nothing");
         assert_eq!(host_root().await?, serde_json::Value::Null);
 
-        let partial = gents_tools::surface::set_workspace_root_with_readers(
-            &access,
-            node_did,
-            &root_path,
-            None,
-            true,
-            std::slice::from_ref(&agent.agent_did),
-        )
-        .await?;
+        let partial =
+            gents_session::surface_root::root_publication::set_workspace_root_with_readers(
+                &access,
+                node_did,
+                &root_path,
+                None,
+                true,
+                std::slice::from_ref(&agent.agent_did),
+            )
+            .await?;
         assert_eq!(published_roots().await?, 1);
         assert_eq!(host_root().await?, serde_json::Value::Null);
 

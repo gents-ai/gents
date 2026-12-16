@@ -121,22 +121,16 @@ fn read_stored_init_config(
     (Some(config), InitConfigStatus::Configured)
 }
 
-pub(crate) fn resolve_node_home_tool_ceiling(
+pub(crate) fn resolve_node_home_tool_root(
     node_home: &std::path::Path,
-) -> Result<(gents_tools::surface::ToolCeiling, &'static str), String> {
-    let Some(config) = read_init_ceiling(node_home) else {
-        return Ok((
-            gents_tools::surface::ToolCeiling::meta_only(),
-            "default_no_init_json",
-        ));
-    };
-
+) -> Option<std::path::PathBuf> {
+    let config = read_init_ceiling(node_home)?;
     let tool_root = config
         .tool_root
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned);
+        .map(std::path::PathBuf::from);
     match config
         .tool_ceiling
         .as_deref()
@@ -144,28 +138,8 @@ pub(crate) fn resolve_node_home_tool_ceiling(
         .map(str::to_ascii_lowercase)
         .as_deref()
     {
-        None | Some("metaonly") | Some("meta_only") => {
-            Ok((gents_tools::surface::ToolCeiling::meta_only(), "init_json"))
-        }
-        Some("readonly") => Ok((
-            match tool_root.as_deref() {
-                Some(root) => {
-                    gents_tools::surface::ToolCeiling::readonly_at(std::path::PathBuf::from(root))
-                }
-                None => gents_tools::surface::ToolCeiling::readonly(),
-            },
-            "init_json",
-        )),
-        Some("readwrite") => {
-            let root = tool_root.ok_or_else(|| {
-                "init.json has readwrite tool_ceiling but no tool_root".to_string()
-            })?;
-            Ok((
-                gents_tools::surface::ToolCeiling::readwrite(std::path::PathBuf::from(root)),
-                "init_json",
-            ))
-        }
-        Some(other) => Err(format!("init.json has unrecognized tool_ceiling {other:?}")),
+        Some("readonly" | "readwrite") => tool_root,
+        _ => None,
     }
 }
 
