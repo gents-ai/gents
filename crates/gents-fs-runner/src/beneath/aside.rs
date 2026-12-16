@@ -81,22 +81,20 @@ impl Aside {
 }
 
 impl Located {
-    fn aside_name(leaf: &OsStr) -> OsString {
-        let mut name = OsString::from(".aside-");
-        name.push(leaf);
-        name.push(format!("-{:016x}", rand::random::<u64>()));
-        name
+    /// A private name that fits wherever the target's name fits.
+    fn aside_name() -> OsString {
+        OsString::from(format!(".aside-{:016x}", rand::random::<u64>()))
     }
 
     /// A new version of the target, written beside it and not yet in its
-    /// place.
+    /// place; only its owner can open it until `write` widens its mode.
     pub fn stage<E>(&self, write: impl FnOnce(&mut File) -> Result<(), E>) -> Result<Aside, E>
     where
         E: From<BeneathError>,
     {
-        let (dir, leaf) = self.leaf(true)?;
+        let (dir, _) = self.leaf(true)?;
         let held = Aside {
-            name: Self::aside_name(leaf),
+            name: Self::aside_name(),
             dir,
             shown: self.path(),
         };
@@ -104,7 +102,7 @@ impl Located {
             &*held.dir,
             &held.name,
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::from_raw_mode(0o666),
+            Mode::from_raw_mode(0o600),
         )
         .map_err(|errno| BeneathError::io(&held.shown, errno))?;
         let mut file = File::from(fd);
@@ -143,7 +141,7 @@ impl Located {
             Err(error) if error.is_not_found() => return Ok(None),
             Err(error) => return Err(error),
         };
-        let name = Self::aside_name(leaf);
+        let name = Self::aside_name();
         match rustix::fs::renameat(&*dir, leaf, &*dir, &*name) {
             Ok(()) => Ok(Some(Aside {
                 dir,

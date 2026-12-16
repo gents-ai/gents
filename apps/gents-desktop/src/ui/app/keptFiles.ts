@@ -2,6 +2,7 @@ import { useStore } from "zustand";
 
 import { sharedStore } from "@/lib/sharedStore";
 import type { SessionScope } from "../../lib/recordedFiles";
+import { isLater } from "../lib/sessionReview";
 
 /** How far a person has reviewed one file of a session on this device: its
     last edit they kept or undid, by tool call, and when the runtime made
@@ -9,8 +10,8 @@ import type { SessionScope } from "../../lib/recordedFiles";
 type Kept = { node: string; file: string; edit: string; at: string };
 
 /** The marks, and per runtime the latest edit time a dropped mark had
-    reached: every edit that runtime made by then counts as reviewed, so a
-    dropped mark never brings back an edit it covered. */
+    reached: a file whose pending edits begin by then is listed but not
+    undone, since a dropped mark may have kept some of them. */
 type KeptFiles = { kept: Kept[]; horizon: Record<string, string> };
 
 export const MARKS_KEPT = 5000;
@@ -21,7 +22,7 @@ const COMMANDS = "";
 const keyOf = (scope: SessionScope, path: string) =>
   [scope.nodeDid, scope.sessionId, path].join("\0");
 
-const later = (a: string, b: string) => Date.parse(a) > Date.parse(b);
+const later = isLater;
 
 function restore(stored: unknown): KeptFiles {
   const value = stored as { kept?: unknown; horizon?: unknown } | null;
@@ -49,8 +50,8 @@ function capped({ kept, horizon }: KeptFiles): KeptFiles {
     const held = byFile.get(mark.file);
     if (!held || later(mark.at, held.at)) byFile.set(mark.file, mark);
   }
-  const marks = [...byFile.values()].sort(
-    (a, b) => Date.parse(b.at) - Date.parse(a.at),
+  const marks = [...byFile.values()].sort((a, b) =>
+    later(a.at, b.at) ? -1 : later(b.at, a.at) ? 1 : 0,
   );
   const raised = { ...horizon };
   for (const dropped of marks.slice(MARKS_KEPT)) {

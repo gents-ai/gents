@@ -75,7 +75,19 @@ describe("what a person kept", () => {
     expect(left(b)).toEqual([["e3", "e3"]]);
   });
 
-  it("stays reviewed once its mark is dropped for newer ones", async () => {
+  it("is not taken back by an earlier edit in the same millisecond", async () => {
+    const a = await window();
+    const b = await window();
+    a.keptFiles.keep(SCOPE, [
+      { path: "/p/a.rs", through: "e2", at: "2026-12-14T00:00:00.123900000Z" },
+    ]);
+    b.keptFiles.keep(SCOPE, [
+      { path: "/p/a.rs", through: "e1", at: "2026-12-14T00:00:00.123100000Z" },
+    ]);
+    expect(left(a)).toEqual([["e3", "e3"]]);
+  });
+
+  it("is listed but not undone once its mark is dropped for newer ones", async () => {
     const w = await window();
     w.keptFiles.keep(SCOPE, [{ path: "/p/a.rs", through: "e2", at: at(2) }]);
     w.keptFiles.keep(
@@ -87,6 +99,11 @@ describe("what a person kept", () => {
       })),
     );
     expect(w.keptFiles.markOf(w.keptFiles.current(), SCOPE, "/p/a.rs")).toBeNull();
-    expect(left(w)).toEqual([["e3", "e3"]]);
+    const pending = pendingUnder(review, w.keptFiles.current());
+    expect(pending.map(({ from, through, undoable }) => [from, through, undoable])).toEqual(
+      [["e1", "e3", false]],
+    );
+    const later = { ...review, files: [{ path: "/p/b.rs", edits: [edit("n1", 20)] }] };
+    expect(pendingUnder(later, w.keptFiles.current())[0]?.undoable).toBe(true);
   });
 });

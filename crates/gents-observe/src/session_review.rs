@@ -277,3 +277,54 @@ fn oldest_first(mut edits: Vec<ReviewedEdit>) -> Vec<ReviewedEdit> {
     }
     ordered
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    #[nuclei::test]
+    async fn a_command_still_running_after_its_turn_keeps_the_agent_working() {
+        let node = Arc::new(
+            gents_store::test_support::node_builder()
+                .build()
+                .await
+                .unwrap(),
+        );
+        gents_store::schema::ensure_runtime_schemas(node.as_ref())
+            .await
+            .unwrap();
+        let call = |key: &str, state: &str, completed: &str| {
+            format!(
+                r#"create_AgentToolCall(input: {{
+                    node_did: "did:test:agent", tool_call_key: "session-1:{key}",
+                    request_id: "request-1", session_id: "session-1", message_sequence: 1,
+                    tool_name: "bash", tool_call_id: "{key}", status: "called",
+                    lifecycle_state: "{state}", await_mode: "background",
+                    started_at: "2026-07-29T00:00:00Z"{completed}
+                }}) {{ _docID }}"#
+            )
+        };
+        let response = node
+            .execute(&format!(
+                "mutation {{ done: {} running: {} }}",
+                call("done", "completed", r#", completed_at: "2026-07-29T00:00:01Z""#),
+                call("running", "running", ""),
+            ))
+            .await;
+        assert!(!response.has_errors(), "{:?}", response.errors);
+        let access = ConfigAccess::local_as(
+            node.clone(),
+            node.node_identity_did().unwrap().parse().unwrap(),
+        );
+        let scope = SessionScope {
+            node_did: "did:test:agent".into(),
+            session_id: "session-1".into(),
+            requester_did: None,
+        };
+        let (calls, unsettled) = load_calls(&access, &scope).await.unwrap();
+        assert!(unsettled);
+        assert_eq!(calls.len(), 1);
+    }
+}

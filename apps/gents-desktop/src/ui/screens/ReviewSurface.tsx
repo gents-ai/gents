@@ -206,6 +206,12 @@ function useUndo(
           refused.push(`${fileName(path)}: reviewed in another window`);
           continue;
         }
+        if (!now.undoable) {
+          refused.push(
+            `${fileName(path)}: its earlier review was cleared to save space, so Undo could reach changes you kept`,
+          );
+          continue;
+        }
         try {
           await apply(pending);
           undone.push(pending);

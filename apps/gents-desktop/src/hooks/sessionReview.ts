@@ -84,11 +84,7 @@ export function usePendingReview(scope: SessionScope | null) {
       review,
       failed: held.failed,
       files: pendingUnder(review, kept),
-      commands: pendingCommands(
-        review,
-        keptFiles.commandMarkOf(kept, at),
-        keptFiles.horizonOf(kept, at),
-      ),
+      commands: pendingCommands(review, keptFiles.commandMarkOf(kept, at)),
     };
   }, [held, kept]);
 }

@@ -35,7 +35,8 @@ structure Input where
   agentWorking : Bool
   /-- The last edit the person was shown is still the file's last. -/
   shownLatest : Bool
-  /-- Each edit under review began at the version the one before it left. -/
+  /-- Each edit under review began at the version the one before it left, its
+  bytes and permission bits both. -/
   continuous : Bool
   before : Recorded
   after : Recorded
@@ -96,8 +97,9 @@ Undo never decides from a look at the file and then writes over it: a save
 between the two would be lost. It pulls the file out of its place in one rename,
 swapping its own version in when it restores one, and decides about what it
 pulled. `expected` is the version it wanted out: the last edit's on the first
-pull, its own unchanged copy when it takes that back. Anything else is someone's
-save and goes back, but only into an empty place: a version saved or a deletion
+pull, its own unchanged copy when it takes that back. Anything else, including an
+entry that cannot be read as a regular file, such as a link put in the file's place,
+is someone's save and goes back, but only into an empty place: a version saved or a deletion
 made after the pull is newer, and wins (`tla/ReviewUndoReplace.tla`).
 
 External premise: a program saves a file through its path, by writing it or by

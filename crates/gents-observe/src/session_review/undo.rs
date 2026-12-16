@@ -161,9 +161,7 @@ pub async fn undo_file(
         on_this_device,
         agent_working: review.working,
         shown_latest: last.tool_call_doc_id == request.through,
-        continuous: edits
-            .windows(2)
-            .all(|pair| pair[0].change.after == pair[1].change.before),
+        continuous: continuous(access, &request.node_did, &edits).await?,
         before: recorded(&first.change.before),
         after: recorded(&last.change.after),
         disk: Disk::Other,
@@ -195,6 +193,24 @@ pub async fn undo_file(
         UndoDecision::Nothing => Ok(ReviewUndone::Unchanged),
         refused => Err(refusal(refused).into()),
     }
+}
+
+/// Whether each edit began at the version the one before it left, bytes and
+/// permission bits both: a mode a person set between two edits is their change.
+async fn continuous(access: &ConfigAccess, node_did: &str, edits: &[&ReviewedEdit]) -> Result<bool> {
+    for pair in edits.windows(2) {
+        if pair[0].change.after != pair[1].change.before {
+            return Ok(false);
+        }
+        if matches!(pair[0].change.after, FileImageMetadata::File { .. }) {
+            let left = retained(access, node_did, pair[0], Side::After).await?;
+            let right = retained(access, node_did, pair[1], Side::Before).await?;
+            if left.and_then(|image| image.unix_mode) != right.and_then(|image| image.unix_mode) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 struct Retained {
@@ -277,13 +293,21 @@ fn recorded(image: &FileImageMetadata) -> Recorded {
 }
 
 fn locate(root: &str, path: &str) -> Result<Located, BeneathError> {
-    RootDir::open(Path::new(root))?.locate_relative(Path::new(path), Intent::Create)
+    RootDir::open(Path::new(root))?
+        .without_links()
+        .locate_relative(Path::new(path), Intent::Create)
 }
 
 fn read_with_mode(file: &mut std::fs::File) -> std::io::Result<(Vec<u8>, u32)> {
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
     Ok((bytes, file.metadata()?.permissions().mode() & 0o7777))
+}
+
+/// Whether `version` is `expected`; an entry that cannot be read as a regular
+/// file, such as a link put in the file's place, is not.
+fn holds(version: &Aside, expected: &Expected) -> bool {
+    version.read().is_ok_and(|found| is(&found, expected))
 }
 
 fn is(found: &(Vec<u8>, u32), expected: &Expected) -> bool {
@@ -324,9 +348,13 @@ fn disk(target: &Located, expected: &Expected) -> Disk {
 /// (Lean `ReviewUndo.pulled`, `tla/ReviewUndoReplace.tla`); false when
 /// someone changed the file, which is then left as they left it.
 fn restore(target: &Located, before: &Retained, last: &Expected) -> Result<bool, BeneathError> {
+    let mode = before.unix_mode.or(match last {
+        Expected::File { unix_mode, .. } => *unix_mode,
+        Expected::Missing => None,
+    });
     let ours = target.stage(|file| {
         file.write_all(&before.bytes)
-            .and_then(|()| match before.unix_mode {
+            .and_then(|()| match mode {
                 Some(mode) => file.set_permissions(std::fs::Permissions::from_mode(mode)),
                 None => Ok(()),
             })
@@ -341,7 +369,7 @@ fn restore(target: &Located, before: &Retained, last: &Expected) -> Result<bool,
     let ours_seen = (ours.identity()?, ours.read()?);
     match target.swap_in(ours)? {
         Swapped::Out(previous) => {
-            if pulled(is(&previous.read()?, last), false) == Settle::Discard {
+            if pulled(holds(&previous, last), false) == Settle::Discard {
                 previous.discard()?;
                 return Ok(true);
             }
@@ -350,7 +378,8 @@ fn restore(target: &Located, before: &Retained, last: &Expected) -> Result<bool,
             match target.take()? {
                 None => taken = true,
                 Some(back) => {
-                    let unchanged = (back.identity()?, back.read()?) == ours_seen;
+                    let unchanged = back.identity().is_ok_and(|id| id == ours_seen.0)
+                        && back.read().is_ok_and(|found| found == ours_seen.1);
                     match pulled(unchanged, false) {
                         Settle::Discard => back.discard()?,
                         Settle::PutBack => held.push(back),
@@ -370,7 +399,7 @@ fn restore(target: &Located, before: &Retained, last: &Expected) -> Result<bool,
                 ours.discard()?;
                 return Ok(false);
             };
-            if pulled(is(&previous.read()?, last), false) == Settle::Discard {
+            if pulled(holds(&previous, last), false) == Settle::Discard {
                 previous.discard()?;
                 return place_or_discard(target, ours);
             }
@@ -387,7 +416,7 @@ fn remove(target: &Located, last: &Expected) -> Result<bool, BeneathError> {
     let Some(previous) = target.take()? else {
         return Ok(false);
     };
-    if pulled(is(&previous.read()?, last), false) == Settle::Discard {
+    if pulled(holds(&previous, last), false) == Settle::Discard {
         previous.discard()?;
         return Ok(true);
     }
