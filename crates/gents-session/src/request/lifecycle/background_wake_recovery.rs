@@ -152,29 +152,37 @@ impl RequestLifecycle {
         }
 
         let pins = load_candidate_pins(&accesses, &needs_pin).await?;
-        let eligibility = load_candidate_eligibility(&accesses, &needs_pin).await?;
-        let now = chrono::Utc::now();
-        let mut evaluated = Vec::with_capacity(needs_pin.len());
+        let mut with_budget = Vec::with_capacity(needs_pin.len());
         for (candidate, queue_key) in needs_pin {
             let doc_id = required_str(candidate.doc_id.as_deref(), "_docID")?;
             let Some(pin) = pins.get(doc_id).copied() else {
                 report.deferred += 1;
                 continue;
             };
+            let retry_count = required_i64(candidate.retry_count, "retry_count")?;
+            if !crate::request::retry_budget::successor_budget_remains(true, retry_count, pin) {
+                report.ineligible += 1;
+                continue;
+            }
+            with_budget.push((candidate, queue_key, pin));
+        }
+
+        let eligibility = load_candidate_eligibility(&accesses, &with_budget).await?;
+        let now = chrono::Utc::now();
+        let mut evaluated = Vec::with_capacity(with_budget.len());
+        for (candidate, queue_key, pin) in with_budget {
+            let doc_id = required_str(candidate.doc_id.as_deref(), "_docID")?;
             let Some(el) = eligibility.get(doc_id).copied() else {
                 report.deferred += 1;
                 continue;
             };
-            let retry_count = required_i64(candidate.retry_count, "retry_count")?;
-            let budget_open =
-                crate::request::retry_budget::successor_budget_remains(true, retry_count, pin);
             let pending_sibling = pending_keys.contains(&(
                 required_str(candidate.session_id.as_deref(), "session_id")?.to_string(),
                 queue_key,
             ));
             let backoff_due = retry_is_due(&candidate, now)?;
             let decision = super::wake_eligibility::redrive_candidate_decision(
-                budget_open,
+                true,
                 el.session_exists,
                 el.session_open,
                 el.is_session_head,
@@ -579,57 +587,74 @@ struct CandidateEligibility {
 
 async fn load_candidate_eligibility(
     accesses: &std::collections::BTreeMap<String, gents_store::config_client::ConfigAccess>,
-    candidates: &[(AgentRequestRow, String)],
+    candidates: &[(AgentRequestRow, String, Option<i64>)],
 ) -> Result<rapidhash::RapidHashMap<String, CandidateEligibility>> {
-    let mut results = rapidhash::RapidHashMap::default();
     if candidates.is_empty() {
-        return Ok(results);
+        return Ok(rapidhash::RapidHashMap::default());
     }
-    for (candidate, _) in candidates {
+    let mut grouped: std::collections::BTreeMap<&str, Vec<&AgentRequestRow>> =
+        std::collections::BTreeMap::new();
+    for (candidate, _, _) in candidates {
         let agent_did = required_str(candidate.agent_did.as_deref(), "agent_did")?;
-        let access = accesses
-            .get(agent_did)
-            .context("wake agent signer unavailable")?;
-        let doc_id = required_str(candidate.doc_id.as_deref(), "_docID")?.to_owned();
-        let node_did = required_str(candidate.node_did.as_deref(), "node_did")?.to_owned();
-        let session_id = required_str(candidate.session_id.as_deref(), "session_id")?.to_owned();
-        let requester_did = candidate.requester_did.clone();
-        let request_id = candidate.request_id.clone();
-        match access
-            .transact_readonly("lifecycle.background_wake_eligibility", |txn| {
-                let doc_id = doc_id.clone();
-                let node_did = node_did.clone();
-                let session_id = session_id.clone();
-                let requester_did = requester_did.clone();
-                let request_id = request_id.clone();
-                Box::pin(async move {
-                    evaluate_candidate_eligibility_in_txn(
-                        txn,
-                        &doc_id,
-                        &request_id,
-                        &node_did,
-                        &session_id,
-                        requester_did.as_deref(),
-                    )
-                    .await
-                })
-            })
-            .await
-        {
-            Ok(el) => {
-                results.insert(doc_id, el);
-            }
-            Err(error) => {
-                tracing::warn!(
-                    doc_id = %doc_id,
-                    agent_did = %agent_did,
-                    error = ?error,
-                    "background wake eligibility read failed; candidate waits for a later tick"
-                );
-            }
-        }
+        grouped.entry(agent_did).or_default().push(candidate);
     }
-    Ok(results)
+    let mut scans = Vec::with_capacity(grouped.len());
+    for (agent_did, rows) in &grouped {
+        let access = accesses
+            .get(*agent_did)
+            .context("wake agent signer unavailable")?;
+        let outcome = async {
+            let mut actor_results = Vec::with_capacity(rows.len());
+            for candidate in rows {
+                let doc_id = required_str(candidate.doc_id.as_deref(), "_docID")?.to_owned();
+                let node_did = required_str(candidate.node_did.as_deref(), "node_did")?.to_owned();
+                let session_id =
+                    required_str(candidate.session_id.as_deref(), "session_id")?.to_owned();
+                let requester_did = candidate.requester_did.clone();
+                let request_id = candidate.request_id.clone();
+                let el = access
+                    .transact_readonly("lifecycle.background_wake_eligibility", |txn| {
+                        let doc_id = doc_id.clone();
+                        let node_did = node_did.clone();
+                        let session_id = session_id.clone();
+                        let requester_did = requester_did.clone();
+                        let request_id = request_id.clone();
+                        Box::pin(async move {
+                            evaluate_candidate_eligibility_in_txn(
+                                txn,
+                                &doc_id,
+                                &request_id,
+                                &node_did,
+                                &session_id,
+                                requester_did.as_deref(),
+                            )
+                            .await
+                        })
+                    })
+                    .await?;
+                actor_results.push((doc_id, el));
+            }
+            Ok::<_, anyhow::Error>(actor_results)
+        }
+        .await;
+        scans.push(ActorScan {
+            actor: (*agent_did).to_owned(),
+            outcome,
+        });
+    }
+    let collected = collect_scoped_scans(grouped.keys().copied(), scans);
+    for failure in &collected.failures {
+        tracing::warn!(
+            agent_did = %failure.actor,
+            cause = ?failure.cause,
+            "background wake eligibility read failed for this actor; its wakes wait for a later tick"
+        );
+    }
+    Ok(collected
+        .scanned
+        .into_iter()
+        .flat_map(|(_, rows)| rows)
+        .collect())
 }
 
 async fn evaluate_candidate_eligibility_in_txn(
@@ -660,9 +685,7 @@ async fn evaluate_candidate_eligibility_in_txn(
             session_open: parent_ctx.session_open,
             is_session_head: false,
             has_unacknowledged_notifications: false,
-            parent_failed: super::wake_eligibility::is_failed_or_interrupted_parent(
-                parent_ctx.parent_state,
-            ),
+            parent_failed: parent_ctx.parent_blocks_wake(),
             explicitly_resumed: parent_ctx.parent_has_later_active_or_completed_turn,
         });
     }
@@ -688,14 +711,12 @@ async fn evaluate_candidate_eligibility_in_txn(
         session_open: parent_ctx.session_open,
         is_session_head,
         has_unacknowledged_notifications,
-        parent_failed: super::wake_eligibility::is_failed_or_interrupted_parent(
-            parent_ctx.parent_state,
-        ),
+        parent_failed: parent_ctx.parent_blocks_wake(),
         explicitly_resumed: parent_ctx.parent_has_later_active_or_completed_turn,
     })
 }
 
-fn background_queue_key(candidate: &AgentRequestRow) -> Result<Option<String>> {
+pub(super) fn background_queue_key(candidate: &AgentRequestRow) -> Result<Option<String>> {
     let own_key = gents_protocol::request_input::QueueSource::BackgroundCompletion
         .queue_key(required_str(candidate.session_id.as_deref(), "session_id")?);
     Ok(candidate

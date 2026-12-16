@@ -309,41 +309,18 @@ async fn replay(
     .await;
     names.id(&wake_doc, 101);
     names.id(&wake_request, 901);
-    let notice_key =
-        gents_protocol::background_completion::background_completion_notification_message_key(
-            &wake_request,
-            "tool",
-        );
-    let notice_created = db
-        .agent_access
-        .write(
-            "test.wake_rows.notification",
-            &format!(
-                r#"mutation {{ create_AgentMessage(input: {{
-                    message_key: "{}", session_id: "{}", node_did: "{}",
-                    requester_did: "{}", request_doc_id: "{}", sequence: 2,
-                    role: "user", created_at: "{}"
-                }}) {{ _docID }} }}"#,
-                escape_graphql_string(&notice_key),
-                escape_graphql_string(&session),
-                escape_graphql_string(node_did),
-                escape_graphql_string(requester),
-                escape_graphql_string(&wake_doc),
-                escape_graphql_string(&fixture_time(1)),
-            ),
-        )
-        .await
-        .expect("seed wake notification");
-    let notice_doc = gents_store::graphql::created_doc_id(&notice_created, "AgentMessage").unwrap();
-    gents_store::config_client::session_children::publish_session_children_with_access(
+    crate::test_support::seed_wake_notification_message(
         &db.agent_access,
         node_did,
         &identity::Did::new(agent_did).unwrap(),
         &session,
-        &[gents_store::config_client::session_children::SessionChildTarget::message(&notice_doc)],
+        Some(requester),
+        &wake_doc,
+        &wake_request,
+        2,
+        &fixture_time(1),
     )
-    .await
-    .expect("link wake notification");
+    .await;
     crate::request::retry_budget::write_pin(
         db.node.clone(),
         db.node_identity.clone(),

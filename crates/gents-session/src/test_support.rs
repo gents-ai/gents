@@ -1143,3 +1143,78 @@ impl gents_store::config_client::ConfigRead for MeasuredRead<'_> {
             .await
     }
 }
+
+/// Seeds a durable background-completion notification `AgentMessage` bound to
+/// `request_doc_id` through the production `TranscriptMessage` writer and
+/// links it to its session.
+#[allow(clippy::too_many_arguments)]
+pub async fn seed_wake_notification_message(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    agent_did: &identity::Did,
+    session_id: &str,
+    requester_did: Option<&str>,
+    request_doc_id: &str,
+    suffix: &str,
+    sequence: u32,
+    created_at: &str,
+) -> String {
+    use gents_protocol::output::rows::CREATE_AGENT_MESSAGE_MUTATION;
+    use gents_protocol::output::{
+        MessagePublication, MessageRole, OutputOutcome, TranscriptMessage,
+    };
+    use gents_store::config_client::session_children::{
+        publish_session_children_with_access, stage_inline_session_child_in_txn,
+        transcript_message_inline_bound_variables, SessionChildCollection,
+    };
+
+    let message_key =
+        gents_protocol::background_completion::background_completion_notification_message_key(
+            suffix, "tool",
+        );
+    let message = TranscriptMessage {
+        native_request_id: None,
+        message_key: message_key.clone(),
+        session_id: session_id.to_owned(),
+        node_did: node_did.to_owned(),
+        requester_did: requester_did.map(str::to_owned),
+        request_doc_id: Some(request_doc_id.to_owned()),
+        publication: MessagePublication::ToolDelivery {
+            tool_call_doc_id: format!("fixture-tool-{suffix}"),
+        },
+        outcome: OutputOutcome::Complete,
+        sequence,
+        role: MessageRole::User,
+        native_id: None,
+        blocks: Vec::new(),
+        created_at: created_at.to_owned(),
+    };
+    let deferred = access
+        .transact_write("test.seed_wake_notification", |txn| {
+            let message = &message;
+            Box::pin(async move {
+                let (variables, session_doc_id, inline_linked) =
+                    transcript_message_inline_bound_variables(txn, message).await?;
+                let created = txn
+                    .execute_with_variables(CREATE_AGENT_MESSAGE_MUTATION, &variables)
+                    .await?;
+                let doc_id = gents_store::graphql::created_doc_id(&created, "AgentMessage")?;
+                stage_inline_session_child_in_txn(
+                    txn,
+                    SessionChildCollection::AgentMessage,
+                    &doc_id,
+                    &session_doc_id,
+                    inline_linked,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("seed wake notification message");
+    if let Some(target) = deferred {
+        publish_session_children_with_access(access, node_did, agent_did, session_id, &[target])
+            .await
+            .expect("link wake notification to session");
+    }
+    message_key
+}

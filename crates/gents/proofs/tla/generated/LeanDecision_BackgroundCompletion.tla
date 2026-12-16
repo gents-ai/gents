@@ -357,8 +357,8 @@ claimWakeSkipReason_table ==
                            @@ (<<"interrupted", TRUE, TRUE, TRUE, TRUE, FALSE>> :> "already_consumed"
                                @@ <<"interrupted", TRUE, TRUE, TRUE, TRUE, TRUE>> :> "none"))))))))
 
-claimWakeSkipReason(parent_state, session_exists, session_open, parent_has_later_active_or_completed_turn, wake_on_failed_parent, has_unacknowledged_notifications) ==
-  claimWakeSkipReason_table[<<parent_state, session_exists, session_open, parent_has_later_active_or_completed_turn, wake_on_failed_parent, has_unacknowledged_notifications>>]
+claimWakeSkipReason(parent_state, session_exists, session_open, parent_has_later_active_or_completed_turn, parent_redrivable, has_unacknowledged_notifications) ==
+  claimWakeSkipReason_table[<<parent_state, session_exists, session_open, parent_has_later_active_or_completed_turn, parent_redrivable, has_unacknowledged_notifications>>]
 
 \* Lean `BackgroundCompletion.completionWakeSkipReason`.
 completionWakeSkipReason_table ==
@@ -715,8 +715,8 @@ completionWakeSkipReason_table ==
                            @@ (<<"interrupted", TRUE, TRUE, TRUE, TRUE, FALSE>> :> "none"
                                @@ <<"interrupted", TRUE, TRUE, TRUE, TRUE, TRUE>> :> "already_consumed"))))))))
 
-completionWakeSkipReason(parent_state, session_exists, session_open, parent_has_later_active_or_completed_turn, wake_on_failed_parent, completion_already_consumed) ==
-  completionWakeSkipReason_table[<<parent_state, session_exists, session_open, parent_has_later_active_or_completed_turn, wake_on_failed_parent, completion_already_consumed>>]
+completionWakeSkipReason(parent_state, session_exists, session_open, parent_has_later_active_or_completed_turn, parent_redrivable, completion_already_consumed) ==
+  completionWakeSkipReason_table[<<parent_state, session_exists, session_open, parent_has_later_active_or_completed_turn, parent_redrivable, completion_already_consumed>>]
 
 \* Lean `BackgroundCompletion.redriveCandidateEligible`.
 redriveCandidateEligible_table ==

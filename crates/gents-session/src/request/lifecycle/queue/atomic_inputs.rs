@@ -485,6 +485,65 @@ async fn background_completion_transaction_attempt(
             .request_doc_id
             .as_deref()
             .context("canonical notification replay has no request binding")?;
+        if doc_id == parent.doc_id {
+            let marker = crate::session::interrupt_marker::read_for_session_in_txn(
+                txn,
+                &parent.node_did,
+                &parent.session_id,
+            )
+            .await?;
+            let parent_ctx = super::super::wake_eligibility::load_parent_wake_context_in_txn(
+                txn,
+                &parent.node_did,
+                &parent.session_id,
+                parent.requester_did.as_deref(),
+                Some(&parent.doc_id),
+                marker.as_ref().map(|m| m.generation),
+            )
+            .await?;
+            let acknowledged =
+                super::super::wake_eligibility::load_acknowledged_notifications_in_txn(
+                    txn,
+                    &parent.node_did,
+                    &parent.session_id,
+                    parent.requester_did.as_deref(),
+                    None,
+                    Some(&parent.doc_id),
+                    None,
+                )
+                .await?;
+            let already_consumed =
+                acknowledged.is_consumed(message_key, u64::from(row.message.sequence));
+            let reason = match super::super::wake_eligibility::completion_wake_disposition(
+                parent_ctx.parent_state,
+                parent_ctx.session_exists,
+                parent_ctx.session_open,
+                parent_ctx.parent_has_later_active_or_completed_turn,
+                parent_ctx.parent_redrivable,
+                already_consumed,
+            ) {
+                super::super::wake_eligibility::CompletionWakeDisposition::SettleWithoutWake(
+                    reason,
+                ) => reason,
+                super::super::wake_eligibility::CompletionWakeDisposition::Wake => {
+                    super::super::wake_eligibility::WakeSkipReason::ParentFailed
+                }
+            };
+            return Ok((
+                EnqueuedBackgroundCompletionInput {
+                    request: None,
+                    #[cfg(any(test, feature = "test-fixtures"))]
+                    message_sequence: row.message.sequence,
+                    created_request: false,
+                    settled_without_wake_reason: Some(reason.settlement_reason().to_owned()),
+                },
+                Some(
+                    gents_store::config_client::session_children::SessionChildTarget::message(
+                        row.doc_id,
+                    ),
+                ),
+            ));
+        }
         use gents_protocol::document_query::{
             fields::agent_request as request, Filter, Query, Selection,
         };
@@ -558,21 +617,39 @@ async fn background_completion_transaction_attempt(
         parent_ctx.session_exists,
         parent_ctx.session_open,
         parent_ctx.parent_has_later_active_or_completed_turn,
-        parent_ctx.wake_on_failed_parent,
+        parent_ctx.parent_redrivable,
         false,
     );
     if let super::super::wake_eligibility::CompletionWakeDisposition::SettleWithoutWake(reason) =
         disposition
     {
+        let (message_sequence, deferred_target) = if parent_ctx.session_exists {
+            let message_sequence =
+                next_append_sequence_in_transaction(txn, &parent.node_did, &parent.session_id)
+                    .await?;
+            let deferred_target = publish_native_tool_notification(
+                txn,
+                parent,
+                &parent.doc_id,
+                message_sequence,
+                message_key,
+                content,
+                native,
+            )
+            .await?;
+            (message_sequence, deferred_target)
+        } else {
+            (0, None)
+        };
         return Ok((
             EnqueuedBackgroundCompletionInput {
                 request: None,
                 #[cfg(any(test, feature = "test-fixtures"))]
-                message_sequence: 0,
+                message_sequence,
                 created_request: false,
                 settled_without_wake_reason: Some(reason.settlement_reason().to_owned()),
             },
-            None,
+            deferred_target,
         ));
     }
 
@@ -717,9 +794,9 @@ async fn background_completion_transaction_attempt(
                     .execute(&super::coalescing::supersede_pending_mutation(
                         lower_doc_id,
                         &parent.node_did,
-                        &request_id,
-                        &doc_id,
+                        Some((&request_id, &doc_id)),
                         "raised to the hop of a later completion",
+                        Some(&now),
                     )?)
                     .await?;
                 if superseded

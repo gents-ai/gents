@@ -1,10 +1,16 @@
+use std::collections::BTreeSet;
+
 use gents::runtime::agent::DocumentRuntimeOptions;
 use gents::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
-use gents_documents::{BashMode, BashTools, HostTools, Tools};
+use gents_documents::{
+    BashMode, BashTools, DesiredStateApplyDocument, DesiredStateApplyPlan, HostTools, Tools,
+};
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamChunk, StreamPlan, StreamResponse,
 };
+use gents_protocol::background_completion::background_completion_notification_message_key;
 use gents_protocol::operations::session::SessionRef;
+use gents_store::collection::Collection;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
 use gents_store::test_support::rows_when;
@@ -24,6 +30,10 @@ fn spawn_bash_chunk(call_id: &str, input: &HeldProcess) -> StreamChunk {
         json!({"argv": ["spawn", "bash"], "options": {"arguments": read_line_args(input)}})
             .to_string(),
     )
+}
+
+fn list_processes_chunk(call_id: &str) -> StreamChunk {
+    StreamChunk::tool_call(call_id, "process", json!({"argv": ["list"]}).to_string())
 }
 
 async fn configure_bg_bash(home: &AgentRuntimeHome, root: &std::path::Path) {
@@ -53,6 +63,63 @@ async fn configure_bg_bash(home: &AgentRuntimeHome, root: &std::path::Path) {
     .await;
 }
 
+async fn configure_execution_limits(
+    home: &AgentRuntimeHome,
+    max_turns: Option<i64>,
+    max_request_retries: Option<i64>,
+) {
+    let node_did = home.home.node_did();
+    let agent_did = home.binding.agent_did.as_str();
+    let execution_id = format!("{agent_did}:execution");
+    let profile_id = format!("{agent_did}:inference");
+    let mut execution = json!({
+        "node_did": node_did,
+        "execution_id": execution_id,
+    });
+    if let Some(max_turns) = max_turns {
+        execution["max_turns"] = json!(max_turns);
+    }
+    if let Some(max_request_retries) = max_request_retries {
+        execution["max_request_retries"] = json!(max_request_retries);
+    }
+    let backend_id = format!("{agent_did}:backend");
+    let profile = json!({
+        "node_did": node_did,
+        "profile_id": profile_id,
+        "backend_id": backend_id,
+        "model_name": "default",
+        "execution_id": execution_id,
+    });
+    let plan = DesiredStateApplyPlan::new(vec![
+        DesiredStateApplyDocument {
+            collection: Collection::InferenceExecution,
+            add: execution.clone(),
+            update: execution,
+        },
+        DesiredStateApplyDocument {
+            collection: Collection::InferenceProfile,
+            add: profile.clone(),
+            update: profile,
+        },
+    ])
+    .unwrap();
+    home.home
+        .user_access
+        .transact_signed_conflict_rebuild("test.bg_wake.execution_limits", |txn| {
+            let plan = &plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+}
+
 async fn boot_bg_runtime(home: &AgentRuntimeHome, root: &std::path::Path) -> BootedRuntime {
     configure_bg_bash(home, root).await;
     let runtime = BootedRuntime::boot(
@@ -77,10 +144,12 @@ async fn boot_bg_runtime(home: &AgentRuntimeHome, root: &std::path::Path) -> Boo
     runtime
 }
 
-/// When a parent request starts a background tool and then fails permanently,
-/// the background tool completion settles durably without a wake, is surfaced
-/// by `sessions show` (`outstanding_background_work`), and an explicit
-/// interactive resume re-enables wakes cleanly.
+/// When a parent request starts a background tool and then fails on a turn
+/// limit (`MaxTurnError`), the background tool completion publishes its
+/// durable notification without a wake, is surfaced by `sessions show`
+/// (`outstanding_background_work`), is actually visible to the model when
+/// explicit `--continue` resumes, disappears from `outstanding_background_work`
+/// after `--continue`, and subsequent background children wake cleanly.
 #[nuclei::test(threads = 2)]
 async fn failed_parent_settles_background_completion_without_wake_and_sessions_show_lists_it() {
     let root = tempfile::tempdir().unwrap();
@@ -91,7 +160,7 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
     let mut child_after_fail = HeldProcess::new(&first_dir).await;
     let mut child_after_resume = HeldProcess::new(&resume_dir).await;
 
-    let fail_marker = "spawn-then-fail-parent";
+    let fail_marker = "spawn-then-max-turn-parent";
     let resume_marker = "explicit-continue-resume";
     let backend = ScriptedBackend::start_with_plans(
         "default",
@@ -120,7 +189,9 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
                         fail_marker,
                         vec![spawn_bash_chunk("spawn-bg-1", &child_after_fail)],
                     ),
-                    StreamResponse::bad_request("permanent provider error"),
+                    // Second tool-calling turn exhausts `max_turns = 2` -> `MaxTurnError`.
+                    StreamResponse::streams(fail_marker, vec![list_processes_chunk("list-bg-1")]),
+                    StreamResponse::completes(fail_marker, ["unreachable past max turns"]),
                 ],
             ),
         ],
@@ -136,6 +207,7 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
         Some(gents_loop::openai_wire::OpenAiWireApi::Responses),
     )
     .await;
+    configure_execution_limits(&home, Some(2), None).await;
     let runtime = boot_bg_runtime(&home, root.path()).await;
 
     let session_id = "failed-parent-session";
@@ -149,15 +221,22 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
         .await;
 
     let req_query = format!(
-        r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ _docID lifecycle_state }} }}"#,
+        r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ _docID lifecycle_state failure_reason }} }}"#,
         escape_graphql_string(&parent_doc)
     );
-    rows_when(&home.home.user_access, "AgentRequest", &req_query, |data| {
+    let parent_row = rows_when(&home.home.user_access, "AgentRequest", &req_query, |data| {
         data["AgentRequest"][0]["lifecycle_state"].as_str() == Some("failed")
     })
     .await;
+    let failure_reason = parent_row["AgentRequest"][0]["failure_reason"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        failure_reason.contains("MaxTurnError"),
+        "parent must fail on turn limit (`MaxTurnError`), got: {failure_reason}"
+    );
 
-    // Release the background child AFTER the parent has failed.
+    // Release the background child AFTER the parent has failed on MaxTurnError.
     child_after_fail.release_line().await;
 
     let tool_query = format!(
@@ -180,11 +259,13 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
         },
     )
     .await;
-    assert_eq!(settled["AgentToolCall"].as_array().unwrap().len(), 1);
+    let child1_rows = settled["AgentToolCall"].as_array().unwrap();
+    assert_eq!(child1_rows.len(), 1);
+    let child1_doc_id = child1_rows[0]["_docID"].as_str().unwrap().to_owned();
 
     // Zero scheduled wake requests exist for this failed session.
     let wakes_query = format!(
-        r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{}" }}, execution_origin: {{ _eq: "scheduled" }} }}) {{ _docID request_id lifecycle_state failure_reason }} }}"#,
+        r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{}" }}, execution_origin: {{ _eq: "scheduled" }} }}) {{ _docID request_id lifecycle_state failure_reason background_completion_notification_keys_json }} }}"#,
         escape_graphql_string(session_id)
     );
     let wakes = home.home.user_access.read_data(&wakes_query).await;
@@ -194,21 +275,23 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
     );
 
     // `sessions show` surfaces the settled background completion.
-    let entry = gents_session::operations::session::get(
-        &home.home.user_access,
-        &SessionRef {
-            node_did: runtime.node_did().to_owned(),
-            session_id: session_id.to_owned(),
-            requester_did: Some(home.home.user.did().to_owned()),
-        },
-    )
-    .await
-    .expect("sessions show entry");
+    let session_ref = SessionRef {
+        node_did: runtime.node_did().to_owned(),
+        session_id: session_id.to_owned(),
+        requester_did: Some(home.home.user.did().to_owned()),
+    };
+    let entry = gents_session::operations::session::get(&home.home.user_access, &session_ref)
+        .await
+        .expect("sessions show entry");
     assert_eq!(
         entry.outstanding_background_work.len(),
         1,
         "{:?}",
         entry.outstanding_background_work
+    );
+    assert_eq!(
+        entry.outstanding_background_work[0].tool_call_doc_id,
+        child1_doc_id
     );
     assert_eq!(
         entry.outstanding_background_work[0]
@@ -217,7 +300,8 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
         Some("not resumed: the parent request failed")
     );
 
-    // Explicit interactive `--continue` resumes cleanly and its new background child wakes!
+    // Explicit interactive `--continue` resumes cleanly, sees child 1's durable
+    // notification in its provider input, and its new background child wakes.
     let resume_doc = home
         .submit_request(
             &home.binding.agent_did,
@@ -248,6 +332,36 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
         "resume request should complete cleanly: {resume_row}"
     );
 
+    // Verify no data loss: `--continue` received child 1's durable completion
+    // notification (both tool call id and stdout `"settled"`).
+    let resume_bodies: Vec<String> = backend
+        .observed_completion_bodies()
+        .into_iter()
+        .map(|body| body.to_string())
+        .filter(|body| body.contains(resume_marker))
+        .collect();
+    assert!(
+        resume_bodies
+            .iter()
+            .any(|body| body.contains("spawn-bg-1") && body.contains("settled")),
+        "resumed `--continue` turn must observe child 1's background result in transcript: {resume_bodies:?}"
+    );
+
+    // Once `--continue` has resumed the session, child 1's settled row is no
+    // longer reported as outstanding (only the still-running child 2 is).
+    let post_resume_entry =
+        gents_session::operations::session::get(&home.home.user_access, &session_ref)
+            .await
+            .expect("sessions show after resume");
+    assert!(
+        post_resume_entry
+            .outstanding_background_work
+            .iter()
+            .all(|item| item.tool_call_doc_id != child1_doc_id),
+        "settled child 1 must be excluded after --continue resumes: {:?}",
+        post_resume_entry.outstanding_background_work
+    );
+
     child_after_resume.release_line().await;
     let wake_row = rows_when(
         &home.home.user_access,
@@ -268,6 +382,181 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
         wake_row["AgentRequest"][0]["lifecycle_state"].as_str(),
         Some("completed"),
         "wake after explicit resume must complete cleanly: {wake_row}"
+    );
+
+    // Confirm no duplicate wake is created for child 1 (already consumed by `--continue`).
+    let final_entry = gents_session::operations::session::get(&home.home.user_access, &session_ref)
+        .await
+        .expect("sessions show after wake");
+    assert!(
+        final_entry.outstanding_background_work.is_empty(),
+        "no outstanding background work should remain: {:?}",
+        final_entry.outstanding_background_work
+    );
+
+    let _ = runtime.shutdown().await;
+    backend.shutdown().await;
+}
+
+/// When a background wake W1 spawns a background tool C2 and then W1 fails
+/// while retry budget remains (`parentRedrivable = true`), C2's completion is
+/// NOT dropped as `parentFailed`; a wake still runs and delivers both C1 and C2.
+#[nuclei::test(threads = 2)]
+async fn redrivable_failed_wake_parent_does_not_drop_child_completions() {
+    let root = tempfile::tempdir().unwrap();
+    let c1_dir = root.path().join("redrivable-c1");
+    let c2_dir = root.path().join("redrivable-c2");
+    nuclei::fs::create_dir(&c1_dir).await.unwrap();
+    nuclei::fs::create_dir(&c2_dir).await.unwrap();
+    let mut child_1 = HeldProcess::new(&c1_dir).await;
+    let mut child_2 = HeldProcess::new(&c2_dir).await;
+
+    let parent_marker = "redrivable-wake-parent";
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        vec![
+            // W1 spawns child 2 then fails (holding retry budget); W2 completes
+            // and delivers both C1 and C2.
+            StreamPlan::new(
+                "Review the background execution results above",
+                vec![
+                    StreamResponse::streams("w1", vec![spawn_bash_chunk("spawn-c2", &child_2)]),
+                    StreamResponse::bad_request("provider error on wake 1"),
+                    StreamResponse::completes("wake-2-delivered", ["delivered c1 and c2"]),
+                ],
+            ),
+            // Interactive parent launches child 1 and completes.
+            StreamPlan::new(
+                parent_marker,
+                vec![
+                    StreamResponse::streams(
+                        parent_marker,
+                        vec![spawn_bash_chunk("spawn-c1", &child_1)],
+                    ),
+                    StreamResponse::completes(parent_marker, ["launched c1"]),
+                ],
+            ),
+        ],
+    )
+    .unwrap();
+
+    let home = AgentRuntimeHome::start_with_wire_api(
+        "bg-wake-redrivable-parent",
+        None,
+        backend.endpoint(),
+        1,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+        Some(gents_loop::openai_wire::OpenAiWireApi::Responses),
+    )
+    .await;
+    configure_execution_limits(&home, None, Some(2)).await;
+    let runtime = boot_bg_runtime(&home, root.path()).await;
+
+    let session_id = "redrivable-wake-session";
+    let parent_doc = home
+        .submit_request(
+            &home.binding.agent_did,
+            "parent-redrive-req",
+            session_id,
+            parent_marker,
+        )
+        .await;
+
+    let parent_query = format!(
+        r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ _docID lifecycle_state }} }}"#,
+        escape_graphql_string(&parent_doc)
+    );
+    rows_when(
+        &home.home.user_access,
+        "AgentRequest",
+        &parent_query,
+        |data| data["AgentRequest"][0]["lifecycle_state"].as_str() == Some("completed"),
+    )
+    .await;
+
+    // Release child 1 -> wake W1 runs, spawns child 2, and fails with retry budget left.
+    child_1.release_line().await;
+
+    let wakes_query = format!(
+        r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{}" }}, execution_origin: {{ _eq: "scheduled" }} }}, order: [{{ created_at: ASC }}, {{ request_id: ASC }}]) {{ _docID request_id lifecycle_state failure_reason background_completion_notification_keys_json }} }}"#,
+        escape_graphql_string(session_id)
+    );
+    rows_when(
+        &home.home.user_access,
+        "AgentRequest",
+        &wakes_query,
+        |data| {
+            data["AgentRequest"].as_array().is_some_and(|rows| {
+                rows.iter()
+                    .any(|row| row["lifecycle_state"].as_str() == Some("failed"))
+            })
+        },
+    )
+    .await;
+
+    // Release child 2 AFTER W1 has failed (W1 still holds retry budget = 2).
+    child_2.release_line().await;
+
+    let tools_query = format!(
+        r#"{{ AgentToolCall(filter: {{ session_id: {{ _eq: "{}" }}, await_mode: {{ _eq: "background" }} }}) {{ _docID tool_call_id status completion_notification_delivered_at }} }}"#,
+        escape_graphql_string(session_id)
+    );
+    let tools = rows_when(
+        &home.home.user_access,
+        "AgentToolCall",
+        &tools_query,
+        |data| {
+            data["AgentToolCall"].as_array().is_some_and(|rows| {
+                rows.len() == 2
+                    && rows.iter().all(|row| {
+                        row["status"].as_str() == Some("completed")
+                            && row["completion_notification_delivered_at"].is_string()
+                    })
+            })
+        },
+    )
+    .await;
+    let expected_keys: BTreeSet<String> = tools["AgentToolCall"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            background_completion_notification_message_key(row["_docID"].as_str().unwrap(), "tool")
+        })
+        .collect();
+    assert_eq!(expected_keys.len(), 2);
+
+    // A successor wake must complete and acknowledge BOTH child 1 and child 2.
+    let wakes = rows_when(
+        &home.home.user_access,
+        "AgentRequest",
+        &wakes_query,
+        |data| {
+            data["AgentRequest"].as_array().is_some_and(|rows| {
+                rows.iter()
+                    .any(|row| row["lifecycle_state"].as_str() == Some("completed"))
+            })
+        },
+    )
+    .await;
+    let completed_wake = wakes["AgentRequest"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["lifecycle_state"].as_str() == Some("completed"))
+        .expect("completed wake");
+    let receipt_keys: BTreeSet<String> =
+        gents_session::request::lifecycle::notification_receipt_keys(
+            completed_wake["background_completion_notification_keys_json"]
+                .as_str()
+                .expect("completed wake receipt"),
+        )
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert_eq!(
+        receipt_keys, expected_keys,
+        "redrivable failed wake parent must not drop either C1 or C2"
     );
 
     let _ = runtime.shutdown().await;
@@ -484,8 +773,11 @@ async fn interrupted_parent_settles_background_completion_without_wake() {
     backend.shutdown().await;
 }
 
-/// A healthy parent with 3 background children wakes promptly once the
-/// children finish and never dispatches duplicate wakes.
+/// A healthy parent spawns 3 background children; their completion wakes the
+/// session promptly and delegates a verifier background child; every one of
+/// the 4 notification keys is newly delivered by exactly one completed wake,
+/// and a subsequent interactive follow-up produces zero duplicate wakes for the
+/// already-consumed results.
 #[nuclei::test(threads = 2)]
 async fn multiple_background_children_coalesce_into_timely_wake_without_duplicates() {
     let root = tempfile::tempdir().unwrap();
@@ -498,24 +790,43 @@ async fn multiple_background_children_coalesce_into_timely_wake_without_duplicat
         chunks.push(spawn_bash_chunk(&format!("spawn-multi-{idx}"), &child));
         children.push(child);
     }
+    let verifier_dir = root.path().join("child-verifier");
+    nuclei::fs::create_dir(&verifier_dir).await.unwrap();
+    let mut verifier = HeldProcess::new(&verifier_dir).await;
 
     let marker = "spawn-three-background-children";
+    let followup_marker = "interactive-after-consumed-results";
     let backend = ScriptedBackend::start_with_plans(
         "default",
         vec![
+            StreamPlan::new(
+                followup_marker,
+                vec![StreamResponse::completes(
+                    followup_marker,
+                    ["confirmed all already consumed"],
+                )],
+            ),
+            // First wake delegates the verifier child; subsequent wakes (for
+            // remaining children and the verifier) complete cleanly.
+            StreamPlan::new(
+                "Review the background execution results above",
+                vec![
+                    StreamResponse::streams(
+                        "delegate-verifier",
+                        vec![spawn_bash_chunk("spawn-verifier", &verifier)],
+                    ),
+                    StreamResponse::completes("delegate-verifier-done", ["verifier delegated"]),
+                    StreamResponse::completes("wake-2", ["verifier or child batch done"]),
+                    StreamResponse::completes("wake-3", ["remaining batch done"]),
+                    StreamResponse::completes("wake-4", ["all done"]),
+                ],
+            ),
             StreamPlan::new(
                 marker,
                 vec![
                     StreamResponse::streams(marker, chunks),
                     StreamResponse::completes(marker, ["all 3 children launched"]),
                 ],
-            ),
-            StreamPlan::new(
-                "Review the background execution results above",
-                vec![StreamResponse::completes(
-                    "multi-wake",
-                    ["received all background results"],
-                )],
             ),
         ],
     )
@@ -553,17 +864,37 @@ async fn multiple_background_children_coalesce_into_timely_wake_without_duplicat
         child.release_line().await;
     }
 
-    let tool_query = format!(
-        r#"{{ AgentToolCall(filter: {{ session_id: {{ _eq: "{}" }}, await_mode: {{ _eq: "background" }} }}) {{ _docID status completion_notification_delivered_at }} }}"#,
+    // Wait until the wake has delegated the verifier background child (4th background tool call).
+    let verifier_spawn_query = format!(
+        r#"{{ AgentToolCall(filter: {{ session_id: {{ _eq: "{}" }}, await_mode: {{ _eq: "background" }} }}) {{ _docID lifecycle_state }} }}"#,
         escape_graphql_string(session_id)
     );
     rows_when(
         &home.home.user_access,
         "AgentToolCall",
+        &verifier_spawn_query,
+        |data| {
+            data["AgentToolCall"]
+                .as_array()
+                .is_some_and(|rows| rows.len() == 4)
+        },
+    )
+    .await;
+
+    // Release the verifier child and wait for all 4 background tool calls to complete.
+    verifier.release_line().await;
+
+    let tool_query = format!(
+        r#"{{ AgentToolCall(filter: {{ session_id: {{ _eq: "{}" }}, await_mode: {{ _eq: "background" }} }}) {{ _docID tool_call_id status completion_notification_delivered_at }} }}"#,
+        escape_graphql_string(session_id)
+    );
+    let all_tools = rows_when(
+        &home.home.user_access,
+        "AgentToolCall",
         &tool_query,
         |data| {
             data["AgentToolCall"].as_array().is_some_and(|rows| {
-                rows.len() == 3
+                rows.len() == 4
                     && rows.iter().all(|row| {
                         row["status"].as_str() == Some("completed")
                             && row["completion_notification_delivered_at"].is_string()
@@ -572,25 +903,127 @@ async fn multiple_background_children_coalesce_into_timely_wake_without_duplicat
         },
     )
     .await;
+    let expected_keys: BTreeSet<String> = all_tools["AgentToolCall"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            background_completion_notification_message_key(row["_docID"].as_str().unwrap(), "tool")
+        })
+        .collect();
+    assert_eq!(expected_keys.len(), 4);
 
     let wakes_query = format!(
-        r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{}" }}, execution_origin: {{ _eq: "scheduled" }} }}) {{ _docID request_id lifecycle_state failure_reason }} }}"#,
+        r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{}" }}, execution_origin: {{ _eq: "scheduled" }} }}, order: [{{ created_at: ASC }}, {{ request_id: ASC }}]) {{ _docID request_id lifecycle_state failure_reason background_completion_notification_keys_json }} }}"#,
         escape_graphql_string(session_id)
     );
-    rows_when(
+    let wakes = rows_when(
         &home.home.user_access,
         "AgentRequest",
         &wakes_query,
         |data| {
-            data["AgentRequest"].as_array().is_some_and(|rows| {
-                !rows.is_empty()
-                    && rows
-                        .iter()
-                        .all(|row| row["lifecycle_state"].as_str() == Some("completed"))
-            })
+            let Some(rows) = data["AgentRequest"].as_array() else {
+                return false;
+            };
+            if rows.is_empty()
+                || !rows.iter().all(|row| {
+                    matches!(
+                        row["lifecycle_state"].as_str(),
+                        Some("completed" | "superseded" | "failed" | "interrupted" | "dead")
+                    )
+                })
+            {
+                return false;
+            }
+            let covered: BTreeSet<String> = rows
+                .iter()
+                .filter(|row| row["lifecycle_state"].as_str() == Some("completed"))
+                .filter_map(|row| row["background_completion_notification_keys_json"].as_str())
+                .flat_map(|json| {
+                    gents_session::request::lifecycle::notification_receipt_keys(json)
+                        .unwrap_or_default()
+                })
+                .collect();
+            expected_keys.is_subset(&covered)
         },
     )
     .await;
+
+    // Verify every wake settled cleanly (completed or superseded by coalescing),
+    // every completed wake delivered a strictly non-empty set of newly
+    // acknowledged notification keys (zero duplicate wakes for already-consumed
+    // completions), and every expected notification key was newly acknowledged
+    // by exactly one completed wake.
+    let wake_rows = wakes["AgentRequest"].as_array().unwrap();
+    for wake in wake_rows {
+        let state = wake["lifecycle_state"].as_str().unwrap_or_default();
+        assert!(
+            matches!(state, "completed" | "superseded"),
+            "unexpected wake terminal state: {wake_rows:?}"
+        );
+    }
+    let completed_wakes: Vec<&Value> = wake_rows
+        .iter()
+        .filter(|row| row["lifecycle_state"].as_str() == Some("completed"))
+        .collect();
+    let mut newly_delivered_count = rapidhash::RapidHashMap::<String, usize>::default();
+    let mut seen_so_far = BTreeSet::<String>::new();
+    for wake in &completed_wakes {
+        let receipt_keys = gents_session::request::lifecycle::notification_receipt_keys(
+            wake["background_completion_notification_keys_json"]
+                .as_str()
+                .expect("completed wake receipt"),
+        )
+        .unwrap();
+        let newly_delivered: Vec<String> = receipt_keys
+            .into_iter()
+            .filter(|key| seen_so_far.insert(key.clone()))
+            .collect();
+        assert!(
+            !newly_delivered.is_empty(),
+            "completed wake {} delivered zero newly-unacknowledged notifications (duplicate wake): {wake_rows:?}",
+            wake["request_id"]
+        );
+        for key in newly_delivered {
+            *newly_delivered_count.entry(key).or_default() += 1;
+        }
+    }
+    for key in &expected_keys {
+        assert_eq!(
+            newly_delivered_count.get(key).copied(),
+            Some(1),
+            "notification {key} must be newly acknowledged by exactly one completed wake: {newly_delivered_count:?}"
+        );
+    }
+
+    // Already-consumed results: an interactive follow-up completes cleanly and
+    // triggers zero additional scheduled wakes.
+    let wake_count_before = wake_rows.len();
+    let followup_doc = home
+        .submit_request(
+            &home.binding.agent_did,
+            "followup-after-consumed",
+            session_id,
+            followup_marker,
+        )
+        .await;
+    let followup_query = format!(
+        r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ _docID lifecycle_state }} }}"#,
+        escape_graphql_string(&followup_doc)
+    );
+    rows_when(
+        &home.home.user_access,
+        "AgentRequest",
+        &followup_query,
+        |data| data["AgentRequest"][0]["lifecycle_state"].as_str() == Some("completed"),
+    )
+    .await;
+    let wakes_after = home.home.user_access.read_data(&wakes_query).await;
+    assert_eq!(
+        wakes_after["AgentRequest"].as_array().unwrap().len(),
+        wake_count_before,
+        "already-consumed completions must not trigger any additional wake: {wakes_after}"
+    );
 
     let _ = runtime.shutdown().await;
     backend.shutdown().await;

@@ -1143,9 +1143,12 @@ mod tests {
         let replacement = crate::request::lifecycle::queue::supersede_pending_mutation(
             &original_doc_id,
             signed_home.node_did(),
-            successor.lifecycle.request().request_id.as_str(),
-            &successor_doc_id,
+            Some((
+                successor.lifecycle.request().request_id.as_str(),
+                &successor_doc_id,
+            )),
             crate::request::lifecycle::queue::REPLACED_REASON,
+            None,
         )
         .expect("a pending request can be replaced");
         let superseded = original

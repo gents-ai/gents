@@ -119,48 +119,20 @@ async fn seed_wake_notification_message(
     suffix: &str,
     sequence: u32,
 ) -> String {
-    let key = gents_protocol::background_completion::background_completion_notification_message_key(
-        suffix, "tool",
-    );
-    let node_did = actors.node_did();
-    let created_at = chrono::Utc::now().to_rfc3339();
-    let mutation = format!(
-        r#"mutation {{
-            create_AgentMessage(input: {{
-                message_key: "{}",
-                session_id: "{}",
-                node_did: "{}",
-                requester_did: "{}",
-                request_doc_id: "{}",
-                sequence: {sequence},
-                role: "user",
-                created_at: "{}"
-            }}) {{ _docID }}
-        }}"#,
-        gents_store::graphql::escape_graphql_string(&key),
-        gents_store::graphql::escape_graphql_string(session_id),
-        gents_store::graphql::escape_graphql_string(node_did),
-        gents_store::graphql::escape_graphql_string(actors.agent().did()),
-        gents_store::graphql::escape_graphql_string(wake_doc_id),
-        gents_store::graphql::escape_graphql_string(&created_at),
-    );
-    let created = actors
-        .agent_access
-        .write("test.seed_wake_notification", &mutation)
-        .await
-        .expect("seed wake notification message");
-    let doc_id = gents_store::graphql::created_doc_id(&created, "AgentMessage").unwrap();
     let agent_did = identity::Did::new(actors.agent().did()).unwrap();
-    gents_store::config_client::session_children::publish_session_children_with_access(
+    let created_at = chrono::Utc::now().to_rfc3339();
+    gents_session::test_support::seed_wake_notification_message(
         &actors.agent_access,
-        node_did,
+        actors.node_did(),
         &agent_did,
         session_id,
-        &[gents_store::config_client::session_children::SessionChildTarget::message(&doc_id)],
+        Some(actors.agent().did()),
+        wake_doc_id,
+        suffix,
+        sequence,
+        &created_at,
     )
     .await
-    .expect("link wake notification to session");
-    key
 }
 
 /// A failed scheduled background-completion wake of `actors`' Agent, its

@@ -156,10 +156,6 @@ where
         let result = work.await;
 
         match result {
-            Ok(HandleRequestOutcome::SettledWithoutInference) => {
-                record_current_request_outcome("superseded");
-                OwnedWorkOutcome::SettledWithoutInference
-            }
             Ok(HandleRequestOutcome::Completed) => {
                 record_current_request_outcome("completed");
                 if lifecycle.natural_finish_completed() {
@@ -352,7 +348,6 @@ pub(super) struct OwnedWorkScope<'a> {
 pub(super) enum OwnedWorkOutcome {
     Interrupted(RequestInterruptionSource),
     Parked,
-    SettledWithoutInference,
     UncertainParking(anyhow::Error),
     Observed {
         observation: gents_tools::task_hooks::TaskAgentResult,
@@ -379,7 +374,6 @@ impl OwnedWorkOutcome {
     pub(super) fn observation(&self) -> gents_tools::task_hooks::TaskAgentResult {
         match self {
             Self::Interrupted(_) => gents_tools::task_hooks::TaskAgentResult::Cancelled,
-            Self::SettledWithoutInference => gents_tools::task_hooks::TaskAgentResult::Success,
             Self::Parked | Self::UncertainParking(_) => {
                 gents_tools::task_hooks::TaskAgentResult::Parked
             }

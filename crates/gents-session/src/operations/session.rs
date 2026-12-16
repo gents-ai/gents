@@ -130,16 +130,18 @@ async fn load_outstanding_background_work(
     access: &ConfigAccess,
     session: &AgentSession,
 ) -> Result<Vec<OutstandingBackgroundWork>, SessionOperationError> {
+    use gents_protocol::background_completion::CompletionDelivery;
     use gents_protocol::document_query::{
-        fields::agent_tool_call as fields, session_scope, Filter, Query, Selection,
+        fields::agent_request as request_fields, fields::agent_tool_call as fields, session_scope,
+        Filter, Query, Selection,
     };
-    const SETTLED_WITHOUT_WAKE_PREFIX: &str = "settledWithoutWake:";
 
     let query = Query::select(
         Selection::doc_id()
             .field(fields::TOOL_CALL_ID)
             .field(fields::TOOL_NAME)
             .field(fields::REQUEST_ID)
+            .field(fields::REQUEST_DOC_ID)
             .field(fields::LIFECYCLE_STATE)
             .field(fields::STATUS)
             .field(fields::STARTED_AT)
@@ -156,7 +158,9 @@ async fn load_outstanding_background_work(
         .read(&query)
         .await
         .map_err(SessionOperationError::passthrough_error)?;
-    let mut items = Vec::new();
+
+    let mut candidates = Vec::new();
+    let mut has_settled = false;
     for row in response
         .pointer("/data/AgentToolCall")
         .and_then(serde_json::Value::as_array)
@@ -167,28 +171,114 @@ async fn load_outstanding_background_work(
         let status = row["status"].as_str().unwrap_or_default();
         let is_active = gents_protocol::tool_call::ToolCallState::from_persisted(lifecycle_state)
             .is_some_and(|state| !state.is_terminal());
-        let is_pending_delivery = status.starts_with("completionPending");
-        let settlement_reason = status
-            .strip_prefix(SETTLED_WITHOUT_WAKE_PREFIX)
-            .map(str::to_owned);
+        let delivery = CompletionDelivery::parse(status);
+        let is_pending_delivery = matches!(delivery, Some(CompletionDelivery::Pending { .. }));
+        let settlement_reason = match delivery {
+            Some(CompletionDelivery::SettledWithoutWake { reason }) => Some(reason.to_owned()),
+            _ => None,
+        };
         if !is_active && !is_pending_delivery && settlement_reason.is_none() {
             continue;
         }
         let Some(tool_call_doc_id) = row["_docID"].as_str() else {
             continue;
         };
-        items.push(OutstandingBackgroundWork {
-            tool_call_doc_id: tool_call_doc_id.to_owned(),
-            tool_call_id: row["tool_call_id"].as_str().unwrap_or_default().to_owned(),
-            tool_name: row["tool_name"].as_str().unwrap_or_default().to_owned(),
-            request_id: row["request_id"].as_str().unwrap_or_default().to_owned(),
-            lifecycle_state: lifecycle_state.to_owned(),
-            status: status.to_owned(),
-            settlement_reason,
-            started_at: row["started_at"].as_str().map(str::to_owned),
-            completed_at: row["completed_at"].as_str().map(str::to_owned),
-        });
+        if settlement_reason.is_some() {
+            has_settled = true;
+        }
+        let parent_doc_id = row["request_doc_id"].as_str().map(str::to_owned);
+        candidates.push((
+            parent_doc_id,
+            OutstandingBackgroundWork {
+                tool_call_doc_id: tool_call_doc_id.to_owned(),
+                tool_call_id: row["tool_call_id"].as_str().unwrap_or_default().to_owned(),
+                tool_name: row["tool_name"].as_str().unwrap_or_default().to_owned(),
+                request_id: row["request_id"].as_str().unwrap_or_default().to_owned(),
+                lifecycle_state: lifecycle_state.to_owned(),
+                status: status.to_owned(),
+                settlement_reason,
+                started_at: row["started_at"].as_str().map(str::to_owned),
+                completed_at: row["completed_at"].as_str().map(str::to_owned),
+            },
+        ));
     }
+
+    if !has_settled {
+        return Ok(candidates.into_iter().map(|(_, item)| item).collect());
+    }
+
+    let req_query = Query::select(
+        Selection::doc_id()
+            .field(request_fields::REQUEST_ID)
+            .field(request_fields::PURPOSE)
+            .field(request_fields::EXECUTION_ORIGIN)
+            .field(request_fields::LIFECYCLE_STATE)
+            .field(request_fields::CREATED_AT),
+    )
+    .filter(session_scope(
+        &session.node_did,
+        &session.session_id,
+        session.requester_did.as_deref(),
+    ))
+    .render();
+    let req_response = access
+        .read(&req_query)
+        .await
+        .map_err(SessionOperationError::passthrough_error)?;
+    let req_rows = req_response
+        .pointer("/data/AgentRequest")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    let mut parent_order = RapidHashMap::<String, (String, String)>::new();
+    let mut resumed_interactive = Vec::<(String, String, String)>::new();
+    for row in &req_rows {
+        let Some(doc_id) = row["_docID"].as_str() else {
+            continue;
+        };
+        let Some(created_at) = row["created_at"].as_str() else {
+            continue;
+        };
+        let request_id = row["request_id"].as_str().unwrap_or_default();
+        parent_order.insert(
+            doc_id.to_owned(),
+            (created_at.to_owned(), request_id.to_owned()),
+        );
+        let is_normal = row["purpose"].as_str().is_none_or(|p| p == "normal");
+        let is_interactive = row["execution_origin"].as_str() == Some("interactive");
+        let is_active_or_completed = row["lifecycle_state"].as_str().is_some_and(|s| {
+            crate::request::lifecycle::wake_eligibility::ACTIVE_OR_COMPLETED_INTERACTIVE_STATES
+                .contains(&s)
+        });
+        if is_normal && is_interactive && is_active_or_completed {
+            resumed_interactive.push((
+                doc_id.to_owned(),
+                created_at.to_owned(),
+                request_id.to_owned(),
+            ));
+        }
+    }
+
+    let items = candidates
+        .into_iter()
+        .filter(|(parent_doc_id, item)| {
+            if item.settlement_reason.is_none() {
+                return true;
+            }
+            let Some(parent_doc_id) = parent_doc_id.as_deref() else {
+                return true;
+            };
+            let Some((parent_at, parent_req_id)) = parent_order.get(parent_doc_id) else {
+                return true;
+            };
+            !resumed_interactive.iter().any(|(doc_id, at, req_id)| {
+                doc_id != parent_doc_id
+                    && (at > parent_at || (at == parent_at && req_id > parent_req_id))
+            })
+        })
+        .map(|(_, item)| item)
+        .collect();
     Ok(items)
 }
 

@@ -283,29 +283,6 @@ where
                 Err(error) => return Err(error),
             };
 
-            if !resume_from_history
-                && gents_session::request::lifecycle::is_background_completion_request(
-                    &request.input,
-                )
-                && prepared.wake_notifications.is_empty()
-            {
-                tracing::info!(
-                    request_id = %request.request_id,
-                    session_id = %request.session_id,
-                    "settling background completion wake without inference: no unacknowledged notifications remain"
-                );
-                let reason = gents_session::request::lifecycle::wake_eligibility::WakeSkipReason::AlreadyConsumed
-                    .settlement_reason();
-                lifecycle
-                    .terminalize_owned(
-                        gents_session::request::lifecycle::RequestTerminalOutcome::Superseded,
-                        gents_protocol::output::TerminalOutput::NoMessage,
-                        Some(reason),
-                    )
-                    .await?;
-                return Ok(HandleRequestOutcome::SettledWithoutInference);
-            }
-
             let inference_agent_did = lifecycle.agent_did().to_string();
             let inference_backend_id = lifecycle.backend_id().to_string();
             let result = self

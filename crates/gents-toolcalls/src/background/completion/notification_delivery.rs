@@ -1,7 +1,7 @@
 use super::*;
-use crate::call::lifecycle::completion_delivery::{owes_completion_delivery, CompletionDelivery};
 use gents_protocol::background_completion::{
-    background_completion_notification_message_key, BACKGROUND_COMPLETION_WAKE_PROMPT,
+    background_completion_notification_message_key, owes_completion_delivery, CompletionDelivery,
+    BACKGROUND_COMPLETION_WAKE_PROMPT,
 };
 use gents_protocol::rendering::{
     replay_tool_completion_presentation, tool_completion_presentation,

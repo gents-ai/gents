@@ -822,11 +822,11 @@ theorem acknowledgement_projection_has_no_partial_crash_state :
 A terminal background tool does not unconditionally enqueue or execute a wake
 turn. If its session no longer exists or is closed/archived, if the completion
 was already consumed, or if its parent request ended in `failed`, `dead`, or
-`interrupted` without a later explicit resume (or explicit opt-in for failed
-parents), the completion settles durably without waking the session. A wake
-queued while the parent was still processing undergoes the same check at claim
-time so a later parent failure or notification consumption retires the pending
-wake instead of starting an inference turn.
+`interrupted` without a later explicit resume (and, for failed wakes, without
+remaining retry budget), the completion settles durably without waking the
+session. A wake queued while the parent was still processing undergoes the same
+check at claim time so a later parent failure or notification consumption
+retires the pending wake instead of starting an inference turn.
 -/
 
 inductive WakeSkipReason where
@@ -847,13 +847,15 @@ def CompletionWakeDisposition.skipReason : CompletionWakeDisposition → Option 
   | .settleWithoutWake reason => some reason
 
 /-- Authoritative wake eligibility decision when a background completion is
-delivered inside the atomic notification transaction. -/
+delivered inside the atomic notification transaction. A failed wake parent that
+still holds retry budget (`parentRedrivable`) stays eligible so pending or
+newly arriving completions are not dropped before redrive. -/
 def completionWakeDisposition
     (parentState : RequestState)
     (sessionExists : Bool)
     (sessionOpen : Bool)
     (parentHasLaterActiveOrCompletedTurn : Bool)
-    (wakeOnFailedParent : Bool)
+    (parentRedrivable : Bool)
     (completionAlreadyConsumed : Bool) : CompletionWakeDisposition :=
   if !sessionExists then
     .settleWithoutWake .sessionMissing
@@ -864,7 +866,7 @@ def completionWakeDisposition
   else if parentState == .interrupted && !parentHasLaterActiveOrCompletedTurn then
     .settleWithoutWake .parentInterrupted
   else if (parentState == .failed || parentState == .dead) &&
-      !parentHasLaterActiveOrCompletedTurn && !wakeOnFailedParent then
+      !parentHasLaterActiveOrCompletedTurn && !parentRedrivable then
     .settleWithoutWake .parentFailed
   else
     .wake
@@ -874,10 +876,10 @@ def completionWakeSkipReason
     (sessionExists : Bool)
     (sessionOpen : Bool)
     (parentHasLaterActiveOrCompletedTurn : Bool)
-    (wakeOnFailedParent : Bool)
+    (parentRedrivable : Bool)
     (completionAlreadyConsumed : Bool) : Option WakeSkipReason :=
   (completionWakeDisposition parentState sessionExists sessionOpen
-    parentHasLaterActiveOrCompletedTurn wakeOnFailedParent completionAlreadyConsumed).skipReason
+    parentHasLaterActiveOrCompletedTurn parentRedrivable completionAlreadyConsumed).skipReason
 
 /-- Authoritative wake eligibility decision at claim time for a pending
 background-completion wake (including wakes queued while the parent was still
@@ -888,20 +890,20 @@ def claimWakeDisposition
     (sessionExists : Bool)
     (sessionOpen : Bool)
     (parentHasLaterActiveOrCompletedTurn : Bool)
-    (wakeOnFailedParent : Bool)
+    (parentRedrivable : Bool)
     (hasUnacknowledgedNotifications : Bool) : CompletionWakeDisposition :=
   completionWakeDisposition parentState sessionExists sessionOpen
-    parentHasLaterActiveOrCompletedTurn wakeOnFailedParent (!hasUnacknowledgedNotifications)
+    parentHasLaterActiveOrCompletedTurn parentRedrivable (!hasUnacknowledgedNotifications)
 
 def claimWakeSkipReason
     (parentState : RequestState)
     (sessionExists : Bool)
     (sessionOpen : Bool)
     (parentHasLaterActiveOrCompletedTurn : Bool)
-    (wakeOnFailedParent : Bool)
+    (parentRedrivable : Bool)
     (hasUnacknowledgedNotifications : Bool) : Option WakeSkipReason :=
   (claimWakeDisposition parentState sessionExists sessionOpen
-    parentHasLaterActiveOrCompletedTurn wakeOnFailedParent hasUnacknowledgedNotifications).skipReason
+    parentHasLaterActiveOrCompletedTurn parentRedrivable hasUnacknowledgedNotifications).skipReason
 
 theorem failed_parent_settles_without_wake
     (parentState : RequestState)
@@ -910,39 +912,47 @@ theorem failed_parent_settles_without_wake
       .settleWithoutWake .parentFailed := by
   rcases h_failed with rfl | rfl <;> rfl
 
+theorem redrivable_failed_parent_still_wakes :
+    completionWakeDisposition .failed true true false true false = .wake := by
+  rfl
+
+theorem claim_redrivable_failed_parent_still_wakes :
+    claimWakeDisposition .failed true true false true true = .wake := by
+  rfl
+
 theorem interrupted_parent_settles_without_wake
-    (wakeOnFailedParent : Bool) :
-    completionWakeDisposition .interrupted true true false wakeOnFailedParent false =
+    (parentRedrivable : Bool) :
+    completionWakeDisposition .interrupted true true false parentRedrivable false =
       .settleWithoutWake .parentInterrupted := by
-  cases wakeOnFailedParent <;> rfl
+  cases parentRedrivable <;> rfl
 
 theorem explicit_resume_re_enables_wake
-    (parentState : RequestState) (wakeOnFailedParent : Bool) :
-    completionWakeDisposition parentState true true true wakeOnFailedParent false =
+    (parentState : RequestState) (parentRedrivable : Bool) :
+    completionWakeDisposition parentState true true true parentRedrivable false =
       .wake := by
-  cases parentState <;> cases wakeOnFailedParent <;> rfl
+  cases parentState <;> cases parentRedrivable <;> rfl
 
 theorem missing_session_never_wakes
     (parentState : RequestState)
-    (sessionOpen parentHasLaterActiveOrCompletedTurn wakeOnFailedParent completionAlreadyConsumed : Bool) :
+    (sessionOpen parentHasLaterActiveOrCompletedTurn parentRedrivable completionAlreadyConsumed : Bool) :
     completionWakeDisposition parentState false sessionOpen
-      parentHasLaterActiveOrCompletedTurn wakeOnFailedParent completionAlreadyConsumed =
+      parentHasLaterActiveOrCompletedTurn parentRedrivable completionAlreadyConsumed =
       .settleWithoutWake .sessionMissing := by
   rfl
 
 theorem closed_session_never_wakes
     (parentState : RequestState)
-    (parentHasLaterActiveOrCompletedTurn wakeOnFailedParent completionAlreadyConsumed : Bool) :
+    (parentHasLaterActiveOrCompletedTurn parentRedrivable completionAlreadyConsumed : Bool) :
     completionWakeDisposition parentState true false
-      parentHasLaterActiveOrCompletedTurn wakeOnFailedParent completionAlreadyConsumed =
+      parentHasLaterActiveOrCompletedTurn parentRedrivable completionAlreadyConsumed =
       .settleWithoutWake .sessionClosedOrArchived := by
   rfl
 
 theorem consumed_completion_never_wakes
     (parentState : RequestState)
-    (parentHasLaterActiveOrCompletedTurn wakeOnFailedParent : Bool) :
+    (parentHasLaterActiveOrCompletedTurn parentRedrivable : Bool) :
     completionWakeDisposition parentState true true
-      parentHasLaterActiveOrCompletedTurn wakeOnFailedParent true =
+      parentHasLaterActiveOrCompletedTurn parentRedrivable true =
       .settleWithoutWake .alreadyConsumed := by
   rfl
 
@@ -955,9 +965,9 @@ theorem claim_failed_parent_settles_without_wake
 
 theorem claim_consumed_completion_settles_without_wake
     (parentState : RequestState)
-    (parentHasLaterActiveOrCompletedTurn wakeOnFailedParent : Bool) :
+    (parentHasLaterActiveOrCompletedTurn parentRedrivable : Bool) :
     claimWakeDisposition parentState true true
-      parentHasLaterActiveOrCompletedTurn wakeOnFailedParent false =
+      parentHasLaterActiveOrCompletedTurn parentRedrivable false =
       .settleWithoutWake .alreadyConsumed := by
   rfl
 

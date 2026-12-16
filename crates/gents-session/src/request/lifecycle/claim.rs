@@ -184,7 +184,7 @@ pub async fn claim_gate_in_txn(
                 &request.node_did,
                 &request.doc_id,
                 &request.request_id,
-                &successor,
+                Some(&successor),
                 &reason,
                 claimed_at,
             )
@@ -199,24 +199,25 @@ pub async fn claim_gate_in_txn(
     }
 }
 
-/// Core's pending-supersede path (Lean `Hooks.ClaimCore.retire`): supersedes
-/// the request if it is still pending and stages `request.terminal.stage` for
-/// it. Returns whether the row was still pending.
+/// Core's pending-supersede path (Lean `Hooks.ClaimCore.retire` and
+/// `BackgroundCompletion.claimWakeDisposition`): supersedes the request if it
+/// is still pending, releases any writer binding, and stages
+/// `request.terminal.stage`. Returns whether the row was still pending.
 pub(crate) async fn supersede_pending_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     node_did: &str,
     doc_id: &str,
     request_id: &str,
-    successor: &crate::request::hooks::claim::Successor,
+    successor: Option<&crate::request::hooks::claim::Successor>,
     reason: &str,
     at: &str,
 ) -> Result<bool> {
     let mutation = super::queue::supersede_pending_mutation(
         doc_id,
         node_did,
-        &successor.request_id,
-        &successor.request_doc_id,
+        successor.map(|s| (s.request_id.as_str(), s.request_doc_id.as_str())),
         reason,
+        Some(at),
     )?;
     let response = txn.execute_local_response(&mutation).await?;
     let superseded = response
@@ -225,58 +226,6 @@ pub(crate) async fn supersede_pending_in_txn(
         .and_then(|data| data.get("update_AgentRequest"))
         .is_some_and(response_has_documents);
     if superseded {
-        crate::request::hooks::points::request_terminal(
-            txn,
-            node_did,
-            request_id,
-            RequestLifecycleState::Superseded,
-            reason,
-            at,
-        )
-        .await?;
-    }
-    Ok(superseded)
-}
-
-async fn settle_pending_wake_in_txn(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    request: &AgentRequest,
-    reason: &str,
-    at: &str,
-) -> Result<bool> {
-    let transition =
-        RequestLifecycleState::Pending.transition_to(RequestLifecycleState::Superseded)?;
-    let doc = escape_graphql_string(&request.doc_id);
-    let node = escape_graphql_string(&request.node_did);
-    let reason_gql = escape_graphql_string(reason);
-    let at_gql = escape_graphql_string(at);
-    let mutation = format!(
-        r#"mutation {{
-            update_AgentRequest(
-                docID: "{doc}",
-                filter: {{
-                    _docID: {{ _eq: "{doc}" }},
-                    node_did: {{ _eq: "{node}" }},
-                    lifecycle_state: {{ _eq: "{pending}" }}
-                }},
-                input: {{
-                    lifecycle_state: "{superseded}",
-                    failure_reason: "{reason_gql}",
-                    terminalized_at: "{at_gql}",
-                    terminal_redrive_attempts: 0
-                }}
-            ) {{ _docID request_id workspace_id workspace_owner_node_did }}
-        }}"#,
-        pending = transition.from().as_str(),
-        superseded = transition.to().as_str(),
-    );
-    let response = txn.execute_local_response(&mutation).await?;
-    let settled = response
-        .data
-        .as_ref()
-        .and_then(|data| data.get("update_AgentRequest"))
-        .is_some_and(response_has_documents);
-    if settled {
         if let Some(rows) = response
             .data
             .as_ref()
@@ -290,15 +239,15 @@ async fn settle_pending_wake_in_txn(
         }
         crate::request::hooks::points::request_terminal(
             txn,
-            &request.node_did,
-            &request.request_id,
+            node_did,
+            request_id,
             RequestLifecycleState::Superseded,
             reason,
             at,
         )
         .await?;
     }
-    Ok(settled)
+    Ok(superseded)
 }
 
 /// Why a claim transaction committed without claiming its request.
@@ -399,35 +348,6 @@ where
                     .await?;
                     return Ok(None);
                 }
-                if capture_background_snapshot {
-                    let existing_session =
-                        gents_store::config_client::agent_session::load_agent_session_row_in_txn(
-                            txn,
-                            &request.node_did,
-                            &request.session_id,
-                            request.requester_did.as_deref(),
-                        )
-                        .await?;
-                    let session_exists = existing_session.is_some();
-                    let session_open = existing_session
-                        .as_ref()
-                        .is_some_and(|row| super::wake_eligibility::session_is_open(&row.session));
-                    if !session_exists || !session_open {
-                        let reason = if !session_exists {
-                            super::wake_eligibility::WakeSkipReason::SessionMissing
-                        } else {
-                            super::wake_eligibility::WakeSkipReason::SessionClosedOrArchived
-                        };
-                        settle_pending_wake_in_txn(
-                            txn,
-                            request,
-                            reason.settlement_reason(),
-                            claimed_at,
-                        )
-                        .await?;
-                        return Ok(None);
-                    }
-                }
                 let marker = crate::session::interrupt_marker::session_marker_in_txn(
                     txn,
                     &request.node_did,
@@ -437,6 +357,47 @@ where
                 let creates_session = request.purpose
                     == gents_protocol::request_admission::RequestPurpose::Normal
                     && !capture_background_snapshot;
+                if capture_background_snapshot
+                    && marker == crate::session::interrupt_marker::SessionMarker::NoSession
+                {
+                    let originating_parent =
+                        super::wake_eligibility::resolve_originating_parent_doc_id_in_txn(
+                            txn,
+                            &request.doc_id,
+                        )
+                        .await?;
+                    let parent_ctx = super::wake_eligibility::load_parent_wake_context_in_txn(
+                        txn,
+                        &request.node_did,
+                        session_id,
+                        request.requester_did.as_deref(),
+                        originating_parent.as_deref(),
+                        None,
+                    )
+                    .await?;
+                    if let super::wake_eligibility::CompletionWakeDisposition::SettleWithoutWake(
+                        reason,
+                    ) = super::wake_eligibility::claim_wake_disposition(
+                        parent_ctx.parent_state,
+                        parent_ctx.session_exists,
+                        parent_ctx.session_open,
+                        parent_ctx.parent_has_later_active_or_completed_turn,
+                        parent_ctx.parent_redrivable,
+                        true,
+                    ) {
+                        supersede_pending_in_txn(
+                            txn,
+                            &request.node_did,
+                            &request.doc_id,
+                            &request.request_id,
+                            None,
+                            reason.settlement_reason(),
+                            claimed_at,
+                        )
+                        .await?;
+                        return Ok(None);
+                    }
+                }
                 let Some(recorded_at_claim) =
                     crate::session::interrupt_marker::claim_record(&marker, creates_session)
                 else {
@@ -501,7 +462,9 @@ where
                             };
                             let page_response = txn
                                 .execute_local_response(&format!(
-                                    r#"{{ AgentMessage(filter: {{ {scope}, request_doc_id: {{ _ne: null }}, message_key: {{ _ge: "background-completion-notification:", _lt: "background-completion-notification;" }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID sequence message_key request_doc_id }} }}"#,
+                                    r#"{{ AgentMessage(filter: {{ {scope}, request_doc_id: {{ _ne: null }}, message_key: {{ _ge: "{key_ge}", _lt: "{key_lt}" }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID sequence message_key request_doc_id }} }}"#,
+                                    key_ge = gents_protocol::background_completion::BACKGROUND_COMPLETION_NOTIFICATION_KEY_GE,
+                                    key_lt = gents_protocol::background_completion::BACKGROUND_COMPLETION_NOTIFICATION_KEY_LT,
                                     limit = NOTIFICATION_PAGE_SIZE + 1,
                                 ))
                                 .await?;
@@ -641,12 +604,15 @@ where
                         parent_ctx.session_exists,
                         parent_ctx.session_open,
                         parent_ctx.parent_has_later_active_or_completed_turn,
-                        parent_ctx.wake_on_failed_parent,
+                        parent_ctx.parent_redrivable,
                         has_unacknowledged,
                     ) {
-                        settle_pending_wake_in_txn(
+                        supersede_pending_in_txn(
                             txn,
-                            request,
+                            &request.node_did,
+                            &request.doc_id,
+                            &request.request_id,
+                            None,
                             reason.settlement_reason(),
                             claimed_at,
                         )

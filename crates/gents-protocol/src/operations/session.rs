@@ -85,7 +85,7 @@ pub struct SessionEntry {
     pub session: AgentSession,
     pub state: SessionState,
     pub request_count: u64,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub outstanding_background_work: Vec<OutstandingBackgroundWork>,
 }
 

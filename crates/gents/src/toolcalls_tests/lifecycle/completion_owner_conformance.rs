@@ -437,44 +437,18 @@ async fn drive_redrive(
         escape_graphql_string(&failed_wake)), "AgentRequest").await;
     assert_eq!(source.len(), 1);
     let source_doc_id = source[0]["_docID"].as_str().unwrap();
-    let notice_key =
-        gents_protocol::background_completion::background_completion_notification_message_key(
-            &failed_wake,
-            "tool",
-        );
-    let created_notice = access
-        .write(
-            "test.seed_failed_wake_notice",
-            &format!(
-                r#"mutation {{ create_AgentMessage(input: {{
-                    message_key: "{}", session_id: "{}", node_did: "{}",
-                    requester_did: "{}", request_doc_id: "{}", sequence: 2,
-                    role: "user", created_at: "2026-07-15T00:00:00Z"
-                }}) {{ _docID }} }}"#,
-                escape_graphql_string(&notice_key),
-                escape_graphql_string(session),
-                escape_graphql_string(did),
-                escape_graphql_string(admission.requester_identity.did()),
-                escape_graphql_string(source_doc_id),
-            ),
-        )
-        .await
-        .unwrap();
-    let notice_doc_id =
-        gents_store::graphql::created_doc_id(&created_notice, "AgentMessage").unwrap();
-    gents_store::config_client::session_children::publish_session_children_with_access(
+    gents_session::test_support::seed_wake_notification_message(
         &access,
         did,
         admission.tool.actor(),
         session,
-        &[
-            gents_store::config_client::session_children::SessionChildTarget::message(
-                &notice_doc_id,
-            ),
-        ],
+        Some(admission.requester_identity.did()),
+        source_doc_id,
+        &failed_wake,
+        2,
+        "2026-07-15T00:00:00Z",
     )
-    .await
-    .unwrap();
+    .await;
     gents_session::request::retry_budget::write_pin(
         node.clone(),
         admission.runtime.clone(),

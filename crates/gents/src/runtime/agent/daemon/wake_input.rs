@@ -153,7 +153,7 @@ pub(super) async fn load(
                 if claimed.is_empty() {
                     return Ok(Vec::new());
                 }
-                let mut acknowledged = std::collections::BTreeMap::<String, u64>::new();
+                let mut acknowledged = rapidhash::RapidHashMap::<String, u64>::default();
                 for receipt in rows(&response, "acknowledged")? {
                     let keys = receipt_keys(receipt)?;
                     if !keys.iter().any(|key| claimed.contains(key)) {
@@ -231,8 +231,8 @@ pub(super) async fn load(
                         &request.doc_id,
                     )
                     .await?;
-                let interactive_ack =
-                    gents_session::request::lifecycle::wake_eligibility::load_acknowledged_notifications_in_txn(
+                let interactive_max_seq =
+                    gents_session::request::lifecycle::wake_eligibility::load_completed_interactive_max_user_sequence_in_txn(
                         txn,
                         &request.node_did,
                         &request.session_id,
@@ -242,15 +242,18 @@ pub(super) async fn load(
                         Some(cutoff),
                     )
                     .await?;
+                let ack =
+                    gents_session::request::lifecycle::wake_eligibility::AcknowledgedNotifications::from_maps(
+                        acknowledged,
+                        interactive_max_seq,
+                    );
                 let settled = headers
                     .iter()
                     .filter(|header| {
-                        acknowledged
-                            .get(&header.message.message_key)
-                            .is_some_and(|cutoff| u64::from(header.message.sequence) <= *cutoff)
-                            || interactive_ack
-                                .completed_interactive_max_user_sequence()
-                                .is_some_and(|seq| u64::from(header.message.sequence) < seq)
+                        ack.is_consumed(
+                            &header.message.message_key,
+                            u64::from(header.message.sequence),
+                        )
                     })
                     .map(|header| header.message.message_key.clone())
                     .collect::<Vec<_>>();

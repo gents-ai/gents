@@ -5,28 +5,27 @@ EXTENDS Naturals, Sequences, FiniteSets, LeanDecision_BackgroundCompletion
 
 (***************************************************************************)
 (* Concurrent background completion delivery, wake claiming, interactive   *)
-(* resume, session deletion/closure, and bounded failed-wake redrive.      *)
+(* resume, session deletion/closure, and failed-wake redrive.              *)
 (*                                                                         *)
 (* Decisions are read directly from the Lean owners:                       *)
 (*   - `completionWakeSkipReason` at atomic notification delivery;         *)
 (*   - `claimWakeSkipReason` at wake claim;                                *)
-(*   - `redriveCandidateEligible` at failed-wake redrive sweep.            *)
+(*   - `redriveCandidateEligible` at failed-wake redrive.                  *)
 (*                                                                         *)
-(* Four safeguards, each removed by one constant in its red configuration: *)
+(* Batch-selection ordering and anti-starvation are pure properties owned  *)
+(* and proved in Lean (`selectRedriveBatch` /                              *)
+(* `ineligible_prefix_never_starves_due_wake`), not restated here.         *)
+(*                                                                         *)
+(* Three safeguards, each removed by one constant in its red config:       *)
 (*   IgnoreFailedParent     wakes even when the parent failed/stopped;     *)
 (*   AllowWakeCreateSession wake recreates a missing session;              *)
-(*   IgnoreConsumedCheck    re-wakes already-consumed completions;         *)
-(*   ApplyLimitBeforeFilter applies batch limit before filtering stale     *)
-(*                          ineligible failed wakes (starvation).          *)
+(*   IgnoreConsumedCheck    re-wakes already-consumed completions.         *)
 (***************************************************************************)
 
 CONSTANTS
   IgnoreFailedParent,
   AllowWakeCreateSession,
-  IgnoreConsumedCheck,
-  ApplyLimitBeforeFilter,
-  BatchLimit,
-  StalePrefixCount
+  IgnoreConsumedCheck
 
 VARIABLES
   parentState,             \* "processing" | "completed" | "failed" | "interrupted"
@@ -36,13 +35,12 @@ VARIABLES
   notified,                \* TRUE once notifier processes the terminal completion
   consumed,                \* TRUE once completion notification was acknowledged/seen
   wakeState,               \* "none" | "pending" | "running" | "completed" | "failed" | "settled"
-  dueWakeState,            \* "due" | "redriven" for a healthy due wake behind StalePrefixCount stale rows
   wakeForFailedParent,     \* violation witness for NoWakeForFailedParent
   wakeCreatedSession,      \* violation witness for NoWakeCreatesSession
   duplicateWakeForConsumed \* violation witness for NoDuplicateWakeForConsumed
 
 vars == <<parentState, sessionState, resumed, childDone, notified, consumed,
-          wakeState, dueWakeState, wakeForFailedParent, wakeCreatedSession,
+          wakeState, wakeForFailedParent, wakeCreatedSession,
           duplicateWakeForConsumed>>
 
 SessionExists == sessionState # "missing"
@@ -70,7 +68,6 @@ Init ==
   /\ notified = FALSE
   /\ consumed = FALSE
   /\ wakeState = "none"
-  /\ dueWakeState = "due"
   /\ wakeForFailedParent = FALSE
   /\ wakeCreatedSession = FALSE
   /\ duplicateWakeForConsumed = FALSE
@@ -79,43 +76,43 @@ ParentComplete ==
   /\ parentState = "processing"
   /\ parentState' = "completed"
   /\ UNCHANGED <<sessionState, resumed, childDone, notified, consumed,
-                 wakeState, dueWakeState, wakeForFailedParent,
-                 wakeCreatedSession, duplicateWakeForConsumed>>
+                 wakeState, wakeForFailedParent, wakeCreatedSession,
+                 duplicateWakeForConsumed>>
 
 ParentFail ==
   /\ parentState = "processing"
   /\ parentState' = "failed"
   /\ UNCHANGED <<sessionState, resumed, childDone, notified, consumed,
-                 wakeState, dueWakeState, wakeForFailedParent,
-                 wakeCreatedSession, duplicateWakeForConsumed>>
+                 wakeState, wakeForFailedParent, wakeCreatedSession,
+                 duplicateWakeForConsumed>>
 
 ParentInterrupt ==
   /\ parentState = "processing"
   /\ parentState' = "interrupted"
   /\ UNCHANGED <<sessionState, resumed, childDone, notified, consumed,
-                 wakeState, dueWakeState, wakeForFailedParent,
-                 wakeCreatedSession, duplicateWakeForConsumed>>
+                 wakeState, wakeForFailedParent, wakeCreatedSession,
+                 duplicateWakeForConsumed>>
 
 SessionDelete ==
   /\ sessionState = "open"
   /\ sessionState' = "missing"
   /\ UNCHANGED <<parentState, resumed, childDone, notified, consumed,
-                 wakeState, dueWakeState, wakeForFailedParent,
-                 wakeCreatedSession, duplicateWakeForConsumed>>
+                 wakeState, wakeForFailedParent, wakeCreatedSession,
+                 duplicateWakeForConsumed>>
 
 SessionClose ==
   /\ sessionState = "open"
   /\ sessionState' = "closed"
   /\ UNCHANGED <<parentState, resumed, childDone, notified, consumed,
-                 wakeState, dueWakeState, wakeForFailedParent,
-                 wakeCreatedSession, duplicateWakeForConsumed>>
+                 wakeState, wakeForFailedParent, wakeCreatedSession,
+                 duplicateWakeForConsumed>>
 
 ChildComplete ==
   /\ ~childDone
   /\ childDone' = TRUE
   /\ UNCHANGED <<parentState, sessionState, resumed, notified, consumed,
-                 wakeState, dueWakeState, wakeForFailedParent,
-                 wakeCreatedSession, duplicateWakeForConsumed>>
+                 wakeState, wakeForFailedParent, wakeCreatedSession,
+                 duplicateWakeForConsumed>>
 
 \* Explicit interactive `--continue`: re-enables wakes on a previously failed
 \* session, and consumes any already-durable notification it sees in history.
@@ -126,10 +123,11 @@ InteractiveContinue ==
   /\ resumed' = TRUE
   /\ consumed' = (consumed \/ notified)
   /\ UNCHANGED <<parentState, sessionState, childDone, notified, wakeState,
-                 dueWakeState, wakeForFailedParent, wakeCreatedSession,
+                 wakeForFailedParent, wakeCreatedSession,
                  duplicateWakeForConsumed>>
 
 \* Notifier runs inside the atomic notification transaction after child completes.
+\* The interactive parent modeled here is never automatically redrivable (FALSE).
 NotifierDeliver ==
   /\ childDone
   /\ ~notified
@@ -148,7 +146,7 @@ NotifierDeliver ==
                /\ sessionState' = IF ~SessionExists THEN "open" ELSE sessionState
           ELSE /\ wakeState' = "settled"
                /\ UNCHANGED <<wakeCreatedSession, sessionState>>
-  /\ UNCHANGED <<parentState, resumed, childDone, consumed, dueWakeState,
+  /\ UNCHANGED <<parentState, resumed, childDone, consumed,
                  wakeForFailedParent, duplicateWakeForConsumed>>
 
 \* Claim gate for a pending wake (handles wakes queued before parent failed or
@@ -174,24 +172,24 @@ ClaimWake ==
        ELSE /\ wakeState' = "settled"
             /\ UNCHANGED <<wakeForFailedParent, wakeCreatedSession,
                            sessionState, duplicateWakeForConsumed>>
-  /\ UNCHANGED <<parentState, resumed, childDone, notified, consumed, dueWakeState>>
+  /\ UNCHANGED <<parentState, resumed, childDone, notified, consumed>>
 
 WakeComplete ==
   /\ wakeState = "running"
   /\ wakeState' = "completed"
   /\ consumed' = TRUE
   /\ UNCHANGED <<parentState, sessionState, resumed, childDone, notified,
-                 dueWakeState, wakeForFailedParent, wakeCreatedSession,
+                 wakeForFailedParent, wakeCreatedSession,
                  duplicateWakeForConsumed>>
 
 WakeFail ==
   /\ wakeState = "running"
   /\ wakeState' = "failed"
   /\ UNCHANGED <<parentState, sessionState, resumed, childDone, notified,
-                 consumed, dueWakeState, wakeForFailedParent,
-                 wakeCreatedSession, duplicateWakeForConsumed>>
+                 consumed, wakeForFailedParent, wakeCreatedSession,
+                 duplicateWakeForConsumed>>
 
-\* Redrive attempt for a failed wake on the primary session.
+\* Redrive attempt for a failed wake on the session.
 RedrivePrimary ==
   /\ wakeState = "failed"
   /\ LET decision == redriveCandidateEligible(
@@ -214,41 +212,19 @@ RedrivePrimary ==
             /\ UNCHANGED <<wakeCreatedSession, sessionState,
                            duplicateWakeForConsumed>>
   /\ UNCHANGED <<parentState, resumed, childDone, notified, consumed,
-                 dueWakeState, wakeForFailedParent>>
-
-\* Bounded batch redrive sweep over StalePrefixCount older ineligible failed
-\* wakes followed by one due eligible wake.
-RedriveSweep ==
-  /\ dueWakeState = "due"
-  /\ LET staleDecision == redriveCandidateEligible(
-                             TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE)
-         dueDecision   == redriveCandidateEligible(
-                             TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE)
-         selectedDue   ==
-           IF ApplyLimitBeforeFilter
-             THEN (StalePrefixCount < BatchLimit) /\ (dueDecision = "redriven")
-             ELSE (0 < BatchLimit) /\ (staleDecision # "redriven") /\ (dueDecision = "redriven")
-     IN
-     dueWakeState' = IF selectedDue THEN "redriven" ELSE "due"
-  /\ UNCHANGED <<parentState, sessionState, resumed, childDone, notified,
-                 consumed, wakeState, wakeForFailedParent, wakeCreatedSession,
-                 duplicateWakeForConsumed>>
+                 wakeForFailedParent>>
 
 Next ==
   \/ ParentComplete \/ ParentFail \/ ParentInterrupt
   \/ SessionDelete \/ SessionClose
   \/ ChildComplete \/ InteractiveContinue
   \/ NotifierDeliver \/ ClaimWake \/ WakeComplete \/ WakeFail
-  \/ RedrivePrimary \/ RedriveSweep
+  \/ RedrivePrimary
 
-Fairness ==
-  /\ WF_vars(RedriveSweep)
-
-Spec == Init /\ [][Next]_vars /\ Fairness
+Spec == Init /\ [][Next]_vars
 
 NoWakeForFailedParent == ~wakeForFailedParent
 NoWakeCreatesSession == ~wakeCreatedSession
 NoDuplicateWakeForConsumed == ~duplicateWakeForConsumed
-NoHeadOfLineStarvation == <>(dueWakeState = "redriven")
 
 ====

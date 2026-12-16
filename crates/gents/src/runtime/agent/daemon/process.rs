@@ -301,7 +301,6 @@ where
             None => (None, true, RequestInterruptionSource::TaskHook),
             Some(OwnedWorkOutcome::Interrupted(source)) => (None, false, source),
             Some(OwnedWorkOutcome::Parked) => return Ok(()),
-            Some(OwnedWorkOutcome::SettledWithoutInference) => return Ok(()),
             Some(OwnedWorkOutcome::UncertainParking(error)) => return Err(error),
             Some(OwnedWorkOutcome::OwnershipLost) => return Ok(()),
             Some(OwnedWorkOutcome::DrainFailed(error)) => return Err(error),
