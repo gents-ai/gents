@@ -219,8 +219,8 @@ async fn a_provider_rejecting_the_reasoning_effort_names_the_profile_field() {
         "{rows:#}"
     );
     let expected = format!(
-        "profile {}: reasoning_effort 'medium' isn't accepted by {MODEL}; it accepts low, high or max",
-        format!("{}:profile", turn.agent.did())
+        "profile {}:profile: reasoning_effort 'medium' isn't accepted by {MODEL}; it accepts low, high or max",
+        turn.agent.did()
     );
     let reason = rows["AgentRequest"][0]["failure_reason"]
         .as_str()
