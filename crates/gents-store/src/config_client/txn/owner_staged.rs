@@ -30,10 +30,15 @@ use serde_json::Value;
 use super::apply_txn::TxnBackend;
 use super::execute::native_relationship_error;
 use super::native::execute_owned_native;
+#[cfg(feature = "http-server")]
 use super::transact::{expect_committed, transact_with_starter, TransactionMode};
+#[cfg(feature = "http-server")]
 use super::transact_entry::TransactionStarter;
-use super::{ConfigAccess, ConfigApplyTxn, ConfigClientError, Result};
+#[cfg(feature = "http-server")]
+use super::ConfigAccess;
+use super::{ConfigApplyTxn, ConfigClientError, Result};
 use crate::config_client::pairing_reader::reader_relation;
+#[cfg(feature = "http-server")]
 use crate::config_client::write_telemetry::WriteBackend;
 use crate::config_client::ConfigRelationshipGrant;
 use crate::graphql::escape_graphql_string;
@@ -685,6 +690,7 @@ impl ConfigApplyTxn<'_> {
     }
 }
 
+#[cfg(feature = "http-server")]
 impl ConfigAccess {
     /// Begin a transaction as the non-runtime client this access names, for
     /// an operation the runtime authenticated from that client's signed

@@ -41,6 +41,7 @@ impl ClientAuthorization {
         Ok(Self { actor, context })
     }
 
+    #[cfg(feature = "http-server")]
     pub fn from_http(
         identity: &defra_http::ExtractIdentity,
         headers: &net::http::header::HeaderMap,

@@ -3,10 +3,10 @@ use defra_node::Node as EmbeddedNode;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use gents_inference::llm::message::Message;
 use gents_loop::claude_messages_body::{prepare_replay_checkpoint, ReplayTag, TaggedAssistantRow};
 use gents_loop::compaction::history::StubReceipt;
 use gents_loop::loop_stream::TaggedMessage;
+use gents_protocol::message::Message;
 use gents_protocol::transcript::{SourceBoundary, TranscriptFactRef};
 use gents_store::graphql::escape_graphql_string;
 
@@ -1177,7 +1177,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use gents_inference::llm::message::{Text, ToolResult, ToolResultContent, UserContent};
+    use gents_protocol::message::{Text, ToolResult, ToolResultContent, UserContent};
 
     #[test]
     fn reduction_key_is_componentwise_and_delimiter_safe() {

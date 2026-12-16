@@ -7,14 +7,18 @@ repository.workspace = true
 description = "Shared-home multi-device coordination, pairing, switchover, handover, and device channel for Gents"
 
 [features]
-default = ["defra-node/http", "defra-node/p2p", "gents-store/p2p"]
+default = ["hub"]
+hub = ["defra-node/p2p", "gents-store/p2p"]
 typescript = ["gents-protocol/typescript", "gents-store/typescript"]
 live-e2e = ["gents-store/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard"]
-test-fixtures = ["test-home-guard", "gents-store/test-fixtures"]
+test-fixtures = ["hub", "dep:axum", "defra-node/http", "gents-store/http-server", "test-home-guard", "gents-store/test-fixtures"]
 # Shared-home switching, pairing, device channel, and pre-sleep handover
 # over an embedded Vera node.
 vera = [
+    "hub",
+    "defra-node/http",
+    "gents-store/http-server",
     "gents-store/vera",
     "dep:commonware-codec",
     "dep:pinc-crypto",
@@ -29,7 +33,7 @@ vera = [
 acp.workspace = true
 anyhow.workspace = true
 async-trait = "0.1"
-axum.workspace = true
+axum = { workspace = true, optional = true }
 base64.workspace = true
 commonware-codec = { workspace = true, optional = true }
 crypto.workspace = true
@@ -37,7 +41,7 @@ defra-node.workspace = true
 edge.workspace = true
 futures = "0.3"
 gents-protocol.workspace = true
-gents-store.workspace = true
+gents-store = { path = "../gents-store", default-features = false, features = ["native"] }
 hex = "0.4"
 hkdf.workspace = true
 identity.workspace = true

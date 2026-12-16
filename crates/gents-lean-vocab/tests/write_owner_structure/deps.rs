@@ -1,4 +1,4 @@
-use super::support::{named_exceptions, repo_root, toml_file, Workspace};
+use super::support::{named_exceptions, package_name, repo_root, toml_file, Workspace};
 use std::collections::{BTreeMap, BTreeSet};
 
 const WATCHED_CRYPTO_CRATES: &[&str] = &[
@@ -359,4 +359,374 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
     };
     let violations = workspace_ring_violations(&workspace, &root_manifest);
     assert_eq!(violations.len(), 2, "{violations:?}");
+}
+
+const DESKTOP_BANNED_CRATES: &[&str] = &[
+    "afterburner",
+    "axum",
+    "clap",
+    "cranelift-codegen",
+    "defra-http",
+    "defra-p2p-adapter",
+    "defra-pinc",
+    "gents",
+    "gents-automation",
+    "gents-client-ops",
+    "gents-core-packs",
+    "gents-host",
+    "gents-pack",
+    "gents-plugin-exec",
+    "gents-toolcalls",
+    "gents-tools",
+    "libdeflater",
+    "libz-ng-sys",
+    "opentelemetry",
+    "opentelemetry-http",
+    "opentelemetry-otlp",
+    "opentelemetry_sdk",
+    "oxc_parser",
+    "p2p",
+    "ring",
+    "serde_yaml",
+    "tracing-opentelemetry",
+    "ureq",
+    "wasmtime",
+    "zstd",
+];
+
+const DESKTOP_BANNED_FEATURES: &[(&str, &str)] = &[
+    ("defra-node", "embedded-vera"),
+    ("defra-node", "http"),
+    ("defra-node", "p2p"),
+    ("defra-node", "vera"),
+    ("defra-node", "wasmtime-runtime"),
+    ("gents-claude", "transport"),
+    ("gents-documents", "skill-import"),
+    ("gents-inference", "provider-clients"),
+    ("gents-observe", "http-server"),
+    ("gents-service", "cli"),
+    ("gents-service", "p2p"),
+    ("gents-service", "telemetry"),
+    ("gents-session", "skill-import"),
+    ("gents-shared-home", "hub"),
+    ("gents-shared-home", "vera"),
+    ("gents-store", "http-server"),
+    ("gents-store", "p2p"),
+    ("gents-store", "vera"),
+];
+
+struct NormalDep {
+    key: String,
+    package: String,
+    features: Vec<String>,
+    default_features: bool,
+    optional: bool,
+}
+
+fn normal_dependencies(workspace: &Workspace, manifest: &toml::Table) -> Vec<NormalDep> {
+    let mut tables = vec![manifest.get("dependencies")];
+    if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
+        tables.extend(targets.values().map(|target| target.get("dependencies")));
+    }
+    let read_features = |value: Option<&toml::Value>| {
+        value
+            .and_then(|value| value.get("features"))
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_str)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    tables
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_table)
+        .flat_map(|table| table.iter())
+        .map(|(key, specification)| {
+            let mut features = read_features(Some(specification));
+            let is_workspace = specification
+                .get("workspace")
+                .and_then(toml::Value::as_bool)
+                == Some(true);
+            let default_features = if is_workspace {
+                let inherited = workspace.inherited.get(key);
+                features.extend(read_features(inherited));
+                let inherited_default = inherited
+                    .and_then(|value| value.get("default-features"))
+                    .and_then(toml::Value::as_bool)
+                    != Some(false);
+                // Cargo only disables workspace default features when the workspace
+                // declaration itself sets `default-features = false`.
+                inherited_default
+                    || specification
+                        .get("default-features")
+                        .and_then(toml::Value::as_bool)
+                        == Some(true)
+            } else {
+                specification
+                    .get("default-features")
+                    .and_then(toml::Value::as_bool)
+                    != Some(false)
+            };
+            NormalDep {
+                key: key.clone(),
+                package: package_name(key, specification, &workspace.inherited),
+                features,
+                default_features,
+                optional: specification.get("optional").and_then(toml::Value::as_bool)
+                    == Some(true),
+            }
+        })
+        .collect()
+}
+
+fn manifest_features(manifest: &toml::Table, deps: &[NormalDep]) -> BTreeMap<String, Vec<String>> {
+    let mut features = manifest
+        .get("features")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flatten()
+        .map(|(name, entries)| {
+            let entries = entries
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(toml::Value::as_str)
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            (name.clone(), entries)
+        })
+        .collect::<BTreeMap<_, _>>();
+    let explicit = features
+        .values()
+        .flatten()
+        .filter_map(|entry| entry.strip_prefix("dep:"))
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>();
+    for dep in deps {
+        if dep.optional && !explicit.contains(&dep.key) {
+            features
+                .entry(dep.key.clone())
+                .or_insert_with(|| vec![format!("dep:{}", dep.key)]);
+        }
+    }
+    features
+}
+
+fn default_normal_reach(
+    workspace: &Workspace,
+    root: &str,
+) -> (BTreeMap<String, String>, BTreeMap<(String, String), String>) {
+    let mut pending = vec![
+        (root.to_owned(), None, String::new()),
+        (root.to_owned(), Some("default".to_owned()), String::new()),
+    ];
+    let mut reached_crates: BTreeMap<String, String> = BTreeMap::new();
+    let mut reached_features: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut deferred_weak: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+
+    let enqueue_dep = |pending: &mut Vec<(String, Option<String>, String)>,
+                       parent: &str,
+                       dep: &NormalDep,
+                       extra_feature: Option<String>| {
+        pending.push((dep.package.clone(), None, parent.to_owned()));
+        if dep.default_features {
+            pending.push((
+                dep.package.clone(),
+                Some("default".to_owned()),
+                parent.to_owned(),
+            ));
+        }
+        for feature in &dep.features {
+            pending.push((
+                dep.package.clone(),
+                Some(feature.clone()),
+                parent.to_owned(),
+            ));
+        }
+        if let Some(feature) = extra_feature {
+            pending.push((dep.package.clone(), Some(feature), parent.to_owned()));
+        }
+    };
+
+    while let Some((package, feature, parent)) = pending.pop() {
+        let step = |label: &str| {
+            if parent.is_empty() {
+                label.to_owned()
+            } else {
+                format!("{parent} > {label}")
+            }
+        };
+        let fresh_pkg = if let std::collections::btree_map::Entry::Vacant(entry) =
+            reached_crates.entry(package.clone())
+        {
+            entry.insert(step(&package));
+            if let Some(waiting) = deferred_weak.remove(&package) {
+                for (weak_feature, weak_parent) in waiting {
+                    pending.push((package.clone(), Some(weak_feature), weak_parent));
+                }
+            }
+            true
+        } else {
+            false
+        };
+        let fresh_feature = feature.as_ref().is_some_and(|feature| {
+            let key = (package.clone(), feature.clone());
+            if let std::collections::btree_map::Entry::Vacant(entry) = reached_features.entry(key) {
+                entry.insert(step(&format!("{package}/{feature}")));
+                true
+            } else {
+                false
+            }
+        });
+        let Some((_, manifest)) = workspace
+            .members
+            .get(&package)
+            .filter(|_| fresh_pkg || fresh_feature)
+        else {
+            continue;
+        };
+        let deps = normal_dependencies(workspace, manifest);
+        let features = manifest_features(manifest, &deps);
+        if fresh_pkg {
+            let path = reached_crates[&package].clone();
+            for dep in deps.iter().filter(|dep| !dep.optional) {
+                enqueue_dep(&mut pending, &path, dep, None);
+            }
+        }
+        let Some(feature) = feature.filter(|_| fresh_feature) else {
+            continue;
+        };
+        let path = reached_features[&(package.clone(), feature.clone())].clone();
+        for entry in features.get(&feature).into_iter().flatten() {
+            let (key, sub, weak) = match entry.split_once('/') {
+                Some((key, sub)) => match key.strip_suffix('?') {
+                    Some(key) => (key, Some(sub.to_owned()), true),
+                    None => (key, Some(sub.to_owned()), false),
+                },
+                None => match entry.strip_prefix("dep:") {
+                    Some(key) => (key, None, false),
+                    None => {
+                        pending.push((package.clone(), Some(entry.clone()), path.clone()));
+                        continue;
+                    }
+                },
+            };
+            for dep in deps.iter().filter(|dep| dep.key == key) {
+                if weak && !reached_crates.contains_key(&dep.package) {
+                    if let Some(sub) = &sub {
+                        deferred_weak
+                            .entry(dep.package.clone())
+                            .or_default()
+                            .push((sub.clone(), path.clone()));
+                    }
+                    continue;
+                }
+                enqueue_dep(&mut pending, &path, dep, sub.clone());
+            }
+        }
+    }
+
+    (reached_crates, reached_features)
+}
+
+fn desktop_thin_client_violations(workspace: &Workspace) -> Vec<String> {
+    let (crates, features) = default_normal_reach(workspace, "gents-desktop-tauri");
+    let mut violations = Vec::new();
+    for banned in DESKTOP_BANNED_CRATES {
+        if let Some(path) = crates.get(*banned) {
+            violations.push(format!("banned crate {banned} reached via {path}"));
+        }
+    }
+    for (crate_name, feature) in DESKTOP_BANNED_FEATURES {
+        if let Some(path) = features.get(&((*crate_name).to_owned(), (*feature).to_owned())) {
+            violations.push(format!(
+                "banned feature {crate_name}/{feature} enabled via {path}"
+            ));
+        }
+    }
+    violations
+}
+
+#[test]
+fn desktop_thin_client_excludes_runtime_crates() {
+    let workspace = Workspace::load(&repo_root());
+    let violations = desktop_thin_client_violations(&workspace);
+    assert!(
+        violations.is_empty(),
+        "desktop thin-client dependency fence failed:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn desktop_thin_client_fence_catches_leaked_crates_and_features() {
+    let desktop: toml::Table = r#"
+        [package]
+        name = "gents-desktop-tauri"
+        [dependencies]
+        gents-service = { workspace = true, default-features = false }
+        gents-store = { path = "../gents-store", default-features = false }
+    "#
+    .parse()
+    .expect("parse synthetic desktop manifest");
+    let service: toml::Table = r#"
+        [package]
+        name = "gents-service"
+        [features]
+        default = ["cli"]
+        cli = ["dep:clap"]
+        [dependencies]
+        clap = { version = "4", optional = true }
+    "#
+    .parse()
+    .expect("parse synthetic service manifest");
+    let store: toml::Table = r#"
+        [package]
+        name = "gents-store"
+        [dependencies]
+        defra-node = { version = "0.5", default-features = false, features = ["http"] }
+    "#
+    .parse()
+    .expect("parse synthetic store manifest");
+    let inherited: toml::Table = r#"
+        gents-service = { path = "crates/gents-service" }
+    "#
+    .parse()
+    .expect("parse synthetic workspace deps");
+    let workspace = Workspace {
+        inherited,
+        members: BTreeMap::from([
+            (
+                "gents-desktop-tauri".to_owned(),
+                ("apps/gents-desktop/src-tauri".to_owned(), desktop),
+            ),
+            (
+                "gents-service".to_owned(),
+                ("crates/gents-service".to_owned(), service),
+            ),
+            (
+                "gents-store".to_owned(),
+                ("crates/gents-store".to_owned(), store),
+            ),
+        ]),
+    };
+    let violations = desktop_thin_client_violations(&workspace);
+    assert!(
+        violations.iter().any(|v| v.contains("banned crate clap")),
+        "expected clap leak via workspace default-features inheritance: {violations:?}"
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("banned feature gents-service/cli")),
+        "expected gents-service/cli leak: {violations:?}"
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("banned feature defra-node/http")),
+        "expected defra-node/http leak: {violations:?}"
+    );
 }

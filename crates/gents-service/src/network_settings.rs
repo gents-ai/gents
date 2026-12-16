@@ -109,7 +109,18 @@ impl NetworkSettings {
         if let Some(address) = self.reach_me_at {
             validate_reach_me_at(address)?;
         }
-        validate_p2p_hubs(&self.p2p_hubs)
+        #[cfg(feature = "p2p")]
+        {
+            validate_p2p_hubs(&self.p2p_hubs)?;
+        }
+        #[cfg(not(feature = "p2p"))]
+        if self.p2p_hubs.len() > MAX_P2P_HUBS {
+            bail!(
+                "at most {MAX_P2P_HUBS} P2P hubs are supported, got {}",
+                self.p2p_hubs.len()
+            );
+        }
+        Ok(())
     }
 
     pub fn apply(&self, args: &ServiceNetworkArgs) -> Self {
@@ -169,6 +180,7 @@ impl NetworkSettings {
 pub const DEFAULT_HTTP_ADDR: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 pub const MAX_P2P_HUBS: usize = 4;
 
+#[cfg(feature = "p2p")]
 pub fn validate_p2p_hubs(hubs: &[String]) -> Result<()> {
     if hubs.len() > MAX_P2P_HUBS {
         bail!(

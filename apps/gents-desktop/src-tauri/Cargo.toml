@@ -37,7 +37,7 @@ clap = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 defra-p2p-adapter = { workspace = true, optional = true }
 gents = { path = "../../../crates/gents", optional = true }
-gents-store = { workspace = true }
+gents-store = { path = "../../../crates/gents-store", default-features = false, features = ["native"] }
 gents-documents = { workspace = true, optional = true }
 gents-inference = { workspace = true, optional = true }
 gents-p2p = { workspace = true, optional = true }

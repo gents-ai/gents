@@ -8,6 +8,7 @@ mod autoswitch;
 pub mod device_channel;
 #[cfg(feature = "vera")]
 mod device_desk;
+#[cfg(feature = "hub")]
 pub mod device_hub;
 #[cfg(feature = "vera")]
 mod device_state;

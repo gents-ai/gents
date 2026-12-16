@@ -22,8 +22,11 @@ use super::txn::StagedRelation;
 use super::{ConfigAccess, ConfigClientError, GraphqlEndpoint, Result};
 use crate::graphql::escape_graphql_string;
 
+#[cfg(feature = "http-server")]
 mod enrollment;
+#[cfg(feature = "http-server")]
 mod handler;
+#[cfg(feature = "http-server")]
 mod host;
 
 pub(super) const PERMISSION_GRANT_PATH: &str = "/gents/node/permission";
@@ -151,6 +154,7 @@ impl OwnerStagedRoute {
     }
 
     /// The route, for `HttpConfig::with_authenticated_routes`.
+    #[cfg(feature = "http-server")]
     pub fn router(&self) -> axum::Router {
         axum::Router::new()
             .route(
@@ -174,10 +178,12 @@ impl OwnerStagedRoute {
     /// Wraps `router` so HTTP relationship revocations and detached grant
     /// completions share this node's revocation fence
     /// (`tla/DetachedGrantRevocationFence.tla`).
+    #[cfg(feature = "http-server")]
     pub fn wrap_relationship_fence(&self, router: axum::Router) -> axum::Router {
         super::relationship_fence::wrap_relationship_fence(self.clone(), router)
     }
 
+    #[cfg(feature = "http-server")]
     pub(super) fn node(
         &self,
     ) -> Option<(

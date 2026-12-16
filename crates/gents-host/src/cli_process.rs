@@ -18,11 +18,10 @@ fn command_name(args: &[String]) -> String {
 }
 
 pub async fn run_cli_text(bin: &Path, args: &[String]) -> Result<String> {
-    let output = gents_session::exec::native_spawn::output_nuclei(
-        nuclei::process::Command::new(bin).args(args),
-    )
-    .await
-    .context("running gents subcommand")?;
+    let output =
+        gents_store::native_spawn::output_nuclei(nuclei::process::Command::new(bin).args(args))
+            .await
+            .context("running gents subcommand")?;
     if !output.status.success() {
         bail!(
             "gents {} failed: {}",
@@ -44,7 +43,7 @@ pub async fn run_cli_json_with_env(
     args: &[String],
     environment: BTreeMap<String, String>,
 ) -> Result<Value> {
-    let output = gents_session::exec::native_spawn::output_nuclei(
+    let output = gents_store::native_spawn::output_nuclei(
         nuclei::process::Command::new(bin)
             .args(args)
             .envs(environment),

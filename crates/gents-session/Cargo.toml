@@ -16,20 +16,21 @@ name = "log_rate_filter"
 path = "tests/log_rate_filter.rs"
 
 [features]
-default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime", "gents-store/p2p"]
+default = ["skill-import"]
+skill-import = ["gents-documents/skill-import"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard"]
-test-fixtures = ["test-home-guard", "dep:gents-lean-vocab", "dep:notify", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures"]
+test-fixtures = ["skill-import", "defra-node/http", "test-home-guard", "dep:gents-lean-vocab", "dep:notify", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures"]
 
 [dependencies]
 # Decoder of Lean-generated cases; compiled in only for test-fixtures.
 gents-lean-vocab = { workspace = true, optional = true }
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"], optional = true }
-gents-store.workspace = true
-gents-documents.workspace = true
+gents-store = { path = "../gents-store", default-features = false, features = ["native"] }
+gents-documents = { path = "../gents-documents", default-features = false }
 gents-fs-runner = { path = "../gents-fs-runner" }
-gents-inference.workspace = true
+gents-inference = { path = "../gents-inference", default-features = false }
 acp.workspace = true
 schema.workspace = true
 db.workspace = true
@@ -88,6 +89,7 @@ windows-sys = { version = "0.61.2", features = [
 
 [dev-dependencies]
 axum.workspace = true
+defra-node = { workspace = true, features = ["http"] }
 gents-workspace-hack = { workspace = true }
 gents-session = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }

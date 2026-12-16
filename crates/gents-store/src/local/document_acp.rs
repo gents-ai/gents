@@ -15,6 +15,7 @@ mod enrollment;
 mod external_vera;
 #[cfg(feature = "vera")]
 pub mod host_answer;
+#[cfg(feature = "http-server")]
 mod http_edge;
 mod record;
 #[cfg(test)]
@@ -31,6 +32,7 @@ pub use external_vera::{
 };
 #[cfg(feature = "vera")]
 pub use host_answer::HostAnswer;
+#[cfg(feature = "http-server")]
 pub use http_edge::HttpEdge;
 pub use record::{DevicePart, HomeDevice, PendingHandover, PendingSwitch, RelayedAddress};
 
@@ -358,6 +360,7 @@ pub struct Membership {
 }
 
 impl Deployment {
+    #[cfg(feature = "http-server")]
     pub(super) fn keep_transport(
         &mut self,
         did: &str,
@@ -1093,6 +1096,7 @@ pub(crate) struct NewDevice {
 /// material it was dealt are kept where the home keeps its store key, before
 /// anything records the home as created. A shared home keeps the address its
 /// node's consensus listener bound and lists this device at it.
+#[cfg(feature = "http-server")]
 pub(crate) async fn created(
     node: &defra_node::Node,
     requested: DocumentAcp,
@@ -1507,6 +1511,7 @@ pub(crate) async fn configure_preflight(
 }
 
 enum Open<'a> {
+    #[cfg(feature = "http-server")]
     Fresh(&'a VeraConnection),
     /// A paired device's new home, from the record the pairing gives it and
     /// the device key it carries, which the home keeps once its node runs.
@@ -1514,8 +1519,11 @@ enum Open<'a> {
     Paired(&'a Deployment, Box<vera_embedded::DeviceKey>),
     Preflight,
     Serve,
+    #[cfg(not(feature = "http-server"))]
+    _Marker(std::convert::Infallible, std::marker::PhantomData<&'a ()>),
 }
 
+#[cfg(feature = "http-server")]
 pub(crate) async fn configure_fresh(
     builder: defra_node::NodeBuilder,
     data: &Path,
@@ -1584,12 +1592,16 @@ async fn apply(
 ) -> Result<(defra_node::NodeBuilder, NewDevice)> {
     let available = cfg!(feature = "vera");
     let fresh = match open {
+        #[cfg(feature = "http-server")]
         Open::Fresh(_) => true,
         #[cfg(feature = "vera")]
         Open::Paired(..) => true,
         Open::Preflight | Open::Serve => false,
+        #[cfg(not(feature = "http-server"))]
+        Open::_Marker(never, _) => match never {},
     };
     match admit(data, fresh, requested, node.as_ref(), available)? {
+        #[cfg(feature = "http-server")]
         DocumentAcp::Local if matches!(open, Open::Fresh(connection) if *connection != VeraConnection::Solo) => {
             Err(DocumentAcpError::ShareRequiresVera)
         }

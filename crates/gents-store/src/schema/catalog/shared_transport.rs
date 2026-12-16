@@ -14,6 +14,7 @@ pub struct SharedTransportHome {
     pub device_node: String,
 }
 
+#[cfg(feature = "http-server")]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum HostAdmissionError {
     #[error("missing host identity")]
@@ -30,6 +31,7 @@ pub(crate) enum HostAdmissionError {
     Registration(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+#[cfg(feature = "http-server")]
 impl SharedTransportHome {
     pub(crate) async fn create_host(
         node: &std::sync::Arc<Node>,
@@ -98,6 +100,7 @@ pub(super) const ADMISSION_COLLECTIONS: [&str; 2] = [
 
 /// Install only the collections needed to create signed device registrations
 /// and their group before the account can register transport collections.
+#[cfg(feature = "http-server")]
 pub(crate) async fn ensure_admission_schema(node: &Node) -> Result<(), SchemaError> {
     let ids = crate::local::document_acp::node_policy_ids(node);
     let catalog = super::runtime_catalog(ids);

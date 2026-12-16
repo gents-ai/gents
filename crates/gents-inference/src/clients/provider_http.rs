@@ -39,14 +39,17 @@ impl Default for ProviderHttpClient {
 /// connection. Dropping connections idle for less than that makes a call after
 /// a pause open a fresh one; hosted providers keep connections longer, and a
 /// fresh connection costs them one handshake.
+#[cfg(feature = "provider-clients")]
 const POOL_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
 
 impl ProviderHttpClient {
     /// Credentials are scoped to their configured provider destination.
+    #[cfg(feature = "provider-clients")]
     pub(crate) fn credential_client() -> Result<HttpClient, net::Error> {
         Self::credential_client_with_idle_timeout(POOL_IDLE_TIMEOUT)
     }
 
+    #[cfg(feature = "provider-clients")]
     pub(crate) fn credential_client_with_idle_timeout(
         idle_timeout: std::time::Duration,
     ) -> Result<HttpClient, net::Error> {
