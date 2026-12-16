@@ -309,7 +309,11 @@ mod tests {
         let response = node
             .execute(&format!(
                 "mutation {{ done: {} running: {} }}",
-                call("done", "completed", r#", completed_at: "2026-07-29T00:00:01Z""#),
+                call(
+                    "done",
+                    "completed",
+                    r#", completed_at: "2026-07-29T00:00:01Z""#
+                ),
                 call("running", "running", ""),
             ))
             .await;

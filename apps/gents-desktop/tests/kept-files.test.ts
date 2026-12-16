@@ -100,9 +100,9 @@ describe("what a person kept", () => {
     );
     expect(w.keptFiles.markOf(w.keptFiles.current(), SCOPE, "/p/a.rs")).toBeNull();
     const pending = pendingUnder(review, w.keptFiles.current());
-    expect(pending.map(({ from, through, undoable }) => [from, through, undoable])).toEqual(
-      [["e1", "e3", false]],
-    );
+    expect(
+      pending.map(({ from, through, undoable }) => [from, through, undoable]),
+    ).toEqual([["e1", "e3", false]]);
     const later = { ...review, files: [{ path: "/p/b.rs", edits: [edit("n1", 20)] }] };
     expect(pendingUnder(later, w.keptFiles.current())[0]?.undoable).toBe(true);
   });

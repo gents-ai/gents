@@ -197,7 +197,11 @@ pub async fn undo_file(
 
 /// Whether each edit began at the version the one before it left, bytes and
 /// permission bits both: a mode a person set between two edits is their change.
-async fn continuous(access: &ConfigAccess, node_did: &str, edits: &[&ReviewedEdit]) -> Result<bool> {
+async fn continuous(
+    access: &ConfigAccess,
+    node_did: &str,
+    edits: &[&ReviewedEdit],
+) -> Result<bool> {
     for pair in edits.windows(2) {
         if pair[0].change.after != pair[1].change.before {
             return Ok(false);
