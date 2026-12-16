@@ -174,6 +174,7 @@ where
         &mut self,
         text: &str,
         include_time: bool,
+        stop_reason: Option<crate::loop_stream::LoopStopReason>,
     ) -> Result<crate::loop_stream::FinishOrIntake> {
         loop {
             self.validate_execution()
@@ -207,6 +208,7 @@ where
                     self.lifecycle,
                     message_doc_id,
                     &snapshot.pending_request_doc_ids,
+                    stop_reason,
                 )
                 .await
                 .map_err(StreamProcessorError::writer)?
@@ -455,9 +457,12 @@ where
             Ok(LoopStreamItem::FinishOrIntake {
                 text,
                 include_time,
+                stop_reason,
                 reply,
             }) => {
-                let result = self.finish_or_intake(&text, include_time).await;
+                let result = self
+                    .finish_or_intake(&text, include_time, stop_reason)
+                    .await;
                 let finished = matches!(result, Ok(crate::loop_stream::FinishOrIntake::Finished));
                 let _ = reply.send(result);
                 if finished {

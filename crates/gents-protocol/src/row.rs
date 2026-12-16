@@ -176,6 +176,10 @@ pub struct AgentRequestRow {
     pub caused_by_parent_tool_call_doc_id: Option<String>,
     #[serde(default)]
     pub failure_reason: Option<String>,
+    /// Why a run that produced its reply still ended, resolved by the loop's
+    /// stop through Lean `RequestEndReason`. Failures report in `failure_reason`.
+    #[serde(default)]
+    pub end_reason: Option<String>,
     #[serde(default)]
     pub terminalized_at: Option<String>,
     /// Exact terminal answer selection. Superseded work has no execution answer;

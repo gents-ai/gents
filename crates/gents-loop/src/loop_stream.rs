@@ -1842,7 +1842,12 @@ fn owned_loop_stream(
                 }
                 if hook.is_some() {
                     let (reply, decision) = crate::rt::sync::oneshot::channel();
-                    yield OwnedLoopItem::Output(LoopStreamItem::FinishOrIntake { text: turn_text.clone(), include_time, reply });
+                    yield OwnedLoopItem::Output(LoopStreamItem::FinishOrIntake {
+                        text: turn_text.clone(),
+                        include_time,
+                        stop_reason: wrap_up.then_some(LoopStopReason::TurnBudget),
+                        reply,
+                    });
                     match decision.await.map_err(|error| StreamingError::Completion(CompletionError::ProviderError(format!("finish acknowledgment dropped: {error}"))))?
                         .map_err(|error| StreamingError::Completion(CompletionError::ProviderError(format!("finish or intake failed: {}", ErrorChain(&error)))))? {
                         FinishOrIntake::Finished => {

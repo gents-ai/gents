@@ -461,6 +461,9 @@ pub enum LoopStreamItem {
     FinishOrIntake {
         text: String,
         include_time: bool,
+        /// Why the run ended, for the request's end reason: the budget's
+        /// wrap-up turn, or none for a run that finished on its own.
+        stop_reason: Option<LoopStopReason>,
         reply: crate::rt::sync::oneshot::Sender<Result<FinishOrIntake, StreamProcessorError>>,
     },
     SteeringBoundary {

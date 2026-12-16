@@ -191,7 +191,7 @@ pub async fn request_row(
 ) -> gents_protocol::row::AgentRequestRow {
     let response = access
         .execute(&format!(
-            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 1) {{ _docID request_id purpose node_did requester_did agent_did session_id lifecycle_state execution_generation execution_lease_expires_at terminal_output terminalized_at failure_reason }} }}"#,
+            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 1) {{ _docID request_id purpose node_did requester_did agent_did session_id lifecycle_state execution_generation execution_lease_expires_at terminal_output terminalized_at failure_reason end_reason }} }}"#,
             gents_store::graphql::escape_graphql_string(doc_id),
         ))
         .await

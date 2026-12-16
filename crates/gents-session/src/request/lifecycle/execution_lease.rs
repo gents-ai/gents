@@ -207,6 +207,7 @@ pub async fn terminalize_unassigned_parked_request(
             outcome: RequestTerminalOutcome::Failed,
             selection: None,
             reason: PARKED_AGENT_UNASSIGNED_REASON,
+            end_reason: None,
             fixture_now: None,
             fixture_fresh_generation: None,
             pending_snapshot: None,
@@ -237,6 +238,7 @@ pub async fn terminalize_parked_request(
             } else {
                 "request deadline expired while waiting for provider"
             },
+            end_reason: None,
             fixture_now: None,
             fixture_fresh_generation: None,
             pending_snapshot: None,
@@ -342,7 +344,9 @@ impl RequestLifecycle {
         &mut self,
         message_doc_id: &str,
         pending_request_doc_ids: &[String],
+        stop_reason: Option<gents_loop::loop_stream::LoopStopReason>,
     ) -> Result<bool> {
+        let end_reason = gents_loop::request_end_reason::request_end_reason(stop_reason);
         let generation = self.execution_generation()?.to_owned();
         let renewal_gate = self
             .renewal_task
@@ -363,6 +367,7 @@ impl RequestLifecycle {
                         message_doc_id: message_doc_id.to_owned(),
                     }),
                     reason: "",
+                    end_reason,
                     fixture_now: None,
                     fixture_fresh_generation: None,
                     pending_snapshot: Some((pending_request_doc_ids, self.claimed_deadline_at)),
@@ -410,6 +415,7 @@ impl RequestLifecycle {
                     reason: reason
                         .or(self.failure_reason.as_deref())
                         .unwrap_or_default(),
+                    end_reason: None,
                     fixture_now: None,
                     fixture_fresh_generation: None,
                     pending_snapshot: None,
@@ -464,6 +470,7 @@ pub(crate) async fn revoke_execution_generation(
             outcome,
             selection: Some(selection),
             reason,
+            end_reason: None,
             fixture_now: None,
             fixture_fresh_generation: None,
             pending_snapshot: None,
@@ -503,6 +510,7 @@ pub async fn revoke_execution_preserving_output_with_access(
             outcome,
             selection: None,
             reason,
+            end_reason: None,
             fixture_now: None,
             fixture_fresh_generation: None,
             pending_snapshot: None,
@@ -535,6 +543,7 @@ pub async fn revoke_execution_preserving_output_at_with_access(
             outcome,
             selection: None,
             reason,
+            end_reason: None,
             fixture_now: Some(now),
             fixture_fresh_generation: Some(fresh_generation),
             pending_snapshot: None,
@@ -560,6 +569,7 @@ pub async fn terminalize_owned_at_with_access(
             outcome,
             selection: Some(selection),
             reason: "",
+            end_reason: None,
             fixture_now: Some(now),
             fixture_fresh_generation: None,
             pending_snapshot: None,
@@ -574,6 +584,8 @@ struct TerminalizeSpec<'a> {
     outcome: RequestTerminalOutcome,
     selection: Option<TerminalOutput>,
     reason: &'a str,
+    /// Why the request ended when it did not fail (Lean `RequestEndReason`).
+    end_reason: Option<&'a str>,
     fixture_now: Option<DateTime<Utc>>,
     fixture_fresh_generation: Option<&'a str>,
     pending_snapshot: Option<(&'a [String], Option<DateTime<Utc>>)>,
@@ -631,6 +643,7 @@ pub async fn stage_revoke_execution_preserving_output(
             outcome,
             selection: None,
             reason,
+            end_reason: None,
             fixture_now: None,
             fixture_fresh_generation: None,
             pending_snapshot: None,
@@ -661,6 +674,7 @@ pub async fn stage_supersede_parked_execution(
             outcome: RequestTerminalOutcome::Superseded,
             selection: None,
             reason,
+            end_reason: None,
             fixture_now: None,
             fixture_fresh_generation: None,
             pending_snapshot: None,
@@ -681,6 +695,7 @@ async fn terminalize_execution_in_txn(
     let outcome = spec.outcome;
     let selection = &spec.selection;
     let reason = spec.reason;
+    let end_reason = spec.end_reason;
     let fixture_now = spec.fixture_now;
     let pending_snapshot = spec.pending_snapshot;
     use super::execution_policy::LeaseObservation;
@@ -831,6 +846,7 @@ async fn terminalize_execution_in_txn(
         } else {
             reason
         },
+        end_reason,
         fresh_generation,
         auxiliary,
         agent,
@@ -857,6 +873,7 @@ struct TerminalSite<'a> {
     expiry: Option<&'a str>,
     deadline: Option<&'a str>,
     reason: &'a str,
+    end_reason: Option<&'a str>,
     fresh_generation: &'a ExecutionGeneration,
     auxiliary: bool,
     agent: &'a str,
@@ -1128,6 +1145,7 @@ async fn write_terminal_request(
         expiry,
         deadline,
         reason,
+        end_reason,
         fresh_generation,
         timestamp,
         ..
@@ -1158,6 +1176,7 @@ async fn write_terminal_request(
     };
     let timestamp_gql = escape_graphql_string(timestamp);
     let reason = escape_graphql_string(reason);
+    let end_reason = end_reason.map(escape_graphql_string).unwrap_or_default();
     let transition = state.transition_to(effective_outcome.request_state())?;
     let stopped_before_running = transition.from().certifies_stopped_before_running(
         transition.to(),
@@ -1171,6 +1190,7 @@ async fn write_terminal_request(
                     execution_generation: {{ _eq: "{generation}" }}, execution_lease_expires_at: {{ _eq: {expiry_filter} }}{parked_fence} }},
                 input: {{ lifecycle_state: "{target}", execution_generation: "{next_generation}",
                     execution_lease_expires_at: "{timestamp_gql}", failure_reason: "{reason}",
+                    end_reason: "{end_reason}",
                     terminalized_at: "{timestamp_gql}", terminal_redrive_attempts: 0,
                     terminal_output: $terminal_output, stopped_before_running: {stopped_before_running} }}
             ) {{ _docID }} }}"#

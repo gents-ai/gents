@@ -1405,7 +1405,7 @@ async fn natural_finish_retries_changed_pending_snapshot_and_selects_exact_saved
     let pending_doc_id = fx.write_input("test.same_session_pending", &pending).await;
 
     assert!(!lifecycle
-        .finish_natural_turn(&saved.message_doc_id, &[])
+        .finish_natural_turn(&saved.message_doc_id, &[], None)
         .await
         .unwrap());
     let active = fx.row(&lifecycle.request.doc_id).await;
@@ -1415,7 +1415,11 @@ async fn natural_finish_retries_changed_pending_snapshot_and_selects_exact_saved
     );
     assert!(active.terminal_output.is_none());
     assert!(lifecycle
-        .finish_natural_turn(&saved.message_doc_id, std::slice::from_ref(&pending_doc_id),)
+        .finish_natural_turn(
+            &saved.message_doc_id,
+            std::slice::from_ref(&pending_doc_id),
+            None
+        )
         .await
         .unwrap());
     let terminal = fx.row(&lifecycle.request.doc_id).await;
@@ -1429,10 +1433,35 @@ async fn natural_finish_retries_changed_pending_snapshot_and_selects_exact_saved
             message_doc_id: saved.message_doc_id,
         })
     );
+    // A run that answered records no stop, so the completion reads as its own.
+    assert_eq!(terminal.end_reason, None);
     assert_eq!(
         fx.row(&pending_doc_id).await.lifecycle_state,
         Some(RequestLifecycleState::Pending)
     );
+}
+
+/// A run the budget cut short ends `completed` like one that answered, so the
+/// recorded stop is what tells them apart.
+#[nuclei::test]
+async fn natural_finish_records_the_budget_stop_as_the_end_reason() {
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
+    let saved = publish_turn(&fx.writer(), &lifecycle, 0, "wrap-up response").await;
+
+    assert!(lifecycle
+        .finish_natural_turn(
+            &saved.message_doc_id,
+            &[],
+            Some(gents_loop::loop_stream::LoopStopReason::TurnBudget),
+        )
+        .await
+        .unwrap());
+    let terminal = fx.row(&lifecycle.request.doc_id).await;
+    assert_eq!(
+        terminal.lifecycle_state,
+        Some(RequestLifecycleState::Completed)
+    );
+    assert_eq!(terminal.end_reason.as_deref(), Some("turn_budget"));
 }
 
 async fn agent_update_request(
@@ -2400,7 +2429,7 @@ async fn input_committed_during_the_natural_finish_runs_as_the_next_turn() {
     let late_doc_id = std::sync::Mutex::new(None);
     let (finished, paused) =
         gents_store::config_client::ConfigApplyTxn::with_concurrent_write_before_commit(
-            lifecycle.finish_natural_turn(&saved.message_doc_id, &[]),
+            lifecycle.finish_natural_turn(&saved.message_doc_id, &[], None),
             async {
                 let doc_id = fx
                     .write_input("test.input_during_natural_finish", &late)
@@ -2921,7 +2950,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
 
     assert!(lifecycle.holds_renewal_task());
     let (finished, statements) = gents_store::config_client::count_statements(
-        lifecycle.finish_natural_turn(&final_msg_doc_id, &[]),
+        lifecycle.finish_natural_turn(&final_msg_doc_id, &[], None),
     )
     .await;
     assert!(finished.unwrap());
@@ -2971,7 +3000,7 @@ async fn terminalize_holds_renewal_gate_and_preserves_renewal_on_pending_queue_c
 
     // PendingQueueChanged must release the gate and keep the renewal task alive.
     assert!(!lifecycle
-        .finish_natural_turn(&saved.message_doc_id, &[])
+        .finish_natural_turn(&saved.message_doc_id, &[], None)
         .await
         .unwrap());
     assert!(lifecycle.holds_renewal_task());
@@ -2985,8 +3014,11 @@ async fn terminalize_holds_renewal_gate_and_preserves_renewal_on_pending_queue_c
     let gate_held_during_commit = std::sync::atomic::AtomicBool::new(false);
     let (finished, paused) =
         gents_store::config_client::ConfigApplyTxn::with_concurrent_write_before_commit(
-            lifecycle
-                .finish_natural_turn(&saved.message_doc_id, std::slice::from_ref(&pending_doc_id)),
+            lifecycle.finish_natural_turn(
+                &saved.message_doc_id,
+                std::slice::from_ref(&pending_doc_id),
+                None,
+            ),
             async {
                 gate_held_during_commit.store(
                     renewal_gate.try_lock().is_err(),

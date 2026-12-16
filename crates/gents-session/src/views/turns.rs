@@ -40,6 +40,7 @@ pub struct SessionTurnRequestRow {
     pub max_turns: Option<i64>,
     pub lifecycle_state: Option<RequestLifecycleState>,
     pub failure_reason: Option<String>,
+    pub end_reason: Option<String>,
 }
 
 impl View for SessionTurnRequests {
@@ -55,7 +56,8 @@ impl View for SessionTurnRequests {
                 .field(request::CREATED_AT)
                 .field(request::MAX_TURNS)
                 .field(request::LIFECYCLE_STATE)
-                .field(request::FAILURE_REASON),
+                .field(request::FAILURE_REASON)
+                .field(request::END_REASON),
         )
         .filter(Filter::eq(
             request::PURPOSE,
@@ -104,10 +106,15 @@ impl View for SessionTurnCaptures {
     }
 }
 
-/// The reason a request ended, or none while it is still running. A failure
-/// reason is the loop's own account and wins; otherwise the terminal lifecycle
-/// state names the ending.
+/// The reason a request ended, or none while it is still running. The ending the
+/// terminal write recorded wins; otherwise a failure reason, or the terminal
+/// lifecycle state, names it.
 fn end_reason(row: &SessionTurnRequestRow) -> Option<String> {
+    if let Some(reason) = row.end_reason.as_deref().map(str::trim) {
+        if !reason.is_empty() {
+            return Some(reason.to_owned());
+        }
+    }
     if let Some(reason) = row.failure_reason.as_deref().map(str::trim) {
         if !reason.is_empty() {
             return Some(reason.to_owned());
@@ -200,4 +207,54 @@ pub async fn load_turn_reports(
             .map(|turn| turn + 1);
     }
     Ok(reports)
+}
+
+#[cfg(test)]
+mod end_reason_tests {
+    use super::*;
+
+    fn row(
+        end_reason: Option<&str>,
+        failure_reason: Option<&str>,
+        lifecycle_state: Option<RequestLifecycleState>,
+    ) -> SessionTurnRequestRow {
+        SessionTurnRequestRow {
+            doc_id: "bae-request".into(),
+            node_did: Some("did:key:node".into()),
+            session_id: Some("session".into()),
+            created_at: None,
+            max_turns: None,
+            lifecycle_state,
+            failure_reason: failure_reason.map(str::to_owned),
+            end_reason: end_reason.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn the_recorded_stop_wins_over_the_failure_reason_and_the_state() {
+        assert_eq!(
+            end_reason(&row(
+                Some("turn_budget"),
+                Some("provider failed"),
+                Some(RequestLifecycleState::Failed)
+            )),
+            Some("turn_budget".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_completed_run_without_a_stop_falls_back_to_its_state() {
+        assert_eq!(
+            end_reason(&row(None, None, Some(RequestLifecycleState::Completed))),
+            Some("completed".to_owned())
+        );
+        assert_eq!(
+            end_reason(&row(Some(""), None, Some(RequestLifecycleState::Completed))),
+            Some("completed".to_owned())
+        );
+        assert_eq!(
+            end_reason(&row(None, Some("provider failed"), None)),
+            Some("provider failed".to_owned())
+        );
+    }
 }
