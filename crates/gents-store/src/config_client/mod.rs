@@ -31,7 +31,7 @@ pub mod client_authentication;
 mod client_pack_evidence;
 pub mod client_request_input;
 pub mod client_signed_agent;
-mod client_signed_socket;
+pub mod client_signed_socket;
 mod device_group;
 pub mod placement_fence;
 #[cfg(feature = "vera")]

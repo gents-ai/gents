@@ -21,7 +21,7 @@ skill-import = ["gents-documents/skill-import"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard"]
-test-fixtures = ["skill-import", "defra-node/http", "test-home-guard", "dep:gents-lean-vocab", "dep:notify", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures"]
+test-fixtures = ["skill-import", "defra-node/http", "defra-node/p2p", "gents-store/p2p", "test-home-guard", "dep:gents-lean-vocab", "dep:notify", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures"]
 
 [dependencies]
 # Decoder of Lean-generated cases; compiled in only for test-fixtures.
@@ -89,10 +89,10 @@ windows-sys = { version = "0.61.2", features = [
 
 [dev-dependencies]
 axum.workspace = true
-defra-node = { workspace = true, features = ["http"] }
+defra-node = { workspace = true, features = ["http", "p2p"] }
 gents-workspace-hack = { workspace = true }
 gents-session = { path = ".", features = ["test-fixtures", "typescript"] }
-gents-store = { workspace = true, features = ["test-fixtures"] }
+gents-store = { workspace = true, features = ["test-fixtures", "p2p"] }
 gents-documents = { workspace = true, features = ["test-fixtures"] }
 gents-inference = { workspace = true, features = ["test-fixtures"] }
 gents-claude.workspace = true

@@ -42,7 +42,7 @@ fn session(error: db::Error) -> ClientSignedTransportError {
     }
 }
 
-pub(super) fn websocket_request(
+pub fn websocket_request(
     url: &str,
     authorization: &str,
 ) -> Result<http::Request<()>, ClientSignedTransportError> {
@@ -59,13 +59,13 @@ pub(super) fn websocket_request(
     Ok(handshake)
 }
 
-pub(super) fn websocket_config() -> WebSocketConfig {
+pub fn websocket_config() -> WebSocketConfig {
     WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE))
         .max_frame_size(Some(MAX_FRAME))
 }
 
-pub(super) async fn execute_with_socket<S, E, G>(
+pub async fn execute_with_socket<S, E, G>(
     socket: S,
     request: QueryRequest,
     txn_id: Option<&str>,
@@ -213,22 +213,60 @@ where
     type Item = Result<ServerFrame, FrameError>;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let Some(message) = ready!(self.get_mut().socket.poll_next_unpin(cx)) else {
-            return Poll::Ready(None);
-        };
-        Poll::Ready(Some(message.map_err(connection).and_then(|message| {
-            let Message::Text(text) = message else {
-                return Err(FrameError::Protocol("expected a text message".into()));
+        let this = self.get_mut();
+        loop {
+            let Some(message) = ready!(this.socket.poll_next_unpin(cx)) else {
+                return Poll::Ready(None);
             };
-            if text.len() > MAX_MESSAGE {
-                return Err(FrameError::TooLarge);
+            match message {
+                Ok(Message::Ping(_) | Message::Pong(_)) => continue,
+                Ok(Message::Close(_)) => return Poll::Ready(None),
+                Ok(Message::Text(text)) => {
+                    let frame = if text.len() > MAX_MESSAGE {
+                        Err(FrameError::TooLarge)
+                    } else {
+                        serde_json::from_str(&text)
+                            .map_err(|error| FrameError::Protocol(error.to_string()))
+                            .and_then(|value| {
+                                json::decode_server(value).map_err(|error| match error {
+                                    db::Error::StreamFrame(error) => error,
+                                    other => FrameError::Protocol(other.to_string()),
+                                })
+                            })
+                    };
+                    return Poll::Ready(Some(frame));
+                }
+                Ok(_) => {
+                    return Poll::Ready(Some(Err(FrameError::Protocol(
+                        "expected a text message".into(),
+                    ))));
+                }
+                Err(error) => return Poll::Ready(Some(Err(connection(error)))),
             }
-            let value = serde_json::from_str(&text)
-                .map_err(|error| FrameError::Protocol(error.to_string()))?;
-            json::decode_server(value).map_err(|error| match error {
-                db::Error::StreamFrame(error) => error,
-                other => FrameError::Protocol(other.to_string()),
-            })
-        })))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::stream;
+
+    #[nuclei::test]
+    async fn client_socket_ignores_ping_and_pong_and_stops_on_close() {
+        let answer = json::encode_server(&ServerFrame::Response(QueryResponse::success(
+            serde_json::json!({ "ok": true }),
+        )))
+        .to_string();
+        let frames: Vec<Result<Message, &'static str>> = vec![
+            Ok(Message::Ping(b"keepalive".to_vec().into())),
+            Ok(Message::Pong(b"ack".to_vec().into())),
+            Ok(Message::Text(answer.into())),
+            Ok(Message::Close(None)),
+        ];
+        let mut socket = ClientSocket::new(stream::iter(frames));
+        let first = socket.next().await.expect("result frame").expect("decoded");
+        assert!(matches!(first, ServerFrame::Response(_)));
+        assert!(socket.next().await.is_none());
     }
 }

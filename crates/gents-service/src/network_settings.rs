@@ -68,7 +68,7 @@ impl NetworkSettings {
             }
         };
         settings
-            .validate()
+            .validate_persisted()
             .with_context(|| format!("network settings {}", path.display()))?;
         Ok(settings)
     }
@@ -76,8 +76,9 @@ impl NetworkSettings {
     /// Writes the settings, or removes the file when none remain. Returns
     /// whether the persisted settings changed.
     pub fn persist(&self, home: &Path) -> Result<bool> {
-        self.validate()?;
-        if *self == Self::read(home)? {
+        let prior = Self::read(home)?;
+        self.validate_change(&prior)?;
+        if *self == prior {
             return Ok(false);
         }
         let path = network_settings_path(home);
@@ -96,7 +97,13 @@ impl NetworkSettings {
 
     /// The public identity/enrollment surface also binds one interface rather
     /// than every interface; operator views require the owning DID bearer.
+    #[cfg(feature = "p2p")]
     pub fn validate(&self) -> Result<()> {
+        self.validate_local_fields()?;
+        validate_p2p_hubs(&self.p2p_hubs)
+    }
+
+    fn validate_local_fields(&self) -> Result<()> {
         if let Some(addr) = self.http_addr {
             validate_http_bind(addr)?;
         }
@@ -109,11 +116,6 @@ impl NetworkSettings {
         if let Some(address) = self.reach_me_at {
             validate_reach_me_at(address)?;
         }
-        #[cfg(feature = "p2p")]
-        {
-            validate_p2p_hubs(&self.p2p_hubs)?;
-        }
-        #[cfg(not(feature = "p2p"))]
         if self.p2p_hubs.len() > MAX_P2P_HUBS {
             bail!(
                 "at most {MAX_P2P_HUBS} P2P hubs are supported, got {}",
@@ -121,6 +123,33 @@ impl NetworkSettings {
             );
         }
         Ok(())
+    }
+
+    fn validate_persisted(&self) -> Result<()> {
+        #[cfg(feature = "p2p")]
+        {
+            self.validate()
+        }
+        #[cfg(not(feature = "p2p"))]
+        {
+            self.validate_local_fields()
+        }
+    }
+
+    pub(crate) fn validate_change(&self, prior: &Self) -> Result<()> {
+        #[cfg(feature = "p2p")]
+        {
+            let _ = prior;
+            self.validate()
+        }
+        #[cfg(not(feature = "p2p"))]
+        {
+            self.validate_local_fields()?;
+            if !self.p2p_hubs.is_empty() && self.p2p_hubs != prior.p2p_hubs {
+                bail!("configuring P2P hubs requires the P2P-enabled runtime CLI");
+            }
+            Ok(())
+        }
     }
 
     pub fn apply(&self, args: &ServiceNetworkArgs) -> Self {
@@ -240,8 +269,9 @@ pub fn install_service<R>(
 where
     R: CommandRunner,
 {
-    let settings = NetworkSettings::read(home)?.apply(network);
-    settings.validate()?;
+    let prior = NetworkSettings::read(home)?;
+    let settings = prior.apply(network);
+    settings.validate_change(&prior)?;
     match environment {
         Some(environment) => manager.install_with_environment(environment)?,
         None => manager.install()?,

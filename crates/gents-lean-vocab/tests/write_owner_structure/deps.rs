@@ -361,7 +361,7 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
     assert_eq!(violations.len(), 2, "{violations:?}");
 }
 
-const DESKTOP_BANNED_CRATES: &[&str] = &[
+const DESKTOP_TRANSITIVE_BANNED_CRATES: &[&str] = &[
     "afterburner",
     "axum",
     "clap",
@@ -385,14 +385,17 @@ const DESKTOP_BANNED_CRATES: &[&str] = &[
     "opentelemetry-otlp",
     "opentelemetry_sdk",
     "oxc_parser",
-    "p2p",
     "ring",
-    "serde_yaml",
+    "rustls-platform-verifier",
     "tracing-opentelemetry",
     "ureq",
     "wasmtime",
     "zstd",
 ];
+
+// Direct workspace-manifest bans additionally exclude `p2p` and `serde_yaml`,
+// which embedded DefraDB (`db`/`acp`) still pulls transitively.
+const DESKTOP_WORKSPACE_EXTRA_BANNED_CRATES: &[&str] = &["p2p", "serde_yaml"];
 
 const DESKTOP_BANNED_FEATURES: &[(&str, &str)] = &[
     ("defra-node", "embedded-vera"),
@@ -634,7 +637,10 @@ fn default_normal_reach(
 fn desktop_thin_client_violations(workspace: &Workspace) -> Vec<String> {
     let (crates, features) = default_normal_reach(workspace, "gents-desktop-tauri");
     let mut violations = Vec::new();
-    for banned in DESKTOP_BANNED_CRATES {
+    for banned in DESKTOP_TRANSITIVE_BANNED_CRATES
+        .iter()
+        .chain(DESKTOP_WORKSPACE_EXTRA_BANNED_CRATES)
+    {
         if let Some(path) = crates.get(*banned) {
             violations.push(format!("banned crate {banned} reached via {path}"));
         }
@@ -649,10 +655,67 @@ fn desktop_thin_client_violations(workspace: &Workspace) -> Vec<String> {
     violations
 }
 
+fn desktop_transitive_tree_violations(tree_output: &str) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut violations = Vec::new();
+    for line in tree_output.lines() {
+        let Some(name) = line.split_whitespace().next() else {
+            continue;
+        };
+        if DESKTOP_TRANSITIVE_BANNED_CRATES.contains(&name) && seen.insert(name.to_owned()) {
+            violations.push(format!(
+                "banned transitive normal dependency reached by gents-desktop-tauri: {line}"
+            ));
+        }
+    }
+    violations
+}
+
+fn desktop_normal_cargo_tree(root: &std::path::Path) -> String {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| std::ffi::OsString::from("cargo"));
+    let output = std::process::Command::new(cargo)
+        .args([
+            "tree",
+            "--manifest-path",
+            root.join("Cargo.toml")
+                .to_str()
+                .expect("UTF-8 Cargo.toml path"),
+            "--locked",
+            "--edges",
+            "normal",
+            "-p",
+            "gents-desktop-tauri",
+            "--target",
+            "all",
+            "--prefix",
+            "none",
+            "--format",
+            "{p}",
+        ])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("run cargo tree for gents-desktop-tauri");
+    assert!(
+        output.status.success(),
+        "cargo tree failed ({}):\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).expect("UTF-8 cargo tree output")
+}
+
 #[test]
 fn desktop_thin_client_excludes_runtime_crates() {
-    let workspace = Workspace::load(&repo_root());
-    let violations = desktop_thin_client_violations(&workspace);
+    let root = repo_root();
+    let workspace = Workspace::load(&root);
+    let mut violations = desktop_thin_client_violations(&workspace);
+    let tree = desktop_normal_cargo_tree(&root);
+    assert!(
+        tree.lines()
+            .any(|line| line.starts_with("gents-desktop-tauri ")),
+        "expected gents-desktop-tauri in cargo tree output"
+    );
+    violations.extend(desktop_transitive_tree_violations(&tree));
     assert!(
         violations.is_empty(),
         "desktop thin-client dependency fence failed:\n{}",
@@ -729,4 +792,13 @@ fn desktop_thin_client_fence_catches_leaked_crates_and_features() {
             .any(|v| v.contains("banned feature defra-node/http")),
         "expected defra-node/http leak: {violations:?}"
     );
+
+    let transitive = desktop_transitive_tree_violations(
+        "gents-desktop-tauri v1.0.0\n\
+         third-party v0.1.0\n\
+         wasmtime v51.0.1\n\
+         ring v0.17.14\n\
+         axum v0.8.9 (*)\n",
+    );
+    assert_eq!(transitive.len(), 3, "{transitive:?}");
 }
