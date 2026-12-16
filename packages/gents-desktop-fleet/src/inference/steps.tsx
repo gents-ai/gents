@@ -1,5 +1,5 @@
 import type { Detection } from "./constants.js";
-import { ProfileNameField } from "./ProfileNameField.js";
+import { BackendNameField, ProfileNameField } from "./ProfileNameField.js";
 
 export function OpenAiStep({
   apiKey,
@@ -67,22 +67,26 @@ export function OpenAiStep({
 }
 
 export function LocalStep({
+  backendName,
   detection,
   model,
   profileName,
   submitting,
   url,
+  onBackendNameChange,
   onDetect,
   onModelChange,
   onProfileNameChange,
   onSubmit,
   onUrlChange,
 }: {
+  backendName: string;
   detection: Detection;
   model: string;
   profileName: string;
   submitting: boolean;
   url: string;
+  onBackendNameChange: (value: string) => void;
   onDetect: () => void;
   onModelChange: (value: string) => void;
   onProfileNameChange: (value: string) => void;
@@ -109,6 +113,11 @@ export function LocalStep({
           </button>
         </div>
       </label>
+      <BackendNameField
+        backendName={backendName}
+        submitting={submitting}
+        onChange={onBackendNameChange}
+      />
       <LocalDetectionHint detection={detection} />
       {detection.status === "found" && detection.models.length > 0 ? (
         <label className="field">
@@ -145,7 +154,11 @@ export function LocalStep({
           className="primary-button"
           data-testid="inference-local-save"
           disabled={
-            submitting || !url.trim() || !model.trim() || !profileName.trim()
+            submitting ||
+            !url.trim() ||
+            !model.trim() ||
+            !backendName.trim() ||
+            !profileName.trim()
           }
           onClick={onSubmit}
           type="button"
@@ -159,22 +172,26 @@ export function LocalStep({
 
 export function CustomStep({
   apiKey,
+  backendName,
   model,
   profileName,
   submitting,
   url,
   onApiKeyChange,
+  onBackendNameChange,
   onModelChange,
   onProfileNameChange,
   onSubmit,
   onUrlChange,
 }: {
   apiKey: string;
+  backendName: string;
   model: string;
   profileName: string;
   submitting: boolean;
   url: string;
   onApiKeyChange: (value: string) => void;
+  onBackendNameChange: (value: string) => void;
   onModelChange: (value: string) => void;
   onProfileNameChange: (value: string) => void;
   onSubmit: () => void;
@@ -192,6 +209,11 @@ export function CustomStep({
           onChange={(event) => onUrlChange(event.currentTarget.value)}
         />
       </label>
+      <BackendNameField
+        backendName={backendName}
+        submitting={submitting}
+        onChange={onBackendNameChange}
+      />
       <label className="field">
         <span>Model name</span>
         <input
@@ -219,7 +241,11 @@ export function CustomStep({
           className="primary-button"
           data-testid="inference-custom-save"
           disabled={
-            submitting || !url.trim() || !model.trim() || !profileName.trim()
+            submitting ||
+            !url.trim() ||
+            !model.trim() ||
+            !backendName.trim() ||
+            !profileName.trim()
           }
           onClick={onSubmit}
           type="button"

@@ -3,10 +3,11 @@ use gents_documents::patch::{
     apply_patch, diff_docs, ensure_admissible, FieldDelta, SelfConfigTarget,
 };
 use gents_documents::{
-    apply_desired_state_plan_with_node_binding, load_inference_backend_in_txn,
-    read_desired_state_record_in_txn, read_desired_state_record_scoped_in_txn,
-    validate_desired_state_plan, BackendAuth, ConfigurationNodeBinding, DesiredStateApplyDocument,
-    DesiredStateApplyPlan, InferenceBackend, InferenceProfile,
+    apply_desired_state_plan_with_node_binding, list_inference_backends_in_txn,
+    load_inference_backend_in_txn, read_desired_state_record_in_txn,
+    read_desired_state_record_scoped_in_txn, validate_desired_state_plan, BackendAuth,
+    ConfigurationNodeBinding, DesiredStateApplyDocument, DesiredStateApplyPlan, InferenceBackend,
+    InferenceProfile,
 };
 use gents_protocol::operations::inference::{
     DocumentWrite, InferenceDocument, InferenceOperationError, RemoveReceipt, WriteMode,
@@ -142,6 +143,7 @@ impl MergedWrite {
                 }
                 .admit()?;
                 candidate.validate().map_err(invalid)?;
+                ensure_unique_backend_name_in_txn(txn, &candidate, pending).await?;
             }
             InferenceDocument::Profile => {
                 let candidate: InferenceProfile = gents_documents::decode_desired_state_document(
@@ -553,4 +555,184 @@ pub async fn admit_plan_in_txn(
         }
     }
     Ok(())
+}
+
+async fn ensure_unique_backend_name_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    candidate: &InferenceBackend,
+    pending: &[InferenceBackend],
+) -> Result<(), OperationFailure> {
+    let candidate_name = candidate.name.trim();
+    if candidate_name.is_empty() {
+        return Ok(());
+    }
+    if let Some(existing) = pending.iter().find(|other| {
+        other.node_did == candidate.node_did
+            && other.backend_id != candidate.backend_id
+            && other.name.trim().eq_ignore_ascii_case(candidate_name)
+    }) {
+        return Err(InferenceOperationError::DuplicateBackendName {
+            name: candidate_name.to_owned(),
+            existing_backend_id: existing.backend_id.clone(),
+        }
+        .into());
+    }
+    let stored = list_inference_backends_in_txn(txn, &candidate.node_did).await?;
+    if let Some(existing) = stored.into_iter().find(|other| {
+        other.backend_id != candidate.backend_id
+            && !pending.iter().any(|planned| {
+                planned.node_did == other.node_did && planned.backend_id == other.backend_id
+            })
+            && other.name.trim().eq_ignore_ascii_case(candidate_name)
+    }) {
+        return Err(InferenceOperationError::DuplicateBackendName {
+            name: candidate_name.to_owned(),
+            existing_backend_id: existing.backend_id,
+        }
+        .into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_documents::test_support::SignedHome;
+    use gents_protocol::operations::inference::InferenceRefusal;
+    use gents_store::node_extension::Extensions;
+
+    fn backend_doc(node_did: &str, id: &str, name: &str, endpoint: &str) -> Value {
+        json!({
+            "node_did": node_did,
+            "backend_id": id,
+            "name": name,
+            "provider_kind": "OpenAiCompatible",
+            "endpoint": endpoint,
+            "auth": {"kind": "unauthenticated"},
+        })
+    }
+
+    #[nuclei::test]
+    async fn duplicate_backend_name_is_refused_while_same_id_update_succeeds() {
+        let home = SignedHome::start("dup-backend-name", Extensions::none()).await;
+        let node_did = home.store.node_identity.did().to_owned();
+        let (_, first_write) = DocumentWrite::from_document(
+            InferenceDocument::Backend,
+            &backend_doc(&node_did, "alpha", "OpenCode Go", "https://opencode.ai/v1"),
+            WriteMode::Create,
+        )
+        .unwrap();
+        write(&home.user_access, &node_did, &first_write)
+            .await
+            .unwrap();
+
+        let (_, dup_write) = DocumentWrite::from_document(
+            InferenceDocument::Backend,
+            &backend_doc(
+                &node_did,
+                "beta",
+                "  opencode go  ",
+                "https://other.example/v1",
+            ),
+            WriteMode::Create,
+        )
+        .unwrap();
+        let error = write(&home.user_access, &node_did, &dup_write)
+            .await
+            .expect_err("duplicate backend name must be refused");
+        assert_eq!(
+            error.refusal(),
+            Some(InferenceRefusal::DuplicateBackendName)
+        );
+        assert!(
+            matches!(
+                error,
+                InferenceOperationError::DuplicateBackendName {
+                    ref name,
+                    ref existing_backend_id,
+                } if name == "opencode go" && existing_backend_id == "alpha"
+            ),
+            "unexpected error: {error}"
+        );
+
+        let (_, self_update) = DocumentWrite::from_document(
+            InferenceDocument::Backend,
+            &backend_doc(
+                &node_did,
+                "alpha",
+                "OpenCode Go",
+                "https://opencode.ai/go/v1",
+            ),
+            WriteMode::Update,
+        )
+        .unwrap();
+        write(&home.user_access, &node_did, &self_update)
+            .await
+            .expect("updating the same backend id with its own name is allowed");
+
+        let (_, second_distinct) = DocumentWrite::from_document(
+            InferenceDocument::Backend,
+            &backend_doc(&node_did, "beta", "Workstation", "http://127.0.0.1:8000/v1"),
+            WriteMode::Create,
+        )
+        .unwrap();
+        write(&home.user_access, &node_did, &second_distinct)
+            .await
+            .expect("distinct name succeeds");
+
+        let rename_to_duplicate = DocumentWrite {
+            document: InferenceDocument::Backend,
+            id: "beta".into(),
+            mode: WriteMode::Update,
+            patch: vec![("name".into(), Some(json!("OPENCode Go")))],
+        };
+        let error = write(&home.user_access, &node_did, &rename_to_duplicate)
+            .await
+            .expect_err("renaming to another backend's name must be refused");
+        assert_eq!(
+            error.refusal(),
+            Some(InferenceRefusal::DuplicateBackendName)
+        );
+    }
+
+    #[nuclei::test]
+    async fn bulk_plan_refuses_two_backends_with_the_same_name() {
+        let home = SignedHome::start("dup-backend-plan", Extensions::none()).await;
+        let node_did = home.store.node_identity.did().to_owned();
+        let first = backend_doc(&node_did, "first", "Local Box", "http://127.0.0.1:8000/v1");
+        let second = backend_doc(&node_did, "second", "local box", "http://127.0.0.1:8001/v1");
+        let plan = DesiredStateApplyPlan::new(vec![
+            DesiredStateApplyDocument {
+                collection: gents_store::collection::Collection::InferenceBackend,
+                add: first.clone(),
+                update: first,
+            },
+            DesiredStateApplyDocument {
+                collection: gents_store::collection::Collection::InferenceBackend,
+                add: second.clone(),
+                update: second,
+            },
+        ])
+        .unwrap();
+        let result = home
+            .user_access
+            .transact_write("test.duplicate_backend_plan", |txn| {
+                let mut plan = plan.clone();
+                Box::pin(async move {
+                    admit_plan_in_txn(txn, &mut plan)
+                        .await
+                        .map_err(PlanAdmissionFailure::into_failure)
+                })
+            })
+            .await;
+        assert!(
+            matches!(
+                result,
+                Err(OperationFailure::Operation(
+                    InferenceOperationError::DuplicateBackendName { .. }
+                ))
+            ),
+            "expected duplicate backend name refusal, got {result:?}"
+        );
+    }
 }

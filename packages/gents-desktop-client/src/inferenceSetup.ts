@@ -26,6 +26,34 @@ export type InferenceSetupSettings = {
   maxConcurrent: string;
 };
 
+export function endpointHost(endpoint: string | null | undefined): string | null {
+  const trimmed = endpoint?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed.host || null;
+  } catch {
+    return null;
+  }
+}
+
+export function defaultBackendNameForEndpoint(
+  endpoint: string | null | undefined,
+  fallback = "Local server",
+): string {
+  return endpointHost(endpoint) ?? fallback;
+}
+
+export function backendIdSlug(source: string, fallback: string): string {
+  const slug = source
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || fallback;
+}
+
 export function defaultInferenceProfileName(
   backendName: string,
   modelName: string,
@@ -43,6 +71,7 @@ export function buildInferenceSetupPlan({
   model,
   recommendation,
   settings,
+  backendName,
   profileName,
   purpose = "onboarding",
 }: {
@@ -55,6 +84,7 @@ export function buildInferenceSetupPlan({
   model: string;
   recommendation: InferenceModelRecommendation;
   settings: InferenceSetupSettings;
+  backendName?: string;
   profileName?: string;
   purpose?: "onboarding" | "add-backend" | "select-model";
 }): {
@@ -80,18 +110,31 @@ export function buildInferenceSetupPlan({
       backendIsConfigured(backend) &&
       backend.backendId !== sameConnection?.backendId,
   );
+  const resolvedBackendName =
+    backendName?.trim() ||
+    discovery.backendName.trim() ||
+    defaultBackendNameForEndpoint(discovery.effectiveEndpoint);
+  const baseId =
+    provider === "local" || backendName?.trim()
+      ? backendIdSlug(
+          backendName?.trim() ||
+            endpointHost(discovery.effectiveEndpoint) ||
+            resolvedBackendName,
+          provider,
+        )
+      : provider;
   const backendId =
     (!addingBackend ? sameConnection?.backendId : undefined) ??
     (!addingBackend && !addingExtra ? placeholder?.backendId : undefined) ??
     (() => {
-      let candidate: string = provider;
+      let candidate: string = baseId;
       let suffix = 2;
       while (
         deployment.inferenceBackends.some(
           (backend) => backend.backendId === candidate,
         )
       ) {
-        candidate = `${provider}-${suffix++}`;
+        candidate = `${baseId}-${suffix++}`;
       }
       return candidate;
     })();
@@ -115,7 +158,7 @@ export function buildInferenceSetupPlan({
   const resolvedProfileName =
     profileName?.trim() ||
     (purpose === "select-model" ? existingProfile?.display_name?.trim() : "") ||
-    defaultInferenceProfileName(discovery.backendName, model);
+    defaultInferenceProfileName(resolvedBackendName, model);
   const agentConfigs = (addingBackend ? [] : deployment.agentConfigs)
     .filter((agent) =>
       purpose === "select-model"
@@ -137,7 +180,7 @@ export function buildInferenceSetupPlan({
         {
           node_did: deployment.nodeDid,
           backend_id: backendId,
-          name: discovery.backendName,
+          name: resolvedBackendName,
           provider_kind: discovery.providerKind,
           openai_wire_api: discovery.openaiWireApi,
           endpoint: discovery.effectiveEndpoint,
@@ -178,7 +221,7 @@ export function buildInferenceSetupPlan({
               {
                 node_did: deployment.nodeDid,
                 sampling_id: samplingId,
-                display_name: `${discovery.backendName} recommended sampling`,
+                display_name: `${resolvedBackendName} recommended sampling`,
                 temperature: recommendation.temperature
                   ? Number(settings.temperature)
                   : null,

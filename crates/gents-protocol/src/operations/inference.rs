@@ -214,6 +214,7 @@ pub enum InferenceRefusal {
     OtherPool,
     AccountOperation,
     TargetExists,
+    DuplicateBackendName,
     TargetMissing,
     InvalidInput,
 }
@@ -230,6 +231,7 @@ impl InferenceRefusal {
             Self::OtherPool => "other_pool",
             Self::AccountOperation => "account_operation",
             Self::TargetExists => "target_exists",
+            Self::DuplicateBackendName => "duplicate_backend_name",
             Self::TargetMissing => "target_missing",
             Self::InvalidInput => "invalid_input",
         }
@@ -266,6 +268,13 @@ pub enum InferenceOperationError {
     Exists {
         document: InferenceDocument,
         id: String,
+    },
+    #[error(
+        "another backend on this node is already named {name:?} (backend {existing_backend_id:?}); choose a distinct name"
+    )]
+    DuplicateBackendName {
+        name: String,
+        existing_backend_id: String,
     },
     #[error("no {} with ID {id:?} on this node; list the resource to find its exact IDs", .document.collection_name())]
     Missing {
@@ -325,6 +334,7 @@ impl InferenceOperationError {
             Self::OtherPool { .. } => Some(InferenceRefusal::OtherPool),
             Self::AccountOperation(_) => Some(InferenceRefusal::AccountOperation),
             Self::Exists { .. } => Some(InferenceRefusal::TargetExists),
+            Self::DuplicateBackendName { .. } => Some(InferenceRefusal::DuplicateBackendName),
             Self::Missing { .. } => Some(InferenceRefusal::TargetMissing),
             Self::IdRequired(_) | Self::Invalid(_) => Some(InferenceRefusal::InvalidInput),
             Self::Passthrough(_) => None,
@@ -350,6 +360,9 @@ impl InferenceOperationError {
             }
             Self::Missing { document, .. } => NextCall::List {
                 resource: document.resource(),
+            },
+            Self::DuplicateBackendName { .. } => NextCall::List {
+                resource: "backend",
             },
             Self::Exists { document, .. } => NextCall::VerbHelp {
                 resource: document.resource(),

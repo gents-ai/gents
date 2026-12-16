@@ -208,9 +208,9 @@ describe("inference setup persistence", () => {
         maxConcurrent: "1",
       },
     });
-    expect(plan.document.inference_backends?.[0]?.backend_id).toBe("local-2");
-    expect(plan.document.inference_profiles?.[0]?.backend_id).toBe("local-2");
-    expect(plan.profileId).toBe("profile-local-2");
+    expect(plan.document.inference_backends?.[0]?.backend_id).toBe("workstation-1-8000");
+    expect(plan.document.inference_profiles?.[0]?.backend_id).toBe("workstation-1-8000");
+    expect(plan.profileId).toBe("profile-workstation-1-8000");
   });
 
   it("never treats another account reference as the same connection", () => {

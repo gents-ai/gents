@@ -63,12 +63,10 @@ pub(crate) async fn ensure_managed_runtime_pairing(
             return Ok::<_, anyhow::Error>(());
         }
         let receipt = if connection.access_request.is_some() {
-            let receipt = core.runtime_access_status(&target.node_did).await?;
-            anyhow::ensure!(
-                receipt.state == ClientAccessState::Pending,
-                "This client's previous access is no longer usable. Request access again."
-            );
-            receipt
+            match core.runtime_access_status(&target.node_did).await {
+                Ok(receipt) if receipt.state == ClientAccessState::Pending => receipt,
+                _ => core.request_runtime_access(connection).await?,
+            }
         } else {
             core.request_runtime_access(connection).await?
         };

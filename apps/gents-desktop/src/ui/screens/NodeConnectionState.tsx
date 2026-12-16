@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
 import { connectionLine, type PageConnection } from "@/lib/nodeConnection";
+import { PairLocalNodeButton } from "./agent/LocalServer";
 
 export function ConnectionPlaceholder({
   state,
@@ -23,9 +24,17 @@ export function ConnectionPlaceholder({
           {`${line}…`}
         </p>
       ) : (
-        <div className="max-w-sm">
+        <div className="flex max-w-sm flex-col items-center">
           <p className="font-heading text-base font-medium text-heading">{line}</p>
           <p className="mt-1 text-sm text-muted-foreground">{state.status.detail}</p>
+          {state.status.reason === "refused" && (
+            <PairLocalNodeButton
+              deployment={state.node}
+              variant="brand"
+              size="sm"
+              className="mt-4"
+            />
+          )}
         </div>
       )}
     </div>

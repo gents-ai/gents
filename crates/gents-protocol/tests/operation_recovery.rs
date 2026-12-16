@@ -366,6 +366,10 @@ lean_map!(LeanInferenceError => InferenceOperationError {
         document: InferenceDocument::Profile,
         id: "p-1".into(),
     },
+    DuplicateBackendName => InferenceOperationError::DuplicateBackendName {
+        name: "Workstation".into(),
+        existing_backend_id: "b-1".into(),
+    },
     MissingBackend => InferenceOperationError::Missing {
         document: InferenceDocument::Backend,
         id: "b-1".into(),

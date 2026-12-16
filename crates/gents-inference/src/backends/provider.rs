@@ -101,6 +101,8 @@ struct OpenAiModelRecord {
     max_input_tokens: Option<i64>,
     max_tokens: Option<i64>,
     capabilities: Option<serde_json::Value>,
+    reasoning_efforts: Option<Vec<String>>,
+    supported_reasoning_levels: Option<Vec<serde_json::Value>>,
 }
 
 #[derive(Deserialize)]
@@ -147,7 +149,30 @@ impl OpenAiModelRecord {
                     .collect(),
             )
         } else {
-            None
+            let parse_effort = |value: &str| {
+                gents_documents::inference_defaults::ReasoningEffort::parse(value).ok()
+            };
+            self.reasoning_efforts
+                .as_ref()
+                .map(|efforts| {
+                    efforts
+                        .iter()
+                        .filter_map(|effort| parse_effort(effort))
+                        .collect()
+                })
+                .or_else(|| {
+                    self.supported_reasoning_levels.as_ref().map(|levels| {
+                        levels
+                            .iter()
+                            .filter_map(|entry| {
+                                entry.as_str().or_else(|| {
+                                    entry.get("effort").and_then(serde_json::Value::as_str)
+                                })
+                            })
+                            .filter_map(parse_effort)
+                            .collect()
+                    })
+                })
         };
         let (name, context_window) = (
             if matches!(

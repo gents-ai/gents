@@ -1,4 +1,8 @@
-use super::port::{matching_external_server, user_status_signer};
+use super::connect::pairing_status_from_denied;
+use super::port::{
+    matching_external_server, observe_port_readiness, status_unreadable_error, user_status_signer,
+    PortReadiness,
+};
 use crate::client_runtime::ClientRuntime;
 use crate::local_pairing::{ensure_managed_runtime_pairing, ManagedPairingTarget, PairingFailure};
 use crate::state::{current_core, DesktopAppState};
@@ -59,10 +63,28 @@ pub(super) async fn enroll_managed_runtime(
     let node_home = state.policy.node_home.clone().ok_or_else(|| {
         PairingFailure::Permanent("managed enrollment requires a local node home".into())
     })?;
-    let status = matching_external_server(&node_home, user_status_signer(state).await.as_ref())
+    let status = match observe_port_readiness(&node_home, user_status_signer(state).await.as_ref())
         .await
         .map_err(|error| PairingFailure::Transient(error.to_string()))?
-        .ok_or_else(|| PairingFailure::Permanent("managed runtime is not running".into()))?;
+    {
+        PortReadiness::Ready(status) => status,
+        PortReadiness::StatusUnreadable {
+            public,
+            cause: gents_observe::client_runtime::HostedRuntimeStatusError::Denied { .. },
+        } => pairing_status_from_denied(&node_home, public)
+            .await
+            .map_err(|error| PairingFailure::Transient(error.to_string()))?,
+        PortReadiness::StatusUnreadable { cause, .. } => {
+            return Err(PairingFailure::Transient(
+                status_unreadable_error(&cause).to_string(),
+            ));
+        }
+        _ => {
+            return Err(PairingFailure::Permanent(
+                "managed runtime is not running".into(),
+            ));
+        }
+    };
     let target = pairing_target(&status).ok_or_else(|| {
         PairingFailure::Permanent("managed runtime has no enrollment endpoint".into())
     })?;

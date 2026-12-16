@@ -53,7 +53,12 @@ import { usePackGroups } from "./ListDetail";
 
 /** `pack` names the pack a document came from; a reference list groups
     those under it, after the person's own */
-export type Choice = { value: string; label: string; pack?: string | null };
+export type Choice = {
+  value: string;
+  label: string;
+  subtitle?: string | null;
+  pack?: string | null;
+};
 
 type Common = {
   id: string;
@@ -614,11 +619,16 @@ export function RefRow({
   const invalid = error ? true : !known && value ? true : undefined;
   const popover = useExclusivePopover();
   const labelOf = (v: string) => {
-    const full = shown.find((i) => i.value === v)?.label ?? v;
+    const item = shown.find((i) => i.value === v);
+    const full = item?.label ?? v;
     const at = full.indexOf(" · ");
     return at === -1
-      ? { name: full, hint: "" }
-      : { name: full.slice(0, at), hint: full.slice(at + 3) };
+      ? { name: full, hint: "", subtitle: item?.subtitle ?? "" }
+      : {
+          name: full.slice(0, at),
+          hint: full.slice(at + 3),
+          subtitle: item?.subtitle ?? "",
+        };
   };
   const packOf = (v: string) => shown.find((i) => i.value === v)?.pack ?? "";
   const packs = [
@@ -647,11 +657,18 @@ export function RefRow({
     const l = labelOf(v);
     return (
       <ComboboxItem key={v || "∅"} value={v}>
-        <span className="flex min-w-0 flex-1 items-baseline justify-between gap-4">
-          <span className="truncate">{l.name}</span>
-          {l.hint && (
-            <span className="max-w-48 shrink-0 truncate text-xs text-muted-foreground">
-              {l.hint}
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-baseline justify-between gap-4">
+            <span className="truncate">{l.name}</span>
+            {l.hint && (
+              <span className="max-w-48 shrink-0 truncate text-xs text-muted-foreground">
+                {l.hint}
+              </span>
+            )}
+          </span>
+          {l.subtitle && (
+            <span className="block truncate text-xs text-muted-foreground">
+              {l.subtitle}
             </span>
           )}
         </span>
@@ -690,7 +707,12 @@ export function RefRow({
           filter={(v: string, query: string) => {
             const q = query.trim().toLowerCase();
             const l = labelOf(v);
-            return !q || `${l.name} ${l.hint} ${packOf(v)}`.toLowerCase().includes(q);
+            return (
+              !q ||
+              `${l.name} ${l.hint} ${l.subtitle} ${packOf(v)}`
+                .toLowerCase()
+                .includes(q)
+            );
           }}
         >
           <ComboboxTrigger

@@ -736,9 +736,59 @@ pub fn admits_reasoning_effort(
     effort: ReasoningEffort,
     advertised: &[ReasoningEffort],
 ) -> bool {
-    advertised.contains(&effort)
-        || (backend.provider_kind == BackendProviderKind::OpenAiCompatible
-            && crate::backends::setup::is_xai_api_endpoint(&backend.endpoint))
+    advertised.contains(&effort) || backend.provider_kind == BackendProviderKind::OpenAiCompatible
+}
+
+pub fn actionable_reasoning_effort_error(
+    profile: &str,
+    effort: Option<ReasoningEffort>,
+    model: &str,
+    classified: &gents_loop::error::ClassifiedFailure,
+) -> Option<String> {
+    classified.report.reasoning_effort_rejected.map(|rejected| {
+        rejected.format_actionable(profile, effort.map(ReasoningEffort::as_str), model)
+    })
+}
+
+pub fn profile_reasoning_effort_warning(
+    backend: &gents_documents::InferenceBackend,
+    profile: &gents_documents::InferenceProfile,
+    observation: Option<&gents_documents::InferenceBackendObservation>,
+) -> Option<String> {
+    if let Some(unsent) = unsent_reasoning_effort(backend, profile, observation) {
+        return Some(unsent.to_string());
+    }
+    let effort = profile.reasoning_effort?;
+    let model = backend_catalog(backend, observation)
+        .ok()
+        .flatten()
+        .and_then(|catalog| {
+            catalog
+                .models
+                .iter()
+                .find(|model| model.model_name == profile.model_name)
+        })?;
+    let supported = model.reasoning_efforts.as_deref()?;
+    if supported.contains(&effort) {
+        return None;
+    }
+    if supported.is_empty() {
+        Some(format!(
+            "profile {}: reasoning_effort '{}' is not supported by {}; it advertises no reasoning effort values",
+            profile.profile_id,
+            effort.as_str(),
+            profile.model_name
+        ))
+    } else {
+        let accepted: Vec<&str> = supported.iter().map(|e| e.as_str()).collect();
+        Some(format!(
+            "profile {}: reasoning_effort '{}' isn't accepted by {}; it accepts {}",
+            profile.profile_id,
+            effort.as_str(),
+            profile.model_name,
+            gents_loop::error::format_effort_choices(&accepted)
+        ))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -889,11 +939,24 @@ pub fn advertised_model_for_profile(
     if let (Some(effort), Some(supported)) =
         (profile.reasoning_effort, model.reasoning_efforts.as_ref())
     {
-        anyhow::ensure!(
-            admits_reasoning_effort(backend, effort, supported),
-            "model {} does not advertise selected reasoning effort {effort:?}",
-            profile.model_name
-        );
+        if !admits_reasoning_effort(backend, effort, supported) {
+            if supported.is_empty() {
+                anyhow::bail!(
+                    "profile {}: reasoning_effort '{}' is not supported by {}; it advertises no reasoning effort values",
+                    profile.profile_id,
+                    effort.as_str(),
+                    profile.model_name
+                );
+            }
+            let accepted: Vec<&str> = supported.iter().map(|e| e.as_str()).collect();
+            anyhow::bail!(
+                "profile {}: reasoning_effort '{}' isn't accepted by {}; it accepts {}",
+                profile.profile_id,
+                effort.as_str(),
+                profile.model_name,
+                gents_loop::error::format_effort_choices(&accepted)
+            );
+        }
     }
     validate_advertised_context_override(profile, model)?;
     Ok(Some(model.clone()))
@@ -1026,6 +1089,63 @@ mod tests {
         assert_eq!(
             unsent.advertised(),
             Some([ReasoningEffort::Low, ReasoningEffort::High].as_slice())
+        );
+    }
+
+    #[test]
+    fn profile_reasoning_effort_warning_names_discovered_accepted_values() {
+        let backend: gents_documents::InferenceBackend =
+            serde_json::from_value(serde_json::json!({
+                "node_did": "did:test:node",
+                "backend_id": "opencode",
+                "name": "OpenCode Go",
+                "provider_kind": "OpenAiCompatible",
+                "openai_wire_api": "chat_completions",
+                "endpoint": "https://opencode.example/v1",
+                "auth": {"kind": "unauthenticated"},
+            }))
+            .unwrap();
+        let observation: gents_documents::InferenceBackendObservation =
+            serde_json::from_value(serde_json::json!({
+                "backend_id": "opencode",
+                "catalogs": [{
+                    "node_did": null,
+                    "observed_at": "2026-01-01T00:00:00Z",
+                    "models": [{
+                        "model_name": "glm-5.4",
+                        "display_name": null,
+                        "context_window": null,
+                        "max_context_window": null,
+                        "max_output_tokens": null,
+                        "reasoning_efforts": ["low", "high", "max"],
+                    }],
+                }],
+                "probe_status": "healthy",
+                "last_probe": null,
+            }))
+            .unwrap();
+        let profile = gents_documents::InferenceProfile {
+            node_did: "did:test:node".to_string(),
+            profile_id: "opencode-coder".to_string(),
+            backend_id: "opencode".to_string(),
+            model_name: "glm-5.4".to_string(),
+            reasoning_effort: Some(ReasoningEffort::Medium),
+            ..Default::default()
+        };
+        let warning = profile_reasoning_effort_warning(&backend, &profile, Some(&observation))
+            .expect("effort outside discovered set must warn");
+        assert_eq!(
+            warning,
+            "profile opencode-coder: reasoning_effort 'medium' isn't accepted by glm-5.4; it accepts low, high or max"
+        );
+
+        let supported_profile = gents_documents::InferenceProfile {
+            reasoning_effort: Some(ReasoningEffort::High),
+            ..profile
+        };
+        assert!(
+            profile_reasoning_effort_warning(&backend, &supported_profile, Some(&observation))
+                .is_none()
         );
     }
 

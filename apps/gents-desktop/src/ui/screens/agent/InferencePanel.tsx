@@ -10,6 +10,7 @@ import type { ProviderId } from "../setup/inferenceSetupForm";
 import { toast } from "sonner";
 import type { InferenceBackendView } from "@source-inc/gents-desktop-client";
 import {
+  endpointHost,
   projectAgentOperationalStatus,
   selectedNodeReadinessDecision,
 } from "@source-inc/gents-desktop-client";
@@ -30,6 +31,7 @@ import { useAccounts, useProviderUsage, useSetupCatalog } from "@/hooks/useProvi
 import { healthy, KINDS, SUBSCRIPTION } from "./inferenceKinds";
 import { UsageSummary, AllProviderLimits } from "./ProviderUsage";
 import { AccountDialogs, backendAccount, type AccountAction } from "./ProviderAccounts";
+import { RenameDialog } from "../AgentsScreen";
 import { BackendEditor } from "./BackendEditor";
 import { addItem, addingFrom } from "./draftItems";
 import { leave, navigate } from "@/lib/router";
@@ -78,6 +80,9 @@ export function InferencePanel({
   };
   const { accounts, reload } = useAccounts(deployment.nodeDid);
   const [acting, setActing] = useState<AccountAction | null>(null);
+  const [renamingBackend, setRenamingBackend] = useState<InferenceBackendView | null>(
+    null,
+  );
   const providerUsage = useProviderUsage(deployment.nodeDid, item);
   const usageOf = (backendId: string) =>
     providerUsage.usage.find((u) => u.backendIds.includes(backendId));
@@ -166,6 +171,14 @@ export function InferencePanel({
       .filter(Boolean)
       .join(" · ");
   };
+  const rowSubtitle = (b: InferenceBackendView) => {
+    if (SUBSCRIPTION[b.providerKind ?? ""]) return undefined;
+    const host = endpointHost(b.endpoint);
+    if (!host) return undefined;
+    return host.toLowerCase() === (b.name ?? b.backendId).trim().toLowerCase()
+      ? undefined
+      : host;
+  };
   return (
     <>
       {accountRecovery && (
@@ -225,6 +238,7 @@ export function InferencePanel({
                 : title;
             })(),
             meta: rowMeta(b),
+            subtitle: rowSubtitle(b),
             icon: <ProviderLogo kind={b.providerKind} endpoint={b.endpoint} />,
             badge: healthy(b.probeStatus) ? undefined : (b.probeStatus ?? undefined),
             badgeTone: "bad" as const,
@@ -259,6 +273,9 @@ export function InferencePanel({
                   }
                   blocked={deleteBlocker(deployment, "backend", b.backendId)}
                 >
+                  <DropdownMenuItem onClick={() => setRenamingBackend(b)}>
+                    Rename…
+                  </DropdownMenuItem>
                   {providers.some((option) => option.id === provider) && (
                     <DropdownMenuItem onClick={() => setAdding(provider)}>
                       Add another{" "}
@@ -366,6 +383,27 @@ export function InferencePanel({
         accounts={accounts}
         acting={acting}
         onClose={() => setActing(null)}
+      />
+      <RenameDialog
+        key={renamingBackend?.backendId ?? "none"}
+        title="Rename backend"
+        description="The name this backend goes by in pickers and lists on this node."
+        value={renamingBackend ? (renamingBackend.name ?? renamingBackend.backendId) : null}
+        onSave={async (name) => {
+          if (!renamingBackend) return;
+          await changeConfig("patchConfigComponents", {
+            nodeDid: deployment.nodeDid,
+            patches: [
+              {
+                collection: "InferenceBackend",
+                id: renamingBackend.backendId,
+                changes: { name },
+              },
+            ],
+          });
+          toast("Renamed");
+        }}
+        onClose={() => setRenamingBackend(null)}
       />
     </>
   );

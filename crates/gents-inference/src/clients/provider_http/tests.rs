@@ -717,6 +717,42 @@ async fn a_request_the_server_read_and_dropped_unanswered_is_not_sent_again() {
 }
 
 #[nuclei::test]
+async fn scripted_backend_400_refusing_reasoning_effort_produces_actionable_message() {
+    use crate::test_support::scripted_backend::{ScriptedBackend, StreamResponse};
+    use gents_documents::inference_defaults::ReasoningEffort;
+
+    let body = serde_json::json!({
+        "error": {
+            "type": "invalid_request_error",
+            "message": "Model does not support disabling thinking. Please use low, high, or max."
+        }
+    })
+    .to_string();
+    let backend = ScriptedBackend::builder("glm-5.4")
+        .respond(move |_| Some(StreamResponse::status(400, body.clone())))
+        .start()
+        .unwrap();
+    let model = scripted_model(&backend);
+    let error = stream_to_end(&model)
+        .await
+        .expect_err("HTTP 400 must fail the completion");
+    let classified = classify_completion_error(
+        &gents_loop::provider::error::StreamingError::Completion(error),
+    );
+    let actionable = crate::resolved::actionable_reasoning_effort_error(
+        "opencode-coder",
+        Some(ReasoningEffort::Medium),
+        "glm-5.4",
+        &classified,
+    )
+    .expect("adapter classifier must recognize reasoning_effort 400 refusal");
+    assert_eq!(
+        actionable,
+        "profile opencode-coder: reasoning_effort 'medium' isn't accepted by glm-5.4; it accepts low, high or max"
+    );
+}
+
+#[nuclei::test]
 async fn redacted_net_error_never_leaks_query_secrets_across_formats_or_sources() {
     use std::error::Error as _;
 

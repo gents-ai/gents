@@ -5,6 +5,7 @@ import { showsOperatorAccess } from "@/lib/nodeConnection";
 import { href } from "@/lib/router";
 import { SHARING_SECTION } from "@/lib/sharingSection";
 import { StateDot, useNodeConnection } from "../NodeFacts";
+import { PairLocalNodeButton } from "./LocalServer";
 import { Fact, Group, Row } from "./rows";
 
 export const CONNECTION_GROUP = "connection";
@@ -17,12 +18,15 @@ export function ConnectionGroup({ deployment }: { deployment: NodeView }) {
   return (
     <Group id={CONNECTION_GROUP} title="Connection">
       <Row label="Status" description={connection.detail}>
-        <span
-          data-testid="node-connection-status"
-          className="flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground"
-        >
-          <StateDot tone={connection.tone} />
-          {connection.label}
+        <span className="flex shrink-0 items-center gap-3">
+          <span
+            data-testid="node-connection-status"
+            className="flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground"
+          >
+            <StateDot tone={connection.tone} />
+            {connection.label}
+          </span>
+          <PairLocalNodeButton deployment={deployment} size="sm" variant="brand" />
         </span>
       </Row>
       <Row label="Address" description="Where this app reaches the node.">

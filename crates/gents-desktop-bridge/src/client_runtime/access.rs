@@ -104,24 +104,30 @@ impl ClientRuntime {
         label: &str,
     ) -> Result<RuntimeConnection> {
         let discovery = gents_observe::client_runtime::discover_standard_runtime(home).await?;
+        let home_str = home.to_string_lossy().into_owned();
         let mut connection = RuntimeConnection {
             node_did: discovery.node_did,
             label: label.to_owned(),
             graphql: discovery.graphql,
-            local_node_home: Some(home.to_string_lossy().into_owned()),
+            local_node_home: Some(home_str.clone()),
             access_request: None,
             access_state: None,
         };
-        if let Some(retained) = self
-            .directory
-            .records()
-            .into_iter()
+        let records = self.directory.records();
+        if let Some(retained) = records
+            .iter()
             .find(|retained| retained.node_did == connection.node_did)
         {
-            connection.access_request = retained.access_request;
+            connection.access_request = retained.access_request.clone();
             connection.access_state = retained.access_state;
         }
         self.connect_runtime(connection.clone()).await?;
+        for stale in records.into_iter().filter(|retained| {
+            retained.node_did != connection.node_did
+                && retained.local_node_home.as_deref() == Some(home_str.as_str())
+        }) {
+            self.directory.remove(&stale.node_did).await?;
+        }
         Ok(connection)
     }
 

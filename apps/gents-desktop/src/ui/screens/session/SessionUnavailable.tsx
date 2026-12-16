@@ -15,6 +15,7 @@ import { type FleetState, nodeOf } from "../../../hooks/fleetStore";
 import { nameOf, OPEN_ON_WAIT_MS, reachOf } from "../../../hooks/selectionReconcile";
 import { CopyButton } from "../Markdown";
 import { useFleet } from "../../hooks/useFleet";
+import { PairLocalNodeButton } from "../agent/LocalServer";
 
 export function useSessionAbsence(
   nothingLoaded: boolean,
@@ -98,12 +99,14 @@ export function SessionUnavailable() {
       setBusy(false);
     }
   };
+  const node = nodeOf(fleet, nodeDid);
   return (
     <Unavailable
       title={title}
       detail={detail}
       report={sessionReport(sessionId, fleet, nodeDid, load.error)}
     >
+      <PairLocalNodeButton deployment={node} size="sm" variant="brand" />
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void retry()}>
         {busy ? "Trying…" : "Try again"}
       </Button>

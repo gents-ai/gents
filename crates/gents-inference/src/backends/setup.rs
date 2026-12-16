@@ -75,12 +75,60 @@ pub struct InferenceSetupCatalog {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InferenceConnectionSpec {
-    pub backend_name: &'static str,
+    pub backend_name: String,
     pub provider_kind: BackendProviderKind,
     pub openai_wire_api: Option<OpenAiWireApi>,
     pub endpoint: String,
     pub oauth_provider: Option<&'static str>,
     pub api_key_required: bool,
+}
+
+pub fn default_backend_name_for_endpoint(endpoint: &str) -> String {
+    let trimmed = endpoint.trim();
+    if let Ok(uri) = trimmed.parse::<gents_loop::provider::http::Uri>() {
+        if let Some(authority) = uri.authority() {
+            let host = authority.host().trim();
+            if !host.is_empty() {
+                let default_port = match uri.scheme_str() {
+                    Some(scheme) if scheme.eq_ignore_ascii_case("http") => Some(80),
+                    Some(scheme) if scheme.eq_ignore_ascii_case("https") => Some(443),
+                    _ => None,
+                };
+                return match authority.port_u16() {
+                    Some(port) if default_port != Some(port) => format!("{host}:{port}"),
+                    _ => host.to_owned(),
+                };
+            }
+        }
+    }
+    "Local server".to_owned()
+}
+
+pub fn default_backend_id(name_or_endpoint: &str, fallback: &str) -> String {
+    let source = if name_or_endpoint.contains("://") {
+        default_backend_name_for_endpoint(name_or_endpoint)
+    } else {
+        name_or_endpoint.trim().to_owned()
+    };
+    let mut slug = String::with_capacity(source.len());
+    let mut last_dash = true;
+    for ch in source.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash {
+            slug.push('-');
+            last_dash = true;
+        }
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        fallback.to_owned()
+    } else {
+        slug
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -288,7 +336,7 @@ pub fn connection_spec(
     let requested = endpoint.trim();
     let spec = match (provider, auth) {
         (OpenAi, ChatGptOauth) => InferenceConnectionSpec {
-            backend_name: "ChatGPT",
+            backend_name: "ChatGPT".into(),
             provider_kind: BackendProviderKind::ChatGptCodex,
             openai_wire_api: Some(OpenAiWireApi::Responses),
             endpoint: if requested.is_empty() {
@@ -301,7 +349,7 @@ pub fn connection_spec(
             api_key_required: false,
         },
         (OpenAi, ApiKey) => InferenceConnectionSpec {
-            backend_name: "OpenAI",
+            backend_name: "OpenAI".into(),
             provider_kind: BackendProviderKind::OpenAiCompatible,
             openai_wire_api: Some(OpenAiWireApi::Responses),
             endpoint: if requested.is_empty() {
@@ -314,7 +362,7 @@ pub fn connection_spec(
             api_key_required: true,
         },
         (Anthropic, ClaudeOauth) => InferenceConnectionSpec {
-            backend_name: "Anthropic",
+            backend_name: "Anthropic".into(),
             provider_kind: BackendProviderKind::ClaudeCliSubscription,
             openai_wire_api: None,
             endpoint: if requested.is_empty() {
@@ -333,7 +381,7 @@ pub fn connection_spec(
                 "the Anthropic API endpoint is fixed at {fixed}"
             );
             InferenceConnectionSpec {
-                backend_name: "Anthropic API",
+                backend_name: "Anthropic API".into(),
                 provider_kind: BackendProviderKind::AnthropicApiKey,
                 openai_wire_api: None,
                 endpoint: fixed.into(),
@@ -342,7 +390,7 @@ pub fn connection_spec(
             }
         }
         (Grok, GrokOauth) => InferenceConnectionSpec {
-            backend_name: "Grok",
+            backend_name: "Grok".into(),
             provider_kind: BackendProviderKind::XaiGrokOAuth,
             openai_wire_api: Some(OpenAiWireApi::ChatCompletions),
             endpoint: if requested.is_empty() {
@@ -355,7 +403,7 @@ pub fn connection_spec(
             api_key_required: false,
         },
         (Grok, ApiKey) => InferenceConnectionSpec {
-            backend_name: "xAI",
+            backend_name: "xAI".into(),
             provider_kind: BackendProviderKind::OpenAiCompatible,
             openai_wire_api: Some(OpenAiWireApi::Responses),
             endpoint: if requested.is_empty() {
@@ -367,21 +415,23 @@ pub fn connection_spec(
             oauth_provider: None,
             api_key_required: true,
         },
-        (Local, OptionalApiKey) => InferenceConnectionSpec {
-            backend_name: "Local server",
-            provider_kind: BackendProviderKind::OpenAiCompatible,
-            openai_wire_api: Some(OpenAiWireApi::ChatCompletions),
-            endpoint: if requested.is_empty() {
+        (Local, OptionalApiKey) => {
+            let effective = if requested.is_empty() {
                 LOCAL_DEFAULT_ENDPOINT
             } else {
                 requested
+            };
+            InferenceConnectionSpec {
+                backend_name: default_backend_name_for_endpoint(effective),
+                provider_kind: BackendProviderKind::OpenAiCompatible,
+                openai_wire_api: Some(OpenAiWireApi::ChatCompletions),
+                endpoint: effective.into(),
+                oauth_provider: None,
+                api_key_required: false,
             }
-            .into(),
-            oauth_provider: None,
-            api_key_required: false,
-        },
+        }
         (OpenRouter, ApiKey) => InferenceConnectionSpec {
-            backend_name: "OpenRouter",
+            backend_name: "OpenRouter".into(),
             provider_kind: BackendProviderKind::OpenRouter,
             openai_wire_api: Some(OpenAiWireApi::ChatCompletions),
             endpoint: if requested.is_empty() {
@@ -606,7 +656,18 @@ pub fn recommendation_for_model(
             choices,
         })
     } else {
-        None
+        advertised
+            .reasoning_efforts
+            .clone()
+            .filter(|choices| !choices.is_empty())
+            .map(|choices| RecommendedReasoningControl {
+                recommended: if choices.contains(&ReasoningEffort::Medium) {
+                    ReasoningEffort::Medium
+                } else {
+                    choices[0]
+                },
+                choices,
+            })
     };
 
     let supports_sampling = !is_claude && !is_codex && !is_reasoning;
@@ -1131,5 +1192,38 @@ mod tests {
                 InferenceAuthMethod::OptionalApiKey
             )
         );
+    }
+
+    #[test]
+    fn local_connection_spec_derives_backend_name_from_endpoint_host() {
+        let remote = connection_spec(
+            InferenceProviderId::Local,
+            InferenceAuthMethod::OptionalApiKey,
+            "https://api.example.com/v1",
+        )
+        .unwrap();
+        assert_eq!(remote.backend_name, "api.example.com");
+
+        let default_local = connection_spec(
+            InferenceProviderId::Local,
+            InferenceAuthMethod::OptionalApiKey,
+            "",
+        )
+        .unwrap();
+        assert_eq!(default_local.backend_name, "127.0.0.1:11434");
+
+        let custom_port = connection_spec(
+            InferenceProviderId::Local,
+            InferenceAuthMethod::OptionalApiKey,
+            "http://workstation-1:8000/v1",
+        )
+        .unwrap();
+        assert_eq!(custom_port.backend_name, "workstation-1:8000");
+
+        assert_eq!(
+            default_backend_id("https://api.example.com/v1", "local"),
+            "api-example-com"
+        );
+        assert_eq!(default_backend_id("OpenCode Go", "local"), "opencode-go");
     }
 }

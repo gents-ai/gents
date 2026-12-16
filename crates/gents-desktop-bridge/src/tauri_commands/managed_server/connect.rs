@@ -75,6 +75,48 @@ where
     Ok(())
 }
 
+pub(super) async fn pairing_status_from_denied(
+    node_home: &Path,
+    mut public: ManagedServerStatus,
+) -> Result<ManagedServerStatus, BridgeError> {
+    let discovered = gents_observe::client_runtime::discover_standard_runtime(node_home)
+        .await
+        .map_err(|error| BridgeError::untyped(error.to_string()))?;
+    if public
+        .node_did
+        .as_deref()
+        .is_none_or(|did| did.trim().is_empty())
+    {
+        public.node_did = Some(discovered.node_did);
+    }
+    if public
+        .graphql
+        .as_deref()
+        .is_none_or(|url| url.trim().is_empty())
+    {
+        public.graphql = Some(discovered.graphql);
+    }
+    if public
+        .node_name
+        .as_deref()
+        .is_none_or(|name| name.trim().is_empty())
+    {
+        let init_name = std::fs::File::open(gents_store::local::home::init_config_path(node_home))
+            .ok()
+            .and_then(|file| {
+                serde_json::from_reader::<
+                    _,
+                    gents_store::local::home::StoredInitConfig<String, String>,
+                >(file)
+                .ok()
+            })
+            .map(|config| config.node_name)
+            .filter(|name| !name.trim().is_empty());
+        public.node_name = Some(init_name.unwrap_or_else(|| "Local node".to_owned()));
+    }
+    Ok(public)
+}
+
 async fn serving_node(
     state: &DesktopAppState,
     node_home: &Path,
@@ -84,6 +126,10 @@ async fn serving_node(
         .await?
     {
         PortReadiness::Ready(status) => Ok(status),
+        PortReadiness::StatusUnreadable {
+            public,
+            cause: gents_observe::client_runtime::HostedRuntimeStatusError::Denied { .. },
+        } => pairing_status_from_denied(node_home, public).await,
         PortReadiness::StatusUnreadable { cause, .. } => Err(status_unreadable_error(&cause)),
         PortReadiness::NotListening | PortReadiness::Booting => refused(
             BridgeErrorCode::EndpointUnreachable,
