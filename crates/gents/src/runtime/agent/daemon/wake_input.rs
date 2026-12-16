@@ -225,27 +225,22 @@ pub(super) async fn load(
                         .all(|pair| pair[0].message.sequence < pair[1].message.sequence),
                     "current wake notifications have ambiguous sequence order"
                 );
-                let originating_parent =
-                    gents_session::request::lifecycle::wake_eligibility::resolve_originating_parent_doc_id_in_txn(
-                        txn,
-                        &request.doc_id,
-                    )
-                    .await?;
-                let interactive_max_seq =
-                    gents_session::request::lifecycle::wake_eligibility::load_completed_interactive_max_user_sequence_in_txn(
+                let (any_interactive_max_seq, later_interactive_max_seq) =
+                    gents_session::request::lifecycle::wake_eligibility::load_completed_interactive_user_sequence_cutoffs_in_txn(
                         txn,
                         &request.node_did,
                         &request.session_id,
                         request.requester_did.as_deref(),
                         Some(&request.doc_id),
-                        originating_parent.as_deref(),
+                        Some(&request.created_at),
                         Some(cutoff),
                     )
                     .await?;
                 let ack =
                     gents_session::request::lifecycle::wake_eligibility::AcknowledgedNotifications::from_maps(
                         acknowledged,
-                        interactive_max_seq,
+                        any_interactive_max_seq,
+                        later_interactive_max_seq,
                     );
                 let settled = headers
                     .iter()
@@ -253,6 +248,8 @@ pub(super) async fn load(
                         ack.is_consumed(
                             &header.message.message_key,
                             u64::from(header.message.sequence),
+                            header.message.request_doc_id.as_deref()
+                                == Some(request.doc_id.as_str()),
                         )
                     })
                     .map(|header| header.message.message_key.clone())

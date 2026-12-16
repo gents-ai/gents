@@ -237,28 +237,48 @@ impl ParentWakeContext {
 #[derive(Debug, Default, Clone)]
 pub struct AcknowledgedNotifications {
     acknowledged_by_wake: RapidHashMap<String, u64>,
-    completed_interactive_max_user_sequence: Option<u64>,
+    any_completed_interactive_max_user_sequence: Option<u64>,
+    later_completed_interactive_max_user_sequence: Option<u64>,
 }
 
 #[cfg(feature = "embedded-node")]
 impl AcknowledgedNotifications {
     pub fn from_maps(
         acknowledged_by_wake: RapidHashMap<String, u64>,
-        completed_interactive_max_user_sequence: Option<u64>,
+        any_completed_interactive_max_user_sequence: Option<u64>,
+        later_completed_interactive_max_user_sequence: Option<u64>,
     ) -> Self {
         Self {
             acknowledged_by_wake,
-            completed_interactive_max_user_sequence,
+            any_completed_interactive_max_user_sequence,
+            later_completed_interactive_max_user_sequence,
         }
     }
 
-    pub fn is_consumed(&self, message_key: &str, sequence: u64) -> bool {
-        self.acknowledged_by_wake
+    /// A notification is consumed if a completed wake acknowledged it, or if a
+    /// completed interactive turn saw it in the transcript. Earlier queued
+    /// interactive work that arrived before a pending wake (`created_at <= wake.created_at`)
+    /// runs ahead of the wake in FIFO order (`CompletionContinuation.claimContinuation?`)
+    /// without consuming notifications bound to that wake.
+    pub fn is_consumed(
+        &self,
+        message_key: &str,
+        sequence: u64,
+        bound_to_current_wake: bool,
+    ) -> bool {
+        if self
+            .acknowledged_by_wake
             .get(message_key)
             .is_some_and(|cutoff| sequence <= *cutoff)
-            || self
-                .completed_interactive_max_user_sequence
-                .is_some_and(|interactive_seq| sequence < interactive_seq)
+        {
+            return true;
+        }
+        let interactive_cutoff = if bound_to_current_wake {
+            self.later_completed_interactive_max_user_sequence
+        } else {
+            self.any_completed_interactive_max_user_sequence
+        };
+        interactive_cutoff.is_some_and(|interactive_seq| sequence < interactive_seq)
     }
 }
 
@@ -522,48 +542,62 @@ fn completed_interactive_requests_query(
     session_id: &str,
     requester_did: Option<&str>,
     exclude_request_doc_id: Option<&str>,
-    exclude_parent_doc_id: Option<&str>,
 ) -> gents_protocol::document_query::Query<gents_protocol::document_query::fields::agent_request::Doc>
 {
     use gents_protocol::document_query::{
         fields::agent_request as request, session_scope, Filter, Query, Selection,
     };
-    let mut query = Query::select(Selection::doc_id().field(request::PURPOSE))
-        .filter(session_scope(node_did, session_id, requester_did))
-        .filter(Filter::eq(
-            request::LIFECYCLE_STATE,
-            RequestLifecycleState::Completed.as_str(),
-        ))
-        .filter(Filter::eq(request::EXECUTION_ORIGIN, "interactive"));
+    let mut query = Query::select(
+        Selection::doc_id()
+            .field(request::PURPOSE)
+            .field(request::CREATED_AT),
+    )
+    .filter(session_scope(node_did, session_id, requester_did))
+    .filter(Filter::eq(
+        request::LIFECYCLE_STATE,
+        RequestLifecycleState::Completed.as_str(),
+    ))
+    .filter(Filter::eq(request::EXECUTION_ORIGIN, "interactive"));
     if let Some(exclude) = exclude_request_doc_id {
         query = query.filter(Filter::ne(request::DOC_ID, exclude));
-    }
-    if let Some(exclude_parent) = exclude_parent_doc_id {
-        query = query.filter(Filter::ne(request::DOC_ID, exclude_parent));
     }
     query
 }
 
 #[cfg(feature = "embedded-node")]
-async fn max_min_user_sequence_for_requests_in_txn(
+async fn interactive_user_sequence_cutoffs_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
     session_id: &str,
     requester_did: Option<&str>,
     interactive_rows: Option<&[serde_json::Value]>,
+    wake_created_at: Option<&str>,
     max_sequence: Option<u32>,
-) -> Result<Option<u64>> {
+) -> Result<(Option<u64>, Option<u64>)> {
     use gents_protocol::document_query::{
         fields::agent_message as message, session_scope, Filter, Query, Selection,
     };
-    let interactive_doc_ids: Vec<String> = interactive_rows
-        .into_iter()
-        .flatten()
-        .filter(|row| row["purpose"].as_str().is_none_or(|p| p == "normal"))
-        .filter_map(|row| row["_docID"].as_str().map(str::to_owned))
-        .collect();
+    let mut interactive_doc_ids = Vec::new();
+    let mut later_doc_ids = RapidHashSet::default();
+    for row in interactive_rows.into_iter().flatten() {
+        if !row["purpose"].as_str().is_none_or(|p| p == "normal") {
+            continue;
+        }
+        let Some(doc_id) = row["_docID"].as_str() else {
+            continue;
+        };
+        interactive_doc_ids.push(doc_id.to_owned());
+        let is_later = match (row["created_at"].as_str(), wake_created_at) {
+            (Some(cand_at), Some(wake_at)) => cand_at > wake_at,
+            (_, None) => true,
+            _ => false,
+        };
+        if is_later {
+            later_doc_ids.insert(doc_id.to_owned());
+        }
+    }
     if interactive_doc_ids.is_empty() {
-        return Ok(None);
+        return Ok((None, None));
     }
     let mut min_user_seq_by_request = RapidHashMap::<String, u64>::default();
     for chunk in interactive_doc_ids.chunks(64) {
@@ -608,30 +642,35 @@ async fn max_min_user_sequence_for_requests_in_txn(
             }
         }
     }
-    Ok(min_user_seq_by_request.into_values().max())
+    let any_max = min_user_seq_by_request.values().copied().max();
+    let later_max = min_user_seq_by_request
+        .iter()
+        .filter(|(doc_id, _)| later_doc_ids.contains(doc_id.as_str()))
+        .map(|(_, seq)| *seq)
+        .max();
+    Ok((any_max, later_max))
 }
 
-/// Loads the highest user-message sequence of any completed interactive turn in
-/// this session (excluding `exclude_request_doc_id` and `exclude_parent_doc_id`).
+/// Loads `(any_completed_interactive_max_user_sequence, later_completed_interactive_max_user_sequence)`
+/// for completed interactive turns in this session.
 #[cfg(feature = "embedded-node")]
-pub async fn load_completed_interactive_max_user_sequence_in_txn(
+pub async fn load_completed_interactive_user_sequence_cutoffs_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
     session_id: &str,
     requester_did: Option<&str>,
     exclude_request_doc_id: Option<&str>,
-    exclude_parent_doc_id: Option<&str>,
+    wake_created_at: Option<&str>,
     max_sequence: Option<u32>,
-) -> Result<Option<u64>> {
+) -> Result<(Option<u64>, Option<u64>)> {
     let query = completed_interactive_requests_query(
         node_did,
         session_id,
         requester_did,
         exclude_request_doc_id,
-        exclude_parent_doc_id,
     );
     let response = txn.run(&query.render()).await?;
-    max_min_user_sequence_for_requests_in_txn(
+    interactive_user_sequence_cutoffs_in_txn(
         txn,
         node_did,
         session_id,
@@ -640,16 +679,14 @@ pub async fn load_completed_interactive_max_user_sequence_in_txn(
             .pointer("/data/AgentRequest")
             .and_then(serde_json::Value::as_array)
             .map(Vec::as_slice),
+        wake_created_at,
         max_sequence,
     )
     .await
 }
 
 /// Loads every completed wake's acknowledged notification keys AND the highest
-/// user-message sequence of any completed interactive turn in this session.
-/// A notification at sequence `S` is already consumed if acknowledged by a
-/// completed wake at `cutoff >= S` OR if a completed interactive turn wrote its
-/// own user prompt at `seq > S` (meaning `S` was already in the transcript).
+/// user-message sequence of completed interactive turns in this session.
 #[cfg(feature = "embedded-node")]
 pub async fn load_acknowledged_notifications_in_txn(
     txn: &ConfigApplyTxn<'_>,
@@ -657,7 +694,7 @@ pub async fn load_acknowledged_notifications_in_txn(
     session_id: &str,
     requester_did: Option<&str>,
     exclude_request_doc_id: Option<&str>,
-    exclude_parent_doc_id: Option<&str>,
+    wake_created_at: Option<&str>,
     max_sequence: Option<u32>,
 ) -> Result<AcknowledgedNotifications> {
     use gents_protocol::document_query::{
@@ -693,7 +730,6 @@ pub async fn load_acknowledged_notifications_in_txn(
         session_id,
         requester_did,
         exclude_request_doc_id,
-        exclude_parent_doc_id,
     );
 
     let rendered = QuerySet::new()
@@ -722,7 +758,10 @@ pub async fn load_acknowledged_notifications_in_txn(
         }
     }
 
-    let completed_interactive_max_user_sequence = max_min_user_sequence_for_requests_in_txn(
+    let (
+        any_completed_interactive_max_user_sequence,
+        later_completed_interactive_max_user_sequence,
+    ) = interactive_user_sequence_cutoffs_in_txn(
         txn,
         node_did,
         session_id,
@@ -731,13 +770,15 @@ pub async fn load_acknowledged_notifications_in_txn(
             .pointer("/data/interactive")
             .and_then(|v| v.as_array())
             .map(Vec::as_slice),
+        wake_created_at,
         max_sequence,
     )
     .await?;
 
     Ok(AcknowledgedNotifications {
         acknowledged_by_wake,
-        completed_interactive_max_user_sequence,
+        any_completed_interactive_max_user_sequence,
+        later_completed_interactive_max_user_sequence,
     })
 }
 
@@ -749,8 +790,8 @@ pub async fn session_has_unacknowledged_notifications_in_txn(
     node_did: &str,
     session_id: &str,
     requester_did: Option<&str>,
-    exclude_request_doc_id: Option<&str>,
-    exclude_parent_doc_id: Option<&str>,
+    wake_doc_id: Option<&str>,
+    wake_created_at: Option<&str>,
 ) -> Result<bool> {
     use gents_protocol::document_query::{
         fields::agent_message as message, session_scope, Query, Selection,
@@ -760,15 +801,16 @@ pub async fn session_has_unacknowledged_notifications_in_txn(
         node_did,
         session_id,
         requester_did,
-        exclude_request_doc_id,
-        exclude_parent_doc_id,
+        wake_doc_id,
+        wake_created_at,
         None,
     )
     .await?;
     let query = Query::select(
         Selection::new()
             .field(message::SEQUENCE)
-            .field(message::MESSAGE_KEY),
+            .field(message::MESSAGE_KEY)
+            .field(message::REQUEST_DOC_ID),
     )
     .filter(session_scope(node_did, session_id, requester_did))
     .filter(gents_protocol::background_completion::notification_message_key_filter())
@@ -787,7 +829,9 @@ pub async fn session_has_unacknowledged_notifications_in_txn(
         let Some(seq) = row["sequence"].as_u64() else {
             return false;
         };
-        !ack.is_consumed(key, seq)
+        let bound_to_wake =
+            wake_doc_id.is_some_and(|doc_id| row["request_doc_id"].as_str() == Some(doc_id));
+        !ack.is_consumed(key, seq, bound_to_wake)
     }))
 }
 

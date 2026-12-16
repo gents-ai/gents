@@ -279,7 +279,7 @@ fn failed_candidates_query(node_did: &str, agent_did: &str) -> String {
                 _docID request_id node_did requester_did agent_did session_id
                 retry_root_request input
                 request_hop retry_count
-                terminalized_at
+                created_at terminalized_at
             }}
         }}"#,
         failed = RequestLifecycleState::Failed.as_str(),
@@ -612,6 +612,7 @@ async fn load_candidate_eligibility(
                     required_str(candidate.session_id.as_deref(), "session_id")?.to_owned();
                 let requester_did = candidate.requester_did.clone();
                 let request_id = candidate.request_id.clone();
+                let created_at = candidate.created_at.clone();
                 match access
                     .transact_readonly("lifecycle.background_wake_eligibility", |txn| {
                         let doc_id = doc_id.clone();
@@ -619,6 +620,7 @@ async fn load_candidate_eligibility(
                         let session_id = session_id.clone();
                         let requester_did = requester_did.clone();
                         let request_id = request_id.clone();
+                        let created_at = created_at.clone();
                         Box::pin(async move {
                             evaluate_candidate_eligibility_in_txn(
                                 txn,
@@ -627,6 +629,7 @@ async fn load_candidate_eligibility(
                                 &node_did,
                                 &session_id,
                                 requester_did.as_deref(),
+                                created_at.as_deref(),
                             )
                             .await
                         })
@@ -674,6 +677,7 @@ async fn evaluate_candidate_eligibility_in_txn(
     node_did: &str,
     session_id: &str,
     requester_did: Option<&str>,
+    created_at: Option<&str>,
 ) -> Result<CandidateEligibility> {
     let marker =
         crate::session::interrupt_marker::read_for_session_in_txn(txn, node_did, session_id)
@@ -710,7 +714,7 @@ async fn evaluate_candidate_eligibility_in_txn(
             session_id,
             requester_did,
             Some(doc_id),
-            originating_parent.as_deref(),
+            created_at,
         )
         .await?
     } else {
@@ -863,6 +867,7 @@ async fn redrive_in_transaction(
         node_did,
         session_id,
         candidate.requester_did.as_deref(),
+        candidate.created_at.as_deref(),
     )
     .await?;
     if super::wake_eligibility::redrive_candidate_decision(

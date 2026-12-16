@@ -549,13 +549,17 @@ where
                         let retained = retained_keys.iter().any(|prior| prior == key)
                             && retained_cutoff.is_some_and(|cutoff| sequence <= cutoff);
                         if assignments.scope(source)? == assignment || retained {
-                            matched_notifications.push((key.to_string(), sequence));
+                            matched_notifications.push((
+                                key.to_string(),
+                                sequence,
+                                source == request.doc_id,
+                            ));
                         }
                     }
                     anyhow::ensure!(
                         retained_keys.iter().all(|key| matched_notifications
                             .iter()
-                            .any(|(matched, _)| matched == key)),
+                            .any(|(matched, _, _)| matched == key)),
                         "failed wake retained notifications are missing from the current snapshot"
                     );
                     let originating_parent =
@@ -571,17 +575,19 @@ where
                             session_id,
                             request.requester_did.as_deref(),
                             Some(&request.doc_id),
-                            originating_parent.as_deref(),
+                            Some(&request.created_at),
                             through_sequence,
                         )
                         .await?;
                     let captured_keys: Vec<String> = matched_notifications
                         .iter()
-                        .map(|(key, _)| key.clone())
+                        .map(|(key, _, _)| key.clone())
                         .collect();
-                    let has_unacknowledged = matched_notifications
-                        .iter()
-                        .any(|(key, seq)| !acknowledged.is_consumed(key, *seq));
+                    let has_unacknowledged = matched_notifications.iter().any(
+                        |(key, seq, bound_to_wake)| {
+                            !acknowledged.is_consumed(key, *seq, *bound_to_wake)
+                        },
+                    );
                     let marker_generation = match &marker {
                         crate::session::interrupt_marker::SessionMarker::Found(found) => {
                             Some(found.generation)

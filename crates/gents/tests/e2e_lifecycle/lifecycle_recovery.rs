@@ -722,53 +722,43 @@ async fn consumed_notifications_never_redrive_or_claim_duplicate_wake() {
 
     // Case A: failed wake whose notification at seq 2 was seen by a completed
     // interactive turn whose user prompt is at seq 3.
+    // Case A: failed wake whose notification at seq 2 was already acknowledged by
+    // a completed wake receipt is ineligible for redrive even when the failed
+    // wake is session head, due, and has retry budget.
     let session_a = "consumed-redrive-session";
     let failed_doc =
         seed_failed_background_wake(&db, &actors, session_a, "consumed-failed-wake", 0, 6, 3600)
             .await;
-    let continue_at = crate::support::agent_requests::canonical_at(
+    let ack_key =
+        gents_protocol::background_completion::background_completion_notification_message_key(
+            "consumed-failed-wake",
+            "tool",
+        );
+    let prior_at = crate::support::agent_requests::canonical_at(
         chrono::Utc::now() - chrono::Duration::seconds(7200),
     );
-    let mut continue_seed =
-        RequestSeed::new("interactive-continue", session_a, &continue_at).state("completed");
-    continue_seed.content = Some("continue");
-    continue_seed.execution_origin = Some("interactive");
-    let continue_doc = actors.create_request(continue_seed).await;
-    let created_msg = access
+    let mut prior_wake =
+        RequestSeed::new("prior-completed-wake", session_a, &prior_at).state("completed");
+    prior_wake.content = Some("prior wake");
+    prior_wake.execution_origin = Some("scheduled");
+    let prior_doc = actors.create_request(prior_wake).await;
+    let keys_json = serde_json::to_string(&vec![ack_key]).unwrap();
+    access
         .write(
-            "test.interactive_user_msg",
+            "test.prior_completed_wake_receipt",
             &format!(
-                r#"mutation {{ create_AgentMessage(input: {{
-                    message_key: "user-continue-msg",
-                    session_id: "{}",
-                    node_did: "{}",
-                    requester_did: "{}",
-                    request_doc_id: "{}",
-                    sequence: 3,
-                    role: "user",
-                    created_at: "{}"
+                r#"mutation {{ update_AgentRequest(docID: "{}", input: {{
+                    background_completion_input_through_sequence: 2,
+                    background_completion_notification_keys_json: "{}"
                 }}) {{ _docID }} }}"#,
-                gents_store::graphql::escape_graphql_string(session_a),
-                gents_store::graphql::escape_graphql_string(&node_did),
-                gents_store::graphql::escape_graphql_string(actors.agent().did()),
-                gents_store::graphql::escape_graphql_string(&continue_doc),
-                gents_store::graphql::escape_graphql_string(&continue_at),
+                gents_store::graphql::escape_graphql_string(&prior_doc),
+                gents_store::graphql::escape_graphql_string(&keys_json),
             ),
         )
         .await
         .unwrap();
-    let msg_doc = gents_store::graphql::created_doc_id(&created_msg, "AgentMessage").unwrap();
-    let agent_did = identity::Did::new(agent_identity.did()).unwrap();
-    gents_store::config_client::session_children::publish_session_children_with_access(
-        access,
-        &node_did,
-        &agent_did,
-        session_a,
-        &[gents_store::config_client::session_children::SessionChildTarget::message(&msg_doc)],
-    )
-    .await
-    .unwrap();
     let _ = failed_doc;
+    let agent_did = identity::Did::new(agent_identity.did()).unwrap();
 
     let report = RequestLifecycle::redrive_failed_background_wakeups_with_identities(
         &db.node,
