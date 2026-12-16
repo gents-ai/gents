@@ -243,6 +243,7 @@ async fn recovery_winner_preserves_terminal_stamp_and_rehydrates_late_usage() {
         Some(usage),
         gents_loop::provider::completion::CachedInputTokensObservation::NotAvailable,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -276,6 +277,7 @@ async fn recovery_winner_preserves_terminal_stamp_and_rehydrates_late_usage() {
         None,
         Some(usage),
         gents_loop::provider::completion::CachedInputTokensObservation::NotAvailable,
+        None,
         None,
     )
     .await

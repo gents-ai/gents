@@ -1095,9 +1095,13 @@ async fn turn_rebuild_matches_the_lean_model() {
                         TaggedMessage::unassociated(Message::user("compacted prompt")),
                     ],
                     reduction_key: "reduced".to_string(),
-                    commit: crate::loop_stream::TurnReductionCommit::new(move || async move {
-                        commits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        Ok(())
+                    adopted_reduction_keys: Vec::new(),
+                    commit: crate::loop_stream::TurnReductionCommit::new(move || {
+                        let commits = commits.clone();
+                        async move {
+                            commits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            Ok(())
+                        }
                     }),
                 })
             })
@@ -1109,6 +1113,7 @@ async fn turn_rebuild_matches_the_lean_model() {
         let mut replay = LoopReplayInput::default();
         let mut chain_keys = vec!["earlier-reduction".to_string()];
         let mut active_keys = vec!["earlier-reduction".to_string()];
+        let mut uncertain_keys = Vec::new();
         config
             .context_calibration
             .anchor_accepted(crate::provider_input::budget::ContextAnchor {
@@ -1128,6 +1133,7 @@ async fn turn_rebuild_matches_the_lean_model() {
                 replay: &mut replay,
                 reduction_chain_keys: &mut chain_keys,
                 active_reduction_keys: &mut active_keys,
+                uncertain_reduction_keys: &mut uncertain_keys,
             },
         )
         .await;
@@ -1236,6 +1242,7 @@ async fn a_reduction_that_drops_a_stubbed_row_drops_its_stub_from_the_dispatch()
             Ok(TurnCompactionOutcome::Reduced {
                 messages: vec![request.messages.last().unwrap().clone()],
                 reduction_key: "drop-stub".into(),
+                adopted_reduction_keys: Vec::new(),
                 commit: crate::loop_stream::TurnReductionCommit::new(|| async { Ok(()) }),
             })
         })
@@ -1271,6 +1278,7 @@ async fn a_reduction_that_drops_a_stubbed_row_drops_its_stub_from_the_dispatch()
             replay: &mut LoopReplayInput::default(),
             reduction_chain_keys: &mut Vec::new(),
             active_reduction_keys: &mut Vec::new(),
+            uncertain_reduction_keys: &mut Vec::new(),
         },
     )
     .await

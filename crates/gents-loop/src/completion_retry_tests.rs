@@ -279,7 +279,14 @@ fn replay_retry_trace(trace: &RetryTrace) -> Vec<RetryTraceOutcome> {
             "mid_stream" => {
                 mid_stream_kind(state.on_mid_stream_failure(step.effects, now, deadline))
             }
-            "no_visible_output" => mid_stream_kind(state.on_no_visible_output(now, deadline)),
+            "no_visible_output" => {
+                let kind = match step.failure.as_str() {
+                    "empty_without_finish" => EmptyCompletionKind::WithoutFinishMetadata,
+                    "empty_sample" => EmptyCompletionKind::WithStopFinish,
+                    other => panic!("no empty completion failure class {other}"),
+                };
+                mid_stream_kind(state.on_no_visible_output(kind, now, deadline))
+            }
             "repair_issued" => {
                 state.mark_repair_used();
                 continue;
@@ -400,4 +407,86 @@ fn provider_limit_verdict_names_follow_the_executable_model() {
         ProviderLimitVerdict::Throttled,
         ProviderLimitVerdict::UsageLimited,
     ]);
+}
+
+#[test]
+fn capture_failure_origin_follows_the_lean_model() {
+    use crate::rendered_request::scope::CaptureFailureKind;
+    gents_lean_vocab::families::completion_retry_capture_failure_origin::replay::<String, String>(
+        |input| {
+            let kind = match input.capture_failure_kind.as_str() {
+                "decode_body" => CaptureFailureKind::DecodeBody,
+                "build_fact" => CaptureFailureKind::BuildFact,
+                "persist_integrity" => CaptureFailureKind::PersistIntegrity,
+                "persist_transient_store" => CaptureFailureKind::PersistTransientStore,
+                other => panic!("unknown capture failure kind {other}"),
+            };
+            match capture_failure_origin(kind) {
+                FailureOrigin::LocalRequestBuild => "local_request_build",
+                FailureOrigin::RetryableTransport => "retryable_transport",
+                FailureOrigin::ProviderStreamMalformed => "provider_stream_malformed",
+                FailureOrigin::ProviderReasoningRejected => "provider_reasoning_rejected",
+                FailureOrigin::ProviderAccountLimited => "provider_account_limited",
+            }
+            .to_owned()
+        },
+    );
+}
+
+#[test]
+fn empty_completion_kind_failure_class_follows_the_lean_model() {
+    gents_lean_vocab::families::completion_retry_empty_completion_kind_failure_class::replay::<
+        String,
+        String,
+    >(|input| {
+        let kind = match input.empty_completion_kind.as_str() {
+            "without_finish_metadata" => EmptyCompletionKind::WithoutFinishMetadata,
+            "with_stop_finish" => EmptyCompletionKind::WithStopFinish,
+            other => panic!("unknown empty completion kind {other}"),
+        };
+        match kind.failure_class() {
+            FailureClass::Transport => "transport",
+            FailureClass::EmptySample => "empty_sample",
+            FailureClass::EmptyWithoutFinish => "empty_without_finish",
+            FailureClass::ParseBadRequest => "parse_bad_request",
+            FailureClass::ReasoningRejected => "reasoning_rejected",
+            FailureClass::ContextOverflow => "context_overflow",
+            FailureClass::AccountLimited => "account_limited",
+            FailureClass::Permanent => "permanent",
+        }
+        .to_owned()
+    });
+}
+
+#[test]
+fn empty_completion_kind_terminal_disposition_follows_the_lean_model() {
+    gents_lean_vocab::families::completion_retry_empty_completion_kind_terminal_disposition::replay::<
+        String,
+        String,
+    >(|input| {
+        let kind = match input.empty_completion_kind.as_str() {
+            "without_finish_metadata" => EmptyCompletionKind::WithoutFinishMetadata,
+            "with_stop_finish" => EmptyCompletionKind::WithStopFinish,
+            other => panic!("unknown empty completion kind {other}"),
+        };
+        match kind.terminal_disposition() {
+            EmptyTerminalDisposition::BackendUnavailable => "backend_unavailable",
+            EmptyTerminalDisposition::NoVisibleOutput => "no_visible_output",
+        }
+        .to_owned()
+    });
+}
+
+#[test]
+fn empty_without_finish_backoff_follows_the_lean_model() {
+    gents_lean_vocab::families::completion_retry_contracts_empty_without_finish_backoff::replay(
+        |input| {
+            let backoff = input
+                .backoff
+                .iter()
+                .map(|seconds| Duration::from_secs(*seconds))
+                .collect::<Vec<_>>();
+            empty_without_finish_delay(&backoff, u32::try_from(input.used).unwrap()).as_secs()
+        },
+    );
 }

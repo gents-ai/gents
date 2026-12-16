@@ -44,9 +44,19 @@ pub fn loop_failure_cause(error: &StreamingError) -> LoopFailureCause {
     match error {
         StreamingError::Completion(completion) => LoopFailureCause::Completion {
             failure: match completion {
-                CompletionError::HttpError(error) => CompletionFailure::Http {
-                    status: error.status().map(|status| status.as_u16()),
-                },
+                CompletionError::HttpError(error) => {
+                    if let Some(kind) =
+                        crate::rendered_request::transport::TransportError::capture_failure_kind_in(
+                            error,
+                        )
+                    {
+                        CompletionFailure::Capture(kind)
+                    } else {
+                        CompletionFailure::Http {
+                            status: error.status().map(|status| status.as_u16()),
+                        }
+                    }
+                }
                 CompletionError::ProviderError(message) => {
                     CompletionFailure::Provider(message.clone())
                 }

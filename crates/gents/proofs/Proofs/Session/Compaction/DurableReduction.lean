@@ -374,4 +374,103 @@ theorem source_boundary_pins_bounded_canonical_high_water :
       [⟨1, 1, none, 2⟩, ⟨1, 1, none, 1⟩, ⟨2, 1, none, 3⟩] = some 2 := by
   decide
 
+/-- Which stage of per-turn compaction failed: preparing/staging the reduction
+in the compactor, or committing the staged reduction row to the store. -/
+inductive CompactionStage where
+  | compactor
+  | persist
+  deriving DecidableEq, Repr
+
+/-- Classification of why preparing or persisting a staged per-turn reduction
+failed. `transientUncommitted` failed transiently before commit ambiguity;
+`transientUnknownOutcome` failed transiently with an unknown commit outcome
+(the row may have landed durably in the store). -/
+inductive CompactionPersistFailure where
+  | transientUncommitted
+  | transientUnknownOutcome
+  | permanent
+  deriving DecidableEq, Repr
+
+/-- How the turn loop responds when per-turn compaction fails.
+During `persist`, transient failures retry boundedly; if still failing while the
+uncompacted input fits the hard context window, the loop continues uncompacted,
+retaining the staged reduction key when the commit outcome is unknown so the
+next compaction can adopt the row if it landed instead of colliding on
+`reduction_index`. During `compactor`, no staged row exists to retry; transient
+store failures continue uncompacted if the input fits the hard window. Forced
+overflow compaction (`inputFitsHardWindow = false`) and permanent errors always
+fail hard once retries are exhausted. -/
+inductive CompactionFallbackDecision where
+  | retryPersist
+  | continueUncompacted
+  | continueUncompactedUncertain
+  | failHard
+  deriving DecidableEq, Repr
+
+def defaultPersistRetries : Nat := 2
+
+def decideCompactionPersistFallback
+    (stage : CompactionStage)
+    (failure : CompactionPersistFailure)
+    (attempt : Nat)
+    (inputFitsHardWindow : Bool) : CompactionFallbackDecision :=
+  match failure with
+  | .permanent => .failHard
+  | .transientUncommitted =>
+      match stage with
+      | .persist =>
+          if attempt < defaultPersistRetries then .retryPersist
+          else if inputFitsHardWindow then .continueUncompacted
+          else .failHard
+      | .compactor =>
+          if inputFitsHardWindow then .continueUncompacted
+          else .failHard
+  | .transientUnknownOutcome =>
+      match stage with
+      | .persist =>
+          if attempt < defaultPersistRetries then .retryPersist
+          else if inputFitsHardWindow then .continueUncompactedUncertain
+          else .failHard
+      | .compactor =>
+          if inputFitsHardWindow then .continueUncompacted
+          else .failHard
+
+theorem persist_transient_with_budget_retries (attempt : Nat)
+    (h : attempt < defaultPersistRetries) (fits : Bool) :
+    decideCompactionPersistFallback .persist .transientUncommitted attempt fits = .retryPersist ∧
+      decideCompactionPersistFallback .persist .transientUnknownOutcome attempt fits =
+        .retryPersist := by
+  simp [decideCompactionPersistFallback, h]
+
+theorem persist_transient_uncommitted_exhausted_within_hard_window_continues (attempt : Nat)
+    (h : defaultPersistRetries ≤ attempt) :
+    decideCompactionPersistFallback .persist .transientUncommitted attempt true =
+      .continueUncompacted := by
+  have hnot : ¬ attempt < defaultPersistRetries := Nat.not_lt.mpr h
+  simp [decideCompactionPersistFallback, hnot]
+
+theorem persist_transient_unknown_exhausted_within_hard_window_retains_key (attempt : Nat)
+    (h : defaultPersistRetries ≤ attempt) :
+    decideCompactionPersistFallback .persist .transientUnknownOutcome attempt true =
+      .continueUncompactedUncertain := by
+  have hnot : ¬ attempt < defaultPersistRetries := Nat.not_lt.mpr h
+  simp [decideCompactionPersistFallback, hnot]
+
+theorem compactor_transient_never_retries_persist (attempt : Nat) :
+    decideCompactionPersistFallback .compactor .transientUncommitted attempt true =
+        .continueUncompacted ∧
+      decideCompactionPersistFallback .compactor .transientUnknownOutcome attempt true =
+        .continueUncompacted :=
+  ⟨rfl, rfl⟩
+
+theorem transient_exhausted_overflow_fails_hard (stage : CompactionStage) (attempt : Nat)
+    (h : defaultPersistRetries ≤ attempt) :
+    decideCompactionPersistFallback stage .transientUncommitted attempt false = .failHard ∧
+      decideCompactionPersistFallback stage .transientUnknownOutcome attempt false = .failHard := by
+  have hnot : ¬ attempt < defaultPersistRetries := Nat.not_lt.mpr h
+  cases stage <;> simp [decideCompactionPersistFallback, hnot]
+
+theorem permanent_always_fails_hard (stage : CompactionStage) (attempt : Nat) (fits : Bool) :
+    decideCompactionPersistFallback stage .permanent attempt fits = .failHard := rfl
+
 end Compaction.DurableReduction

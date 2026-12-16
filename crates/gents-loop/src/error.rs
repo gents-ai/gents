@@ -154,6 +154,9 @@ pub enum CompletionFailure {
     Http {
         status: Option<u16>,
     },
+    /// Pre-send rendered-request capture refused the send before any network
+    /// request left the transport (Lean `CompletionRetry.captureFailureOrigin`).
+    Capture(crate::rendered_request::scope::CaptureFailureKind),
     Provider(String),
     Request,
     Response,
@@ -262,7 +265,7 @@ fn classify_loop_failure_at(
     let text = strip_provider_limit_marker(message).to_string();
     let report = match cause {
         LoopFailureCause::Completion {
-            failure: CompletionFailure::Loop { .. },
+            failure: CompletionFailure::Loop { .. } | CompletionFailure::Capture(_),
             ..
         } => ProviderReport::default(),
         _ => ProviderReport {
@@ -334,6 +337,10 @@ fn classify_cause(
                 && status.map_or(report.permanent_status, |status| {
                     PERMANENT_HTTP_STATUSES.contains(&status)
                 })
+        }
+        CompletionFailure::Capture(kind) => {
+            crate::completion_retry::capture_failure_origin(*kind)
+                != crate::completion_retry::FailureOrigin::RetryableTransport
         }
         CompletionFailure::Provider(_) => {
             !report.malformed_tool_call

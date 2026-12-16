@@ -86,15 +86,6 @@ async fn invalid_tool_progress_composition_drives_owned_loop() {
             row["lifecycle_state"].as_str(),
             Some("completed" | "failed")
         )));
-        let charged = answered_rows
-            .iter()
-            .filter(|row| {
-                matches!(
-                    row["tool_failure_class"].as_str(),
-                    Some("argumentInvalid" | "policyDenied")
-                )
-            })
-            .count();
         for (index, row) in answered_rows.iter().enumerate() {
             let output = agent_tool_output(&lifecycle, row["_docID"].as_str().unwrap()).await;
             assert!(
@@ -107,7 +98,6 @@ async fn invalid_tool_progress_composition_drives_owned_loop() {
             gents_lean_vocab::families::invalid_tool_progress_contracts_composed::ComposedOutput {
                 composed_actions: actions,
                 composed_ending: ending,
-                composed_invalid_used: charged as u64,
             },
         );
     }
