@@ -25,6 +25,8 @@ import { Switch } from "@gents/ui/components/switch";
 import { Pencil } from "lucide-react";
 import { Fragment, useState } from "react";
 
+export const SKILL_FILE_TYPES = ".md,.markdown,.txt,text/markdown,text/plain";
+
 export function SkillEditor({
   deployment,
   skill,
@@ -193,6 +195,7 @@ export function SkillEditor({
           value={d.draft.instructions}
           onChange={(v) => d.set("instructions", v)}
           empty="No instructions yet."
+          importFrom={SKILL_FILE_TYPES}
         />
       </Group>
       <Group title="Details">

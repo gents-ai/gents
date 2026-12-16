@@ -2547,6 +2547,33 @@ describe("configuration panels", () => {
     );
   });
 
+  it("imports a skill's instructions from a file, saved with the rest of the form", async () => {
+    const user = userEvent.setup();
+    const { api, app } = harness();
+    renderIn(app, <SkillsPanel deployment={deployment} item="skill-a" />);
+    expect(
+      screen.getByRole("button", { name: "Import Instructions from a file" }),
+    ).toBeInTheDocument();
+    await user.upload(
+      screen.getByTestId("import-text-file"),
+      new File(["## Imported\n\nFollow the imported steps."], "SKILL.md", {
+        type: "text/markdown",
+      }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Imported" }),
+    ).toBeInTheDocument();
+    expect(api.saveSkillConfig).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.saveSkillConfig).toHaveBeenCalledWith({
+        document: expect.objectContaining({
+          instructions: "## Imported\n\nFollow the imported steps.",
+        }),
+      }),
+    );
+  });
+
   it("validates task prompts, goal budgets, hooks, and manual-run args", async () => {
     const { api, app } = harness();
     renderIn(app, <TasksPanel deployment={deployment} item="task-a" />);

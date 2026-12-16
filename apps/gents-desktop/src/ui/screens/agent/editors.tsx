@@ -15,6 +15,7 @@ import {
   FolderOpen,
   Package,
   Plus,
+  Upload,
   XIcon,
 } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@gents/ui/components/toggle-group";
@@ -48,6 +49,7 @@ import { href, type Route } from "@/lib/router";
 import { Switch } from "@gents/ui/components/switch";
 import { Textarea } from "@gents/ui/components/textarea";
 import { Fact, Row, StackedRow } from "./rows";
+import { errorText } from "../../../lib/errorText";
 import { focusFirstProblem } from "./draft";
 import { usePackGroups } from "./ListDetail";
 
@@ -343,16 +345,20 @@ export function MarkdownRow({
   rows = 12,
   error,
   disabled,
+  importFrom,
 }: Common & {
   value: string;
   onChange: (v: string) => void;
   /** what the rendered view says while there is no text */
   empty: string;
   rows?: number;
+  /** file types whose text may replace the value, as an input's `accept` */
+  importFrom?: string;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const read = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<"rendered" | "raw">("rendered");
+  const [importError, setImportError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const raw = view === "raw";
   const overflowing = useOverflowing(
@@ -367,32 +373,45 @@ export function MarkdownRow({
       label={label}
       description={description}
       htmlFor={raw ? id : undefined}
-      error={error}
+      error={error ?? importError ?? undefined}
       action={
-        <ToggleGroup
-          aria-label={`${String(label)} view`}
-          value={[view]}
-          onValueChange={(next) => {
-            const chosen = next[0] as "rendered" | "raw" | undefined;
-            if (chosen) setView(chosen);
-          }}
-          className="gap-0.5 rounded-xl bg-muted/60 p-0.5"
-        >
-          {(
-            [
-              ["rendered", "Rendered"],
-              ["raw", "Raw"],
-            ] as const
-          ).map(([v, name]) => (
-            <ToggleGroupItem
-              key={v}
-              value={v}
-              className="h-6 rounded-lg px-2 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
-            >
-              {name}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <div className="flex items-center gap-2">
+          {importFrom && !disabled && (
+            <ImportTextButton
+              label={label}
+              accept={importFrom}
+              onLoad={(text) => {
+                setImportError(null);
+                onChange(text);
+              }}
+              onError={setImportError}
+            />
+          )}
+          <ToggleGroup
+            aria-label={`${String(label)} view`}
+            value={[view]}
+            onValueChange={(next) => {
+              const chosen = next[0] as "rendered" | "raw" | undefined;
+              if (chosen) setView(chosen);
+            }}
+            className="gap-0.5 rounded-xl bg-muted/60 p-0.5"
+          >
+            {(
+              [
+                ["rendered", "Rendered"],
+                ["raw", "Raw"],
+              ] as const
+            ).map(([v, name]) => (
+              <ToggleGroupItem
+                key={v}
+                value={v}
+                className="h-6 rounded-lg px-2 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+              >
+                {name}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
       }
     >
       {raw ? (
@@ -429,6 +448,62 @@ export function MarkdownRow({
         </div>
       )}
     </StackedRow>
+  );
+}
+
+function readText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () =>
+      reject(reader.error ?? new Error("the file could not be read"));
+    reader.readAsText(file);
+  });
+}
+
+/** Picks one local file and hands over its text; the caller decides what
+    replacing a field with it means. */
+export function ImportTextButton({
+  label,
+  accept,
+  onLoad,
+  onError,
+}: {
+  label: ReactNode;
+  accept: string;
+  onLoad: (text: string) => void;
+  onError: (message: string) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <Button
+        type="button"
+        size="xs"
+        variant="quiet"
+        aria-label={`Import ${String(label)} from a file`}
+        onClick={() => input.current?.click()}
+      >
+        <Upload /> Import
+      </Button>
+      <input
+        ref={input}
+        type="file"
+        accept={accept}
+        hidden
+        data-testid="import-text-file"
+        onChange={async (e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
+          if (!file) return;
+          try {
+            onLoad(await readText(file));
+          } catch (failure) {
+            onError(`Could not read ${file.name}: ${errorText(failure)}`);
+          }
+        }}
+      />
+    </>
   );
 }
 

@@ -18,6 +18,8 @@ import {
 } from "@gents/ui/components/sheet";
 import { Textarea } from "@gents/ui/components/textarea";
 import { newId } from "./draft";
+import { ImportTextButton } from "./editors";
+import { SKILL_FILE_TYPES } from "./SkillsPanel";
 import { useApp } from "@/app/AppContext";
 import { errorText } from "../../../lib/errorText";
 
@@ -125,7 +127,18 @@ export function NewSkillSheet({
             />
           </Field>
           <Field className="flex min-h-0 flex-1 flex-col">
-            <FieldLabel htmlFor="new-skill-instructions">Instructions</FieldLabel>
+            <div className="flex items-center justify-between gap-2">
+              <FieldLabel htmlFor="new-skill-instructions">Instructions</FieldLabel>
+              <ImportTextButton
+                label="Instructions"
+                accept={SKILL_FILE_TYPES}
+                onLoad={(text) => {
+                  setError(null);
+                  setInstructions(text);
+                }}
+                onError={setError}
+              />
+            </div>
             <Textarea
               id="new-skill-instructions"
               rows={14}
