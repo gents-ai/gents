@@ -1,6 +1,7 @@
 pub(crate) mod apply_bundle;
 pub(crate) mod convert;
 pub(crate) mod diff;
+pub(crate) mod home;
 pub(crate) mod interpolate;
 pub(crate) mod load;
 pub(crate) mod prune;
@@ -10,6 +11,10 @@ pub(crate) mod write;
 pub(crate) use apply_bundle::DesiredApplyBundle;
 pub(crate) use convert::{export_bundle_from_manifest, manifest_from_export_bundle};
 pub(crate) use diff::diff_manifests;
+pub(crate) use home::{
+    home_settings_for_export, prepare_home_settings_update, write_home_settings,
+    write_home_settings_update,
+};
 pub(crate) use load::{load_manifest_root, load_manifest_root_for_owner};
 pub(crate) use write::write_manifest_root;
 

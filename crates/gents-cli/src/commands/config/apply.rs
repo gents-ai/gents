@@ -13,12 +13,8 @@ use crate::{
 };
 
 pub(super) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-
-    let schemas =
-        gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(&access, &args.root)
-            .await
-            .context("config apply: pack-local schemas/")?;
+    let (access, home) =
+        resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
 
     let bound = super::binding::load_bound_manifest(super::binding::ManifestBindingOptions {
         root: &args.root,
@@ -30,16 +26,31 @@ pub(super) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
     })
     .await?
     .require_valid()?;
+    let home_update = desired_state::prepare_home_settings_update(
+        &args.root,
+        &home,
+        &bound.context.target_node_did,
+    )?;
+    let schemas =
+        gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(&access, &args.root)
+            .await
+            .context("config apply: pack-local schemas/")?;
     let mut report = apply_bound_desired_manifest(&args.root, &access, &bound, args.prune).await?;
+    let home_changed = home_update.is_some();
+    if let Some(update) = home_update {
+        desired_state::write_home_settings_update(update)?;
+    }
     report.schemas = schemas;
     if report
         .schemas
         .as_ref()
         .is_some_and(gents_pack::pack::collection_ownership::PackSchemaPhase::changed)
-        && report.status == "noop"
+        || home_changed
     {
-        report.status = "applied";
         report.changed = true;
+        if report.status == "noop" {
+            report.status = "applied";
+        }
     }
     print_json(&serde_json::to_value(&report)?)?;
     if report.ok {
