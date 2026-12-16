@@ -5356,6 +5356,7 @@ fn a_panel_that_arrives_while_typing_waits_for_f6() {
     press(&mut app, "1");
     let dismissed = Intent::Dismiss {
         item: "g1".to_string(),
+        source: crate::source::PromptSource::Notice,
     };
     assert_eq!(sent(&intended), [dismissed]);
     assert_eq!(app.tabs[0].input.text(), "hel1");
@@ -5401,6 +5402,7 @@ fn esc_only_leaves_a_panel_and_d_dismisses_where_it_may() {
         press(&mut app, "d");
         let dismissed = Intent::Dismiss {
             item: "g1".to_string(),
+            source: crate::source::PromptSource::Notice,
         };
         assert_eq!(sent(&intended), [dismissed], "{set:?}");
 
@@ -5458,6 +5460,7 @@ fn a_digit_picks_that_option() {
     };
     let picked = |picks| Intent::Reply {
         item: "g1".to_string(),
+        source: crate::source::PromptSource::Notice,
         text: String::new(),
         picks,
     };

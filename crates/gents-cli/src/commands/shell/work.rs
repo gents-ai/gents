@@ -7,13 +7,13 @@ use gents_observe::job_view::view::{list_jobs, JobFilter, StateFilter};
 use gents_protocol::job::{
     JobChildState, JobPauseReason, JobPhaseState, JobReadError, JobState, JobView,
 };
-use gents_protocol::mailbox_question::{MailboxQuestion, MailboxQuestionAnswer};
-use gents_protocol::operations::mailbox::MailboxReply;
 use gents_protocol::operations::question::QuestionView;
 use gents_protocol::question::QuestionResponse;
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::mailbox::MailboxItem;
-use gents_shell::source::{Answer, BackgroundCall, Day, Job, JobEnd, MailboxEntry, Prompt};
+use gents_shell::source::{
+    Answer, BackgroundCall, Day, Job, JobEnd, MailboxEntry, Prompt, PromptSource,
+};
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 
 use crate::commands::background::{load_background_tool_calls, BackgroundToolCallRow};
@@ -225,58 +225,28 @@ fn when(at: &str, today: NaiveDate) -> String {
     }
 }
 
-/// The question an ask that starts a request carries, read as the desktop reads one.
-fn question(item: &MailboxItem) -> Option<MailboxQuestion> {
-    let asks = item.kind == MailboxKind::Ask.as_str()
-        && item.parsed_action() == Some(MailboxAction::StartRequest);
-    let payload = item.payload.as_deref().filter(|_| asks)?;
-    MailboxQuestion::from_payload(payload).ok()
-}
-
-/// Only an optional version 2 or later question takes an explicit skip.
-fn skippable(question: &MailboxQuestion) -> bool {
-    question.version >= 2 && question.optional == Some(true)
-}
-
 /// An item of any kind as the prompt that answers it; none for an action it cannot read.
 pub(super) fn prompt(item: &MailboxItem) -> Option<Prompt> {
-    let asked = question(item);
-    let summary = match (&asked, &item.summary) {
-        (Some(question), Some(summary)) => Some(format!("{}\n{summary}", question.prompt)),
-        (Some(question), None) => Some(question.prompt.clone()),
-        (None, summary) => summary.clone(),
-    };
     let answer = match item.parsed_action()? {
         MailboxAction::Ack => Answer::Ack,
         MailboxAction::WriteDocument => Answer::Document {
             collection: item.expected_collection.clone().unwrap_or_default(),
             key: item.item_key.clone(),
         },
-        MailboxAction::StartRequest => match asked {
-            Some(question) => Answer::Choose {
-                options: question
-                    .options
-                    .iter()
-                    .map(|option| option.label.clone())
-                    .collect(),
-                multi_select: question.multi_select,
-                free_text: question.allow_free_text,
-                skip: skippable(&question),
-            },
-            None => Answer::Reply,
-        },
+        MailboxAction::StartRequest => Answer::Reply,
     };
     Some(Prompt {
         item: item.doc_id.clone(),
         kind: item.kind.clone(),
         title: item.title.clone(),
-        summary,
+        summary: item.summary.clone(),
         answer,
         dismissable: !gents_session::operations::mailbox::needs_answer(
             &item.kind,
             &item.action,
             item.payload.as_deref(),
         ),
+        source: PromptSource::Notice,
     })
 }
 
@@ -286,7 +256,7 @@ pub(super) fn question_prompt(asked: &QuestionView) -> Prompt {
     let question = &asked.question;
     Prompt {
         item: asked.doc_id.clone(),
-        kind: MailboxKind::Ask.as_str().to_string(),
+        kind: "question".to_string(),
         title: asked.title.clone(),
         summary: Some(question.prompt.clone()),
         answer: Answer::Choose {
@@ -300,6 +270,7 @@ pub(super) fn question_prompt(asked: &QuestionView) -> Prompt {
             skip: question.optional,
         },
         dismissable: false,
+        source: PromptSource::Question,
     }
 }
 
@@ -420,33 +391,6 @@ fn response(text: &str, picks: &[usize], takes: &Takes) -> Result<QuestionRespon
     }
 }
 
-/// What the user typed or ticked, as the item takes it: a question's answer, else the text.
-pub(super) fn reply_from(
-    text: &str,
-    picks: &[usize],
-    item: &MailboxItem,
-) -> Result<MailboxReply, String> {
-    let Some(question) = question(item) else {
-        return Ok(MailboxReply::Text(text.to_string()));
-    };
-    let takes = Takes {
-        options: question
-            .options
-            .iter()
-            .map(|option| option.id.as_str())
-            .collect(),
-        free_text: question.allow_free_text,
-        skip: skippable(&question),
-    };
-    let answered = response(text, picks, &takes)?;
-    Ok(MailboxReply::Answer(MailboxQuestionAnswer {
-        option_ids: answered.option_ids,
-        free_text: answered.free_text,
-        skip: answered.skip.then_some(true),
-        ..Default::default()
-    }))
-}
-
 /// What the user typed or ticked, as the core question takes it.
 pub(super) fn response_from(
     text: &str,
@@ -469,7 +413,6 @@ pub(super) fn response_from(
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
-    use gents_protocol::mailbox_question::MailboxQuestionAnswer;
     use gents_shell::source::Answer;
     use serde_json::{json, Value};
 
@@ -804,20 +747,6 @@ mod tests {
         }
     }
 
-    fn answer(option_ids: &[&str], free_text: Option<&str>, skip: Option<bool>) -> MailboxReply {
-        MailboxReply::Answer(MailboxQuestionAnswer {
-            option_ids: option_ids.iter().map(|id| id.to_string()).collect(),
-            free_text: free_text.map(str::to_string),
-            skip,
-            question_hash: None,
-        })
-    }
-
-    /// What the user typed, with nothing ticked.
-    fn reply_from_text(text: &str, item: &MailboxItem) -> Result<MailboxReply, String> {
-        reply_from(text, &[], item)
-    }
-
     #[test]
     fn mailbox_times_read_as_clock_or_day() {
         let today = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
@@ -851,6 +780,7 @@ mod tests {
             summary: None,
             answer: Answer::Ack,
             dismissable: true,
+            source: PromptSource::Notice,
         };
         assert_eq!(prompt(&item("i1", "gate", "ack", None)), Some(approval));
         let shown = |item: &MailboxItem| prompt(item).map(|prompt| (prompt.kind, prompt.answer));
@@ -866,43 +796,11 @@ mod tests {
             shown(&item("i3", "ask", "start_request", None)),
             Some(("ask".to_string(), Answer::Reply))
         );
-        let optional = item("i4", "ask", "start_request", Some(question(3, true, true)));
+        let payload = item("i4", "ask", "start_request", Some(question(3, true, true)));
         assert_eq!(
-            shown(&optional),
-            Some(("ask".to_string(), choose(true, true)))
-        );
-        let summary = |item: &MailboxItem| prompt(item).and_then(|prompt| prompt.summary);
-        assert_eq!(
-            summary(&optional).as_deref(),
-            Some("Which channel ships?"),
-            "the question is the summary when the item has none"
-        );
-        let summarized = MailboxItem {
-            summary: Some("which one ships".to_string()),
-            ..optional.clone()
-        };
-        assert_eq!(
-            summary(&summarized).as_deref(),
-            Some("Which channel ships?\nwhich one ships"),
-            "the question comes before the item's summary"
-        );
-        let old = item(
-            "i5",
-            "ask",
-            "start_request",
-            Some(question(1, false, false)),
-        );
-        assert_eq!(shown(&old), Some(("ask".to_string(), choose(false, false))));
-        let gated = item(
-            "i6",
-            "gate",
-            "start_request",
-            Some(question(3, false, false)),
-        );
-        assert_eq!(
-            shown(&gated),
-            Some(("gate".to_string(), Answer::Reply)),
-            "only an ask holds a question"
+            prompt(&payload).map(|prompt| (prompt.answer, prompt.summary)),
+            Some((Answer::Reply, None)),
+            "a mailbox item asks nothing: its payload is no question"
         );
         for kind in ["finished", "failed", "flag"] {
             let notice = prompt(&item("i7", kind, "ack", None)).expect(kind);
@@ -911,112 +809,6 @@ mod tests {
                 (kind, Answer::Ack, true)
             );
         }
-    }
-
-    #[test]
-    fn a_modern_question_is_not_dismissable_and_an_old_one_is() {
-        for (version, dismissable) in [(1, true), (2, false), (3, false)] {
-            let asked = item(
-                "q1",
-                "ask",
-                "start_request",
-                Some(question(version, false, false)),
-            );
-            let shown = prompt(&asked).expect("a question");
-            assert_eq!(shown.dismissable, dismissable, "version {version}");
-        }
-    }
-
-    #[test]
-    fn text_answers_a_question_by_number_words_or_skip() {
-        let asked = |optional, free_text| {
-            item(
-                "q1",
-                "ask",
-                "start_request",
-                Some(question(3, optional, free_text)),
-            )
-        };
-        let single = asked(false, false);
-        assert_eq!(
-            reply_from_text("2", &single),
-            Ok(answer(&["beta"], None, None))
-        );
-        assert_eq!(
-            reply_from_text("SKIP", &asked(true, false)),
-            Ok(answer(&[], None, Some(true)))
-        );
-        let words = asked(false, true);
-        assert_eq!(
-            reply_from_text("skip", &words),
-            Ok(answer(&[], Some("skip"), None)),
-            "skip is words where it is not allowed"
-        );
-        assert_eq!(
-            reply_from_text("ship beta", &words),
-            Ok(answer(&[], Some("ship beta"), None))
-        );
-        assert_eq!(
-            reply_from_text("3", &words),
-            Ok(answer(&[], Some("3"), None))
-        );
-        for text in ["3", "ship beta", "skip"] {
-            assert_eq!(
-                reply_from_text(text, &single),
-                Err("type 1-2".to_string()),
-                "{text}"
-            );
-        }
-
-        let two = reply_from_text(" 1, 2 ", &single).expect("two numbers");
-        assert_eq!(two, answer(&["stable", "beta"], None, None));
-        let MailboxReply::Answer(two) = two else {
-            unreachable!()
-        };
-        let two = gents_session::operations::mailbox::answer_observing((&single).into(), two)
-            .expect("the question as read");
-        let refused = gents_session::operations::mailbox::prepare_reply(
-            (&single).into(),
-            MailboxReply::Answer(two),
-            &Default::default(),
-        )
-        .expect_err("a single choice");
-        assert_eq!(
-            refused.to_string(),
-            "answer selects more than one option of a single-select question"
-        );
-
-        let plain = item("r1", "ask", "start_request", None);
-        assert_eq!(
-            reply_from_text("looks good", &plain),
-            Ok(MailboxReply::Text("looks good".to_string()))
-        );
-    }
-
-    #[test]
-    fn ticked_options_answer_with_the_text_as_a_note() {
-        let mut several = question(2, false, true);
-        several["multi_select"] = json!(true);
-        let several = item("q", "ask", "start_request", Some(several));
-        assert!(matches!(
-            prompt(&several).map(|prompt| prompt.answer),
-            Some(Answer::Choose {
-                multi_select: true,
-                ..
-            })
-        ));
-        assert_eq!(
-            reply_from("after a day", &[0, 1], &several),
-            Ok(answer(&["stable", "beta"], Some("after a day"), None))
-        );
-        assert_eq!(
-            reply_from("  ", &[1], &several),
-            Ok(answer(&["beta"], None, None))
-        );
-        assert_eq!(
-            reply_from("", &[2], &several),
-            Err("the options changed; pick again".to_string())
-        );
     }
 
     /// An open core question in `session`, put to `addressee`, asked by agent `a`.
@@ -1058,11 +850,12 @@ mod tests {
             question_prompt(&required),
             Prompt {
                 item: "q1".to_string(),
-                kind: "ask".to_string(),
+                kind: "question".to_string(),
                 title: "q1 title".to_string(),
                 summary: Some("Which channel ships?".to_string()),
                 answer: choose(false, false),
                 dismissable: false,
+                source: PromptSource::Question,
             }
         );
         let optional = question_prompt(&core("q2", "u", "s1", true, true));

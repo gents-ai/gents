@@ -11,7 +11,7 @@ use crate::draw::spinner::{self, ELAPSED_AFTER, FILL_EVERY, SPIN_EVERY};
 use crate::keys::KeySet;
 use crate::layout::NARROW_W;
 use crate::sample::{RunState, Running, Tone};
-use crate::source::{Answer, Connection, Intent, MailboxEntry, Prompt};
+use crate::source::{Answer, Connection, Intent, MailboxEntry, Prompt, PromptSource};
 
 const MUST_ANSWER: &str = "this question needs an answer; it cannot be dismissed";
 /// The message box while no agent can run: enter opens Setup.
@@ -459,14 +459,14 @@ impl App {
             return;
         };
         let (item, several) = (prompt.item.clone(), several(prompt));
-        let answer = prompt.answer.clone();
+        let (answer, source) = (prompt.answer.clone(), prompt.source);
         let picks = self.picks_for(&item);
         picks.selected = n - 1;
         picks.number.clear();
         match choice {
             Choice::Acknowledge => {
                 self.notice = Some("acknowledged".to_string());
-                self.send_dismiss(item);
+                self.send_dismiss(item, source);
             }
             Choice::CopyKey => {
                 if let Answer::Document { key, .. } = answer {
@@ -481,6 +481,7 @@ impl App {
                 let text = "skip".to_string();
                 self.emit(Intent::Reply {
                     item,
+                    source,
                     text,
                     picks: Vec::new(),
                 });
@@ -611,13 +612,13 @@ impl App {
             self.notice = Some(MUST_ANSWER.to_string());
             return;
         }
-        let item = prompt.item.clone();
-        self.send_dismiss(item);
+        let (item, source) = (prompt.item.clone(), prompt.source);
+        self.send_dismiss(item, source);
     }
 
-    fn send_dismiss(&mut self, item: String) {
+    fn send_dismiss(&mut self, item: String, source: PromptSource) {
         if !self.says_lost() {
-            self.emit(Intent::Dismiss { item });
+            self.emit(Intent::Dismiss { item, source });
         }
     }
 
@@ -631,6 +632,7 @@ impl App {
         }
         Some(Intent::Reply {
             item: prompt.item.clone(),
+            source: prompt.source,
             text: input.sent(),
             picks: self.picks_of(&prompt.item).ticks.clone(),
         })
@@ -657,7 +659,7 @@ mod tests {
     use crate::draw::panel::Panel;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::{Opens, RunState, Running, Tone};
-    use crate::source::{Answer, Intent, Prompt, Update};
+    use crate::source::{Answer, Intent, Prompt, PromptSource, Update};
     use crate::testing::{
         click_text, connected, drain, find, kinds, numbered, press, right_pane, screen, sent,
         shows_words, type_text,
@@ -671,6 +673,7 @@ mod tests {
             summary: None,
             answer,
             dismissable,
+            source: PromptSource::Notice,
         }
     }
 
@@ -706,6 +709,7 @@ mod tests {
     fn dismissed(item: &str) -> Intent {
         Intent::Dismiss {
             item: item.to_string(),
+            source: PromptSource::Notice,
         }
     }
 
@@ -896,6 +900,7 @@ mod tests {
             press(&mut app, "enter");
             let reply = Intent::Reply {
                 item: "q1".to_string(),
+                source: PromptSource::Notice,
                 text: "1".to_string(),
                 picks: Vec::new(),
             };
@@ -939,6 +944,7 @@ mod tests {
     fn reply(item: &str) -> Intent {
         Intent::Reply {
             item: item.to_string(),
+            source: PromptSource::Notice,
             text: "ok".to_string(),
             picks: Vec::new(),
         }
@@ -1045,6 +1051,7 @@ mod tests {
             press(&mut app, "1 3 enter");
             let picked = Intent::Reply {
                 item: "q1".to_string(),
+                source: PromptSource::Notice,
                 text: String::new(),
                 picks: vec![0, 2],
             };
@@ -1070,6 +1077,7 @@ mod tests {
         press(&mut app, "2");
         let picked = Intent::Reply {
             item: "q1".to_string(),
+            source: PromptSource::Notice,
             text: String::new(),
             picks: vec![1],
         };
@@ -1350,6 +1358,7 @@ mod tests {
         press(&mut app, "enter");
         let answer = Intent::Reply {
             item: "q1".to_string(),
+            source: PromptSource::Notice,
             text: "do both".to_string(),
             picks: Vec::new(),
         };
@@ -1366,6 +1375,7 @@ mod tests {
             press(&mut app, "2");
             let skipped = Intent::Reply {
                 item: "p1".to_string(),
+                source: PromptSource::Notice,
                 text: "skip".to_string(),
                 picks: Vec::new(),
             };
@@ -1415,6 +1425,7 @@ mod tests {
         press(&mut app, "2");
         let skipped = Intent::Reply {
             item: "p1".to_string(),
+            source: PromptSource::Notice,
             text: "skip".to_string(),
             picks: Vec::new(),
         };

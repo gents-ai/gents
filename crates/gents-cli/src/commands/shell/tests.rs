@@ -21,7 +21,7 @@ use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone, View};
 use gents_shell::source::{
     Answer as PromptAnswer, Change, ChangeKind, Connection, Day, Doc, EditedChoice, Ending,
     FormError, FormRef, FormValues, Input, Intent, ItemSession, Job, JobEnd, MailboxEntry, MenuAct,
-    MenuRow, PackAct, Prefs, Prompt, Readiness, Session, Skill, Update,
+    MenuRow, PackAct, Prefs, Prompt, PromptSource, Readiness, Session, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::graphql::escape_graphql_string;
@@ -4390,6 +4390,7 @@ fn asked(id: &str, kind: &str, answer: PromptAnswer) -> Prompt {
         summary: None,
         answer,
         dismissable: true,
+        source: PromptSource::Notice,
     }
 }
 
@@ -4498,7 +4499,10 @@ async fn an_item_of_any_kind_lists_and_dismisses_with_no_session_open() {
         })
         .collect();
     assert_eq!(shown, [(item.as_str(), "finished", &PromptAnswer::Ack)]);
-    shell.intend(Intent::Dismiss { item: item.clone() });
+    shell.intend(Intent::Dismiss {
+        item: item.clone(),
+        source: PromptSource::Notice,
+    });
     let read = shell.until(is_mailbox).await;
     assert_eq!(read.last(), Some(&Update::Mailbox(Vec::new())));
     shell.close().await;
@@ -4649,7 +4653,10 @@ async fn dismissing_sends_the_mailbox_dismiss_and_shows_the_rest() {
     let shown: Vec<_> = read.iter().filter(|update| is_prompts(update)).collect();
     assert_eq!(shown, [&prompts("s1", vec![gated, asking.clone()])]);
 
-    shell.intend(Intent::Dismiss { item: gate.clone() });
+    shell.intend(Intent::Dismiss {
+        item: gate.clone(),
+        source: PromptSource::Notice,
+    });
 
     let read = shell.until(is_prompts).await;
     assert_eq!(read, [prompts("s1", vec![asking])], "no notice: {read:?}");
@@ -4686,6 +4693,7 @@ async fn a_reply_to_a_closed_item_is_a_notice_in_the_owners_words() {
 
     shell.intend(Intent::Reply {
         item: "i1".to_string(),
+        source: PromptSource::Notice,
         text: "ship it".to_string(),
         picks: Vec::new(),
     });
@@ -4697,6 +4705,53 @@ async fn a_reply_to_a_closed_item_is_a_notice_in_the_owners_words() {
         shell.until(is_prompts).await,
         [closed, prompts("s1", Vec::new())]
     );
+}
+
+/// A question answered elsewhere after the shell showed it: the answer is told the question is
+/// already answered, and is not looked up as a mailbox item.
+#[nuclei::test]
+async fn an_answer_to_a_question_answered_elsewhere_says_so() {
+    let fake = with_mailbox(|query| {
+        if query.contains("MailboxItem") {
+            return mailbox_answer(query, &[]);
+        }
+        if query.contains("QuestionAnswer") {
+            return Some(json!({ "data": { "QuestionAnswer": [] } }));
+        }
+        if query.contains("Question(") {
+            let asked = json!({ "prompt": "Which size?", "options": [{ "id": "small", "label": "Small" }, { "id": "large", "label": "Large" }] });
+            let row = json!({
+                "_docID": "q1", "question_key": "q1", "node_did": OWNER, "asker_did": did("a"),
+                "addressee_did": OWNER, "status": "answered", "title": "Size",
+                "question": asked.to_string(), "session_id": "s1", "request_id": "r1",
+                "reply_agent_did": did("a"), "created_at": "2026-11-05T12:00:00Z",
+            });
+            let rows = if query.contains("\"q1\"") { vec![row] } else { Vec::new() };
+            return Some(json!({ "data": { "Question": rows } }));
+        }
+        None
+    })
+    .await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+
+    shell.intend(Intent::Reply {
+        item: "q1".to_string(),
+        source: PromptSource::Question,
+        text: String::new(),
+        picks: vec![0],
+    });
+
+    let told = shell
+        .until(|update| matches!(update, Update::Notice(_)))
+        .await;
+    let answered = Update::Notice("this question is already answered".to_string());
+    assert_eq!(told.last(), Some(&answered));
+    let sent = fake
+        .queries()
+        .iter()
+        .any(|query| query.contains("create_AgentRequest"));
+    assert!(!sent, "{:?}", fake.queries());
 }
 
 /// A reply is a request in the item's session, caused by the item, which the session's feed
@@ -4714,6 +4769,7 @@ async fn a_reply_is_a_request_caused_by_its_item() {
 
     shell.intend(Intent::Reply {
         item: question.clone(),
+        source: PromptSource::Notice,
         text: "ship it".to_string(),
         picks: Vec::new(),
     });
@@ -4752,6 +4808,7 @@ async fn a_refused_reply_is_a_notice_in_the_runtimes_words() {
 
     shell.intend(Intent::Reply {
         item: question.clone(),
+        source: PromptSource::Notice,
         text: "ship it".to_string(),
         picks: Vec::new(),
     });
@@ -4810,6 +4867,7 @@ async fn a_reply_refused_while_its_feed_renews_is_still_told() {
     opening(&shell, "s1").await;
     shell.intend(Intent::Reply {
         item: "i1".to_string(),
+        source: PromptSource::Notice,
         text: "ship it".to_string(),
         picks: Vec::new(),
     });
@@ -5101,7 +5159,10 @@ async fn a_refused_dismiss_notices_the_owners_words_and_writes_nothing() {
     let shell = open_shell(fake.work());
     shell.ready().await;
 
-    shell.intend(Intent::Dismiss { item: "i1".into() });
+    shell.intend(Intent::Dismiss {
+        item: "i1".into(),
+        source: PromptSource::Notice,
+    });
 
     let is_notice = |update: &Update| matches!(update, Update::Notice(_));
     let told = shell.until(is_notice).await;

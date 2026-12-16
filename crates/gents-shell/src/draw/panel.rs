@@ -404,7 +404,7 @@ mod tests {
     use crate::draw::{theme, FOCUS_BAR};
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::Tone;
-    use crate::source::{Answer, Intent, MailboxEntry, Prompt, Update};
+    use crate::source::{Answer, Intent, MailboxEntry, Prompt, PromptSource, Update};
     use crate::testing::{
         buffer, connected, entry, find, press, rows, screen, sent, with_mailbox,
         with_sample_session,
@@ -575,6 +575,7 @@ mod tests {
             sent(&intended),
             [Intent::Reply {
                 item: "q1".to_string(),
+                source: PromptSource::Notice,
                 text: String::new(),
                 picks: vec![10],
             }]
@@ -596,6 +597,7 @@ mod tests {
             sent(&intended),
             [Intent::Reply {
                 item: "q1".to_string(),
+                source: PromptSource::Notice,
                 text: String::new(),
                 picks: vec![0, 10],
             }]
@@ -625,6 +627,7 @@ mod tests {
     fn pressing_2_picks_the_second_option() {
         let picked = Intent::Reply {
             item: "q1".to_string(),
+            source: PromptSource::Notice,
             text: String::new(),
             picks: vec![1],
         };

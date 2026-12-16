@@ -71,7 +71,10 @@ impl App {
     /// The answered prompt is answered with the options at `picks`, and the box's text where the
     /// box answers it.
     pub(super) fn send_picks(&mut self, picks: Vec<usize>) {
-        let Some(item) = self.answered().map(|prompt| prompt.item.clone()) else {
+        let Some((item, source)) = self
+            .answered()
+            .map(|prompt| (prompt.item.clone(), prompt.source))
+        else {
             return;
         };
         if self.says_lost() {
@@ -89,7 +92,12 @@ impl App {
             tab.answering = None;
         }
         self.clear_picks();
-        self.emit(Intent::Reply { item, text, picks });
+        self.emit(Intent::Reply {
+            item,
+            source,
+            text,
+            picks,
+        });
     }
 
     /// Whether the box answers the item the conversation shows.
@@ -126,7 +134,7 @@ mod tests {
 
     use crate::app::{App, Mode, Pane};
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
-    use crate::source::{Answer, Intent, MailboxEntry, Prompt, Update};
+    use crate::source::{Answer, Intent, MailboxEntry, Prompt, PromptSource, Update};
     use crate::testing::{
         click_text, drain, entry, find, kinds, press, screen, sent, type_text, with_mailbox,
     };
@@ -182,6 +190,7 @@ mod tests {
     fn reply(picks: Vec<usize>) -> Intent {
         Intent::Reply {
             item: "q1".to_string(),
+            source: PromptSource::Notice,
             text: String::new(),
             picks,
         }
@@ -290,6 +299,7 @@ mod tests {
     fn noted(text: &str, picks: Vec<usize>) -> Intent {
         Intent::Reply {
             item: "q1".to_string(),
+            source: PromptSource::Notice,
             text: text.to_string(),
             picks,
         }

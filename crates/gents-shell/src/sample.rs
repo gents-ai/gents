@@ -492,6 +492,7 @@ pub(crate) fn approval(agent: &str) -> Prompt {
         summary: None,
         answer: Answer::Ack,
         dismissable: true,
+        source: crate::source::PromptSource::Notice,
     }
 }
 
@@ -625,7 +626,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 },
             ]
         }
-        Intent::Dismiss { item } => {
+        Intent::Dismiss { item, .. } => {
             let Some(session) = item.strip_prefix("sample:approval:") else {
                 return Vec::new();
             };

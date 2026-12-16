@@ -250,7 +250,9 @@ mod tests {
     use crate::jump::Target;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::{Opens, RunState, Running, Tone, View};
-    use crate::source::{Answer, Day, Intent, ItemSession, MailboxEntry, Prompt, Update};
+    use crate::source::{
+        Answer, Day, Intent, ItemSession, MailboxEntry, Prompt, PromptSource, Update,
+    };
     use crate::testing::{
         buffer, click_text, drain, entry, find, kinds, press, request_of, screen, sent,
         session_row, type_text, with_mailbox,
@@ -645,6 +647,7 @@ mod tests {
         let dismissed = || {
             vec![Intent::Dismiss {
                 item: "a1".to_string(),
+                source: PromptSource::Notice,
             }]
         };
         for set in [Regular, Vim, Emacs] {
@@ -834,6 +837,7 @@ mod tests {
     fn starting_an_answer_binds_the_box_to_the_item() {
         let reply = |text: &str| Intent::Reply {
             item: "q1".to_string(),
+            source: PromptSource::Notice,
             text: text.to_string(),
             picks: Vec::new(),
         };
@@ -1009,6 +1013,7 @@ mod tests {
             sent(&intended),
             [Intent::Reply {
                 item: "q1".to_string(),
+                source: PromptSource::Notice,
                 text: "draft more".to_string(),
                 picks: Vec::new(),
             }]
@@ -1060,6 +1065,7 @@ mod tests {
             sent(&intended),
             [Intent::Reply {
                 item: "q1".to_string(),
+                source: PromptSource::Notice,
                 text: "draft".to_string(),
                 picks: Vec::new(),
             }]
@@ -1095,7 +1101,8 @@ mod tests {
             assert_eq!(
                 sent(&intended),
                 [Intent::Dismiss {
-                    item: "p1".to_string()
+                    item: "p1".to_string(),
+                    source: PromptSource::Notice
                 }],
                 "{set:?}: the subagent's prompt, not the box's item"
             );
@@ -1112,7 +1119,8 @@ mod tests {
             assert_eq!(
                 sent(&intended),
                 [Intent::Dismiss {
-                    item: "a1".to_string()
+                    item: "a1".to_string(),
+                    source: PromptSource::Notice
                 }],
                 "{set:?}"
             );
@@ -1159,6 +1167,7 @@ mod tests {
                 sent(&intended),
                 [Intent::Reply {
                     item: "q1".to_string(),
+                    source: PromptSource::Notice,
                     text: "2".to_string(),
                     picks: Vec::new(),
                 }],

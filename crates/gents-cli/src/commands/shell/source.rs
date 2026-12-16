@@ -35,14 +35,15 @@ use gents_protocol::session::SessionScope;
 use gents_session::request::lifecycle::{removed_by_author, PendingQueueSnapshot};
 use gents_session::session::attachments::read_attachment;
 use gents_session::session::mailbox::MailboxItem;
+use gents_session::session::question::QuestionStatus;
 use gents_session::views::requests::RequestRows;
 use gents_session::views::transcript::Scope;
 use gents_shell::app::transcript::ChatLine;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
     Agent, BackgroundCall, Change, Connection, Doc, Ending, FormRef, FormValues, Image, Input,
-    Intent, Job, MailboxEntry, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, QueueChange,
-    Queued, Readiness, SavedAccount, Session, SharingAct, Skill, Update,
+    Intent, Job, MailboxEntry, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, PromptSource,
+    QueueChange, Queued, Readiness, SavedAccount, Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use gents_store::runtime_status::{takes_files, FilesRefused};
@@ -353,6 +354,10 @@ pub(super) const QUESTIONS_WATCHED: &str = r#"subscription { Question { _docID }
 
 /// The most open core questions put to the reader that the prompts show, newest first.
 const QUESTIONS_READ: u64 = 200;
+/// A question answered between showing it and its answer.
+const ANSWERED_ELSEWHERE: &str = "this question is already answered";
+/// A question withdrawn between showing it and its answer.
+const WITHDRAWN: &str = "this question was withdrawn";
 
 /// The node's documents the open sessions show, each watched as the desktop watches them: an
 /// event is only a hint to reread.
@@ -1463,8 +1468,13 @@ impl Source {
             Intent::Refresh => self.reread_work(),
             Intent::RunShell { id, command, .. } => self.run_shell(id, command),
             Intent::StopShell { id } => self.stop_shell(id),
-            Intent::Dismiss { item } => self.dismiss(&item).await,
-            Intent::Reply { item, text, picks } => self.reply(&item, &text, &picks).await,
+            Intent::Dismiss { item, source } => self.dismiss(&item, source).await,
+            Intent::Reply {
+                item,
+                source,
+                text,
+                picks,
+            } => self.reply(&item, source, &text, &picks).await,
             Intent::WorkingTree { .. } => self.read_tree(),
             Intent::ReadMenu(menu) => self.read_menu(menu),
             Intent::ReadProfiles { agent } => self.read_profiles(agent),
@@ -3052,11 +3062,11 @@ impl Source {
 
     /// Through the served mailbox owner, which refuses a question that needs an answer. A core
     /// question is answered, never dismissed.
-    async fn dismiss(&mut self, item: &str) {
+    async fn dismiss(&mut self, item: &str, source: PromptSource) {
         let Ok(work) = &self.work else {
             return;
         };
-        if self.questions.iter().any(|asked| asked.doc_id == item) {
+        if source == PromptSource::Question {
             let refused = QuestionOperationError::Response(QuestionError::Empty);
             self.tell(Update::Notice(format!("{:#}", question::failure(refused))));
             return;
@@ -3069,11 +3079,11 @@ impl Source {
     }
 
     /// The reply is a request caused by the item, which the session's feed then shows.
-    async fn reply(&mut self, item: &str, text: &str, picks: &[usize]) {
+    async fn reply(&mut self, item: &str, source: PromptSource, text: &str, picks: &[usize]) {
         let Ok(work) = self.work.clone() else {
             return;
         };
-        if self.questions.iter().any(|asked| asked.doc_id == item) {
+        if source == PromptSource::Question {
             return self.answer(work, item, text, picks).await;
         }
         let replied = async {
@@ -3082,13 +3092,7 @@ impl Source {
             let item = operations::get(&work.access(), item)
                 .await
                 .map_err(mailbox::failure)?;
-            let reply = match work::reply_from(text, picks, &item).map_err(anyhow::Error::msg)? {
-                MailboxReply::Answer(answer) => MailboxReply::Answer(
-                    operations::answer_observing((&item).into(), answer)
-                        .map_err(mailbox::failure)?,
-                ),
-                text => text,
-            };
+            let reply = MailboxReply::Text(text.to_string());
             let prepared = operations::prepare_reply((&item).into(), reply, &Default::default())
                 .map_err(mailbox::failure)?;
             let receipt = mailbox::send_reply(&work.access(), prepared).await?;
@@ -3111,6 +3115,11 @@ impl Source {
             let asked = operations::get(&access, item)
                 .await
                 .map_err(|error| question::failure_on(error, item))?;
+            match QuestionStatus::parse(&asked.status) {
+                Some(QuestionStatus::Answered) => anyhow::bail!(ANSWERED_ELSEWHERE),
+                Some(QuestionStatus::Withdrawn) => anyhow::bail!(WITHDRAWN),
+                Some(QuestionStatus::Open) | None => {}
+            }
             let response = work::response_from(text, picks, &asked).map_err(anyhow::Error::msg)?;
             let prepared = operations::prepare_reply(&asked, response)
                 .map_err(|error| question::failure_on(error, item))?;

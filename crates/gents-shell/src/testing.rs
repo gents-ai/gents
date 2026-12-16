@@ -16,7 +16,7 @@ use crate::draw;
 use crate::keys::KeySet;
 use crate::layout::{layout, Right, Screen};
 use crate::sample::{self, Tone};
-use crate::source::{Answer, Day, Intent, ItemSession, MailboxEntry, Prompt, Update};
+use crate::source::{Answer, Day, Intent, ItemSession, MailboxEntry, Prompt, PromptSource, Update};
 
 /// One token of the `press` grammar. SHIFT follows uppercase as crossterm reports it
 /// (`crossterm-0.29.0/src/event/sys/unix/parse.rs:129-135`).
@@ -118,6 +118,7 @@ pub fn entry(id: &str, kind: &str) -> MailboxEntry {
             summary: None,
             answer: Answer::Ack,
             dismissable: true,
+            source: PromptSource::Notice,
         },
         agent: "Engineer".to_string(),
         day: Day::Today,

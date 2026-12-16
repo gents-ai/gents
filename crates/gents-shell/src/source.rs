@@ -118,10 +118,12 @@ pub enum Intent {
     /// Closes the mailbox item a prompt shows.
     Dismiss {
         item: String,
+        source: PromptSource,
     },
-    /// Answers the mailbox item a prompt shows with what the user typed.
+    /// Answers the question or mailbox item a prompt shows with what the user typed.
     Reply {
         item: String,
+        source: PromptSource,
         text: String,
         /// The ticked options' 0-based positions; empty when the text alone answers.
         picks: Vec<usize>,
@@ -959,17 +961,28 @@ pub struct BackgroundCall {
     pub done: bool,
 }
 
-/// A mailbox item as it is answered: on the panel of the conversation that asked it, or of the
-/// Mailbox list's opened item.
+/// What a prompt answers, which decides where its answer goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptSource {
+    /// A question put to the user, answered or skipped and never dismissed.
+    Question,
+    /// A mailbox item.
+    Notice,
+}
+
+/// A question or a mailbox item as it is answered: on the panel of the conversation that asked
+/// it, or of the Mailbox list's opened item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prompt {
     pub item: String,
-    /// The item's kind as the mailbox names it: `ask`, `gate`, `finished`, …
+    /// A mailbox item's kind as the mailbox names it: `ask`, `gate`, `finished`, …; `question`
+    /// for a question.
     pub kind: String,
     pub title: String,
     pub summary: Option<String>,
     pub answer: Answer,
     pub dismissable: bool,
+    pub source: PromptSource,
 }
 
 /// A mailbox item as the list shows it. `prompt.item` is its doc id and `agent` the id of the
