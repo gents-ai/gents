@@ -64,6 +64,9 @@ describe("InferenceSetupWizard", () => {
     fireEvent.change(screen.getByTestId("inference-openai-model"), {
       target: { value: "gpt-5.4-mini" },
     });
+    expect(screen.getByTestId("inference-profile-name")).toHaveValue(
+      "Backend A · gpt-5.4-mini",
+    );
     fireEvent.click(screen.getByTestId("inference-openai-save"));
 
     await waitFor(() => {
@@ -84,7 +87,10 @@ describe("InferenceSetupWizard", () => {
           {
             collection: "InferenceProfile",
             id: "profile-a",
-            changes: { model_name: "gpt-5.4-mini" },
+            changes: {
+              display_name: "Backend A · gpt-5.4-mini",
+              model_name: "gpt-5.4-mini",
+            },
           },
         ],
       });
@@ -93,7 +99,7 @@ describe("InferenceSetupWizard", () => {
   });
 
   it("writes a chat-completions backend for a local server", async () => {
-    const props = renderWizard();
+    const props = renderWizard({ onOpenProfile: vi.fn() });
 
     fireEvent.click(screen.getByTestId("inference-option-local"));
     fireEvent.change(screen.getByTestId("inference-local-url"), {
@@ -102,6 +108,9 @@ describe("InferenceSetupWizard", () => {
     fireEvent.change(screen.getByTestId("inference-local-model"), {
       target: { value: "llama-x" },
     });
+    const profileName = screen.getByTestId("inference-profile-name");
+    expect(profileName).toHaveValue("Backend A · llama-x");
+    fireEvent.change(profileName, { target: { value: "Workstation" } });
     fireEvent.click(screen.getByTestId("inference-local-save"));
 
     await waitFor(() => {
@@ -121,11 +130,18 @@ describe("InferenceSetupWizard", () => {
           {
             collection: "InferenceProfile",
             id: "profile-a",
-            changes: { model_name: "llama-x" },
+            changes: { display_name: "Workstation", model_name: "llama-x" },
           },
         ],
       });
     });
+    await waitFor(() => {
+      const saved = screen.getByTestId("inference-saved-profile");
+      expect(saved).toHaveTextContent("Workstation");
+      expect(saved).toHaveTextContent("llama-x");
+    });
+    fireEvent.click(screen.getByTestId("inference-open-profile"));
+    expect(props.onOpenProfile).toHaveBeenCalledWith("profile-a");
   });
 
   it("signs in with ChatGPT before writing the Codex backend", async () => {
@@ -150,7 +166,10 @@ describe("InferenceSetupWizard", () => {
           {
             collection: "InferenceProfile",
             id: "profile-a",
-            changes: { model_name: "gpt-6-astra" },
+            changes: {
+              display_name: "Backend A · gpt-6-astra",
+              model_name: "gpt-6-astra",
+            },
           },
         ],
       });

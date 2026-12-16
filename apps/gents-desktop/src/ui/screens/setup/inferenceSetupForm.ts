@@ -4,6 +4,7 @@ export {
   connectionDefaults,
   providerSignInState,
   providerPendingSaveState,
+  setupProfileName,
   oauthProviderFor,
   type SignedIn,
   type ProviderId,
