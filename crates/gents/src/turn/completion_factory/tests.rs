@@ -19,6 +19,7 @@ fn request() -> AgentRequest {
         session_id: "session-456".to_string(),
         content: String::new(),
         max_total_tokens: None,
+        max_turns: None,
         input: Default::default(),
         execution_origin: Some("interactive".to_string()),
         created_at: String::new(),
@@ -172,6 +173,25 @@ fn loop_config_for_request_rejects_unknown_retry_origin() {
         panic!("unknown execution origin must fail closed");
     };
     assert!(error.to_string().contains("unknown execution_origin"));
+}
+
+/// A request that narrows the budget is what the failure reason must name, so a
+/// short run is not blamed on the agent's ceiling.
+#[test]
+fn a_narrowing_request_reports_its_own_budget_and_provenance() {
+    let agent = agent_with_retry(CompletionRetryProfileFields::default());
+    let mut request = request();
+    request.input.max_turns = Some(5);
+
+    let budget = request_turn_budget(&agent, &request).unwrap();
+    assert_eq!(budget.turns, 5);
+    assert_eq!(
+        budget.provenance,
+        gents_inference::resolved::MaxTurnsProvenance::Request
+    );
+    let config =
+        loop_config_for_request(&agent, "preamble".to_string(), &request, None, 0, 0).unwrap();
+    assert_eq!(config.max_turns, 5, "the loop enforces the narrowed budget");
 }
 
 fn agent_with_retry(completion_retry: CompletionRetryProfileFields) -> ResolvedAgent {

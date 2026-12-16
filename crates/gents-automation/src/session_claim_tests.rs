@@ -1222,4 +1222,70 @@ async fn session_claim_ordering_goal_assignment_and_budget_scenarios() {
         ));
         assert_eq!(resumed.request().max_total_tokens, expected);
     }
+
+    // Claim pins the resolved turn budget and reclaim keeps it, so a later claim
+    // cannot widen a budget the run already ran under.
+    for (index, configured) in [(0_u64, Some(5_u64)), (1, None)] {
+        let mut request = insert_pending_request(
+            &node,
+            &format!("turns-{index}"),
+            &format!("turns-session-{index}"),
+            "2026-01-01T00:00:00Z",
+            None,
+            "interactive",
+        )
+        .await;
+        // A caller may narrow the budget in its input; the claim writes only the
+        // value the owner resolved, never the raw request.
+        request.input.max_turns = Some(2);
+        let mut first = test_lifecycle(
+            node.clone(),
+            request,
+            3600,
+            ExecutionOrigin::Interactive,
+            TEST_BACKEND_ID,
+        );
+        first.set_configured_max_turns(configured);
+        assert!(matches!(
+            first.claim_with_identity().await.unwrap(),
+            ClaimOutcome::Claimed
+        ));
+        assert_eq!(
+            first.request().max_turns,
+            configured.map(|turns| turns as i64)
+        );
+        let resumed_request = first.request().clone();
+        let mutation = format!(
+            r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ lifecycle_state: "pending" }}) {{ _docID }} }}"#,
+            escape_graphql_string(&resumed_request.doc_id)
+        );
+        agent
+            .transact_write("test.requeue_turns", |txn| {
+                let mutation = &mutation;
+                Box::pin(async move {
+                    txn.execute_local_response(mutation).await?;
+                    Ok::<_, anyhow::Error>(())
+                })
+            })
+            .await
+            .unwrap();
+        let pinned = resumed_request.max_turns;
+        let mut resumed = test_lifecycle(
+            node.clone(),
+            resumed_request,
+            3600,
+            ExecutionOrigin::Interactive,
+            TEST_BACKEND_ID,
+        );
+        resumed.set_configured_max_turns(Some(1_000));
+        assert!(matches!(
+            resumed.claim_with_identity().await.unwrap(),
+            ClaimOutcome::Claimed
+        ));
+        assert_eq!(
+            resumed.request().max_turns,
+            pinned,
+            "a reclaim keeps the budget the first claim pinned"
+        );
+    }
 }

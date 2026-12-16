@@ -359,6 +359,12 @@ where
         let turn_compactor = self.compactor.clone();
         let provider_profile = loop_config.provider_input_counter.profile();
         let turn_context_window = self.agent_config.context_window;
+        // The reason a run stopped at its budget names the same resolution the
+        // loop enforced, so a request that narrowed it is not reported as the
+        // agent's ceiling.
+        let max_turns_provenance =
+            crate::turn::completion_factory::request_turn_budget(&self.agent_config, request)?
+                .provenance;
         let mut turn_compaction_options = self.compaction_options_for_request(
             request_deadline,
             aggregate_token_budget,

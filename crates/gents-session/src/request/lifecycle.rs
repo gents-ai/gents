@@ -603,6 +603,7 @@ pub struct RequestLifecycle {
     request_commit_cid: Option<String>,
     deadline_duration_secs: u64,
     configured_max_total_tokens: Option<u64>,
+    configured_max_turns: Option<u64>,
     configured_max_request_retries: u64,
     retry_budget_pin_writer: Option<Arc<dyn gents_store::identity::NodeIdentity>>,
     claimed_deadline_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -763,6 +764,18 @@ impl RequestLifecycle {
             "configure token limit before claim"
         );
         self.configured_max_total_tokens = limit;
+    }
+
+    /// The turns the run is enforced under, resolved from the claiming Agent's
+    /// ceiling and the request's narrowing `max_turns`; only the first claim pins
+    /// it, so a later claim cannot widen a budget the run already ran under.
+    pub fn set_configured_max_turns(&mut self, turns: Option<u64>) {
+        assert_eq!(
+            self.state,
+            LocalLifecycleState::Pending,
+            "configure turn budget before claim"
+        );
+        self.configured_max_turns = turns;
     }
 
     /// The claiming Agent's resolved `InferenceExecution.max_request_retries`

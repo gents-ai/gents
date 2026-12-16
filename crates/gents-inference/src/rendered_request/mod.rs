@@ -502,6 +502,7 @@ mod tests {
             session_id: "session".to_string(),
             content: "hi".to_string(),
             max_total_tokens: None,
+            max_turns: None,
             input: Default::default(),
             execution_origin: None,
             created_at: String::new(),

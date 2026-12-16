@@ -69,6 +69,30 @@ pub struct SessionEntry {
     pub session: AgentSession,
     pub state: SessionState,
     pub request_count: u64,
+    /// The turn budget the session's latest request was enforced under, read
+    /// from the pin its first claim wrote. Absent before any claim, and for
+    /// requests that predate the pin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_budget: Option<u64>,
+    /// Provider turns the latest request dispatched, read from its rendered
+    /// captures' turn indices. Absent when nothing was captured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turns_used: Option<u64>,
+    /// Why the latest request ended: its failure reason when it failed, and
+    /// its terminal lifecycle state otherwise. Absent while it is still
+    /// running.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_reason: Option<String>,
+}
+
+/// The turn a session's latest request is reported with. `budget` is the
+/// claim-pinned allowance, `used` the turns actually dispatched, and `end_reason`
+/// the terminal reason; every part is absent when the row that carries it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionTurnReport {
+    pub budget: Option<u64>,
+    pub used: Option<u64>,
+    pub end_reason: Option<String>,
 }
 
 /// An absent `requester_did` selects the session of that node and id whatever

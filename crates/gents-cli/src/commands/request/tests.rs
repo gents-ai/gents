@@ -174,6 +174,22 @@ fn request_show_json_retains_typed_input_and_aggregate_budget() {
 }
 
 #[test]
+fn request_show_json_reports_the_pinned_turn_budget() {
+    let request = json!({
+        "request_id": "request-one",
+        "node_did": "did:key:agent",
+        "agent_did": "default",
+        "session_id": "session-one",
+        "lifecycle_state": "completed",
+        "max_turns": 5,
+    });
+    let header = request_header_view(&request, None, Vec::new()).unwrap();
+    let value = serde_json::to_value(header).unwrap();
+
+    assert_eq!(value["max_turns"], 5);
+}
+
+#[test]
 fn request_show_json_retains_null_aggregate_budget_key() {
     let request = json!({
         "request_id": "request-one",
@@ -187,6 +203,8 @@ fn request_show_json_retains_null_aggregate_budget_key() {
 
     assert!(value.get("max_total_tokens").is_some());
     assert!(value["max_total_tokens"].is_null());
+    assert!(value.get("max_turns").is_some());
+    assert!(value["max_turns"].is_null());
 }
 
 #[test]

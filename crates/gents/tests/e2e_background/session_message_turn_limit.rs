@@ -3,6 +3,7 @@ use std::sync::Arc;
 use gents::DocumentRuntimeOptions;
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_inference::resolved::MaxTurnsProvenance;
+use gents_protocol::operations::session::SessionRef;
 use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
 use gents_session::request::lifecycle::{
     build_signed_client_request, submit_client_request, ExecutionOrigin, RequestIdentity,
@@ -48,6 +49,7 @@ struct ChildRequestRow {
     agent_did: Option<String>,
     lifecycle_state: Option<String>,
     failure_reason: Option<String>,
+    max_turns: Option<i64>,
 }
 
 async fn configure_session_chain(
@@ -257,7 +259,7 @@ async fn child_of(
     child_did: &str,
 ) -> Option<ChildRequestRow> {
     let escaped = escape_graphql_string(parent_request_id);
-    let response = access.execute(&format!(r#"{{ AgentRequest(filter: {{ caused_by_parent_request_id: {{ _eq: "{escaped}" }} }}) {{ _docID session_id session_doc_id agent_doc_id relationships_pending agent_did lifecycle_state failure_reason }} }}"#)).await.expect("read child request");
+    let response = access.execute(&format!(r#"{{ AgentRequest(filter: {{ caused_by_parent_request_id: {{ _eq: "{escaped}" }} }}) {{ _docID session_id session_doc_id agent_doc_id relationships_pending agent_did lifecycle_state failure_reason max_turns }} }}"#)).await.expect("read child request");
     response["data"]["AgentRequest"]
         .as_array()
         .into_iter()
@@ -503,6 +505,11 @@ async fn started_session_loop_enforces_its_execution_documents_turn_limit() {
     .await;
     assert_eq!(child.agent_did.as_deref(), Some(child_did.as_str()));
     assert_eq!(child.lifecycle_state.as_deref(), Some("failed"));
+    assert_eq!(
+        child.max_turns,
+        Some(EXPLICIT_CHILD_MAX_TURNS),
+        "the first claim pins the budget the run is enforced under"
+    );
     let reason = child.failure_reason.unwrap_or_default();
     assert!(
         reason.starts_with(PINNED_PREFIX),
@@ -522,7 +529,50 @@ async fn started_session_loop_enforces_its_execution_documents_turn_limit() {
         !reason.contains(MaxTurnsProvenance::Default.describe()),
         "a document-bound limit must not report the built-in default: {reason}"
     );
+    assert_session_reports_the_run(&db, &access, &child.session_id, &reason).await;
     runtime.runtime.shutdown().await;
+}
+
+/// The session surface reports the same run the request records: the budget the
+/// first claim pinned, the turns its captures hold, and the reason it ended.
+async fn assert_session_reports_the_run(
+    db: &TestStore,
+    access: &ConfigAccess,
+    session_id: &str,
+    reason: &str,
+) {
+    let entry = gents_session::operations::session::get(
+        access,
+        &SessionRef {
+            node_did: db.node_identity.did().to_owned(),
+            session_id: session_id.to_owned(),
+            requester_did: None,
+        },
+    )
+    .await
+    .expect("read the child session as the originating user");
+    assert_eq!(
+        entry.turn_budget,
+        Some(EXPLICIT_CHILD_MAX_TURNS as u64),
+        "the session reports the budget the first claim pinned"
+    );
+    // The budget's last turn is the wrap-up, so the run dispatches one turn
+    // more than the budget it was pinned to and the session counts what the
+    // captures hold rather than what the budget allowed.
+    assert_eq!(
+        entry.turns_used,
+        Some(EXPLICIT_CHILD_MAX_TURNS as u64 + 1),
+        "the session counts the turns the run dispatched, including the wrap-up"
+    );
+    assert_eq!(
+        entry.end_reason.as_deref(),
+        Some(reason),
+        "the session reports the loop's own account of why it stopped"
+    );
+    assert_eq!(
+        entry.request_count, 1,
+        "the child session's activity is its single child request"
+    );
 }
 
 #[nuclei::test]

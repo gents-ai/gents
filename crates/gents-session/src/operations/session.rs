@@ -77,15 +77,28 @@ pub async fn list(
 ) -> Result<Vec<SessionEntry>, SessionOperationError> {
     let sessions = read_sessions(access, input).await?;
     let counts = request_counts(access, &sessions).await?;
+    let turns = crate::views::turns::load_turn_reports(
+        access,
+        sessions.iter().map(SessionScope::from).collect(),
+    )
+    .await
+    .map_err(SessionOperationError::passthrough_error)?;
     let entries: Vec<SessionEntry> = sessions
         .into_iter()
-        .map(|session| SessionEntry {
-            request_count: counts
-                .get(&SessionScope::from(&session))
-                .copied()
-                .unwrap_or_default(),
-            state: SessionState::of(&session),
-            session,
+        .map(|session| {
+            let scope = SessionScope::from(&session);
+            let turn_report = turns
+                .get(&(scope.node_did.clone(), scope.session_id.clone()))
+                .cloned()
+                .unwrap_or_default();
+            SessionEntry {
+                request_count: counts.get(&scope).copied().unwrap_or_default(),
+                state: SessionState::of(&session),
+                turn_budget: turn_report.budget,
+                turns_used: turn_report.used,
+                end_reason: turn_report.end_reason,
+                session,
+            }
         })
         .collect();
     Ok(entries)

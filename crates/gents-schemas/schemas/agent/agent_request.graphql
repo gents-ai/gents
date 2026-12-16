@@ -31,6 +31,11 @@ type AgentRequest @policy(id: "$household", resource: "delivered_requests") {
     # claim writes this pin; later claims preserve it via the execution
     # generation CAS. Cannot be immutable at document creation.
     max_total_tokens: Int
+    # Turns this run may dispatch, resolved from the agent's InferenceExecution
+    # ceiling and the request's narrowing `max_turns` and pinned by the first
+    # claim, which later claims preserve via the execution generation CAS. Not a
+    # caller override: a requester cannot raise it above the ceiling.
+    max_turns: Int
     # RequestInput invocation facts as canonical strict JSON; encode empty
     # nillable lists as null, decode with unknown keys failing.
     input: JSON @immutable

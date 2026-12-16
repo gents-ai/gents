@@ -131,6 +131,7 @@ pub fn parent_request(
         session_id: session_id.to_string(),
         content: "parent".to_string(),
         max_total_tokens: None,
+        max_turns: None,
         input: gents_protocol::request_input::RequestInput::default(),
         execution_origin: Some("interactive".to_string()),
         created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),

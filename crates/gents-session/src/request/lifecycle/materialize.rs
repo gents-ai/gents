@@ -780,6 +780,7 @@ impl RequestLifecycle {
             request_commit_cid: None,
             deadline_duration_secs,
             configured_max_total_tokens: None,
+            configured_max_turns: None,
             configured_max_request_retries:
                 gents_documents::inference_defaults::DEFAULT_REQUEST_MAX_RETRIES,
             retry_budget_pin_writer: None,
@@ -913,6 +914,7 @@ impl RequestLifecycle {
             session_id,
             content: content.to_string(),
             max_total_tokens: None,
+            max_turns: None,
             input: create.input.clone(),
             execution_origin: Some(execution_origin.as_str().to_string()),
             created_at,
