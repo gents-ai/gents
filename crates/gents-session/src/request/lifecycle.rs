@@ -622,6 +622,7 @@ pub struct RequestLifecycle {
     folded_selection: Vec<queue::FoldedInput>,
     natural_finish_allowed: bool,
     resumed_from_backend: bool,
+    end_reason: Option<&'static str>,
     executed_inference: Option<gents_protocol::row::ExecutedInferenceSettings>,
 }
 
@@ -697,6 +698,10 @@ impl RequestLifecycle {
     }
     pub fn natural_finish_completed(&self) -> bool {
         self.natural_finish_allowed && self.state == LocalLifecycleState::Completed
+    }
+
+    pub fn record_end_reason(&mut self, end_reason: Option<&'static str>) {
+        self.end_reason = end_reason;
     }
 
     pub fn set_client_claim_admission(
@@ -863,6 +868,10 @@ impl gents_loop::request_lifecycle::RequestLifecycleControl for RequestLifecycle
 
     async fn validate_owned_execution(&self) -> Result<(), Self::Error> {
         Ok(RequestLifecycle::validate_owned_execution(self).await?)
+    }
+
+    fn record_end_reason(&mut self, end_reason: Option<&'static str>) {
+        RequestLifecycle::record_end_reason(self, end_reason);
     }
 }
 

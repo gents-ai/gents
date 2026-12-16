@@ -1464,6 +1464,37 @@ async fn natural_finish_records_the_budget_stop_as_the_end_reason() {
     assert_eq!(terminal.end_reason.as_deref(), Some("turn_budget"));
 }
 
+/// A session-message child cannot finish naturally, so its stop reaches the
+/// terminal write only through the reason the stream processor recorded.
+#[nuclei::test]
+async fn owned_terminalization_records_the_stop_the_processor_recorded() {
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
+    let writer = fx.writer();
+    let saved = publish_turn(&writer, &lifecycle, 0, "wrap-up response").await;
+    let selection = writer.terminal_output(&lifecycle.request.doc_id).await;
+
+    lifecycle.record_end_reason(Some("turn_budget"));
+    assert_eq!(
+        lifecycle
+            .terminalize_owned(RequestTerminalOutcome::Completed, selection, None)
+            .await
+            .unwrap(),
+        TerminalizeResult::Won
+    );
+    let terminal = fx.row(&lifecycle.request.doc_id).await;
+    assert_eq!(
+        terminal.lifecycle_state,
+        Some(RequestLifecycleState::Completed)
+    );
+    assert_eq!(
+        terminal.terminal_output,
+        Some(gents_protocol::output::TerminalOutput::Message {
+            message_doc_id: saved.message_doc_id,
+        })
+    );
+    assert_eq!(terminal.end_reason.as_deref(), Some("turn_budget"));
+}
+
 async fn agent_update_request(
     access: &gents_store::config_client::ConfigAccess,
     doc_id: &str,

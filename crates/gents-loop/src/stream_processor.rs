@@ -466,6 +466,9 @@ where
                 let finished = matches!(result, Ok(crate::loop_stream::FinishOrIntake::Finished));
                 let _ = reply.send(result);
                 if finished {
+                    self.lifecycle.record_end_reason(
+                        crate::request_end_reason::request_end_reason(stop_reason),
+                    );
                     self.assistant_turn.reconcile_text(&text);
                     self.final_text = Some(text);
                     Ok(StreamAction::Done)
@@ -473,7 +476,9 @@ where
                     Ok(StreamAction::Continue)
                 }
             }
-            Ok(LoopStreamItem::Final { text, .. }) => {
+            Ok(LoopStreamItem::Final { text, stop_reason }) => {
+                self.lifecycle
+                    .record_end_reason(crate::request_end_reason::request_end_reason(stop_reason));
                 self.assistant_turn.reconcile_text(&text);
                 self.final_text = Some(text);
                 Ok(StreamAction::Done)

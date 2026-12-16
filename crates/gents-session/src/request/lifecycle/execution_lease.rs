@@ -415,7 +415,13 @@ impl RequestLifecycle {
                     reason: reason
                         .or(self.failure_reason.as_deref())
                         .unwrap_or_default(),
-                    end_reason: None,
+                    // A failure keeps its account in `failure_reason`; only a run
+                    // that produced its reply records why it ended.
+                    end_reason: if outcome == RequestTerminalOutcome::Completed {
+                        self.end_reason
+                    } else {
+                        None
+                    },
                     fixture_now: None,
                     fixture_fresh_generation: None,
                     pending_snapshot: None,
