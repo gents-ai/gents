@@ -46,7 +46,7 @@ class LocalPrerequisitePreflight(unittest.TestCase):
         tools = {
             "node": "echo v22.0.0",
             "python3": "echo 'Python 3.9.6'",
-            "lake": "echo 'Lake version 5'",
+            "lake": "test -f lean-toolchain && echo 'Lake version 5'",
             "cargo": '[ "$1" = fmt ]',
             "rustup": "echo x86_64-unknown-linux-gnu",
         }

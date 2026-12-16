@@ -2469,16 +2469,16 @@ def node_prerequisites():
         fail(f"cannot check the Node.js requirement {minimum!r}")
     version = int(match[1])
     return {
-        f"Node.js {minimum}": (["node", "--version"], r"^v?(\d+)\.", version),
-        "npm": (["npm", "--version"], None, None),
+        f"Node.js {minimum}": (("node", "--version"), r"^v?(\d+)\.", version),
+        "npm": (("npm", "--version"),),
     }
 
 
 DIRECT_JOBS = {
-    "fmt": (run_fmt, {"cargo fmt": (["cargo", "fmt", "--version"], None, None)}),
+    "fmt": (run_fmt, {"cargo fmt": (("cargo", "fmt", "--version"),)}),
     "lint": (run_lint, {
-        "cargo hakari (cargo install cargo-hakari)": (["cargo", "hakari", "--version"], None, None),
-        "cargo clippy": (["cargo", "clippy", "--version"], None, None),
+        "cargo hakari (cargo install cargo-hakari)": (("cargo", "hakari", "--version"),),
+        "cargo clippy": (("cargo", "clippy", "--version"),),
     }),
     "lint-variants": (run_lint_variants, {}),
     "contract": (run_contract, {}),
@@ -2492,28 +2492,28 @@ def local_prerequisites(selection, job):
         tools.update(node_prerequisites())
     if job == "contract" or job.startswith(("build:", "test:")):
         lake = os.environ.get("LAKE", "lake")
-        tools["Lean (install elan and use the repository toolchain)"] = ([lake, "--version"], None, None)
-        tools["Python 3.10+"] = (["python3", "--version"], r"^Python 3\.(\d+)", 10)
+        tools["Lean (install elan and use the repository toolchain)"] = ((lake, "--version"), None, None, ROOT / PROOFS)
+        tools["Python 3.10+"] = (("python3", "--version"), r"^Python 3\.(\d+)", 10)
     if job.startswith(("build:", "shard:")) or job == f"test:{NATIVE}":
         tools["cargo nextest (cargo install cargo-nextest --locked)"] = (
-            ["cargo", "nextest", "--version"], None, None)
+            ("cargo", "nextest", "--version"),)
     if job == "lint-variants":
         variants = {entry["variant"] for entry in selection.get("lint_variants", [])}
         if variants & {"live-e2e", "vera-cli", "wasi"}:
-            tools["cargo"] = (["cargo", "--version"], None, None)
+            tools["cargo"] = (("cargo", "--version"),)
         if "live-e2e" in variants:
             tools["cargo clippy"] = DIRECT_JOBS["lint"][1]["cargo clippy"]
         if "wasi" in variants:
             tools["wasm32-wasip1 (rustup target add wasm32-wasip1)"] = (
-                ["rustup", "target", "list", "--installed"], r"(?m)^wasm32-wasip1$", None)
+                ("rustup", "target", "list", "--installed"), r"(?m)^wasm32-wasip1$")
     return tools
 
 
 def missing_local_prerequisites(selection):
     @functools.cache
-    def available(command, pattern, minimum):
+    def available(command, pattern=None, minimum=None, cwd=ROOT):
         try:
-            result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=5)
+            result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=5)
         except (OSError, subprocess.TimeoutExpired):
             return False
         if result.returncode:
@@ -2525,8 +2525,8 @@ def missing_local_prerequisites(selection):
 
     missing = {}
     for job in selection["jobs"]:
-        absent = [name for name, (command, pattern, minimum) in local_prerequisites(selection, job).items()
-                  if not available(tuple(command), pattern, minimum)]
+        absent = [name for name, probe in local_prerequisites(selection, job).items()
+                  if not available(*probe)]
         if absent:
             missing[job] = absent
     return missing
