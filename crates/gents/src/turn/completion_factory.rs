@@ -156,6 +156,11 @@ pub(crate) fn loop_config(
         provider_idle_timeout: settings.provider_idle_timeout,
         deadline: None,
         max_turns: settings.max_turns,
+        // Every request spends its budget's last turn on the wrap-up and ends on
+        // the no-progress streak: the Lean owner fixes both, so neither is a
+        // per-agent setting that could silently differ between requests.
+        summary_at_limit: true,
+        no_progress_stop: true,
         max_invalid_tool_calls: agent_config.max_invalid_tool_calls,
         repeated_tool_failure_limit: agent_config.repeated_tool_failure_limit,
         output_obligation_gate: None,

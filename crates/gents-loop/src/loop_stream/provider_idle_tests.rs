@@ -69,7 +69,7 @@ async fn run(attempts: Vec<WireAttempt>, policy: CompletionRetryPolicy) -> Run {
         match item {
             Ok(LoopStreamItem::Text(text)) => observed.push(Observed::Text(text)),
             Ok(LoopStreamItem::ToolCall { .. }) => observed.push(Observed::ToolCall),
-            Ok(LoopStreamItem::Final { text }) => observed.push(Observed::Final(text)),
+            Ok(LoopStreamItem::Final { text, .. }) => observed.push(Observed::Final(text)),
             Ok(LoopStreamItem::AttemptFailed {
                 attempt,
                 error,

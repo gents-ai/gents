@@ -48,8 +48,10 @@ mod repeated_tool_failure;
 mod request_assembly;
 mod schema_argument_repair;
 mod tool_dispatch;
+mod turn_progress;
 mod turn_threading;
 
+pub use contract::LoopStopReason;
 pub use contract::{
     AdoptedTurnSettings, AuthoredInput, AuthoredInputPublication, EstimateSeedGuard,
     FinishOrIntake, FoldedPrompt, LoopConfig, LoopReplayInput, LoopStreamItem,
@@ -113,6 +115,15 @@ pub use aggregate_budget::{
 };
 
 pub const NO_VISIBLE_OUTPUT_PREFIX: &str = "completion produced no visible output: ";
+
+/// Lean `TurnProgress.noProgressLimit` renders this prefix, as the repeated-call
+/// owners beside it render theirs.
+pub const NO_PROGRESS_PREFIX: &str = "no_progress: ";
+
+/// The wrap-up turn's instruction: the run reports what it did, with no tool
+/// offered, so its budget's last turn is a reply rather than a failed call.
+pub const WRAP_UP_REMINDER: &str = "This request has spent its turn budget. Do not call any tool. \
+Report what you did, what you found and what remains undone.";
 
 pub fn is_no_visible_output_failure(error: &LoopStreamError) -> bool {
     matches!(
@@ -330,6 +341,8 @@ fn owned_loop_stream(
             repeated_tool_failure::RepeatedToolProgress::new(config.repeated_tool_failure_limit);
         let aggregate_token_budget = config.aggregate_token_budget.clone();
         let mut current_turn: usize = config.initial_turn_index;
+        let mut turn_progress = turn_progress::TurnProgress::new();
+        let mut wrap_up_turn: Option<usize> = None;
         let mut retry = CompletionRetryState::new(config.retry_policy.clone());
         let mut structured_output_retries = 0u32;
         let mut retain_effective_messages_oracle =
@@ -342,11 +355,33 @@ fn owned_loop_stream(
 
         'turns: loop {
             refresh_turn_selection(&mut config).await?;
-            if current_turn >= config.max_turns {
+            // Lean `CompletionLoop.run` decides the turn's fate in this order: the
+            // budget, the progress streak, then the request itself. A wrap-up turn
+            // that produced no reply leaves the budget as the `turnLimit` it is,
+            // and only one wrap-up turn is ever offered.
+            if config.summary_at_limit && current_turn >= config.max_turns {
+                if wrap_up_turn.is_some() {
+                    Err(StreamingError::Prompt(Box::new(PromptError::MaxTurnsError {
+                        max_turns: config.max_turns,
+                    })))?;
+                }
+                wrap_up_turn = Some(current_turn);
+            } else if current_turn >= config.max_turns {
                 Err(StreamingError::Prompt(Box::new(PromptError::MaxTurnsError {
                     max_turns: config.max_turns,
                 })))?;
             }
+            if config.no_progress_stop && turn_progress.stopped() {
+                Err(loop_verdict_error(
+                    crate::error::LoopVerdict::NoProgress,
+                    format!(
+                        "{NO_PROGRESS_PREFIX}{} provider turns in a row made no progress; \
+                         limit={}",
+                        turn_progress::NO_PROGRESS_LIMIT, turn_progress::NO_PROGRESS_LIMIT
+                    ),
+                ))?;
+            }
+            let wrap_up = wrap_up_turn.is_some_and(|wrap_up| wrap_up == current_turn);
             current_turn += 1;
 
             let turn_index = current_turn - 1;
@@ -379,14 +414,33 @@ fn owned_loop_stream(
                 yield OwnedLoopItem::Output(LoopStreamItem::SteeringBoundary { include_time, reply });
                 new_messages.extend(receive_publication(committed).await?.folded);
             }
-            if let Some(rebound) = take_rebound_tools(&mut config).await {
+            let staged = take_rebound_tools(&mut config).await;
+            // A toolset staged by an earlier call takes effect here, which is the
+            // turn that stages the tools it uses rather than the call that wrote
+            // them: `Runtime.TurnProgress` counts that as the turn's commitment.
+            let rebound_now = staged.is_some();
+            if let Some(rebound) = staged {
                 tools = rebound;
                 if let Some(hook) = &hook { hook.bind_tool_surface(tools.clone()).await; }
             }
+            // The wrap-up turn spends the budget's last turn on a reply rather
+            // than a tool call, so the run keeps what it found: no toolset is
+            // offered and the model is told to report instead of act.
+            if wrap_up {
+                new_messages.push(TaggedMessage::unassociated(crate::prompt::system_reminder(
+                    WRAP_UP_REMINDER,
+                )));
+            }
+            let no_tools: [Box<dyn ToolDyn>; 0] = [];
+            let offered_tools: &[Box<dyn ToolDyn>] = if wrap_up {
+                &no_tools
+            } else {
+                tools.as_slice()
+            };
             let preparation_started = std::time::Instant::now();
             let (mut request, turn_context_decision) = build_budgeted_request(
                 &TurnInputs {
-                    tools: tools.as_slice(),
+                    tools: offered_tools,
                     config: &config,
                     turn_index,
                 },
@@ -399,6 +453,10 @@ fn owned_loop_stream(
                 },
             )
             .await?;
+            if wrap_up {
+                request.tools.clear();
+                request.tool_choice = Some(ToolChoice::None);
+            }
             tracing::info!(
                 target: "gents::runtime::agent::loop_stream",
                 request_doc_id = replay.request_doc_id.as_deref().unwrap_or_default(),
@@ -442,8 +500,19 @@ fn owned_loop_stream(
 
             let mut attempt = 0_u32;
             let mut build_path = AssemblyBuildPath::Budgeted;
+            // Lean `repairAttempt`: a turn that repaired its input is a turn that
+            // moved the request, whichever way the repair turns out.
+            let mut turn_repaired = false;
             'attempts: loop {
                 let (mut stream, activity, mut audit_receiver, advertised_tools, dispatched_input_tokens) = loop {
+                    // Lean offers the wrap-up once and re-reads the budget for
+                    // every call: a failed wrap-up attempt is the budget's
+                    // `turnLimit`, not another turn's worth of resampling.
+                    if wrap_up && attempt > 0 {
+                        Err(StreamingError::Prompt(Box::new(PromptError::MaxTurnsError {
+                            max_turns: config.max_turns,
+                        })))?;
+                    }
                     let prepared_dispatch = prepare_dispatch_attempt(
                         &request,
                         &config,
@@ -605,6 +674,7 @@ fn owned_loop_stream(
                                         });
                                     }
                                     retry.mark_repair_used();
+                                    turn_repaired = true;
                                     yield OwnedLoopItem::Output(LoopStreamItem::AttemptFailed {
                                         turn: turn_index,
                                         attempt,
@@ -894,6 +964,7 @@ fn owned_loop_stream(
                                         });
                                     }
                                     retry.mark_repair_used();
+                                    turn_repaired = true;
                                     yield OwnedLoopItem::Output(LoopStreamItem::AttemptFailed {
                                         turn: turn_index,
                                         attempt,
@@ -1414,8 +1485,30 @@ fn owned_loop_stream(
                 replay.required.push(tag.clone());
             }
 
+            if wrap_up && !pending_calls.is_empty() {
+                // Lean `call.tool && wrapUp == some turn`: the wrap-up offers no
+                // tool, so a call it makes anyway leaves the run where the budget
+                // put it rather than spending a turn on work nobody asked for.
+                for item in close_streaming_turn(
+                    &mut new_messages,
+                    &mut accumulator,
+                    turn_ids.clone(),
+                    accepted_source.clone(),
+                    accepted_message_time,
+                    Vec::new(),
+                ) {
+                    yield OwnedLoopItem::Output(item);
+                }
+                Err(StreamingError::Prompt(Box::new(PromptError::MaxTurnsError {
+                    max_turns: config.max_turns,
+                })))?;
+            }
+
             let tool_scope = config.tool_context.runtime();
             let tool_context = config.tool_context.clone();
+            // The calls this accepted turn dispatched: Lean `TurnProgress.Print`,
+            // read after dispatch because a skipped or denied call still counts.
+            let mut dispatched: Vec<(String, String)> = Vec::new();
             let mut pending_calls: std::collections::VecDeque<_> = pending_calls.into();
             while let Some((first_call, _)) = pending_calls.front() {
                 let first_args = value_to_json_string(&first_call.function.arguments);
@@ -1458,6 +1551,7 @@ fn owned_loop_stream(
                             repeated_tool_failure.record_dispatched(name, &result.args, &outcome, command_envelope);
                             bounded_tool_result(provider_profile, name, outcome.model_facing_text())
                         };
+                        dispatched.push((name.clone(), result.args.clone()));
                         pending_results.push((ingested_tool_call(&result.call), result.internal_id, bounded));
                     }
                     let stop_reason = repeated_tool_failure.success_stop_reason().or_else(|| invalid_tool_progress.exhausted().then(|| invalid_tool_progress.exhaustion_reason()));
@@ -1661,6 +1755,7 @@ fn owned_loop_stream(
                         bounded_tool_result(provider_profile, &tool_name, outcome.model_facing_text())
                     }
                 };
+                dispatched.push((tool_name.clone(), tool_args.clone()));
                 pending_results.push((
                     ingested_tool_call(&tool_call),
                     internal_call_id,
@@ -1742,7 +1837,10 @@ fn owned_loop_stream(
                     match decision.await.map_err(|error| StreamingError::Completion(CompletionError::ProviderError(format!("finish acknowledgment dropped: {error}"))))?
                         .map_err(|error| StreamingError::Completion(CompletionError::ProviderError(format!("finish or intake failed: {}", ErrorChain(&error)))))? {
                         FinishOrIntake::Finished => {
-                            yield OwnedLoopItem::Output(LoopStreamItem::Final { text: turn_text.clone() });
+                            yield OwnedLoopItem::Output(LoopStreamItem::Final {
+                    text: turn_text.clone(),
+                    stop_reason: wrap_up.then_some(LoopStopReason::TurnBudget),
+                });
                             break 'turns;
                         },
                         FinishOrIntake::Continue(inputs) => {
@@ -1765,10 +1863,26 @@ fn owned_loop_stream(
                         }
                     }
                 }
-                yield OwnedLoopItem::Output(LoopStreamItem::Final { text: turn_text.clone() });
+                yield OwnedLoopItem::Output(LoopStreamItem::Final {
+                    text: turn_text.clone(),
+                    stop_reason: wrap_up.then_some(LoopStopReason::TurnBudget),
+                });
                 break 'turns;
             }
 
+            let mut prints: Vec<turn_progress::Print> = dispatched
+                .iter()
+                .map(|(tool, args)| turn_progress::Print {
+                    tool: tool.clone(),
+                    arguments: args.clone(),
+                })
+                .collect();
+            prints.sort_by(|left, right| {
+                left.tool
+                    .cmp(&right.tool)
+                    .then_with(|| left.arguments.cmp(&right.arguments))
+            });
+            turn_progress.record(prints, rebound_now || turn_repaired);
             for item in close_streaming_turn(
                 &mut new_messages,
                 &mut accumulator,

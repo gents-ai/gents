@@ -247,6 +247,7 @@ pub fn final_item(
 ) -> Result<LoopStreamItem, gents_loop::error::LoopStreamError> {
     Ok(LoopStreamItem::Final {
         text: response_text.to_string(),
+        stop_reason: None,
     })
 }
 

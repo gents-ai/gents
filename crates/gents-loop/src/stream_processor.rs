@@ -468,7 +468,7 @@ where
                     Ok(StreamAction::Continue)
                 }
             }
-            Ok(LoopStreamItem::Final { text }) => {
+            Ok(LoopStreamItem::Final { text, .. }) => {
                 self.assistant_turn.reconcile_text(&text);
                 self.final_text = Some(text);
                 Ok(StreamAction::Done)

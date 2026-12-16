@@ -236,6 +236,8 @@ fn config(
         provider_idle_timeout: None,
         deadline: (!input.deadline_fits).then(chrono::Utc::now),
         max_turns: input.max_turns as usize,
+        summary_at_limit: input.summary_at_limit,
+        no_progress_stop: input.no_progress_stop,
         max_invalid_tool_calls: crate::loop_stream::DEFAULT_MAX_INVALID_TOOL_CALLS,
         repeated_tool_failure_limit: crate::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
         output_obligation_gate: None,
@@ -310,6 +312,7 @@ enum Failure {
     RetryExhausted,
     Refused,
     ContextOverflow,
+    NoProgress,
 }
 
 /// Requests persist a failure as its rendered reason, and readers classify it by
@@ -320,6 +323,14 @@ fn failure(error: &crate::error::LoopStreamError) -> Failure {
     let says = |token: &str| reason.contains(token);
     match error.cause() {
         LoopFailureCause::MaxTurns => Failure::TurnLimit,
+        LoopFailureCause::Completion {
+            failure:
+                CompletionFailure::Loop {
+                    verdict: LoopVerdict::NoProgress,
+                    ..
+                },
+            ..
+        } => Failure::NoProgress,
         LoopFailureCause::Completion {
             failure:
                 CompletionFailure::Loop {
@@ -341,7 +352,7 @@ fn failure(error: &crate::error::LoopStreamError) -> Failure {
 async fn observe(
     input: &family::Input,
     capture: Option<Arc<crate::rendered_request::scope::RequestCaptureScope>>,
-) -> family::Observation<Failure> {
+) -> family::Observation<Failure, LoopStopReason> {
     let model = model(&input.calls);
     let captures = Arc::new(Mutex::new(Vec::new()));
     let allowances = Arc::new(Mutex::new(Vec::new()));
@@ -366,6 +377,7 @@ async fn observe(
                     "calls": [], "transport": 0, "resample": 0, "repair": false,
                     "deadline_fits": true, "max_turns": 2, "prior_turns": 0, "context": false,
                     "initial_dirty": false, "missing_capture": false, "limit": null, "nested_usage": null, "structured": false, "recovered_pair": false, "compactor": false, "rebind_at": null,
+                    "summary_at_limit": false, "no_progress_stop": false,
                 })).unwrap();
                 let mut child_config = self::config(&input, Default::default(), Default::default());
                 child_config.aggregate_token_budget = Some(budget);
@@ -433,6 +445,7 @@ async fn observe(
         retractions: Vec::new(),
         retries: Vec::new(),
         final_text: None,
+        stop_reason: None,
         failure: None,
         dirty_inputs: Vec::new(),
         context_inputs: Vec::new(),
@@ -473,7 +486,10 @@ async fn observe(
                 retry: will_retry,
                 delayed: !backoff.is_zero(),
             }),
-            Ok(LoopStreamItem::Final { text }) => observed.final_text = Some(text),
+            Ok(LoopStreamItem::Final { text, stop_reason }) => {
+                observed.final_text = Some(text);
+                observed.stop_reason = stop_reason;
+            }
             Ok(_) => {}
             Err(error) => {
                 observed.failure = Some(failure(&error));
@@ -510,7 +526,7 @@ async fn observe(
 
 #[nuclei::test(start_paused = true)]
 async fn generated_completion_stream_traces_replay_retry_publication_and_repair() {
-    for case in family::cases::<Failure>() {
+    for case in family::cases::<Failure, LoopStopReason>() {
         let result = if case.input.missing_capture {
             use crate::rendered_request::scope::test_scope;
             use crate::rendered_request::{RenderedRequestCaptureSink, RenderedRequestContext};
@@ -560,9 +576,10 @@ async fn generated_completion_text_discards_retracted_previews() {
 
 #[nuclei::test(start_paused = true)]
 async fn retry_machine_witnesses_replay_through_the_owned_loop() {
-    for case in
-        gents_lean_vocab::families::completion_retry_contracts_loop_witness::cases::<String>()
-    {
+    for case in gents_lean_vocab::families::completion_retry_contracts_loop_witness::cases::<
+        String,
+        LoopStopReason,
+    >() {
         let input: family::Input = gents_lean_vocab::family::recode(&case.input.scenario);
         case.check(gents_lean_vocab::family::recode(
             &observe(&input, None).await,

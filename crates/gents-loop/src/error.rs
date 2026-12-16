@@ -179,6 +179,8 @@ pub enum LoopVerdict {
     StructuredOutputInvalid,
     /// The request-wide aggregate token budget is spent.
     AggregateTokenBudgetExhausted,
+    /// Consecutive provider turns made no progress (`Runtime.TurnProgress`).
+    NoProgress,
 }
 
 #[derive(Debug)]

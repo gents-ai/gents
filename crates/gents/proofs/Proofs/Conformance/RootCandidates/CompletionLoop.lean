@@ -78,7 +78,7 @@ private def cases : List Input :=
    { calls := [{ tool := true }, { tool := true }, { text := ["wrap-up"] }, done],
      maxTurns := 1, summaryAtLimit := true },
    { calls := [done], maxTurns := 1, summaryAtLimit := true }] ++
-  [{ calls := [{ tool := true }, { tool := true }, { tool := true }, { tool := true }],
+  [{ calls := [{ tool := true }, { tool := true }, { tool := true }, { tool := true }, done],
      maxTurns := 10, noProgressStop := true },
    { calls := [{ tool := true }, { tool := true }, { tool := true }, done],
      maxTurns := 10, noProgressStop := true },

@@ -402,7 +402,7 @@ async fn modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider
                         .send(Ok(crate::loop_stream::FinishOrIntake::Finished))
                         .unwrap();
                 }
-                LoopStreamItem::Final { text } => final_text = Some(text),
+                LoopStreamItem::Final { text, .. } => final_text = Some(text),
                 _ => {}
             }
         }
