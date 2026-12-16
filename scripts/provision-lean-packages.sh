@@ -104,24 +104,15 @@ replace_tree_from_clone() {
     _rep_dst="$2"
     _rep_label="$3"
     echo "cloning $_rep_label ..."
+    rm -rf "${_rep_dst}.tmp."*
     _rep_staged="${_rep_dst}.tmp.$$"
-    rm -rf "$_rep_staged"
     "$script_dir/clone-tree.sh" "$_rep_src" "$_rep_staged" "$_rep_label"
     rm -rf "$_rep_dst"
     mv "$_rep_staged" "$_rep_dst"
 }
 
 seed_shared_cache() {
-    _seed_src="$1"
-    _seed_cache="$2"
-    if packages_ready "$_seed_cache"; then
-        return 0
-    fi
-    rm -rf "${_seed_cache}.tmp."*
-    _seed_staged="${_seed_cache}.tmp.$$"
-    "$script_dir/clone-tree.sh" "$_seed_src" "$_seed_staged" "shared Lean package cache"
-    rm -rf "$_seed_cache"
-    mv "$_seed_staged" "$_seed_cache"
+    packages_ready "$2" || replace_tree_from_clone "$1" "$2" "shared Lean package cache"
 }
 
 find_sibling_worktree() {
@@ -146,14 +137,18 @@ hash="$(python3 "$script_dir/ci/gate.py" mathlib-cache-hash "$target_proofs")"
 cache_root="$(git -C "$target_root" rev-parse --path-format=absolute --git-common-dir)/gents-lean-packages"
 cache_packages="$cache_root/$hash/packages"
 dest_packages="$target_proofs/$packages_rel"
-lock_dir="$cache_root/.lock"
+lock_file="$cache_root/.lock"
 
 mkdir -p "$cache_root"
-while ! mkdir "$lock_dir" 2>/dev/null; do
-    sleep 1
-done
-trap 'rmdir "$lock_dir" 2>/dev/null || true' EXIT
-trap 'rmdir "$lock_dir" 2>/dev/null || true; exit 130' INT TERM
+exec 9>"$lock_file"
+python3 -c '
+import fcntl, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    print(f"waiting for {sys.argv[1]}...", file=sys.stderr, flush=True)
+    fcntl.flock(9, fcntl.LOCK_EX)
+' "$lock_file"
 
 if packages_ready "$dest_packages"; then
     seed_shared_cache "$dest_packages" "$cache_packages"

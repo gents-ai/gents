@@ -116,6 +116,8 @@ grep -Fx 'build Cache.Main' "$lake_log"
 grep -Fx 'env lean --run .lake/packages/mathlib/Cache/Main.lean get' "$lake_log"
 
 # Second worktree on rev-b reuses the shared cache seeded by the fresh fetch, not stale source_repo.
+# A pre-existing unlocked .lock file (as left behind after SIGKILL) must not block provisioning.
+: > "$source_repo/.git/gents-lean-packages/.lock"
 rm -rf "$wt4/crates/gents/proofs/.lake"
 wt5="$scratch/wt warm rev-b"
 (cd "$source_repo" && LAKE=/nonexistent-lake "$bootstrap" branch-cold-2 "$wt5" rev-b)
