@@ -69,25 +69,12 @@ pub(crate) async fn load_document_runtime_view_as(
                     .records(Collection::Node)?
                     .remove(&owner)
                     .context("scoped principal is missing")?;
-                let revision_query = {
-                    use gents_protocol::document_query::{
-                        fields::node as fields, Filter, Query, Selection,
-                    };
-                    Query::select(Selection::new().field(fields::WORKSPACE_ROOT_REVISION))
-                        .filter(Filter::eq(fields::NODE_DID, &owner))
-                        .limit(1)
-                        .render()
-                };
-                let revision_response = txn.run(&revision_query).await?;
                 let workspace_root_revision =
-                    gents_protocol::graphql::graphql_rows_from_response(&revision_response, "Node")
-                        .into_iter()
-                        .next()
-                        .and_then(|row| {
-                            row.get("workspace_root_revision")
-                                .and_then(serde_json::Value::as_str)
-                                .map(str::to_owned)
-                        });
+                    gents_session::surface_root::root_publication::read_workspace_root_revision_in_txn(
+                        txn, &owner,
+                    )
+                    .await?
+                    .flatten();
                 let mut view = DocumentRuntimeView {
                     node: principal,
                     workspace_root_revision,

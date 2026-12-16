@@ -184,6 +184,18 @@ pub fn move_pin(named: bool, replacing: bool, pin: Pin) -> bool {
     named && replacing && pin == Pin::Previous
 }
 
+/// Whether a first install with no prior `PackInstallation` stages the move of
+/// a dangling pin whose digest is not installed in the local plugin home (Lean
+/// `PackPinMigration.stageDangling`).
+pub fn move_dangling_pin(
+    named: bool,
+    has_prior_installation: bool,
+    pin_installed: bool,
+    differs: bool,
+) -> bool {
+    named && !has_prior_installation && !pin_installed && differs
+}
+
 /// Whether a staged pin moves with the publication (Lean
 /// `PackPinMigration.publish`).
 pub fn publish_pin(staged: bool, before_matches: bool, acp_permits: bool) -> bool {
@@ -377,6 +389,8 @@ fn update_tools_dangling(
     tools: &mut Tools,
     namespace: &str,
     home: &std::path::Path,
+    named: bool,
+    has_prior_installation: bool,
     next: &[InstalledPackPlugin],
 ) -> Vec<(String, String)> {
     let references = tools
@@ -397,12 +411,9 @@ fn update_tools_dangling(
         let Some(new) = next.iter().find(|entry| entry.name == plugin) else {
             continue;
         };
-        if current_digest == new.digest
-            || pin_installed_in_home(home, &reference.plugin, current_digest)
-        {
-            continue;
-        }
-        if move_pin(true, true, Pin::Previous) {
+        let pin_installed = pin_installed_in_home(home, &reference.plugin, current_digest);
+        let differs = current_digest != new.digest;
+        if move_dangling_pin(named, has_prior_installation, pin_installed, differs) {
             reference.digest = Some(new.digest.clone());
             moved.push((reference.plugin.clone(), new.digest.clone()));
         }
@@ -675,7 +686,7 @@ async fn plan_pins_for_home(
                             update_tools(&mut after, namespace, &installation.plugins, next)
                         }
                         (None, Some(home)) => {
-                            update_tools_dangling(&mut after, namespace, home, next)
+                            update_tools_dangling(&mut after, namespace, home, true, false, next)
                         }
                         (None, None) => return Err(PinMigrationError::PreviousInstallationMissing),
                     };

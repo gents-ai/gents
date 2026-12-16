@@ -133,9 +133,7 @@ pub(crate) async fn apply_bound_desired_manifest(
         .await
         .context("config apply transaction")?;
 
-    let engineer_changed =
-        applied.get(Collection::Agent) > 0 || applied.get(Collection::DefaultAgentSelection) > 0;
-    if engineer_changed && access.actor_did().is_some() {
+    if access.actor_did().is_some() {
         if let Some(engineer_did) =
             crate::config_import::applied_engineer_agent_did(desired_manifest)
         {

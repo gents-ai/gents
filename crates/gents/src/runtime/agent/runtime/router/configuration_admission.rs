@@ -93,24 +93,13 @@ pub(in crate::runtime::agent) async fn routed_workspace_root_unavailable_admissi
         return Ok(workspace_root_unavailable_admission(true));
     };
     let access = ConfigAccess::local_as(node.clone(), reader);
-    let rendered = {
-        use gents_protocol::document_query::{fields::node as fields, Filter, Query, Selection};
-        Query::select(Selection::new().field(fields::WORKSPACE_ROOT_REVISION))
-            .filter(Filter::eq(fields::NODE_DID, node_did))
-            .limit(1)
-            .render()
-    };
     let live_revision = access
         .transact_readonly("router.workspace_root_revision", |txn| {
-            let rendered = &rendered;
             Box::pin(async move {
-                let response = txn.run(rendered).await?;
-                let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Node");
-                Ok::<_, anyhow::Error>(rows.into_iter().next().map(|row| {
-                    row.get("workspace_root_revision")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_owned)
-                }))
+                gents_session::surface_root::root_publication::read_workspace_root_revision_in_txn(
+                    txn, node_did,
+                )
+                .await
             })
         })
         .await?;

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use anyhow::{Context, Result};
 use gents_documents::{CallbackHandler, NodeExportConfig};
 use gents_store::collection::Collection;
-use gents_store::identity::{derive_agent_identity, NodeIdentity};
+use gents_store::identity::{derive_agent_identity, is_valid_agent_creation_nonce, NodeIdentity};
 use rapidhash::RapidHashMap;
 use serde_json::Value;
 
@@ -90,15 +90,9 @@ pub(super) fn rebind_manifest_agent_dids(
     let target_node_did = runtime.did();
     let mut mapping: RapidHashMap<String, String> = RapidHashMap::default();
     for agent in &mut config.agents {
-        if agent.node_did != target_node_did {
-            continue;
-        }
-        let valid_nonce = agent.creation_nonce.len() == 64
-            && agent
-                .creation_nonce
-                .bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
-        if !valid_nonce {
+        if agent.node_did != target_node_did
+            || !is_valid_agent_creation_nonce(&agent.creation_nonce)
+        {
             continue;
         }
         let derived = derive_agent_identity(runtime, &agent.creation_nonce)?;

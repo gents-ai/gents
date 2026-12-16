@@ -166,6 +166,33 @@ async fn fence_node(txn: &ConfigApplyTxn<'_>, node_doc: &str) -> Result<()> {
     Ok(())
 }
 
+/// Reads `Node.workspace_root_revision` for `node_did` inside `txn`, returning
+/// `Ok(None)` when no `Node` row is visible or `Ok(Some(revision))` with the
+/// node's current revision field.
+pub async fn read_workspace_root_revision_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+) -> Result<Option<Option<String>>> {
+    let rendered = {
+        use gents_protocol::document_query::{fields::node as fields, Filter, Query, Selection};
+        Query::select(Selection::new().field(fields::WORKSPACE_ROOT_REVISION))
+            .filter(Filter::eq(fields::NODE_DID, node_did))
+            .limit(1)
+            .render()
+    };
+    let response = txn.run(&rendered).await?;
+    Ok(
+        gents_protocol::graphql::graphql_rows_from_response(&response, "Node")
+            .into_iter()
+            .next()
+            .map(|row| {
+                row.get("workspace_root_revision")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            }),
+    )
+}
+
 async fn reader_subject(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,

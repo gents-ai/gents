@@ -165,13 +165,10 @@ async fn resolve_bound_node_did(
 }
 
 fn has_derivable_agents(manifest: &DesiredStateManifest) -> bool {
-    manifest.agents.iter().any(|agent| {
-        agent.creation_nonce.len() == 64
-            && agent
-                .creation_nonce
-                .bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-    })
+    manifest
+        .agents
+        .iter()
+        .any(|agent| gents_store::identity::is_valid_agent_creation_nonce(&agent.creation_nonce))
 }
 
 fn require_local_runtime_identity(
