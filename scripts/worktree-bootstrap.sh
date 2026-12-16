@@ -65,12 +65,8 @@ if [ -d "$dest/target" ]; then
         ' sh {} +
 fi
 
-proofs="crates/gents/proofs"
-if cmp -s "$repo_root/$proofs/lake-manifest.json" "$dest/$proofs/lake-manifest.json" 2>/dev/null; then
-    clone_dir "$repo_root/$proofs/.lake" "$dest/$proofs/.lake" "Lean proofs .lake/"
-else
-    echo "skip: lake-manifest.json differs (or missing); not cloning .lake — lake build will repopulate"
-fi
+script_dir="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
+"$script_dir/provision-lean-packages.sh" --source-root "$repo_root" --allow-missing-lake "$dest"
 
 echo
 echo "worktree ready: $dest (branch $branch)"
