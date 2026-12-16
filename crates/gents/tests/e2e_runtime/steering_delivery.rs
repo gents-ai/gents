@@ -5,7 +5,9 @@ use gents::Gents;
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
 };
-use gents_protocol::request_input::{QueueDelivery, QueuePolicy, QueueSource, RequestQueue};
+use gents_protocol::request_input::{
+    QueueDelivery, QueuePolicy, QueueSource, RequestInput, RequestQueue,
+};
 use gents_session::request::lifecycle::{
     pending_user_queue, submit_pending_user_edit, PendingMessageEdit, PendingQueueEdit,
 };
@@ -295,6 +297,76 @@ fn steering_queue(delivery: QueueDelivery, after: &str) -> RequestQueue {
     }
 }
 
+async fn queue_background_completion(
+    db: &gents_store::test_support::TestStore,
+    fixture: &crate::support::ManagedAgentFixture,
+    session_id: &str,
+    parent_doc_id: &str,
+) -> String {
+    use gents_session::request::lifecycle::queue::mutation::{
+        build_session_request_at_hop_with_signer, SessionRequestFields,
+    };
+
+    let parent = gents_session::request::binding::load_agent_request_by_doc_id_with_access(
+        &fixture.access,
+        parent_doc_id,
+    )
+    .await
+    .expect("load steering parent")
+    .expect("steering parent exists");
+    let signer = fixture
+        .agent
+        .managed_agent_signer()
+        .expect("managed Agent signer");
+    let created_at = canonical_now();
+    let create = build_session_request_at_hop_with_signer(
+        &parent,
+        parent.request_hop,
+        SessionRequestFields {
+            agent_did: &parent.agent_did,
+            content: "background work finished",
+            execution_origin: gents_session::request::lifecycle::ExecutionOrigin::Scheduled,
+            input: RequestInput {
+                queue: Some(RequestQueue {
+                    delivery: QueueDelivery::Queue,
+                    position: None,
+                    source: QueueSource::BackgroundCompletion,
+                    policy: QueuePolicy::Coalesce,
+                    key: Some(QueueSource::BackgroundCompletion.queue_key(session_id)),
+                    queued_after_request_id: Some(parent.request_id.clone()),
+                    interrupted_request_id: None,
+                    background_completion_wake_version: Some(1),
+                }),
+                ..Default::default()
+            },
+            request_id: "queued-background-completion",
+            created_at: &created_at,
+            retry_key: None,
+        },
+        Some(&signer),
+    )
+    .await
+    .expect("build background completion request");
+    let access = ConfigAccess::local_with_agent_signer(
+        db.node.clone(),
+        ::identity::Did::new(signer.did()).expect("valid Agent DID"),
+        signer,
+    )
+    .expect("Agent access for background completion");
+    access
+        .transact_write("test.steering.background_completion", |txn| {
+            let create = create.clone();
+            Box::pin(async move {
+                let doc =
+                    gents_session::request::lifecycle::runtime_publication::publish(txn, &create)
+                        .await?;
+                Ok::<_, anyhow::Error>(doc)
+            })
+        })
+        .await
+        .expect("publish queued background completion")
+}
+
 fn held_runtime(
     db: &gents_store::test_support::TestStore,
     actors: &RequestActors,
@@ -492,5 +564,90 @@ async fn signed_agent_steering_survives_a_forced_mid_turn_crash() {
         active
     );
     backend.release(name);
+    runtime.shutdown().await;
+}
+
+#[nuclei::test(threads = 2)]
+async fn user_steer_passes_a_queued_background_completion() {
+    let name = "user-steer-background-completion";
+    let db = trial_store(name).await;
+    let backend = ScriptedBackend::start_with_plans(
+        MODEL,
+        vec![StreamPlan::new(
+            name,
+            vec![
+                StreamResponse::streams(
+                    name,
+                    vec![StreamChunk::tool_call("held-call", "held_probe", "{}")],
+                ),
+                StreamResponse::completes(name, ["steered result"]),
+            ],
+        )],
+    )
+    .expect("start steering backend");
+    let actors = builder_actors(&db, BACKEND, backend.endpoint(), MODEL, 1).await;
+    let active = enqueue_owned(
+        &db,
+        &actors.fixture,
+        name,
+        "steering-head",
+        name,
+        QueueDelivery::Steer,
+    )
+    .await;
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let runtime = spawn_runtime(
+        &db,
+        held_runtime(&db, &actors, &entered, &release)
+            .build()
+            .await
+            .expect("build steering runtime"),
+    )
+    .await;
+    assert!(
+        nuclei::time::timeout(STALL_CEILING, entered.notified())
+            .await
+            .is_ok(),
+        "the active turn did not reach the held tool"
+    );
+
+    let completion = queue_background_completion(&db, &actors.fixture, name, &active).await;
+    assert_eq!(
+        row_as(&actors.fixture, &completion).await["lifecycle_state"],
+        "pending"
+    );
+    let steer = enqueue_owned(
+        &db,
+        &actors.fixture,
+        name,
+        "direct-steer",
+        "change course at the next boundary",
+        QueueDelivery::Steer,
+    )
+    .await;
+    release.notify_one();
+    backend.wait_for_chunks(name, 2).await;
+    let consumed = row_as(&actors.fixture, &steer).await;
+    assert_eq!(consumed["lifecycle_state"], "superseded", "{consumed}");
+    assert_eq!(
+        consumed["superseded_by_request_doc_id"], active,
+        "{consumed}"
+    );
+    backend
+        .wait_for_completion_bodies("steer in the next provider input", |bodies| {
+            bodies
+                .iter()
+                .any(|body| {
+                    body.to_string()
+                        .contains("change course at the next boundary")
+                })
+                .then_some(())
+        })
+        .await;
+    assert_eq!(
+        wait_for_signed_request_terminal(&actors.fixture.access, "steering-head").await,
+        "completed"
+    );
     runtime.shutdown().await;
 }

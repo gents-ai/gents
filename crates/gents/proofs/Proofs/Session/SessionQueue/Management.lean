@@ -4,7 +4,7 @@ namespace SessionQueue
 
 /-- The native execution owner supplies the exact active row and generation;
 this operation grants no lease. Intake takes the steers the active turn may
-take, passing ordinary queued turns without moving them
+take, passing readable queued turns without moving them
 (`steeringRun_head_is_boundaryCandidate`). -/
 def intakeSteering? (target : AgentSession.Scope) (pre : SessionQueueState)
     (active : QueueEntry) (admitted : List RequestId) (safeBoundary : Bool) :
@@ -88,13 +88,11 @@ theorem unsafe_boundary_refuses (target : AgentSession.Scope) (pre : SessionQueu
 
 theorem queue_delivery_is_passed (active entry : QueueEntry) (rest : List QueueEntry)
     (admitted : List RequestId) (h_readable : entry.readable = true)
-    (h_queue : entry.delivery = .queue)
-    (h_policy : entry.policy = .append) (h_source : entry.appendWellFormed)
-    (h_origin : entry.origin = .interactive) :
+    (h_queue : entry.delivery = .queue) :
     steeringRun active admitted (entry :: rest) = steeringRun active admitted rest ∧
       steeringRest active admitted (entry :: rest) = entry :: steeringRest active admitted rest := by
   have h : boundaryKind active admitted entry = .queued := by
-    simp [boundaryKind, h_readable, h_queue, h_policy, h_source, h_origin]
+    simp [boundaryKind, h_readable, h_queue]
   simp [steeringRun, steeringRest, h]
 
 private theorem steer_barrier (active entry : QueueEntry) (rest : List QueueEntry)
