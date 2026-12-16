@@ -141,15 +141,23 @@ export function initialSetupForm(fixedProvider?: ProviderId): SetupForm {
   };
 }
 
-export function setupBackendName(model: SetupForm["model"]): string {
+export function setupBackendName(
+  model: SetupForm["model"],
+  defaultBackendName?: string,
+): string {
   if (model.backendNameEdited) return model.backendName;
-  return model.discovery?.backendName ?? "";
+  return defaultBackendName ?? model.discovery?.backendName ?? "";
 }
 
-export function setupProfileName(model: SetupForm["model"]): string {
+export function setupProfileName(
+  model: SetupForm["model"],
+  defaultBackendName?: string,
+): string {
   if (model.profileNameEdited) return model.profileName;
   if (!model.discovery || !model.name.trim()) return "";
-  const backendName = setupBackendName(model).trim() || model.discovery.backendName;
+  const backendName =
+    setupBackendName(model, defaultBackendName).trim() ||
+    model.discovery.backendName;
   return defaultInferenceProfileName(backendName, model.name);
 }
 

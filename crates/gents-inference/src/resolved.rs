@@ -774,6 +774,27 @@ pub fn format_reasoning_effort_rejection(
     }
 }
 
+fn format_unsupported_reasoning_effort(
+    profile_id: &str,
+    effort: ReasoningEffort,
+    model_name: &str,
+    supported: &[ReasoningEffort],
+) -> String {
+    if supported.is_empty() {
+        format!(
+            "{}; it advertises no reasoning effort values",
+            format_reasoning_effort_rejection(Some(profile_id), Some(effort), model_name, &[])
+        )
+    } else {
+        let accepted: Vec<&str> = supported
+            .iter()
+            .copied()
+            .map(ReasoningEffort::as_str)
+            .collect();
+        format_reasoning_effort_rejection(Some(profile_id), Some(effort), model_name, &accepted)
+    }
+}
+
 pub fn profile_reasoning_effort_warning(
     backend: &gents_documents::InferenceBackend,
     profile: &gents_documents::InferenceProfile,
@@ -796,29 +817,12 @@ pub fn profile_reasoning_effort_warning(
     if supported.contains(&effort) {
         return None;
     }
-    if supported.is_empty() {
-        Some(format!(
-            "{}; it advertises no reasoning effort values",
-            format_reasoning_effort_rejection(
-                Some(&profile.profile_id),
-                Some(effort),
-                &profile.model_name,
-                &[],
-            )
-        ))
-    } else {
-        let accepted: Vec<&str> = supported
-            .iter()
-            .copied()
-            .map(ReasoningEffort::as_str)
-            .collect();
-        Some(format_reasoning_effort_rejection(
-            Some(&profile.profile_id),
-            Some(effort),
-            &profile.model_name,
-            &accepted,
-        ))
-    }
+    Some(format_unsupported_reasoning_effort(
+        &profile.profile_id,
+        effort,
+        &profile.model_name,
+        supported,
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -970,29 +974,13 @@ pub fn advertised_model_for_profile(
         (profile.reasoning_effort, model.reasoning_efforts.as_ref())
     {
         if !admits_reasoning_effort(backend, effort, supported) {
-            if supported.is_empty() {
-                anyhow::bail!(
-                    "{}; it advertises no reasoning effort values",
-                    format_reasoning_effort_rejection(
-                        Some(&profile.profile_id),
-                        Some(effort),
-                        &profile.model_name,
-                        &[],
-                    )
-                );
-            }
-            let accepted: Vec<&str> = supported
-                .iter()
-                .copied()
-                .map(ReasoningEffort::as_str)
-                .collect();
             anyhow::bail!(
                 "{}",
-                format_reasoning_effort_rejection(
-                    Some(&profile.profile_id),
-                    Some(effort),
+                format_unsupported_reasoning_effort(
+                    &profile.profile_id,
+                    effort,
                     &profile.model_name,
-                    &accepted,
+                    supported,
                 )
             );
         }

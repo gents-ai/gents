@@ -576,7 +576,7 @@ pub async fn admit_plan_in_txn(
     txn: &ConfigApplyTxn<'_>,
     plan: &mut DesiredStateApplyPlan,
 ) -> Result<Vec<String>, PlanAdmissionFailure> {
-    let planned_backend_ids: Vec<(String, String)> = plan
+    let mut planned_backend_ids: Vec<(String, String)> = plan
         .documents()
         .iter()
         .filter(|entry| entry.collection == target(InferenceDocument::Backend).collection())
@@ -586,6 +586,14 @@ pub async fn admit_plan_in_txn(
             Some((node_did.to_owned(), backend_id.to_owned()))
         })
         .collect();
+    planned_backend_ids.extend(
+        plan.removals()
+            .iter()
+            .filter(|(collection, _, _)| {
+                *collection == target(InferenceDocument::Backend).collection()
+            })
+            .map(|(_, node_did, id)| (node_did.clone(), id.clone())),
+    );
     let mut pending = Vec::new();
     let mut warnings = Vec::new();
     for kind in [InferenceDocument::Backend, InferenceDocument::Profile] {
@@ -815,6 +823,7 @@ mod tests {
             AnotherBackendInPlan,
             AnotherStoredBackend,
             StoredBackendReplacedByPlan,
+            StoredBackendRemovedByPlan,
         }
 
         let cases = nuclei::task::spawn_blocking(family::cases::<BackendNameMatch>).await;
@@ -912,6 +921,20 @@ mod tests {
                         (node_did.clone(), "alpha".to_owned()),
                     ],
                 ),
+                BackendNameMatch::StoredBackendRemovedByPlan => (
+                    serde_json::from_value(backend_doc(
+                        &node_did,
+                        "workstation",
+                        "Alpha Box",
+                        "http://127.0.0.1:8001/v1",
+                    ))
+                    .unwrap(),
+                    Vec::new(),
+                    vec![
+                        (node_did.clone(), "workstation".to_owned()),
+                        (node_did.clone(), "alpha".to_owned()),
+                    ],
+                ),
             };
             let admitted = home
                 .user_access
@@ -971,6 +994,37 @@ mod tests {
             })
             .await
             .expect("bulk plan swapping names must not depend on document order");
+
+        let replacement = backend_doc(
+            &node_did,
+            "workstation",
+            "Alpha Box",
+            "http://127.0.0.1:8002/v1",
+        );
+        let replace_plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::InferenceBackend,
+            add: replacement.clone(),
+            update: replacement,
+        }])
+        .unwrap()
+        .with_removals(vec![(
+            gents_store::collection::Collection::InferenceBackend,
+            node_did.clone(),
+            "alpha".to_owned(),
+        )])
+        .unwrap();
+        home.user_access
+            .transact_write("test.remove_and_readd_backend_name", |txn| {
+                let mut plan = replace_plan.clone();
+                Box::pin(async move {
+                    admit_plan_in_txn(txn, &mut plan)
+                        .await
+                        .map(|_| ())
+                        .map_err(PlanAdmissionFailure::into_failure)
+                })
+            })
+            .await
+            .expect("bulk plan removing a backend and reusing its name must succeed");
     }
 
     #[nuclei::test]

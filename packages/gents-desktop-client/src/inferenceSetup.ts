@@ -61,36 +61,27 @@ export function defaultInferenceProfileName(
   return `${backendName.trim()} · ${modelName.trim()}`;
 }
 
-export function buildInferenceSetupPlan({
+export function resolveSetupBackendIdentity({
   deployment,
   provider,
-  apiKey,
   oauth,
   accountRef = null,
   discovery,
-  model,
-  recommendation,
-  settings,
   backendName,
-  profileName,
   purpose = "onboarding",
 }: {
-  deployment: NodeView;
+  deployment: Pick<NodeView, "inferenceBackends">;
   provider: InferenceProviderId;
-  apiKey: string;
   oauth: boolean;
   accountRef?: string | null;
   discovery: InferenceDiscoveryResult;
-  model: string;
-  recommendation: InferenceModelRecommendation;
-  settings: InferenceSetupSettings;
   backendName?: string;
-  profileName?: string;
   purpose?: "onboarding" | "add-backend" | "select-model";
 }): {
-  document: NodeExportConfig;
-  profileId: string;
-  defaultAgentDid: string | null;
+  backendId: string;
+  backendName: string;
+  addingExtra: boolean;
+  sameConnection: NodeView["inferenceBackends"][number] | undefined;
 } {
   const addingBackend = purpose === "add-backend";
   const normalizedEndpoint = (endpoint: string | null) =>
@@ -154,6 +145,59 @@ export function buildInferenceSetupPlan({
       }
       return candidate;
     })();
+  return {
+    backendId,
+    backendName: resolvedBackendName,
+    addingExtra,
+    sameConnection,
+  };
+}
+
+export function buildInferenceSetupPlan({
+  deployment,
+  provider,
+  apiKey,
+  oauth,
+  accountRef = null,
+  discovery,
+  model,
+  recommendation,
+  settings,
+  backendName,
+  profileName,
+  purpose = "onboarding",
+}: {
+  deployment: NodeView;
+  provider: InferenceProviderId;
+  apiKey: string;
+  oauth: boolean;
+  accountRef?: string | null;
+  discovery: InferenceDiscoveryResult;
+  model: string;
+  recommendation: InferenceModelRecommendation;
+  settings: InferenceSetupSettings;
+  backendName?: string;
+  profileName?: string;
+  purpose?: "onboarding" | "add-backend" | "select-model";
+}): {
+  document: NodeExportConfig;
+  profileId: string;
+  defaultAgentDid: string | null;
+} {
+  const addingBackend = purpose === "add-backend";
+  const {
+    backendId,
+    backendName: resolvedBackendName,
+    addingExtra,
+  } = resolveSetupBackendIdentity({
+    deployment,
+    provider,
+    oauth,
+    accountRef,
+    discovery,
+    backendName,
+    purpose,
+  });
   const existingProfile =
     deployment.inferenceProfiles.find((row) => row.backend_id === backendId) ??
     (!addingBackend && !addingExtra

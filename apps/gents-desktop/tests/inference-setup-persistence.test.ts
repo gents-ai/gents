@@ -3,6 +3,13 @@ import type {
   InferenceDiscoveryResult,
   InferenceModelRecommendation,
 } from "@source-inc/gents-desktop-client";
+import {
+  initialSetupForm,
+  resolveSetupBackendIdentity,
+  setupBackendName,
+  setupFormReducer,
+  setupProfileName,
+} from "@source-inc/gents-desktop-client";
 import { buildInferenceSetupPlan } from "../src/ui/lib/inferenceSetupPersistence";
 import { deployment as fixtureDeployment } from "./config-panel-wiring/fixtures";
 import type { BackendProviderKind } from "@source-inc/gents-desktop-client/generated/BackendProviderKind";
@@ -403,6 +410,43 @@ it("suffixes both backend_id and name when adding a second account for the same 
       enabled: true,
     },
   ];
+  const anthropicDiscovery = {
+    ...discovery,
+    backendName: "Anthropic",
+    providerKind: "ClaudeCliSubscription",
+    effectiveEndpoint: "https://api.anthropic.com",
+  };
+  const defaultName = resolveSetupBackendIdentity({
+    deployment,
+    purpose: "add-backend",
+    provider: "anthropic",
+    oauth: true,
+    accountRef: "acct-2",
+    discovery: anthropicDiscovery,
+  }).backendName;
+  let form = initialSetupForm("anthropic");
+  form = setupFormReducer(form, {
+    type: "modelsDiscovered",
+    discovery: anthropicDiscovery,
+  });
+  form = setupFormReducer(form, {
+    type: "modelChosen",
+    option: {
+      advertised: {
+        model_name: "claude-sonnet-4-6",
+        display_name: null,
+        context_window: null,
+        max_context_window: null,
+        max_output_tokens: null,
+        reasoning_efforts: null,
+      },
+      recommendation,
+    },
+  });
+  expect(setupBackendName(form.model, defaultName)).toBe("Anthropic 2");
+  expect(setupProfileName(form.model, defaultName)).toBe(
+    "Anthropic 2 · claude-sonnet-4-6",
+  );
   const plan = buildInferenceSetupPlan({
     deployment,
     purpose: "add-backend",
@@ -410,13 +454,9 @@ it("suffixes both backend_id and name when adding a second account for the same 
     apiKey: "",
     oauth: true,
     accountRef: "acct-2",
-    discovery: {
-      ...discovery,
-      backendName: "Anthropic",
-      providerKind: "ClaudeCliSubscription",
-      effectiveEndpoint: "https://api.anthropic.com",
-    },
+    discovery: anthropicDiscovery,
     model: "claude-sonnet-4-6",
+    profileName: setupProfileName(form.model, defaultName),
     recommendation,
     settings: {
       contextWindow: "",
@@ -430,6 +470,10 @@ it("suffixes both backend_id and name when adding a second account for the same 
   expect(plan.document.inference_backends?.[0]).toMatchObject({
     backend_id: "anthropic-2",
     name: "Anthropic 2",
+  });
+  expect(plan.document.inference_profiles?.[0]).toMatchObject({
+    profile_id: "profile-anthropic-2",
+    display_name: "Anthropic 2 · claude-sonnet-4-6",
   });
 });
 

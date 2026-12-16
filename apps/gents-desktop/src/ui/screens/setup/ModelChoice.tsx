@@ -12,6 +12,7 @@ import { SEARCH_FIELD } from "@/lib/textAssist";
 
 export function ModelChoice({
   choice,
+  defaultBackendName,
   busy,
   dispatch,
   purpose,
@@ -20,6 +21,7 @@ export function ModelChoice({
   onSave,
 }: {
   choice: SetupForm["model"];
+  defaultBackendName?: string;
   busy: boolean;
   dispatch: Dispatch<SetupEvent>;
   purpose: "onboarding" | "add-backend";
@@ -40,8 +42,8 @@ export function ModelChoice({
   const advertised = discovery?.models.find(
     (option) => option.advertised.model_name === model,
   )?.advertised;
-  const backendName = setupBackendName(choice);
-  const profileName = setupProfileName(choice);
+  const backendName = setupBackendName(choice, defaultBackendName);
+  const profileName = setupProfileName(choice, defaultBackendName);
   const contextWindow =
     advertised?.context_window ?? selectedRecommendation?.contextWindow?.recommended;
   const maxOutput =
