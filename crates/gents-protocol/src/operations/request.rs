@@ -143,7 +143,7 @@ pub enum RequestLookup {
 }
 
 /// Lean `SessionOperations.ReissueKind`: `Retry` runs a failed turn again in
-/// its session; `Resend` sends a stale request again in a fresh session.
+/// its session; `Resend` sends a failed or stale request again in a fresh session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReissueKind {

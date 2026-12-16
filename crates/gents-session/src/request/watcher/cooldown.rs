@@ -1,4 +1,4 @@
-use rapidhash::RapidHashMap;
+use rapidhash::{RapidHashMap, RapidHashSet};
 use std::time::{Duration, Instant};
 
 use super::AgentRequest;
@@ -93,6 +93,43 @@ fn mark_processed(
             execution_generation: request.execution_generation.clone(),
         },
     );
+}
+
+/// Releases stale cooldown marks for sessions that just transitioned out of
+/// `blocked_sessions` (for example after an active turn ended with
+/// `execution lease expired`), so pending follow-ups are immediately offered
+/// without waiting out a 30s cooldown (`tla/ExpiredLeaseQueueDrain`).
+pub(super) fn release_unblocked_session_cooldowns(
+    processed_request_ids: &mut ProcessedRequests,
+    previously_blocked: &RapidHashSet<String>,
+    currently_blocked: &RapidHashSet<String>,
+) {
+    if previously_blocked.is_empty() || processed_request_ids.is_empty() {
+        return;
+    }
+    processed_request_ids.retain(|_, mark| {
+        let Some(session) = mark.queue_session.as_ref() else {
+            return true;
+        };
+        !(previously_blocked.contains(session) && !currently_blocked.contains(session))
+    });
+}
+
+pub(super) fn earliest_cooldown_remaining(
+    processed_request_ids: &ProcessedRequests,
+    requests: &[AgentRequest],
+    now: Instant,
+) -> Option<Duration> {
+    requests
+        .iter()
+        .filter_map(|request| {
+            let mark = processed_request_ids.get(&request.request_id)?;
+            if !generation_mark_applies(&mark.execution_generation, &request.execution_generation) {
+                return None;
+            }
+            PROCESSED_REQUEST_COOLDOWN.checked_sub(now.saturating_duration_since(mark.at))
+        })
+        .min()
 }
 
 pub(super) fn take_next_eligible_pending_request(

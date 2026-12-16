@@ -354,4 +354,88 @@ theorem retry_wake_is_dispatch_authorization
     by_cases hd : pre.now < deadline <;>
     simp [step?, hlease, admitted, retryWakeDispatches, ho, hp, hd]
 
+theorem renewalAttemptDisposition_transient_live_retries :
+    renewalAttemptDisposition .transientError true = .retrySoon := rfl
+
+theorem renewalAttemptDisposition_expired_revokes (b : Bool) :
+    renewalAttemptDisposition .transientError false = .revokeOwner ∧
+      renewalAttemptDisposition .lost b = .revokeOwner := by
+  cases b <;> exact ⟨rfl, rfl⟩
+
+theorem renewalRetryBackoffMs_pos (duration remaining : Time) (attempt : Nat) :
+    1 ≤ renewalRetryBackoffMs duration remaining attempt := by
+  unfold renewalRetryBackoffMs
+  exact Nat.le_max_left 1 _
+
+theorem renewalRetryBackoffMs_le_cap (duration remaining : Time) (attempt : Nat) :
+    renewalRetryBackoffMs duration remaining attempt ≤
+      max 1 (min renewalRetryCapMs (max 1 (duration / 16))) := by
+  unfold renewalRetryBackoffMs
+  apply Nat.max_le.mpr
+  refine ⟨Nat.le_max_left _ _, ?_⟩
+  exact Nat.le_trans (Nat.min_le_left _ _) (Nat.le_trans (Nat.min_le_right _ _) (Nat.le_max_right _ _))
+
+theorem renewalRetryBackoffMs_lt_remaining (duration remaining : Time) (attempt : Nat)
+    (h : 2 ≤ remaining) :
+    renewalRetryBackoffMs duration remaining attempt < remaining := by
+  dsimp only [Time] at *
+  unfold renewalRetryBackoffMs
+  apply Nat.lt_of_le_of_lt (Nat.max_le.mpr ⟨Nat.le_max_left 1 (remaining / 2), Nat.min_le_right _ _⟩)
+  rw [Nat.max_def]
+  split <;> omega
+
+theorem renewalRetryBackoffMs_lt_quarter_lease (duration remaining : Nat) (attempt : Nat)
+    (hdur : 64 ≤ duration) :
+    renewalRetryBackoffMs duration remaining attempt < duration / 4 := by
+  have hle := renewalRetryBackoffMs_le_cap duration remaining attempt
+  have hcap : max 1 (min renewalRetryCapMs (max 1 (duration / 16))) ≤ max 1 (duration / 16) := by
+    apply Nat.max_le.mpr
+    exact ⟨Nat.le_max_left _ _, Nat.min_le_right _ _⟩
+  have hlt : max 1 (duration / 16) < duration / 4 := by
+    rw [Nat.max_def]
+    split <;> omega
+  exact Nat.lt_of_le_of_lt (Nat.le_trans hle hcap) hlt
+
+theorem renewalRetryDelayMs_pos (duration remaining : Nat) (attempt jitterSlot : Nat) :
+    1 ≤ renewalRetryDelayMs duration remaining attempt jitterSlot := by
+  unfold renewalRetryDelayMs
+  dsimp only
+  have hbase := renewalRetryBackoffMs_pos duration remaining attempt
+  by_cases hrem : remaining ≤ 1
+  · simp [hrem]
+  · simp only [hrem, ↓reduceIte]
+    apply Nat.le_min.mpr
+    exact ⟨Nat.le_trans hbase (Nat.le_add_right _ _), by omega⟩
+
+theorem renewalRetryDelayMs_lt_remaining (duration remaining : Nat) (attempt jitterSlot : Nat)
+    (h : 2 ≤ remaining) :
+    renewalRetryDelayMs duration remaining attempt jitterSlot < remaining := by
+  unfold renewalRetryDelayMs
+  dsimp only
+  have hnot : ¬ remaining ≤ 1 := by omega
+  simp only [hnot, ↓reduceIte]
+  exact Nat.lt_of_le_of_lt (Nat.min_le_right _ _) (by omega)
+
+/-- Expired-lease terminal recovery atomically transitions the request to its
+terminal state (`failed` or `interrupted`) with a fresh terminal generation,
+releasing active lease ownership for both the expired generation and the fresh
+generation so session and workspace follow-ups can be claimed immediately. -/
+theorem expired_recovery_terminal_releases_active_lease
+    (pre post : World Generation) (expected freshGen : Generation) (outcome : Outcome)
+    (h : step? pre (.recoverExpiredTerminal .mutationWriteGate expected freshGen outcome) = some post) :
+    post.request = outcome.requestState ∧
+      post.lease = .terminal freshGen outcome ∧
+      (outcome = .failed ∨ outcome = .interrupted) ∧
+      ¬ admitted post .mutationWriteGate expected ∧
+      ¬ admitted post .mutationWriteGate freshGen := by
+  cases hlease : pre.lease with
+  | vacant => simp [step?, hlease] at h
+  | active owner duration deadline =>
+      simp [step?, hlease] at h
+      rcases h with ⟨hguard, rfl⟩
+      refine ⟨rfl, rfl, hguard.2.2.2.1, ?_, ?_⟩ <;>
+        simp [admitted, recoveryTerminal, terminalize, commitTerminalEffects]
+  | recoverable owner duration deadline => simp [step?, hlease] at h
+  | terminal owner prevOutcome => simp [step?, hlease] at h
+
 end RequestExecutionLease

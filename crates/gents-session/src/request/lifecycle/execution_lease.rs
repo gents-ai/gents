@@ -697,6 +697,8 @@ async fn terminalize_execution_in_txn(
                 .field(request::NODE_DID)
                 .field(request::REQUESTER_DID)
                 .field(request::SESSION_ID)
+                .field(request::WORKSPACE_ID)
+                .field(request::WORKSPACE_OWNER_NODE_DID)
                 .field(request::LIFECYCLE_STATE)
                 .field(request::EXECUTION_GENERATION)
                 .field(request::EXECUTION_LEASE_EXPIRES_AT)
@@ -1208,6 +1210,25 @@ async fn write_terminal_dependents(
         timestamp,
         ..
     } = site;
+    if !matches!(site.authority, TerminalAuthority::Owner(_)) {
+        if let (Some(workspace_id), Some(workspace_owner)) = (
+            row.workspace_id
+                .as_deref()
+                .filter(|value| !value.trim().is_empty()),
+            row.workspace_owner_node_did
+                .as_deref()
+                .filter(|value| !value.trim().is_empty()),
+        ) {
+            crate::request::workspace_binding::release_writer_binding_in_txn(
+                txn,
+                request_doc_id,
+                &row.request_id,
+                workspace_id,
+                workspace_owner,
+            )
+            .await?;
+        }
+    }
     if !auxiliary {
         super::terminal_tools::account_tools_in_txn(
             txn,

@@ -76,6 +76,142 @@ async fn a_followup_is_claimed_after_a_mid_turn_failure() {
 }
 
 #[nuclei::test(threads = 2)]
+async fn queued_and_continue_messages_drain_after_execution_lease_expired() {
+    use crate::support::interrupt::wait_for_request_terminal_state;
+    use crate::support::snapshots::fetch_request_snapshot;
+    use gents::runtime::agent::DocumentRuntimeOptions;
+    use gents::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
+    use gents_protocol::operations::request::{ReissueKind, RequestRef, RequestReissueInput};
+
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        vec![
+            StreamPlan::current_authored_user(
+                "turn-a-input",
+                vec![
+                    StreamResponse::Stream(StreamScript::paused("turn-a-stream", ["partial-a"])),
+                    StreamResponse::completes("turn-a-resent", ["resent-reply"]),
+                ],
+            ),
+            StreamPlan::current_authored_user(
+                "turn-b-input",
+                vec![StreamResponse::completes("turn-b-stream", ["reply-b"])],
+            ),
+            StreamPlan::current_authored_user(
+                "turn-c-input",
+                vec![StreamResponse::completes("turn-c-stream", ["reply-c"])],
+            ),
+        ],
+    )
+    .unwrap();
+    let home = AgentRuntimeHome::start(
+        "expired-lease-drain",
+        None,
+        backend.endpoint(),
+        1,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let runtime = BootedRuntime::boot(&home, DocumentRuntimeOptions::default()).await;
+    let agent = &home.binding.agent_did;
+    let access = home.agent_access();
+    let session = "expired-lease-session";
+
+    let first_doc = home
+        .submit_request(agent, "turn-a", session, "turn-a-input")
+        .await;
+    backend.wait_for_chunks("turn-a-stream", 1).await;
+
+    // Queue follow-up B and a `--continue` follow-up C while turn A is active.
+    let queued_b_doc = home
+        .submit_request(agent, "turn-b", session, "turn-b-input")
+        .await;
+    let continue_c_doc = home
+        .submit_request(agent, "turn-c", session, "turn-c-input")
+        .await;
+
+    // Expire turn A's execution lease and run production expired-lease recovery.
+    let expired_at = (chrono::Utc::now() - chrono::Duration::seconds(60)).to_rfc3339();
+    let expire_mutation = format!(
+        r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ execution_lease_expires_at: "{}" }}) {{ _docID }} }}"#,
+        escape_graphql_string(&first_doc),
+        escape_graphql_string(&expired_at),
+    );
+    access
+        .write("test.e2e.expire_turn_a", &expire_mutation)
+        .await
+        .unwrap();
+    // Drive recovery immediately instead of waiting for periodic_recovery's
+    // interval; either periodic_recovery or this call wins the single-winner CAS.
+    let recovered =
+        gents_session::request::lifecycle::RequestLifecycle::recover_all_with_identities(
+            &home.home.store.node,
+            home.home.node_did(),
+            std::slice::from_ref(&home.agent),
+        )
+        .await
+        .unwrap();
+    assert!(recovered.requests_recovered <= 1);
+
+    // Release turn A's held stream so the superseded turn exits cleanly.
+    backend.hold("turn-a-stream").close();
+
+    assert_eq!(
+        wait_for_request_terminal_state(&access, &first_doc).await,
+        RequestLifecycleState::Failed,
+    );
+    let first_snapshot = fetch_request_snapshot(&access, &first_doc).await;
+    assert_eq!(first_snapshot.failure_reason, "execution lease expired");
+
+    // Both queued follow-up B and `--continue` follow-up C must drain and complete
+    // without stranding.
+    assert_eq!(
+        wait_for_request_terminal_state(&access, &queued_b_doc).await,
+        RequestLifecycleState::Completed,
+    );
+    assert_eq!(
+        wait_for_request_terminal_state(&access, &continue_c_doc).await,
+        RequestLifecycleState::Completed,
+    );
+
+    // `resend` must recover the failed `execution lease expired` request in a
+    // fresh session even though follow-ups were appended to the original session.
+    let resent = gents_session::operations::request::reissue(
+        &home.home.user_access,
+        &home.home.user,
+        RequestReissueInput {
+            kind: ReissueKind::Resend,
+            parent: RequestRef {
+                node_did: home.home.node_did().to_owned(),
+                requester_did: Some(home.home.user.did().to_owned()),
+                request_id: "turn-a".to_owned(),
+            },
+            request_id: None,
+        },
+    )
+    .await
+    .expect("resend must recover expired-lease failed request");
+    assert_ne!(resent.session_id, session);
+    let resent_row = gents_session::operations::request::get(
+        &home.home.user_access,
+        &RequestRef {
+            node_did: home.home.node_did().to_owned(),
+            requester_did: Some(home.home.user.did().to_owned()),
+            request_id: resent.request_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let resent_doc = resent_row.doc_id.expect("resent request doc_id");
+    assert_eq!(
+        wait_for_request_terminal_state(&access, &resent_doc).await,
+        RequestLifecycleState::Completed,
+    );
+
+    runtime.shutdown().await.unwrap();
+}
+
+#[nuclei::test(threads = 2)]
 async fn ordinary_queued_turns_follow_the_model_after_client_rediscovery() {
     use gents_lean_vocab::families::fold_queue_contracts_queued_turn_rediscovery as family;
     for case in family::cases::<String, String, String, String, String>() {

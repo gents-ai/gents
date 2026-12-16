@@ -316,7 +316,7 @@ fn refuse(
                 .unwrap_or_else(|| "<missing>".to_owned()),
             needs: match kind {
                 ReissueKind::Retry => "a failed request",
-                ReissueKind::Resend => "a stale dead request",
+                ReissueKind::Resend => "a failed or stale dead request",
             },
         }),
         ReissueDecision::RefuseNotInteractive => {

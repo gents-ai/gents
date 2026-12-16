@@ -72,7 +72,7 @@ pub fn reissue_decision(
                 ReissueDecision::Admit
             }
         }
-        (ReissueKind::Resend, ReissueParent::StaleDead) => {
+        (ReissueKind::Resend, ReissueParent::StaleDead | ReissueParent::Failed) => {
             if budget_remains {
                 ReissueDecision::Admit
             } else {
@@ -1210,6 +1210,136 @@ mod tests {
             "the wait must end on the successor document, not the replaced one"
         );
         assert_eq!(waited.1, CanonicalRequestOutput::TerminalNoMessage);
+
+        signed_home.store.node.shutdown().await.unwrap();
+    }
+
+    #[nuclei::test]
+    async fn resend_recovers_expired_lease_failed_request_even_with_continue_pending() {
+        use gents_store::identity::NodeIdentity;
+
+        let signed_home = gents_documents::test_support::SignedHome::start(
+            "resend-expired-lease",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let binding = gents_inference::test_support::default_agent(&signed_home).await;
+        let node_did = signed_home.node_did().to_owned();
+        let session_id = "sess-expired-resend";
+        let parent_id = "req-expired-parent";
+
+        let claimed = crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
+            .ids(parent_id, session_id)
+            .content("recover this expired turn")
+            .drive(crate::test_support::Stage::Executing)
+            .await;
+        let parent_doc_id = claimed.doc_id.clone();
+
+        // Expire the execution lease and recover via the production recovery sweep.
+        let expired_at = (Utc::now() - chrono::Duration::seconds(60)).to_rfc3339();
+        let expire_mutation = format!(
+            r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ execution_lease_expires_at: "{}" }}) {{ _docID }} }}"#,
+            escape_graphql_string(&parent_doc_id),
+            escape_graphql_string(&expired_at),
+        );
+        claimed
+            .agent_access
+            .write("test.resend.expire_lease", &expire_mutation)
+            .await
+            .unwrap();
+        let managed = gents_store::identity::resolve_agent_identity(
+            signed_home.store.node_identity.as_ref(),
+            &binding,
+        )
+        .unwrap();
+        let report = crate::request::lifecycle::RequestLifecycle::recover_all_with_identities(
+            &signed_home.store.node,
+            &node_did,
+            &[managed],
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.requests_recovered, 1);
+
+        // Append a newer `--continue` pending message on the same session so
+        // the expired request is no longer the session's latest turn.
+        let followup = send(
+            &signed_home.user_access,
+            &signed_home.user,
+            MessageSendInput {
+                node_did: node_did.clone(),
+                session_id: Some(session_id.to_owned()),
+                agent_did: Some(binding.agent_did.clone()),
+                content: "continue message after lease expiry".to_owned(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(followup.session_id, session_id);
+
+        let parent_ref = RequestRef {
+            node_did: node_did.clone(),
+            requester_did: Some(signed_home.user.did().to_owned()),
+            request_id: parent_id.to_owned(),
+        };
+        let retry_err = reissue(
+            &signed_home.user_access,
+            &signed_home.user,
+            RequestReissueInput {
+                kind: ReissueKind::Retry,
+                parent: parent_ref.clone(),
+                request_id: None,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(retry_err, RequestOperationError::ReissueNotLatest { .. }),
+            "retry in the original session must refuse when --continue appended a newer turn: {retry_err}"
+        );
+
+        let resent = reissue(
+            &signed_home.user_access,
+            &signed_home.user,
+            RequestReissueInput {
+                kind: ReissueKind::Resend,
+                parent: parent_ref.clone(),
+                request_id: None,
+            },
+        )
+        .await
+        .expect("resend must recover a failed execution-lease-expired request");
+        assert_ne!(resent.session_id, session_id);
+        assert_eq!(resent.retry_parent_request, parent_id);
+        assert_eq!(resent.retry_count, 1);
+
+        let stored = get(
+            &signed_home.user_access,
+            &RequestRef {
+                node_did: node_did.clone(),
+                requester_did: Some(signed_home.user.did().to_owned()),
+                request_id: resent.request_id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(stored.lifecycle_state, Some(RequestLifecycleState::Pending));
+        assert_eq!(stored.content.as_deref(), Some("recover this expired turn"));
+
+        // Second resend of the same parent is idempotent.
+        let resent_again = reissue(
+            &signed_home.user_access,
+            &signed_home.user,
+            RequestReissueInput {
+                kind: ReissueKind::Resend,
+                parent: parent_ref,
+                request_id: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(resent_again, resent);
 
         signed_home.store.node.shutdown().await.unwrap();
     }

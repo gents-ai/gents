@@ -6,7 +6,10 @@ use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::row::AgentRequestRow;
 
-use super::execution_policy::{authorize_renewal, is_live, renewable_lifecycle, LeaseObservation};
+use super::execution_policy::{
+    authorize_renewal, is_live, renewable_lifecycle, renewal_attempt_disposition,
+    renewal_retry_delay_ms, LeaseObservation, RenewalAttemptResult, RenewalLoopAction,
+};
 use gents_store::graphql::response_has_documents;
 
 pub(super) struct RenewalTask {
@@ -64,6 +67,14 @@ impl RenewalTask {
     }
 }
 
+fn renewal_jitter_slot(request_doc_id: &str, generation: &str) -> u64 {
+    let mut acc: u64 = 0;
+    for byte in request_doc_id.bytes().chain(generation.bytes()) {
+        acc = acc.wrapping_mul(31).wrapping_add(u64::from(byte));
+    }
+    acc % 4
+}
+
 #[expect(clippy::too_many_arguments, reason = "internal renewal task runner")]
 async fn run_renewal_loop(
     node: Arc<EmbeddedNode>,
@@ -76,21 +87,37 @@ async fn run_renewal_loop(
     observed_lost: nuclei::sync::CancellationToken,
     task_gate: Arc<nuclei::sync::Mutex<()>>,
 ) {
-    let error_backoff = Duration::from_millis((duration_ms / 4).max(1));
+    let slow_threshold = Duration::from_millis((duration_ms / 4).max(1));
+    let jitter_slot = renewal_jitter_slot(&request_doc_id, &generation);
+    let mut known_deadline_ms = initial_deadline_ms;
     let mut next_due_ms = i64::try_from(duration_ms)
         .ok()
         .and_then(|dur| super::execution_policy::renewal_due_ms(dur, initial_deadline_ms));
+    let mut consecutive_errors: u32 = 0;
     let mut min_backoff_ms = 0u64;
     loop {
-        sleep_until_renewal_due(
-            next_due_ms,
-            duration_ms,
-            error_backoff,
-            min_backoff_ms,
-            &request_doc_id,
-            &generation,
-        )
-        .await;
+        if consecutive_errors > 0 {
+            let now_ms = Utc::now().timestamp_millis();
+            let remaining_ms = (known_deadline_ms - now_ms).max(0) as u64;
+            let delay_ms = renewal_retry_delay_ms(
+                duration_ms,
+                remaining_ms,
+                consecutive_errors.saturating_sub(1),
+                jitter_slot,
+            );
+            nuclei::time::sleep(Duration::from_millis(delay_ms)).await;
+        } else {
+            sleep_until_renewal_due(
+                next_due_ms,
+                duration_ms,
+                known_deadline_ms,
+                jitter_slot,
+                min_backoff_ms,
+                &request_doc_id,
+                &generation,
+            )
+            .await;
+        }
         min_backoff_ms = 0;
         let started = std::time::Instant::now();
         let result = renew_once_observed(
@@ -104,7 +131,7 @@ async fn run_renewal_loop(
         )
         .await;
         let elapsed = started.elapsed();
-        if elapsed >= error_backoff {
+        if elapsed >= slow_threshold {
             tracing::warn!(
                 %request_doc_id, %generation,
                 elapsed_ms = elapsed.as_millis() as u64,
@@ -112,41 +139,81 @@ async fn run_renewal_loop(
                 "execution lease renewal attempt was slow"
             );
         }
-        match result {
+        let now_ms = Utc::now().timestamp_millis();
+        let attempt_result = match &result {
+            Ok(ObservedRenewal {
+                outcome: RenewalAttemptOutcome::Committed,
+                ..
+            }) => RenewalAttemptResult::Committed,
+            Ok(ObservedRenewal {
+                outcome: RenewalAttemptOutcome::Skipped,
+                ..
+            }) => RenewalAttemptResult::Skipped,
             Ok(ObservedRenewal {
                 outcome: RenewalAttemptOutcome::Lost,
                 ..
-            }) => {
+            }) => RenewalAttemptResult::Lost,
+            Err(_) => RenewalAttemptResult::TransientError,
+        };
+        let effective_deadline_ms = match &result {
+            Ok(ObservedRenewal {
+                deadline_ms: Some(deadline),
+                ..
+            }) => *deadline,
+            _ => known_deadline_ms,
+        };
+        let before_deadline = now_ms < effective_deadline_ms;
+        match renewal_attempt_disposition(attempt_result, before_deadline) {
+            RenewalLoopAction::RevokeOwner => {
+                if let Err(error) = &result {
+                    tracing::warn!(
+                        %error, %request_doc_id, %generation,
+                        "execution lease renewal failed after confirmed deadline passed"
+                    );
+                }
                 observed_lost.cancel();
                 break;
             }
-            Ok(ObservedRenewal {
-                outcome: RenewalAttemptOutcome::Committed,
-                deadline_ms: Some(new_deadline),
-                duration_ms: Some(dur),
-            }) => {
-                next_due_ms = super::execution_policy::renewal_due_ms(dur, new_deadline);
-            }
-            Ok(ObservedRenewal {
-                outcome: RenewalAttemptOutcome::Skipped,
-                deadline_ms: Some(obs_deadline),
-                duration_ms: Some(dur),
-            }) => {
-                next_due_ms = super::execution_policy::renewal_due_ms(dur, obs_deadline);
-                if next_due_ms.is_some_and(|due| due <= Utc::now().timestamp_millis()) {
-                    min_backoff_ms = 10;
+            RenewalLoopAction::WaitUntilDue => {
+                consecutive_errors = 0;
+                match result {
+                    Ok(ObservedRenewal {
+                        outcome: RenewalAttemptOutcome::Committed,
+                        deadline_ms: Some(new_deadline),
+                        duration_ms: Some(dur),
+                    }) => {
+                        known_deadline_ms = new_deadline;
+                        next_due_ms = super::execution_policy::renewal_due_ms(dur, new_deadline);
+                    }
+                    Ok(ObservedRenewal {
+                        outcome: RenewalAttemptOutcome::Skipped,
+                        deadline_ms: Some(obs_deadline),
+                        duration_ms: Some(dur),
+                    }) => {
+                        known_deadline_ms = obs_deadline;
+                        next_due_ms = super::execution_policy::renewal_due_ms(dur, obs_deadline);
+                        if next_due_ms.is_some_and(|due| due <= now_ms) {
+                            min_backoff_ms = 10;
+                        }
+                    }
+                    other => {
+                        tracing::warn!(
+                            ?other, %request_doc_id, %generation,
+                            "execution lease renewal returned unexpected outcome metadata"
+                        );
+                        consecutive_errors = consecutive_errors.saturating_add(1);
+                    }
                 }
             }
-            Ok(other) => {
-                tracing::warn!(
-                    ?other, %request_doc_id, %generation,
-                    "execution lease renewal returned unexpected outcome metadata"
-                );
-                next_due_ms = None;
-            }
-            Err(error) => {
-                tracing::warn!(%error, %request_doc_id, %generation, "execution lease renewal failed");
-                next_due_ms = None;
+            RenewalLoopAction::RetrySoon => {
+                consecutive_errors = consecutive_errors.saturating_add(1);
+                if let Err(error) = &result {
+                    tracing::warn!(
+                        %error, %request_doc_id, %generation,
+                        consecutive_errors,
+                        "execution lease renewal failed transiently; retrying before lease expiry"
+                    );
+                }
             }
         }
     }
@@ -155,13 +222,16 @@ async fn run_renewal_loop(
 async fn sleep_until_renewal_due(
     due_ms: Option<i64>,
     duration_ms: u64,
-    error_backoff: Duration,
+    known_deadline_ms: i64,
+    jitter_slot: u64,
     min_backoff_ms: u64,
     request_doc_id: &str,
     generation: &str,
 ) {
     let Some(due_ms) = due_ms else {
-        nuclei::time::sleep(error_backoff).await;
+        let remaining_ms = (known_deadline_ms - Utc::now().timestamp_millis()).max(0) as u64;
+        let delay_ms = renewal_retry_delay_ms(duration_ms, remaining_ms, 0, jitter_slot);
+        nuclei::time::sleep(Duration::from_millis(delay_ms)).await;
         return;
     };
     let wait_ms = ((due_ms - Utc::now().timestamp_millis()).max(0) as u64).max(min_backoff_ms);
@@ -517,4 +587,16 @@ async fn renew_in_transaction_observed(
         deadline_ms: Some(next_ms),
         duration_ms: Some(duration),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renewal_attempt_disposition_matches_lean() {
+        gents_lean_vocab::families::request_execution_lease_renewal_attempt_disposition::replay(
+            |case| renewal_attempt_disposition(case.result, case.before_deadline),
+        );
+    }
 }

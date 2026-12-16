@@ -275,4 +275,25 @@ theorem drainAutomated_preserves_nonmatching_pending
     entry ∈ (pre.drainAutomatedWakeups source queueKey).pending :=
   pendingAfterDrain_preserves_nonmatching h_mem h_match
 
+/-- Settling the active turn (whether completed, interrupted, or failed after
+`execution lease expired`) clears the session's active slot and restores any
+unpublished folded inputs in created order so the queued head is immediately
+claimable by `claimNext` without stranding the queue. -/
+theorem finishActive_unblocks_pending_head
+    (pre : SessionQueueState) (activeId : RequestId) (head : QueueEntry) (rest : List QueueEntry)
+    (h_active : pre.active = some activeId)
+    (h_queued : pre.queued = head :: rest) :
+    ∃ post claimed,
+      step? pre .finishActive = some post ∧
+      post.active = none ∧
+      step? post .claimNext = some claimed ∧
+      claimed.active = some head.requestId ∧
+      claimed.pending = rest := by
+  refine ⟨pre.finishActive activeId, (pre.finishActive activeId).claimHead head rest, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [step?, h_active]
+  · simp [SessionQueueState.finishActive]
+  · simp [step?, SessionQueueState.finishActive, h_queued]
+  · simp [SessionQueueState.claimHead]
+  · simp [SessionQueueState.claimHead]
+
 end SessionQueue

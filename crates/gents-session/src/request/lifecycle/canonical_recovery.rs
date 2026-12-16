@@ -292,6 +292,8 @@ async fn recover_expired_generation_with_access_and_facts(
                                 .field(fields::NODE_DID)
                                 .field(fields::REQUESTER_DID)
                                 .field(fields::SESSION_ID)
+                                .field(fields::WORKSPACE_ID)
+                                .field(fields::WORKSPACE_OWNER_NODE_DID)
                                 .field(fields::LIFECYCLE_STATE)
                                 .field(fields::INTERRUPT_GENERATION)
                                 .field(fields::EXECUTION_GENERATION)
@@ -751,16 +753,28 @@ async fn recover_expired_generation_with_access_and_facts(
                             .set(fields::TERMINAL_REDRIVE_ATTEMPTS, 0_i64)
                             .set(fields::TERMINAL_OUTPUT, serde_json::to_value(&selection)?);
                         let rendered = Update::matching(filter, input)
-                            .returning(Selection::doc_id())
+                            .returning(
+                                Selection::doc_id()
+                                    .field(fields::REQUEST_ID)
+                                    .field(fields::WORKSPACE_ID)
+                                    .field(fields::WORKSPACE_OWNER_NODE_DID),
+                            )
                             .render();
                         txn.run(&rendered).await?
                     };
-                    if !response
+                    let updated_rows = response
                         .get("data")
                         .and_then(|data| data.get("update_AgentRequest"))
-                        .is_some_and(response_has_documents)
-                    {
-                        anyhow::bail!("expired-generation recovery lost request CAS");
+                        .filter(|value| response_has_documents(value))
+                        .and_then(serde_json::Value::as_array)
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("expired-generation recovery lost request CAS")
+                        })?;
+                    for updated in updated_rows {
+                        crate::request::workspace_binding::release_terminal_writer_binding(
+                            txn, updated,
+                        )
+                        .await?;
                     }
                     crate::request::hooks::points::request_terminal(
                         txn,
