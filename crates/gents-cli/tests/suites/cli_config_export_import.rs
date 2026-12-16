@@ -80,3 +80,106 @@ async fn config_export_apply_round_trips_canonical_context_documents() -> Result
     );
     Ok(())
 }
+
+#[nuclei::test(threads = 2)]
+async fn config_export_and_apply_preserve_tool_ceiling_and_tool_root_on_new_home() -> Result<()> {
+    let tempdir = tempfile::tempdir()?;
+    let source_home = tempdir.path().join("source-home");
+    let target_home = tempdir.path().join("target-home");
+    let workspace_root = tempdir.path().join("project-root");
+    let export_dir = tempdir.path().join("export");
+    fs::create_dir_all(&source_home)?;
+    fs::create_dir_all(&target_home)?;
+    fs::create_dir_all(&workspace_root)?;
+    let canonical_workspace =
+        gents_session::workspace::root_resolution::resolve_configured_tool_root(&workspace_root)?
+            .to_string_lossy()
+            .into_owned();
+
+    let source_init = run_init_json(
+        &source_home,
+        &[
+            "--node-name",
+            "source-node",
+            "--write",
+            "--tool-root",
+            &canonical_workspace,
+        ],
+    )?;
+    assert_eq!(source_init["tool_ceiling"], "readwrite");
+    assert_eq!(source_init["tool_root"], canonical_workspace);
+
+    run_cli_text(
+        &source_home,
+        &["config", "export", "--root", export_dir.to_str().unwrap()],
+    )?;
+    let exported_home = read_json_file(&export_dir.join("home.json"))?;
+    assert_eq!(exported_home["tool_ceiling"], "readwrite");
+    assert_eq!(exported_home["tool_root"], canonical_workspace);
+
+    // Initialize a brand-new target home with default readonly ceiling and a different root.
+    let other_root = tempdir.path().join("other-root");
+    fs::create_dir_all(&other_root)?;
+    let target_init = run_init_json(
+        &target_home,
+        &[
+            "--node-name",
+            "target-node",
+            "--tool-root",
+            other_root.to_str().unwrap(),
+        ],
+    )?;
+    assert_eq!(target_init["tool_ceiling"], "readonly");
+
+    let applied = run_cli_json(
+        &target_home,
+        &[
+            "config",
+            "apply",
+            "--root",
+            export_dir.to_str().unwrap(),
+            "--bind-node-did",
+            "home",
+            "--force-rebind-concrete-did",
+        ],
+    )?;
+    assert_eq!(applied["ok"], true, "{applied}");
+    assert_eq!(applied["home"]["tool_ceiling"], "readwrite", "{applied}");
+    assert_eq!(
+        applied["home"]["tool_root"], canonical_workspace,
+        "{applied}"
+    );
+    assert_eq!(applied["home"]["changed"], true, "{applied}");
+
+    let target_gents_home = target_init["home"].as_str().expect("target init home path");
+    let stored =
+        gents_service::home_state::read_init_config(std::path::Path::new(target_gents_home))?
+            .expect("target home init.json");
+    assert_eq!(
+        stored.tool_ceiling,
+        gents_service::args::ToolCeilingArg::Readwrite
+    );
+    assert_eq!(
+        stored.tool_root.as_deref(),
+        Some(canonical_workspace.as_str())
+    );
+
+    let roots = run_cli_json(
+        &target_home,
+        &["config", "workspace-root", "list", "--output", "json"],
+    )?;
+    let published_root = roots["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|row| row["root_path"] == canonical_workspace)
+        .expect("imported tool_root must be published as a WorkspaceRoot");
+    assert!(
+        !published_root["readers"]["agents"]
+            .as_array()
+            .expect("readers.agents")
+            .is_empty(),
+        "imported agent must be granted reader on the imported tool_root: {published_root}"
+    );
+    Ok(())
+}

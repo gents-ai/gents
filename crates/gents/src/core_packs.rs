@@ -148,6 +148,29 @@ pub async fn apply(
         target.enable_with
     );
     if !installed {
+        if access.actor_did().is_some() {
+            access
+                .transact_signed_conflict_rebuild("core_packs.provision_engineer", |txn| {
+                    Box::pin(async move {
+                        gents_documents::provision_admin_engineer(txn, owner, engineer).await
+                    })
+                })
+                .await
+                .with_context(|| {
+                    format!("provisioning Engineer {engineer:?} before installing {coordinate}")
+                })?;
+            let engineer_did = identity::Did::new(engineer)?;
+            gents_store::identity::GrantSet::for_recipient(
+                gents_store::identity::Recipient::DefaultAgent,
+            )
+            .grant_direct(access, &engineer_did)
+            .await
+            .with_context(|| {
+                format!(
+                    "granting policy delegation to Engineer {engineer:?} before installing {coordinate}"
+                )
+            })?;
+        }
         let profile = agent_identity_row(access, owner, engineer)
             .await?
             .agent
@@ -160,13 +183,33 @@ pub async fn apply(
             .filter(|slot| !slot.optional)
             .map(|slot| format!("{}={profile}", slot.name))
             .collect();
-        install_as_engineer(
+        let overwrite = consent == Consent::Explicit
+            && all_existing_documents_owned_by_pack(access, owner, coordinate, source).await?;
+        let moved_pins = if consent == Consent::Explicit {
+            move_dangling_plugin_pins(access, owner, home, source).await?
+        } else {
+            Vec::new()
+        };
+        let installed_result = install_as_engineer(
             engineer_config(target).await?.as_ref(),
             &format!("{coordinate}@{}", source.manifest().version),
             source.digest(),
             &slots,
+            overwrite,
         )
-        .await?;
+        .await;
+        if let Err(error) = installed_result {
+            if !moved_pins.is_empty() {
+                if let Err(restore_err) = restore_plugin_pins(access, owner, &moved_pins).await {
+                    tracing::warn!(
+                        coordinate,
+                        error = %gents_protocol::error_chain::ErrorChain(restore_err.as_ref()),
+                        "failed to restore moved plugin pins after starter pack install failure"
+                    );
+                }
+            }
+            return Err(error);
+        }
     }
     // The Engineer installed the pack, so its rootless Tools took the
     // Engineer's root and its record says which; the grant goes to the
@@ -359,19 +402,219 @@ async fn install_as_engineer(
     package: &str,
     digest: &str,
     slots: &[String],
+    overwrite: bool,
 ) -> Result<Value> {
     let mut argv = vec!["pack", "install", package, "--digest", digest];
     for slot in slots {
         argv.extend(["--inference-slot", slot.as_str()]);
     }
+    let payload = if overwrite {
+        json!({ "argv": argv, "options": { "edited": "overwrite" } })
+    } else {
+        json!({ "argv": argv })
+    };
     let receipt = config
         .call(
-            json!({ "argv": argv }).to_string(),
+            payload.to_string(),
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     serde_json::from_str(&receipt).context("the Engineer's install receipt is not JSON")
+}
+
+/// Returns `true` when at least one document authored by `source` already
+/// exists on `owner` and every such existing document carries the pack origin
+/// tag `gents:pack:<coordinate>` (e.g. from `config export` -> `config apply`).
+/// If any existing document belongs to the user or another pack, returns
+/// `false` so the installer refuses and names the exact conflicting document.
+async fn all_existing_documents_owned_by_pack(
+    access: &ConfigAccess,
+    owner: &str,
+    coordinate: &str,
+    source: &gents_pack::pack::resolved_pack::ResolvedPack,
+) -> Result<bool> {
+    let Some(config_path) = source.manifest().config.as_deref() else {
+        return Ok(false);
+    };
+    let bytes = source.archive().asset(config_path)?;
+    let authored: Value = serde_json::from_slice(bytes)
+        .with_context(|| format!("decoding {config_path} from {coordinate}"))?;
+    let mut ids = Vec::new();
+    for collection in gents_store::collection::Collection::ALL {
+        let Some(dir) = collection.dir_name() else {
+            continue;
+        };
+        let Some(rows) = authored.get(dir).and_then(Value::as_array) else {
+            continue;
+        };
+        for row in rows {
+            if let Some(id) = row
+                .get(collection.unique_field())
+                .and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+            {
+                ids.push((collection, id.to_owned()));
+            }
+        }
+    }
+    if ids.is_empty() {
+        return Ok(false);
+    }
+    let ids = &ids;
+    access
+        .transact_readonly("core_packs.check_imported_origin", |txn| {
+            Box::pin(async move {
+                let mut found_existing = false;
+                for (collection, id) in ids {
+                    let Some((_, live)) = gents_documents::read_desired_state_record_in_txn(
+                        txn,
+                        *collection,
+                        owner,
+                        id,
+                    )
+                    .await?
+                    else {
+                        continue;
+                    };
+                    found_existing = true;
+                    let tags: Vec<String> = live
+                        .get("tags")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect();
+                    let owned = matches!(
+                        gents_documents::pack_origin::pack_origin_from_tags(&tags),
+                        Ok(Some(origin)) if origin == coordinate
+                    );
+                    if !owned {
+                        return Ok::<_, anyhow::Error>(false);
+                    }
+                }
+                Ok(found_existing)
+            })
+        })
+        .await
+}
+
+struct MovedToolsPin {
+    tools_id: String,
+    previous_integrations: Value,
+}
+
+/// Moves dangling imported plugin pins on `owner` to the digests `source` is
+/// about to install, returning the previous `integrations` per updated Tools
+/// document so they can be restored if installation fails. A pin whose plugin
+/// is already installed at that pinned digest in `home` is left untouched so
+/// real version conflicts still surface.
+async fn move_dangling_plugin_pins(
+    access: &ConfigAccess,
+    owner: &str,
+    home: &Path,
+    source: &gents_pack::pack::resolved_pack::ResolvedPack,
+) -> Result<Vec<MovedToolsPin>> {
+    let replacements = gents_pack::pack::plugin_lifecycle::published_digests(source.archive())?;
+    if replacements.is_empty() {
+        return Ok(Vec::new());
+    }
+    let conflicts = gents_pack::pack::plugin_pin_conflicts(access, owner, &replacements).await?;
+    let mut edits: std::collections::BTreeMap<String, (Value, Value)> = Default::default();
+    for conflict in conflicts {
+        let Some((namespace, name)) = conflict.plugin.split_once('/') else {
+            continue;
+        };
+        let installed_at_pin = gents_pack::plugin::store::read_record(home, namespace, name)
+            .ok()
+            .is_some_and(|record| record.digest == conflict.pin);
+        if installed_at_pin {
+            continue;
+        }
+        edits
+            .entry(conflict.tools)
+            .or_insert((conflict.integrations, conflict.previous_integrations));
+    }
+    if edits.is_empty() {
+        return Ok(Vec::new());
+    }
+    let edits_ref = &edits;
+    access
+        .transact_signed_conflict_rebuild("core_packs.reconcile_imported_pins", |txn| {
+            Box::pin(async move {
+                for (tools_id, (moved, _)) in edits_ref {
+                    write_tools_integrations_in_txn(txn, owner, tools_id, moved).await?;
+                }
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await?;
+    Ok(edits
+        .into_iter()
+        .map(|(tools_id, (_, previous_integrations))| MovedToolsPin {
+            tools_id,
+            previous_integrations,
+        })
+        .collect())
+}
+
+async fn restore_plugin_pins(
+    access: &ConfigAccess,
+    owner: &str,
+    moved: &[MovedToolsPin],
+) -> Result<()> {
+    access
+        .transact_signed_conflict_rebuild("core_packs.restore_imported_pins", |txn| {
+            Box::pin(async move {
+                for entry in moved {
+                    write_tools_integrations_in_txn(
+                        txn,
+                        owner,
+                        &entry.tools_id,
+                        &entry.previous_integrations,
+                    )
+                    .await?;
+                }
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+}
+
+async fn write_tools_integrations_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    owner: &str,
+    tools_id: &str,
+    integrations: &Value,
+) -> Result<()> {
+    let Some((_, live)) = gents_documents::read_desired_state_record_in_txn(
+        txn,
+        gents_store::collection::Collection::Tools,
+        owner,
+        tools_id,
+    )
+    .await?
+    else {
+        return Ok(());
+    };
+    let mut updated: gents_documents::Tools =
+        serde_json::from_value(gents_documents::strip_tenant_metadata(&live))?;
+    updated.integrations = serde_json::from_value(integrations.clone())?;
+    let plan = gents_documents::DesiredStateApplyPlan::new(vec![
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::Tools,
+            add: serde_json::to_value(&updated)?,
+            update: serde_json::to_value(&updated)?,
+        },
+    ])?;
+    gents_documents::apply_desired_state_plan(
+        txn,
+        &plan,
+        &gents_inference::resolved::ProviderProfilePolicy,
+    )
+    .await?;
+    Ok(())
 }
 
 async fn agent_identity_row(

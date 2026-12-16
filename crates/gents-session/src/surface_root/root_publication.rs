@@ -542,6 +542,59 @@ pub async fn revoke_workspace_root_reader(
         .map_err(|error| WorkspaceRootWriteError::Publication(error.into()))
 }
 
+async fn change_reader_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    expected_node_did: Option<&str>,
+    root_path: &str,
+    agent_did: &str,
+    change: ReaderChange,
+) -> Applied<()> {
+    let row = existing_root(txn, root_path).await?;
+    let node_did = row["node_did"]
+        .as_str()
+        .context("workspace root is missing Node scope")?;
+    if let Some(expected) = expected_node_did {
+        if node_did != expected {
+            return Err(WorkspaceRootError::ForeignRoot(root_path.to_owned()).into());
+        }
+    }
+    let node_doc = selected_node(txn, node_did).await?;
+    let doc = checked_root_doc(&row, node_did, &node_doc)?;
+    let reader = admitted_reader(txn, node_did, agent_did, change).await?;
+    fence_node(txn, &node_doc).await?;
+    match change {
+        ReaderChange::Grant => {
+            txn.add_actor_relationship("WorkspaceRoot", doc, "reader", &reader)
+                .await?
+        }
+        ReaderChange::Revoke => {
+            txn.delete_actor_relationship("WorkspaceRoot", doc, "reader", &reader)
+                .await?
+        }
+    }
+    Ok(())
+}
+
+/// Grants `agent_did` the `reader` relation on the published `WorkspaceRoot` at
+/// `root_path` for `node_did` inside the caller's transaction, fencing `Node`
+/// so its `workspace_root_revision` advances atomically with the grant.
+pub(crate) async fn grant_workspace_root_reader_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    root_path: &str,
+    agent_did: &str,
+) -> Result<()> {
+    change_reader_in_txn(
+        txn,
+        Some(node_did),
+        root_path,
+        agent_did,
+        ReaderChange::Grant,
+    )
+    .await
+    .map_err(anyhow::Error::from)
+}
+
 async fn change_reader_spelled(
     access: &ConfigAccess,
     root_path: &str,
@@ -550,27 +603,9 @@ async fn change_reader_spelled(
 ) -> Applied<()> {
     access
         .transact_signed_conflict_rebuild("workspace_root.reader", |txn| {
-            Box::pin(async move {
-                let row = existing_root(txn, root_path).await?;
-                let node_did = row["node_did"]
-                    .as_str()
-                    .context("workspace root is missing Node scope")?;
-                let node_doc = selected_node(txn, node_did).await?;
-                let doc = checked_root_doc(&row, node_did, &node_doc)?;
-                let reader = admitted_reader(txn, node_did, agent_did, change).await?;
-                fence_node(txn, &node_doc).await?;
-                match change {
-                    ReaderChange::Grant => {
-                        txn.add_actor_relationship("WorkspaceRoot", doc, "reader", &reader)
-                            .await?
-                    }
-                    ReaderChange::Revoke => {
-                        txn.delete_actor_relationship("WorkspaceRoot", doc, "reader", &reader)
-                            .await?
-                    }
-                }
-                Ok(())
-            })
+            Box::pin(change_reader_in_txn(
+                txn, None, root_path, agent_did, change,
+            ))
         })
         .await
 }
@@ -633,6 +668,12 @@ mod tests {
         });
         families::workspace_root_operations_reader_decision::replay(|i| {
             reader_decision(i.change, i.subject)
+        });
+        families::workspace_root_operations_create_root_action::replay(|i| {
+            gents_protocol::operations::workspace_root::create_root_action(
+                i.agent_caller,
+                i.coverage,
+            )
         });
         families::workspace_root_operations_refusal_recovery::replay(|i| {
             WorkspaceRootRefusal::recovery(i.refusal)

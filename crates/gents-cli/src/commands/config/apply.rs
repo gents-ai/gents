@@ -12,8 +12,10 @@ use crate::{
     diff_has_pending_apply, live_manifest_from_bundle, resolve_config_access,
 };
 
-pub(super) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+pub(crate) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
+    let (access, home) =
+        resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let exported_home = desired_state::home::read_exported_home_config(&args.root)?;
 
     let schemas =
         gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(&access, &args.root)
@@ -32,10 +34,22 @@ pub(super) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
     .require_valid()?;
     let mut report = apply_bound_desired_manifest(&args.root, &access, &bound, args.prune).await?;
     report.schemas = schemas;
-    if report
+    if let Some(exported_home) = exported_home.as_ref() {
+        let home_report = desired_state::home::apply_exported_home_config(
+            &home,
+            &bound.context.target_node_did,
+            &access,
+            &bound.manifest,
+            exported_home,
+        )
+        .await?;
+        report.home = Some(home_report);
+    }
+    if (report
         .schemas
         .as_ref()
         .is_some_and(gents_pack::pack::collection_ownership::PackSchemaPhase::changed)
+        || report.home.as_ref().is_some_and(|home| home.changed))
         && report.status == "noop"
     {
         report.status = "applied";
@@ -107,6 +121,22 @@ pub(crate) async fn apply_bound_desired_manifest(
         .await
         .context("config apply transaction")?;
 
+    let engineer_changed =
+        applied.get(Collection::Agent) > 0 || applied.get(Collection::DefaultAgentSelection) > 0;
+    if engineer_changed && access.actor_did().is_some() {
+        if let Some(engineer_did) =
+            crate::config_import::applied_engineer_agent_did(desired_manifest)
+        {
+            let engineer_did = identity::Did::new(engineer_did)?;
+            gents_store::identity::GrantSet::for_recipient(
+                gents_store::identity::Recipient::DefaultAgent,
+            )
+            .grant_direct(access, &engineer_did)
+            .await
+            .context("config apply: granting default Engineer policy delegation")?;
+        }
+    }
+
     let remaining_bundle = build_desired_state_live_bundle(access, desired_manifest).await?;
     let (remaining_node, remaining_manifest) =
         live_manifest_from_bundle(desired_manifest, &remaining_bundle)?;
@@ -129,6 +159,7 @@ pub(crate) async fn apply_bound_desired_manifest(
         access_mode: access.mode().to_string(),
         node_did: bound.context.target_node_did.clone(),
         schemas: None,
+        home: None,
         planned: planned.counts.clone(),
         applied,
         pruned,

@@ -183,6 +183,11 @@ lean_map!(LeanAgentError => AgentOperationError {
     AdmissionActorMismatch => AgentOperationError::AdmissionActorMismatch,
     CandidateIdentityMissing => AgentOperationError::CandidateIdentityMissing,
     CandidateDoesNotResolve => AgentOperationError::CandidateDoesNotResolve,
+    WorkspaceRootGrantRefused => AgentOperationError::WorkspaceRootGrantRefused {
+        agent_did: "did:key:a".into(),
+        root: "/workspace".into(),
+        remedy: "grant it with `gents config workspace-root grant-reader --path /workspace --agent-did did:key:a`".into(),
+    },
     Passthrough => AgentOperationError::Passthrough(passthrough()),
 });
 

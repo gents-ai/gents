@@ -494,25 +494,36 @@ async fn agent_create_on_a_named_home_prints_a_grant_that_works_as_printed() -> 
         created.pointer("/agent/node_did").and_then(Value::as_str),
         Some(node_did.as_str())
     );
-    let user_command = created
-        .pointer("/host_root_access/user_command")
-        .and_then(Value::as_str)
-        .context("create output missing the User's grant command")?;
-    assert_eq!(
-        user_command,
-        format!(
-            "gents config workspace-root grant-reader --path {tool_root} --agent-did {agent_did} --home {node_home_arg}"
-        )
+    assert!(
+        created.get("host_root_access").is_none(),
+        "user agent create with published root grants reader in the same operation: {created}"
     );
-    let printed = user_command
-        .strip_prefix("gents ")
-        .context("user_command is a gents command")?
-        .split(' ')
-        .collect::<Vec<_>>();
-    let granted = run_cli_json(&home_dir, &printed)?;
-    assert_eq!(
-        granted.get("granted_agent").and_then(Value::as_str),
-        Some(agent_did.as_str())
+    let granted_roots = created
+        .get("granted_workspace_roots")
+        .and_then(Value::as_array)
+        .context("create output missing granted_workspace_roots")?;
+    assert_eq!(granted_roots, &[Value::String(tool_root.clone())]);
+
+    let root_show = run_cli_json(
+        &home_dir,
+        &[
+            "config",
+            "workspace-root",
+            "show",
+            &tool_root,
+            "--home",
+            node_home_arg,
+        ],
+    )?;
+    let readers = root_show
+        .pointer("/readers/agents")
+        .and_then(Value::as_array)
+        .context("workspace-root show missing readers.agents")?;
+    assert!(
+        readers
+            .iter()
+            .any(|entry| entry.as_str() == Some(agent_did.as_str())),
+        "created agent must already be a reader of {tool_root}: {root_show}"
     );
 
     let shown = run_cli_json(

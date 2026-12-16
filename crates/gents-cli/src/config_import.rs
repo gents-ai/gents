@@ -61,7 +61,50 @@ pub(crate) async fn apply_desired_state_changes(
     }
     let mut plan = DesiredStateApplyPlan::new(documents)?.with_removals(removals)?;
     gents_inference::operations::admit_plan_in_txn(txn, &mut plan).await?;
-    apply_selected_plan(txn, &plan).await
+    let counts = apply_selected_plan(txn, &plan).await?;
+    if txn.actor_did().is_some() {
+        if let Some(engineer_did) = applied_engineer_agent_did(&bundle.config) {
+            gents_documents::provision_admin_engineer(txn, &bundle.node_did, engineer_did).await?;
+        }
+    }
+    Ok(counts)
+}
+
+pub(crate) fn applied_engineer_agent_did(
+    config: &gents_documents::NodeExportConfig,
+) -> Option<&str> {
+    let default_did = config
+        .default_agent_selection
+        .as_ref()
+        .and_then(|selection| selection.default_agent_did.as_deref())?;
+    let agent = config
+        .agents
+        .iter()
+        .find(|agent| agent.agent_did == default_did && agent.enabled)?;
+    let is_engineer = agent
+        .tags
+        .iter()
+        .any(|tag| tag == gents_tools::builtin::self_config::ENGINEER_AGENT_TAG);
+    if !is_engineer {
+        return None;
+    }
+    let context_id = agent.context_id.as_deref()?;
+    let tools_id = config
+        .contexts
+        .iter()
+        .find(|ctx| ctx.context_id == context_id)?
+        .tools_id
+        .as_deref()?;
+    let tools = config
+        .tools
+        .iter()
+        .find(|tools| tools.tools_id == tools_id)?;
+    let has_self_config = tools
+        .self_config
+        .as_ref()
+        .and_then(|cfg| cfg.enable_self_config)
+        .unwrap_or(false);
+    has_self_config.then_some(default_did)
 }
 
 async fn apply_selected_plan(

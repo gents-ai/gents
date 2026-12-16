@@ -69,8 +69,20 @@ pub(crate) async fn load_document_runtime_view_as(
                     .records(Collection::Node)?
                     .remove(&owner)
                     .context("scoped principal is missing")?;
+                let workspace_root_revision = decode
+                    .data
+                    .and_then(|data| data.get(Collection::Node.graphql_type()))
+                    .and_then(serde_json::Value::as_array)
+                    .and_then(|rows| {
+                        rows.iter()
+                            .find(|row| row.get("_docID").and_then(serde_json::Value::as_str) == Some(principal.doc_id.as_str()))
+                    })
+                    .and_then(|row| row.get("workspace_root_revision"))
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
                 let mut view = DocumentRuntimeView {
                     node: principal,
+                    workspace_root_revision,
                     default_selection: decode
                         .scoped_records(Collection::DefaultAgentSelection)?
                         .remove_scoped(gents_store::identity::DEFAULT_TENANT_ID, &owner),
@@ -228,8 +240,13 @@ fn collection_query_root(owner: &str, collection: Collection) -> Result<String> 
     } else {
         ""
     };
+    let extra_field = if collection == Collection::Node {
+        "workspace_root_revision "
+    } else {
+        ""
+    };
     Ok(format!(
-        "{name}(filter: {{node_did: {{_eq: \"{}\"}}}}) {{ _docID _version {{ cid height fieldName }} {tenant_field}{} }}",
+        "{name}(filter: {{node_did: {{_eq: \"{}\"}}}}) {{ _docID _version {{ cid height fieldName }} {tenant_field}{extra_field}{} }}",
         escape_graphql_string(owner),
         fields.join(" ")
     ))
@@ -284,6 +301,11 @@ where
             .and_then(|obj| obj.remove("tenant_id"))
             .and_then(|value| value.as_str().map(str::to_owned))
             .unwrap_or_else(|| gents_store::identity::DEFAULT_TENANT_ID.to_owned());
+        if collection == Collection::Node {
+            if let Some(obj) = row.as_object_mut() {
+                obj.remove("workspace_root_revision");
+            }
+        }
         anyhow::ensure!(
             row.get("node_did").and_then(serde_json::Value::as_str) == Some(owner),
             "foreign {name} row escaped owner filter"

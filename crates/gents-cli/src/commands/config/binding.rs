@@ -102,6 +102,9 @@ pub(crate) async fn load_bound_manifest(
     };
     enforce_manifest_rebind_safety(&manifest, &target_did, options.force_rebind_concrete_did)?;
     rebind_manifest_node_did(&mut manifest, &target_did)?;
+    if let Some(runtime) = load_local_runtime_identity(options.home, &target_did) {
+        rebind_manifest_agent_dids(&mut manifest, runtime.as_ref())?;
+    }
 
     let report = validation_report_for_manifest(root_display, &manifest);
     Ok(BoundManifestLoad {
@@ -156,5 +159,24 @@ async fn resolve_bound_node_did(
     gents_client_ops::access::resolve_bound_node_did(bind_arg, home, graphql, access).await
 }
 
+fn load_local_runtime_identity(
+    home: Option<&Path>,
+    target_did: &str,
+) -> Option<std::sync::Arc<dyn gents_store::identity::NodeIdentity>> {
+    let home_dir = gents_service::home_state::resolve_home_dir(home);
+    let stored = gents_service::home_state::read_init_config(&home_dir)
+        .ok()
+        .flatten()?;
+    if stored.node_did.trim() != target_did {
+        return None;
+    }
+    let identity =
+        gents_service::home_state::load_initialized_home_identity(&home_dir, &stored).ok()?;
+    (identity.did() == target_did).then_some(identity)
+}
+
 mod owner;
-use owner::{enforce_manifest_rebind_safety, manifest_node_dids, rebind_manifest_node_did};
+use owner::{
+    enforce_manifest_rebind_safety, manifest_node_dids, rebind_manifest_agent_dids,
+    rebind_manifest_node_did,
+};

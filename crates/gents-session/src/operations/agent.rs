@@ -240,3 +240,123 @@ async fn commit(
     )
     .await
 }
+
+#[cfg(test)]
+mod root_grant_tests {
+    use super::*;
+    use gents_documents::test_support::SignedHome;
+    use gents_protocol::operations::agent::AgentCreateOperation;
+    use gents_protocol::operations::StringUpdate;
+    use gents_store::node_extension::Extensions;
+
+    #[nuclei::test]
+    async fn create_with_published_root_grants_reader_in_same_operation_and_refuses_unpublished() {
+        let home = SignedHome::start("agent-create-root-grant", Extensions::none()).await;
+        let node_did = home.node_did().to_owned();
+        let seed = home
+            .create_agent("Seed", &gents_inference::resolved::ProviderProfilePolicy)
+            .await;
+        let profile_id = format!("{}:inference", seed.agent_did);
+
+        let root_dir = tempfile::tempdir().expect("workspace root dir");
+        let root_path =
+            crate::workspace::root_resolution::resolve_configured_tool_root(root_dir.path())
+                .expect("canonical root")
+                .to_string_lossy()
+                .into_owned();
+        crate::surface_root::root_publication::set_workspace_root(
+            &home.user_access,
+            &node_did,
+            &root_path,
+            Some("Test workspace"),
+            true,
+        )
+        .await
+        .expect("publish workspace root");
+
+        let binding = home.provision_agent().await;
+        let receipt = create(
+            &home.user_access,
+            &node_did,
+            binding.clone(),
+            &AgentCreateInput {
+                operation: AgentCreateOperation::Create,
+                clone_from: None,
+                context_id: None,
+                display_name: "Writer".to_owned(),
+                description: StringUpdate::Omitted,
+                system_prompt: StringUpdate::Set("Write files under the workspace.".to_owned()),
+                profile_id: profile_id.clone(),
+                preset: Some("write".to_owned()),
+                root: StringUpdate::Set(root_path.clone()),
+                make_default: false,
+            },
+            &SelfConfigProcessCeiling::default(),
+        )
+        .await
+        .expect("user agent create with published root succeeds");
+
+        assert!(
+            receipt.host_root_access.is_none(),
+            "user create must not leave agent waiting for a manual grant: {receipt:?}"
+        );
+        assert_eq!(receipt.granted_workspace_roots, vec![root_path.clone()]);
+
+        // Prove via native ACP that the new agent can read the published root immediately.
+        let agent_access = home.agent_access(&binding);
+        let visible_roots =
+            crate::surface_root::root_publication::list_workspace_roots(&agent_access)
+                .await
+                .expect("agent lists readable workspace roots");
+        assert!(
+            visible_roots.iter().any(|root| root.root_path == root_path),
+            "created agent must hold ACP reader on {root_path:?}: {visible_roots:?}"
+        );
+
+        // An unpublished root outside the published workspace must be refused up front
+        // without creating an Agent document.
+        let outside_dir = tempfile::tempdir().expect("outside dir");
+        let outside_path =
+            crate::workspace::root_resolution::resolve_configured_tool_root(outside_dir.path())
+                .expect("canonical outside root")
+                .to_string_lossy()
+                .into_owned();
+        let refused_binding = home.provision_agent().await;
+        let refused_did = refused_binding.agent_did.clone();
+        let err = create(
+            &home.user_access,
+            &node_did,
+            refused_binding,
+            &AgentCreateInput {
+                operation: AgentCreateOperation::Create,
+                clone_from: None,
+                context_id: None,
+                display_name: "Refused".to_owned(),
+                description: StringUpdate::Omitted,
+                system_prompt: StringUpdate::Set("Should not be created.".to_owned()),
+                profile_id,
+                preset: Some("write".to_owned()),
+                root: StringUpdate::Set(outside_path),
+                make_default: false,
+            },
+            &SelfConfigProcessCeiling::default(),
+        )
+        .await
+        .expect_err("unpublished root must be refused up front");
+        assert!(
+            !err.to_string().is_empty(),
+            "refusal should explain why creation was rejected"
+        );
+        let stored_agents = home
+            .user_access
+            .read_view(&gents_documents::views::agents::AgentList::new(&node_did))
+            .await
+            .expect("list agents");
+        assert!(
+            stored_agents
+                .iter()
+                .all(|row| row.agent.agent_did != refused_did),
+            "refused agent create must never leave an Agent behind"
+        );
+    }
+}

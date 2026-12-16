@@ -17,7 +17,9 @@ use super::context::AgentResolution;
 
 pub(in crate::runtime::agent) mod configuration_admission;
 use configuration_admission::{
-    routed_configuration_admission, ConfigurationAdmission, DeferredRequests,
+    routed_configuration_admission, routed_unassigned_agent_admission,
+    routed_workspace_root_unavailable_admission, ConfigurationAdmission, DeferredRequests,
+    StaleRefusalAdmission,
 };
 pub(in crate::runtime::agent) mod send_action;
 use send_action::{send_action, SendAction, SendObservation};
@@ -405,6 +407,40 @@ where
                 diagnostic,
                 rejection_text,
             } => {
+                if public_reason
+                    == gents_protocol::node_readiness::AgentReadinessUnavailableReason::WorkspaceRootReaderMissing
+                {
+                    match routed_workspace_root_unavailable_admission(
+                        &node,
+                        &node_did,
+                        routed_snapshot.workspace_root_revision.as_deref(),
+                    )
+                    .await
+                    {
+                        Ok(StaleRefusalAdmission::AwaitNewerGeneration) => {
+                            tracing::info!(
+                                request_id = %request.request_id,
+                                session_id = %request.session_id,
+                                agent_did = %resolution.agent_did,
+                                generation = routed_snapshot.generation,
+                                "workspace_root_revision advanced past routed snapshot; deferring request to a newer generation"
+                            );
+                            deferred.defer(routed_snapshot.generation, request);
+                            continue;
+                        }
+                        Ok(StaleRefusalAdmission::Reject) => {}
+                        Err(error) => {
+                            tracing::warn!(
+                                request_id = %request.request_id,
+                                session_id = %request.session_id,
+                                agent_did = %resolution.agent_did,
+                                error = %error,
+                                "workspace root revision check failed; leaving request pending"
+                            );
+                            continue;
+                        }
+                    }
+                }
                 tracing::warn!(
                     request_id = %request.request_id,
                     session_id = %request.session_id,
@@ -434,6 +470,32 @@ where
                 }
             }
             EffectiveAgentAdmission::Unassigned => {
+                match routed_unassigned_agent_admission(&node, &node_did, &resolution.agent_did)
+                    .await
+                {
+                    Ok(StaleRefusalAdmission::AwaitNewerGeneration) => {
+                        tracing::info!(
+                            request_id = %request.request_id,
+                            session_id = %request.session_id,
+                            agent_did = %resolution.agent_did,
+                            generation = routed_snapshot.generation,
+                            "enabled agent exists in store ahead of routed snapshot; deferring request to a newer generation"
+                        );
+                        deferred.defer(routed_snapshot.generation, request);
+                        continue;
+                    }
+                    Ok(StaleRefusalAdmission::Reject) => {}
+                    Err(error) => {
+                        tracing::warn!(
+                            request_id = %request.request_id,
+                            session_id = %request.session_id,
+                            agent_did = %resolution.agent_did,
+                            error = %error,
+                            "unassigned agent lookup failed; leaving request pending"
+                        );
+                        continue;
+                    }
+                }
                 tracing::warn!(
                     request_id = %request.request_id,
                     session_id = %request.session_id,
