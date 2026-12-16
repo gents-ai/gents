@@ -1444,6 +1444,22 @@ async fn status_lifecycle_is_starting_until_serve_marks_it_ready() {
     assert_eq!(lifecycle(&state).await, json!("ready"));
 }
 
+#[nuclei::test]
+async fn status_advertises_the_question_contract() {
+    let mut state = state();
+    state.inner_mut().graphql = GraphqlEndpoint::anonymous("http://127.0.0.1:9/api/v0/graphql");
+    state.inner_mut().p2p_graphql = state.graphql.clone();
+    let response = status_handler(State(state.clone()), &state.p2p_graphql, None).await;
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("status body");
+    let body = serde_json::from_slice::<Value>(&body).expect("status json");
+    assert_eq!(
+        body[gents_protocol::question::STATUS_QUESTION_CONTRACT_FIELD],
+        json!(gents_protocol::question::QUESTION_CONTRACT_VERSION),
+    );
+}
+
 async fn stalled_activity_state(
     core_gate: Option<(
         std::sync::Arc<nuclei::sync::Notify>,
