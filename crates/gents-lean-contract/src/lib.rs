@@ -34,23 +34,9 @@ const ROOT_BUILD_CONFIG_FILES: &[&str] = &[
     "lean-toolchain",
 ];
 
-type ProjectStdoutCache = Arc<OnceLock<(PathBuf, String)>>;
+type StdoutByProject = BTreeMap<ContractProject, Arc<OnceLock<(PathBuf, String)>>>;
 
-struct ProcessCaches {
-    stdout_by_project: BTreeMap<ContractProject, ProjectStdoutCache>,
-    preflight_failures: BTreeMap<PathBuf, String>,
-}
-
-impl ProcessCaches {
-    const fn new() -> Self {
-        Self {
-            stdout_by_project: BTreeMap::new(),
-            preflight_failures: BTreeMap::new(),
-        }
-    }
-}
-
-static PROJECT_STDOUT_CACHES: Mutex<ProcessCaches> = Mutex::new(ProcessCaches::new());
+static PROJECT_STDOUT_CACHES: Mutex<StdoutByProject> = Mutex::new(BTreeMap::new());
 
 static PROCESS_LOAD_MUTEX: Mutex<()> = Mutex::new(());
 
@@ -70,37 +56,12 @@ struct LakeManifestPackage {
     name: String,
     #[serde(rename = "type", default)]
     kind: String,
+    rev: Option<String>,
 }
 
 fn ensure_lean_packages_ready(proofs_dir: &Path) -> Result<()> {
     let canonical = canonicalize_proofs_dir(proofs_dir)?;
-    ensure_lean_packages_ready_with_cache(&canonical, &PROJECT_STDOUT_CACHES)
-}
-
-fn ensure_lean_packages_ready_with_cache(
-    canonical_proofs_dir: &Path,
-    caches: &Mutex<ProcessCaches>,
-) -> Result<()> {
-    {
-        let guard = caches
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(message) = guard.preflight_failures.get(canonical_proofs_dir) {
-            return Err(anyhow!("{message}"));
-        }
-    }
-    if let Err(error) = check_lean_packages_ready(canonical_proofs_dir) {
-        let message = error.to_string();
-        let mut guard = caches
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let recorded = guard
-            .preflight_failures
-            .entry(canonical_proofs_dir.to_path_buf())
-            .or_insert(message);
-        return Err(anyhow!("{recorded}"));
-    }
-    Ok(())
+    check_lean_packages_ready(&canonical)
 }
 
 fn check_lean_packages_ready(proofs_dir: &Path) -> Result<()> {
@@ -115,11 +76,10 @@ fn check_lean_packages_ready(proofs_dir: &Path) -> Result<()> {
     };
     let manifest: LakeManifest = serde_json::from_str(&raw)
         .with_context(|| format!("parsing Lean manifest {}", manifest_path.display()))?;
-    let required: Vec<&str> = manifest
+    let required: Vec<&LakeManifestPackage> = manifest
         .packages
         .iter()
         .filter(|pkg| pkg.kind != "path")
-        .map(|pkg| pkg.name.as_str())
         .collect();
     if required.is_empty() {
         return Ok(());
@@ -140,7 +100,7 @@ fn check_lean_packages_ready(proofs_dir: &Path) -> Result<()> {
 
     let missing_dirs: Vec<&str> = required
         .iter()
-        .copied()
+        .map(|pkg| pkg.name.as_str())
         .filter(|name| !packages_root.join(name).is_dir())
         .collect();
     if !missing_dirs.is_empty() {
@@ -151,15 +111,35 @@ fn check_lean_packages_ready(proofs_dir: &Path) -> Result<()> {
         );
     }
 
+    let mismatched_revs: Vec<&str> = required
+        .iter()
+        .filter_map(|pkg| {
+            let expected = pkg.rev.as_deref().filter(|rev| !rev.is_empty())?;
+            let head =
+                std::fs::read_to_string(packages_root.join(&pkg.name).join(".git/HEAD")).ok();
+            match head.as_deref().map(str::trim) {
+                Some(actual) if actual == expected => None,
+                _ => Some(pkg.name.as_str()),
+            }
+        })
+        .collect();
+    if !mismatched_revs.is_empty() {
+        anyhow::bail!(
+            "Lean packages are out of date in {} (revision mismatch: {}); {LEAN_PACKAGES_FIX_HINT}.",
+            proofs_dir.display(),
+            mismatched_revs.join(", ")
+        );
+    }
+
     let mut unbuilt = Vec::new();
-    if required.contains(&"mathlib")
+    if required.iter().any(|pkg| pkg.name == "mathlib")
         && !packages_root
             .join("mathlib/.lake/build/lib/lean/Mathlib")
             .is_dir()
     {
         unbuilt.push("mathlib");
     }
-    if required.contains(&"proofwidgets")
+    if required.iter().any(|pkg| pkg.name == "proofwidgets")
         && !packages_root
             .join("proofwidgets/.lake/build/js/lake.trace")
             .is_file()
@@ -308,7 +288,6 @@ fn load_project_stdout(project: &ContractProject) -> Result<String> {
         PROJECT_STDOUT_CACHES
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .stdout_by_project
             .entry(key)
             .or_default(),
     );
@@ -2751,7 +2730,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_or_unbuilt_lean_packages_fail_with_single_line_fix_and_memoize() -> Result<()> {
+    fn missing_or_unbuilt_lean_packages_fail_with_single_line_fix() -> Result<()> {
         let root = std::fs::canonicalize(unique_temp_dir("missing-packages"))?;
         let result = (|| {
             std::fs::write(
@@ -2760,8 +2739,8 @@ mod tests {
                     "version": "1.1.0",
                     "packagesDir": ".lake/packages",
                     "packages": [
-                        {"type": "git", "name": "mathlib"},
-                        {"type": "git", "name": "proofwidgets"},
+                        {"type": "git", "name": "mathlib", "rev": "rev-mathlib"},
+                        {"type": "git", "name": "proofwidgets", "rev": "rev-pw"},
                         {"type": "path", "name": "local_only"}
                     ]
                 }"#,
@@ -2778,18 +2757,31 @@ mod tests {
             assert!(missing_msg.contains("make worktree"), "{missing_msg}");
 
             let project = ContractProject::for_root(root.clone(), "Proofs");
-            let from_loader = load_contract_stdout_for_project(&project)
-                .expect_err("contract loader must fail fast before running lake");
-            assert_eq!(format!("{from_loader:#}"), missing_msg);
+            for entry_err in [
+                load_contract_stdout_for_project(&project)
+                    .expect_err("contract loader must fail fast before running lake"),
+                run_lake_build_for(&project).expect_err("run_lake_build_for must fail fast"),
+                run_contract_generator_for(&project)
+                    .expect_err("run_contract_generator_for must fail fast"),
+                run_prepared_generator(&root, "Proofs.Foo:olean", "Proofs/Foo.lean")
+                    .expect_err("run_prepared_generator must fail fast"),
+                run_prepared_generator_with_input(
+                    &root,
+                    "Proofs.Foo:olean",
+                    "Proofs/Foo.lean",
+                    "in",
+                )
+                .expect_err("run_prepared_generator_with_input must fail fast"),
+            ] {
+                assert_eq!(format!("{entry_err:#}"), missing_msg);
+            }
             assert!(
                 !root.join(".lake").exists(),
                 "preflight failure must not touch .lake or acquire locks"
             );
 
-            // Populate packages on disk; the memoized failure for this proofs_dir
-            // must keep failing immediately across all entry points without invoking lake.
             let packages = root.join(".lake/packages");
-            std::fs::create_dir_all(packages.join("mathlib"))?;
+            std::fs::create_dir_all(packages.join("mathlib/.git"))?;
             let incomplete = check_lean_packages_ready(&root)
                 .expect_err("missing proofwidgets directory must fail preflight");
             let incomplete_msg = format!("{incomplete:#}");
@@ -2800,7 +2792,17 @@ mod tests {
                 "{incomplete_msg}"
             );
 
-            std::fs::create_dir_all(packages.join("proofwidgets"))?;
+            std::fs::create_dir_all(packages.join("proofwidgets/.git"))?;
+            std::fs::write(packages.join("mathlib/.git/HEAD"), "old-rev\n")?;
+            std::fs::write(packages.join("proofwidgets/.git/HEAD"), "rev-pw\n")?;
+            let stale = check_lean_packages_ready(&root)
+                .expect_err("mismatched .git/HEAD revision must fail preflight");
+            let stale_msg = format!("{stale:#}");
+            assert!(!stale_msg.contains('\n'));
+            assert!(stale_msg.contains("mathlib"), "{stale_msg}");
+            assert!(stale_msg.contains("make lean-packages"), "{stale_msg}");
+
+            std::fs::write(packages.join("mathlib/.git/HEAD"), "rev-mathlib\n")?;
             let unbuilt = check_lean_packages_ready(&root)
                 .expect_err("unbuilt mathlib and proofwidgets must fail preflight");
             let unbuilt_msg = format!("{unbuilt:#}");
@@ -2816,24 +2818,6 @@ mod tests {
                 "{}",
             )?;
             check_lean_packages_ready(&root)?;
-
-            // Memoized preflight failure still short-circuits subsequent entry points.
-            for repeated in [
-                run_lake_build_for(&project).expect_err("memoized run_lake_build_for"),
-                run_contract_generator_for(&project)
-                    .expect_err("memoized run_contract_generator_for"),
-                run_prepared_generator(&root, "Proofs.Foo:olean", "Proofs/Foo.lean")
-                    .expect_err("memoized run_prepared_generator"),
-                run_prepared_generator_with_input(
-                    &root,
-                    "Proofs.Foo:olean",
-                    "Proofs/Foo.lean",
-                    "in",
-                )
-                .expect_err("memoized run_prepared_generator_with_input"),
-            ] {
-                assert_eq!(format!("{repeated:#}"), missing_msg);
-            }
             Ok(())
         })();
         std::fs::remove_dir_all(root)?;

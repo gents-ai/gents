@@ -25,9 +25,8 @@ precompiled cache once. On macOS 15.4+ (including macOS 26/27),
 `lake exe cache get` fails with
 `dyld: __DATA_CONST segment missing SG_READ_ONLY flag` because Lean 4.18's
 bundled LLVM 15 `ld64.lld` omits `SG_READ_ONLY` (fixed upstream in Lean 4 PR
-#6063 / issue #7917; current upstream Mathlib tracks Lean 4.37.0).
-`make lean-packages` avoids the native `cache` binary by running
-`lake build Cache.Main` and
+#6063 / issue #7917). `make lean-packages` avoids the native `cache` binary by
+running `lake build Cache.Main` and
 `lake env lean --run .lake/packages/mathlib/Cache/Main.lean get`.
 
 ## Proof map

@@ -27,9 +27,14 @@ EOF
 
 populate_packages() {
     local proofs="$1"
-    local tag="$2"
+    local rev="$2"
+    local tag="$3"
+    mkdir -p "$proofs/.lake/packages/mathlib/.git"
     mkdir -p "$proofs/.lake/packages/mathlib/.lake/build/lib/lean/Mathlib"
+    mkdir -p "$proofs/.lake/packages/proofwidgets/.git"
     mkdir -p "$proofs/.lake/packages/proofwidgets/.lake/build/js"
+    printf '%s\n' "$rev" > "$proofs/.lake/packages/mathlib/.git/HEAD"
+    printf 'pw-%s\n' "$rev" > "$proofs/.lake/packages/proofwidgets/.git/HEAD"
     printf '%s\n' "$tag" > "$proofs/.lake/packages/mathlib/.lake/build/lib/lean/Mathlib/Marker.olean"
     printf '{"trace":"%s"}\n' "$tag" > "$proofs/.lake/packages/proofwidgets/.lake/build/js/lake.trace"
 }
@@ -43,8 +48,8 @@ printf 'crates/gents/proofs/.lake/\n' > "$source_repo/.gitignore"
 git -C "$source_repo" add .
 git -C "$source_repo" commit -qm "manifest rev-a"
 
-# 1. Source checkout with matching manifest clones .lake (including packages & build) and seeds shared cache.
-populate_packages "$source_repo/crates/gents/proofs" "from-source"
+# 1. Source checkout with matching manifest & revisions clones .lake and seeds shared cache.
+populate_packages "$source_repo/crates/gents/proofs" "rev-a" "from-source"
 mkdir -p "$source_repo/crates/gents/proofs/.lake/build"
 printf 'source-build\n' > "$source_repo/crates/gents/proofs/.lake/build/marker.txt"
 
@@ -52,11 +57,10 @@ wt1="$scratch/wt from source"
 (cd "$source_repo" && LAKE=/nonexistent-lake "$bootstrap" branch-source "$wt1")
 [[ "$(cat "$wt1/crates/gents/proofs/.lake/packages/mathlib/.lake/build/lib/lean/Mathlib/Marker.olean")" == "from-source" ]]
 [[ "$(cat "$wt1/crates/gents/proofs/.lake/build/marker.txt")" == "source-build" ]]
-# Editing wt1's .lake/build must not affect source_repo's .lake/build.
 printf 'wt1-build\n' > "$wt1/crates/gents/proofs/.lake/build/marker.txt"
 [[ "$(cat "$source_repo/crates/gents/proofs/.lake/build/marker.txt")" == "source-build" ]]
 
-# 2. Removing source_repo's .lake still provisions wt2 from the shared manifest-keyed cache under .git/gents-lean-packages.
+# 2. Removing source_repo's .lake still provisions wt2 from the shared manifest-keyed cache.
 rm -rf "$source_repo/crates/gents/proofs/.lake"
 rm -rf "$wt1/crates/gents/proofs/.lake"
 wt2="$scratch/wt from cache"
@@ -64,18 +68,19 @@ wt2="$scratch/wt from cache"
 [[ "$(cat "$wt2/crates/gents/proofs/.lake/packages/mathlib/.lake/build/lib/lean/Mathlib/Marker.olean")" == "from-source" ]]
 [[ ! -e "$wt2/crates/gents/proofs/.lake/build/marker.txt" ]]
 
-# 3. Clearing the shared cache still provisions wt3 from a sibling worktree with the same manifest.
+# 3. Clearing the shared cache still provisions wt3 from a sibling worktree with matching revisions.
 rm -rf "$source_repo/.git/gents-lean-packages"
 wt3="$scratch/wt from sibling"
 (cd "$source_repo" && LAKE=/nonexistent-lake "$bootstrap" branch-sibling "$wt3")
 [[ "$(cat "$wt3/crates/gents/proofs/.lake/packages/mathlib/.lake/build/lib/lean/Mathlib/Marker.olean")" == "from-source" ]]
 
-# 4. New manifest with cold cache invokes LAKE build Cache.Main + Cache/Main.lean get once,
-#    then reuses the shared cache for a second worktree without invoking LAKE again.
+# 4. Source checkout whose .git/HEAD is stale relative to updated lake-manifest.json
+#    must fetch instead of cloning stale packages or seeding the shared cache with them.
 git -C "$source_repo" checkout -q -b rev-b
 make_manifest "$source_repo" "rev-b"
 git -C "$source_repo" add crates/gents/proofs/lake-manifest.json
 git -C "$source_repo" commit -qm "manifest rev-b"
+populate_packages "$source_repo/crates/gents/proofs" "rev-a" "stale-rev-a"
 
 lake_log="$scratch/lake-calls.log"
 fake_lake="$scratch/fake-lake"
@@ -89,8 +94,10 @@ if [ "\$1" = "build" ] && [ "\$2" = "Cache.Main" ]; then
     exit 0
 fi
 if [ "\$1" = "env" ] && [ "\$2" = "lean" ] && [ "\$3" = "--run" ]; then
-    mkdir -p .lake/packages/mathlib/.lake/build/lib/lean/Mathlib
-    mkdir -p .lake/packages/proofwidgets/.lake/build/js
+    mkdir -p .lake/packages/mathlib/.git .lake/packages/mathlib/.lake/build/lib/lean/Mathlib
+    mkdir -p .lake/packages/proofwidgets/.git .lake/packages/proofwidgets/.lake/build/js
+    printf 'rev-b\n' > .lake/packages/mathlib/.git/HEAD
+    printf 'pw-rev-b\n' > .lake/packages/proofwidgets/.git/HEAD
     printf 'from-fake-lake\n' > .lake/packages/mathlib/.lake/build/lib/lean/Mathlib/Marker.olean
     printf '{"trace":"fake"}\n' > .lake/packages/proofwidgets/.lake/build/js/lake.trace
     exit 0
@@ -103,19 +110,22 @@ chmod +x "$fake_lake"
 wt4="$scratch/wt cold fetch"
 (cd "$source_repo" && LAKE="$fake_lake" "$bootstrap" branch-cold-1 "$wt4" rev-b)
 [[ "$(cat "$wt4/crates/gents/proofs/.lake/packages/mathlib/.lake/build/lib/lean/Mathlib/Marker.olean")" == "from-fake-lake" ]]
+[[ "$(cat "$wt4/crates/gents/proofs/.lake/packages/mathlib/.git/HEAD")" == "rev-b" ]]
 [[ "$(wc -l < "$lake_log" | tr -d ' ')" == "2" ]]
 grep -Fx 'build Cache.Main' "$lake_log"
 grep -Fx 'env lean --run .lake/packages/mathlib/Cache/Main.lean get' "$lake_log"
 
-# Second worktree on rev-b reuses the shared cache without calling LAKE again.
+# Second worktree on rev-b reuses the shared cache seeded by the fresh fetch, not stale source_repo.
 rm -rf "$wt4/crates/gents/proofs/.lake"
 wt5="$scratch/wt warm rev-b"
 (cd "$source_repo" && LAKE=/nonexistent-lake "$bootstrap" branch-cold-2 "$wt5" rev-b)
 [[ "$(cat "$wt5/crates/gents/proofs/.lake/packages/mathlib/.lake/build/lib/lean/Mathlib/Marker.olean")" == "from-fake-lake" ]]
+[[ "$(cat "$wt5/crates/gents/proofs/.lake/packages/mathlib/.git/HEAD")" == "rev-b" ]]
 [[ "$(wc -l < "$lake_log" | tr -d ' ')" == "2" ]]
 
 # 5. Missing lake warns and exits 0 with --allow-missing-lake, and fails cleanly without it.
-rm -rf "$source_repo/.git/gents-lean-packages" "$wt4/crates/gents/proofs/.lake" "$wt5/crates/gents/proofs/.lake"
+rm -rf "$source_repo/.git/gents-lean-packages" "$source_repo/crates/gents/proofs/.lake" \
+    "$wt4/crates/gents/proofs/.lake" "$wt5/crates/gents/proofs/.lake"
 warn_out="$(LAKE=nonexistent-lake-bin "$provision" --allow-missing-lake "$wt5" 2>&1)"
 [[ "$warn_out" == *"make lean-packages"* ]]
 

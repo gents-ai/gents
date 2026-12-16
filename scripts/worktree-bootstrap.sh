@@ -28,23 +28,13 @@ for pid in $(pgrep -x cargo 2>/dev/null || true); do
     fi
 done
 
-clone_dir() {
-    src="$1"
-    dst="$2"
-    label="$3"
-    if [ ! -d "$src" ]; then
-        echo "skip: no $label to clone ($src)"
-        return 0
-    fi
-    echo "cloning $label ..."
-    if ! cp -Rc "$src" "$dst" 2>/dev/null; then
-        rm -rf "$dst"
-        echo "clonefile unavailable (cross-volume?); plain copy of $label ..." >&2
-        cp -R "$src" "$dst"
-    fi
-}
-
-clone_dir "$repo_root/target" "$dest/target" "cargo target/"
+script_dir="$(CDPATH='' cd -- "$(dirname "$0")" && pwd)"
+if [ -d "$repo_root/target" ]; then
+    echo "cloning cargo target/ ..."
+    "$script_dir/clone-tree.sh" "$repo_root/target" "$dest/target" "cargo target/"
+else
+    echo "skip: no cargo target/ to clone ($repo_root/target)"
+fi
 if [ -d "$dest/target" ]; then
     find "$dest/target" -type d \( -name deps -o -name build -o -name incremental \) -prune -o \
         -type d -name .fingerprint -prune -exec sh -c '
@@ -65,7 +55,6 @@ if [ -d "$dest/target" ]; then
         ' sh {} +
 fi
 
-script_dir="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 "$script_dir/provision-lean-packages.sh" --source-root "$repo_root" --allow-missing-lake "$dest"
 
 echo

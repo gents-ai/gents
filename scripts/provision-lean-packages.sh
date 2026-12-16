@@ -32,8 +32,9 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+script_dir="$(CDPATH='' cd -- "$(dirname "$0")" && pwd)"
 target_root="${1:-$(git rev-parse --show-toplevel)}"
-target_root="$(CDPATH= cd -- "$target_root" && pwd -P)"
+target_root="$(CDPATH='' cd -- "$target_root" && pwd -P)"
 proofs_rel="crates/gents/proofs"
 target_proofs="$target_root/$proofs_rel"
 lake_bin="${LAKE:-lake}"
@@ -52,37 +53,17 @@ for pkg in doc.get("packages") or []:
     if isinstance(pkg, dict) and pkg.get("type") != "path":
         name = pkg.get("name")
         if isinstance(name, str) and name:
-            print(name)
+            rev = pkg.get("rev") or ""
+            print(f"{name} {rev}")
 PY
 )"
 
 packages_rel="$(printf '%s\n' "$manifest_info" | sed -n '1p')"
-pkg_names="$(printf '%s\n' "$manifest_info" | sed '1d')"
+pkg_specs="$(printf '%s\n' "$manifest_info" | sed '1d')"
 
-if [ -z "$pkg_names" ]; then
+if [ -z "$pkg_specs" ]; then
     exit 0
 fi
-
-sha256_stdin() {
-    if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum | awk '{print $1}'
-    else
-        shasum -a 256 | awk '{print $1}'
-    fi
-}
-
-manifest_hash() {
-    dir="$1"
-    {
-        if [ -f "$dir/lean-toolchain" ]; then
-            printf 'lean-toolchain\n'
-            cat "$dir/lean-toolchain"
-            printf '\n'
-        fi
-        printf 'lake-manifest.json\n'
-        cat "$dir/lake-manifest.json"
-    } | sha256_stdin
-}
 
 manifests_match() {
     left="$1"
@@ -99,30 +80,23 @@ manifests_match() {
 packages_ready() {
     pkg_root="$1"
     [ -d "$pkg_root" ] || return 1
-    for pkg in $pkg_names; do
-        [ -d "$pkg_root/$pkg" ] || return 1
+    printf '%s\n' "$pkg_specs" | while IFS=' ' read -r pkg rev; do
+        [ -n "$pkg" ] || continue
+        [ -d "$pkg_root/$pkg" ] || exit 1
+        if [ -n "$rev" ]; then
+            [ -f "$pkg_root/$pkg/.git/HEAD" ] || exit 1
+            actual_rev="$(cat "$pkg_root/$pkg/.git/HEAD")"
+            [ "$actual_rev" = "$rev" ] || exit 1
+        fi
         case "$pkg" in
             mathlib)
-                [ -d "$pkg_root/mathlib/.lake/build/lib/lean/Mathlib" ] || return 1
+                [ -d "$pkg_root/mathlib/.lake/build/lib/lean/Mathlib" ] || exit 1
                 ;;
             proofwidgets)
-                [ -f "$pkg_root/proofwidgets/.lake/build/js/lake.trace" ] || return 1
+                [ -f "$pkg_root/proofwidgets/.lake/build/js/lake.trace" ] || exit 1
                 ;;
         esac
     done
-    return 0
-}
-
-clone_tree_raw() {
-    _raw_src="$1"
-    _raw_dst="$2"
-    _raw_label="$3"
-    mkdir -p "$(dirname "$_raw_dst")"
-    if ! cp -Rc "$_raw_src" "$_raw_dst" 2>/dev/null; then
-        rm -rf "$_raw_dst"
-        echo "clonefile unavailable (cross-volume?); plain copy of $_raw_label ..." >&2
-        cp -R "$_raw_src" "$_raw_dst"
-    fi
 }
 
 replace_tree_from_clone() {
@@ -132,7 +106,7 @@ replace_tree_from_clone() {
     echo "cloning $_rep_label ..."
     _rep_staged="${_rep_dst}.tmp.$$"
     rm -rf "$_rep_staged"
-    clone_tree_raw "$_rep_src" "$_rep_staged" "$_rep_label"
+    "$script_dir/clone-tree.sh" "$_rep_src" "$_rep_staged" "$_rep_label"
     rm -rf "$_rep_dst"
     mv "$_rep_staged" "$_rep_dst"
 }
@@ -143,38 +117,43 @@ seed_shared_cache() {
     if packages_ready "$_seed_cache"; then
         return 0
     fi
+    rm -rf "${_seed_cache}.tmp."*
     _seed_staged="${_seed_cache}.tmp.$$"
-    rm -rf "$_seed_staged"
-    clone_tree_raw "$_seed_src" "$_seed_staged" "shared Lean package cache"
-    if packages_ready "$_seed_cache"; then
-        rm -rf "$_seed_staged"
-    else
-        rm -rf "$_seed_cache"
-        mv "$_seed_staged" "$_seed_cache" 2>/dev/null || rm -rf "$_seed_staged"
-    fi
+    "$script_dir/clone-tree.sh" "$_seed_src" "$_seed_staged" "shared Lean package cache"
+    rm -rf "$_seed_cache"
+    mv "$_seed_staged" "$_seed_cache"
 }
 
-resolve_cache_root() {
-    if [ -n "${GENTS_LEAN_PACKAGES_CACHE_DIR:-}" ]; then
-        printf '%s\n' "$GENTS_LEAN_PACKAGES_CACHE_DIR"
-        return 0
-    fi
-    common_dir="$(git -C "$target_root" rev-parse --git-common-dir 2>/dev/null || true)"
-    if [ -n "$common_dir" ]; then
-        case "$common_dir" in
-            /*) abs_common="$common_dir" ;;
-            *) abs_common="$(CDPATH= cd -- "$target_root/$common_dir" && pwd -P)" ;;
+find_sibling_worktree() {
+    git -C "$target_root" worktree list --porcelain 2>/dev/null | while IFS= read -r line; do
+        case "$line" in
+            "worktree "*)
+                wt="${line#worktree }"
+                [ -d "$wt" ] || continue
+                wt_abs="$(CDPATH='' cd -- "$wt" && pwd -P)"
+                [ "$wt_abs" != "$target_root" ] || continue
+                wt_proofs="$wt_abs/$proofs_rel"
+                if manifests_match "$wt_proofs" "$target_proofs" && packages_ready "$wt_proofs/$packages_rel"; then
+                    printf '%s\n' "$wt_proofs"
+                    break
+                fi
+                ;;
         esac
-        printf '%s/gents-lean-packages\n' "$abs_common"
-        return 0
-    fi
-    printf '%s/.lake/gents-lean-packages-cache\n' "$target_proofs"
+    done
 }
 
-hash="$(manifest_hash "$target_proofs")"
-cache_root="$(resolve_cache_root)"
+hash="$(python3 "$script_dir/ci/gate.py" mathlib-cache-hash "$target_proofs")"
+cache_root="$(git -C "$target_root" rev-parse --path-format=absolute --git-common-dir)/gents-lean-packages"
 cache_packages="$cache_root/$hash/packages"
 dest_packages="$target_proofs/$packages_rel"
+lock_dir="$cache_root/.lock"
+
+mkdir -p "$cache_root"
+while ! mkdir "$lock_dir" 2>/dev/null; do
+    sleep 1
+done
+trap 'rmdir "$lock_dir" 2>/dev/null || true' EXIT
+trap 'rmdir "$lock_dir" 2>/dev/null || true; exit 130' INT TERM
 
 if packages_ready "$dest_packages"; then
     seed_shared_cache "$dest_packages" "$cache_packages"
@@ -183,14 +162,14 @@ if packages_ready "$dest_packages"; then
 fi
 
 if [ -n "$source_root" ]; then
-    source_root="$(CDPATH= cd -- "$source_root" && pwd -P)"
+    source_root="$(CDPATH='' cd -- "$source_root" && pwd -P)"
     source_proofs="$source_root/$proofs_rel"
     if [ "$source_proofs" != "$target_proofs" ] \
         && manifests_match "$source_proofs" "$target_proofs" \
         && packages_ready "$source_proofs/$packages_rel"; then
         if [ "$packages_rel" = ".lake/packages" ] && [ ! -d "$target_proofs/.lake" ] && [ -d "$source_proofs/.lake" ]; then
             replace_tree_from_clone "$source_proofs/.lake" "$target_proofs/.lake" "Lean proofs .lake/"
-            rm -f "$target_proofs/.lake/gents-lean-contract.lock" "$target_proofs/.lake/lakefile.olean.lock"
+            rm -f "$target_proofs/.lake/lakefile.olean.lock"
         else
             replace_tree_from_clone "$source_proofs/$packages_rel" "$dest_packages" "Lean proofs packages/"
         fi
@@ -203,24 +182,6 @@ if packages_ready "$cache_packages"; then
     replace_tree_from_clone "$cache_packages" "$dest_packages" "Lean proofs packages/ (shared cache)"
     exit 0
 fi
-
-find_sibling_worktree() {
-    git -C "$target_root" worktree list --porcelain 2>/dev/null | while IFS= read -r line; do
-        case "$line" in
-            "worktree "*)
-                wt="${line#worktree }"
-                [ -d "$wt" ] || continue
-                wt_abs="$(CDPATH= cd -- "$wt" && pwd -P)"
-                [ "$wt_abs" != "$target_root" ] || continue
-                wt_proofs="$wt_abs/$proofs_rel"
-                if manifests_match "$wt_proofs" "$target_proofs" && packages_ready "$wt_proofs/$packages_rel"; then
-                    printf '%s\n' "$wt_proofs"
-                    break
-                fi
-                ;;
-        esac
-    done
-}
 
 matched_wt="$(find_sibling_worktree)"
 if [ -n "$matched_wt" ]; then
@@ -238,15 +199,7 @@ if ! command -v "$lake_bin" >/dev/null 2>&1; then
     exit 1
 fi
 
-has_mathlib=0
-for pkg in $pkg_names; do
-    if [ "$pkg" = "mathlib" ]; then
-        has_mathlib=1
-        break
-    fi
-done
-
-if [ "$has_mathlib" -eq 1 ]; then
+if printf '%s\n' "$pkg_specs" | awk '$1 == "mathlib" { found = 1 } END { exit !found }'; then
     echo "provisioning Lean packages in $target_proofs via Cache.Main ..."
     (
         cd "$target_proofs"
