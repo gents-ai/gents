@@ -16,6 +16,7 @@ pub mod job_view;
 pub mod lifecycle_hooks;
 pub mod observe;
 pub mod operations;
+pub mod session_review;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
 pub mod triggers;

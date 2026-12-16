@@ -65,7 +65,7 @@ pub(super) async fn retain_file_changes(
     let rows = existing["data"]["ToolFileChange"]
         .as_array()
         .context("file change lookup omitted observations")?;
-    let observation_doc_id = if let [row] = rows.as_slice() {
+    let (observation_doc_id, retained) = if let [row] = rows.as_slice() {
         let mut observed = row.clone();
         let fields = observed
             .as_object_mut()
@@ -83,15 +83,17 @@ pub(super) async fn retain_file_changes(
                 && gents_session::file_contents::same_observation(&stored, changes.batch()),
             "file changes conflict with an existing observation"
         );
-        id.as_str()
+        let id = id
+            .as_str()
             .context("file observation identity is not a string")?
-            .to_owned()
+            .to_owned();
+        (id, None)
     } else {
         anyhow::ensure!(rows.is_empty(), "file changes have multiple observations");
         let stored =
             gents_session::file_contents::store(txn, &session_scope, changes.batch()).await?;
         let mut input = key;
-        input["file_changes"] = serde_json::to_value(stored)?;
+        input["file_changes"] = serde_json::to_value(&stored)?;
         let result = txn.execute_with_variables(
             "mutation($input: ToolFileChangeMutationInputArg!) { create_ToolFileChange(input: $input) { _docID } }",
             &serde_json::json!({"input": input}),
@@ -102,12 +104,13 @@ pub(super) async fn retain_file_changes(
             rows.len() == 1,
             "file capture must retain exactly one observation"
         );
-        rows[0]["_docID"]
+        let id = rows[0]["_docID"]
             .as_str()
             .context("file capture omitted its observation identity")?
-            .to_owned()
+            .to_owned();
+        (id, Some(stored))
     };
-    crate::call::lifecycle::file_inventory::retain_inventory(
+    let inventory_doc_id = crate::call::lifecycle::file_inventory::retain_inventory(
         txn,
         crate::call::lifecycle::file_inventory::Metadata::Images {
             observation_doc_id: &observation_doc_id,
@@ -118,7 +121,23 @@ pub(super) async fn retain_file_changes(
         &session_scope,
     )
     .await?;
-    Ok(())
+    let Some(stored) = retained else {
+        return Ok(());
+    };
+    gents_session::file_contents::grant_capture_readers(
+        txn,
+        &session_scope,
+        &gents_session::file_contents::CaptureDocuments {
+            observation: &observation_doc_id,
+            inventory: &inventory_doc_id,
+            contents: stored
+                .changes
+                .iter()
+                .filter_map(|change| change.content_doc_id.as_deref())
+                .collect(),
+        },
+    )
+    .await
 }
 
 /// Writes a terminal stamp that never fails the settle: a stamp over the

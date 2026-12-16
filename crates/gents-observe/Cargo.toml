@@ -26,6 +26,7 @@ gents-store.workspace = true
 gents-documents.workspace = true
 gents-inference.workspace = true
 gents-session.workspace = true
+gents-fs-runner = { path = "../gents-fs-runner" }
 acp.workspace = true
 async-trait = "0.1"
 db.workspace = true

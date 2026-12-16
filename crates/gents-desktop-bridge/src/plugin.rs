@@ -139,6 +139,8 @@ where
             tauri_commands::chat::desktop_session_live_delta,
             tauri_commands::chat::desktop_session_rows,
             tauri_commands::chat::desktop_tool_file_changes,
+            tauri_commands::chat::desktop_session_review,
+            tauri_commands::chat::desktop_review_undo,
             tauri_commands::chat::desktop_request_timeline,
             tauri_commands::chat::desktop_chat_send,
             tauri_commands::attachments::desktop_attachment_read,

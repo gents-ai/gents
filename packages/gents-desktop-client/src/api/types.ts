@@ -3,6 +3,9 @@ import type { MailboxItemObservation } from "../generated/MailboxItemObservation
 import type { MailboxItemObservationRequest } from "../generated/MailboxItemObservationRequest.js";
 import type { RequestAttachment } from "../generated/RequestAttachment.js";
 import type { ToolFileChanges } from "../generated/ToolFileChanges.js";
+import type { ReviewUndoRequest } from "../generated/ReviewUndoRequest.js";
+import type { ReviewUndone } from "../generated/ReviewUndone.js";
+import type { SessionReview } from "../generated/SessionReview.js";
 import type { ProviderRecoveryRequest } from "../generated/ProviderRecoveryRequest.js";
 import type { ProviderRecoveryPlan } from "../generated/ProviderRecoveryPlan.js";
 import type { ProviderRecoveryApply } from "../generated/ProviderRecoveryApply.js";
@@ -280,6 +283,14 @@ export type DesktopApiAdapter = {
     requestId: string;
     toolCallDocId: string;
   }) => Promise<ToolFileChanges | null>;
+  /** The edits a session's agents, and those of the sessions it started,
+   *  recorded; null when the client is not running. */
+  fetchSessionReview?: (request: {
+    nodeDid: string;
+    sessionId: string;
+  }) => Promise<SessionReview | null>;
+  /** Returns one file to the version before the edits under review. */
+  undoReviewedFile?: (request: ReviewUndoRequest) => Promise<ReviewUndone>;
   fetchSessionLiveDelta?: (
     request: SessionLiveDeltaRequest,
   ) => Promise<SessionLiveDeltaView | null>;

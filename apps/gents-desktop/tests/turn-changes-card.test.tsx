@@ -4,7 +4,7 @@ import type { ChangedFile } from "@/lib/turnChanges";
 import { resetChangesView, useShownChanges } from "@/screens/changes";
 import { TurnChanges } from "@/screens/TurnChanges";
 import type { Route } from "@/lib/router";
-import { renderRouted, testApp } from "./app-fixture";
+import { renderRouted, testApp, withFlags } from "./app-fixture";
 
 const SCOPE = { nodeDid: "did:node", sessionId: "s" };
 const file = (n: number): ChangedFile => ({
@@ -30,6 +30,19 @@ function Shown({ nodeDid }: { nodeDid: string }) {
 
 describe("a turn's change card", () => {
   afterEach(resetChangesView);
+
+  it("offers a review only where reviewing agent changes is turned on", () => {
+    const show = () =>
+      renderRouted(testApp(), { name: "sessions" } as Route, () => (
+        <TurnChanges scope={SCOPE} turn="t" files={[file(1)]} />
+      ));
+    const review = () => screen.queryByRole("button", { name: /^Review$/ });
+    show().unmount();
+    expect(review()).toBeNull();
+    withFlags({ "review-changes": true });
+    show();
+    expect(review()).not.toBeNull();
+  });
 
   it("lists a few files and opens the panel for the rest", () => {
     const files = Array.from({ length: 7 }, (_, i) => file(i));

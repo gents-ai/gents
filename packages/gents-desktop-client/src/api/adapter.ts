@@ -106,6 +106,12 @@ export function createDesktopApiAdapter(
         requestId: request.requestId,
         toolCallDocId: request.toolCallDocId,
       }),
+    fetchSessionReview: (request) =>
+      invokeDesktop("desktop_session_review", {
+        nodeDid: request.nodeDid,
+        sessionId: request.sessionId,
+      }),
+    undoReviewedFile: (request) => invokeDesktop("desktop_review_undo", { request }),
     fetchSessionLiveDelta: (request) =>
       invokeDesktop("desktop_session_live_delta", { request }),
     sendChatMessage: (request) =>

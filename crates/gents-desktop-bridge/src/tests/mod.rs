@@ -10,4 +10,5 @@ mod operations_job_control;
 mod session_goal_observation;
 mod session_live_tail;
 mod session_provenance;
+mod session_review;
 pub mod support;

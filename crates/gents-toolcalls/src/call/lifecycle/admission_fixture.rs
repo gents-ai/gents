@@ -262,8 +262,8 @@ impl PublishedAdmission {
 }
 
 /// Grants the runtime Node `reader` on every file-inventory projection of
-/// `session_id`, as the projections' owning Agent. Publication grants no
-/// reader relation; the source-local loader reads as the runtime Node.
+/// `session_id`, as the projections' owning Agent. Publication grants only the
+/// people behind the request; the source-local loader reads as the runtime Node.
 pub async fn grant_runtime_projection_readers(
     agent: &gents_store::config_client::ConfigAccess,
     node_did: &str,

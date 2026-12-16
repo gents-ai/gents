@@ -72,6 +72,8 @@ const COMMANDS: &[&str] = &[
     "desktop_session_live_delta",
     "desktop_session_rows",
     "desktop_tool_file_changes",
+    "desktop_session_review",
+    "desktop_review_undo",
     "desktop_request_timeline",
     "desktop_chat_send",
     "desktop_attachment_read",
