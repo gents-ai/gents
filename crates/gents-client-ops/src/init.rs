@@ -2348,6 +2348,53 @@ mod tests {
     }
 
     #[test]
+    fn the_engineer_asks_a_blocking_question_with_ask() {
+        let prompt = gents_core_packs::engineer_prompt();
+        assert!(
+            prompt.contains("If blocked on the user, ask with `ask`."),
+            "{prompt}"
+        );
+        assert!(!prompt.contains("`mailbox` item"), "{prompt}");
+        let mut tools = tools_for_package(
+            "did:key:node",
+            "tools-id",
+            ToolPackageArg::Minimal,
+            None,
+            false,
+            Vec::new(),
+        );
+        let (mailbox_surface, own_target) =
+            gents_tools::builtin::self_config::engineer_defaults::engineer_tools(
+                &mut tools,
+                "did:key:node",
+                "did:key:agent",
+                false,
+            );
+        let surface = gents_tools::surface::AgentToolSurfaceConfig::from_tools_documents(
+            "did:key:agent",
+            &tools,
+            &[mailbox_surface],
+            &[own_target],
+            &gents_tools::surface::ToolCeiling::readonly(),
+            Vec::new(),
+        )
+        .expect("engineer surface config resolves")
+        .resolve_with_agent_tools_for_runtime_availability(
+            gents_tools::surface::RuntimeToolAvailability::from_online_mcp_services(
+                Vec::<String>::new(),
+            ),
+            gents_documents::AgentToolConfig::default(),
+        );
+        let names = surface.tool_names();
+        for tool in [
+            gents_protocol::tool_names::ASK_TOOL_NAME,
+            gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME,
+        ] {
+            assert!(names.iter().any(|name| name == tool), "{tool}: {names:?}");
+        }
+    }
+
+    #[test]
     fn default_engineer_and_init_packages_enable_memory_and_allow_opt_out() {
         for package in [
             ToolPackageArg::Minimal,
