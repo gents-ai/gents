@@ -72,5 +72,7 @@ export function createConfigActions({
     testToolService: (
       request: ToolServiceTestRequest,
     ): Promise<ToolServiceTestResult> => api.testToolService(request),
+    readSkillFile: (request: Parameters<DesktopApiAdapter["readSkillFile"]>[0]) =>
+      api.readSkillFile(request),
   };
 }
