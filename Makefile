@@ -98,8 +98,8 @@ help:
 	@echo
 	@echo "Worktrees:"
 	@echo "  make worktree BRANCH=<branch> [DIR=<dest>] [BASE=<ref>]"
-	@echo "                             Create a worktree with target/ and proofs/.lake"
-	@echo "                             cloned from this checkout (APFS clonefile)"
+	@echo "                             Create a worktree with target/ and Lean packages"
+	@echo "  make lean-packages         Provision Lean packages for this checkout"
 
 .PHONY: sweep
 sweep:
@@ -110,6 +110,10 @@ sweep:
 worktree:
 	@test -n "$(BRANCH)" || { echo "usage: make worktree BRANCH=<branch> [DIR=<dest>] [BASE=<ref>]" >&2; exit 2; }
 	@WORKTREE_DIR="$(DIR)" WORKTREE_BASE="$(BASE)" scripts/worktree-bootstrap.sh "$(BRANCH)"
+
+.PHONY: lean-packages
+lean-packages:
+	scripts/lean-packages.sh
 
 .PHONY: build build-cli build-desktop build-desktop-ui build-android-apk
 build:
@@ -496,6 +500,7 @@ gate-run:
 gate-selftest:
 	python3 scripts/ci/test_gate.py
 	bash scripts/tests/macos-linker-cache.test.sh
+	bash scripts/tests/lean-packages.test.sh
 	python3 scripts/test-check-ios-provisioning.py
 
 .PHONY: tla-traces

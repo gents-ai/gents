@@ -2,6 +2,7 @@
 set -eu
 
 branch="${1:?usage: worktree-bootstrap.sh <branch> [dest-dir] [base-ref]}"
+script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 repo_root="$(git rev-parse --show-toplevel)"
 
 slug="$(printf '%s' "$branch" | sed -E 's#^(fix|feat|feature|docs|perf|chore|agent)/##; s#/#-#g')"
@@ -65,11 +66,8 @@ if [ -d "$dest/target" ]; then
         ' sh {} +
 fi
 
-proofs="crates/gents/proofs"
-if cmp -s "$repo_root/$proofs/lake-manifest.json" "$dest/$proofs/lake-manifest.json" 2>/dev/null; then
-    clone_dir "$repo_root/$proofs/.lake" "$dest/$proofs/.lake" "Lean proofs .lake/"
-else
-    echo "skip: lake-manifest.json differs (or missing); not cloning .lake — lake build will repopulate"
+if [ -f "$dest/crates/gents/proofs/lake-manifest.json" ]; then
+    "$script_dir/lean-packages.sh" "$dest"
 fi
 
 echo

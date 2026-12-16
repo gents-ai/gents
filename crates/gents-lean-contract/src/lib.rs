@@ -412,6 +412,34 @@ fn run_lake_build_target_unlocked(
     unreachable!("lake build retry loop should return or bail")
 }
 
+fn ensure_lean_packages(proofs_dir: &Path) -> Result<()> {
+    let manifest_path = proofs_dir.join("lake-manifest.json");
+    let Ok(raw_manifest) = std::fs::read_to_string(&manifest_path) else {
+        return Ok(());
+    };
+    let manifest: serde_json::Value = serde_json::from_str(&raw_manifest)
+        .with_context(|| format!("parsing {}", manifest_path.display()))?;
+    let Some(packages) = manifest
+        .get("packages")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+    let packages_dir = proofs_dir.join(".lake/packages");
+    let missing: Vec<&str> = packages
+        .iter()
+        .filter_map(|package| package.get("name").and_then(serde_json::Value::as_str))
+        .filter(|name| !packages_dir.join(name).is_dir())
+        .collect();
+    anyhow::ensure!(
+        missing.is_empty(),
+        "Lean packages are missing from {}: {}. Run `make lean-packages` from the checkout root.",
+        packages_dir.display(),
+        missing.join(", ")
+    );
+    Ok(())
+}
+
 fn run_lake_build_unlocked(project: &ContractProject) -> Result<()> {
     let ContractProject {
         proofs_dir,
@@ -419,6 +447,7 @@ fn run_lake_build_unlocked(project: &ContractProject) -> Result<()> {
         exe_target,
         ..
     } = project;
+    ensure_lean_packages(proofs_dir)?;
     if run_lake_build_target_unlocked(proofs_dir, exe_target, true).is_ok() {
         return Ok(());
     }
@@ -564,7 +593,6 @@ fn is_retryable_lake_build_failure(stdout: &str, stderr: &str) -> bool {
     let combined = format!("{stdout}\n{stderr}");
     combined.contains("external command 'git' exited with code 128")
         || combined.contains("failed to fetch GitHub release")
-        || combined.contains("ProofWidgets not up-to-date")
 }
 
 pub fn run_contract_generator(proofs_dir: &Path) -> Result<String> {
@@ -758,6 +786,7 @@ fn run_lake_build_with(
 }
 
 fn prepare_generator_unlocked(proofs_dir: &Path, target: &str) -> Result<()> {
+    ensure_lean_packages(proofs_dir)?;
     let mut command = Command::new("lake");
     command
         .args(["build", target])
@@ -1585,6 +1614,40 @@ mod tests {
         })();
         std::fs::remove_dir_all(root)?;
         result
+    }
+
+    #[test]
+    fn missing_lean_packages_fail_once_with_the_repair_command() -> Result<()> {
+        let root = unique_temp_dir("missing-packages");
+        let result = (|| {
+            std::fs::write(
+                root.join("lake-manifest.json"),
+                r#"{"packages":[{"name":"mathlib"}]}"#,
+            )?;
+            let error = run_lake_build(&root).expect_err("missing package must be refused");
+            let message = format!("{error:#}");
+            assert!(message.contains("Lean packages are missing"));
+            assert!(message.contains("mathlib"));
+            assert!(message.contains("make lean-packages"));
+
+            std::fs::create_dir_all(root.join(".lake/packages/mathlib"))?;
+            assert!(ensure_lean_packages(&root).is_ok());
+            Ok(())
+        })();
+        std::fs::remove_dir_all(root)?;
+        result
+    }
+
+    #[test]
+    fn proofwidgets_staleness_is_not_retried_as_a_transient_lake_failure() {
+        assert!(!is_retryable_lake_build_failure(
+            "",
+            "error: ProofWidgets not up-to-date. Please run `lake exe cache get`"
+        ));
+        assert!(is_retryable_lake_build_failure(
+            "",
+            "external command 'git' exited with code 128"
+        ));
     }
 
     #[test]

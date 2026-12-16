@@ -18,6 +18,15 @@ away from their Rust owner, with the reason), and `canonicalOutputMap` checks
 `contracts/canonical-output-map-*.json`. A module under `Proofs/` with its own
 `main` is listed in `proofRoots`.
 
+`make worktree` provisions `.lake/packages` through `scripts/lean-packages.sh`,
+which keeps a shared cache keyed by `lean-toolchain` and `lake-manifest.json`
+under `LEAN_CACHE_ROOT` (default `~/.cache/gents-lean`). Run `make lean-packages`
+to repair package output in an existing checkout. A cold cache fetches the
+pinned packages once with `lake --verbose build Cache.Main`, then runs Mathlib's
+`Cache/Main.lean` with `lake env lean --run` rather than `lake exe cache get`.
+Lean 4.18's bundled LLVM 15 `ld64.lld` omits `SG_READ_ONLY` on `__DATA_CONST`,
+which macOS 26+ dyld rejects; this is an upstream toolchain issue.
+
 ## Proof map
 
 Each layer directory under `Proofs/` specifies one crate layer (the JSON above
