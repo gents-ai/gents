@@ -50,6 +50,7 @@ describe("inference setup persistence", () => {
         effectiveEndpoint: existing.endpoint!,
       },
       model: "new-model",
+      profileName: "Workstation",
       recommendation,
       settings: {
         contextWindow: "",
@@ -68,6 +69,10 @@ describe("inference setup persistence", () => {
       plan.profileId,
     );
     expect(plan.document.inference_backends![0]!.max_concurrent).toBe(8);
+    expect(plan.document.inference_profiles![0]).toMatchObject({
+      display_name: "Workstation",
+      model_name: "new-model",
+    });
     expect(deployment).toEqual(before);
   });
 
@@ -289,7 +294,10 @@ describe("inference setup persistence", () => {
       }),
     ]);
     expect(plan.document.inference_profiles).toEqual([
-      expect.objectContaining({ model_name: "GLM-5.3-Flash-NVFP4" }),
+      expect.objectContaining({
+        display_name: "Local server · GLM-5.3-Flash-NVFP4",
+        model_name: "GLM-5.3-Flash-NVFP4",
+      }),
     ]);
     expect(plan.document.inference_sampling).toEqual([
       expect.objectContaining({ temperature: 1, top_p: 0.95 }),
@@ -344,4 +352,36 @@ it("binds the chosen model to the default agent without changing other agents", 
       plan.document.agents?.some((agent) => agent.agent_did === other.agent_did),
     ).toBe(false);
   expect(deployment).toEqual(original);
+});
+
+it("preserves an existing profile name when selecting a different model", () => {
+  const deployment = structuredClone(fixtureDeployment);
+  deployment.inferenceBackends = [deployment.inferenceBackends[0]!];
+  deployment.inferenceProfiles = [deployment.inferenceProfiles[0]!];
+  const existing = deployment.inferenceProfiles[0]!;
+  const plan = buildInferenceSetupPlan({
+    deployment,
+    purpose: "select-model",
+    provider: "local",
+    apiKey: "",
+    oauth: false,
+    discovery: {
+      ...discovery,
+      effectiveEndpoint: deployment.inferenceBackends[0]!.endpoint!,
+    },
+    model: "chosen-model",
+    recommendation,
+    settings: {
+      contextWindow: "",
+      maxOutputTokens: "",
+      temperature: "1",
+      topP: "0.95",
+      reasoningEffort: "",
+      maxConcurrent: "1",
+    },
+  });
+  expect(plan.profileId).toBe(existing.profile_id);
+  expect(plan.document.inference_profiles?.[0]?.display_name).toBe(
+    existing.display_name,
+  );
 });

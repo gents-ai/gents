@@ -51,6 +51,11 @@ def cases : List Case := [
   { name := "voice-note-only-falls-back-to-capture", raw := "",
     fallback := "[voice-note] this is spoken\n   ",
     captures := [capture "Inspect voice dictionary"] },
+  { name := "dsml-tool-call-falls-back",
+    raw := "<｜DSML｜function_calls>\n<｜DSML｜invoke name=\"read\">\n</｜DSML｜function_calls>",
+    fallback := "[task x4024] NOTE: an earlier run did part of this task" },
+  { name := "dsml-after-prose-falls-back", raw := "Fix login\n<｜DSML｜ calls>", fallback := "Repair the login flow" },
+  { name := "dsml-stored-title-display", raw := "<｜DSML｜ calls>" },
   { name := "voice-note-inline-preserved", raw := "",
     fallback := "Explain [voice-note] handling" }
 ]

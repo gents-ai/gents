@@ -7,6 +7,7 @@ import type {
   InferenceProviderOption,
   ProviderAccountView,
 } from "./types.js";
+import { defaultInferenceProfileName } from "./inferenceSetup.js";
 
 import {
   PROVIDER_CREDENTIAL_KIND,
@@ -40,6 +41,8 @@ type ModelChoice = {
   recommendation: InferenceModelRecommendation | null;
   settings: InferenceSettingsDraft | null;
   customize: boolean;
+  profileName: string;
+  profileNameEdited: boolean;
 };
 
 export type SetupForm = {
@@ -97,7 +100,8 @@ export type SetupEvent =
   | { type: "settingsEdited"; settings: InferenceSettingsDraft }
   | { type: "customizeToggled"; expanded: boolean }
   | { type: "searchEdited"; search: string }
-  | { type: "pickerOpened" };
+  | { type: "pickerOpened" }
+  | { type: "profileNameEdited"; name: string };
 
 export function initialSetupForm(fixedProvider?: ProviderId): SetupForm {
   return {
@@ -126,8 +130,16 @@ export function initialSetupForm(fixedProvider?: ProviderId): SetupForm {
       recommendation: null,
       settings: null,
       customize: false,
+      profileName: "",
+      profileNameEdited: false,
     },
   };
+}
+
+export function setupProfileName(model: SetupForm["model"]): string {
+  if (model.profileNameEdited) return model.profileName;
+  if (!model.discovery || !model.name.trim()) return "";
+  return defaultInferenceProfileName(model.discovery.backendName, model.name);
 }
 
 const modelCleared = (model: ModelChoice): ModelChoice => ({
@@ -138,6 +150,8 @@ const modelCleared = (model: ModelChoice): ModelChoice => ({
   recommendation: null,
   settings: null,
   customize: false,
+  profileName: "",
+  profileNameEdited: false,
 });
 
 const asked = (form: SetupForm, provider: ProviderId) => ({
@@ -335,6 +349,15 @@ export function setupFormReducer(
       return { ...form, model: { ...form.model, search: event.search } };
     case "pickerOpened":
       return { ...form, model: { ...form.model, pickerOpen: true } };
+    case "profileNameEdited":
+      return {
+        ...form,
+        model: {
+          ...form.model,
+          profileName: event.name,
+          profileNameEdited: true,
+        },
+      };
   }
 }
 

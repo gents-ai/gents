@@ -33,6 +33,7 @@ import {
   connectionDefaults,
   initialSetupForm,
   oauthProviderFor,
+  setupProfileName,
   setupFormReducer,
   type ConnectionDraft,
   type ProviderId,
@@ -386,6 +387,7 @@ export function InferenceSetup({
       accountRef: oauthAccountRef,
       discovery,
       model,
+      profileName: setupProfileName(form.model).trim(),
       recommendation: selectedRecommendation,
       settings,
     });
@@ -410,6 +412,7 @@ export function InferenceSetup({
   const waitForSelectedAgent = async (
     profileId: string,
     defaultAgentDid: string | null,
+    profileName: string,
   ) => {
     const deadline = Date.now() + SAVE_CONFIRMATION_TIMEOUT_MS;
     while (Date.now() < deadline) {
@@ -433,6 +436,7 @@ export function InferenceSetup({
       );
       const savedSelection =
         savedProfile?.model_name === model.trim() &&
+        savedProfile?.display_name === profileName &&
         (savedProfile?.reasoning_effort ?? null) ===
           (settings?.reasoningEffort || null) &&
         savedBackend?.providerKind === discovery?.providerKind &&
@@ -449,8 +453,14 @@ export function InferenceSetup({
   const saveInference = async () => {
     dispatch({ type: "opStarted", op: "save" });
     try {
+      const profileName = setupProfileName(form.model).trim();
+      if (!profileName) throw new Error("Profile name is required");
       const { profileId, defaultAgentDid } = await persistInference();
-      const snapshot = await waitForSelectedAgent(profileId, defaultAgentDid);
+      const snapshot = await waitForSelectedAgent(
+        profileId,
+        defaultAgentDid,
+        profileName,
+      );
       onDone(snapshot);
     } catch (cause) {
       dispatch({ type: "failed", error: setupErrorMessage(cause) });

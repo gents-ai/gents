@@ -32,20 +32,18 @@ describe("native command async invariants", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("only blocks runtime startup on its dedicated background thread", () => {
+  it("runs runtime startup on the desktop edge without blocking Tauri", () => {
     const source = readFileSync(STARTUP_SOURCE, "utf8");
     const tauriOccurrences = source.match(/tauri::async_runtime::block_on/g) ?? [];
     const edgeOccurrences = source.match(/desktop_edge\(\)\.block_on/g) ?? [];
 
     expect(tauriOccurrences).toHaveLength(0);
-    expect(edgeOccurrences).toHaveLength(1);
+    expect(edgeOccurrences).toHaveLength(0);
     expect(source).toContain(
       "ClientRuntime::start_with_paths_reporting_stages(paths, options, stage_tx)",
     );
     expect(source).toContain("start_client_core_async");
-    expect(source).toContain("std::thread::Builder::new()");
-    expect(source).toContain('.name("desktop-client-start".to_string())');
-    expect(source).toContain(".spawn(move || {");
+    expect(source).toContain("desktop_edge().spawn(async move {");
     const coordinator = readFileSync(
       join(COMMANDS_DIR, "lifecycle", "single_flight.rs"),
       "utf8",
