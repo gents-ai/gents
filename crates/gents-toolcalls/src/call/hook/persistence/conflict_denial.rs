@@ -99,24 +99,47 @@ impl DefraSessionHook {
         if let Some(reason) = self.refusal_limit_reached(call, error) {
             return ToolCallHookAction::Terminate { reason };
         }
+        if let Err(settle_error) = self.settle_refusal(call, &payload).await {
+            tracing::error!(%settle_error, tool_call_id = call.internal_call_id, "a refused tool call's row could not be settled");
+            return ToolCallHookAction::Terminate {
+                reason: format!("a refused tool call could not be settled: {settle_error}"),
+            };
+        }
+        self.skip_tool_result(call.tool_name, payload)
+    }
+
+    async fn settle_refusal(&self, call: &RefusedCall<'_>, payload: &str) -> anyhow::Result<()> {
         if let Some(accepted) = call.accepted {
-            let settled = self
+            return self
                 .settle_row(
                     &accepted.tool_call_doc_id,
                     &accepted.actor,
                     &accepted.session_id,
                     |row| row.bind_agent_signer(accepted.agent_signer.clone()),
-                    &payload,
+                    payload,
                 )
                 .await;
-            if let Err(settle_error) = settled {
-                tracing::error!(%settle_error, tool_call_doc_id = %accepted.tool_call_doc_id, "a refused tool call's row could not be settled");
-                return ToolCallHookAction::Terminate {
-                    reason: format!("a refused tool call could not be settled: {settle_error}"),
-                };
-            }
         }
-        self.skip_tool_result(call.tool_name, payload)
+        let effect = self
+            .effect_lifecycles
+            .lock()
+            .await
+            .get(call.internal_call_id)
+            .cloned();
+        let Some(effect) = effect else {
+            return Ok(());
+        };
+        let doc_id = effect
+            .doc_id()
+            .ok_or_else(|| anyhow::anyhow!("refused plugin child has no physical identity"))?;
+        self.settle_row(
+            doc_id,
+            effect.actor(),
+            effect.session_id(),
+            |row| row.inherit_signer(&effect),
+            payload,
+        )
+        .await
     }
 
     /// Counts a refusal toward the consecutive limit (Lean `refusalsExhausted`); the reason
@@ -305,6 +328,59 @@ mod tests {
     #[nuclei::test]
     async fn a_settled_row_stays_as_it_is() {
         assert_eq!(settled(true, true).await.1, ToolCallState::Completed);
+    }
+
+    #[nuclei::test]
+    async fn an_abandoned_dispatch_settles_a_pending_plugin_child_before_it_is_skipped() {
+        use gents_loop::SessionHook;
+
+        let (
+            PublishedAdmission {
+                node,
+                node_did,
+                tool,
+                ..
+            },
+            _request_owner,
+        ) = crate::call::lifecycle::admission_fixture::published_admission_with_owner(
+            PublishedAdmissionOptions {
+                name: "refused-plugin-child".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let hook = DefraSessionHook::with_identity(node, &node_did, FailurePolicy::default());
+        hook.set_active_request_binding(None, None, tool.requester_did().map(str::to_owned))
+            .await;
+        hook.in_flight_lifecycles
+            .lock()
+            .await
+            .insert("parent".into(), tool);
+        let child = hook
+            .admit_tool_effect(
+                "parent",
+                1,
+                "tool",
+                "{}",
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .unwrap();
+        let error = anyhow::Error::from(gents_store::config_client::abandoned_write_for_test(
+            gents_store::config_client::AbandonedWrite::NotCommitted,
+        ));
+        let call = RefusedCall {
+            tool_name: "tool",
+            internal_call_id: &child,
+            accepted: None,
+        };
+        let action = tool_persistence_action(ToolPersistenceStage::BeforeEffect, &error);
+        assert!(matches!(
+            hook.refuse_call(action, &call, &error).await,
+            ToolCallHookAction::Skip { .. }
+        ));
+        hook.finish_tool_effect(&child, None).await.unwrap();
     }
 
     #[nuclei::test]
