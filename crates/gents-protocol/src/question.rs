@@ -1,5 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+/// The version of the core question contract: the `ask` tool, `Question` and
+/// `QuestionAnswer`, and a reply naming a question as its source.
+pub const QUESTION_CONTRACT_VERSION: u32 = 1;
+pub const STATUS_QUESTION_CONTRACT_FIELD: &str = "question_contract_version";
 pub const QUESTION_MIN_OPTIONS: usize = 2;
 pub const QUESTION_MAX_OPTIONS: usize = 4;
 

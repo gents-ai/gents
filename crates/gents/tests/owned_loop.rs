@@ -549,35 +549,27 @@ async fn composed_children_outlast_the_guest_clock_and_fail_without_ending_the_p
 }
 
 #[nuclei::test]
-async fn a_plugin_call_reaches_a_built_in_tool() {
+async fn a_plugin_call_reaches_ask() {
     let (db, hook, writer, mut lifecycle) = owned_test_hook_with_identity().await;
     let node = db.node.clone();
-    let identity = db.node_identity.clone();
-    let owner = identity.did().to_owned();
+    let owner = db.node_identity.did().to_owned();
     let binding = gents_inference::test_support::install_test_agent(&node, &owner, "general").await;
-    let agent_did = binding.agent_did.clone();
-    let grants = gents_tools::surface::SelfConfigToolConfig {
-        enabled: true,
-        agent_did: agent_did.clone(),
-        categories: ["profile".to_string()].into_iter().collect(),
-        preview: true,
-        no_lockout: false,
-        ..Default::default()
-    };
-    let mut tools = gents_tools::builtin::self_config::build_self_config_tools(
-        std::sync::Arc::default(),
+    let runtime = gents_store::test_support::held_runtime_identity(&owner);
+    let agent = gents_store::identity::resolve_agent_identity(&runtime, &binding).unwrap();
+    let access = gents_store::config_client::ConfigAccess::local_managed_agent(
         node.clone(),
-        owner,
-        Some(identity),
-        &grants,
-        Arc::new(gents_plugin_exec::executor::PluginExecutor::default()),
-        Arc::new(gents_observe::triggers::task_run::TaskRuns),
-    );
+        identity::Did::new(agent.did()).unwrap(),
+        agent.as_ref(),
+    )
+    .unwrap();
+    let mut tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(
+        gents_session::session::question::AskTool::new(node.clone(), access.clone()),
+    )];
     let request = serde_json::json!({"tool_calls": {"requests": [
-        {"id": "built_in", "tool_name": "config", "arguments": {
-            "argv": ["profile", "preview"],
-            "set": {"display_name": "Probe"},
-            "options": {"agent": &agent_did}}},
+        {"id": "built_in", "tool_name": "ask", "arguments": {
+            "title": "Probe",
+            "question": {"prompt": "Which?", "options": [
+                {"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}}},
         {"id": "absent", "tool_name": "absent", "arguments": {}}]}});
     let (home, record) = gents_pack::plugin::test_fixtures::installed_plugin(
         &gents_pack::plugin::test_fixtures::asking_plugin_wat(
@@ -603,13 +595,31 @@ async fn a_plugin_call_reaches_a_built_in_tool() {
     )
     .unwrap();
     tools.push(Box::new(plugin));
+    let claimed = lifecycle.request().clone();
+    let tools = gents_loop::tool::bind_request_tools(
+        Arc::new(tools),
+        gents_loop::tool::ToolRequestContext {
+            request_id: claimed.request_id.clone(),
+            request_doc_id: claimed.doc_id.clone(),
+            node_did: claimed.node_did.clone(),
+            agent_did: agent.did().to_owned(),
+            session_id: claimed.session_id.clone(),
+            caused_by_source_doc_id: None,
+            admitted_client: Some(gents_loop::tool::AdmittedClientContext {
+                signer_did: owner.clone(),
+                request_doc_id: claimed.doc_id.clone(),
+                session_doc_id: String::new(),
+                agent_doc_id: String::new(),
+            }),
+        },
+    );
     let collected = Box::pin(collect_owned_scripted_stream(
         run_loop_stream(
             scripted(plugin_call_then_text_turns()),
             Some(hook.clone()),
             TaggedMessage::unassociated(Message::user("compose")),
             Vec::new(),
-            Arc::new(tools),
+            tools,
             owned_config_for(4, &lifecycle),
         ),
         &hook,
@@ -620,23 +630,37 @@ async fn a_plugin_call_reaches_a_built_in_tool() {
     .await;
     assert!(collected.error.is_none(), "{:?}", collected.error);
     let output: serde_json::Value = serde_json::from_str(&collected.tool_results[0]).unwrap();
-    assert!(
-        output["tool_results"]["built_in"].get("result").is_some(),
-        "{output}"
-    );
     let refusal = gents_loop::tool_policy::presentation::AdmissionRefusal::Unavailable {
         name: "absent".into(),
     }
     .to_string();
+    let asked = &output["tool_results"]["built_in"]["result"];
+    assert_eq!(asked["outcome"], "asked", "{output}");
+    let filed = access
+        .read(
+            &gents_protocol::document_query::Query::select(
+                gents_protocol::document_query::Selection::all()
+                    .field(gents_protocol::document_query::fields::question::DOC_ID),
+            )
+            .render(),
+        )
+        .await
+        .unwrap();
+    let filed: Vec<gents_protocol::row::QuestionRow> =
+        serde_json::from_value(filed["data"]["Question"].clone()).unwrap();
+    let [question] = filed.as_slice() else {
+        panic!("one question filed: {filed:?}")
+    };
+    assert_eq!(question.addressee_did, owner);
+    assert_eq!(asked["question"]["doc_id"], question.doc_id);
     assert!(
         output["tool_results"]["absent"]["error"]
             .as_str()
             .is_some_and(|error| error.contains(&refusal)),
         "{output}"
     );
-    let rows = tool_call_rows_named(&lifecycle.access().unwrap(), "config").await;
+    let rows = tool_call_rows_named(&lifecycle.access().unwrap(), "ask").await;
     assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0]["lifecycle_state"], "completed", "{rows:?}");
     node.shutdown().await.expect("node shutdown");
 }
 
