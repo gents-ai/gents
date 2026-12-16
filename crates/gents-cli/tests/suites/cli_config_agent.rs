@@ -91,6 +91,23 @@ async fn agent_create_clone_disable_round_trip_and_enriched_show() -> Result<()>
         &["config", "agent", "show", &agent_did, "--graphql", &graphql],
     )?;
     assert_eq!(source_show["resolved"]["preset_name"], "write");
+    let execution_id = source_show
+        .pointer("/resolved/profile/execution_id")
+        .and_then(Value::as_str)
+        .context("init profile missing execution_id")?;
+    assert_eq!(
+        source_show
+            .pointer("/resolved/execution/execution_id")
+            .and_then(Value::as_str),
+        Some(execution_id),
+        "agent show must name the execution bound to its selected profile"
+    );
+    assert_eq!(
+        source_show
+            .pointer("/resolved/execution/display_name")
+            .and_then(Value::as_str),
+        Some("Default")
+    );
     let mut source_tools = source_show["resolved"]["tools"].clone();
     source_tools["self_config"] = serde_json::json!({"enable_self_config": true, "self_config_categories": ["agent", "tools", "profile"], "self_config_preview": true});
     let tools_file = home_dir.join("source-self-config.json");
@@ -207,6 +224,13 @@ async fn agent_create_clone_disable_round_trip_and_enriched_show() -> Result<()>
     assert_eq!(
         restored["resolved"]["tools"]["self_config"]["enable_self_config"],
         true
+    );
+    assert_eq!(
+        restored
+            .pointer("/resolved/execution/execution_id")
+            .and_then(Value::as_str),
+        Some(execution_id),
+        "a clone sharing the profile also shares the execution it names"
     );
     let mut expected = before["resolved"]["tools"].clone();
     expected["self_config"] = source_tools["self_config"].clone();
