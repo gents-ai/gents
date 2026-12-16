@@ -377,6 +377,8 @@ pub fn supports_sampling_seed(provider: BackendProviderKind, wire: OpenAiWireApi
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MaxTurnsProvenance {
+    /// A request's own `max_turns`, admitted because it narrowed the ceiling.
+    Request,
     Default,
     ExecutionProfile,
     BuilderOverride,
@@ -385,6 +387,9 @@ pub enum MaxTurnsProvenance {
 impl MaxTurnsProvenance {
     pub fn describe(self) -> &'static str {
         match self {
+            MaxTurnsProvenance::Request => {
+                "max_turns was requested by this request and narrows what the agent configures; a request can lower this ceiling but never raise it"
+            }
             MaxTurnsProvenance::Default => {
                 "no max_turns is configured for this agent; this is the built-in default — raise it by setting max_turns on the InferenceExecution document bound to the agent's inference profile (see config [\"help\",\"execution\"])"
             }
@@ -412,6 +417,47 @@ fn resolve_max_turns(configured: Option<i64>) -> Result<ResolvedMaxTurns> {
     };
     let value = positive_inference_limit(configured, DEFAULT_MAX_TURNS, "max_turns")?;
     Ok(ResolvedMaxTurns { value, provenance })
+}
+
+/// The turn budget one request runs under and where it came from, decided once
+/// so enforcement and the report of who set it cannot disagree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TurnBudget {
+    pub turns: usize,
+    pub provenance: MaxTurnsProvenance,
+}
+
+/// Lean `CompletionBudget.resolve`: absence inherits the agent's ceiling, a
+/// lower request narrows it, a higher request is clamped because the ceiling is
+/// a ceiling rather than a default, and zero admits no dispatch at all, so a
+/// request asking for it is refused instead of run to an empty result.
+pub fn request_turn_budget(
+    requested: Option<u32>,
+    ceiling: ResolvedMaxTurns,
+) -> Result<TurnBudget> {
+    let Some(requested) = requested else {
+        return Ok(TurnBudget {
+            turns: ceiling.value,
+            provenance: ceiling.provenance,
+        });
+    };
+    let requested = usize::try_from(requested).context("requested max_turns is out of range")?;
+    if requested == 0 {
+        anyhow::bail!(
+            "requested max_turns must be positive: a budget of no turn admits no dispatch"
+        );
+    }
+    Ok(if requested <= ceiling.value {
+        TurnBudget {
+            turns: requested,
+            provenance: MaxTurnsProvenance::Request,
+        }
+    } else {
+        TurnBudget {
+            turns: ceiling.value,
+            provenance: ceiling.provenance,
+        }
+    })
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -930,6 +976,69 @@ mod tests {
         DEFAULT_DEADLINE_DURATION_SECS, DEFAULT_STREAM_LIVENESS_TIMEOUT_SECS,
     };
     use gents_store::identity::KeyIdentity;
+
+    /// The family names provenances the way the owner does, which stays stable
+    /// while the Rust enum keeps its longer names, so the replay maps both ways
+    /// instead of renaming either to fit the other.
+    #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum ModelProvenance {
+        Request,
+        Execution,
+        Builder,
+        Default,
+    }
+
+    impl From<MaxTurnsProvenance> for ModelProvenance {
+        fn from(provenance: MaxTurnsProvenance) -> Self {
+            match provenance {
+                MaxTurnsProvenance::Request => ModelProvenance::Request,
+                MaxTurnsProvenance::ExecutionProfile => ModelProvenance::Execution,
+                MaxTurnsProvenance::BuilderOverride => ModelProvenance::Builder,
+                MaxTurnsProvenance::Default => ModelProvenance::Default,
+            }
+        }
+    }
+
+    impl From<ModelProvenance> for MaxTurnsProvenance {
+        fn from(provenance: ModelProvenance) -> Self {
+            match provenance {
+                ModelProvenance::Request => MaxTurnsProvenance::Request,
+                ModelProvenance::Execution => MaxTurnsProvenance::ExecutionProfile,
+                ModelProvenance::Builder => MaxTurnsProvenance::BuilderOverride,
+                ModelProvenance::Default => MaxTurnsProvenance::Default,
+            }
+        }
+    }
+
+    /// The one place the owner's budget rule meets the resolved agent: every
+    /// case it emits, run through the entry point enforcement reads.
+    #[test]
+    fn generated_request_turn_budget_matches_the_lean_owner() {
+        use gents_lean_vocab::families::completion_budget_turn_budget as family;
+
+        family::replay::<ModelProvenance>(|input| {
+            let ceiling = ResolvedMaxTurns {
+                value: usize::try_from(input.ceiling).expect("modeled ceiling fits usize"),
+                provenance: input.ceiling_provenance.into(),
+            };
+            let requested = input
+                .requested
+                .map(|turns| u32::try_from(turns).expect("modeled request fits u32"));
+            match request_turn_budget(requested, ceiling) {
+                Ok(budget) => family::Observation {
+                    budget: u64::try_from(budget.turns).expect("enforced budget fits u64"),
+                    provenance: budget.provenance.into(),
+                    refused: false,
+                },
+                Err(_) => family::Observation {
+                    budget: 0,
+                    provenance: MaxTurnsProvenance::Request.into(),
+                    refused: true,
+                },
+            }
+        });
+    }
 
     fn stub_node() -> Arc<RuntimeNode> {
         let identity = Arc::new(

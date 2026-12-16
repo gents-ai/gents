@@ -237,6 +237,16 @@ pub(crate) fn loop_config_for_request(
         ..CompletionRetryPolicy::resolve(&agent_config.completion_retry, origin)
     };
     config.deadline = parse_request_deadline(request.deadline.as_deref());
+    // The request narrows the agent's ceiling through the owner's rule, so
+    // enforcement and the reported budget name the same value.
+    config.max_turns = gents_inference::resolved::request_turn_budget(
+        request.input.max_turns,
+        gents_inference::resolved::ResolvedMaxTurns {
+            value: agent_config.max_turns,
+            provenance: agent_config.max_turns_provenance,
+        },
+    )?
+    .turns;
     Ok(config)
 }
 

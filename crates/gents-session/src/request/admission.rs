@@ -1094,6 +1094,22 @@ async fn verify_request_input(
         );
     }
     validate_authored_content(input)?;
+    // Zero turns admits no dispatch, so refuse the request rather than claim a
+    // run that cannot make its first call. The owner's refusal does not depend
+    // on the ceiling, so any positive ceiling answers the only question
+    // admission asks: does this request admit even one dispatch?
+    if input.max_turns.is_some_and(|turns| {
+        gents_inference::resolved::request_turn_budget(
+            Some(turns),
+            gents_inference::resolved::ResolvedMaxTurns {
+                value: 1,
+                provenance: gents_inference::resolved::MaxTurnsProvenance::Default,
+            },
+        )
+        .is_err()
+    }) {
+        return deny_if(false, "requested max_turns must be positive");
+    }
     let owner = required_row_string(row.node_did.as_deref(), "node_did")?;
     let agent = required_row_string(row.agent_did.as_deref(), "agent_did")?;
     if input.unrestricted_run {
