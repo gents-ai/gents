@@ -27,7 +27,7 @@ pub(crate) async fn apply_desired_state_changes(
     txn: &ConfigApplyTxn<'_>,
     desired_bundle: &DesiredApplyBundle,
     planned: &desired_state::DesiredStateDiffReport,
-) -> Result<ConfigApplyCounts> {
+) -> Result<(ConfigApplyCounts, Vec<String>)> {
     let bundle = desired_bundle.as_bundle();
     // Validate the complete input's owner, including unselected authoring roots.
     desired_state::manifest_from_export_bundle(bundle)?;
@@ -60,8 +60,9 @@ pub(crate) async fn apply_desired_state_changes(
         );
     }
     let mut plan = DesiredStateApplyPlan::new(documents)?.with_removals(removals)?;
-    gents_inference::operations::admit_plan_in_txn(txn, &mut plan).await?;
-    apply_selected_plan(txn, &plan).await
+    let warnings = gents_inference::operations::admit_plan_in_txn(txn, &mut plan).await?;
+    let counts = apply_selected_plan(txn, &plan).await?;
+    Ok((counts, warnings))
 }
 
 pub(crate) fn applied_engineer_agent_did(

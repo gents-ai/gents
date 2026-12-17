@@ -118,7 +118,7 @@ pub async fn set_backend_rotation_config(
 pub async fn save_inference_profile_config(
     core: &ClientRuntime,
     request: InferenceProfileSaveRequest,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     core.save_inference_profile(&request.document).await
 }
 
@@ -129,7 +129,7 @@ pub async fn save_tools_config(core: &ClientRuntime, request: ToolsSaveRequest) 
 pub async fn apply_config_components(
     core: &ClientRuntime,
     request: super::super::types::ConfigComponentsApplyRequest,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     core.apply_config_components(&request.document).await
 }
 

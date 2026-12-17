@@ -175,7 +175,7 @@ pub async fn discover_inference_models_for_core(
         defaults_version: gents_inference::backends::setup::INFERENCE_DEFAULTS_VERSION.into(),
         requested_endpoint: request.endpoint.trim().to_string(),
         effective_endpoint: found.spec.endpoint,
-        backend_name: found.spec.backend_name.into(),
+        backend_name: found.spec.backend_name,
         provider_kind: found.spec.provider_kind,
         openai_wire_api: found.spec.openai_wire_api,
         reachable: found.reachable,

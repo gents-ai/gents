@@ -146,6 +146,8 @@ pub(crate) struct ConfigApplyReport {
     pub(crate) applied: ConfigApplyCounts,
     pub(crate) pruned: ConfigApplyCounts,
     pub(crate) remaining: desired_state::DesiredStateDiffCollectionsCounts,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) warnings: Vec<String>,
 }
 
 pub(crate) async fn load_backend_observation(

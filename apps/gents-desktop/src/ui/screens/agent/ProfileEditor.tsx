@@ -456,11 +456,15 @@ export function ProfileEditor({
               (b) =>
                 b.backendId === d.draft.backendId || profileBackend(accounts, b).usable,
             )
-            .map((b) => ({
-              value: b.backendId,
-              label: profileBackend(accounts, b).label,
-              pack: packOrigin(b.tags),
-            }))}
+            .map((b) => {
+              const info = profileBackend(accounts, b);
+              return {
+                value: b.backendId,
+                label: info.label,
+                subtitle: info.subtitle,
+                pack: packOrigin(b.tags),
+              };
+            })}
           createLabel="New backend…"
           onCreate={() =>
             new Promise<string | null>((resolve) => {

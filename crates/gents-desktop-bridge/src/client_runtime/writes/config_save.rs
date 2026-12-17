@@ -130,7 +130,7 @@ impl ClientRuntime {
     pub async fn apply_config_components(
         &self,
         document: &gents_documents::NodeExportConfig,
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
         let access = self.operator_access(&document.node.node_did)?;
         let result = async {
             for agent in &document.agents {
@@ -263,7 +263,7 @@ impl ClientRuntime {
     pub async fn save_inference_profile(
         &self,
         row: &gents_documents::InferenceProfile,
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
         let access = self.operator_access(&row.node_did)?;
         let result =
             gents_observe::client_operations::upsert_inference_profile_on(&access, row).await;

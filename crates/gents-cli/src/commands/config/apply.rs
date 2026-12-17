@@ -67,6 +67,9 @@ pub(crate) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
         report.status = "applied";
         report.changed = true;
     }
+    for warning in &report.warnings {
+        eprintln!("warning: {warning}");
+    }
     print_json(&serde_json::to_value(&report)?)?;
     if report.ok {
         Ok(())
@@ -100,7 +103,7 @@ pub(crate) async fn apply_bound_desired_manifest(
     let access_mode_ref = &access_mode;
     // The plan is derived from the snapshot it commits against: a confirmed
     // conflict re-reads the live configuration, re-plans and re-signs.
-    let (planned, applied, pruned) = access
+    let (planned, applied, pruned, warnings) = access
         .transact_signed_conflict_rebuild("cli.config.apply", move |txn| {
             Box::pin(async move {
                 let live_bundle = crate::config_bundle::read_owned_config_bundle_in_txn(
@@ -124,10 +127,10 @@ pub(crate) async fn apply_bound_desired_manifest(
                     "cannot apply invalid config diff: {}",
                     planned.live_validation_errors.join("; ")
                 );
-                let applied_total =
+                let (applied_total, warnings) =
                     apply_desired_state_changes(txn, desired_bundle_ref, &planned).await?;
                 let (applied, pruned) = split_apply_counts(applied_total, &planned, prune);
-                Ok::<_, anyhow::Error>((planned, applied, pruned))
+                Ok::<_, anyhow::Error>((planned, applied, pruned, warnings))
             })
         })
         .await
@@ -175,6 +178,7 @@ pub(crate) async fn apply_bound_desired_manifest(
         applied,
         pruned,
         remaining: remaining.counts.clone(),
+        warnings,
     };
     Ok(report)
 }

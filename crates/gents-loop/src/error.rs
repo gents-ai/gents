@@ -377,8 +377,13 @@ fn classify_cause(
 /// status alone never reports one. Anthropic refuses a model the account must
 /// buy usage credits for with a 429 `rate_limit_error` whose
 /// `error.details.error_code` is `credits_required`, within the body prefix
-/// the Claude Messages transport keeps. This is the one reader of that text;
-/// the loop decides on the report.
+/// the Claude Messages transport keeps. OpenAI-compatible and Anthropic
+/// endpoints refuse an unsupported `reasoning_effort` or thinking-effort
+/// setting with HTTP 400 `invalid_request_error` whose body names
+/// `reasoning_effort`/`reasoning.effort`/`output_config.effort` or a
+/// thinking-support refusal with accepted effort levels (such as
+/// `Model does not support disabling thinking. Please use low, high, or max.`).
+/// This is the one reader of that text; the loop decides on the report.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ProviderReport {
     pub context_overflow: Option<ContextOverflow>,
@@ -390,6 +395,9 @@ pub struct ProviderReport {
     /// refusal, so it is permanent and never resampled.
     pub refusal: bool,
     pub reasoning_rejected: bool,
+    /// A 400 refusal of the request's `reasoning_effort` / thinking effort,
+    /// carrying any accepted effort values the provider named.
+    pub reasoning_effort_rejected: Option<RejectedReasoningEffort>,
     pub permanent_status: bool,
     pub rejected_credentials_or_request: bool,
     /// The provider serves this model only once the account buys usage
@@ -405,7 +413,8 @@ pub struct ProviderReport {
 impl ProviderReport {
     /// External premise: a provider failure reaches the loop as text through
     /// `CompletionError::ProviderError(String)`; its status and kind exist only
-    /// in the provider's wording.
+    /// in the provider's wording, including HTTP 400 refusals of
+    /// `reasoning_effort` or thinking levels.
     pub fn classify_failure_text(text: &str) -> Self {
         let lower = text.to_ascii_lowercase();
         let has_status = |status: u16| {
@@ -419,6 +428,22 @@ impl ProviderReport {
             .iter()
             .any(|pattern| text.contains(pattern.as_str()))
         };
+        let reasoning_rejected = lower.contains("expected `thinking`")
+            || lower.contains("must start with a thinking block")
+            || (lower.contains("signature")
+                && lower.contains("thinking")
+                && lower.contains("invalid"))
+            || (lower.contains("redacted_thinking") && lower.contains("invalid"))
+            || lower.contains("invalid_encrypted_content")
+            || (lower.contains("encrypted")
+                && (lower.contains("could not be decrypted")
+                    || lower.contains("could not be verified")));
+        let has_bad_request = has_status(400)
+            || lower.contains("400 ")
+            || lower.contains("invalid_request")
+            || lower.contains("invalid request")
+            || lower.contains("badrequesterror")
+            || lower.contains("bad request");
         Self {
             context_overflow: CONTEXT_OVERFLOW_MARKERS
                 .iter()
@@ -430,16 +455,10 @@ impl ProviderReport {
                 && text.contains("(char "),
             fail_closed_tool_use: text.contains("fail-closed: ") && text.contains("tool_use"),
             refusal: text.contains("stop_reason: refusal"),
-            reasoning_rejected: lower.contains("expected `thinking`")
-                || lower.contains("must start with a thinking block")
-                || (lower.contains("signature")
-                    && lower.contains("thinking")
-                    && lower.contains("invalid"))
-                || (lower.contains("redacted_thinking") && lower.contains("invalid"))
-                || lower.contains("invalid_encrypted_content")
-                || (lower.contains("encrypted")
-                    && (lower.contains("could not be decrypted")
-                        || lower.contains("could not be verified"))),
+            reasoning_rejected,
+            reasoning_effort_rejected: (!reasoning_rejected && has_bad_request)
+                .then(|| RejectedReasoningEffort::from_lowercase_text(&lower))
+                .flatten(),
             permanent_status: PERMANENT_HTTP_STATUSES
                 .iter()
                 .any(|status| has_status(*status)),
@@ -457,6 +476,112 @@ impl ProviderReport {
             account_limited: false,
         }
     }
+}
+
+const EFFORT_TOKENS: [&str; 8] = [
+    "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
+];
+
+/// A provider 400 refusal of the request's `reasoning_effort` value and the
+/// accepted effort levels the provider named, if any.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RejectedReasoningEffort {
+    accepted_mask: u8,
+}
+
+impl RejectedReasoningEffort {
+    pub fn accepted(&self) -> Vec<&'static str> {
+        EFFORT_TOKENS
+            .iter()
+            .enumerate()
+            .filter_map(|(index, token)| {
+                ((self.accepted_mask & (1u8 << index)) != 0).then_some(*token)
+            })
+            .collect()
+    }
+
+    fn from_lowercase_text(lower: &str) -> Option<Self> {
+        let accepted_mask = accepted_efforts_mask(lower);
+        let names_effort_field = [
+            "reasoning_effort",
+            "reasoning.effort",
+            "output_config.effort",
+        ]
+        .iter()
+        .any(|marker| lower.contains(marker));
+        let names_effort_refusal = [
+            "does not support",
+            "doesn't support",
+            "not support",
+            "unsupported",
+            "invalid",
+            "must be",
+            "please use",
+            "allowed",
+            "accepted",
+            "valid values",
+            "expected one of",
+            "not allowed",
+            "unknown",
+        ]
+        .iter()
+        .any(|marker| lower.contains(marker));
+        let names_thinking_effort_refusal = lower.contains("thinking")
+            && [
+                "does not support",
+                "doesn't support",
+                "not support",
+                "cannot disable",
+                "can't disable",
+                "unsupported",
+                "disabling thinking",
+            ]
+            .iter()
+            .any(|marker| lower.contains(marker))
+            && (accepted_mask != 0 || lower.contains("effort"));
+        if (names_effort_field && names_effort_refusal) || names_thinking_effort_refusal {
+            Some(Self { accepted_mask })
+        } else {
+            None
+        }
+    }
+}
+
+fn accepted_efforts_mask(lower: &str) -> u8 {
+    let clause_markers = [
+        "please use",
+        "supported values are",
+        "supported values:",
+        "supported values",
+        "valid values are",
+        "valid values:",
+        "valid values",
+        "allowed values are",
+        "allowed values:",
+        "allowed values",
+        "must be one of",
+        "expected one of",
+        "use one of",
+        "accepts",
+    ];
+    let mut mask = 0u8;
+    for marker in clause_markers {
+        if let Some((_, rest)) = lower.split_once(marker) {
+            let clause = rest
+                .split(['.', ';', '\n', '}', ')'])
+                .next()
+                .unwrap_or(rest);
+            for raw in clause.split(|c: char| !c.is_ascii_alphanumeric()) {
+                if let Some(index) = EFFORT_TOKENS.iter().position(|token| *token == raw) {
+                    mask |= 1u8 << index;
+                }
+            }
+            if mask != 0 {
+                return mask;
+            }
+        }
+    }
+    mask
 }
 
 const CONTEXT_OVERFLOW_MARKERS: &[&str] = &[
