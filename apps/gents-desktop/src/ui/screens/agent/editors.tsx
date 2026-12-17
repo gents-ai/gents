@@ -15,6 +15,7 @@ import {
   ExternalLink,
   FolderOpen,
   Package,
+  Pencil,
   Plus,
   Upload,
   XIcon,
@@ -714,6 +715,7 @@ export function RefRow({
   onCreate,
   openRoute,
   onOpen,
+  onRename,
 }: Common & {
   value: string;
   onChange: (v: string) => void;
@@ -723,6 +725,7 @@ export function RefRow({
   onCreate?: () => Promise<string | null>;
   openRoute?: (id: string) => Route;
   onOpen?: (id: string) => void;
+  onRename?: (value: string, name: string) => Promise<unknown>;
 }) {
   const all = none ? [{ value: "", label: none }, ...items] : items;
   const known = all.some((i) => i.value === value);
@@ -746,6 +749,9 @@ export function RefRow({
     ...new Set(shown.map((i) => i.pack).filter(Boolean)),
   ].sort() as string[];
   const [query, setQuery] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
+  const renameCancelled = useRef(false);
   const packGroups = usePackGroups(`ref:${String(label)}`);
   const searching = query.trim() !== "";
   /* a pack's documents fold under its name, as in the agent picker; a
@@ -764,6 +770,31 @@ export function RefRow({
         })),
       ].filter((g) => g.items.length)
     : null;
+  const currentName = labelOf(value).name;
+  const startRename = () => {
+    renameCancelled.current = false;
+    popover.onOpenChange(false);
+    setRenameValue(currentName);
+    setRenaming(true);
+  };
+  const finishRename = async () => {
+    if (renameCancelled.current) {
+      renameCancelled.current = false;
+      setRenaming(false);
+      return;
+    }
+    const next = renameValue.trim();
+    if (!onRename || !next || next === currentName) {
+      setRenaming(false);
+      return;
+    }
+    try {
+      await onRename(value, next);
+      setRenaming(false);
+    } catch {
+      setRenameValue(currentName);
+    }
+  };
   const option = (v: string) => {
     const l = labelOf(v);
     return (
@@ -799,85 +830,118 @@ export function RefRow({
       }
     >
       <span className="flex w-72 items-center gap-1 max-md:w-full">
-        <Combobox
-          items={groups ?? shown.map((i) => i.value)}
-          value={value}
-          onValueChange={(v) => {
-            popover.onOpenChange(false);
-            onChange(v ?? "");
-          }}
-          open={popover.open}
-          onOpenChange={(next) => {
-            if (!next) setQuery("");
-            popover.onOpenChange(next);
-          }}
-          onInputValueChange={(next) => setQuery(String(next))}
-          onOpenChangeComplete={popover.onOpenChangeComplete}
-          disabled={disabled}
-          itemToStringLabel={(v: string) => labelOf(v).name}
-          filter={(v: string, query: string) => {
-            const q = query.trim().toLowerCase();
-            const l = labelOf(v);
-            return (
-              !q ||
-              `${l.name} ${l.hint} ${l.subtitle} ${packOf(v)}`.toLowerCase().includes(q)
-            );
-          }}
-        >
-          <ComboboxTrigger
-            id={id}
-            aria-invalid={invalid}
-            className="flex h-9 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-2xl border border-transparent bg-input/50 px-3 text-sm whitespace-nowrap outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20"
+        {renaming && onRename ? (
+          <Input
+            autoFocus
+            aria-label={`Rename ${currentName}`}
+            value={renameValue}
+            onChange={(event) => setRenameValue(event.target.value)}
+            onBlur={() => void finishRename()}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                renameCancelled.current = true;
+                event.currentTarget.blur();
+              } else if (event.key === "Enter") {
+                event.preventDefault();
+                event.currentTarget.blur();
+              }
+            }}
+            className="h-9 min-w-0 flex-1 rounded-2xl"
+          />
+        ) : (
+          <Combobox
+            items={groups ?? shown.map((i) => i.value)}
+            value={value}
+            onValueChange={(v) => {
+              popover.onOpenChange(false);
+              onChange(v ?? "");
+            }}
+            open={popover.open}
+            onOpenChange={(next) => {
+              if (!next) setQuery("");
+              popover.onOpenChange(next);
+            }}
+            onInputValueChange={(next) => setQuery(String(next))}
+            onOpenChangeComplete={popover.onOpenChangeComplete}
+            disabled={disabled}
+            itemToStringLabel={(v: string) => labelOf(v).name}
+            filter={(v: string, query: string) => {
+              const q = query.trim().toLowerCase();
+              const l = labelOf(v);
+              return (
+                !q ||
+                `${l.name} ${l.hint} ${l.subtitle} ${packOf(v)}`
+                  .toLowerCase()
+                  .includes(q)
+              );
+            }}
           >
-            <span
-              className={`truncate ${value || none ? "" : "text-muted-foreground"}`}
+            <ComboboxTrigger
+              id={id}
+              aria-invalid={invalid}
+              className="flex h-9 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-2xl border border-transparent bg-input/50 px-3 text-sm whitespace-nowrap outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20"
             >
-              {value ? labelOf(value).name : (none ?? "Choose")}
-            </span>
-          </ComboboxTrigger>
-          <ComboboxContent
-            ref={popover.popupRef}
-            aria-label={`Choose ${String(label).toLowerCase()}`}
-            className="w-[28rem] min-w-[28rem] max-md:w-[calc(100vw-2rem)] max-md:min-w-0"
+              <span
+                className={`truncate ${value || none ? "" : "text-muted-foreground"}`}
+              >
+                {value ? labelOf(value).name : (none ?? "Choose")}
+              </span>
+            </ComboboxTrigger>
+            <ComboboxContent
+              ref={popover.popupRef}
+              aria-label={`Choose ${String(label).toLowerCase()}`}
+              className="w-[28rem] min-w-[28rem] max-md:w-[calc(100vw-2rem)] max-md:min-w-0"
+            >
+              {shown.length > 6 && (
+                <ComboboxInput
+                  showTrigger={false}
+                  aria-label={`Search ${String(label).toLowerCase()}`}
+                  {...SEARCH_FIELD}
+                  placeholder={`Search ${items.length}`}
+                />
+              )}
+              <ComboboxEmpty>Nothing by that name.</ComboboxEmpty>
+              <ComboboxList>
+                {groups
+                  ? (group: { value: string; items: string[] }) => (
+                      <ComboboxGroup
+                        key={group.value || "own"}
+                        items={group.items}
+                        aria-label={group.value || undefined}
+                      >
+                        {group.value && (
+                          <PackHeading
+                            pack={group.value}
+                            count={shown.filter((i) => i.pack === group.value).length}
+                            open={isOpen(group.value)}
+                            onToggle={
+                              held(group.value)
+                                ? undefined
+                                : () => packGroups.toggle(group.value, false)
+                            }
+                          />
+                        )}
+                        {(!group.value || isOpen(group.value)) && (
+                          <ComboboxCollection>{option}</ComboboxCollection>
+                        )}
+                      </ComboboxGroup>
+                    )
+                  : option}
+              </ComboboxList>
+            </ComboboxContent>
+          </Combobox>
+        )}
+        {onRename && value && known && !renaming && (
+          <Button
+            variant="quiet"
+            size="icon"
+            aria-label={`Rename ${currentName}`}
+            data-readonly-hide=""
+            onClick={startRename}
           >
-            {shown.length > 6 && (
-              <ComboboxInput
-                showTrigger={false}
-                aria-label={`Search ${String(label).toLowerCase()}`}
-                {...SEARCH_FIELD}
-                placeholder={`Search ${items.length}`}
-              />
-            )}
-            <ComboboxEmpty>Nothing by that name.</ComboboxEmpty>
-            <ComboboxList>
-              {groups
-                ? (group: { value: string; items: string[] }) => (
-                    <ComboboxGroup
-                      key={group.value || "own"}
-                      items={group.items}
-                      aria-label={group.value || undefined}
-                    >
-                      {group.value && (
-                        <PackHeading
-                          pack={group.value}
-                          count={shown.filter((i) => i.pack === group.value).length}
-                          open={isOpen(group.value)}
-                          onToggle={
-                            held(group.value)
-                              ? undefined
-                              : () => packGroups.toggle(group.value, false)
-                          }
-                        />
-                      )}
-                      {(!group.value || isOpen(group.value)) && (
-                        <ComboboxCollection>{option}</ComboboxCollection>
-                      )}
-                    </ComboboxGroup>
-                  )
-                : option}
-            </ComboboxList>
-          </ComboboxContent>
-        </Combobox>
+            <Pencil />
+          </Button>
+        )}
         {onCreate && (
           <Button
             variant="quiet"
