@@ -10,6 +10,13 @@ use crate::node_extension::Extensions;
 
 static TEST_STORE_TEMPLATES: TemplateHomePool<()> = TemplateHomePool::new();
 
+fn test_served_workers() -> workers::Config {
+    workers::Config {
+        thread_name: "defra-test-worker".to_owned(),
+        ..workers::Config::unplaced(2)
+    }
+}
+
 pub struct NoToolSources;
 
 impl ToolSourcePolicy for NoToolSources {
@@ -37,7 +44,6 @@ pub struct TestStore {
     tool_policy: Arc<dyn ToolSourcePolicy>,
     composition: Extensions,
     pub process_generation: u64,
-    _template_lease: Option<TemplateLease>,
 }
 
 impl std::ops::Deref for TestStore {
@@ -149,8 +155,8 @@ impl TestStore {
             Self::open_inner(tempdir.path(), configure, composition, tool_policy, false)
                 .await
                 .expect("test store from template");
-        store.home.hold_tempdir(tempdir);
-        store._template_lease = Some(lease);
+        store.home.hold_until_released(tempdir);
+        store.home.hold_until_released(lease);
         store
     }
 
@@ -175,7 +181,7 @@ impl TestStore {
                 Self::open_inner(tempdir.path(), configure, composition, tool_policy, true)
                     .await
                     .expect("test store");
-            store.home.hold_tempdir(tempdir);
+            store.home.hold_until_released(tempdir);
             return store;
         }
         let (lease, template_dir, ()) = TEST_STORE_TEMPLATES
@@ -239,13 +245,24 @@ impl TestStore {
         };
         nuclei::fs::create_dir_all(path).await?;
         let fresh = !nuclei::fs::try_exists(path.join("data").join("MANIFEST")).await?;
+        let configure: NodeConfigure = Arc::new(move |home_path, builder| {
+            let builder = builder.with_workers(test_served_workers());
+            match &configure {
+                Some(extra) => extra(home_path, builder),
+                None => builder,
+            }
+        });
         let serving = HomeServing {
             routes: None,
-            configure,
+            configure: Some(configure),
             durability: storage::backends::DurabilityMode::Eventual,
             edge: Some(super::test_edge()),
+            // Fixture scenarios do not exercise `STORE_RELEASE_WAIT` (`tla/WallClockBound.tla`).
+            release_wait: super::UNREACHED_DEADLINE,
         };
-        let home = ServedHome::open_at(path.to_path_buf(), serving, projection).await?;
+        let home =
+            super::with_manual_clock(ServedHome::open_at(path.to_path_buf(), serving, projection))
+                .await?;
         if !fresh && ensure_retained_schemas {
             crate::schema::ensure_runtime_schemas(&home.node).await?;
         }
@@ -254,7 +271,6 @@ impl TestStore {
             tool_policy,
             composition,
             process_generation: 0,
-            _template_lease: None,
         })
     }
 
@@ -274,13 +290,12 @@ impl TestStore {
     /// Stops the node and starts a new one over the same store, as a process
     /// restart does.
     pub async fn simulate_process_crash(&mut self) -> anyhow::Result<()> {
-        self.home
-            .reopen(NodeProjection {
-                tool_policy: self.tool_policy.clone(),
-                plugins: Vec::new(),
-                composition: self.composition.clone(),
-            })
-            .await?;
+        super::with_manual_clock(self.home.reopen(NodeProjection {
+            tool_policy: self.tool_policy.clone(),
+            plugins: Vec::new(),
+            composition: self.composition.clone(),
+        }))
+        .await?;
         crate::schema::ensure_runtime_schemas(&self.home.node).await?;
         self.process_generation += 1;
         Ok(())

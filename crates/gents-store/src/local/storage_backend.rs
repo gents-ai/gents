@@ -157,10 +157,13 @@ pub async fn refuse_other_version_schema(
         path: data_path.to_path_buf(),
         source: Box::new(source),
     };
-    let builder = defra_node::Node::builder()
-        .data_path(data_path)
-        .with_storage_backend(defra_node::StorageBackend::Regolith)
-        .with_regolith_options(regolith_options(StoreMemory::SERVER));
+    let builder = super::backend_protection::configure_temporary_node(
+        defra_node::Node::builder()
+            .data_path(data_path)
+            .with_storage_backend(defra_node::StorageBackend::Regolith)
+            .with_regolith_options(regolith_options(StoreMemory::SERVER)),
+        "defra-temp-inspect",
+    );
     let builder = match key {
         Some(key) => key.encrypt(builder),
         None => builder,
