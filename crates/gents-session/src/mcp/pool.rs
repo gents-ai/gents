@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use gents_protocol::mcp::{CallToolRequestParams, CallToolResult, ListToolsResult};
+use gents_store::identity::NodeIdentity;
 use net::http::{HeaderName, HeaderValue};
 use nuclei::sync::RwLock;
 use tracing::Instrument;
@@ -13,6 +14,7 @@ use tracing::Instrument;
 use crate::mcp::client::{
     McpClientError, SseRetryPolicy, StreamableHttpClient, StreamableHttpClientConfig,
 };
+use crate::mcp::identity_headers::{McpCallIdentity, McpIdentityHeaders, SignedMcpIdentityHeaders};
 
 mod auth_refusal;
 use gents_inference::trace_context::current_trace_context_headers;
@@ -34,6 +36,7 @@ pub struct McpCallOptions<'a> {
     pub node_did: Option<&'a str>,
     pub connect_timeout: std::time::Duration,
     pub retry_policy: McpCallRetryPolicy,
+    pub identity: Option<McpCallIdentity>,
 }
 
 pub const NODE_DID_HEADER: &str = "x-node-did";
@@ -66,7 +69,7 @@ struct McpConnection {
     catalog: Arc<super::catalog::Catalog>,
     endpoint: String,
     node_did_header: Option<String>,
-    trace_context_headers: RapidHashMap<String, String>,
+    context_headers: RapidHashMap<String, String>,
     list_tools_fn: Box<ListToolsFn>,
     call_tool_fn: Box<CallToolFn>,
     last_used: std::sync::Mutex<nuclei::time::Instant>,
@@ -104,7 +107,7 @@ fn wrap_connection(
         catalog: client.catalog(),
         endpoint,
         node_did_header: None,
-        trace_context_headers: RapidHashMap::new(),
+        context_headers: RapidHashMap::new(),
         last_used: fresh_last_used(),
         resume_policy,
         list_tools_fn: Box::new(move || {
@@ -125,7 +128,7 @@ fn wrap_connection(
 fn streamable_http_transport_config(
     endpoint: &str,
     node_did_header: Option<&str>,
-    trace_context_headers: &RapidHashMap<String, String>,
+    context_headers: &RapidHashMap<String, String>,
 ) -> Result<StreamableHttpClientConfig> {
     let mut config = StreamableHttpClientConfig::with_uri(endpoint.to_string());
     let mut headers = RapidHashMap::new();
@@ -135,18 +138,18 @@ fn streamable_http_transport_config(
             HeaderValue::from_str(node_did).context("invalid node DID header value")?,
         );
     }
-    insert_trace_context_headers(&mut headers, trace_context_headers);
+    insert_custom_headers(&mut headers, context_headers);
     if !headers.is_empty() {
         config = config.custom_headers(headers);
     }
     Ok(config)
 }
 
-fn insert_trace_context_headers(
+fn insert_custom_headers(
     headers: &mut RapidHashMap<HeaderName, HeaderValue>,
-    trace_context_headers: &RapidHashMap<String, String>,
+    context_headers: &RapidHashMap<String, String>,
 ) {
-    for (name, value) in trace_context_headers {
+    for (name, value) in context_headers {
         let Ok(name) = HeaderName::from_bytes(name.as_bytes()) else {
             continue;
         };
@@ -162,13 +165,12 @@ async fn connect_mcp_service(
     service_id: &str,
     endpoint: &str,
     node_did_header: Option<&str>,
-    trace_context_headers: RapidHashMap<String, String>,
+    context_headers: RapidHashMap<String, String>,
     resume_stats: Arc<McpResumeStats>,
 ) -> Result<McpConnection> {
     let resume_policy = Arc::new(SessionResumePolicy::new(service_id, resume_stats));
-    let config =
-        streamable_http_transport_config(endpoint, node_did_header, &trace_context_headers)?
-            .retry_policy(Arc::clone(&resume_policy) as Arc<dyn SseRetryPolicy>);
+    let config = streamable_http_transport_config(endpoint, node_did_header, &context_headers)?
+        .retry_policy(Arc::clone(&resume_policy) as Arc<dyn SseRetryPolicy>);
     let client = StreamableHttpClient::connect_on(edge, config)
         .await
         .map_err(|error| match error {
@@ -181,7 +183,7 @@ async fn connect_mcp_service(
         })?;
     let mut connection = wrap_connection(endpoint.to_string(), client, resume_policy);
     connection.node_did_header = node_did_header.map(ToOwned::to_owned);
-    connection.trace_context_headers = trace_context_headers;
+    connection.context_headers = context_headers;
     Ok(connection)
 }
 
@@ -190,7 +192,7 @@ fn default_connect_fn(edge: edge::Edge, stats: ResumeStatsRegistry) -> Arc<Conne
         move |service_id: String,
               endpoint: String,
               node_did_header: Option<String>,
-              trace_context_headers: RapidHashMap<String, String>| {
+              context_headers: RapidHashMap<String, String>| {
             let resume_stats = stats.stats_for(&service_id);
             let edge = edge.clone();
             Box::pin(async move {
@@ -199,7 +201,7 @@ fn default_connect_fn(edge: edge::Edge, stats: ResumeStatsRegistry) -> Arc<Conne
                     &service_id,
                     &endpoint,
                     node_did_header.as_deref(),
-                    trace_context_headers,
+                    context_headers,
                     resume_stats,
                 )
                 .await
@@ -226,6 +228,7 @@ pub struct McpPool {
     inner: Arc<RwLock<RapidHashMap<ParkKey, Arc<McpConnection>>>>,
     connect_fn: Arc<ConnectFn>,
     trace_context_headers_fn: Arc<TraceContextHeadersFn>,
+    identity_headers: Option<Arc<dyn McpIdentityHeaders>>,
     idle_ttl: Option<std::time::Duration>,
     resume_stats: ResumeStatsRegistry,
     park: Arc<std::sync::Mutex<RapidHashMap<ParkKey, ParkState>>>,
@@ -302,6 +305,7 @@ impl McpPool {
             inner: Arc::new(RwLock::new(RapidHashMap::new())),
             connect_fn: default_connect_fn(edge, resume_stats.clone()),
             trace_context_headers_fn: Arc::new(current_trace_context_headers),
+            identity_headers: None,
             idle_ttl: Some(DEFAULT_MCP_IDLE_TTL),
             resume_stats,
             park: Arc::new(std::sync::Mutex::new(RapidHashMap::new())),
@@ -340,6 +344,16 @@ impl McpPool {
         self
     }
 
+    pub fn with_node_identity(mut self, identity: Arc<dyn NodeIdentity>) -> Self {
+        self.identity_headers = Some(Arc::new(SignedMcpIdentityHeaders::new(identity)));
+        self
+    }
+
+    pub fn with_identity_header_provider(mut self, provider: Arc<dyn McpIdentityHeaders>) -> Self {
+        self.identity_headers = Some(provider);
+        self
+    }
+
     pub fn resume_stats(&self, service_id: &str) -> Arc<McpResumeStats> {
         self.resume_stats.stats_for(service_id)
     }
@@ -367,6 +381,7 @@ impl McpPool {
                 },
             ),
             trace_context_headers_fn: Arc::new(current_trace_context_headers),
+            identity_headers: None,
             idle_ttl: None,
             resume_stats: ResumeStatsRegistry::default(),
             park: Arc::new(std::sync::Mutex::new(RapidHashMap::new())),
@@ -414,7 +429,7 @@ impl McpPool {
                         catalog: Default::default(),
                         endpoint,
                         node_did_header,
-                        trace_context_headers: trace_headers,
+                        context_headers: trace_headers,
                         last_used: fresh_last_used(),
                         resume_policy: SessionResumePolicy::detached(&service_id),
                         list_tools_fn: Box::new(move || {
@@ -475,6 +490,7 @@ impl McpPool {
                     service_id,
                     endpoint,
                     node_did,
+                    None,
                     ParkAdmission::Normal,
                     connect_timeout,
                 )
@@ -500,6 +516,7 @@ impl McpPool {
                             service_id,
                             endpoint,
                             node_did,
+                            None,
                             ParkAdmission::SafeReadRetry,
                             connect_timeout,
                         )
@@ -573,6 +590,7 @@ impl McpPool {
                 node_did,
                 connect_timeout,
                 retry_policy: McpCallRetryPolicy::default(),
+                identity: None,
             },
         )
         .await
@@ -597,6 +615,7 @@ impl McpPool {
                         service_id,
                         endpoint,
                         options.node_did,
+                        options.identity.as_ref(),
                         admission,
                         options.connect_timeout,
                     )
@@ -719,18 +738,24 @@ impl McpPool {
         service_id: &str,
         endpoint: &str,
         node_did: Option<&str>,
+        identity: Option<&McpCallIdentity>,
         park_admission: ParkAdmission,
         connect_timeout: std::time::Duration,
     ) -> Result<Arc<McpConnection>> {
         let key = self.scoped_key(service_id, endpoint, node_did);
         let node_did_header = node_did.map(ToOwned::to_owned);
-        let trace_context_headers = (self.trace_context_headers_fn)();
+        let mut context_headers = (self.trace_context_headers_fn)();
+        if let (Some(provider), Some(identity)) = (&self.identity_headers, identity) {
+            for (name, value) in provider.headers(identity).await? {
+                context_headers.entry(name).or_insert(value);
+            }
+        }
         {
             let guard = self.inner.read().await;
             if let Some(conn) = guard.get(&key) {
                 if conn.endpoint == endpoint
                     && conn.node_did_header == node_did_header
-                    && conn.trace_context_headers == trace_context_headers
+                    && conn.context_headers == context_headers
                     && !self.idle_ttl.is_some_and(|ttl| conn.idle_longer_than(ttl))
                     && !conn.resume_poisoned()
                 {
@@ -748,12 +773,12 @@ impl McpPool {
                 let old_node_did_header = conn.node_did_header.clone();
                 let endpoint_changed = conn.endpoint != endpoint;
                 let node_did_changed = conn.node_did_header != node_did_header;
-                let trace_context_changed = conn.trace_context_headers != trace_context_headers;
+                let context_changed = conn.context_headers != context_headers;
                 let idle_ttl_expired = self.idle_ttl.is_some_and(|ttl| conn.idle_longer_than(ttl));
                 let resume_poisoned = conn.resume_poisoned();
                 if !endpoint_changed
                     && !node_did_changed
-                    && !trace_context_changed
+                    && !context_changed
                     && !idle_ttl_expired
                     && !resume_poisoned
                 {
@@ -766,7 +791,7 @@ impl McpPool {
                     new_endpoint = %endpoint,
                     endpoint_changed,
                     node_did_changed,
-                    trace_context_changed,
+                    context_changed,
                     idle_ttl_expired,
                     resume_poisoned,
                     "MCP connection context changed, reconnecting"
@@ -808,7 +833,7 @@ impl McpPool {
                 service_id.to_string(),
                 endpoint.to_string(),
                 node_did_header,
-                trace_context_headers,
+                context_headers,
             ),
         )
         .await
