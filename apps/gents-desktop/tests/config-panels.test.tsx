@@ -2280,6 +2280,96 @@ describe("configuration panels", () => {
     );
   });
 
+  it("labels unnamed agent tools readably and persists an inline rename", async () => {
+    const { api, app } = harness();
+    const ownerDid = "did:key:z6MkToolsOwner";
+    const tools: (typeof deployment.tools)[number] = {
+      ...deployment.tools[0]!,
+      tools_id: `${ownerDid}:tools`,
+      display_name: null,
+    };
+    const orphanTools: (typeof deployment.tools)[number] = {
+      ...deployment.tools[1]!,
+      tools_id: "did:key:z6MkMissingOwner:tools",
+      display_name: null,
+    };
+    const agent = {
+      ...deployment.agents[0]!,
+      agentDid: ownerDid,
+      displayName: "Owner agent",
+      contextId: "context-owner",
+    };
+    const context = {
+      ...deployment.contexts[0]!,
+      context_id: "context-owner",
+      tools_id: tools.tools_id,
+    };
+    const view = {
+      ...deployment,
+      agents: [agent],
+      agentConfigs: [
+        {
+          ...deployment.agentConfigs[0]!,
+          agent_did: ownerDid,
+          display_name: "Owner agent",
+          context_id: "context-owner",
+        },
+      ],
+      contexts: [context],
+      tools: [tools, orphanTools],
+    };
+    api.patchConfigComponents.mockImplementation(async (request) => {
+      for (const patch of request.patches) {
+        if (patch.collection === "Tools" && patch.id === tools.tools_id) {
+          tools.display_name = patch.changes.display_name as string;
+        }
+      }
+      return {};
+    });
+
+    const rendered = renderIn(app, <AgentEditor deployment={view} agent={agent} />);
+    const user = userEvent.setup();
+    const picker = screen.getByRole("combobox", { name: "Tools" });
+    expect(picker).toHaveTextContent("Owner agent");
+    expect(picker).not.toHaveTextContent("did:key");
+
+    await user.click(picker);
+    const options = await screen.findAllByRole("option");
+    const optionText = options.map((option) => option.textContent ?? "").join(" ");
+    expect(optionText).not.toContain("did:key");
+    expect(optionText).toContain("Unnamed tools");
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: "Rename Owner agent" }));
+    const field = screen.getByRole("textbox", { name: "Rename Owner agent" });
+    await user.clear(field);
+    await user.type(field, "Owner tools{Enter}");
+    await waitFor(() =>
+      expect(api.patchConfigComponents).toHaveBeenCalledWith({
+        nodeDid: view.nodeDid,
+        patches: [
+          {
+            collection: "Tools",
+            id: tools.tools_id,
+            changes: { display_name: "Owner tools" },
+          },
+        ],
+      }),
+    );
+    rendered.rerender(
+      <AgentEditor
+        deployment={{
+          ...view,
+          tools: [{ ...tools, display_name: "Owner tools" }, orphanTools],
+        }}
+        agent={agent}
+      />,
+    );
+    expect(screen.getByRole("combobox", { name: "Tools" })).toHaveTextContent(
+      "Owner tools",
+    );
+  });
+
   it("rejects invalid backend endpoints and capacity before writing", async () => {
     const { api, app } = harness();
     renderIn(app, <InferencePanel deployment={deployment} item="backend-a" />);

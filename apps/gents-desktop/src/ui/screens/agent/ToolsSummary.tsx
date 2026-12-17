@@ -1,4 +1,4 @@
-import { supportsLoopback } from "./automation";
+import { supportsLoopback, toolsLabel } from "./automation";
 import { Pencil } from "lucide-react";
 import type { Tools } from "@source-inc/gents-desktop-client";
 import type { NodeView } from "../../../hooks/fleetStore";
@@ -155,7 +155,7 @@ export function ToolsSummary({
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="truncate font-heading text-lg font-medium text-heading">
-            {draft.name.trim() || tools.tools_id}
+            {draft.name.trim() || toolsLabel(deployment, tools)}
           </h2>
           <Button
             size="xs"

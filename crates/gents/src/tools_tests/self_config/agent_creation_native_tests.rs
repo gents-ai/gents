@@ -10,6 +10,18 @@ use gents_store::collection::Collection;
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint, NodePermission};
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 
+async fn tools_display_name(access: &ConfigAccess, tools_id: &str) -> Result<Option<String>> {
+    let response = access
+        .execute(&format!(
+            r#"{{ Tools(filter: {{ tools_id: {{ _eq: "{}" }} }}) {{ display_name }} }}"#,
+            gents_store::graphql::escape_graphql_string(tools_id)
+        ))
+        .await?;
+    Ok(response["data"]["Tools"][0]["display_name"]
+        .as_str()
+        .map(str::to_owned))
+}
+
 /// The User publishes a signed client request for `agent`, which verifies and
 /// claims it as itself; the claim's tool context carries the admitted client.
 async fn claimed_client_tool_context(
@@ -591,6 +603,17 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
         first["agent"]["creation_nonce"],
         second["agent"]["creation_nonce"]
     );
+    for created in [&first, &second] {
+        let agent_did = created["agent_did"]
+            .as_str()
+            .context("created Agent DID missing")?;
+        assert_eq!(
+            tools_display_name(&user_access, &format!("{agent_did}:tools"))
+                .await?
+                .as_deref(),
+            Some("Child tools")
+        );
+    }
     let clone = ConfigureAgentParams {
         action: "clone".into(),
         display_name: StringUpdate::Set("Cloned child".into()),
@@ -605,6 +628,38 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     assert_ne!(
         cloned["agent"]["creation_nonce"],
         first["agent"]["creation_nonce"]
+    );
+    let cloned_did = cloned["agent_did"]
+        .as_str()
+        .context("cloned Agent DID missing")?;
+    assert_eq!(
+        tools_display_name(&user_access, &format!("{cloned_did}:tools"))
+            .await?
+            .as_deref(),
+        Some("configured")
+    );
+    assert_eq!(
+        tools_display_name(&user_access, &format!("{}:tools", sibling.agent_did)).await?,
+        None
+    );
+    let unnamed_clone = ConfigureAgentParams {
+        action: "clone".into(),
+        display_name: StringUpdate::Set("Cloned worker".into()),
+        clone_from: Some(sibling.agent_did.clone()),
+        profile_id: StringUpdate::Set("profile".into()),
+        ..Default::default()
+    };
+    let unnamed_cloned: Value = serde_json::from_str(
+        &agent_management::model_agent_mutate(&core, signer.as_ref(), &unnamed_clone).await?,
+    )?;
+    let unnamed_cloned_did = unnamed_cloned["agent_did"]
+        .as_str()
+        .context("cloned unnamed Tools agent DID missing")?;
+    assert_eq!(
+        tools_display_name(&user_access, &format!("{unnamed_cloned_did}:tools"))
+            .await?
+            .as_deref(),
+        Some("Cloned worker tools")
     );
     let rename = ConfigureAgentParams {
         action: "edit".into(),
