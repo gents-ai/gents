@@ -105,6 +105,12 @@ pub enum Intent {
         tab: u64,
         path: Option<String>,
     },
+    /// Reads the images of the message sent as `request`, for `tab`'s recall of it. Answered with
+    /// `Update::SentImages`.
+    ReadSentImages {
+        tab: u64,
+        request: String,
+    },
     /// The Workflows or Background view is shown.
     Refresh,
     /// Closes the mailbox item a prompt shows.
@@ -210,7 +216,7 @@ impl Intent {
     /// What the shell is told of a submission the source never took: a message stays as its
     /// own line, not sent; other drafts return to their box.
     pub fn unsent_submission(self) -> Option<Update> {
-        let (tab, draft) = match self {
+        let (tab, draft, images) = match self {
             Self::Send { tab, request, .. } => {
                 return Some(Update::StartFailed {
                     tab,
@@ -219,9 +225,13 @@ impl Intent {
                 });
             }
             Self::SendSkill {
-                tab, skill, text, ..
-            } => (tab, format!("/{skill} {text}")),
-            Self::SetGoal { tab, objective, .. } => (tab, format!("/goal {objective}")),
+                tab,
+                skill,
+                text,
+                images,
+                ..
+            } => (tab, format!("/{skill} {text}"), images),
+            Self::SetGoal { tab, objective, .. } => (tab, format!("/goal {objective}"), Vec::new()),
             Self::Reply { text, .. } => {
                 return Some(Update::Notice(format!("Reply was not sent: {text}")));
             }
@@ -239,7 +249,7 @@ impl Intent {
             }
             _ => return None,
         };
-        Some(Update::DraftReturned { tab, draft })
+        Some(Update::DraftReturned { tab, draft, images })
     }
 }
 
@@ -307,6 +317,7 @@ pub enum Update {
     DraftReturned {
         tab: u64,
         draft: String,
+        images: Vec<Image>,
     },
     Connection(Connection),
     /// The working directory's git branch, told once after `Ready`.
@@ -409,6 +420,12 @@ pub enum Update {
     ImageRead {
         tab: u64,
         image: Result<Image, String>,
+    },
+    /// What `Intent::ReadSentImages` read: the images `request` was sent with, in order.
+    SentImages {
+        tab: u64,
+        request: String,
+        images: Result<Vec<Image>, String>,
     },
     /// The session's open questions and approvals, oldest first, replaced whole.
     Prompts {
