@@ -3142,6 +3142,48 @@ async fn a_pasted_image_path_is_sent_as_the_requests_attachment() {
 }
 
 #[nuclei::test]
+async fn a_recall_reads_back_the_images_its_request_holds() {
+    let node = ChatNode::new().await;
+    let shell = open_shell(node.work());
+    shell
+        .until(|update| matches!(update, Update::Agents(_)))
+        .await;
+    let png = [
+        0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', 0, 0, 0, 13,
+    ];
+    let attachment =
+        gents_protocol::request_input::RequestAttachment::from_bytes("shot.png", &png).unwrap();
+    let image = gents_shell::source::Image {
+        name: attachment.name,
+        media_type: attachment.media_type,
+        data: attachment.data,
+    };
+    let request = uuid::Uuid::new_v4().to_string();
+    shell.intend(Intent::Send {
+        tab: 1,
+        session: Some("with-image".into()),
+        agent: did("a"),
+        text: "what is [Image #1]".into(),
+        request: request.clone(),
+        images: vec![image.clone()],
+        steer: false,
+    });
+    shell
+        .until(|update| matches!(update, Update::Turn { .. }))
+        .await;
+    shell.intend(Intent::ReadSentImages { tab: 1, request });
+    let read = shell
+        .until(|update| matches!(update, Update::SentImages { .. }))
+        .await;
+    let Some(Update::SentImages { images, .. }) = read.last().cloned() else {
+        panic!("{read:?}");
+    };
+    assert_eq!(images, Ok(vec![image]));
+    shell.close().await;
+    node._node.shutdown().await.expect("node shutdown");
+}
+
+#[nuclei::test]
 async fn an_old_runtime_refuses_an_image_before_it_is_sent() {
     let node = ChatNode::new().await;
     let fake = FakeGraphql::start(node, |query| {

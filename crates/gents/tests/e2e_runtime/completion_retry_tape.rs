@@ -20,9 +20,7 @@ use crate::support::agent_requests::RequestActors;
 use crate::support::builder_runtime::{
     builder_actors, fixture_agent, runtime_builder, submit_request,
 };
-use crate::support::interrupt::{
-    spawn_runtime, wait_for_request_lifecycle_state, wait_for_request_terminal_state, BootedAgent,
-};
+use crate::support::interrupt::{spawn_runtime, wait_for_request_terminal_state, BootedAgent};
 use crate::support::snapshots::fetch_request_snapshot;
 use crate::support::{first_row, trial_store};
 use gents_inference::test_support::scripted_backend::{
@@ -408,7 +406,8 @@ async fn interactive_budget_is_quick() {
     );
     assert_eq!(backend.observed_requests(marker), in_loop_attempts + 1);
     let calls = fetch_inference_calls(&actors, request_id).await;
-    assert_parked_once_then_answered(&actors, &request_doc_id, &calls, in_loop_attempts).await;
+    assert_parked_once_then_answered(&actors, &request_doc_id, &calls, in_loop_attempts, "failed")
+        .await;
     assert_eq!(
         calls.iter().map(|call| call.call_seq).collect::<Vec<_>>(),
         (1..=i64::try_from(in_loop_attempts + 1).unwrap()).collect::<Vec<_>>(),
@@ -443,13 +442,15 @@ fn interactive_in_loop_attempts() -> usize {
     in_loop_attempts
 }
 
-/// The first execution spends `in_loop_attempts` failed provider calls, parks
-/// once for its backend, and the resumed execution's one call completes.
+/// The first execution spends `in_loop_attempts` provider calls ending in
+/// `pre_park_state`, parks once for its backend, and the resumed execution's
+/// one call completes.
 async fn assert_parked_once_then_answered(
     actors: &RequestActors,
     request_doc_id: &str,
     calls: &[TimelineInferenceCallRow],
     in_loop_attempts: usize,
+    pre_park_state: &str,
 ) {
     let wait = fetch_backend_wait(actors, request_doc_id).await;
     assert_eq!(wait.attempts, 1, "the request parks once: {wait:?}");
@@ -459,8 +460,8 @@ async fn assert_parked_once_then_answered(
         .partition(|call| rfc3339(call.started_at.as_deref()) < parked_at);
     assert_eq!(
         call_states_of(&parked),
-        vec!["failed"; in_loop_attempts],
-        "the interactive ladder spends its retries and then parks: {calls:?}"
+        vec![pre_park_state; in_loop_attempts],
+        "the first execution spends its in-loop attempts and then parks: {calls:?}"
     );
     assert!(
         parked
@@ -658,7 +659,7 @@ async fn repeated_provider_silence_parks_the_request_until_the_provider_answers(
     let calls = fetch_inference_calls(&actors, &format!("req-{marker}")).await;
     assert_eq!(request.lifecycle_state, RequestLifecycleState::Completed);
     assert_eq!(backend.observed_requests(marker), in_loop_attempts + 1);
-    assert_parked_once_then_answered(&actors, &doc_id, &calls, in_loop_attempts).await;
+    assert_parked_once_then_answered(&actors, &doc_id, &calls, in_loop_attempts, "failed").await;
     calls
         .iter()
         .filter(|call| call.call_state == "failed")
@@ -814,10 +815,17 @@ async fn first_token_at_is_when_each_attempt_streamed_its_first_token() {
 /// Empty HTTP 200 SSE streams with no finish reason retry with growing
 /// deadline-bounded backoff beyond the 2-retry interactive cap (recovering if
 /// a later attempt succeeds, or parking in `WaitingForBackend` once the next
-/// wake would pass the deadline) and persist wire diagnostics on
-/// `InferenceCall`. An empty HTTP 200 stream with an explicit
-/// `finish_reason: "stop"` uses the resample-then-fail lane (`Failed`) and
-/// records `finish_reason = "stop"`.
+/// wake would pass the open request deadline, then resuming to complete) and
+/// persist wire diagnostics on `InferenceCall`. An empty HTTP 200 stream with
+/// an explicit `finish_reason: "stop"` uses the resample-then-fail lane
+/// (`Failed`) and records `finish_reason = "stop"`.
+///
+/// The park scenario binds `UNREACHED_DEADLINE` (`WallClockBound` `"unreached"`)
+/// and sets the second backoff step to `2 * UNREACHED_DEADLINE` under a
+/// `4 * UNREACHED_DEADLINE` wait cap: the request deadline is never reached
+/// mid-attempt, the first retry always fits, and even at minimum jitter
+/// (`1.5 * UNREACHED_DEADLINE`) the second retry's wake always passes the
+/// deadline and parks once before the resumed attempt answers.
 #[nuclei::test]
 async fn empty_completions_distinguish_missing_finish_metadata_from_explicit_stop_and_persist_wire_diagnostics(
 ) {
@@ -847,7 +855,11 @@ async fn empty_completions_distinguish_missing_finish_metadata_from_explicit_sto
             ),
             StreamPlan::new(
                 parks_marker,
-                vec![StreamResponse::Events(empty_no_finish.clone()); 8],
+                vec![
+                    StreamResponse::Events(empty_no_finish.clone()),
+                    StreamResponse::Events(empty_no_finish.clone()),
+                    StreamResponse::completes(parks_marker, ["recovered after backend wait"]),
+                ],
             ),
             StreamPlan::new(
                 explicit_stop_marker,
@@ -897,31 +909,9 @@ async fn empty_completions_distinguish_missing_finish_metadata_from_explicit_sto
         "deadline-bounded backoff must retry past the 2-retry interactive cap: {recovers_calls:?}"
     );
     for empty_call in &recovers_calls[..3] {
-        assert_eq!(empty_call.http_status, Some(200), "{empty_call:?}");
-        assert_eq!(
-            empty_call.bytes_received,
-            Some(empty_no_finish.len() as i64),
-            "{empty_call:?}"
-        );
-        assert_eq!(
-            empty_call.last_sse_event.as_deref(),
-            Some("[DONE]"),
-            "{empty_call:?}"
-        );
-        assert_eq!(empty_call.finish_reason, None, "{empty_call:?}");
+        assert_empty_no_finish_wire(empty_call, empty_no_finish.len());
     }
-    assert_eq!(recovers_calls[3].http_status, Some(200));
-    assert!(
-        recovers_calls[3].bytes_received.unwrap_or_default() > 0,
-        "{:?}",
-        recovers_calls[3]
-    );
-    assert_eq!(
-        recovers_calls[3].last_sse_event.as_deref(),
-        Some("[DONE]"),
-        "{:?}",
-        recovers_calls[3]
-    );
+    assert_answered_wire(&recovers_calls[3]);
 
     let stop_doc = submit_request(
         &actors,
@@ -957,16 +947,19 @@ async fn empty_completions_distinguish_missing_finish_metadata_from_explicit_sto
     agent.shutdown().await;
 
     let parks_db = trial_store("completion-retry-empty-deadline-parks").await;
+    let overflow_backoff_ms = i64::try_from(2 * UNREACHED_DEADLINE.as_millis()).unwrap();
+    let max_rate_limit_wait_ms = i64::try_from(4 * UNREACHED_DEADLINE.as_millis()).unwrap();
     let (parks_actors, parks_runtime) = build_retry_agent_with_liveness(
         &parks_db,
         backend.endpoint(),
         1,
-        5,
+        UNREACHED_DEADLINE.as_secs(),
         None,
         CompletionRetryProfileFields {
-            retry_backoff_ms: Some(vec![100, 1000]),
+            retry_backoff_ms: Some(vec![100, overflow_backoff_ms]),
             retry_interactive_max: Some(2),
             retry_max_resample: Some(1),
+            retry_max_rate_limit_wait_ms: Some(max_rate_limit_wait_ms),
             ..CompletionRetryProfileFields::default()
         },
     )
@@ -980,28 +973,42 @@ async fn empty_completions_distinguish_missing_finish_metadata_from_explicit_sto
         &format!("exhaust empty overload {parks_marker}"),
     )
     .await;
-    wait_for_request_lifecycle_state(
+    assert_eq!(
+        wait_for_request_terminal_state(&parks_actors, &parks_doc).await,
+        RequestLifecycleState::Completed,
+        "empty overload whose next wake passes the deadline must park for its backend and then complete"
+    );
+    assert_eq!(backend.observed_requests(parks_marker), 3);
+    let parks_timeline_calls =
+        wait_for_ended_inference_calls(&parks_actors, "req-empty-parks").await;
+    assert_parked_once_then_answered(
         &parks_actors,
         &parks_doc,
-        RequestLifecycleState::WaitingForBackend.as_str(),
+        &parks_timeline_calls,
+        2,
+        "completed",
     )
     .await;
-    parks_agent.shutdown().await;
     let parks_calls = fetch_wire_diagnostics(&parks_actors, "req-empty-parks").await;
-    assert!(
-        parks_calls.len() >= 2,
-        "expected multiple attempts before deadline-bounded backoff parked: {parks_calls:?}"
-    );
-    for call in &parks_calls {
-        assert_eq!(call.http_status, Some(200), "{call:?}");
-        assert_eq!(
-            call.bytes_received,
-            Some(empty_no_finish.len() as i64),
-            "{call:?}"
-        );
-        assert_eq!(call.last_sse_event.as_deref(), Some("[DONE]"), "{call:?}");
-        assert_eq!(call.finish_reason, None, "{call:?}");
+    assert_eq!(parks_calls.len(), 3, "{parks_calls:?}");
+    for call in &parks_calls[..2] {
+        assert_empty_no_finish_wire(call, empty_no_finish.len());
     }
+    assert_answered_wire(&parks_calls[2]);
+    parks_agent.shutdown().await;
+}
+
+fn assert_empty_no_finish_wire(call: &WireDiagnosticsRow, expected_bytes: usize) {
+    assert_eq!(call.http_status, Some(200), "{call:?}");
+    assert_eq!(call.bytes_received, Some(expected_bytes as i64), "{call:?}");
+    assert_eq!(call.last_sse_event.as_deref(), Some("[DONE]"), "{call:?}");
+    assert_eq!(call.finish_reason, None, "{call:?}");
+}
+
+fn assert_answered_wire(call: &WireDiagnosticsRow) {
+    assert_eq!(call.http_status, Some(200), "{call:?}");
+    assert!(call.bytes_received.unwrap_or_default() > 0, "{call:?}");
+    assert_eq!(call.last_sse_event.as_deref(), Some("[DONE]"), "{call:?}");
 }
 
 #[derive(Debug, serde::Deserialize)]
