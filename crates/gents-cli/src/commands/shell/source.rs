@@ -3110,10 +3110,10 @@ impl Source {
             let access = work.access();
             let asked = operations::get(&access, item)
                 .await
-                .map_err(question::failure)?;
+                .map_err(|error| question::failure_on(error, item))?;
             let response = work::response_from(text, picks, &asked).map_err(anyhow::Error::msg)?;
-            let prepared =
-                operations::prepare_reply(&asked, response).map_err(question::failure)?;
+            let prepared = operations::prepare_reply(&asked, response)
+                .map_err(|error| question::failure_on(error, item))?;
             let receipt = question::send_reply(&access, prepared).await?;
             anyhow::Ok((receipt.request_doc_id, asked.title))
         };

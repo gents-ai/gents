@@ -591,7 +591,7 @@ inductive RequestError where
   | agentUnavailable
   | sessionAgentMismatch
   | mailboxCause
-  /-- The reply names a question it cannot answer. Look at the session that asked. -/
+  /-- The reply names a question it cannot answer. Show that question to see where it stands. -/
   | questionCause
   | notFound
   | ambiguous
@@ -650,7 +650,7 @@ def requestNextCall (error : RequestError) : NextCall :=
   | .identityRequired | .nodeUnavailable => NextCall.inspect "node"
   | .noDefaultAgent | .agentUnavailable | .sessionAgentMismatch => NextCall.list "agent"
   | .mailboxCause => NextCall.list "mailbox"
-  | .questionCause => NextCall.inspect "session"
+  | .questionCause => NextCall.inspect "question"
   | .conflictingActiveRequests | .reissueNotLatest | .notFound | .ambiguous =>
       NextCall.list "session"
   | .reissueParentState | .reissueNotInteractive | .waitTimedOut

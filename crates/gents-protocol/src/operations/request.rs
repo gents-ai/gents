@@ -465,7 +465,7 @@ impl RequestOperationError {
                 resource: "mailbox",
             },
             Self::QuestionCause { .. } => NextCall::Inspect {
-                resource: "session",
+                resource: "question",
             },
             Self::ConflictingActiveRequests { .. }
             | Self::ReissueNotLatest { .. }
@@ -482,6 +482,14 @@ impl RequestOperationError {
             | Self::InterruptRefused { .. } => NextCall::Inspect {
                 resource: "request",
             },
+        }
+    }
+
+    /// The document the next call addresses, where this error names one.
+    pub fn target(&self) -> Option<&str> {
+        match self {
+            Self::QuestionCause { question_id, .. } => Some(question_id),
+            _ => None,
         }
     }
 

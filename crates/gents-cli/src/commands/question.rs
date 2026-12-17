@@ -71,7 +71,7 @@ async fn answer(args: QuestionAnswerArgs) -> Result<()> {
     let access = ConfigAccess::Graphql(graphql);
     let question = operations::get(&access, &args.item.doc_id)
         .await
-        .map_err(failure)?;
+        .map_err(|error| failure_on(error, &args.item.doc_id))?;
     let prepared = operations::prepare_reply(
         &question,
         QuestionResponse {
@@ -80,7 +80,7 @@ async fn answer(args: QuestionAnswerArgs) -> Result<()> {
             skip: args.skip,
         },
     )
-    .map_err(failure)?;
+    .map_err(|error| failure_on(error, &question.doc_id))?;
     let node_did = prepared.node_did.clone();
     let submitted = send_reply(&access, prepared).await?;
     let request = serde_json::json!({
@@ -157,7 +157,7 @@ async fn decided(
             async {
                 operations::get(access, question_doc_id)
                     .await
-                    .map_err(failure)
+                    .map_err(|error| failure_on(error, question_doc_id))
             },
             request_doc_id,
         )
@@ -208,7 +208,7 @@ async fn look(
     let ended = lifecycle_state.is_some_and(RequestLifecycleState::is_terminal);
     if answered || ended {
         operations::reply_outcome(&question, request_doc_id, failure_reason.as_deref())
-            .map_err(failure)?;
+            .map_err(|error| failure_on(error, &question.doc_id))?;
         return Ok(Look::Decided(Box::new(question)));
     }
     Ok(Look::Undecided((question.status, lifecycle_state)))
@@ -258,6 +258,14 @@ pub(crate) async fn send_reply(
 pub(crate) fn failure(error: QuestionOperationError) -> anyhow::Error {
     let next = error.recovery();
     crate::commands::refusal::Refusal::new(error, next).into()
+}
+
+/// A refused operation on the question `doc_id`, shown with the command that corrects it.
+pub(crate) fn failure_on(error: QuestionOperationError, doc_id: &str) -> anyhow::Error {
+    let next = error.recovery();
+    crate::commands::refusal::Refusal::new(error, next)
+        .on(doc_id)
+        .into()
 }
 
 #[cfg(test)]
@@ -312,6 +320,15 @@ mod tests {
         assert_eq!(
             question.answer.unwrap().reply_request_doc_id.as_deref(),
             Some("reply-doc")
+        );
+    }
+
+    #[test]
+    fn a_refused_answer_names_the_question_to_show() {
+        let refused = QuestionOperationError::Refused("the question is already answered".into());
+        assert_eq!(
+            failure_on(refused, "q-1").to_string(),
+            "the reply did not answer: the question is already answered\nNext: gents automation question show q-1"
         );
     }
 }
