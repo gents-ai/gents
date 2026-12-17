@@ -486,19 +486,12 @@ async fn background_completion_transaction_attempt(
             .as_deref()
             .context("canonical notification replay has no request binding")?;
         if doc_id == parent.doc_id {
-            let marker = crate::session::interrupt_marker::read_for_session_in_txn(
-                txn,
-                &parent.node_did,
-                &parent.session_id,
-            )
-            .await?;
             let parent_ctx = super::super::wake_eligibility::load_parent_wake_context_in_txn(
                 txn,
                 &parent.node_did,
                 &parent.session_id,
                 parent.requester_did.as_deref(),
                 Some(&parent.doc_id),
-                marker.as_ref().map(|m| m.generation),
             )
             .await?;
             let acknowledged =
@@ -613,7 +606,6 @@ async fn background_completion_transaction_attempt(
         &parent.session_id,
         parent.requester_did.as_deref(),
         Some(&parent.doc_id),
-        marker.as_ref().map(|m| m.generation),
     )
     .await?;
     let disposition = super::super::wake_eligibility::completion_wake_disposition(

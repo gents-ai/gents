@@ -679,9 +679,6 @@ async fn evaluate_candidate_eligibility_in_txn(
     requester_did: Option<&str>,
     created_at: Option<&str>,
 ) -> Result<CandidateEligibility> {
-    let marker =
-        crate::session::interrupt_marker::read_for_session_in_txn(txn, node_did, session_id)
-            .await?;
     let originating_parent =
         super::wake_eligibility::resolve_originating_parent_doc_id_in_txn(txn, doc_id).await?;
     let parent_ctx = super::wake_eligibility::load_parent_wake_context_in_txn(
@@ -690,7 +687,6 @@ async fn evaluate_candidate_eligibility_in_txn(
         session_id,
         requester_did,
         originating_parent.as_deref(),
-        marker.as_ref().map(|m| m.generation),
     )
     .await?;
     if !parent_ctx.session_exists || !parent_ctx.session_open {

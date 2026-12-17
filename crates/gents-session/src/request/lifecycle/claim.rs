@@ -372,7 +372,6 @@ where
                         session_id,
                         request.requester_did.as_deref(),
                         originating_parent.as_deref(),
-                        None,
                     )
                     .await?;
                     if let super::wake_eligibility::CompletionWakeDisposition::SettleWithoutWake(
@@ -588,19 +587,12 @@ where
                             !acknowledged.is_consumed(key, *seq, *bound_to_wake)
                         },
                     );
-                    let marker_generation = match &marker {
-                        crate::session::interrupt_marker::SessionMarker::Found(found) => {
-                            Some(found.generation)
-                        }
-                        _ => None,
-                    };
                     let parent_ctx = super::wake_eligibility::load_parent_wake_context_in_txn(
                         txn,
                         &request.node_did,
                         session_id,
                         request.requester_did.as_deref(),
                         originating_parent.as_deref(),
-                        marker_generation,
                     )
                     .await?;
                     if let super::wake_eligibility::CompletionWakeDisposition::SettleWithoutWake(

@@ -282,23 +282,6 @@ impl AcknowledgedNotifications {
     }
 }
 
-#[cfg(feature = "embedded-node")]
-fn effective_parent_state(
-    raw_state: RequestLifecycleState,
-    interrupt_generation: Option<i64>,
-    marker_generation: Option<i64>,
-) -> RequestLifecycleState {
-    if !raw_state.is_terminal()
-        && marker_generation.is_some_and(|current| {
-            crate::session::interrupt_marker::running_interrupted(interrupt_generation, current)
-        })
-    {
-        RequestLifecycleState::Interrupted
-    } else {
-        raw_state
-    }
-}
-
 pub(crate) fn later_interactive_turns_query(
     node_did: &str,
     session_id: &str,
@@ -413,7 +396,6 @@ pub async fn load_parent_wake_context_in_txn(
     session_id: &str,
     requester_did: Option<&str>,
     parent_request_doc_id: Option<&str>,
-    marker_generation: Option<i64>,
 ) -> Result<ParentWakeContext> {
     use gents_protocol::document_query::{
         fields::agent_request as fields, Filter, Query, Selection,
@@ -447,7 +429,6 @@ pub async fn load_parent_wake_context_in_txn(
             .field(fields::SESSION_ID)
             .field(fields::LIFECYCLE_STATE)
             .field(fields::CREATED_AT)
-            .field(fields::INTERRUPT_GENERATION)
             .field(fields::EXECUTION_ORIGIN)
             .field(fields::RETRY_COUNT)
             .field(fields::INPUT),
@@ -468,14 +449,9 @@ pub async fn load_parent_wake_context_in_txn(
             parent_redrivable: false,
         });
     };
-    let raw_state = parent_row
+    let parent_state = parent_row
         .lifecycle_state
         .unwrap_or(RequestLifecycleState::Completed);
-    let parent_state = effective_parent_state(
-        raw_state,
-        parent_row.interrupt_generation,
-        marker_generation,
-    );
 
     if !is_failed_or_interrupted_parent(parent_state) {
         return Ok(ParentWakeContext {
