@@ -4,7 +4,7 @@ use std::sync::Arc;
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use tauri::{AppHandle, Runtime, State};
 
-use gents_store::client_error::{BridgeError, BridgeErrorCode};
+use gents_store::client_error::BridgeError;
 
 use super::emit_config_update_and_snapshot;
 use crate::client_runtime::ClientRuntime;
@@ -135,8 +135,7 @@ where
 pub fn desktop_skill_file_read(
     request: SkillFileReadRequest,
 ) -> Result<SkillFileView, BridgeError> {
-    read_skill_file(&request)
-        .map_err(|error| BridgeError::new(BridgeErrorCode::InvalidArgument, format!("{error:#}")))
+    Ok(read_skill_file(&request))
 }
 
 #[tauri::command]
