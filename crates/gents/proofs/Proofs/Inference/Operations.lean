@@ -393,12 +393,14 @@ theorem credentialed_contact_needs_person_evidence (signer : Signer) (did : Acti
 
 /-- How a candidate backend's trimmed name compares to other backends on the
 same node (case-insensitively). Empty names skip the uniqueness check; keeping
-the same backend ID is admitted, and stored backends being replaced or removed
-in the same bulk plan do not block the candidate's name. -/
+the same backend ID or keeping an existing backend's unchanged name against
+untouched pre-existing stored rows is admitted, and stored backends being
+replaced or removed in the same bulk plan do not block the candidate's name. -/
 inductive BackendNameMatch where
   | empty
   | unique
   | sameBackendId
+  | unchangedNameOnUpdate
   | anotherBackendInPlan
   | anotherStoredBackend
   | storedBackendReplacedByPlan
@@ -407,8 +409,8 @@ inductive BackendNameMatch where
 
 /-- Whether a backend write's name passes per-node uniqueness. -/
 def backendNameAdmitted : BackendNameMatch → Bool
-  | .empty | .unique | .sameBackendId | .storedBackendReplacedByPlan
-  | .storedBackendRemovedByPlan => true
+  | .empty | .unique | .sameBackendId | .unchangedNameOnUpdate
+  | .storedBackendReplacedByPlan | .storedBackendRemovedByPlan => true
   | .anotherBackendInPlan | .anotherStoredBackend => false
 
 theorem another_backend_in_plan_refused :
@@ -419,6 +421,9 @@ theorem another_stored_backend_refused :
 
 theorem same_backend_id_admitted :
     backendNameAdmitted .sameBackendId = true := rfl
+
+theorem unchanged_name_on_update_admitted :
+    backendNameAdmitted .unchangedNameOnUpdate = true := rfl
 
 theorem replaced_stored_backend_admitted :
     backendNameAdmitted .storedBackendReplacedByPlan = true := rfl

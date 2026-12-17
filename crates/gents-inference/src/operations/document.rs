@@ -150,8 +150,19 @@ impl MergedWrite {
                 }
                 .admit()?;
                 candidate.validate().map_err(invalid)?;
-                ensure_unique_backend_name_in_txn(txn, &candidate, pending, planned_backend_ids)
-                    .await?;
+                let stored_name = self
+                    .stored
+                    .as_ref()
+                    .and_then(|stored| stored.get("name"))
+                    .and_then(Value::as_str);
+                ensure_unique_backend_name_in_txn(
+                    txn,
+                    &candidate,
+                    stored_name,
+                    pending,
+                    planned_backend_ids,
+                )
+                .await?;
             }
             InferenceDocument::Profile => {
                 let candidate: InferenceProfile = gents_documents::decode_desired_state_document(
@@ -630,6 +641,7 @@ pub async fn admit_plan_in_txn(
 async fn ensure_unique_backend_name_in_txn(
     txn: &ConfigApplyTxn<'_>,
     candidate: &InferenceBackend,
+    stored_name: Option<&str>,
     pending: &[InferenceBackend],
     planned_backend_ids: &[(String, String)],
 ) -> Result<(), OperationFailure> {
@@ -647,6 +659,9 @@ async fn ensure_unique_backend_name_in_txn(
             existing_backend_id: existing.backend_id.clone(),
         }
         .into());
+    }
+    if stored_name.is_some_and(|name| name.trim().eq_ignore_ascii_case(candidate_name)) {
+        return Ok(());
     }
     let stored = list_inference_backends_in_txn(txn, &candidate.node_did).await?;
     if let Some(existing) = stored.into_iter().find(|other| {
@@ -820,6 +835,7 @@ mod tests {
             Empty,
             Unique,
             SameBackendId,
+            UnchangedNameOnUpdate,
             AnotherBackendInPlan,
             AnotherStoredBackend,
             StoredBackendReplacedByPlan,
@@ -838,8 +854,9 @@ mod tests {
         write(&home.user_access, &node_did, &seed).await.unwrap();
 
         for case in cases {
-            let (candidate, pending, planned_ids): (
+            let (candidate, stored_name, pending, planned_ids): (
                 InferenceBackend,
+                Option<&str>,
                 Vec<InferenceBackend>,
                 Vec<(String, String)>,
             ) = match case.input.backend_name_match {
@@ -851,6 +868,7 @@ mod tests {
                         "http://127.0.0.1:8001/v1",
                     ))
                     .unwrap(),
+                    None,
                     Vec::new(),
                     Vec::new(),
                 ),
@@ -862,6 +880,7 @@ mod tests {
                         "http://127.0.0.1:8001/v1",
                     ))
                     .unwrap(),
+                    None,
                     Vec::new(),
                     Vec::new(),
                 ),
@@ -873,6 +892,19 @@ mod tests {
                         "http://127.0.0.1:8000/v1",
                     ))
                     .unwrap(),
+                    Some("Old Name"),
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                BackendNameMatch::UnchangedNameOnUpdate => (
+                    serde_json::from_value(backend_doc(
+                        &node_did,
+                        "beta",
+                        "Alpha Box",
+                        "http://127.0.0.1:8001/v1",
+                    ))
+                    .unwrap(),
+                    Some("Alpha Box"),
                     Vec::new(),
                     Vec::new(),
                 ),
@@ -884,6 +916,7 @@ mod tests {
                         "http://127.0.0.1:8002/v1",
                     ))
                     .unwrap(),
+                    None,
                     vec![serde_json::from_value(backend_doc(
                         &node_did,
                         "beta",
@@ -904,6 +937,7 @@ mod tests {
                         "http://127.0.0.1:8001/v1",
                     ))
                     .unwrap(),
+                    Some("Old Beta"),
                     Vec::new(),
                     Vec::new(),
                 ),
@@ -915,6 +949,7 @@ mod tests {
                         "http://127.0.0.1:8001/v1",
                     ))
                     .unwrap(),
+                    None,
                     Vec::new(),
                     vec![
                         (node_did.clone(), "beta".to_owned()),
@@ -929,6 +964,7 @@ mod tests {
                         "http://127.0.0.1:8001/v1",
                     ))
                     .unwrap(),
+                    None,
                     Vec::new(),
                     vec![
                         (node_did.clone(), "workstation".to_owned()),
@@ -947,6 +983,7 @@ mod tests {
                             ensure_unique_backend_name_in_txn(
                                 txn,
                                 &candidate,
+                                stored_name,
                                 &pending,
                                 &planned_ids,
                             )
