@@ -255,25 +255,33 @@ where
                     Ok(false) if interrupt_rx.borrow().is_some() => {
                         OwnedWorkOutcome::Interrupted(RequestInterruptionSource::Inference)
                     }
-                    Ok(false) => match lifecycle.owns_execution().await {
-                        Ok(false) => OwnedWorkOutcome::OwnershipLost,
-                        Ok(true) => OwnedWorkOutcome::observed(
-                            TaskAgentResult::Failure,
-                            Some(request_failure_reason(&error)),
-                            true,
-                        ),
-                        Err(error) => OwnedWorkOutcome::UncertainParking(error),
-                    },
-                    Err(park_error) => match lifecycle.owns_execution().await {
-                        Ok(true) => OwnedWorkOutcome::observed(
-                            TaskAgentResult::Failure,
-                            Some(format!(
-                                "could not safely wait for the provider: {park_error:#}"
-                            )),
-                            true,
-                        ),
-                        Ok(false) | Err(_) => OwnedWorkOutcome::UncertainParking(park_error),
-                    },
+                    park_result => {
+                        let (attempt, park_error) = match park_result {
+                            Ok(_) => (ParkAttempt::Lost, None),
+                            Err(park_error) => (ParkAttempt::Errored, Some(park_error)),
+                        };
+                        let (ownership, ownership_error) = match lifecycle.owns_execution().await {
+                            Ok(true) => (Ownership::Owned, None),
+                            Ok(false) => (Ownership::NotOwned, None),
+                            Err(ownership_error) => (Ownership::Unknown, Some(ownership_error)),
+                        };
+                        match park_disposition(attempt, ownership) {
+                            ParkDisposition::Parked => OwnedWorkOutcome::Parked,
+                            ParkDisposition::OwnershipLost => OwnedWorkOutcome::OwnershipLost,
+                            ParkDisposition::UncertainParking => {
+                                OwnedWorkOutcome::UncertainParking(
+                                    park_error.or(ownership_error).unwrap_or_else(|| {
+                                        anyhow::anyhow!("park ownership could not be decided")
+                                    }),
+                                )
+                            }
+                            ParkDisposition::Failed => OwnedWorkOutcome::observed(
+                                TaskAgentResult::Failure,
+                                Some(request_failure_reason(&error)),
+                                true,
+                            ),
+                        }
+                    }
                 }
             }
             Ok(HandleRequestOutcome::FailedAfterResponse(error)) => {
@@ -334,6 +342,49 @@ async fn lost_execution_ownership(lifecycle: &RequestLifecycle, error: &anyhow::
     matches!(lifecycle.owns_execution().await, Ok(false))
 }
 
+/// Lean `Runtime.ParkOutcome.ParkAttempt`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(in crate::runtime::agent) enum ParkAttempt {
+    Parked,
+    AlreadyParked,
+    Lost,
+    Errored,
+}
+
+/// Lean `Runtime.ParkOutcome.Ownership`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(in crate::runtime::agent) enum Ownership {
+    Owned,
+    NotOwned,
+    Unknown,
+}
+
+/// Lean `Runtime.ParkOutcome.ParkDisposition`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(in crate::runtime::agent) enum ParkDisposition {
+    Parked,
+    OwnershipLost,
+    UncertainParking,
+    Failed,
+}
+
+/// Lean `Runtime.ParkOutcome.parkDisposition`.
+pub(in crate::runtime::agent) fn park_disposition(
+    attempt: ParkAttempt,
+    ownership: Ownership,
+) -> ParkDisposition {
+    match (attempt, ownership) {
+        (ParkAttempt::Parked | ParkAttempt::AlreadyParked, _) => ParkDisposition::Parked,
+        (ParkAttempt::Lost, Ownership::NotOwned) => ParkDisposition::OwnershipLost,
+        (ParkAttempt::Lost, Ownership::Unknown) => ParkDisposition::UncertainParking,
+        (ParkAttempt::Lost, Ownership::Owned) => ParkDisposition::Failed,
+        (ParkAttempt::Errored, _) => ParkDisposition::UncertainParking,
+    }
+}
+
 /// The stop signals, hook record and worker permit one request's owned work
 /// runs under.
 pub(super) struct OwnedWorkScope<'a> {
@@ -382,5 +433,19 @@ impl OwnedWorkOutcome {
                 gents_tools::task_hooks::TaskAgentResult::Interrupted
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn park_disposition_replays_the_lean_owner() {
+        gents_lean_vocab::families::runtime_park_outcome_park_disposition::replay::<
+            Ownership,
+            ParkAttempt,
+            ParkDisposition,
+        >(|i| park_disposition(i.attempt, i.ownership));
     }
 }

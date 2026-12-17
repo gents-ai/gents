@@ -115,7 +115,7 @@ impl LeaseHeartbeat {
 }
 
 pub(super) struct RenewalTask {
-    task: nuclei::Task<()>,
+    task: Option<nuclei::Task<()>>,
     lost: nuclei::sync::CancellationToken,
     /// Leaf gate shared with `RequestLifecycle` terminalization so a
     /// background renewal never opens or commits on `AgentRequest` while
@@ -126,7 +126,9 @@ pub(super) struct RenewalTask {
 
 impl Drop for RenewalTask {
     fn drop(&mut self) {
-        self.task.abort();
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
     }
 }
 
@@ -162,10 +164,18 @@ impl RenewalTask {
             .await;
         });
         Self {
-            task,
+            task: Some(task),
             lost,
             gate,
             heartbeat,
+        }
+    }
+
+    /// Cancels the renewer and waits for its future to be dropped, so no
+    /// renewal write is in flight when the caller opens its own transaction.
+    pub(super) async fn stop(mut self) {
+        if let Some(task) = self.task.take() {
+            let _ = task.cancel().await;
         }
     }
 
