@@ -225,8 +225,8 @@ pub(super) async fn load(
                         .all(|pair| pair[0].message.sequence < pair[1].message.sequence),
                     "current wake notifications have ambiguous sequence order"
                 );
-                let (any_interactive_max_seq, later_interactive_max_seq) =
-                    gents_session::request::lifecycle::wake_eligibility::load_completed_interactive_user_sequence_cutoffs_in_txn(
+                let interactive_max_seq =
+                    gents_session::request::lifecycle::wake_eligibility::load_completed_interactive_max_user_sequence_in_txn(
                         txn,
                         &request.node_did,
                         &request.session_id,
@@ -239,8 +239,7 @@ pub(super) async fn load(
                 let ack =
                     gents_session::request::lifecycle::wake_eligibility::AcknowledgedNotifications::from_maps(
                         acknowledged,
-                        any_interactive_max_seq,
-                        later_interactive_max_seq,
+                        interactive_max_seq,
                     );
                 let settled = headers
                     .iter()
@@ -248,8 +247,6 @@ pub(super) async fn load(
                         ack.is_consumed(
                             &header.message.message_key,
                             u64::from(header.message.sequence),
-                            header.message.request_doc_id.as_deref()
-                                == Some(request.doc_id.as_str()),
                         )
                     })
                     .map(|header| header.message.message_key.clone())

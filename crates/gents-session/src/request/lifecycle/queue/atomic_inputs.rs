@@ -500,13 +500,13 @@ async fn background_completion_transaction_attempt(
                     &parent.node_did,
                     &parent.session_id,
                     parent.requester_did.as_deref(),
-                    None,
+                    Some(&parent.doc_id),
                     None,
                     None,
                 )
                 .await?;
             let already_consumed =
-                acknowledged.is_consumed(message_key, u64::from(row.message.sequence), false);
+                acknowledged.is_consumed(message_key, u64::from(row.message.sequence));
             let reason = match super::super::wake_eligibility::completion_wake_disposition(
                 parent_ctx.parent_state,
                 parent_ctx.session_exists,
