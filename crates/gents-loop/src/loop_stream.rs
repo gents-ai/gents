@@ -415,10 +415,13 @@ fn owned_loop_stream(
                 new_messages.last_mut().expect("publication follows the authored prompt").message_time = input.prompt_time;
                 new_messages.extend(input.folded);
             }
+            let mut steered_now = false;
             if hook.is_some() {
                 let (reply, committed) = crate::rt::sync::oneshot::channel();
                 yield OwnedLoopItem::Output(LoopStreamItem::SteeringBoundary { include_time, reply });
-                new_messages.extend(receive_publication(committed).await?.folded);
+                let folded = receive_publication(committed).await?.folded;
+                steered_now = !folded.is_empty();
+                new_messages.extend(folded);
             }
             let staged = take_rebound_tools(&mut config).await;
             // A toolset staged by an earlier call takes effect here, which is the
@@ -1646,6 +1649,11 @@ fn owned_loop_stream(
                         command_envelope,
                     );
                     let bounded = bounded_tool_result(provider_profile, &tool_name, outcome.model_facing_text());
+                    dispatched.push(turn_progress::Print {
+                        tool: tool_name.clone(),
+                        arguments: tool_args.clone(),
+                        result: tool_result_text(&bounded),
+                    });
                     pending_results.push((
                         ingested_tool_call(&tool_call),
                         internal_call_id,
@@ -1822,7 +1830,7 @@ fn owned_loop_stream(
             }
 
             if pending_results.is_empty() {
-                if hook.is_some() {
+                if !wrap_up && hook.is_some() {
                     let (reply, committed) = crate::rt::sync::oneshot::channel();
                     yield OwnedLoopItem::Output(LoopStreamItem::SteeringBoundary { include_time, reply });
                     let committed = receive_publication(committed).await?.folded;
@@ -1839,6 +1847,7 @@ fn owned_loop_stream(
                                 covered_by_prune_cursor: false,
                             });
                         }
+                        turn_progress.record(Vec::new(), true);
                         new_messages.extend(committed);
                         continue 'turns;
                     }
@@ -1864,6 +1873,7 @@ fn owned_loop_stream(
                                 covered_by_prune_cursor: false,
                             });
                         }
+                        turn_progress.record(Vec::new(), rebound_now || turn_repaired || steered_now);
                         let reminder = Message::user(
                             crate::output_obligation::continuation_message(&unmet),
                         );
@@ -1904,6 +1914,7 @@ fn owned_loop_stream(
                                     covered_by_prune_cursor: false,
                                 });
                             }
+                            turn_progress.record(Vec::new(), true);
                             new_messages.extend(inputs);
                             continue 'turns;
                         }
@@ -1923,7 +1934,7 @@ fn owned_loop_stream(
                     .then_with(|| left.arguments.cmp(&right.arguments))
                     .then_with(|| left.result.cmp(&right.result))
             });
-            turn_progress.record(prints, rebound_now || turn_repaired);
+            turn_progress.record(prints, rebound_now || turn_repaired || steered_now);
             for item in close_streaming_turn(
                 &mut new_messages,
                 &mut accumulator,

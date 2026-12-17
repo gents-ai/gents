@@ -188,7 +188,7 @@ where
             else {
                 return Ok(crate::loop_stream::FinishOrIntake::Finished);
             };
-            if !snapshot.inputs.is_empty() {
+            if stop_reason.is_none() && !snapshot.inputs.is_empty() {
                 let committed = self.publish_steering(snapshot.inputs, include_time).await?;
                 if committed.is_empty() {
                     continue;

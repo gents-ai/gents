@@ -1464,6 +1464,47 @@ async fn natural_finish_records_the_budget_stop_as_the_end_reason() {
     assert_eq!(terminal.end_reason.as_deref(), Some("turn_budget"));
 }
 
+/// A wrap-up turn that already spent the budget's last turn completes with
+/// `turn_budget` even when a queued steer committed after the snapshot,
+/// leaving that steer pending for the next turn.
+#[nuclei::test]
+async fn budget_stop_natural_finish_leaves_concurrent_pending_steer_for_next_turn() {
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
+    let saved = publish_turn(&fx.writer(), &lifecycle, 0, "wrap-up response").await;
+    let steer = fx
+        .signed_input(&lifecycle.request.session_id, "wrap-up-steer", "late steer")
+        .await;
+    let steer_doc_id = fx.write_input("test.wrap_up_pending_steer", &steer).await;
+
+    assert!(!lifecycle
+        .finish_natural_turn(
+            &saved.message_doc_id,
+            &[],
+            Some(gents_loop::loop_stream::LoopStopReason::TurnBudget),
+        )
+        .await
+        .unwrap());
+    assert!(lifecycle
+        .finish_natural_turn(
+            &saved.message_doc_id,
+            std::slice::from_ref(&steer_doc_id),
+            Some(gents_loop::loop_stream::LoopStopReason::TurnBudget),
+        )
+        .await
+        .unwrap());
+    let terminal = fx.row(&lifecycle.request.doc_id).await;
+    assert_eq!(
+        terminal.lifecycle_state,
+        Some(RequestLifecycleState::Completed)
+    );
+    assert_eq!(terminal.end_reason.as_deref(), Some("turn_budget"));
+    assert_eq!(
+        fx.row(&steer_doc_id).await.lifecycle_state,
+        Some(RequestLifecycleState::Pending),
+        "queued steering committed during wrap-up must stay pending for the next turn"
+    );
+}
+
 /// A session-message child cannot finish naturally, so its stop reaches the
 /// terminal write only through the reason the stream processor recorded.
 #[nuclei::test]

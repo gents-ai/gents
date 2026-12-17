@@ -63,6 +63,7 @@ pub struct ClaimedRequestBuilder<'a> {
     batch_interval: Duration,
     deadline_secs: u64,
     max_total_tokens: Option<u64>,
+    max_turns: Option<u64>,
     max_request_retries: Option<u64>,
     fold_admitted: Vec<String>,
     steering_admission: bool,
@@ -129,6 +130,7 @@ impl ClaimedRequest {
             batch_interval: Duration::from_millis(1),
             deadline_secs: 60,
             max_total_tokens: None,
+            max_turns: None,
             max_request_retries: None,
             fold_admitted: Vec::new(),
             steering_admission: false,
@@ -189,6 +191,12 @@ impl<'a> ClaimedRequestBuilder<'a> {
     /// The runtime-configured token limit the claim pins.
     pub fn max_total_tokens(mut self, limit: u64) -> Self {
         self.max_total_tokens = Some(limit);
+        self
+    }
+
+    /// The resolved turn budget the claim pins.
+    pub fn max_turns(mut self, limit: u64) -> Self {
+        self.max_turns = Some(limit);
         self
     }
 
@@ -365,6 +373,9 @@ impl<'a> ClaimedRequestBuilder<'a> {
         let store = &self.home.store;
         if let Some(limit) = self.max_total_tokens {
             lifecycle.set_configured_max_total_tokens(Some(limit));
+        }
+        if let Some(limit) = self.max_turns {
+            lifecycle.set_configured_max_turns(Some(limit));
         }
         if let Some(budget) = self.max_request_retries {
             lifecycle.set_configured_max_request_retries(budget, store.node_identity.clone());

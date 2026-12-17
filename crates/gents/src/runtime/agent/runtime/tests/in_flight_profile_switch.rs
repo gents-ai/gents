@@ -98,12 +98,12 @@ fn agent_document(
     )
 }
 
-/// While a request is held in Turn 0 on `max_turns = 2`, `config apply` creates
-/// a new `InferenceProfile` and `InferenceExecution` (`max_turns = 4`, same
-/// backend and model) and points the Agent at them, revoking `selected_by` on
-/// the old profile. Releasing the held call before waiting for reconcile lets
-/// the executor race the control watcher, adopt the new profile's `max_turns`
-/// at the Turn 1 boundary, and complete cleanly.
+/// While a request is held in Turn 0 on `temperature = 0.9`, `config apply`
+/// creates a new `InferenceProfile` and `InferenceSampling` (`temperature =
+/// 0.25`, same backend and model) and points the Agent at them, revoking
+/// `selected_by` on the old profile. Releasing the held call before waiting for
+/// reconcile lets the executor race the control watcher, adopt the new
+/// profile's sampling settings at the Turn 1 boundary, and complete cleanly.
 #[nuclei::test]
 async fn switching_profile_during_held_call_adopts_new_profile_at_turn_boundary_and_completes() {
     const REQUEST: &str = "profile-switch-adopt-request";
@@ -131,18 +131,23 @@ async fn switching_profile_during_held_call_adopts_new_profile_at_turn_boundary_
     let agent_did = home.agent.did().to_owned();
     let backend_id = format!("{agent_did}:backend");
 
-    // Start with an explicit InferenceExecution that limits the agent to 2 turns
-    // so Turn 0 is a normal turn and Turn 1 would be the wrap-up turn unless the
-    // replacement profile's `max_turns = 4` is adopted at the turn boundary.
     apply_plan(
         &home,
         vec![
+            (
+                Collection::InferenceSampling,
+                json!({
+                    "node_did": node_did,
+                    "sampling_id": "sampling-initial",
+                    "temperature": 0.9,
+                }),
+            ),
             (
                 Collection::InferenceExecution,
                 json!({
                     "node_did": node_did,
                     "execution_id": "exec-initial",
-                    "max_turns": 2,
+                    "max_turns": 4,
                 }),
             ),
             (
@@ -152,6 +157,7 @@ async fn switching_profile_during_held_call_adopts_new_profile_at_turn_boundary_
                     "profile_id": format!("{agent_did}:inference"),
                     "backend_id": backend_id,
                     "model_name": "default",
+                    "sampling_id": "sampling-initial",
                     "execution_id": "exec-initial",
                 }),
             ),
@@ -177,12 +183,20 @@ async fn switching_profile_during_held_call_adopts_new_profile_at_turn_boundary_
         .await;
     held.entered().await;
 
-    // Apply a brand-new InferenceProfile + InferenceExecution (`max_turns = 4`,
+    // Apply a brand-new InferenceProfile + InferenceSampling (`temperature = 0.25`,
     // same backend & model), revoking `selected_by` on the old profile while
     // Turn 0 is still in flight.
     apply_plan(
         &home,
         vec![
+            (
+                Collection::InferenceSampling,
+                json!({
+                    "node_did": node_did,
+                    "sampling_id": "sampling-switched",
+                    "temperature": 0.25,
+                }),
+            ),
             (
                 Collection::InferenceExecution,
                 json!({
@@ -198,6 +212,7 @@ async fn switching_profile_during_held_call_adopts_new_profile_at_turn_boundary_
                     "profile_id": "profile-switched",
                     "backend_id": backend_id,
                     "model_name": "default",
+                    "sampling_id": "sampling-switched",
                     "execution_id": "exec-switched",
                 }),
             ),
@@ -215,12 +230,25 @@ async fn switching_profile_during_held_call_adopts_new_profile_at_turn_boundary_
     assert_ne!(
         row["end_reason"].as_str(),
         Some("turn_budget"),
-        "Turn 1 must run as a normal turn under the adopted max_turns=4, not as the wrap-up of max_turns=2: {row}"
+        "Turn 1 must run as a normal turn under max_turns=4: {row}"
+    );
+    let bodies = backend.observed_completion_bodies();
+    assert_eq!(
+        bodies.len(),
+        2,
+        "Turn 0 (tool call) and Turn 1 (final text after adopting replacement profile) must both run"
     );
     assert_eq!(
-        backend.observed_completion_requests(),
-        2,
-        "Turn 0 (tool call) and Turn 1 (final text after adopting max_turns=4) must both run"
+        bodies[0]["temperature"].as_f64(),
+        Some(0.9),
+        "Turn 0 must use the initial sampling settings: {}",
+        bodies[0]
+    );
+    assert_eq!(
+        bodies[1]["temperature"].as_f64(),
+        Some(0.25),
+        "Turn 1 must adopt the replacement profile's sampling settings at the turn boundary: {}",
+        bodies[1]
     );
     let active_generation = runtime
         .readiness_when("switched profile generation is active", |snapshot| {
@@ -229,6 +257,252 @@ async fn switching_profile_during_held_call_adopts_new_profile_at_turn_boundary_
         .await
         .active_generation;
     assert!(active_generation > initial_generation);
+
+    runtime.shutdown().await.unwrap();
+    home.home.node.shutdown().await.unwrap();
+}
+
+/// A compatible profile republish while a request is in flight adopts compatible
+/// turn settings (such as sampling) at the turn boundary without widening the
+/// request's narrowed turn budget back to the agent ceiling.
+#[nuclei::test]
+async fn compatible_profile_switch_does_not_widen_narrowed_request_turn_budget() {
+    const REQUEST: &str = "profile-switch-narrowed-budget-request";
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        vec![StreamPlan::new(
+            REQUEST,
+            vec![
+                StreamResponse::tool_call("call-budget-1", "discover_tools", "{}"),
+                StreamResponse::text("wrap-up summary under narrowed budget"),
+            ],
+        )],
+    )
+    .unwrap();
+    let held = backend.hold(REQUEST);
+    let home = AgentRuntimeHome::start(
+        "profile-switch-narrowed-budget",
+        None,
+        backend.endpoint(),
+        2,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let node_did = home.home.node_did().to_owned();
+    let agent_did = home.agent.did().to_owned();
+    let backend_id = format!("{agent_did}:backend");
+
+    apply_plan(
+        &home,
+        vec![
+            (
+                Collection::InferenceSampling,
+                json!({
+                    "node_did": node_did,
+                    "sampling_id": "sampling-initial",
+                    "temperature": 0.8,
+                }),
+            ),
+            (
+                Collection::InferenceExecution,
+                json!({
+                    "node_did": node_did,
+                    "execution_id": "exec-initial",
+                    "max_turns": 5,
+                }),
+            ),
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": node_did,
+                    "profile_id": format!("{agent_did}:inference"),
+                    "backend_id": backend_id,
+                    "model_name": "default",
+                    "sampling_id": "sampling-initial",
+                    "execution_id": "exec-initial",
+                }),
+            ),
+        ],
+    )
+    .await;
+
+    let runtime = BootedRuntime::boot(
+        &home,
+        crate::runtime::agent::DocumentRuntimeOptions {
+            tool_ceiling: ToolCeiling::meta_only(),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    let input = gents_protocol::request_input::RequestInput {
+        max_turns: Some(2),
+        ..Default::default()
+    };
+    home.submit_request_with_input(
+        &agent_did,
+        REQUEST,
+        "profile-switch-narrowed-budget-session",
+        REQUEST,
+        input,
+    )
+    .await;
+    held.entered().await;
+
+    // Republish a compatible profile with a higher agent ceiling (`max_turns = 10`)
+    // and updated sampling while Turn 0 is held.
+    apply_plan(
+        &home,
+        vec![
+            (
+                Collection::InferenceSampling,
+                json!({
+                    "node_did": node_did,
+                    "sampling_id": "sampling-switched",
+                    "temperature": 0.25,
+                }),
+            ),
+            (
+                Collection::InferenceExecution,
+                json!({
+                    "node_did": node_did,
+                    "execution_id": "exec-switched",
+                    "max_turns": 10,
+                }),
+            ),
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": node_did,
+                    "profile_id": "profile-switched",
+                    "backend_id": backend_id,
+                    "model_name": "default",
+                    "sampling_id": "sampling-switched",
+                    "execution_id": "exec-switched",
+                }),
+            ),
+            agent_document(&home, "profile-switched", true),
+        ],
+    )
+    .await;
+
+    held.release();
+
+    let row = wait_for_request_state(&home, REQUEST, "completed").await;
+    assert_no_failure(&row, "narrowed request must complete cleanly at wrap-up");
+    assert_eq!(
+        row["end_reason"].as_str(),
+        Some("turn_budget"),
+        "compatible profile adoption must not widen --max-turns 2 back to the agent ceiling: {row}"
+    );
+    let bodies = backend.observed_completion_bodies();
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(
+        bodies[1]["temperature"].as_f64(),
+        Some(0.25),
+        "Turn 1 must still adopt compatible sampling settings: {}",
+        bodies[1]
+    );
+    assert_eq!(
+        bodies[1]["tool_choice"], "none",
+        "Turn 1 must still run as the wrap-up turn of the narrowed budget: {}",
+        bodies[1]
+    );
+
+    runtime.shutdown().await.unwrap();
+    home.home.node.shutdown().await.unwrap();
+}
+
+/// Steering committed while a wrap-up turn is in flight must not turn the
+/// budget's end into a `MaxTurnsError` failure: the wrap-up completes with
+/// `end_reason = "turn_budget"` and the steer runs next as its own request.
+#[nuclei::test]
+async fn steering_during_wrap_up_completes_with_turn_budget_and_runs_steer_next() {
+    use gents_protocol::operations::request::{DeliveryChoice, MessageSendInput};
+
+    const REQUEST: &str = "wrap-up-steer-first-request";
+    const STEER: &str = "wrap-up-steer-followup-request";
+    const SESSION: &str = "wrap-up-steer-session";
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        vec![
+            StreamPlan::new(
+                REQUEST,
+                vec![
+                    StreamResponse::tool_call("call-wrap-1", "discover_tools", "{}"),
+                    StreamResponse::text("wrap-up summary before steer"),
+                ],
+            ),
+            StreamPlan::new(
+                STEER,
+                vec![StreamResponse::text("answered queued steer on next turn")],
+            ),
+        ],
+    )
+    .unwrap();
+    let held_wrap_up = backend.hold(gents_loop::loop_stream::WRAP_UP_REMINDER);
+    let home = AgentRuntimeHome::start(
+        "wrap-up-steering",
+        None,
+        backend.endpoint(),
+        2,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let agent_did = home.agent.did().to_owned();
+    let runtime = BootedRuntime::boot(
+        &home,
+        crate::runtime::agent::DocumentRuntimeOptions {
+            tool_ceiling: ToolCeiling::meta_only(),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    let input = gents_protocol::request_input::RequestInput {
+        max_turns: Some(2),
+        ..Default::default()
+    };
+    home.submit_request_with_input(&agent_did, REQUEST, SESSION, REQUEST, input)
+        .await;
+    held_wrap_up.entered().await;
+
+    // Commit a steer into the same session while the wrap-up turn is in flight.
+    gents_session::operations::request::send(
+        &home.home.user_access,
+        &home.home.user,
+        MessageSendInput {
+            node_did: home.home.node_did().to_owned(),
+            session_id: Some(SESSION.to_owned()),
+            agent_did: Some(agent_did.clone()),
+            request_id: Some(STEER.to_owned()),
+            content: STEER.to_owned(),
+            delivery: DeliveryChoice::Steer,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("submit steering request during wrap-up");
+
+    held_wrap_up.release();
+
+    let first = wait_for_request_state(&home, REQUEST, "completed").await;
+    assert_no_failure(
+        &first,
+        "wrap-up turn must complete with turn_budget rather than failing on MaxTurnsError",
+    );
+    assert_eq!(
+        first["end_reason"].as_str(),
+        Some("turn_budget"),
+        "wrap-up turn must record turn_budget even when steering arrived: {first}"
+    );
+
+    let followup = wait_for_request_state(&home, STEER, "completed").await;
+    assert_no_failure(
+        &followup,
+        "steer queued during wrap-up must run cleanly as the next request",
+    );
+    assert_ne!(followup["end_reason"].as_str(), Some("turn_budget"));
 
     runtime.shutdown().await.unwrap();
     home.home.node.shutdown().await.unwrap();

@@ -204,14 +204,14 @@ impl InFlightSelection {
             if compatible_provider_execution(&self.admitted, agent) {
                 bound.configuration =
                     replace_main_inference(&bound.configuration, &agent.configuration);
-                if let Ok(settings) =
+                if let Ok((settings, provenance)) =
                     crate::turn::completion_factory::adopted_turn_settings_for_request(
                         agent,
                         &self.request,
                         self.claude_context(),
                     )
                 {
-                    bound.staged_settings = Some((settings, agent.max_turns_provenance));
+                    bound.staged_settings = Some((settings, provenance));
                 }
                 bound.generation = generation;
             } else {
@@ -345,13 +345,13 @@ impl InFlightSelection {
                 }
                 Action::Adopt => {
                     let agent = replacement.expect("adopt requires a runnable replacement");
-                    let settings =
+                    let (settings, provenance) =
                         match crate::turn::completion_factory::adopted_turn_settings_for_request(
                             agent,
                             &self.request,
                             self.claude_context(),
                         ) {
-                            Ok(settings) => settings,
+                            Ok(adopted) => adopted,
                             Err(error) => {
                                 tracing::warn!(
                                     agent_did = %self.agent_did,
@@ -374,10 +374,10 @@ impl InFlightSelection {
                         replace_main_inference(&bound.configuration, &agent.configuration);
                     if at_turn_boundary {
                         bound.staged_settings = None;
-                        self.set_max_turns_provenance(agent.max_turns_provenance);
+                        self.set_max_turns_provenance(provenance);
                         return Ok(Some(settings));
                     }
-                    bound.staged_settings = Some((settings, agent.max_turns_provenance));
+                    bound.staged_settings = Some((settings, provenance));
                     return Ok(None);
                 }
                 Action::Pause => {
@@ -614,10 +614,11 @@ mod tests {
         agent.max_turns = 42;
         let request = test_request(&agent.agent_did, "adopted-params-req");
 
-        let openai_settings = crate::turn::completion_factory::adopted_turn_settings_for_request(
-            agent, &request, None,
-        )
-        .unwrap();
+        let (openai_settings, _) =
+            crate::turn::completion_factory::adopted_turn_settings_for_request(
+                agent, &request, None,
+            )
+            .unwrap();
         assert_eq!(openai_settings.max_turns, 42);
         let cache_key = openai_settings
             .additional_params
@@ -644,12 +645,13 @@ mod tests {
             parent_session_id: None,
             agent: None,
         };
-        let claude_settings = crate::turn::completion_factory::adopted_turn_settings_for_request(
-            agent,
-            &request,
-            Some(&claude_ctx),
-        )
-        .unwrap();
+        let (claude_settings, _) =
+            crate::turn::completion_factory::adopted_turn_settings_for_request(
+                agent,
+                &request,
+                Some(&claude_ctx),
+            )
+            .unwrap();
         assert!(
             claude_settings
                 .additional_params

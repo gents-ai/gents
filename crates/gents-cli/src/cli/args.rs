@@ -168,7 +168,7 @@ pub(crate) struct Cli {
     #[arg(short = 'p', long = "print", value_name = "MESSAGE", value_parser = parse_message)]
     pub(crate) print: Option<String>,
     /// Turns this run may take. Lower than the agent's ceiling; a higher value is clamped to it.
-    #[arg(long = "max-turns", value_name = "TURNS", value_parser = parse_max_turns)]
+    #[arg(long = "max-turns", value_name = "TURNS", value_parser = parse_max_turns, requires = "print")]
     pub(crate) max_turns: Option<u32>,
     /// Steer the running turn instead of queueing after it
     #[arg(long, requires = "print")]

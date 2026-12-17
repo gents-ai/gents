@@ -213,6 +213,36 @@ fn a_redrive_enforces_the_pin_its_first_claim_wrote() {
     );
 }
 
+/// Compatible in-flight profile adoption keeps a narrowed or claim-pinned turn
+/// budget instead of widening it to the replacement agent ceiling.
+#[test]
+fn adopted_turn_settings_for_request_preserve_narrowed_and_pinned_turn_budgets() {
+    let mut replacement = agent_with_retry(CompletionRetryProfileFields::default());
+    replacement.max_turns = 40;
+    replacement.max_turns_provenance =
+        gents_inference::resolved::MaxTurnsProvenance::ExecutionProfile;
+
+    let mut narrowed = request();
+    narrowed.input.max_turns = Some(5);
+    let (adopted, provenance) =
+        adopted_turn_settings_for_request(&replacement, &narrowed, None).unwrap();
+    assert_eq!(adopted.max_turns, 5);
+    assert_eq!(
+        provenance,
+        gents_inference::resolved::MaxTurnsProvenance::Request
+    );
+
+    let mut pinned = request();
+    pinned.max_turns = Some(3);
+    let (adopted, provenance) =
+        adopted_turn_settings_for_request(&replacement, &pinned, None).unwrap();
+    assert_eq!(adopted.max_turns, 3);
+    assert_eq!(
+        provenance,
+        gents_inference::resolved::MaxTurnsProvenance::ExecutionProfile
+    );
+}
+
 fn agent_with_retry(completion_retry: CompletionRetryProfileFields) -> ResolvedAgent {
     let identity = Arc::new(
         KeyIdentity::load_or_create(
