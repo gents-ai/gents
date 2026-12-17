@@ -105,9 +105,9 @@ pub async fn reconcile_coalesced_pending_request_for_with_access(
                 .as_deref()
                 .context("pending AgentRequest row is missing _docID")?,
             node_did,
-            &survivor.request_id,
-            &survivor.doc_id,
+            Some((&survivor.request_id, &survivor.doc_id)),
             "coalesced into earlier queued request",
+            None,
         )?;
         anyhow::ensure!(
             duplicate.agent_did.as_deref() == Some(agent_did),
@@ -169,40 +169,52 @@ pub async fn reconcile_coalesced_pending_request_for_with_access(
 pub fn supersede_pending_mutation(
     doc_id: &str,
     node_did: &str,
-    survivor_request_id: &str,
-    survivor_doc_id: &str,
+    survivor: Option<(&str, &str)>,
     reason: &str,
+    at: Option<&str>,
 ) -> Result<String, gents_protocol::request_lifecycle::RequestTransitionError> {
     let transition =
         RequestLifecycleState::Pending.transition_to(RequestLifecycleState::Superseded)?;
+    let now;
+    let at = match at {
+        Some(at) => at,
+        None => {
+            now = chrono::Utc::now().to_rfc3339();
+            &now
+        }
+    };
+    let survivor_fields = match survivor {
+        Some((request_id, survivor_doc_id)) => format!(
+            r#"superseded_by_request: "{}", superseded_by_request_doc_id: "{}","#,
+            escape_graphql_string(request_id),
+            escape_graphql_string(survivor_doc_id),
+        ),
+        None => String::new(),
+    };
     Ok(format!(
         r#"mutation {{
             update_AgentRequest(
                 docID: "{physical_doc_id}",
                 filter: {{
-                    _docID: {{ _eq: "{}" }},
-                    node_did: {{ _eq: "{}" }},
+                    _docID: {{ _eq: "{physical_doc_id}" }},
+                    node_did: {{ _eq: "{node}" }},
                     lifecycle_state: {{ _eq: "{pending}" }}
                 }},
                 input: {{
                     lifecycle_state: "{superseded}",
-                    superseded_by_request: "{}",
-                    superseded_by_request_doc_id: "{}",
-                    failure_reason: "{}",
-                    terminalized_at: "{}",
+                    {survivor_fields}
+                    failure_reason: "{reason}",
+                    terminalized_at: "{at}",
                     terminal_redrive_attempts: 0
                 }}
-            ) {{ _docID }}
+            ) {{ _docID request_id workspace_id workspace_owner_node_did }}
         }}"#,
-        escape_graphql_string(doc_id),
-        escape_graphql_string(node_did),
-        escape_graphql_string(survivor_request_id),
-        escape_graphql_string(survivor_doc_id),
-        escape_graphql_string(reason),
-        escape_graphql_string(&chrono::Utc::now().to_rfc3339()),
         physical_doc_id = escape_graphql_string(doc_id),
+        node = escape_graphql_string(node_did),
+        reason = escape_graphql_string(reason),
+        at = escape_graphql_string(at),
         pending = transition.from().as_str(),
-        superseded = transition.to().as_str()
+        superseded = transition.to().as_str(),
     ))
 }
 

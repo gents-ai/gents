@@ -108,6 +108,7 @@ pub struct EnqueuedBackgroundCompletionInput {
     #[cfg(any(test, feature = "test-fixtures"))]
     pub message_sequence: u32,
     pub created_request: bool,
+    pub settled_without_wake_reason: Option<String>,
 }
 
 #[cfg(test)]

@@ -51,6 +51,12 @@ async fn stage(txn: &ConfigApplyTxn<'_>, create: &AgentRequestCreate) -> anyhow:
             !create.purpose.is_auxiliary(),
             "auxiliary request requires its parent's session"
         );
+        ensure!(
+            !super::is_background_completion_request(&create.input)
+                && !(create.caused_by_parent_request_doc_id.is_some()
+                    && create.input.session_creation.is_none()),
+            "continuation wake requires an existing session"
+        );
     }
     let reserved = if existing.is_none() {
         crate::session::ensure_reserved_session_in_txn(
