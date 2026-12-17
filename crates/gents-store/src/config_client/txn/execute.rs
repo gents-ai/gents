@@ -760,26 +760,19 @@ impl ConfigApplyTxn<'_> {
         {
             return Ok(());
         }
-        let TxnBackend::Embedded {
-            node,
-            handle,
-            identity,
-            native_operations,
-            ..
-        } = &self.backend
-        else {
-            return Err(ConfigClientError::EmbeddedAccessRequired);
-        };
-        let actor = identity
-            .as_ref()
-            .ok_or(ConfigClientError::RelationshipActorRequired)?;
-        let node_did = node
-            .node_identity_did()
-            .ok_or(ConfigClientError::LocalAccessRequired)?;
-        // The node owns the transaction; native NAC judges each changing
-        // edge against the explicit actor and admits an unchanged one without
-        // authority (Lean `Configuration.sourceChangeAllowed`).
-        let context = self.request_context(Some(actor.clone()));
+        let node_did = match &self.backend {
+            TxnBackend::Embedded { node, .. } => node.node_identity_did().map(str::to_owned),
+            // A client-signed transaction on the node's own loopback endpoint
+            // or on a runtime that names its Node.
+            TxnBackend::Http { endpoint, .. } => self
+                .loopback_node
+                .as_ref()
+                .and_then(|node| node.node_identity_did())
+                .or_else(|| endpoint.runtime_node_did())
+                .map(str::to_owned),
+        }
+        .ok_or(ConfigClientError::LocalAccessRequired)?;
+        let node_did = node_did.as_str();
         let roots = |records: &[crate::local::ProjectedPlugin]| {
             let mut roots = std::collections::BTreeSet::new();
             for record in records {
@@ -820,21 +813,72 @@ impl ConfigApplyTxn<'_> {
                 delete: false,
             });
         }
-        let node = std::sync::Arc::clone(node);
-        let handle = handle.clone();
-        execute_owned_native(
-            async move {
-                for edge in edges {
-                    node.change_nac_source_permission_for_in_txn(&handle, &context, &edge)
-                        .await?;
+        match &self.backend {
+            TxnBackend::Embedded {
+                node,
+                handle,
+                identity,
+                native_operations,
+                ..
+            } => {
+                let actor = identity
+                    .as_ref()
+                    .ok_or(ConfigClientError::RelationshipActorRequired)?;
+                // The node owns the transaction; native NAC judges each changing
+                // edge against the explicit actor and admits an unchanged one without
+                // authority (Lean `Configuration.sourceChangeAllowed`).
+                let context = self.request_context(Some(actor.clone()));
+                let node = std::sync::Arc::clone(node);
+                let handle = handle.clone();
+                execute_owned_native(
+                    async move {
+                        for edge in edges {
+                            node.change_nac_source_permission_for_in_txn(&handle, &context, &edge)
+                                .await?;
+                        }
+                        Ok::<_, defra_node::Error>(())
+                    },
+                    std::sync::Arc::clone(native_operations),
+                    self.operation,
+                )
+                .await?
+                .map_err(|error| ConfigClientError::Node(Box::new(error)))
+            }
+            // The node's own source-permission route stages each edge in this
+            // transaction and judges it against the signed caller, as above.
+            TxnBackend::Http {
+                endpoint,
+                id,
+                client,
+            } => {
+                if endpoint.is_anonymous() || endpoint.principal_did.is_none() {
+                    return Err(ConfigClientError::RelationshipActorRequired);
                 }
-                Ok::<_, defra_node::Error>(())
-            },
-            std::sync::Arc::clone(native_operations),
-            self.operation,
-        )
-        .await?
-        .map_err(|error| ConfigClientError::Node(Box::new(error)))
+                let url = format!(
+                    "{}/acp/node/source-permission",
+                    graphql_api_base(endpoint.url())?
+                );
+                for edge in edges {
+                    let response = endpoint
+                        .authorize_in_transaction(
+                            client
+                                .request(net::http::Method::POST, url.clone())
+                                .json(&edge),
+                            id,
+                        )?
+                        .send()
+                        .await?;
+                    let status = response.status();
+                    if !status.is_success() {
+                        return Err(ConfigClientError::RelationshipStatus {
+                            status,
+                            body: response.text().await?,
+                        });
+                    }
+                }
+                Ok(())
+            }
+        }
     }
 
     /// Stage an actor relationship in this transaction.
