@@ -4,6 +4,7 @@
 
 mod alert;
 pub mod app;
+mod caret;
 pub mod cli;
 pub mod commands;
 pub mod draw;

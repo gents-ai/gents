@@ -9,6 +9,7 @@ use ratatui::DefaultTerminal;
 
 use crate::alert::Alerts;
 use crate::app::App;
+use crate::caret::{self, Caret};
 use crate::draw;
 use crate::herdr;
 use crate::host;
@@ -43,6 +44,7 @@ pub fn enter() -> io::Result<TerminalGuard> {
     let restore_and_report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = write_title(&mut stdout(), "");
+        let _ = stdout().write_all(caret::RESTORE.as_bytes());
         let _ = execute!(
             stdout(),
             event::DisableMouseCapture,
@@ -73,6 +75,7 @@ impl Drop for TerminalGuard {
             return;
         }
         let _ = write_title(&mut stdout(), "");
+        let _ = stdout().write_all(caret::RESTORE.as_bytes());
         // `Terminal`'s own Drop may write show-cursor; leaving the alternate screen must be
         // the last thing written.
         drop(self.terminal.take());
@@ -139,6 +142,7 @@ fn run_app(
     let mut shown_title = None;
     let mut herdr = herdr::Shown::default();
     let mut alerts = Alerts::default();
+    let mut caret = Caret::default();
     let tmux = host::tmux();
     let mut reporter = resume
         .zip(host::resume_token())
@@ -146,7 +150,8 @@ fn run_app(
     let shown = run_loop(app, &receiver, |app| {
         sync_title(app, &mut shown_title, &mut stdout())?;
         guard.terminal().draw(|frame| draw::draw(app, frame))?;
-        let mut changes = herdr.changes(&herdr::report(app));
+        let mut changes = caret.changes(app);
+        changes.push_str(&herdr.changes(&herdr::report(app)));
         changes.push_str(&alerts.changes(app, tmux));
         if let Some(reporter) = &mut reporter {
             changes.push_str(&reporter.changes(app.shown_session(), now()));

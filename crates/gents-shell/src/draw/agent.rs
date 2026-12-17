@@ -10,7 +10,8 @@ use super::{
     block, draw_footer, draw_no_matches, draw_row, draw_rows, panel, spinner, status, theme,
     titled_block, Pick,
 };
-use crate::app::input::TAB;
+use crate::app::input::wrap::{columns, Row};
+use crate::app::input::{LineInput, TAB};
 use crate::app::markdown::Marks;
 use crate::app::selection::Selection;
 use crate::app::strip::StripRow;
@@ -90,8 +91,9 @@ pub fn message_box_area(pane: Rect, rows: u16, pad: u16) -> Rect {
     Rect::new(pane.x, pane.bottom() - 1 - height, pane.width, height)
 }
 
-fn text_room(message_box: Rect) -> u16 {
-    message_box.width.saturating_sub(TEXT_X + 2)
+/// The columns the message box's text wraps at, in a box `width` wide.
+pub fn text_room(width: u16) -> u16 {
+    width.saturating_sub(TEXT_X + 2)
 }
 
 pub fn cursor(app: &App, pane: Rect) -> Position {
@@ -99,11 +101,12 @@ pub fn cursor(app: &App, pane: Rect) -> Position {
     let area = message_box_area(pane, rows, pad);
     let input = &app.tabs[app.active].input;
     let caption = u16::from(app.box_caption());
-    let (_, column) = input.current().view(text_room(area));
-    let row = input.row() - input.shown_in(usize::from(rows - caption)).start;
+    let wrapped = input.wrap(text_room(area.width));
+    let shown = input.window(&wrapped, usize::from(rows - caption));
+    let (row, column) = wrapped.cursor;
     Position::new(
         area.x + TEXT_X + column,
-        area.y + pad + caption + row as u16,
+        area.y + pad + caption + (row - shown.start) as u16,
     )
 }
 
@@ -455,20 +458,18 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     let y = inside.y + caption;
     let label = theme::tone(Tone::Label);
     buf.set_string(inside.x, y, "> ", label);
-    let room = text_room(area);
+    let room = text_room(area.width);
     let text_x = area.x + TEXT_X;
     if !tab.input.is_empty() {
-        let shown = tab.input.shown_in(usize::from(inside.height - caption));
-        for (line, y) in tab.input.lines()[shown].iter().zip(y..) {
-            let text = line.view(room).0.replace('\t', TAB);
+        let wrapped = tab.input.wrap(room);
+        let shown = tab
+            .input
+            .window(&wrapped, usize::from(inside.height - caption));
+        for (row, y) in wrapped.rows[shown].iter().zip(y..) {
+            let line = &tab.input.lines()[row.line];
+            let text = line.text()[row.range.clone()].replace('\t', TAB);
             buf.set_stringn(text_x, y, &text, room as usize, theme::tone(Tone::Plain));
-            for badge in line.badges() {
-                for (at, _) in text.match_indices(badge) {
-                    let x = text_x + Span::raw(&text[..at]).width() as u16;
-                    let w = (Span::raw(badge).width() as u16).min(room.saturating_sub(x - text_x));
-                    buf.set_style(Rect::new(x, y, w, 1), theme::tone(Tone::Label));
-                }
-            }
+            badges(line, row, Rect::new(text_x, y, room, 1), buf);
         }
         return;
     }
@@ -492,6 +493,23 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         let x = inside.right() - "enter send".len() as u16;
         buf.set_string(x, y, "enter", theme::tone(Tone::Plain));
         buf.set_string(x + "enter ".len() as u16, y, "send", label);
+    }
+}
+
+/// Each part of a badge on `row`, drawn in `area`, in the label tone.
+fn badges(line: &LineInput, row: &Row, area: Rect, buf: &mut Buffer) {
+    let text = line.text();
+    for badge in line.badges() {
+        for (at, _) in text.match_indices(badge) {
+            let start = at.max(row.range.start);
+            let end = (at + badge.len()).min(row.range.end);
+            if start < end {
+                let x = columns(&text[row.range.start..start]) as u16;
+                let w = (columns(&text[start..end]) as u16).min(area.width.saturating_sub(x));
+                let part = Rect::new(area.x + x, area.y, w, 1);
+                buf.set_style(part, theme::tone(Tone::Label));
+            }
+        }
     }
 }
 

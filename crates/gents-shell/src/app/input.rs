@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -223,8 +225,10 @@ impl LineInput {
     }
 }
 
+pub mod wrap;
+
 /// The rows a `Lines` box shows at most.
-const LINES_SHOWN: usize = 6;
+pub const LINES_SHOWN: usize = 6;
 
 /// A box of many lines, never none. Enter breaks the line at the cursor, and Backspace at a
 /// line's start joins it to the end of the one above. A badge's text stays with its line.
@@ -232,6 +236,9 @@ const LINES_SHOWN: usize = 6;
 pub struct Lines {
     lines: Vec<LineInput>,
     row: usize,
+    /// The first wrapped row drawn last, which `wrap::window` moves no further than the cursor
+    /// needs.
+    top: Cell<usize>,
 }
 
 impl Default for Lines {
@@ -250,7 +257,11 @@ impl Lines {
                 input
             })
             .collect();
-        Lines { lines, row: 0 }
+        Lines {
+            lines,
+            row: 0,
+            top: Cell::new(0),
+        }
     }
 
     pub fn text(&self) -> String {
