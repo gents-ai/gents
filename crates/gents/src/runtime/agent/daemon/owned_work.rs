@@ -258,6 +258,13 @@ where
                     park_result => {
                         let (attempt, park_error) = match park_result {
                             Ok(_) => (ParkAttempt::Lost, None),
+                            Err(park_error)
+                                if gents_session::request::lifecycle::backend_wait::is_park_refused(
+                                    &park_error,
+                                ) =>
+                            {
+                                (ParkAttempt::Refused, Some(park_error))
+                            }
                             Err(park_error) => (ParkAttempt::Errored, Some(park_error)),
                         };
                         let (ownership, ownership_error) = match lifecycle.owns_execution().await {
@@ -349,6 +356,7 @@ pub(in crate::runtime::agent) enum ParkAttempt {
     Parked,
     AlreadyParked,
     Lost,
+    Refused,
     Errored,
 }
 
@@ -381,6 +389,9 @@ pub(in crate::runtime::agent) fn park_disposition(
         (ParkAttempt::Lost, Ownership::NotOwned) => ParkDisposition::OwnershipLost,
         (ParkAttempt::Lost, Ownership::Unknown) => ParkDisposition::UncertainParking,
         (ParkAttempt::Lost, Ownership::Owned) => ParkDisposition::Failed,
+        (ParkAttempt::Refused, Ownership::Owned) => ParkDisposition::Failed,
+        (ParkAttempt::Refused, Ownership::NotOwned) => ParkDisposition::OwnershipLost,
+        (ParkAttempt::Refused, Ownership::Unknown) => ParkDisposition::UncertainParking,
         (ParkAttempt::Errored, _) => ParkDisposition::UncertainParking,
     }
 }
