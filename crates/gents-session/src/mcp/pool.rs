@@ -59,7 +59,9 @@ type CallToolFuture = Pin<
 >;
 type ConnectFuture = Pin<Box<dyn Future<Output = Result<McpConnection>> + Send + 'static>>;
 type ListToolsFn = dyn Fn() -> ListToolsFuture + Send + Sync;
-type CallToolFn = dyn Fn(CallToolRequestParams) -> CallToolFuture + Send + Sync;
+type CallToolFn = dyn Fn(CallToolRequestParams, RapidHashMap<HeaderName, HeaderValue>) -> CallToolFuture
+    + Send
+    + Sync;
 type ConnectFn = dyn Fn(String, String, Option<String>, RapidHashMap<String, String>) -> ConnectFuture
     + Send
     + Sync;
@@ -69,7 +71,7 @@ struct McpConnection {
     catalog: Arc<super::catalog::Catalog>,
     endpoint: String,
     node_did_header: Option<String>,
-    context_headers: RapidHashMap<String, String>,
+    trace_context_headers: RapidHashMap<String, String>,
     list_tools_fn: Box<ListToolsFn>,
     call_tool_fn: Box<CallToolFn>,
     last_used: std::sync::Mutex<nuclei::time::Instant>,
@@ -107,17 +109,17 @@ fn wrap_connection(
         catalog: client.catalog(),
         endpoint,
         node_did_header: None,
-        context_headers: RapidHashMap::new(),
+        trace_context_headers: RapidHashMap::new(),
         last_used: fresh_last_used(),
         resume_policy,
         list_tools_fn: Box::new(move || {
             let c = Arc::clone(&c1);
             Box::pin(async move { c.list_tools().await.context("list_tools") })
         }),
-        call_tool_fn: Box::new(move |params| {
+        call_tool_fn: Box::new(move |params, extra_headers| {
             let c = Arc::clone(&c2);
             Box::pin(async move {
-                c.call_tool(params)
+                c.call_tool_with_headers(params, &extra_headers)
                     .await
                     .map_err(McpCallFailure::from_client_error)
             })
@@ -128,7 +130,7 @@ fn wrap_connection(
 fn streamable_http_transport_config(
     endpoint: &str,
     node_did_header: Option<&str>,
-    context_headers: &RapidHashMap<String, String>,
+    trace_context_headers: &RapidHashMap<String, String>,
 ) -> Result<StreamableHttpClientConfig> {
     let mut config = StreamableHttpClientConfig::with_uri(endpoint.to_string());
     let mut headers = RapidHashMap::new();
@@ -138,18 +140,18 @@ fn streamable_http_transport_config(
             HeaderValue::from_str(node_did).context("invalid node DID header value")?,
         );
     }
-    insert_custom_headers(&mut headers, context_headers);
+    insert_trace_context_headers(&mut headers, trace_context_headers);
     if !headers.is_empty() {
         config = config.custom_headers(headers);
     }
     Ok(config)
 }
 
-fn insert_custom_headers(
+fn insert_trace_context_headers(
     headers: &mut RapidHashMap<HeaderName, HeaderValue>,
-    context_headers: &RapidHashMap<String, String>,
+    trace_context_headers: &RapidHashMap<String, String>,
 ) {
-    for (name, value) in context_headers {
+    for (name, value) in trace_context_headers {
         let Ok(name) = HeaderName::from_bytes(name.as_bytes()) else {
             continue;
         };
@@ -160,17 +162,32 @@ fn insert_custom_headers(
     }
 }
 
+fn parse_call_headers(
+    raw_headers: RapidHashMap<String, String>,
+) -> Result<RapidHashMap<HeaderName, HeaderValue>> {
+    let mut headers = RapidHashMap::with_capacity_and_hasher(raw_headers.len(), Default::default());
+    for (name, value) in raw_headers {
+        let header_name = HeaderName::from_bytes(name.as_bytes())
+            .with_context(|| format!("invalid MCP call header name '{name}'"))?;
+        let header_value = HeaderValue::from_str(value.as_str())
+            .with_context(|| format!("invalid MCP call header value for '{name}'"))?;
+        headers.insert(header_name, header_value);
+    }
+    Ok(headers)
+}
+
 async fn connect_mcp_service(
     edge: edge::Edge,
     service_id: &str,
     endpoint: &str,
     node_did_header: Option<&str>,
-    context_headers: RapidHashMap<String, String>,
+    trace_context_headers: RapidHashMap<String, String>,
     resume_stats: Arc<McpResumeStats>,
 ) -> Result<McpConnection> {
     let resume_policy = Arc::new(SessionResumePolicy::new(service_id, resume_stats));
-    let config = streamable_http_transport_config(endpoint, node_did_header, &context_headers)?
-        .retry_policy(Arc::clone(&resume_policy) as Arc<dyn SseRetryPolicy>);
+    let config =
+        streamable_http_transport_config(endpoint, node_did_header, &trace_context_headers)?
+            .retry_policy(Arc::clone(&resume_policy) as Arc<dyn SseRetryPolicy>);
     let client = StreamableHttpClient::connect_on(edge, config)
         .await
         .map_err(|error| match error {
@@ -183,7 +200,7 @@ async fn connect_mcp_service(
         })?;
     let mut connection = wrap_connection(endpoint.to_string(), client, resume_policy);
     connection.node_did_header = node_did_header.map(ToOwned::to_owned);
-    connection.context_headers = context_headers;
+    connection.trace_context_headers = trace_context_headers;
     Ok(connection)
 }
 
@@ -192,7 +209,7 @@ fn default_connect_fn(edge: edge::Edge, stats: ResumeStatsRegistry) -> Arc<Conne
         move |service_id: String,
               endpoint: String,
               node_did_header: Option<String>,
-              context_headers: RapidHashMap<String, String>| {
+              trace_context_headers: RapidHashMap<String, String>| {
             let resume_stats = stats.stats_for(&service_id);
             let edge = edge.clone();
             Box::pin(async move {
@@ -201,7 +218,7 @@ fn default_connect_fn(edge: edge::Edge, stats: ResumeStatsRegistry) -> Arc<Conne
                     &service_id,
                     &endpoint,
                     node_did_header.as_deref(),
-                    context_headers,
+                    trace_context_headers,
                     resume_stats,
                 )
                 .await
@@ -429,7 +446,7 @@ impl McpPool {
                         catalog: Default::default(),
                         endpoint,
                         node_did_header,
-                        context_headers: trace_headers,
+                        trace_context_headers: trace_headers,
                         last_used: fresh_last_used(),
                         resume_policy: SessionResumePolicy::detached(&service_id),
                         list_tools_fn: Box::new(move || {
@@ -438,7 +455,7 @@ impl McpPool {
                             let endpoint = endpoint_for_list.clone();
                             Box::pin(async move { handler(service_id, endpoint).await })
                         }),
-                        call_tool_fn: Box::new(move |params| {
+                        call_tool_fn: Box::new(move |params, _extra_headers| {
                             let call = Arc::clone(&call);
                             Box::pin(async move {
                                 call(params).await.map_err(|error| {
@@ -490,7 +507,6 @@ impl McpPool {
                     service_id,
                     endpoint,
                     node_did,
-                    None,
                     ParkAdmission::Normal,
                     connect_timeout,
                 )
@@ -516,7 +532,6 @@ impl McpPool {
                             service_id,
                             endpoint,
                             node_did,
-                            None,
                             ParkAdmission::SafeReadRetry,
                             connect_timeout,
                         )
@@ -607,6 +622,9 @@ impl McpPool {
         let argument_count = argument_count(&arguments);
         let params = build_call_tool_params(tool_name, arguments);
         async {
+            let call_headers = self
+                .signed_call_headers(options.identity.as_ref())
+                .await?;
             let mut retries_used = 0usize;
             let mut admission = ParkAdmission::Normal;
             loop {
@@ -615,7 +633,6 @@ impl McpPool {
                         service_id,
                         endpoint,
                         options.node_did,
-                        options.identity.as_ref(),
                         admission,
                         options.connect_timeout,
                     )
@@ -639,7 +656,10 @@ impl McpPool {
                         return Err(error);
                     }
                 };
-                match self.call_tool_once(&connection, params.clone()).await {
+                match self
+                    .call_tool_once(&connection, params.clone(), call_headers.clone())
+                    .await
+                {
                     Ok(result) => {
                         tracing::Span::current()
                             .record("mcp_result_is_error", result.is_error.unwrap_or(false));
@@ -725,12 +745,25 @@ impl McpPool {
         })?
     }
 
+    async fn signed_call_headers(
+        &self,
+        identity: Option<&McpCallIdentity>,
+    ) -> Result<RapidHashMap<HeaderName, HeaderValue>> {
+        match (&self.identity_headers, identity) {
+            (Some(provider), Some(identity)) => {
+                parse_call_headers(provider.headers(identity).await?)
+            }
+            _ => Ok(RapidHashMap::new()),
+        }
+    }
+
     async fn call_tool_once(
         &self,
         connection: &McpConnection,
         params: CallToolRequestParams,
+        extra_headers: RapidHashMap<HeaderName, HeaderValue>,
     ) -> std::result::Result<CallToolResult, McpCallFailure> {
-        (connection.call_tool_fn)(params).await
+        (connection.call_tool_fn)(params, extra_headers).await
     }
 
     async fn get_or_connect(
@@ -738,24 +771,18 @@ impl McpPool {
         service_id: &str,
         endpoint: &str,
         node_did: Option<&str>,
-        identity: Option<&McpCallIdentity>,
         park_admission: ParkAdmission,
         connect_timeout: std::time::Duration,
     ) -> Result<Arc<McpConnection>> {
         let key = self.scoped_key(service_id, endpoint, node_did);
         let node_did_header = node_did.map(ToOwned::to_owned);
-        let mut context_headers = (self.trace_context_headers_fn)();
-        if let (Some(provider), Some(identity)) = (&self.identity_headers, identity) {
-            for (name, value) in provider.headers(identity).await? {
-                context_headers.entry(name).or_insert(value);
-            }
-        }
+        let trace_context_headers = (self.trace_context_headers_fn)();
         {
             let guard = self.inner.read().await;
             if let Some(conn) = guard.get(&key) {
                 if conn.endpoint == endpoint
                     && conn.node_did_header == node_did_header
-                    && conn.context_headers == context_headers
+                    && conn.trace_context_headers == trace_context_headers
                     && !self.idle_ttl.is_some_and(|ttl| conn.idle_longer_than(ttl))
                     && !conn.resume_poisoned()
                 {
@@ -773,12 +800,12 @@ impl McpPool {
                 let old_node_did_header = conn.node_did_header.clone();
                 let endpoint_changed = conn.endpoint != endpoint;
                 let node_did_changed = conn.node_did_header != node_did_header;
-                let context_changed = conn.context_headers != context_headers;
+                let trace_context_changed = conn.trace_context_headers != trace_context_headers;
                 let idle_ttl_expired = self.idle_ttl.is_some_and(|ttl| conn.idle_longer_than(ttl));
                 let resume_poisoned = conn.resume_poisoned();
                 if !endpoint_changed
                     && !node_did_changed
-                    && !context_changed
+                    && !trace_context_changed
                     && !idle_ttl_expired
                     && !resume_poisoned
                 {
@@ -791,7 +818,7 @@ impl McpPool {
                     new_endpoint = %endpoint,
                     endpoint_changed,
                     node_did_changed,
-                    context_changed,
+                    trace_context_changed,
                     idle_ttl_expired,
                     resume_poisoned,
                     "MCP connection context changed, reconnecting"
@@ -833,7 +860,7 @@ impl McpPool {
                 service_id.to_string(),
                 endpoint.to_string(),
                 node_did_header,
-                context_headers,
+                trace_context_headers,
             ),
         )
         .await

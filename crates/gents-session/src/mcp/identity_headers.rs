@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
+use net::http::HeaderValue;
 use rapidhash::RapidHashMap;
 
 use gents_store::identity::NodeIdentity;
@@ -37,29 +38,19 @@ impl SignedMcpIdentityHeaders {
 #[async_trait]
 impl McpIdentityHeaders for SignedMcpIdentityHeaders {
     async fn headers(&self, identity: &McpCallIdentity) -> Result<RapidHashMap<String, String>> {
-        let payload = call_signing_payload(
-            self.identity.did(),
-            &identity.request_id,
-            &identity.agent_did,
-        )?;
+        let node_did = self.identity.did().trim();
+        let request_id = identity.request_id.trim();
+        let agent_did = identity.agent_did.trim();
+        let payload = call_signing_payload(node_did, request_id, agent_did)?;
         let signature = self
             .identity
             .sign(&payload)
             .await
             .context("signing the MCP call identity")?;
         let mut headers = RapidHashMap::default();
-        headers.insert(
-            MCP_REQUEST_ID_HEADER.to_string(),
-            identity.request_id.trim().to_string(),
-        );
-        headers.insert(
-            MCP_AGENT_DID_HEADER.to_string(),
-            identity.agent_did.trim().to_string(),
-        );
-        headers.insert(
-            MCP_NODE_DID_HEADER.to_string(),
-            self.identity.did().to_string(),
-        );
+        headers.insert(MCP_REQUEST_ID_HEADER.to_string(), request_id.to_string());
+        headers.insert(MCP_AGENT_DID_HEADER.to_string(), agent_did.to_string());
+        headers.insert(MCP_NODE_DID_HEADER.to_string(), node_did.to_string());
         headers.insert(
             MCP_IDENTITY_SIGNATURE_VERSION_HEADER.to_string(),
             MCP_IDENTITY_SIGNATURE_VERSION.to_string(),
@@ -85,8 +76,13 @@ pub fn call_signing_payload(node_did: &str, request_id: &str, agent_did: &str) -
     ] {
         ensure!(!value.is_empty(), "MCP call identity requires a {name}");
         ensure!(
-            !value.contains('\n'),
-            "MCP call identity {name} must not contain a newline"
+            !value.contains(['\r', '\n']),
+            "MCP call identity {name} must not contain a line break"
+        );
+        ensure!(
+            value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+                && HeaderValue::from_str(value).is_ok(),
+            "MCP call identity {name} must be printable ASCII header text"
         );
     }
     let mut payload = Vec::with_capacity(
@@ -114,4 +110,27 @@ pub fn encode_hex(bytes: &[u8]) -> String {
         encoded.push(HEX[(byte & 0x0f) as usize] as char);
     }
     encoded
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn call_signing_payload_matches_v1_wire_format() {
+        let payload = call_signing_payload(" did:key:node ", " req-1 ", " did:key:agent ")
+            .expect("valid signing payload");
+        assert_eq!(payload, b"mcp-call-v1\ndid:key:node\nreq-1\ndid:key:agent");
+    }
+
+    #[test]
+    fn call_signing_payload_rejects_empty_and_non_header_values() {
+        assert!(call_signing_payload("", "req-1", "did:key:agent").is_err());
+        assert!(call_signing_payload("did:key:node", " ", "did:key:agent").is_err());
+        assert!(call_signing_payload("did:key:node", "req-1", "").is_err());
+        assert!(call_signing_payload("did:key:node", "req\n1", "did:key:agent").is_err());
+        assert!(call_signing_payload("did:key:node", "req\r1", "did:key:agent").is_err());
+        assert!(call_signing_payload("did:key:node", "req-1", "did:key:\u{0000}agent").is_err());
+        assert!(call_signing_payload("did:key:node", "req-1", "did:key:ägent").is_err());
+    }
 }
