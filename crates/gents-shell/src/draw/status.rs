@@ -117,8 +117,10 @@ fn panel_hints(app: &App) -> Vec<Hint> {
 fn side_hints(app: &App, layer: bool) -> Vec<Hint> {
     let mut hints = Vec::new();
     if app.diff.is_some() {
-        hints.push((moves(app.keymap.set()), "scroll"));
-        hints.push(("← →", "sideways"));
+        let set = app.keymap.set();
+        hints.push((moves(set), "scroll"));
+        let vim_layer = layer && set == KeySet::Vim;
+        hints.push((if vim_layer { "h l" } else { "← →" }, "sideways"));
     }
     hints.push(("z", if app.expanded { "restore" } else { "expand" }));
     if !layer {

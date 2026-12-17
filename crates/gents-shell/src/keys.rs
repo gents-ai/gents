@@ -358,6 +358,9 @@ impl Keymap {
             (KeyCtx::Normal, 'g') => self.wait_for(Prefix::G),
             (KeyCtx::Normal, 'h') => Action::MoveFocus(Dir::Left),
             (KeyCtx::Normal, 'l') => Action::MoveFocus(Dir::Right),
+            // A layer has no panes beside it: over the right pane's, h and l scroll its diff.
+            (KeyCtx::Menu, 'h') if self.set == KeySet::Vim => Action::Sideways(false),
+            (KeyCtx::Menu, 'l') if self.set == KeySet::Vim => Action::Sideways(true),
             (KeyCtx::Normal | KeyCtx::Menu, '[') if self.set == KeySet::Vim => {
                 Action::Bracket(false)
             }

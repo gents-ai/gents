@@ -1403,7 +1403,10 @@ const VIM_KEYS: &[(&str, &str)] = &[
         "Right sidebar: expand, width",
         "z · < > · = resets · drag its edge",
     ),
-    ("Scroll a diff sideways", "← → · home/end · shift-wheel"),
+    (
+        "Scroll a diff sideways",
+        "← →, h/l once expanded · home/end · shift-wheel",
+    ),
     ("Quick-jump bar", ": / ctrl-p · F1"),
     ("Slash commands", "/ while writing"),
     ("Paste an image", "ctrl-v, or paste its file's path"),

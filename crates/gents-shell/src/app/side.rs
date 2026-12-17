@@ -205,10 +205,15 @@ mod tests {
 
     /// A 132 by 36 app whose focused right pane shows an added file with one `LONG` line.
     fn showing(set: KeySet) -> (App, Receiver<Intent>) {
+        showing_line(set, LONG)
+    }
+
+    /// The same, its one line `text`.
+    fn showing_line(set: KeySet, text: &str) -> (App, Receiver<Intent>) {
         let (mut app, intents) = connected(set, 132, 36);
         app.tabs[0].session = Some("s1".to_string());
         let kind = ChangeKind::Add;
-        let change = Change::new("t1".into(), "long.rs".into(), kind, format!("{LONG}\n"));
+        let change = Change::new("t1".into(), "long.rs".into(), kind, format!("{text}\n"));
         let edit = ChatLine {
             change: Some(change),
             ..line("  ✓ edit  long.rs", Tone::Label)
@@ -323,6 +328,38 @@ mod tests {
             assert!(app.layers.is_empty(), "{set:?} {back}");
             assert_eq!(app.focus, Pane::Sidebar, "{set:?}");
             assert!(app.tabs[0].input.is_empty(), "{set:?}: nothing typed");
+        }
+    }
+
+    #[test]
+    fn in_vim_h_and_l_scroll_the_expanded_pane_and_move_focus_while_docked() {
+        let wider = LONG.repeat(3);
+        let (mut app, _intents) = showing_line(Vim, &wider);
+        press(&mut app, "l");
+        assert_eq!(
+            (app.diff_x, app.focus),
+            (0, Pane::Sidebar),
+            "docked: no pane to its right"
+        );
+        press(&mut app, "z l l");
+        assert!(app.diff_x > 0);
+        assert!(
+            screen(&app)[34].contains("h l sideways"),
+            "{}",
+            screen(&app)[34]
+        );
+        press(&mut app, "h h");
+        assert_eq!(app.diff_x, 0);
+        assert_eq!(kinds(&app), [LayerKind::Sidebar], "still expanded");
+        press(&mut app, "z h");
+        assert!(app.layers.is_empty());
+        assert_eq!(app.focus, Pane::Agent, "docked again, h moves left");
+        // In regular and emacs a layer reads h and l as nothing, and the box is not typed into.
+        for set in [Regular, Emacs] {
+            let (mut app, _intents) = showing_line(set, &wider);
+            press(&mut app, "z l");
+            assert_eq!(app.diff_x, 0, "{set:?}");
+            assert!(app.tabs[0].input.is_empty(), "{set:?}");
         }
     }
 
