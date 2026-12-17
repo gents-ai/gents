@@ -1,20 +1,28 @@
 //! Shared WebSocket server upgrade and client connect helpers over `net` and
 //! `async-tungstenite`.
 
+#[cfg(feature = "http-server")]
 use std::future::Future;
 
 use async_tungstenite::tungstenite::client::IntoClientRequest;
+#[cfg(feature = "http-server")]
 use async_tungstenite::tungstenite::handshake::derive_accept_key;
+#[cfg(feature = "http-server")]
 use async_tungstenite::tungstenite::protocol::Role;
 use async_tungstenite::WebSocketStream;
+#[cfg(feature = "http-server")]
 use axum::extract::FromRequestParts;
+#[cfg(feature = "http-server")]
 use axum::response::{IntoResponse, Response};
+#[cfg(feature = "http-server")]
 use base64::Engine as _;
+#[cfg(feature = "http-server")]
 use http::{header, HeaderValue, StatusCode};
 
 pub use async_tungstenite::tungstenite::protocol::WebSocketConfig;
 pub use async_tungstenite::tungstenite::{Error as WsError, Message};
 
+#[cfg(feature = "http-server")]
 pub type ServerWebSocket = WebSocketStream<net::rt::FromHyper<hyper::upgrade::Upgraded>>;
 pub type ClientWebSocket = WebSocketStream<net::ClientStream>;
 
@@ -51,6 +59,7 @@ where
     Ok((socket, response))
 }
 
+#[cfg(feature = "http-server")]
 fn has_token(values: header::GetAll<'_, HeaderValue>, token: &str) -> bool {
     values.iter().any(|value| {
         value.to_str().ok().is_some_and(|v| {
@@ -61,6 +70,7 @@ fn has_token(values: header::GetAll<'_, HeaderValue>, token: &str) -> bool {
 }
 
 /// Axum extractor for upgrading an HTTP/1.1 request to a [`ServerWebSocket`].
+#[cfg(feature = "http-server")]
 pub struct WsUpgrade {
     accept: String,
     on_upgrade: hyper::upgrade::OnUpgrade,
@@ -68,6 +78,7 @@ pub struct WsUpgrade {
     edge: Option<edge::Edge>,
 }
 
+#[cfg(feature = "http-server")]
 impl WsUpgrade {
     pub fn max_message_size(mut self, max: usize) -> Self {
         self.config.max_message_size = Some(max);
@@ -122,6 +133,7 @@ impl WsUpgrade {
     }
 }
 
+#[cfg(feature = "http-server")]
 impl<S> FromRequestParts<S> for WsUpgrade
 where
     S: Send + Sync,

@@ -1722,17 +1722,23 @@ async fn publish_home_config(
                     &gents_documents::DefaultAgentSelection::new(node_did, default_agent_did),
                 )?);
                 let mut plan = DesiredStateApplyPlan::new(documents)?;
-                gents_inference::operations::admit_plan_in_txn(txn, &mut plan).await?;
+                let warnings =
+                    gents_inference::operations::admit_plan_in_txn(txn, &mut plan).await?;
                 apply_desired_state_plan(
                     txn,
                     &plan,
                     &gents_inference::resolved::ProviderProfilePolicy,
                 )
-                .await
-                .map(|_| ())
+                .await?;
+                Ok(warnings)
             })
         })
         .await
+        .map(|warnings| {
+            for warning in warnings {
+                eprintln!("warning: {warning}");
+            }
+        })
 }
 
 fn replacement<T>(collection: Collection, document: &T) -> Result<DesiredStateApplyDocument>

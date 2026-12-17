@@ -34,6 +34,7 @@ pub async fn session_stopped_in_txn(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn session_is_stopped(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: &::identity::Did,
@@ -75,7 +76,7 @@ pub fn public_request_filter(scope: &str) -> String {
     }
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub(super) async fn load_agent_session_row(
     node: &EmbeddedNode,
     node_did: &str,
@@ -90,7 +91,7 @@ pub(super) async fn load_agent_session_row(
         })
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub(super) async fn load_agent_session_rows(
     node: &EmbeddedNode,
     node_did: &str,
@@ -113,7 +114,7 @@ pub(super) async fn load_agent_session_rows(
         .collect()
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub async fn load_agent_session(
     node: &EmbeddedNode,
     node_did: &str,
@@ -130,6 +131,7 @@ pub async fn load_agent_session(
 /// The requester that owns the existing session `(node_did, session_id)`, or
 /// `None` when no session exists yet. Runtime deliveries into an existing
 /// session adopt it (Lean `Enrollment.runtimeRequesterScope`).
+#[cfg(feature = "embedded-node")]
 pub async fn load_session_requester_scope(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
@@ -169,6 +171,7 @@ pub async fn load_session_requester_scope(
     })
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn require_session(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: Option<::identity::Did>,
@@ -205,6 +208,7 @@ pub async fn require_session(
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_session_agent_selection(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: &::identity::Did,
@@ -245,7 +249,7 @@ pub async fn load_session_agent_selection(
     )
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub async fn load_session_agent_did(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,

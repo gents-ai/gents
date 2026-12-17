@@ -90,6 +90,7 @@ fn signed_by_node(node_did: &str, request_doc_id: &str, max_retries: i64, signat
 /// `Identity.RequestRetryBudget`): the document's owner is the Node, its
 /// resource grants no one else `update` or `delete`, and its fields are
 /// `@immutable`, so the working Agent cannot change the budget it runs under.
+#[cfg(feature = "embedded-node")]
 pub async fn write_pin(
     node: std::sync::Arc<defra_node::Node>,
     runtime: std::sync::Arc<dyn NodeIdentity>,

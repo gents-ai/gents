@@ -1,5 +1,6 @@
 pub mod commits;
 pub mod encoding;
+#[cfg(feature = "embedded-node")]
 pub mod sink;
 
 pub use gents_loop::rendered_request::{
@@ -16,9 +17,11 @@ pub use gents_loop::rendered_request::{
     ASSEMBLY_TRACE_VERSION, CAPTURE_VERSION, CONTEXT_ACCOUNTING_VERSION,
     PROVENANCE_MANIFEST_VERSION,
 };
+#[cfg(feature = "embedded-node")]
 pub use sink::defra_rendered_request_capture_factory_for_agent;
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use sink::defra_rendered_request_capture_factory_for_signer;
+#[cfg(feature = "embedded-node")]
 pub use sink::DefraRenderedRequestSink;
 
 /// The kind guard keeps the sending call's admission join honest if a caller

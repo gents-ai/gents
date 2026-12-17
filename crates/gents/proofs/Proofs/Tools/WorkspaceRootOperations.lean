@@ -113,6 +113,57 @@ theorem the_node_actor_is_never_a_reader (change : ReaderChange) :
     readerDecision change .nodeActor = .nodeActor := by
   cases change <;> rfl
 
+/-- What the store holds for the root a newly created Agent's host tools need. -/
+inductive CreateRootCoverage where
+  /-- The new Agent selects no filesystem host tools, or the node publishes no WorkspaceRoots. -/
+  | notNeeded
+  /-- An enabled published WorkspaceRoot covers the selected tool root. -/
+  | published
+  /-- WorkspaceRoot policy is active, and no visible enabled published root covers the tool root. -/
+  | unpublished
+  deriving DecidableEq, Repr
+
+/-- What `agent create` / `agent clone` does with a covering WorkspaceRoot. -/
+inductive CreateRootAction where
+  /-- No WorkspaceRoot reader grant is needed. -/
+  | none
+  /-- Grant the new Agent `reader` on the covering WorkspaceRoot in the same transaction
+  (and roll back with refusal if the caller lacks ACP permission to grant it). -/
+  | grantInTransaction
+  /-- Leave the Agent created and report `host_root_access` (`waiting_for_user`)
+  for a self-config Agent caller, which never grants WorkspaceRoot readers itself. -/
+  | reportWaitingForUser
+  /-- Refuse up front before creating an Agent guaranteed to fail its first turn. -/
+  | refuse
+  deriving DecidableEq, Repr
+
+/-- Decision (gents#4842): when a User (non-Agent caller) creates or clones an Agent with
+host tools under an active WorkspaceRoot policy, either grant `reader` on the covering
+published root in the same transaction or refuse up front when no published root covers
+it (never create an Agent guaranteed to fail its first turn). An Agent caller
+(`agentCaller = true`, via self-config) cannot grant WorkspaceRoot readers itself and
+keeps reporting `host_root_access` (`waiting_for_user`). -/
+def createRootAction (agentCaller : Bool) (coverage : CreateRootCoverage) : CreateRootAction :=
+  match coverage, agentCaller with
+  | .notNeeded, _ => .none
+  | .published, false => .grantInTransaction
+  | .unpublished, false => .refuse
+  | _, true => .reportWaitingForUser
+
+theorem user_create_never_leaves_agent_waiting_for_user (coverage : CreateRootCoverage) :
+    createRootAction false coverage ≠ .reportWaitingForUser := by
+  cases coverage <;> decide
+
+theorem user_create_grants_published_root :
+    createRootAction false .published = .grantInTransaction := rfl
+
+theorem user_create_refuses_unpublished_root :
+    createRootAction false .unpublished = .refuse := rfl
+
+theorem agent_caller_never_grants_root (coverage : CreateRootCoverage) :
+    createRootAction true coverage ≠ .grantInTransaction := by
+  cases coverage <;> decide
+
 /-- Why the handler refused. -/
 inductive Refusal where
   /-- The path is not absolute. -/

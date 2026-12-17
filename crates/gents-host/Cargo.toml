@@ -13,7 +13,7 @@ vera = ["gents/vera", "gents-shared-home/vera"]
 test-fixtures = ["gents-session/test-fixtures", "gents-service/test-home-guard"]
 
 [dependencies]
-gents-observe = { workspace = true, features = ["typescript"] }
+gents-observe = { workspace = true }
 gents = { path = "../gents", default-features = false, features = ["runtime-core"] }
 gents-store = { workspace = true, features = ["p2p"] }
 gents-documents = { workspace = true }

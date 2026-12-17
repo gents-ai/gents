@@ -330,7 +330,7 @@ impl ScopedWatcherFixture {
 }
 
 use crate::session::{output, SequencedMessage};
-use gents_inference::llm::message::Message;
+use gents_protocol::message::Message;
 
 use crate::request::lifecycle::RequestLifecycle;
 use crate::request::streaming::DefraStreamWriter;

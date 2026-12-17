@@ -23,7 +23,7 @@ fn reset_file_store_keys_allow_fresh_setup_and_archives_remain_readable() {
         let (home, desktop) = dirty_home(&temp);
         let key_file = gents_store::local::store_key::home_key_file(&home);
         std::fs::remove_file(home.join("data/MANIFEST")).unwrap();
-        std::fs::remove_file(desktop.node_data_dir().join("MANIFEST")).unwrap();
+        std::fs::remove_file(desktop.journal_path()).unwrap();
         let record = gents_store::local::store_key::StoreEncryption::prepare(
             gents_store::local::store_key::StoreKeyCustodyChoice::File,
             &key_file,
@@ -36,10 +36,7 @@ fn reset_file_store_keys_allow_fresh_setup_and_archives_remain_readable() {
             .initialize(desktop.store_key_path(), desktop.node_data_dir())
             .unwrap();
         write(&home.join("data/MANIFEST"), "REGOMAN old lineage");
-        write(
-            &desktop.node_data_dir().join("MANIFEST"),
-            "REGOMAN old client",
-        );
+        write_healthy_client_journal(&desktop);
         write(&home.join("keys/other.key"), "other identity");
         let plan = plan_home_reset(
             Some(&home),
@@ -183,6 +180,10 @@ fn reset_pending_upgrade_retires_its_artifacts_and_recorded_custody_together() {
             let temp = tempfile::tempdir().unwrap();
             let temp = std::fs::canonicalize(temp.path()).unwrap();
             let (home, desktop) = dirty_home(&temp);
+            write(
+                &desktop.node_data_dir().join("MANIFEST"),
+                "REGOMAN old client",
+            );
             write(&home.join("keys/other.key"), "keep");
             let stores = [
                 (

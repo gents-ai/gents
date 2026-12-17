@@ -1,8 +1,13 @@
 use std::any::{Any, TypeId};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::Arc;
+#[cfg(feature = "embedded-node")]
+use std::sync::{Mutex, OnceLock, Weak};
 
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
-use rapidhash::{HashMapExt, RapidHashMap};
+#[cfg(feature = "embedded-node")]
+use rapidhash::HashMapExt;
+use rapidhash::RapidHashMap;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ExtensionError {
@@ -108,203 +113,213 @@ impl PartialEq for Extensions {
 
 impl Eq for Extensions {}
 
-/// DefraDB's `Node` has no extension field, so a node's extensions live in a
-/// process table keyed by its address. Each entry holds a `Weak` to its node:
-/// a live `Weak` keeps the node's allocation, so no other node can be
-/// allocated at that address while the entry exists. Once the node's last
-/// strong reference drops, its entry is removed, with its values, on the next
-/// attachment.
-struct Slots {
-    node: Weak<EmbeddedNode>,
-    values: Extensions,
-}
-
-fn table() -> &'static Mutex<RapidHashMap<usize, Slots>> {
-    static TABLE: OnceLock<Mutex<RapidHashMap<usize, Slots>>> = OnceLock::new();
-    TABLE.get_or_init(|| Mutex::new(RapidHashMap::new()))
-}
-
-fn key(node: &EmbeddedNode) -> usize {
-    node as *const EmbeddedNode as usize
-}
-
-#[cfg(test)]
-fn attach<T>(node: &Arc<EmbeddedNode>, value: Arc<T>) -> Result<(), ExtensionError>
-where
-    T: Any + Send + Sync,
-{
-    attach_all(node, &Extensions::of(value))
-}
-
-pub(crate) fn attach_all(
-    node: &Arc<EmbeddedNode>,
-    extensions: &Extensions,
-) -> Result<(), ExtensionError> {
-    let (dead, attached) = {
-        let mut table = table()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let dead = take_dead(&mut table);
-        let slots = table.entry(key(node)).or_insert_with(|| Slots {
-            node: Arc::downgrade(node),
-            values: Extensions::default(),
-        });
-        (dead, slots.values.attach_all(extensions))
-    };
-    drop(dead);
-    attached
-}
-
-/// The node's one `T`, attached on first use. The table lock is held across
-/// the lookup and the attachment, so every caller on the same node receives
-/// the same value.
-pub fn attached_or_default<T>(node: &Arc<EmbeddedNode>) -> Arc<T>
-where
-    T: Any + Default + Send + Sync,
-{
-    let (dead, value) = {
-        let mut table = table()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let dead = take_dead(&mut table);
-        let slots = table.entry(key(node)).or_insert_with(|| Slots {
-            node: Arc::downgrade(node),
-            values: Extensions::default(),
-        });
-        let value = slots.values.get::<T>().unwrap_or_else(|| {
-            let value = Arc::new(T::default());
-            slots.values.0.insert(
-                TypeId::of::<T>(),
-                Slot {
-                    value: Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
-                    type_name: std::any::type_name::<T>(),
-                },
-            );
-            value
-        });
-        (dead, value)
-    };
-    drop(dead);
-    value
-}
-
-pub fn attached<T>(node: &EmbeddedNode) -> Option<Arc<T>>
-where
-    T: Any + Send + Sync,
-{
-    let table = table()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let slots = table.get(&key(node))?;
-    if slots.node.strong_count() == 0 {
-        return None;
-    }
-    slots.values.get::<T>()
-}
-
-fn take_dead(table: &mut RapidHashMap<usize, Slots>) -> Vec<Slots> {
-    let dead_keys = table
-        .iter()
-        .filter(|(_, slots)| slots.node.strong_count() == 0)
-        .map(|(key, _)| *key)
-        .collect::<Vec<_>>();
-    dead_keys
-        .into_iter()
-        .filter_map(|key| table.remove(&key))
-        .collect()
-}
-
-/// Per-key async mutexes of one node, one table per `Tag`.
-pub struct KeyedGates<Tag>(
-    Mutex<RapidHashMap<String, Weak<nuclei::sync::Mutex<()>>>>,
-    std::marker::PhantomData<fn() -> Tag>,
-);
-
-impl<Tag> Default for KeyedGates<Tag> {
-    fn default() -> Self {
-        Self(Mutex::new(RapidHashMap::new()), std::marker::PhantomData)
-    }
-}
-
-/// The mutex for `key` on this node; every caller of one key shares it while any holds it.
-pub fn keyed_gate<Tag>(node: &Arc<EmbeddedNode>, key: &str) -> Arc<nuclei::sync::Mutex<()>>
-where
-    Tag: 'static,
-{
-    let gates = attached_or_default::<KeyedGates<Tag>>(node);
-    let mut gates = gates
-        .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(gate) = gates.get(key).and_then(Weak::upgrade) {
-        return gate;
-    }
-    gates.retain(|_, gate| gate.strong_count() > 0);
-    let gate = Arc::new(nuclei::sync::Mutex::new(()));
-    gates.insert(key.to_owned(), Arc::downgrade(&gate));
-    gate
-}
-
-#[cfg(test)]
-mod tests {
+#[cfg(feature = "embedded-node")]
+mod embedded_table {
     use super::*;
 
-    struct Marker(&'static str);
-
-    async fn node() -> Arc<EmbeddedNode> {
-        Arc::new(EmbeddedNode::builder().build().await.unwrap())
+    /// DefraDB's `Node` has no extension field, so a node's extensions live in a
+    /// process table keyed by its address. Each entry holds a `Weak` to its node:
+    /// a live `Weak` keeps the node's allocation, so no other node can be
+    /// allocated at that address while the entry exists. Once the node's last
+    /// strong reference drops, its entry is removed, with its values, on the next
+    /// attachment.
+    struct Slots {
+        node: Weak<EmbeddedNode>,
+        values: Extensions,
     }
 
-    #[nuclei::test]
-    async fn two_nodes_in_one_process_hold_their_own_values() {
-        let first = node().await;
-        let second = node().await;
-        let unattached = node().await;
-        attach(&first, Arc::new(Marker("first"))).unwrap();
-        attach(&second, Arc::new(Marker("second"))).unwrap();
-
-        assert_eq!(attached::<Marker>(&first).unwrap().0, "first");
-        assert_eq!(attached::<Marker>(&second).unwrap().0, "second");
-        assert!(attached::<Marker>(&unattached).is_none());
+    fn table() -> &'static Mutex<RapidHashMap<usize, Slots>> {
+        static TABLE: OnceLock<Mutex<RapidHashMap<usize, Slots>>> = OnceLock::new();
+        TABLE.get_or_init(|| Mutex::new(RapidHashMap::new()))
     }
 
-    #[nuclei::test]
-    async fn a_node_keeps_the_value_it_was_built_with() {
-        let node = node().await;
-        let value = Arc::new(Marker("composed"));
-        attach(&node, Arc::clone(&value)).unwrap();
-        attach(&node, Arc::clone(&value)).unwrap();
-        assert!(matches!(
-            attach(&node, Arc::new(Marker("other"))),
-            Err(ExtensionError::AlreadyAttached { .. })
-        ));
-        assert_eq!(attached::<Marker>(&node).unwrap().0, "composed");
+    fn key(node: &EmbeddedNode) -> usize {
+        node as *const EmbeddedNode as usize
     }
 
-    #[derive(Default)]
-    struct State;
-
-    #[nuclei::test]
-    async fn every_caller_on_a_node_shares_its_default_state() {
-        let first = node().await;
-        let second = node().await;
-        let shared = attached_or_default::<State>(&first);
-        assert!(Arc::ptr_eq(&shared, &attached_or_default::<State>(&first)));
-        assert!(Arc::ptr_eq(&shared, &attached::<State>(&first).unwrap()));
-        assert!(!Arc::ptr_eq(
-            &shared,
-            &attached_or_default::<State>(&second)
-        ));
+    #[cfg(test)]
+    fn attach<T>(node: &Arc<EmbeddedNode>, value: Arc<T>) -> Result<(), ExtensionError>
+    where
+        T: Any + Send + Sync,
+    {
+        attach_all(node, &Extensions::of(value))
     }
 
-    #[nuclei::test]
-    async fn a_dropped_nodes_values_are_released() {
-        let node = node().await;
-        let value = Arc::new(Marker("released"));
-        attach(&node, Arc::clone(&value)).unwrap();
-        drop(node);
-        let next = self::node().await;
-        attach(&next, Arc::new(Marker("next"))).unwrap();
-        assert_eq!(Arc::strong_count(&value), 1);
+    pub(crate) fn attach_all(
+        node: &Arc<EmbeddedNode>,
+        extensions: &Extensions,
+    ) -> Result<(), ExtensionError> {
+        let (dead, attached) = {
+            let mut table = table()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let dead = take_dead(&mut table);
+            let slots = table.entry(key(node)).or_insert_with(|| Slots {
+                node: Arc::downgrade(node),
+                values: Extensions::default(),
+            });
+            (dead, slots.values.attach_all(extensions))
+        };
+        drop(dead);
+        attached
+    }
+
+    /// The node's one `T`, attached on first use. The table lock is held across
+    /// the lookup and the attachment, so every caller on the same node receives
+    /// the same value.
+    pub fn attached_or_default<T>(node: &Arc<EmbeddedNode>) -> Arc<T>
+    where
+        T: Any + Default + Send + Sync,
+    {
+        let (dead, value) = {
+            let mut table = table()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let dead = take_dead(&mut table);
+            let slots = table.entry(key(node)).or_insert_with(|| Slots {
+                node: Arc::downgrade(node),
+                values: Extensions::default(),
+            });
+            let value = slots.values.get::<T>().unwrap_or_else(|| {
+                let value = Arc::new(T::default());
+                slots.values.0.insert(
+                    TypeId::of::<T>(),
+                    Slot {
+                        value: Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
+                        type_name: std::any::type_name::<T>(),
+                    },
+                );
+                value
+            });
+            (dead, value)
+        };
+        drop(dead);
+        value
+    }
+
+    pub fn attached<T>(node: &EmbeddedNode) -> Option<Arc<T>>
+    where
+        T: Any + Send + Sync,
+    {
+        let table = table()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let slots = table.get(&key(node))?;
+        if slots.node.strong_count() == 0 {
+            return None;
+        }
+        slots.values.get::<T>()
+    }
+
+    fn take_dead(table: &mut RapidHashMap<usize, Slots>) -> Vec<Slots> {
+        let dead_keys = table
+            .iter()
+            .filter(|(_, slots)| slots.node.strong_count() == 0)
+            .map(|(key, _)| *key)
+            .collect::<Vec<_>>();
+        dead_keys
+            .into_iter()
+            .filter_map(|key| table.remove(&key))
+            .collect()
+    }
+
+    /// Per-key async mutexes of one node, one table per `Tag`.
+    pub struct KeyedGates<Tag>(
+        Mutex<RapidHashMap<String, Weak<nuclei::sync::Mutex<()>>>>,
+        std::marker::PhantomData<fn() -> Tag>,
+    );
+
+    impl<Tag> Default for KeyedGates<Tag> {
+        fn default() -> Self {
+            Self(Mutex::new(RapidHashMap::new()), std::marker::PhantomData)
+        }
+    }
+
+    /// The mutex for `key` on this node; every caller of one key shares it while any holds it.
+    pub fn keyed_gate<Tag>(node: &Arc<EmbeddedNode>, key: &str) -> Arc<nuclei::sync::Mutex<()>>
+    where
+        Tag: 'static,
+    {
+        let gates = attached_or_default::<KeyedGates<Tag>>(node);
+        let mut gates = gates
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(gate) = gates.get(key).and_then(Weak::upgrade) {
+            return gate;
+        }
+        gates.retain(|_, gate| gate.strong_count() > 0);
+        let gate = Arc::new(nuclei::sync::Mutex::new(()));
+        gates.insert(key.to_owned(), Arc::downgrade(&gate));
+        gate
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        struct Marker(&'static str);
+
+        async fn node() -> Arc<EmbeddedNode> {
+            Arc::new(EmbeddedNode::builder().build().await.unwrap())
+        }
+
+        #[nuclei::test]
+        async fn two_nodes_in_one_process_hold_their_own_values() {
+            let first = node().await;
+            let second = node().await;
+            let unattached = node().await;
+            attach(&first, Arc::new(Marker("first"))).unwrap();
+            attach(&second, Arc::new(Marker("second"))).unwrap();
+
+            assert_eq!(attached::<Marker>(&first).unwrap().0, "first");
+            assert_eq!(attached::<Marker>(&second).unwrap().0, "second");
+            assert!(attached::<Marker>(&unattached).is_none());
+        }
+
+        #[nuclei::test]
+        async fn a_node_keeps_the_value_it_was_built_with() {
+            let node = node().await;
+            let value = Arc::new(Marker("composed"));
+            attach(&node, Arc::clone(&value)).unwrap();
+            attach(&node, Arc::clone(&value)).unwrap();
+            assert!(matches!(
+                attach(&node, Arc::new(Marker("other"))),
+                Err(ExtensionError::AlreadyAttached { .. })
+            ));
+            assert_eq!(attached::<Marker>(&node).unwrap().0, "composed");
+        }
+
+        #[derive(Default)]
+        struct State;
+
+        #[nuclei::test]
+        async fn every_caller_on_a_node_shares_its_default_state() {
+            let first = node().await;
+            let second = node().await;
+            let shared = attached_or_default::<State>(&first);
+            assert!(Arc::ptr_eq(&shared, &attached_or_default::<State>(&first)));
+            assert!(Arc::ptr_eq(&shared, &attached::<State>(&first).unwrap()));
+            assert!(!Arc::ptr_eq(
+                &shared,
+                &attached_or_default::<State>(&second)
+            ));
+        }
+
+        #[nuclei::test]
+        async fn a_dropped_nodes_values_are_released() {
+            let node = node().await;
+            let value = Arc::new(Marker("released"));
+            attach(&node, Arc::clone(&value)).unwrap();
+            drop(node);
+            let next = self::node().await;
+            attach(&next, Arc::new(Marker("next"))).unwrap();
+            assert_eq!(Arc::strong_count(&value), 1);
+        }
     }
 }
+
+#[cfg(feature = "embedded-node")]
+pub(crate) use embedded_table::attach_all;
+#[cfg(feature = "embedded-node")]
+pub use embedded_table::{attached, attached_or_default, keyed_gate, KeyedGates};

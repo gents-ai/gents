@@ -14,7 +14,7 @@ use super::RenderedRequestSource;
 /// is rendered by its `Display` alone, so each message carries its whole
 /// cause; the source keeps the capture failure typed for chain walkers.
 #[derive(Debug, thiserror::Error)]
-enum TransportError {
+pub(crate) enum TransportError {
     #[error(
         "a completion request to {path} reached the provider transport for request \
          {request_id} with no armed rendered-request capture; the completion loop that issued \
@@ -35,6 +35,19 @@ enum TransportError {
         #[source]
         source: scope::CaptureBodyError,
     },
+}
+
+impl TransportError {
+    pub(crate) fn capture_failure_kind_in(
+        error: &(dyn std::error::Error + 'static),
+    ) -> Option<scope::CaptureFailureKind> {
+        gents_protocol::error_chain::find_map_source(error, |cause| {
+            match cause.downcast_ref::<Self>()? {
+                Self::CaptureFailed { source, .. } => Some(source.failure_kind()),
+                Self::UnexplainedSend { .. } => Some(scope::CaptureFailureKind::BuildFact),
+            }
+        })
+    }
 }
 
 /// Persist the exact provider body before sending; a failed capture refuses
@@ -413,7 +426,7 @@ mod tests {
     fn timed_out_sink() -> RenderedRequestCaptureSink {
         Arc::new(|_| {
             Box::pin(async {
-                Err(RenderedRequestError::Sink(
+                Err(RenderedRequestError::TransientStore(
                     "no RenderedRequest matches the capture key to reconcile with the failed create: \
                      graphql returned errors: [QueryResponseError { message: \"query execution timed out \
                      after 30 seconds; raise or turn off the node's query timeout: api.query_timeout in \

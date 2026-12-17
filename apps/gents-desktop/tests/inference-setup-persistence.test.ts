@@ -3,6 +3,13 @@ import type {
   InferenceDiscoveryResult,
   InferenceModelRecommendation,
 } from "@source-inc/gents-desktop-client";
+import {
+  initialSetupForm,
+  resolveSetupBackendIdentity,
+  setupBackendName,
+  setupFormReducer,
+  setupProfileName,
+} from "@source-inc/gents-desktop-client";
 import { buildInferenceSetupPlan } from "../src/ui/lib/inferenceSetupPersistence";
 import { deployment as fixtureDeployment } from "./config-panel-wiring/fixtures";
 import type { BackendProviderKind } from "@source-inc/gents-desktop-client/generated/BackendProviderKind";
@@ -50,6 +57,7 @@ describe("inference setup persistence", () => {
         effectiveEndpoint: existing.endpoint!,
       },
       model: "new-model",
+      profileName: "Workstation",
       recommendation,
       settings: {
         contextWindow: "",
@@ -68,6 +76,10 @@ describe("inference setup persistence", () => {
       plan.profileId,
     );
     expect(plan.document.inference_backends![0]!.max_concurrent).toBe(8);
+    expect(plan.document.inference_profiles![0]).toMatchObject({
+      display_name: "Workstation",
+      model_name: "new-model",
+    });
     expect(deployment).toEqual(before);
   });
 
@@ -203,9 +215,13 @@ describe("inference setup persistence", () => {
         maxConcurrent: "1",
       },
     });
-    expect(plan.document.inference_backends?.[0]?.backend_id).toBe("local-2");
-    expect(plan.document.inference_profiles?.[0]?.backend_id).toBe("local-2");
-    expect(plan.profileId).toBe("profile-local-2");
+    expect(plan.document.inference_backends?.[0]?.backend_id).toBe(
+      "workstation-1-8000",
+    );
+    expect(plan.document.inference_profiles?.[0]?.backend_id).toBe(
+      "workstation-1-8000",
+    );
+    expect(plan.profileId).toBe("profile-workstation-1-8000");
   });
 
   it("never treats another account reference as the same connection", () => {
@@ -289,7 +305,10 @@ describe("inference setup persistence", () => {
       }),
     ]);
     expect(plan.document.inference_profiles).toEqual([
-      expect.objectContaining({ model_name: "GLM-5.3-Flash-NVFP4" }),
+      expect.objectContaining({
+        display_name: "Local server · GLM-5.3-Flash-NVFP4",
+        model_name: "GLM-5.3-Flash-NVFP4",
+      }),
     ]);
     expect(plan.document.inference_sampling).toEqual([
       expect.objectContaining({ temperature: 1, top_p: 0.95 }),
@@ -344,4 +363,161 @@ it("binds the chosen model to the default agent without changing other agents", 
       plan.document.agents?.some((agent) => agent.agent_did === other.agent_did),
     ).toBe(false);
   expect(deployment).toEqual(original);
+});
+
+it("preserves an existing profile name when selecting a different model", () => {
+  const deployment = structuredClone(fixtureDeployment);
+  deployment.inferenceBackends = [deployment.inferenceBackends[0]!];
+  deployment.inferenceProfiles = [deployment.inferenceProfiles[0]!];
+  const existing = deployment.inferenceProfiles[0]!;
+  const plan = buildInferenceSetupPlan({
+    deployment,
+    purpose: "select-model",
+    provider: "local",
+    apiKey: "",
+    oauth: false,
+    discovery: {
+      ...discovery,
+      effectiveEndpoint: deployment.inferenceBackends[0]!.endpoint!,
+    },
+    model: "chosen-model",
+    recommendation,
+    settings: {
+      contextWindow: "",
+      maxOutputTokens: "",
+      temperature: "1",
+      topP: "0.95",
+      reasoningEffort: "",
+      maxConcurrent: "1",
+    },
+  });
+  expect(plan.profileId).toBe(existing.profile_id);
+  expect(plan.document.inference_profiles?.[0]?.display_name).toBe(
+    existing.display_name,
+  );
+  expect(plan.document.inference_backends?.[0]?.name).toBe(
+    deployment.inferenceBackends[0]!.name,
+  );
+});
+
+it("suffixes both backend_id and name when adding a second account for the same provider", () => {
+  const deployment = structuredClone(fixtureDeployment);
+  deployment.inferenceBackends = [
+    {
+      ...deployment.inferenceBackends[0]!,
+      backendId: "anthropic",
+      name: "Anthropic",
+      providerKind: "ClaudeCliSubscription",
+      endpoint: "https://api.anthropic.com",
+      authKind: "node_oauth",
+      accountRef: "acct-1",
+      enabled: true,
+    },
+  ];
+  const anthropicDiscovery: InferenceDiscoveryResult = {
+    ...discovery,
+    backendName: "Anthropic",
+    providerKind: "ClaudeCliSubscription",
+    effectiveEndpoint: "https://api.anthropic.com",
+  };
+  const defaultName = resolveSetupBackendIdentity({
+    deployment,
+    purpose: "add-backend",
+    provider: "anthropic",
+    oauth: true,
+    accountRef: "acct-2",
+    discovery: anthropicDiscovery,
+  }).backendName;
+  let form = initialSetupForm("anthropic");
+  form = setupFormReducer(form, {
+    type: "modelsDiscovered",
+    discovery: anthropicDiscovery,
+  });
+  form = setupFormReducer(form, {
+    type: "modelChosen",
+    option: {
+      advertised: {
+        model_name: "claude-sonnet-4-6",
+        display_name: null,
+        context_window: null,
+        max_context_window: null,
+        max_output_tokens: null,
+        reasoning_efforts: null,
+      },
+      recommendation,
+    },
+  });
+  expect(setupBackendName(form.model, defaultName)).toBe("Anthropic 2");
+  expect(setupProfileName(form.model, defaultName)).toBe(
+    "Anthropic 2 · claude-sonnet-4-6",
+  );
+  const plan = buildInferenceSetupPlan({
+    deployment,
+    purpose: "add-backend",
+    provider: "anthropic",
+    apiKey: "",
+    oauth: true,
+    accountRef: "acct-2",
+    discovery: anthropicDiscovery,
+    model: "claude-sonnet-4-6",
+    profileName: setupProfileName(form.model, defaultName),
+    recommendation,
+    settings: {
+      contextWindow: "",
+      maxOutputTokens: "",
+      temperature: "",
+      topP: "",
+      reasoningEffort: "",
+      maxConcurrent: "1",
+    },
+  });
+  expect(plan.document.inference_backends?.[0]).toMatchObject({
+    backend_id: "anthropic-2",
+    name: "Anthropic 2",
+  });
+  expect(plan.document.inference_profiles?.[0]).toMatchObject({
+    profile_id: "profile-anthropic-2",
+    display_name: "Anthropic 2 · claude-sonnet-4-6",
+  });
+});
+
+it("preserves a renamed backend's custom name when re-running setup without editing the name", () => {
+  const deployment = structuredClone(fixtureDeployment);
+  deployment.inferenceBackends = [
+    {
+      ...deployment.inferenceBackends[0]!,
+      backendId: "opencode-go",
+      name: "My Custom OpenCode",
+      providerKind: "OpenAiCompatible",
+      endpoint: "https://opencode.example.com/v1",
+      enabled: true,
+    },
+  ];
+  const plan = buildInferenceSetupPlan({
+    deployment,
+    purpose: "onboarding",
+    provider: "local",
+    apiKey: "",
+    oauth: false,
+    discovery: {
+      ...discovery,
+      backendName: "opencode.example.com",
+      providerKind: "OpenAiCompatible",
+      effectiveEndpoint: "https://opencode.example.com/v1",
+    },
+    model: "glm-5.4",
+    recommendation,
+    settings: {
+      contextWindow: "",
+      maxOutputTokens: "",
+      temperature: "",
+      topP: "",
+      reasoningEffort: "",
+      maxConcurrent: "1",
+    },
+  });
+  expect(plan.document.inference_backends?.[0]).toMatchObject({
+    backend_id: "opencode-go",
+    name: "My Custom OpenCode",
+  });
 });

@@ -29,8 +29,9 @@ pub(crate) use documents::{
     policy_paths, prepare_document_pack_archive_with_provisioner, sdl_paths, StageRecord,
 };
 pub use pin_migration::{
-    move_pin, pin_handoff, plan_archive_pins, plan_pins, publication, publish_pin, FoundPin, Pin,
-    PinMigrationError, PinObservation, PinOutcome, PinPlan, PinRefusal, PinsToMove, Publication,
+    dangling_pin_tools, move_pin, pin_handoff, plan_archive_pins, plan_pins,
+    prepare_archive_for_home, publication, publish_pin, FoundPin, Pin, PinMigrationError,
+    PinObservation, PinOutcome, PinPlan, PinRefusal, PinsToMove, Publication,
 };
 pub use publication_fence::PublicationFence;
 mod refusal;
@@ -618,11 +619,16 @@ where
     }
 }
 
-async fn live_digests<'a>(
+struct LiveDocument {
+    digest: String,
+    origin: Option<String>,
+}
+
+async fn live_documents<'a>(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
     docs: impl IntoIterator<Item = (Collection, &'a str)>,
-) -> Result<BTreeMap<(Collection, String), String>> {
+) -> Result<BTreeMap<(Collection, String), LiveDocument>> {
     let mut grouped: BTreeMap<Collection, BTreeSet<&str>> = BTreeMap::new();
     for (collection, id) in docs {
         grouped.entry(collection).or_default().insert(id);
@@ -634,13 +640,36 @@ async fn live_digests<'a>(
             gents_documents::read_desired_state_records_in_txn(txn, collection, owner, &ids)
                 .await?;
         for (id, (_, live)) in records {
+            let tags: Vec<String> = live
+                .get("tags")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|tag| tag.as_str().map(str::to_owned))
+                .collect();
+            let origin = super::provenance::pack_origin_from_tags(&tags)?.map(str::to_owned);
             out.insert(
                 (collection, id),
-                super::pack_artifact_document_digest(&live)?,
+                LiveDocument {
+                    digest: super::pack_artifact_document_digest(&live)?,
+                    origin,
+                },
             );
         }
     }
     Ok(out)
+}
+
+async fn live_digests<'a>(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    docs: impl IntoIterator<Item = (Collection, &'a str)>,
+) -> Result<BTreeMap<(Collection, String), String>> {
+    Ok(live_documents(txn, owner, docs)
+        .await?
+        .into_iter()
+        .map(|(key, doc)| (key, doc.digest))
+        .collect())
 }
 
 async fn ensure_removal_origin(
@@ -953,7 +982,7 @@ pub(crate) async fn install_in_txn(
             Ok((document.collection, id))
         })
         .collect::<Result<_>>()?;
-    let live_before = live_digests(txn, owner, document_ids).await?;
+    let live_before = live_documents(txn, owner, document_ids).await?;
 
     for document in &documents {
         let collection = document.collection.graphql_type();
@@ -962,15 +991,13 @@ pub(crate) async fn install_in_txn(
             .context("pack document is missing its logical ID")?;
         let name = key(collection, id);
         let previous = prior.documents.get(&name);
-        let live = live_before
-            .get(&(document.collection, id.to_owned()))
-            .cloned();
-        let created = match (&live, previous) {
+        let live = live_before.get(&(document.collection, id.to_owned()));
+        let created = match (live, previous) {
             (None, _) => {
                 report.created.push(name.clone());
                 true
             }
-            (Some(live), Some(previous)) if *live != previous.digest => {
+            (Some(live), Some(previous)) if live.digest != previous.digest => {
                 match policy {
                     DriftPolicy::Refuse => edited.push(name.clone()),
                     DriftPolicy::Overwrite => report.replaced.push(name.clone()),
@@ -989,11 +1016,13 @@ pub(crate) async fn install_in_txn(
             }
             (Some(live), None) => {
                 // A document the pack did not install is taken over only as
-                // the pack ships it; any other content is the node's own.
-                if *live != super::pack_artifact_document_digest(&document.add)? {
+                // the pack ships it, unless its tags already record this pack
+                // as its origin (e.g. an imported config before pack install).
+                let owned_by_pack = live.origin.as_deref() == Some(pack.coordinate.as_str());
+                if live.digest != super::pack_artifact_document_digest(&document.add)? {
                     match policy {
-                        DriftPolicy::Refuse => differing.push(name.clone()),
-                        DriftPolicy::Overwrite => {}
+                        DriftPolicy::Refuse if !owned_by_pack => differing.push(name.clone()),
+                        DriftPolicy::Refuse | DriftPolicy::Overwrite => {}
                         DriftPolicy::Keep => {
                             report.kept.push(name.clone());
                             keep.push(name.clone());

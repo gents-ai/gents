@@ -11,6 +11,7 @@ pub use settlement::{
     restoration_step, settle_owed_withdrawals, settlement_step, AfterRemoval, RestorationStep,
     SettlementStep,
 };
+#[cfg(feature = "embedded-node")]
 pub(crate) use settlement::{close_owed_removal, owed_removal_receipts};
 
 const RECEIPT_COLLECTION: &str = gents_protocol::schemas::NETWORK_ENROLLMENT_GRANT_NAME;

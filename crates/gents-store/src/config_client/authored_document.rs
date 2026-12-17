@@ -119,6 +119,7 @@ pub async fn create_authored_document(
             endpoint.pack_replay.is_none() && endpoint.held_client_signing_capability().is_ok(),
             true,
         ),
+        #[cfg(feature = "embedded-node")]
         super::WriteRoute::Local(_) => (false, false),
     };
     if !held_signer || !http {

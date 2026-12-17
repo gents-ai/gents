@@ -191,7 +191,7 @@ async fn pipe_websocket(
             );
         }
     }
-    let config = defra_http::client_signed::websocket_config();
+    let config = gents_store::config_client::client_signed_socket::websocket_config();
     let Ok((node, _)) = gents_store::ws::connect_with_config(request, Some(config)).await else {
         return;
     };

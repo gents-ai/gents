@@ -2,8 +2,10 @@
 //! hosting Node (`runtime_writer`).
 
 use anyhow::{bail, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 
+#[cfg(feature = "embedded-node")]
 use super::{CommandRun, CommandRunState};
 
 /// Verifies that an `update_CommandTaskRun` response actually updated the
@@ -32,6 +34,7 @@ pub fn ensure_single_updated_command_task_run(
 
 /// Records a manual command Task's execution state on its `CommandTaskRun`
 /// document, authenticated as the hosting runtime (`runtime_writer`).
+#[cfg(feature = "embedded-node")]
 pub async fn record_manual_command_run(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
@@ -80,6 +83,7 @@ pub async fn record_manual_command_run(
 
 /// Marks a manual `CommandTaskRun` document failed with `error`, authenticated
 /// as the hosting runtime (`runtime_writer`).
+#[cfg(feature = "embedded-node")]
 pub async fn fail_manual_command_run(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,

@@ -5,13 +5,18 @@
 //! this grant on a route of its own and sends it to its provider bound to the
 //! delegation the request carries.
 
+#[cfg(feature = "http-server")]
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::stored_create::{StoredCreateCommands, HOST_RELATION};
+use super::stored_create::StoredCreateCommands;
+#[cfg(feature = "http-server")]
+use super::stored_create::HOST_RELATION;
 use super::{graphql, graphql_api_base, ConfigAccess, ConfigClientError};
+#[cfg(feature = "http-server")]
 use crate::acp_telemetry::AcpOpTimer;
+#[cfg(feature = "http-server")]
 use crate::local::document_acp::{node_policy_ids, provider_of, DocumentAcp};
 
 pub(super) const HOST_GRANT_PATH: &str = "/gents/agent/host";
@@ -124,6 +129,7 @@ impl ConfigAccess {
     }
 }
 
+#[cfg(feature = "http-server")]
 fn agent_host_policy(node: &defra_node::Node) -> Result<schema::PolicyDescription, HostGrantError> {
     super::client_signed_agent::signing_schema(
         gents_protocol::schemas::AGENT,
@@ -138,6 +144,7 @@ fn agent_host_policy(node: &defra_node::Node) -> Result<schema::PolicyDescriptio
 /// Send `account`'s `host` grant of `grant.agent_doc` to `grant.node` to the
 /// provider of `node`, bound to `grant.token`. The provider decides whether
 /// `account` may grant it and refuses a token bound to another command.
+#[cfg(feature = "http-server")]
 pub(super) async fn submit(
     node: &Arc<defra_node::Node>,
     account: &identity::Did,
@@ -187,7 +194,7 @@ pub(super) async fn submit(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "http-server"))]
 mod tests {
     use super::*;
     use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};

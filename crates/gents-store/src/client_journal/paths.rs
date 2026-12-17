@@ -85,6 +85,11 @@ impl DesktopPaths {
         &self.node_data_dir
     }
 
+    pub fn journal_path(&self) -> PathBuf {
+        self.node_data_dir
+            .join(super::store::CLIENT_JOURNAL_FILE_NAME)
+    }
+
     pub fn runtime_directory_path(&self) -> &Path {
         &self.runtime_directory_path
     }
@@ -116,7 +121,7 @@ impl DesktopPaths {
     pub fn client_state_exists(&self) -> bool {
         self.principal_metadata_path.is_file()
             && self.identity_key_path.is_file()
-            && self.node_data_dir.join("MANIFEST").is_file()
+            && self.journal_path().is_file()
     }
 
     pub fn client_records(&self) -> [&Path; 5] {
@@ -190,7 +195,7 @@ mod tests {
         let tempdir = tempfile::tempdir().expect("tempdir");
         let paths = DesktopPaths::from_root(tempdir.path());
         std::fs::create_dir_all(paths.node_data_dir()).expect("node dir");
-        std::fs::write(paths.node_data_dir().join("MANIFEST"), "manifest").expect("node manifest");
+        std::fs::write(paths.journal_path(), "journal").expect("journal file");
         assert!(!paths.client_state_exists());
 
         std::fs::write(paths.principal_metadata_path(), "{}").expect("principal metadata");

@@ -69,8 +69,15 @@ pub(crate) async fn load_document_runtime_view_as(
                     .records(Collection::Node)?
                     .remove(&owner)
                     .context("scoped principal is missing")?;
+                let workspace_root_revision =
+                    gents_session::surface_root::root_publication::read_workspace_root_revision_in_txn(
+                        txn, &owner,
+                    )
+                    .await?
+                    .flatten();
                 let mut view = DocumentRuntimeView {
                     node: principal,
+                    workspace_root_revision,
                     default_selection: decode
                         .scoped_records(Collection::DefaultAgentSelection)?
                         .remove_scoped(gents_store::identity::DEFAULT_TENANT_ID, &owner),

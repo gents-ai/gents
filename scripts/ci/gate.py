@@ -2778,12 +2778,15 @@ def main():
     commands.add_parser("runners", help="reserve runners for the merge queue (.github/ci-runners.json `reserve`)") \
         .add_argument("--apply", action="store_true")
     commands.add_parser("contract-fresh", help="exit 0 when the persistent Lean contract snapshot cache is fresh")
-    commands.add_parser("mathlib-cache-hash", help="print the SHA-256 stamp for the pinned Mathlib cache")
+    mathlib_hash_cmd = commands.add_parser(
+        "mathlib-cache-hash", help="print the SHA-256 stamp for the pinned Mathlib cache"
+    )
+    mathlib_hash_cmd.add_argument("proofs_dir", nargs="?", type=Path, default=ROOT / PROOFS)
     arguments = parser.parse_args()
     if arguments.command == "contract-fresh":
         sys.exit(0 if contract_cache_fresh(ROOT / PROOFS) else 1)
     if arguments.command == "mathlib-cache-hash":
-        print(mathlib_cache_hash(ROOT / PROOFS))
+        print(mathlib_cache_hash(arguments.proofs_dir))
         return
     if arguments.command == "runners":
         reconcile_runners(arguments.apply)

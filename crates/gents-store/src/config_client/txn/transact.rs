@@ -411,6 +411,7 @@ where
     })
 }
 
+#[cfg(feature = "http-server")]
 pub(super) async fn transact_with_starter<'a, T, E, F>(
     operation: &'static str,
     backend: WriteBackend,

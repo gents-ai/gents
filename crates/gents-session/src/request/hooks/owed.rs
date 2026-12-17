@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::document_query::{
     fields::agent_request as request_fields, fields::owed_delivery as fields, Delete, Filter,
@@ -646,6 +647,7 @@ async fn attempt(
 
 /// The runner's access, if this runtime can sign as it. A delivery runs as its
 /// runner and never as another identity (Lean `Hooks.OwedDelivery.owe`).
+#[cfg(feature = "embedded-node")]
 fn runner_access(
     node: &Arc<EmbeddedNode>,
     identities: &[Arc<dyn NodeIdentity>],
@@ -734,6 +736,7 @@ impl OwedSweepReport {
 /// pending owed deliveries, re-derives owed halts from core state, and prunes
 /// settled records past the retention. Only a record whose native owner is the
 /// node key is redriven or pruned (`Identity.OwedDeliveryAccess.runtimeOwned`).
+#[cfg(feature = "embedded-node")]
 pub async fn redrive_pending(
     node: &Arc<EmbeddedNode>,
     node_did: &str,
@@ -792,6 +795,7 @@ async fn runtime_owned_rows(
         .collect())
 }
 
+#[cfg(feature = "embedded-node")]
 async fn redrive_records(
     node: &Arc<EmbeddedNode>,
     runtime: &identity::Did,
@@ -1004,6 +1008,7 @@ async fn halted_sessions(
 /// whose owing transaction ran in a client process over GraphQL, which records
 /// nothing. The listeners are idempotent: the Goals listener stages nothing
 /// for a Goal that is not active or that changed after the halt.
+#[cfg(feature = "embedded-node")]
 async fn derive_owed_halts(
     node: &Arc<EmbeddedNode>,
     node_did: &str,

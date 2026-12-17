@@ -1,5 +1,7 @@
 pub mod chatgpt_codex;
+#[cfg(feature = "provider-clients")]
 pub mod claude_messages;
+#[cfg(feature = "provider-clients")]
 pub mod claude_subscription;
 pub mod inference_http;
 pub mod openai_chat;

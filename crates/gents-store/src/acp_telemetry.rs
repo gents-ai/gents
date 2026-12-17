@@ -8,6 +8,7 @@
 use std::time::Instant;
 
 use crate::config_client::{ConfigAccess, GraphqlEndpoint};
+#[cfg(feature = "embedded-node")]
 use crate::local::document_acp::{provider_of, DocumentAcp};
 
 pub const ACP_OP_EVENT_TARGET: &str = "gents_store::acp";
@@ -21,6 +22,7 @@ pub enum AcpBackend {
 }
 
 impl AcpBackend {
+    #[cfg(feature = "embedded-node")]
     pub fn of_node(node: &defra_node::Node) -> Self {
         match provider_of(node) {
             DocumentAcp::Local => Self::Local,
@@ -47,6 +49,7 @@ impl AcpBackend {
     pub fn of_access(access: &ConfigAccess) -> Self {
         match access {
             ConfigAccess::Graphql(endpoint) => Self::of_endpoint(endpoint),
+            #[cfg(feature = "embedded-node")]
             ConfigAccess::Local(local) => Self::of_node(local.node()),
         }
     }
@@ -110,6 +113,7 @@ impl AcpOpTimer {
         self.emit(started, backend, collection, relation, ok);
     }
 
+    #[cfg(feature = "embedded-node")]
     #[inline]
     pub fn finish_for_node(
         self,
@@ -124,6 +128,7 @@ impl AcpOpTimer {
         self.emit(started, AcpBackend::of_node(node), collection, relation, ok);
     }
 
+    #[cfg(feature = "embedded-node")]
     #[inline]
     pub fn finish_result_for_node<T, E>(
         self,
@@ -316,7 +321,9 @@ mod tests {
     use tracing_subscriber::{EnvFilter, Layer};
 
     use super::*;
+    #[cfg(feature = "embedded-node")]
     use crate::config_client::ConfigAccess;
+    #[cfg(feature = "embedded-node")]
     use crate::node_scope::ContextCalls as _;
 
     #[derive(Debug, Default, Clone)]
@@ -439,6 +446,7 @@ mod tests {
         });
     }
 
+    #[cfg(feature = "embedded-node")]
     #[nuclei::test]
     async fn acp_operations_emit_structured_latency_events_when_debug_enabled() {
         use tracing::Instrument as _;

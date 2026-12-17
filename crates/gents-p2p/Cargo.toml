@@ -43,7 +43,6 @@ uuid.workspace = true
 net.workspace = true
 url.workspace = true
 tempfile = "3"
-hex = "0.4"
 
 [dev-dependencies]
 gents-claude = { workspace = true, features = ["transport"] }

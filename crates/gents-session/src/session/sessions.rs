@@ -788,7 +788,7 @@ async fn ensure_session_with_pending_in_txn(
         gents_protocol::schemas::AGENT_SESSION,
     ).await?;
     let mut provenance = session.provenance;
-    let created = defra_node::QueryResponse::success(
+    let created = ::query::QueryResponse::success(
         created
             .get("data")
             .context("session create omitted data")?
@@ -845,7 +845,7 @@ async fn ensure_session_with_pending_in_txn(
                     gents_protocol::schemas::AGENT_SESSION,
                 )
                 .await?;
-            let response = defra_node::QueryResponse::success(
+            let response = ::query::QueryResponse::success(
                 response
                     .get("data")
                     .context("session receipt update omitted data")?
@@ -1041,6 +1041,7 @@ pub(super) async fn patch_session_in_txn(
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn max_sequence_as(
     node: &std::sync::Arc<EmbeddedNode>,
     session_id: &str,

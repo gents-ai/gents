@@ -8,6 +8,7 @@ mod autoswitch;
 pub mod device_channel;
 #[cfg(feature = "vera")]
 mod device_desk;
+#[cfg(feature = "hub")]
 pub mod device_hub;
 #[cfg(feature = "vera")]
 mod device_state;
@@ -16,12 +17,14 @@ mod device_sync;
 #[cfg(feature = "vera")]
 pub mod device_transport;
 mod devices;
+#[cfg(feature = "embedded-node")]
 mod lifecycle;
 #[cfg(feature = "vera")]
 mod offline_recovery;
 #[cfg(feature = "vera")]
 mod pairing;
 mod reach;
+#[cfg(feature = "embedded-node")]
 mod role;
 #[cfg(feature = "vera")]
 pub mod runtime;
@@ -50,9 +53,12 @@ pub use device_desk::{
 pub use device_state::{change_device, home_devices, remove_device};
 pub use devices::{list_device, list_own_hub, listed_hubs, recorded_devices};
 pub use gents_store::config_client::account_recovery::{AccountRecoveryError, RecoveryExpectation};
+#[cfg(feature = "embedded-node")]
+pub use gents_store::local::document_acp::SharedHomeLifecycle;
 pub use gents_store::local::document_acp::{
-    DevicePart, DocumentAcpError, HomeDevice, RelayedAddress, SharedHomeLifecycle,
+    DevicePart, DocumentAcpError, HomeDevice, RelayedAddress,
 };
+#[cfg(feature = "embedded-node")]
 pub use lifecycle::lifecycle;
 #[cfg(feature = "vera")]
 pub use offline_recovery::recover_locked;

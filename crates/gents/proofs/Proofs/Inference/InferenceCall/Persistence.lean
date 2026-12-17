@@ -11,11 +11,22 @@ itself charge an aggregate budget.
 -/
 namespace InferenceCall.Persistence
 
+/-- Wire-level HTTP/SSE diagnostics observed on a provider response and
+persisted on terminalization so empty or truncated completions retain wire
+evidence. -/
+structure WireDiagnostics where
+  httpStatus : Option Nat := none
+  bytesReceived : Option Nat := none
+  lastSseEvent : Option String := none
+  finishReason : Option String := none
+  deriving DecidableEq, Repr
+
 structure Row (Usage : Type) where
   call : InferenceCall
   terminalStamp : Option Nat
   usage : Option Usage
   providerLimit : Option ProviderLimit.Recorded := none
+  wire : WireDiagnostics := {}
 
 variable {Usage : Type}
 
@@ -43,10 +54,11 @@ def mayInstallTerminal (current target : InferenceCallState) : Bool :=
   decide (terminalWriteAllowed current target)
 
 def terminalize (current : Row Usage) (target : InferenceCallState) (stamp : Nat)
-    (limit : Option ProviderLimit.Recorded) : Row Usage :=
+    (limit : Option ProviderLimit.Recorded) (wire : WireDiagnostics := {}) : Row Usage :=
   if terminalWriteAllowed current.call.state target then
     { current with call := { current.call with state := target }, terminalStamp := some stamp,
-                   providerLimit := if target = .failed then limit else none }
+                   providerLimit := if target = .failed then limit else none,
+                   wire := wire }
   else current
 
 def observeUsage (current : Row Usage) (observed : Usage) : Row Usage :=
@@ -94,8 +106,15 @@ theorem recovery_winner_cannot_be_reopened (current : Row Usage)
 theorem late_usage_preserves_terminal_projection (current : Row Usage) (observed : Usage) :
     (observeUsage current observed).call = current.call ∧
     (observeUsage current observed).terminalStamp = current.terminalStamp ∧
-    (observeUsage current observed).providerLimit = current.providerLimit := by
-  exact ⟨rfl, rfl, rfl⟩
+    (observeUsage current observed).providerLimit = current.providerLimit ∧
+    (observeUsage current observed).wire = current.wire := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+theorem terminalize_installs_wire_diagnostics (current : Row Usage) (target : InferenceCallState)
+    (stamp : Nat) (limit : Option ProviderLimit.Recorded) (wire : WireDiagnostics)
+    (h_allowed : terminalWriteAllowed current.call.state target) :
+    (terminalize current target stamp limit wire).wire = wire := by
+  simp [terminalize, h_allowed]
 
 theorem late_usage_is_recorded (current : Row Usage) (observed : Usage) :
     (observeUsage current observed).usage = some observed := rfl

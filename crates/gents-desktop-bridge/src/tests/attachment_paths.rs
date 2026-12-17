@@ -11,7 +11,6 @@ use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_session::request::lifecycle::{PendingMessageEdit, PendingQueueEdit};
 use gents_store::client_error::BridgeErrorCode;
 use gents_store::client_journal::{outbox, paths::DesktopPaths};
-use gents_store::subscription_source::subscribe_collections;
 use gents_store::test_support::STALL_CEILING;
 
 use crate::client_runtime::{ClientRuntime, SavedForDelivery};
@@ -520,14 +519,14 @@ async fn an_offline_send_with_a_file_arrives_after_a_restart() {
     drop(core);
 
     let core = start().await;
-    let mut updates = subscribe_collections(core.node(), ["ClientAuthoredSubmission"]).unwrap();
+    let mut updates = core.journal_store().subscribe();
     core.start_authored_delivery();
-    while !outbox::pending(&core.node_arc(), core.node_identity().did(), &node)
+    while !outbox::pending(core.journal_store(), core.node_identity().did(), &node)
         .await
         .unwrap()
         .is_empty()
     {
-        nuclei::time::timeout(gents_store::test_support::STALL_CEILING, updates.recv())
+        nuclei::time::timeout(gents_store::test_support::STALL_CEILING, updates.changed())
             .await
             .expect("the client journal changes within the stall ceiling")
             .expect("the client journal stays open");

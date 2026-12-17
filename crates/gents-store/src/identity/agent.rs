@@ -44,10 +44,12 @@ pub enum AgentProvisionError {
 
 /// The Node permission that is the agent catalog (Lean
 /// `SelfConfig.ActorGrants.catalog`): create, clone and choosing the default.
+#[cfg(feature = "embedded-node")]
 const MANAGE_AGENTS: &str = "manage_agents";
 
 /// Whether `actor` holds `tenants#manage_agents` on an active `Tenant` of `node_did`,
 /// returning the first matching active `tenant_id` (if any).
+#[cfg(feature = "embedded-node")]
 async fn actor_active_tenant_catalog_in_txn(
     txn: &crate::config_client::ConfigApplyTxn<'_>,
     node_did: &str,
@@ -115,6 +117,7 @@ async fn actor_active_tenant_catalog_in_txn(
 /// on an active Tenant of the Node). It grants nothing: the Agent's baseline is
 /// projected from its document (or reconciled by the hosting runtime node for
 /// tenant-bounded agents).
+#[cfg(feature = "embedded-node")]
 pub async fn provision_agent_identity_authorized(
     node: &Arc<defra_node::Node>,
     runtime: &dyn NodeIdentity,
@@ -190,6 +193,7 @@ pub enum AgentAdmissionObservationError {
 /// only when DefraDB answers `Allowed`; a denied or unavailable answer, or a
 /// Node or Agent the runtime may not use (`Identity.Household.runtimeMayUse`),
 /// is not held, though the hosting runtime still reads it.
+#[cfg(feature = "embedded-node")]
 pub async fn observe_agent_admission(
     node: &Arc<defra_node::Node>,
     node_did: &str,
@@ -365,6 +369,7 @@ pub struct ObservedDocumentPermissions {
 /// node's document read and every other permission by its document update. The
 /// node permission an operation itself needs, such as `delete-document` for a
 /// delete, is node access control and is not read here.
+#[cfg(feature = "embedded-node")]
 pub async fn observe_document_permissions(
     node: &Arc<defra_node::Node>,
     node_did: &str,
@@ -436,6 +441,7 @@ pub async fn observe_document_permissions(
 /// Allocate a binding for an explicitly held executing Agent signer. Native
 /// creation and relationship operations remain the authorization boundary;
 /// the new Agent's baseline is projected when its document publishes.
+#[cfg(feature = "embedded-node")]
 pub async fn provision_agent_identity_for_agent(
     node: &Arc<defra_node::Node>,
     runtime: &dyn NodeIdentity,
@@ -573,32 +579,37 @@ pub fn resolve_agent_identity(
             derived_did: identity.did().to_owned(),
         });
     }
-    let raw = &identity.identity;
-    let public = raw.public_key_bytes();
-    let config = defra_core::signing::SigningConfig {
-        key_type: defra_core::signing::SigningKeyType::Ed25519,
-        private_key_bytes: defra_core::signing::SigningConfig::private_key_bytes_from_vec(
-            raw.private_key_bytes(),
-        ),
-        public_key_hex: super::lowercase_hex(&public),
-        public_key_bytes: public,
-        remote_signer: None,
-        signing_authorization: None,
+    #[cfg(feature = "embedded-node")]
+    let signer = {
+        let raw = &identity.identity;
+        let public = raw.public_key_bytes();
+        let config = defra_core::signing::SigningConfig {
+            key_type: defra_core::signing::SigningKeyType::Ed25519,
+            private_key_bytes: defra_core::signing::SigningConfig::private_key_bytes_from_vec(
+                raw.private_key_bytes(),
+            ),
+            public_key_hex: super::lowercase_hex(&public),
+            public_key_bytes: public,
+            remote_signer: None,
+            signing_authorization: None,
+        };
+        let signer = defra_node::EmbeddedSigner::from_config(config)
+            .map_err(IdentityError::AgentBlockSigner)?;
+        if signer.did() != identity.did() {
+            return Err(IdentityError::AgentIdentityMismatch {
+                agent_did: binding.agent_did.clone(),
+                derived_did: signer.did().to_owned(),
+            });
+        }
+        signer
     };
-    let signer =
-        defra_node::EmbeddedSigner::from_config(config).map_err(IdentityError::AgentBlockSigner)?;
-    if signer.did() != identity.did() {
-        return Err(IdentityError::AgentIdentityMismatch {
-            agent_did: binding.agent_did.clone(),
-            derived_did: signer.did().to_owned(),
-        });
-    }
     let identity = Arc::new(identity);
     Ok(Arc::new(ManagedAgentIdentity {
         identity: identity.clone(),
         signer: ManagedAgentSigner {
             node_did: node.did().to_owned(),
             runtime_proof: RuntimeAgentProof::of(node),
+            #[cfg(feature = "embedded-node")]
             signer,
             identity,
         },
@@ -646,12 +657,17 @@ pub fn derive_agent_identity(
     Ok(Arc::new(derive_agent_key(node, creation_nonce)?))
 }
 
-fn derive_agent_key(node: &dyn NodeIdentity, creation_nonce: &str) -> Result<KeyIdentity> {
-    if creation_nonce.len() != 64
-        || !creation_nonce
+/// Whether `creation_nonce` is a canonical 32-byte lowercase hexadecimal agent
+/// creation nonce (64 hex chars).
+pub fn is_valid_agent_creation_nonce(creation_nonce: &str) -> bool {
+    creation_nonce.len() == 64
+        && creation_nonce
             .bytes()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-    {
+}
+
+fn derive_agent_key(node: &dyn NodeIdentity, creation_nonce: &str) -> Result<KeyIdentity> {
+    if !is_valid_agent_creation_nonce(creation_nonce) {
         return Err(IdentityError::InvalidAgentCreationNonce);
     }
     let held =
@@ -667,11 +683,7 @@ fn derive_from_root(
     node_did: &str,
     creation_nonce: &str,
 ) -> Result<KeyIdentity> {
-    if creation_nonce.len() != 64
-        || !creation_nonce
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-    {
+    if !is_valid_agent_creation_nonce(creation_nonce) {
         return Err(IdentityError::InvalidAgentCreationNonce);
     }
     let root = &held.identity;

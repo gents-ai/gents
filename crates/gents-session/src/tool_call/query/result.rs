@@ -1,5 +1,5 @@
 use anyhow::{anyhow, Context, Result};
-use gents_inference::llm::message::{AssistantContent, Message, ToolResultContent, UserContent};
+use gents_protocol::message::{AssistantContent, Message, ToolResultContent, UserContent};
 use gents_protocol::output::{
     MessageBlock, MessagePublication, MessageRole, OutputOutcome, OutputSource, PresentedPayload,
     StreamPayload, ToolResultPart, TranscriptMessage,

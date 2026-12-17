@@ -186,7 +186,7 @@ async fn user_signed_node(
     let mut url = url::Url::parse(endpoint.url())?;
     anyhow::ensure!(url.set_scheme("ws").is_ok(), "test endpoint must be HTTP");
     url.set_path(&format!("{}/client-sign", url.path()));
-    let request = defra_http::client_signed::websocket_request(
+    let request = gents_store::config_client::client_signed_socket::websocket_request(
         url.as_str(),
         &endpoint
             .runtime_authorization()
@@ -195,15 +195,17 @@ async fn user_signed_node(
     )?;
     let (socket, _) = gents_store::ws::connect_with_config(
         request,
-        Some(defra_http::client_signed::websocket_config()),
+        Some(gents_store::config_client::client_signed_socket::websocket_config()),
     )
     .await?;
     let query = query::QueryRequest::new(
         "mutation($input: NodeMutationInputArg!) { create_Node(input: $input) { _docID } }",
     )
     .with_variables(json!({"input": input}));
-    let response =
-        defra_http::client_signed::execute_with_socket(socket, query, None, &mut graph).await?;
+    let response = gents_store::config_client::client_signed_socket::execute_with_socket(
+        socket, query, None, &mut graph,
+    )
+    .await?;
     gents_store::graphql::created_doc_id(&serde_json::to_value(response)?, "Node")
         .map_err(Into::into)
 }
@@ -760,14 +762,14 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     };
     let preview: Value = serde_json::from_str(
         &installer
-            .plugins_pack("install", &args, &distribution, false)
+            .plugins_pack("install", &args, &distribution, false, &[])
             .await
             .context("previewing the Agent's plugin pack")?,
     )?;
     assert_eq!(preview["ready"], true);
     let installed: Value = serde_json::from_str(
         &installer
-            .plugins_pack("install", &args, &distribution, true)
+            .plugins_pack("install", &args, &distribution, true, &[])
             .await
             .context("installing the Agent's plugin pack")?,
     )?;
@@ -1917,7 +1919,14 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     };
     let pack: Value = serde_json::from_str(
         &installer
-            .documents("install", &args, &distribution, true, Default::default())
+            .documents(
+                "install",
+                &args,
+                &distribution,
+                true,
+                Default::default(),
+                &[],
+            )
             .await?,
     )?;
     let pack_child = pack["install"]["agents"]["worker"]

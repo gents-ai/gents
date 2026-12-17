@@ -1,17 +1,18 @@
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Duration, Utc};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_loop::provider::http::{self as http_client, HeaderMap, HeaderValue, Request};
 use gents_loop::provider_call::ProviderCall;
 use gents_loop::provider_patches::patch_instructions_body;
 
-use crate::auth::credential::{
-    oauth_credential_id, DbCredentialBearer, OAuthCredential, OAuthRefreshKind,
-    CHATGPT_OAUTH_PRODUCT,
-};
+use crate::auth::credential::{oauth_credential_id, OAuthCredential};
+#[cfg(feature = "embedded-node")]
+use crate::auth::credential::{DbCredentialBearer, OAuthRefreshKind, CHATGPT_OAUTH_PRODUCT};
 
 pub const CHATGPT_CODEX_PROVIDER: &str = "chatgpt-codex";
 const CHATGPT_CODEX_BASE_URL: &str = "https://chatgpt.com/backend-api/codex";
@@ -209,6 +210,7 @@ fn retain_turn_state(call: &ProviderCall, headers: &HeaderMap) {
 pub type ChatGptCodexHttpClient<S, H = crate::clients::provider_http::ProviderHttpClient> =
     crate::auth::http::BearerAuthHttpClient<S, ChatGptCodexPolicy, H>;
 
+#[cfg(feature = "embedded-node")]
 pub async fn build_responses_client(
     cache: Arc<crate::usage_observation::UsageCache>,
     node: Arc<EmbeddedNode>,

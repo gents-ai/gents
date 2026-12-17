@@ -82,6 +82,7 @@ pub struct PendingAgentRequest<'a> {
     pub trigger_doc_id: Option<&'a str>,
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn write_pending_agent_request_with_lineage_workspace_and_conversation_title(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: ::identity::Did,
@@ -121,6 +122,7 @@ pub struct WrittenPendingRequest {
     pub replayed: bool,
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn write_pending_agent_request_with_identity(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: ::identity::Did,
@@ -484,6 +486,7 @@ pub async fn build_signed_request(
 
 /// A review exists only while its caller is waiting. Its finite validity lets
 /// the preclaim owner settle abandoned work without replaying provider calls.
+#[cfg(feature = "embedded-node")]
 pub async fn write_pending_auxiliary_request(
     node: &std::sync::Arc<EmbeddedNode>,
     parent: &AgentRequest,
@@ -656,6 +659,7 @@ pub async fn build_session_message_request(
     build_signed_request(spec, RequestSigner::Identity(signer)).await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn activate_workspace_bound_request_with_identity(
     node: &std::sync::Arc<EmbeddedNode>,
     request_doc_id: &str,
@@ -732,6 +736,7 @@ pub struct ExecutionBinding {
     pub operator_tool_root: Option<std::path::PathBuf>,
 }
 
+#[cfg(feature = "embedded-node")]
 impl RequestLifecycle {
     pub fn set_execution_lease_duration(&mut self, duration: std::time::Duration) {
         assert_eq!(

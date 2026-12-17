@@ -217,7 +217,14 @@ impl ClientRuntime {
         if let Some(receipt) = receipt {
             return Ok(receipt);
         }
-        match outbox::lookup(&self.node, &record.client_did, &record.node_did, id).await? {
+        match outbox::lookup(
+            self.journal_store(),
+            &record.client_did,
+            &record.node_did,
+            id,
+        )
+        .await?
+        {
             Some(saved) if saved.pending => {
                 Err(unread.unwrap_or_else(|| self.files_refused(&record.node_did).into()))
             }
@@ -242,7 +249,8 @@ impl ClientRuntime {
         let steer = until.filter(|_| steer);
         let (mut takes_files, mut unread) = (None, None);
         loop {
-            let pending = outbox::pending(&self.node, self.node_identity.did(), node_did).await?;
+            let pending =
+                outbox::pending(self.journal_store(), self.node_identity.did(), node_did).await?;
             if takes_files.is_none()
                 && outbox::next(&pending, Some(true), steer).is_some_and(outbox::Record::has_files)
             {
@@ -313,7 +321,9 @@ impl ClientRuntime {
             return Ok(());
         };
         if let Some(id) = submission_id {
-            let saved = outbox::lookup(&self.node, self.node_identity.did(), node_did, id).await?;
+            let saved =
+                outbox::lookup(self.journal_store(), self.node_identity.did(), node_did, id)
+                    .await?;
             if saved.is_some_and(|saved| !saved.pending) {
                 return Ok(());
             }
@@ -351,7 +361,7 @@ impl ClientRuntime {
         }
         let client = self.node_identity.did();
         Ok(
-            match outbox::withdraw(&self.node, client, node_did, submission_id).await? {
+            match outbox::withdraw(self.journal_store(), client, node_did, submission_id).await? {
                 outbox::Withdrawal::Withdrawn if asked.is_some() => SubmissionWithdrawal::Withdrawn,
                 outbox::Withdrawal::Withdrawn | outbox::Withdrawal::InDoubt => {
                     SubmissionWithdrawal::WithdrawnUnasked
@@ -425,7 +435,7 @@ impl ClientRuntime {
                         |create| async move {
                             let bytes = serde_json::to_string(&create)
                                 .map_err(RequestOperationError::passthrough_error)?;
-                            outbox::prepare(&self.node, record, &bytes)
+                            outbox::prepare(self.journal_store(), record, &bytes)
                                 .await
                                 .map_err(RequestOperationError::passthrough_error)?;
                             Ok(())
@@ -438,7 +448,7 @@ impl ClientRuntime {
                         && receipt.request_id == record.submission_id,
                     "runtime receipt crossed the authored binding"
                 );
-                outbox::acknowledge(&self.node, record, true).await?;
+                outbox::acknowledge(self.journal_store(), record, true).await?;
                 let receipt = gents_observe::client_operations::SubmittedRequest {
                     request_id: receipt.request_id,
                     session_id: receipt.session_id,
@@ -458,7 +468,7 @@ impl ClientRuntime {
                     receipt.command_id == record.submission_id,
                     "Goal receipt crossed the authored binding"
                 );
-                outbox::acknowledge(&self.node, record, true).await?;
+                outbox::acknowledge(self.journal_store(), record, true).await?;
                 self.stores.ensure(&record.node_did).request_resync();
                 Ok(gents_observe::client_operations::SubmittedRequest {
                     request_id: record.submission_id.clone(),
@@ -492,7 +502,7 @@ impl ClientRuntime {
             self.connection_for_write(&input.node_did)?.as_ref(),
         )?;
         outbox::reserve(
-            &self.node,
+            self.journal_store(),
             self.node_identity.did(),
             &AuthoredSubmission::Chat(Box::new(input)),
         )

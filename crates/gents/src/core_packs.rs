@@ -160,11 +160,17 @@ pub async fn apply(
             .filter(|slot| !slot.optional)
             .map(|slot| format!("{}={profile}", slot.name))
             .collect();
+        let move_pin_tools = if consent == Consent::Explicit {
+            gents_pack::pack::dangling_pin_tools(access, owner, home, source.archive()).await?
+        } else {
+            Vec::new()
+        };
         install_as_engineer(
             engineer_config(target).await?.as_ref(),
             &format!("{coordinate}@{}", source.manifest().version),
             source.digest(),
             &slots,
+            &move_pin_tools,
         )
         .await?;
     }
@@ -359,10 +365,14 @@ async fn install_as_engineer(
     package: &str,
     digest: &str,
     slots: &[String],
+    move_pin_tools: &[String],
 ) -> Result<Value> {
     let mut argv = vec!["pack", "install", package, "--digest", digest];
     for slot in slots {
         argv.extend(["--inference-slot", slot.as_str()]);
+    }
+    for tools_id in move_pin_tools {
+        argv.extend(["--move-pin-tools", tools_id.as_str()]);
     }
     let receipt = config
         .call(

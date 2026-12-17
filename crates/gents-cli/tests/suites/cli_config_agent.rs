@@ -91,6 +91,23 @@ async fn agent_create_clone_disable_round_trip_and_enriched_show() -> Result<()>
         &["config", "agent", "show", &agent_did, "--graphql", &graphql],
     )?;
     assert_eq!(source_show["resolved"]["preset_name"], "write");
+    let execution_id = source_show
+        .pointer("/resolved/profile/execution_id")
+        .and_then(Value::as_str)
+        .context("init profile missing execution_id")?;
+    assert_eq!(
+        source_show
+            .pointer("/resolved/execution/execution_id")
+            .and_then(Value::as_str),
+        Some(execution_id),
+        "agent show must name the execution bound to its selected profile"
+    );
+    assert_eq!(
+        source_show
+            .pointer("/resolved/execution/display_name")
+            .and_then(Value::as_str),
+        Some("Default")
+    );
     let mut source_tools = source_show["resolved"]["tools"].clone();
     source_tools["self_config"] = serde_json::json!({"enable_self_config": true, "self_config_categories": ["agent", "tools", "profile"], "self_config_preview": true});
     let tools_file = home_dir.join("source-self-config.json");
@@ -207,6 +224,13 @@ async fn agent_create_clone_disable_round_trip_and_enriched_show() -> Result<()>
     assert_eq!(
         restored["resolved"]["tools"]["self_config"]["enable_self_config"],
         true
+    );
+    assert_eq!(
+        restored
+            .pointer("/resolved/execution/execution_id")
+            .and_then(Value::as_str),
+        Some(execution_id),
+        "a clone sharing the profile also shares the execution it names"
     );
     let mut expected = before["resolved"]["tools"].clone();
     expected["self_config"] = source_tools["self_config"].clone();
@@ -494,25 +518,36 @@ async fn agent_create_on_a_named_home_prints_a_grant_that_works_as_printed() -> 
         created.pointer("/agent/node_did").and_then(Value::as_str),
         Some(node_did.as_str())
     );
-    let user_command = created
-        .pointer("/host_root_access/user_command")
-        .and_then(Value::as_str)
-        .context("create output missing the User's grant command")?;
-    assert_eq!(
-        user_command,
-        format!(
-            "gents config workspace-root grant-reader --path {tool_root} --agent-did {agent_did} --home {node_home_arg}"
-        )
+    assert!(
+        created.get("host_root_access").is_none(),
+        "user agent create with published root grants reader in the same operation: {created}"
     );
-    let printed = user_command
-        .strip_prefix("gents ")
-        .context("user_command is a gents command")?
-        .split(' ')
-        .collect::<Vec<_>>();
-    let granted = run_cli_json(&home_dir, &printed)?;
-    assert_eq!(
-        granted.get("granted_agent").and_then(Value::as_str),
-        Some(agent_did.as_str())
+    let granted_roots = created
+        .get("granted_workspace_roots")
+        .and_then(Value::as_array)
+        .context("create output missing granted_workspace_roots")?;
+    assert_eq!(granted_roots, &[Value::String(tool_root.clone())]);
+
+    let root_show = run_cli_json(
+        &home_dir,
+        &[
+            "config",
+            "workspace-root",
+            "show",
+            &tool_root,
+            "--home",
+            node_home_arg,
+        ],
+    )?;
+    let readers = root_show
+        .pointer("/readers/agents")
+        .and_then(Value::as_array)
+        .context("workspace-root show missing readers.agents")?;
+    assert!(
+        readers
+            .iter()
+            .any(|entry| entry.as_str() == Some(agent_did.as_str())),
+        "created agent must already be a reader of {tool_root}: {root_show}"
     );
 
     let shown = run_cli_json(

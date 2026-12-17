@@ -1,6 +1,7 @@
 use super::*;
 use gents_protocol::session_token_usage::SessionTokenUsage;
 
+#[cfg(feature = "embedded-node")]
 pub async fn session_token_usage(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: &identity::Did,

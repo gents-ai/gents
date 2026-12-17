@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 
 use super::apply_txn::TxnBackend;
 use super::{ConfigApplyTxn, ConfigClientError, Result};
+#[cfg(feature = "embedded-node")]
 use crate::config_client::client_pack_evidence::{apply_pack_evidence, verify_pack_evidence};
 use crate::config_client::{PackMutation, PackRelationship, PackRelationshipTarget};
 
@@ -63,6 +64,7 @@ impl ConfigApplyTxn<'_> {
         Box::pin(async move {
             self.client_signed_write_dispatched
                 .store(true, Ordering::Release);
+            #[cfg(feature = "embedded-node")]
             if let Some(approval) = &self.pack_approval {
                 let history = match &mutation {
                     PackMutation::Create { .. } => None,

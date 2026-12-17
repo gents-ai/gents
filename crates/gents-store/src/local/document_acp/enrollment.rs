@@ -1,4 +1,6 @@
-use super::{publication, DocumentAcp, Publication, Result};
+#[cfg(feature = "embedded-node")]
+use super::Result;
+use super::{publication, DocumentAcp, Publication};
 
 /// Whether serving creates the runtime's signed `Network` row
 /// (`Identity.NodePublication.enrollmentRoot`).
@@ -39,6 +41,7 @@ pub fn enrollment(provider: DocumentAcp, _: EnrollmentRequest) -> EnrollmentAnsw
 
 /// Refuses `request` on `node` before anything is read or written when the
 /// home serves without an enrollment root.
+#[cfg(feature = "embedded-node")]
 pub async fn ensure_enrollment(node: &defra_node::Node, _: EnrollmentRequest) -> Result<()> {
     super::ensure_node_publication(node).await
 }

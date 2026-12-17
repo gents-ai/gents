@@ -517,7 +517,7 @@ pub async fn artifact_test_fixture(files: &[(&str, &str)]) -> ArtifactTestFixtur
     use gents_store::identity::NodeIdentity;
     use std::collections::BTreeSet;
     fn git(root: &std::path::Path, args: &[&str]) -> String {
-        let output = crate::exec::native_spawn::output_std(
+        let output = gents_store::native_spawn::output_std(
             std::process::Command::new("git")
                 .args(args)
                 .current_dir(root)

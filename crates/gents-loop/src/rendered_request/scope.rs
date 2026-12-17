@@ -513,12 +513,32 @@ pub enum CaptureBodyError {
     Persist(RenderedRequestError),
 }
 
+/// Lean `RenderedCapture.CaptureFailureKind`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureFailureKind {
+    DecodeBody,
+    BuildFact,
+    PersistIntegrity,
+    PersistTransientStore,
+}
+
 impl CaptureBodyError {
     pub fn stage(&self) -> CaptureFailureStage {
         match self {
             Self::DecodeBody(_) => CaptureFailureStage::DecodeBody,
             Self::ParseCaptureScope(_) | Self::BuildFact(_) => CaptureFailureStage::BuildFact,
             Self::Persist(_) => CaptureFailureStage::Persist,
+        }
+    }
+
+    pub fn failure_kind(&self) -> CaptureFailureKind {
+        match self {
+            Self::DecodeBody(_) => CaptureFailureKind::DecodeBody,
+            Self::ParseCaptureScope(_) | Self::BuildFact(_) => CaptureFailureKind::BuildFact,
+            Self::Persist(error) if error.is_transient_store_failure() => {
+                CaptureFailureKind::PersistTransientStore
+            }
+            Self::Persist(_) => CaptureFailureKind::PersistIntegrity,
         }
     }
 }

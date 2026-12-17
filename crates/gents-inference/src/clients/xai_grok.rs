@@ -1,15 +1,16 @@
+#[cfg(any(test, feature = "embedded-node"))]
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use bytes::Bytes;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_loop::provider_patches::patch_store_false;
 use net::http::header::{HeaderMap, HeaderValue};
 
-use crate::auth::credential::{
-    classify_oauth_auth_error, DbCredentialBearer, OAuthAuthProblem, OAuthRefreshKind,
-    XAI_OAUTH_PRODUCT,
-};
+use crate::auth::credential::{classify_oauth_auth_error, OAuthAuthProblem, XAI_OAUTH_PRODUCT};
+#[cfg(feature = "embedded-node")]
+use crate::auth::credential::{DbCredentialBearer, OAuthRefreshKind};
 use gents_loop::provider::http::{self as http_client, Request};
 
 pub const XAI_OAUTH_PROVIDER: &str = "xai-oauth";
@@ -140,6 +141,7 @@ impl crate::auth::http::OAuthHttpPolicy for XaiGrokOAuthPolicy {
 pub type XaiGrokOAuthHttpClient<S, H = crate::clients::provider_http::ProviderHttpClient> =
     crate::auth::http::BearerAuthHttpClient<S, XaiGrokOAuthPolicy, H>;
 
+#[cfg(feature = "embedded-node")]
 async fn build_authenticated_http(
     node: Arc<EmbeddedNode>,
     node_did: &str,
@@ -167,6 +169,7 @@ async fn build_authenticated_http(
     }))
 }
 
+#[cfg(feature = "embedded-node")]
 pub type CapturingXaiGrokOAuthHttpClient = XaiGrokOAuthHttpClient<
     DbCredentialBearer,
     crate::rendered_request::RenderedRequestCapturingHttpClient<
@@ -174,6 +177,7 @@ pub type CapturingXaiGrokOAuthHttpClient = XaiGrokOAuthHttpClient<
     >,
 >;
 
+#[cfg(feature = "embedded-node")]
 pub async fn build_responses_client(
     node: Arc<EmbeddedNode>,
     node_did: &str,
@@ -194,6 +198,7 @@ pub async fn build_responses_client(
     .context("building Grok OAuth Responses client")
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn build_chat_completions_client(
     node: Arc<EmbeddedNode>,
     node_did: &str,

@@ -3237,7 +3237,7 @@ dependencies = [
  "defra-core",
  "ed25519-dalek",
  "hex",
- "hkdf 0.13.0",
+ "hkdf",
  "hmac 0.13.0",
  "hpke",
  "k256 0.14.0",
@@ -5228,7 +5228,6 @@ dependencies = [
  "rapidhash",
  "regex",
  "schema",
- "security-framework",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5237,7 +5236,6 @@ dependencies = [
  "syn 2.0.119",
  "tempfile",
  "thiserror 2.0.21",
- "toml 1.1.6+spec-1.1.0",
  "tracing",
  "tracing-subscriber",
  "tree-sitter",
@@ -5246,7 +5244,6 @@ dependencies = [
  "url",
  "uuid",
  "wat",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5255,15 +5252,12 @@ version = "1.0.0-rc8"
 dependencies = [
  "acp",
  "anyhow",
- "async-trait",
  "axum",
  "base64 0.23.1",
- "bs58",
  "chrono",
  "crypto",
  "db",
  "defra-core",
- "defra-http",
  "defra-node",
  "document",
  "edge",
@@ -5342,7 +5336,7 @@ dependencies = [
  "futures-rustls",
  "gents-lean-contract",
  "gents-lean-vocab",
- "hmac 0.12.1",
+ "hmac 0.13.0",
  "httparse",
  "kovan-map",
  "kovan-queue",
@@ -5356,7 +5350,7 @@ dependencies = [
  "rustls-platform-verifier 0.6.2",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "socket2",
  "thiserror 2.0.21",
  "url",
@@ -5455,7 +5449,6 @@ dependencies = [
  "rapidhash",
  "ratatui",
  "schemars 1.2.1",
- "security-framework",
  "semver 1.0.28",
  "serde",
  "serde_json",
@@ -5472,7 +5465,6 @@ dependencies = [
  "uuid",
  "wait-timeout",
  "webbrowser",
- "windows-sys 0.61.2",
  "zeroize",
 ]
 
@@ -5494,7 +5486,6 @@ dependencies = [
  "futures",
  "futures-util",
  "gents",
- "gents-automation",
  "gents-client-ops",
  "gents-desktop-bridge",
  "gents-desktop-core",
@@ -5508,7 +5499,6 @@ dependencies = [
  "gents-service",
  "gents-session",
  "gents-store",
- "gents-tools",
  "gents-workspace-hack",
  "libc",
  "net",
@@ -5535,7 +5525,6 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
- "base64 0.23.1",
  "chrono",
  "clap",
  "ctor 0.2.9",
@@ -5543,7 +5532,6 @@ dependencies = [
  "edge",
  "futures-util",
  "gents",
- "gents-automation",
  "gents-core-packs",
  "gents-documents",
  "gents-fs-runner",
@@ -5553,7 +5541,6 @@ dependencies = [
  "gents-lean-vocab",
  "gents-loop",
  "gents-observe",
- "gents-p2p",
  "gents-pack",
  "gents-plugin-exec",
  "gents-protocol",
@@ -5568,7 +5555,6 @@ dependencies = [
  "libc",
  "net",
  "nuclei",
- "rapidhash",
  "semver 1.0.28",
  "serde",
  "serde_json",
@@ -5578,7 +5564,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "url",
- "uuid",
  "windows-sys 0.61.2",
 ]
 
@@ -5619,7 +5604,6 @@ dependencies = [
  "chrono",
  "clap",
  "crypto",
- "defra-node",
  "dirs 7.0.0",
  "edge",
  "futures",
@@ -5681,9 +5665,7 @@ dependencies = [
  "axum",
  "blake3",
  "defra-core",
- "defra-node",
  "dirs 7.0.0",
- "edge",
  "gents-desktop-core",
  "gents-lean-contract",
  "gents-lean-vocab",
@@ -5697,7 +5679,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "ts-rs",
- "workers",
 ]
 
 [[package]]
@@ -5757,7 +5738,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "workers",
 ]
 
 [[package]]
@@ -5990,7 +5970,7 @@ dependencies = [
  "gents-protocol",
  "gents-store",
  "gents-workspace-hack",
- "hmac 0.12.1",
+ "hmac 0.13.0",
  "http",
  "hyper-util",
  "identity",
@@ -6004,10 +5984,9 @@ dependencies = [
  "schemars 1.2.1",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
- "tower-service",
  "tracing",
  "tracing-opentelemetry",
  "ts-rs",
@@ -6111,7 +6090,6 @@ dependencies = [
  "objc2-av-foundation",
  "objc2-avf-audio",
  "objc2-core-audio-types",
- "objc2-foundation",
  "rtrb",
  "rubato",
  "serde",
@@ -6198,7 +6176,6 @@ dependencies = [
  "gents-protocol",
  "gents-store",
  "gents-workspace-hack",
- "hex",
  "identity",
  "net",
  "nuclei",
@@ -6329,7 +6306,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "uuid",
 ]
 
 [[package]]
@@ -6402,6 +6378,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "plist",
+ "schema",
  "security-framework",
  "semver 1.0.28",
  "serde",
@@ -6460,7 +6437,6 @@ dependencies = [
  "nuclei",
  "query",
  "rapidhash",
- "regex",
  "schema",
  "serde",
  "serde_json",
@@ -6501,7 +6477,7 @@ dependencies = [
  "gents-store",
  "gents-workspace-hack",
  "hex",
- "hkdf 0.12.4",
+ "hkdf",
  "identity",
  "net",
  "nuclei",
@@ -6513,7 +6489,7 @@ dependencies = [
  "rapidhash",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
@@ -6546,6 +6522,7 @@ name = "gents-store"
 version = "1.0.0-rc8"
 dependencies = [
  "acp",
+ "aes-gcm",
  "anyhow",
  "async-stream",
  "async-trait",
@@ -6579,8 +6556,8 @@ dependencies = [
  "gents-store",
  "gents-workspace-hack",
  "hex",
- "hkdf 0.12.4",
- "hmac 0.12.1",
+ "hkdf",
+ "hmac 0.13.0",
  "http",
  "hyper",
  "identity",
@@ -6599,11 +6576,10 @@ dependencies = [
  "security-framework",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "storage",
  "tempfile",
  "thiserror 2.0.21",
- "tower-service",
  "tracing",
  "tracing-subscriber",
  "ts-rs",
@@ -6652,7 +6628,6 @@ dependencies = [
  "gents-tools",
  "gents-workspace-hack",
  "identity",
- "kovan-map",
  "libc",
  "net",
  "nuclei",
@@ -6667,7 +6642,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
- "url",
  "uuid",
 ]
 
@@ -6678,7 +6652,6 @@ dependencies = [
  "acp",
  "anyhow",
  "async-trait",
- "async-tungstenite",
  "axum",
  "base64 0.23.1",
  "chrono",
@@ -6689,7 +6662,6 @@ dependencies = [
  "dirs 7.0.0",
  "edge",
  "events",
- "eventsource-stream",
  "futures",
  "gents-core-packs",
  "gents-documents",
@@ -6722,7 +6694,6 @@ dependencies = [
  "schema",
  "serde",
  "serde_json",
- "serde_path_to_error",
  "serde_yaml",
  "sha2 0.10.9",
  "storage",
@@ -6891,9 +6862,6 @@ dependencies = [
  "winnow 0.7.15",
  "winnow 1.0.1",
  "zeroize",
- "zstd 0.14.0",
- "zstd-safe 8.0.0",
- "zstd-sys",
 ]
 
 [[package]]
@@ -7327,15 +7295,6 @@ dependencies = [
 
 [[package]]
 name = "hkdf"
-version = "0.12.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b5f8eb2ad728638ea2c7d47a21db23b7b58a72ed6a38256b8a1849f15fbbdf7"
-dependencies = [
- "hmac 0.12.1",
-]
-
-[[package]]
-name = "hkdf"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018"
@@ -7390,7 +7349,7 @@ dependencies = [
  "aead",
  "chacha20poly1305",
  "curve25519-dalek",
- "hkdf 0.13.0",
+ "hkdf",
  "hybrid-array",
  "ml-kem",
  "rand_core 0.10.1",

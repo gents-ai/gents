@@ -368,6 +368,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         generation: 1,
         node: Some(runtime_node),
         local_did: did.into(),
+        workspace_root_revision: None,
         default_agent_did: agent_did.into(),
         agents: std::iter::once((agent_did.to_owned(), resolved_agent)).collect(),
         tool_configs: std::iter::once((

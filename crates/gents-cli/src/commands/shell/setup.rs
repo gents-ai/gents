@@ -218,6 +218,20 @@ pub(super) fn backend_id(provider: &str, existing: &[String]) -> String {
     id
 }
 
+fn backend_name(base: &str, existing: &[String]) -> String {
+    let base = base.trim();
+    let mut candidate = base.to_string();
+    let mut suffix = 2;
+    while existing
+        .iter()
+        .any(|name| name.trim().eq_ignore_ascii_case(&candidate))
+    {
+        candidate = format!("{base} {suffix}");
+        suffix += 1;
+    }
+    candidate
+}
+
 /// What `save` wrote: its notice, and the profile an agent runs the model on.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Saved {
@@ -243,14 +257,20 @@ pub(super) async fn save(
         let (provider, method) = choice(&connection.provider, &connection.method)?;
         let spec = connection_spec(provider, method, &connection.endpoint)?;
         let state = load_inference_setup_state(access, node_did).await?;
-        let existing: Vec<_> = state
+        let existing_ids: Vec<_> = state
             .inference_backends
-            .into_iter()
-            .map(|backend| backend.backend_id)
+            .iter()
+            .map(|backend| backend.backend_id.clone())
             .collect();
-        let id = backend_id(&connection.provider, &existing);
+        let existing_names: Vec<_> = state
+            .inference_backends
+            .iter()
+            .filter_map(|backend| backend.name.clone())
+            .collect();
+        let id = backend_id(&connection.provider, &existing_ids);
+        let name = backend_name(&spec.backend_name, &existing_names);
         let auth = backend_auth(&spec, connection);
-        let document = backend_document(node_did, &id, &spec, auth, model, settings)?;
+        let document = backend_document(node_did, &id, &name, &spec, auth, model, settings)?;
         apply_config_components_on(access, &document).await?;
         anyhow::Ok(id)
     };
@@ -331,6 +351,7 @@ fn saved_answer(
 fn backend_document(
     node_did: &str,
     backend_id: &str,
+    backend_name: &str,
     spec: &InferenceConnectionSpec,
     auth: BackendAuth,
     model: &str,
@@ -347,7 +368,7 @@ fn backend_document(
             json!({
                 "node_did": node_did,
                 "sampling_id": sampling_id,
-                "display_name": format!("{} recommended sampling", spec.backend_name),
+                "display_name": format!("{backend_name} recommended sampling"),
                 "temperature": temperature,
                 "top_p": top_p,
             })
@@ -358,7 +379,7 @@ fn backend_document(
         "inference_backends": [{
             "node_did": node_did,
             "backend_id": backend_id,
-            "name": spec.backend_name,
+            "name": backend_name,
             "provider_kind": spec.provider_kind,
             "openai_wire_api": spec.openai_wire_api,
             "endpoint": spec.endpoint,
@@ -370,7 +391,7 @@ fn backend_document(
         "inference_profiles": [{
             "node_did": node_did,
             "profile_id": profile_id,
-            "display_name": spec.backend_name,
+            "display_name": backend_name,
             "backend_id": backend_id,
             "model_name": model,
             "reasoning_effort": value(SettingKey::ReasoningEffort)?,
@@ -835,7 +856,15 @@ mod tests {
         let document = |concurrency: &str| {
             let settings = [(SettingKey::MaxConcurrent, concurrency.to_string())];
             let auth = BackendAuth::Unauthenticated;
-            backend_document("owner", "local", &spec, auth, "qwen", &settings)
+            backend_document(
+                "owner",
+                "local",
+                &spec.backend_name,
+                &spec,
+                auth,
+                "qwen",
+                &settings,
+            )
         };
 
         let saved = document("4.0").unwrap();
@@ -895,5 +924,58 @@ mod tests {
         for text in texts {
             assert!(!text.contains("sk-secret"), "{text}");
         }
+    }
+
+    #[nuclei::test]
+    async fn saving_two_backends_for_the_same_provider_suffixes_both_id_and_name() {
+        let home = gents_documents::test_support::SignedHome::start(
+            "shell-setup-two-accounts",
+            gents_store::node_extension::Extensions::none(),
+        )
+        .await;
+        let owner = home.store.node_identity.did().to_owned();
+        let first_conn = SetupConnection {
+            provider: "anthropic".to_owned(),
+            method: "claude_oauth".to_owned(),
+            endpoint: String::new(),
+            key: None,
+            account: Some("acct-1".to_owned()),
+        };
+        let second_conn = SetupConnection {
+            account: Some("acct-2".to_owned()),
+            ..first_conn.clone()
+        };
+        let first = save(
+            &home.user_access,
+            &owner,
+            &first_conn,
+            "claude-sonnet-4-6",
+            &[],
+        )
+        .await
+        .expect("first backend saves");
+        let second = save(
+            &home.user_access,
+            &owner,
+            &second_conn,
+            "claude-sonnet-4-6",
+            &[],
+        )
+        .await
+        .expect("second backend for the same provider must get a unique name");
+        assert_eq!(first.profile, "profile-anthropic");
+        assert_eq!(second.profile, "profile-anthropic-2");
+        let state = load_inference_setup_state(&home.user_access, &owner)
+            .await
+            .unwrap();
+        let name_of = |id: &str| {
+            state
+                .inference_backends
+                .iter()
+                .find(|backend| backend.backend_id == id)
+                .and_then(|backend| backend.name.as_deref())
+        };
+        assert_eq!(name_of("anthropic"), Some("Anthropic"));
+        assert_eq!(name_of("anthropic-2"), Some("Anthropic 2"));
     }
 }

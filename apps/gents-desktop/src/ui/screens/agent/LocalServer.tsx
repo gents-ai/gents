@@ -391,3 +391,71 @@ export function useStoppedLocalNode(deployment: NodeView | null) {
   );
   return watched && local.known && !local.running ? local : null;
 }
+
+export function usePairLocalNode(deployment: NodeView | null) {
+  const { stores, actions } = useApp();
+  const homeDid = useHomeDid();
+  const { incompatibleHome } = useStartup();
+  const operating = stores.localServer.use.operation() !== null;
+  const [pairing, setPairing] = useState(false);
+  const available =
+    deployment !== null &&
+    isLocalNode(deployment, homeDid) &&
+    deployment.runtimeConnection === "refused" &&
+    actions.localServerOffers.enroll;
+  const pair = async () => {
+    setPairing(true);
+    try {
+      await actions.enrollLocalServer();
+      await Promise.all([
+        actions.refreshSnapshot(),
+        actions.localServerOffers.status
+          ? actions.refreshLocalServer()
+          : Promise.resolve(),
+      ]);
+      const nextSnapshot = stores.client.getState().snapshot;
+      const nextLocal = nextSnapshot?.client?.deployments.find((candidate) =>
+        isLocalNode(candidate, nextSnapshot.bootstrap.initNodeDid),
+      );
+      if (nextLocal && nextLocal.nodeDid !== deployment?.nodeDid) {
+        actions.selectNode(nextLocal.nodeDid);
+      }
+      toast("Paired with this node");
+    } catch (cause) {
+      if (!(await incompatibleHome?.adopt(cause))) {
+        toast.error(`Couldn’t pair with this node: ${errorText(cause)}`);
+      }
+    } finally {
+      setPairing(false);
+    }
+  };
+  return available ? { busy: pairing || operating, pair } : null;
+}
+
+export function PairLocalNodeButton({
+  deployment,
+  size = "sm",
+  variant = "brand",
+  className,
+}: {
+  deployment: NodeView | null;
+  size?: "sm" | "default";
+  variant?: "brand" | "raised" | "outline";
+  className?: string;
+}) {
+  const pair = usePairLocalNode(deployment);
+  if (!pair) return null;
+  return (
+    <Button
+      size={size}
+      variant={variant}
+      className={className}
+      data-testid="pair-local-node"
+      disabled={pair.busy}
+      onClick={() => void pair.pair()}
+    >
+      {pair.busy ? <Spinner /> : null}
+      {pair.busy ? "Pairing…" : "Pair with this node"}
+    </Button>
+  );
+}

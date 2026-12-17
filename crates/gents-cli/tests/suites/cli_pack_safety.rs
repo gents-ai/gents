@@ -206,26 +206,13 @@ async fn remote_pack_install_update_and_diagnose_keep_plugin_failures_isolated()
         .as_str()
         .context("created Agent DID")?
         .to_owned();
-    // Root admission precedes plugin construction; grant the clone reader on
-    // its inherited root so the plugin failure is the one diagnosed.
-    let published_root = created
-        .pointer("/host_root_access/published_root")
-        .and_then(Value::as_str)
-        .context("clone receipt's published root")?;
-    run_cli_json(
-        &home,
-        &[
-            "config",
-            "workspace-root",
-            "grant-reader",
-            "--path",
-            published_root,
-            "--agent-did",
-            &broken_agent,
-            "--graphql",
-            &graphql,
-        ],
-    )?;
+    assert!(created.get("host_root_access").is_none());
+    assert!(
+        created["granted_workspace_roots"]
+            .as_array()
+            .is_some_and(|roots| !roots.is_empty()),
+        "clone receipt should grant its inherited workspace root: {created}"
+    );
     wait_for_runtime_quiescence(&graphql, &owner, 2, Duration::from_millis(200)).await?;
     let selection = graphql_query(
         &graphql,

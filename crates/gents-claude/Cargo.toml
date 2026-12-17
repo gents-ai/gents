@@ -35,7 +35,7 @@ serde.workspace = true
 # Key order comes from types and raw JSON, never from serde_json's map feature,
 # which would unify across the whole gents graph.
 serde_json.workspace = true
-sha2.workspace = true
+sha2 = "0.11"
 thiserror.workspace = true
 url = "2"
 uuid.workspace = true
@@ -53,7 +53,7 @@ libz-ng-sys = { version = "1.1.31", optional = true }
 nuclei = { version = "0.5.10", default-features = false, optional = true }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "logging", "std", "tls12"], optional = true }
 rustls-platform-verifier = { version = "0.6", optional = true }
-zstd = { version = "0.14", optional = true }
+zstd = { version = "0.14", default-features = false, optional = true }
 
 [dev-dependencies]
 proptest = "1"

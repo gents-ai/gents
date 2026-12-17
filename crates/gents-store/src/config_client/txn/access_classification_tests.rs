@@ -27,14 +27,6 @@ fn wrapped(wrapper: &str, failure: AccessFailure, erasure: Erasure) -> AccessCla
             erasure,
             crate::schema::journal::JournalSchemaError::Access(access),
         ),
-        "outbox_error_access" => classify_erased(
-            erasure,
-            crate::client_journal::outbox::OutboxError::Access(access),
-        ),
-        "outbox_error_response" => classify_erased(
-            erasure,
-            crate::client_journal::outbox::OutboxError::Response(response()),
-        ),
         "receiver_error_store" => classify_erased(
             erasure,
             crate::config_client::assignment_receiver::ReceiverError::Store(access),

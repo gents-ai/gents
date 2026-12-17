@@ -1536,6 +1536,10 @@ fn session_key_param_never_reaches_the_wire() {
 fn the_messages_uri_is_claude_codes_first_party_route() {
     assert_eq!(
         MESSAGES_URI,
-        format!("{}{}", profile::BASE_URL, profile::MESSAGES_PATH)
+        format!(
+            "{}{}",
+            gents_claude::profile::BASE_URL,
+            gents_claude::profile::MESSAGES_PATH
+        )
     );
 }

@@ -7,20 +7,37 @@ pub async fn release_terminal_writer_binding(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request: &serde_json::Value,
 ) -> Result<()> {
-    let string = |field: &str| {
-        request[field]
-            .as_str()
-            .filter(|value| !value.trim().is_empty())
-    };
-    let (Some(doc_id), Some(request_id), Some(workspace_id), Some(owner)) = (
-        string("_docID"),
-        string("request_id"),
-        string("workspace_id"),
-        string("workspace_owner_node_did"),
+    let string = |field: &str| request[field].as_str();
+    let (Some(doc_id), Some(request_id)) = (
+        string("_docID").filter(|value| !value.trim().is_empty()),
+        string("request_id").filter(|value| !value.trim().is_empty()),
     ) else {
         return Ok(());
     };
-    release_writer_binding_in_txn(txn, doc_id, request_id, workspace_id, owner).await
+    release_optional_writer_binding_in_txn(
+        txn,
+        doc_id,
+        request_id,
+        string("workspace_id"),
+        string("workspace_owner_node_did"),
+    )
+    .await
+}
+
+pub async fn release_optional_writer_binding_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    request_doc_id: &str,
+    request_id: &str,
+    workspace_id: Option<&str>,
+    owner: Option<&str>,
+) -> Result<()> {
+    let (Some(workspace_id), Some(owner)) = (
+        workspace_id.filter(|value| !value.trim().is_empty()),
+        owner.filter(|value| !value.trim().is_empty()),
+    ) else {
+        return Ok(());
+    };
+    release_writer_binding_in_txn(txn, request_doc_id, request_id, workspace_id, owner).await
 }
 
 pub async fn release_writer_binding_in_txn(

@@ -17,6 +17,7 @@ pub mod runtime_control;
 pub mod server_host;
 pub mod service_update;
 pub mod state;
+#[cfg(feature = "telemetry")]
 pub mod telemetry;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;

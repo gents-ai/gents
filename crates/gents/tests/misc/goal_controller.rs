@@ -167,6 +167,7 @@ async fn source_for_agent(
         generation: 1,
         node: Some(node),
         local_did: db.node_identity.did().to_owned(),
+        workspace_root_revision: None,
         default_agent_did: agent_identity.did().to_owned(),
         tool_configs: Default::default(),
         agents,

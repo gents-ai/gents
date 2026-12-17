@@ -101,25 +101,39 @@ pub fn check_runtime_actor_authority(
     })
 }
 
-/// Classifies a concrete actor DID relative to the hosting node and `node_did`.
-/// A non-empty DID distinct from both `node_did` and `node.node_identity_did()`
-/// is admitted to selected-Agent paths so document ACP decides visibility
-/// without a DAC bypass (`Identity.Household.without_bypass_document_acp_decides`).
-pub fn classify_acting_principal(
-    node: Option<&defra_node::Node>,
+fn classify_acting_principal_did(
+    node_identity_did: Option<&str>,
     node_did: &str,
     actor: Option<&str>,
 ) -> ActingPrincipal {
     let Some(actor) = actor.map(str::trim).filter(|did| !did.is_empty()) else {
         return ActingPrincipal::Absent;
     };
-    if actor == node_did || node.and_then(defra_node::Node::node_identity_did) == Some(actor) {
+    if actor == node_did || node_identity_did == Some(actor) {
         return ActingPrincipal::NodeKey;
     }
     ActingPrincipal::SelectedAgent
 }
 
+/// Classifies a concrete actor DID relative to the hosting node and `node_did`.
+/// A non-empty DID distinct from both `node_did` and `node.node_identity_did()`
+/// is admitted to selected-Agent paths so document ACP decides visibility
+/// without a DAC bypass (`Identity.Household.without_bypass_document_acp_decides`).
+#[cfg(feature = "embedded-node")]
+pub fn classify_acting_principal(
+    node: Option<&defra_node::Node>,
+    node_did: &str,
+    actor: Option<&str>,
+) -> ActingPrincipal {
+    classify_acting_principal_did(
+        node.and_then(defra_node::Node::node_identity_did),
+        node_did,
+        actor,
+    )
+}
+
 /// Enforces [`check_runtime_actor_authority`] for an embedded node entry point.
+#[cfg(feature = "embedded-node")]
 pub fn ensure_runtime_path_actor(
     node: &defra_node::Node,
     node_did: &str,
@@ -136,10 +150,15 @@ pub fn ensure_access_for_runtime_path(
     path: RuntimePath,
 ) -> std::result::Result<(), RuntimeActorAuthorityError> {
     let actor = access.actor_did();
-    let node = access.local_node().map(std::sync::Arc::as_ref);
+    #[cfg(feature = "embedded-node")]
+    let node_identity_did = access
+        .local_node()
+        .and_then(|node| node.node_identity_did());
+    #[cfg(not(feature = "embedded-node"))]
+    let node_identity_did = None;
     check_runtime_actor_authority(
         path,
-        classify_acting_principal(node, node_did, actor.as_deref()),
+        classify_acting_principal_did(node_identity_did, node_did, actor.as_deref()),
     )
 }
 

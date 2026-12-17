@@ -137,6 +137,7 @@ impl<T> std::ops::Index<&String> for TenantScopedMap<T> {
 #[derive(Debug, Clone)]
 pub(crate) struct DocumentRuntimeView {
     pub(crate) node: DocumentRecord<Node>,
+    pub(crate) workspace_root_revision: Option<String>,
     /// Absent selects no default (node-tier `tenant_id = ""` only).
     pub(crate) default_selection: Option<DocumentRecord<DefaultAgentSelection>>,
     pub(crate) agents: RapidHashMap<String, DocumentRecord<Agent>>,

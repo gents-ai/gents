@@ -484,6 +484,10 @@ describe.each(["onboarding", "add-backend"] as const)("%s API-key setup", (purpo
       await user.type(screen.getByLabelText("API key"), "test-api-key");
       await user.click(connect);
       await user.click(await screen.findByRole("option", { name: choice.model }));
+      const profileName = screen.getByLabelText("Profile name");
+      expect((profileName as HTMLInputElement).value).toContain(choice.model);
+      await user.clear(profileName);
+      await user.type(profileName, `Profile ${choice.model}`);
       expect(discover).toHaveBeenCalledWith(
         expect.objectContaining({
           nodeDid: initialized.nodeDid,
@@ -505,6 +509,12 @@ describe.each(["onboarding", "add-backend"] as const)("%s API-key setup", (purpo
               openai_wire_api: choice.wire,
               endpoint: choice.endpoint,
               auth: { kind: "api_key", key: "test-api-key" },
+            }),
+          ],
+          inference_profiles: [
+            expect.objectContaining({
+              display_name: `Profile ${choice.model}`,
+              model_name: choice.model,
             }),
           ],
         }),

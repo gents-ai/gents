@@ -245,7 +245,7 @@ impl ConfigCommandTool {
                         matches!(operation, PackOperation::Install | PackOperation::Update)
                     })
                     .context("pack preview supports install, update, remove and wire")?;
-                let (change, _) = parse_pack_change(operation, &argv[2..])?;
+                let (change, _, _) = parse_pack_change(operation, &argv[2..])?;
                 installer.preview(operation, change).await
             }
             "install" | "update" => {
@@ -254,9 +254,11 @@ impl ConfigCommandTool {
                 } else {
                     PackOperation::Update
                 };
-                let (change, edited) = parse_pack_change(operation, &argv[1..])?;
+                let (change, edited, move_pin_tools) = parse_pack_change(operation, &argv[1..])?;
                 self.execution.enter_mutation();
-                installer.apply(operation, change, edited, argv).await
+                installer
+                    .apply(operation, change, edited, &move_pin_tools, argv)
+                    .await
             }
             "remove" => {
                 let (package, with_collections, edited) =
@@ -322,7 +324,7 @@ fn parse_pack_remove(argv: &[String], command: &str) -> Result<(String, bool, Op
 fn parse_pack_change(
     operation: PackOperation,
     argv: &[String],
-) -> Result<(PackChangeInput, EditedDocuments)> {
+) -> Result<(PackChangeInput, EditedDocuments, Vec<String>)> {
     let package = argv
         .first()
         .context("pack operation requires PACKAGE")?
@@ -336,9 +338,9 @@ fn parse_pack_change(
         anyhow::ensure!(
             matches!(
                 name.as_str(),
-                "var" | "inference-slot" | "digest" | "edited"
+                "var" | "inference-slot" | "digest" | "edited" | "move-pin-tools"
             ),
-            "unknown pack option --{name}; accepted: --inference-slot, --var, --digest, --edited"
+            "unknown pack option --{name}; accepted: --inference-slot, --var, --digest, --edited, --move-pin-tools"
         );
     }
     let refusal = |error| PackInstaller::refusal(operation, &package, &[], error);
@@ -355,6 +357,7 @@ fn parse_pack_change(
             package: package.clone(),
         },
         EditedDocuments::decision(parsed.one("edited")?).map_err(refusal)?,
+        values("move-pin-tools"),
     ))
 }
 

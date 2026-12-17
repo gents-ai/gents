@@ -38,6 +38,7 @@ impl DropCleanup {
 
     /// Binds the [`edge::Edge`] attached to `node`, falling back to the
     /// process `Edge` for bare test nodes.
+    #[cfg(feature = "embedded-node")]
     pub fn for_node(node: &defra_node::Node) -> Self {
         match crate::edge_runtime::node_edge(node) {
             Some(edge) => Self::on(edge),
@@ -46,6 +47,7 @@ impl DropCleanup {
     }
 
     /// Like [`Self::for_node`], counting spawned cleanups in `tracker`.
+    #[cfg(feature = "embedded-node")]
     pub fn tracked_for_node(node: &defra_node::Node, tracker: &CleanupTracker) -> Self {
         match crate::edge_runtime::node_edge(node) {
             Some(edge) => Self::tracked(edge, tracker),
@@ -66,6 +68,7 @@ impl DropCleanup {
     /// falling back to the process `Edge` when none is attached.
     pub fn for_access(access: &crate::config_client::ConfigAccess) -> Self {
         match access {
+            #[cfg(feature = "embedded-node")]
             crate::config_client::ConfigAccess::Local(_) => match access.local_node() {
                 Some(node) => Self::for_node(node),
                 None => Self::on(fallback_edge()),
@@ -137,11 +140,11 @@ fn fallback_edge() -> edge::Edge {
     if let Ok(edge) = gents_protocol::graphql::process_edge() {
         return edge;
     }
-    #[cfg(any(test, feature = "test-fixtures"))]
+    #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
     {
         crate::test_support::test_edge()
     }
-    #[cfg(not(any(test, feature = "test-fixtures")))]
+    #[cfg(not(all(feature = "embedded-node", any(test, feature = "test-fixtures"))))]
     {
         panic!("process network edge is not installed; call gents_protocol::graphql::install_process_edge at the entry point")
     }

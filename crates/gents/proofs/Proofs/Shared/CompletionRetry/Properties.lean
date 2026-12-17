@@ -117,6 +117,7 @@ theorem scheduled_backoff_fits_deadline {s s' : State} {wake : Time}
   all_goals simp only [Option.some.injEq] at h
   all_goals subst s'
   all_goals simp_all
+  all_goals (cases hd : s.deadline <;> simp_all [emptyWithoutFinishAdmitted, fitsDeadline])
 
 theorem transport_backoff_within_max_wait {s s' : State} {error : String} {wake : Time}
     (hphase : s.phase = .retracted .transport error wake)
@@ -239,5 +240,59 @@ theorem compact_issue_at_most_once_across_trace {before after later : State}
   have hlater := compact_used_stays_used_across_trace htrace
     (compact_issue_consumes_capability hcompact).2.1
   simp [step?, hlater]
+
+theorem capture_transient_store_failure_is_transport :
+    (captureFailureOrigin .persistTransientStore).class = .transport := rfl
+
+theorem capture_non_transient_failures_are_permanent (k : RenderedCapture.CaptureFailureKind)
+    (h : k ≠ .persistTransientStore) :
+    (captureFailureOrigin k).class = .permanent := by
+  cases k <;> simp_all [captureFailureOrigin, FailureOrigin.class]
+
+theorem empty_without_finish_uses_deadline_bound_lane :
+    EmptyCompletionKind.withoutFinishMetadata.failureClass = .emptyWithoutFinish ∧
+      EmptyCompletionKind.withoutFinishMetadata.terminalDisposition = .backendUnavailable :=
+  ⟨rfl, rfl⟩
+
+theorem empty_with_stop_uses_empty_sample_lane :
+    EmptyCompletionKind.withStopFinish.failureClass = .emptySample ∧
+      EmptyCompletionKind.withStopFinish.terminalDisposition = .noVisibleOutput :=
+  ⟨rfl, rfl⟩
+
+theorem empty_without_finish_under_deadline_ignores_fixed_transport_cap (s : State)
+    (error : String) (wake d : Time)
+    (hphase : s.phase = .retracted EmptyCompletionKind.withoutFinishMetadata.failureClass error wake)
+    (hdeadline : s.deadline = some d)
+    (hwait : withinMaxWait s.now wake s.budget.maxWait)
+    (hfits : wake ≤ d)
+    (hnow : s.now ≤ wake) :
+    step? s .schedule =
+      some { s with phase := .backingOff wake,
+                    emptyWithoutFinishUsed := s.emptyWithoutFinishUsed + 1,
+                    attempt := s.attempt + 1 } := by
+  simp [step?, hphase, hdeadline, EmptyCompletionKind.failureClass, emptyWithoutFinishAdmitted,
+    hwait, hfits, hnow]
+
+theorem empty_without_finish_past_deadline_exhausts (s : State)
+    (error : String) (wake d : Time)
+    (hphase : s.phase = .retracted EmptyCompletionKind.withoutFinishMetadata.failureClass error wake)
+    (hdeadline : s.deadline = some d)
+    (hwait : withinMaxWait s.now wake s.budget.maxWait)
+    (hpast : d < wake) :
+    step? s .schedule = some { s with phase := .exhausted } := by
+  have hnotle : ¬ wake ≤ d := Nat.not_le.mpr hpast
+  simp [step?, hphase, hdeadline, EmptyCompletionKind.failureClass, emptyWithoutFinishAdmitted,
+    hwait, hnotle]
+
+theorem empty_with_stop_schedules_empty_resample (s : State) (error : String) (wake : Time)
+    (hphase : s.phase = .retracted EmptyCompletionKind.withStopFinish.failureClass error wake)
+    (hbudget : s.emptyUsed < s.budget.emptyRetries)
+    (hdeadline : fitsDeadline wake s.deadline)
+    (hnow : s.now ≤ wake) :
+    step? s .schedule =
+      some { s with phase := .backingOff wake,
+                    emptyUsed := s.emptyUsed + 1,
+                    attempt := s.attempt + 1 } := by
+  simp [step?, hphase, EmptyCompletionKind.failureClass, hbudget, hdeadline, hnow]
 
 end CompletionRetry

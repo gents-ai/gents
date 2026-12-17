@@ -14,7 +14,7 @@ impl ClientRuntime {
         let access = self.operator_access(&row.node_did)?;
         let result = async {
             publication::ensure_recovered(
-                &self.node,
+                self.journal_store(),
                 &access,
                 self.node_identity.did(),
                 &row.node_did,
@@ -22,7 +22,7 @@ impl ClientRuntime {
             )
             .await?;
             let observer = publication::Observer::new(
-                self.node.clone(),
+                self.journal_store().clone(),
                 self.node_identity.did().to_owned(),
                 vec![(row.agent_did.clone(), row.node_did.clone())],
             );
@@ -130,12 +130,12 @@ impl ClientRuntime {
     pub async fn apply_config_components(
         &self,
         document: &gents_documents::NodeExportConfig,
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
         let access = self.operator_access(&document.node.node_did)?;
         let result = async {
             for agent in &document.agents {
                 publication::ensure_recovered(
-                    &self.node,
+                    self.journal_store(),
                     &access,
                     self.node_identity.did(),
                     &agent.node_did,
@@ -149,7 +149,7 @@ impl ClientRuntime {
                 .map(|agent| (agent.agent_did.clone(), agent.node_did.clone()))
                 .collect();
             let observer = publication::Observer::new(
-                self.node.clone(),
+                self.journal_store().clone(),
                 self.node_identity.did().to_owned(),
                 bindings,
             );
@@ -263,7 +263,7 @@ impl ClientRuntime {
     pub async fn save_inference_profile(
         &self,
         row: &gents_documents::InferenceProfile,
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
         let access = self.operator_access(&row.node_did)?;
         let result =
             gents_observe::client_operations::upsert_inference_profile_on(&access, row).await;

@@ -378,7 +378,7 @@ async fn read_hidden_line() -> Result<String> {
 fn set_terminal_echo(on: bool) -> bool {
     let mut command = std::process::Command::new("stty");
     command.arg(if on { "echo" } else { "-echo" });
-    gents_session::exec::native_spawn::status_std(&mut command)
+    gents_store::native_spawn::status_std(&mut command)
         .map(|status| status.success())
         .unwrap_or(false)
 }

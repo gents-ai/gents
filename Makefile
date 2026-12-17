@@ -51,6 +51,7 @@ help:
 	@echo "  make fmt-check             Check Rust and desktop UI formatting"
 	@echo "  make lint                  Check the product build, then clippy all targets (-D warnings)"
 	@echo "  make proofs                Build Lean proofs"
+	@echo "  make lean-packages         Provision Lean proofs/.lake/packages from cache or Mathlib"
 	@echo "  make gate [BASE=origin/main]  Run the pull request gate for this change (what CI runs)"
 	@echo "  make gate-plan             Show the jobs the gate selects for this change"
 	@echo "  make gate-run JOB=<job>    Run one gate job (fmt, lint, lint-variants, contract, test:<group>, ...)"
@@ -459,7 +460,7 @@ dist-docs:
 	@rm -rf "$(DIST_DIR)/$(DOCS_ARTIFACT)"
 	@ls -lh "$(DIST_DIR)/$(DOCS_ARTIFACT).tar.gz" "$(DIST_DIR)/SHA256SUMS-docs.txt"
 
-.PHONY: fmt fmt-check lint proofs lean-regen
+.PHONY: fmt fmt-check lint proofs lean-packages lean-regen
 fmt:
 	$(GENTS_CARGO) fmt --all
 	$(NPM) --prefix $(DESKTOP_DIR) run format
@@ -474,6 +475,9 @@ lint:
 
 proofs:
 	cd $(PROOFS_DIR) && $(LAKE) build
+
+lean-packages:
+	@LAKE="$(LAKE)" scripts/provision-lean-packages.sh
 
 # ---- Pull request gate ----
 # scripts/ci/gate.py owns the selection (changed crates and their reverse
@@ -496,6 +500,7 @@ gate-run:
 gate-selftest:
 	python3 scripts/ci/test_gate.py
 	bash scripts/tests/macos-linker-cache.test.sh
+	bash scripts/tests/provision-lean-packages.test.sh
 	python3 scripts/test-check-ios-provisioning.py
 
 .PHONY: tla-traces

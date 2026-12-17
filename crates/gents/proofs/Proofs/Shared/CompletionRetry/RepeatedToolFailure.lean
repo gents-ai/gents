@@ -271,7 +271,7 @@ theorem identical_failures_stop_on_fifth (rest : List Event) :
   rfl
 
 theorem suppression_can_exhaust_invalid_allowance :
-    run { invalid := { invalidUsed := 7 } } (List.replicate 4 (fail 0 0)) =
+    run { invalid := { limit := 1 } } (List.replicate 4 (fail 0 0)) =
       ([.dispatch, .dispatch, .dispatch, .suppress], some .invalidExhausted) := by
   rfl
 

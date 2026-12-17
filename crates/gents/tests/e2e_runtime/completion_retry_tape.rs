@@ -20,7 +20,9 @@ use crate::support::agent_requests::RequestActors;
 use crate::support::builder_runtime::{
     builder_actors, fixture_agent, runtime_builder, submit_request,
 };
-use crate::support::interrupt::{spawn_runtime, wait_for_request_terminal_state, BootedAgent};
+use crate::support::interrupt::{
+    spawn_runtime, wait_for_request_lifecycle_state, wait_for_request_terminal_state, BootedAgent,
+};
 use crate::support::snapshots::fetch_request_snapshot;
 use crate::support::{first_row, trial_store};
 use gents_inference::test_support::scripted_backend::{
@@ -807,6 +809,235 @@ async fn first_token_at_is_when_each_attempt_streamed_its_first_token() {
         "{calls:?}"
     );
     agent.shutdown().await;
+}
+
+/// Empty HTTP 200 SSE streams with no finish reason retry with growing
+/// deadline-bounded backoff beyond the 2-retry interactive cap (recovering if
+/// a later attempt succeeds, or parking in `WaitingForBackend` once the next
+/// wake would pass the deadline) and persist wire diagnostics on
+/// `InferenceCall`. An empty HTTP 200 stream with an explicit
+/// `finish_reason: "stop"` uses the resample-then-fail lane (`Failed`) and
+/// records `finish_reason = "stop"`.
+#[nuclei::test]
+async fn empty_completions_distinguish_missing_finish_metadata_from_explicit_stop_and_persist_wire_diagnostics(
+) {
+    let empty_no_finish = "data: [DONE]\n\n".to_string();
+    let empty_with_stop = concat!(
+        "data: {\"id\":\"chatcmpl-empty\",\"object\":\"chat.completion.chunk\",",
+        "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n"
+    )
+    .to_string();
+
+    let recovers_marker = "empty-overload-recovers";
+    let parks_marker = "empty-overload-parks";
+    let explicit_stop_marker = "empty-explicit-stop";
+
+    let backend = ScriptedBackend::start_with_plans(
+        RETRY_MODEL,
+        vec![
+            StreamPlan::new(
+                recovers_marker,
+                vec![
+                    StreamResponse::Events(empty_no_finish.clone()),
+                    StreamResponse::Events(empty_no_finish.clone()),
+                    StreamResponse::Events(empty_no_finish.clone()),
+                    StreamResponse::completes(recovers_marker, ["recovered after overload"]),
+                ],
+            ),
+            StreamPlan::new(
+                parks_marker,
+                vec![StreamResponse::Events(empty_no_finish.clone()); 8],
+            ),
+            StreamPlan::new(
+                explicit_stop_marker,
+                vec![
+                    StreamResponse::Events(empty_with_stop.clone()),
+                    StreamResponse::Events(empty_with_stop.clone()),
+                ],
+            ),
+        ],
+    )
+    .unwrap();
+
+    let db = trial_store("completion-retry-empty-wire-diagnostics").await;
+    let (actors, runtime) = build_retry_agent_with_liveness(
+        &db,
+        backend.endpoint(),
+        1,
+        UNREACHED_DEADLINE.as_secs(),
+        None,
+        CompletionRetryProfileFields {
+            retry_backoff_ms: Some(vec![100, 200]),
+            retry_interactive_max: Some(2),
+            retry_max_resample: Some(1),
+            ..CompletionRetryProfileFields::default()
+        },
+    )
+    .await;
+    let agent = spawn_runtime(&db, runtime).await;
+
+    let recovers_doc = submit_request(
+        &actors,
+        "req-empty-recovers",
+        "session-empty-recovers",
+        "interactive",
+        &format!("recover from empty overload {recovers_marker}"),
+    )
+    .await;
+    assert_eq!(
+        wait_for_request_terminal_state(&actors, &recovers_doc).await,
+        RequestLifecycleState::Completed
+    );
+    let _ = wait_for_ended_inference_calls(&actors, "req-empty-recovers").await;
+    let recovers_calls = fetch_wire_diagnostics(&actors, "req-empty-recovers").await;
+    assert_eq!(
+        recovers_calls.len(),
+        4,
+        "deadline-bounded backoff must retry past the 2-retry interactive cap: {recovers_calls:?}"
+    );
+    for empty_call in &recovers_calls[..3] {
+        assert_eq!(empty_call.http_status, Some(200), "{empty_call:?}");
+        assert_eq!(
+            empty_call.bytes_received,
+            Some(empty_no_finish.len() as i64),
+            "{empty_call:?}"
+        );
+        assert_eq!(
+            empty_call.last_sse_event.as_deref(),
+            Some("[DONE]"),
+            "{empty_call:?}"
+        );
+        assert_eq!(empty_call.finish_reason, None, "{empty_call:?}");
+    }
+    assert_eq!(recovers_calls[3].http_status, Some(200));
+    assert!(
+        recovers_calls[3].bytes_received.unwrap_or_default() > 0,
+        "{:?}",
+        recovers_calls[3]
+    );
+    assert_eq!(
+        recovers_calls[3].last_sse_event.as_deref(),
+        Some("[DONE]"),
+        "{:?}",
+        recovers_calls[3]
+    );
+
+    let stop_doc = submit_request(
+        &actors,
+        "req-empty-explicit-stop",
+        "session-empty-explicit-stop",
+        "interactive",
+        &format!("explicit empty stop {explicit_stop_marker}"),
+    )
+    .await;
+    assert_eq!(
+        wait_for_request_terminal_state(&actors, &stop_doc).await,
+        RequestLifecycleState::Failed
+    );
+    let stop_row = fetch_timeline_request(&actors, "req-empty-explicit-stop").await;
+    let reason = stop_row.failure_reason.as_deref().unwrap_or_default();
+    assert!(
+        reason.contains("finish_reason=stop"),
+        "expected wire finish_reason=stop in failure reason, got: {reason}"
+    );
+    let _ = wait_for_ended_inference_calls(&actors, "req-empty-explicit-stop").await;
+    let stop_calls = fetch_wire_diagnostics(&actors, "req-empty-explicit-stop").await;
+    assert_eq!(stop_calls.len(), 2, "{stop_calls:?}");
+    for call in &stop_calls {
+        assert_eq!(call.http_status, Some(200), "{call:?}");
+        assert_eq!(
+            call.bytes_received,
+            Some(empty_with_stop.len() as i64),
+            "{call:?}"
+        );
+        assert_eq!(call.last_sse_event.as_deref(), Some("[DONE]"), "{call:?}");
+        assert_eq!(call.finish_reason.as_deref(), Some("stop"), "{call:?}");
+    }
+    agent.shutdown().await;
+
+    let parks_db = trial_store("completion-retry-empty-deadline-parks").await;
+    let (parks_actors, parks_runtime) = build_retry_agent_with_liveness(
+        &parks_db,
+        backend.endpoint(),
+        1,
+        5,
+        None,
+        CompletionRetryProfileFields {
+            retry_backoff_ms: Some(vec![100, 1000]),
+            retry_interactive_max: Some(2),
+            retry_max_resample: Some(1),
+            ..CompletionRetryProfileFields::default()
+        },
+    )
+    .await;
+    let parks_agent = spawn_runtime(&parks_db, parks_runtime).await;
+    let parks_doc = submit_request(
+        &parks_actors,
+        "req-empty-parks",
+        "session-empty-parks",
+        "interactive",
+        &format!("exhaust empty overload {parks_marker}"),
+    )
+    .await;
+    wait_for_request_lifecycle_state(
+        &parks_actors,
+        &parks_doc,
+        RequestLifecycleState::WaitingForBackend.as_str(),
+    )
+    .await;
+    parks_agent.shutdown().await;
+    let parks_calls = fetch_wire_diagnostics(&parks_actors, "req-empty-parks").await;
+    assert!(
+        parks_calls.len() >= 2,
+        "expected multiple attempts before deadline-bounded backoff parked: {parks_calls:?}"
+    );
+    for call in &parks_calls {
+        assert_eq!(call.http_status, Some(200), "{call:?}");
+        assert_eq!(
+            call.bytes_received,
+            Some(empty_no_finish.len() as i64),
+            "{call:?}"
+        );
+        assert_eq!(call.last_sse_event.as_deref(), Some("[DONE]"), "{call:?}");
+        assert_eq!(call.finish_reason, None, "{call:?}");
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct WireDiagnosticsRow {
+    http_status: Option<i64>,
+    bytes_received: Option<i64>,
+    last_sse_event: Option<String>,
+    finish_reason: Option<String>,
+}
+
+async fn fetch_wire_diagnostics(
+    actors: &RequestActors,
+    request_id: &str,
+) -> Vec<WireDiagnosticsRow> {
+    use gents_protocol::document_query::{
+        fields::inference_call as fields, Direction, Filter, Query, Selection,
+    };
+    let query = Query::select(
+        Selection::new()
+            .field(fields::HTTP_STATUS)
+            .field(fields::BYTES_RECEIVED)
+            .field(fields::LAST_SSE_EVENT)
+            .field(fields::FINISH_REASON),
+    )
+    .filter(
+        Filter::eq(fields::REQUEST_ID, request_id).and(Filter::eq(fields::CALL_KIND, "inference")),
+    )
+    .order_by(fields::CALL_SEQ, Direction::Asc)
+    .render();
+    let response = actors
+        .agent_access
+        .read(&query)
+        .await
+        .expect("fetch wire diagnostics failed");
+    serde_json::from_value(response["data"]["InferenceCall"].clone())
+        .expect("decode wire diagnostics rows")
 }
 
 #[derive(Debug, serde::Deserialize)]

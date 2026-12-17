@@ -46,6 +46,7 @@ pub async fn admission_facts(
     node_did: &str,
     targets: &[String],
 ) -> Result<AdmissionFacts, AgentApplyError> {
+    #[cfg(feature = "embedded-node")]
     let facts = match (access, access.local_node(), access.actor_did()) {
         (ConfigAccess::Graphql(endpoint), _, _) => {
             gents_store::identity::observe_agent_admission_remote(endpoint, node_did, targets)
@@ -61,6 +62,14 @@ pub async fn admission_facts(
         }
         (_, None, _) => {
             return Err(anyhow!("agent admission requires embedded or GraphQL access").into())
+        }
+    };
+    #[cfg(not(feature = "embedded-node"))]
+    let facts = match access {
+        ConfigAccess::Graphql(endpoint) => {
+            gents_store::identity::observe_agent_admission_remote(endpoint, node_did, targets)
+                .await
+                .map_err(anyhow::Error::from)?
         }
     };
     Ok(AdmissionFacts::Observed(facts))

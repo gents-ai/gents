@@ -526,7 +526,7 @@ fn build_record(
         .and_then(|request| request.failure_reason.clone())
         .filter(|reason| !reason.trim().is_empty());
     Ok(AmyToolCallTraceRecord {
-        run_id: args.run_id.clone(),
+        run_id: args.stamp_run_id.clone(),
         case_id: args.case_id.clone(),
         prompt: request.and_then(|request| request.content.clone()),
         node_did: request.and_then(|request| request.node_did.clone()),

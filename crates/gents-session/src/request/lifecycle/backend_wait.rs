@@ -81,6 +81,7 @@ struct BackendWaitMetadata {
     wait_kind: Option<String>,
 }
 
+#[cfg(feature = "embedded-node")]
 async fn load_wait_metadata(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
@@ -116,6 +117,7 @@ where
         && observed_expiry_ms <= now_ms
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn repark_expired_resume(
     access: &gents_store::config_client::ConfigAccess,
     request_doc_id: &str,
@@ -167,6 +169,7 @@ pub enum ParkResult {
     Lost,
 }
 
+#[cfg(feature = "embedded-node")]
 impl super::RequestLifecycle {
     pub async fn is_waiting_for_backend(&self) -> anyhow::Result<bool> {
         let row = self.request_view().await?;
@@ -378,6 +381,7 @@ impl BackendWake {
 
 /// The request CAS is permitted only after every provider source owned by this
 /// generation is closed and no foreground tool remains in flight.
+#[cfg(feature = "embedded-node")]
 pub async fn park_owned_execution(
     access: &gents_store::config_client::ConfigAccess,
     request_doc_id: &str,
@@ -396,6 +400,7 @@ pub async fn park_owned_execution(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn park_owned_execution_with_kind(
     access: &gents_store::config_client::ConfigAccess,
     request_doc_id: &str,
@@ -432,6 +437,7 @@ pub async fn park_owned_execution_with_kind(
         .await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn park_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
@@ -785,6 +791,7 @@ pub enum WakeResult {
 /// A wake is bound to the parked backend and installs a new generation; the
 /// caller supplies measured health for that backend or relies on the stored
 /// fallback deadline.
+#[cfg(feature = "embedded-node")]
 pub async fn wake_parked_execution(
     access: &gents_store::config_client::ConfigAccess,
     request_doc_id: &str,
@@ -820,6 +827,7 @@ pub async fn wake_parked_execution(
         .await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn wake_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
@@ -991,6 +999,7 @@ async fn wake_in_txn(
     )
 }
 
+#[cfg(feature = "embedded-node")]
 async fn resumed_terminal_output_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
@@ -1032,6 +1041,7 @@ async fn resumed_terminal_output_in_txn(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 async fn resumed_receipt(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,

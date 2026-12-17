@@ -211,19 +211,26 @@ async fn recover_fire_outcome_in_txn(
         use gents_protocol::document_query::{
             fields::agent_request as fields, Filter, Query, Selection,
         };
-        txn.run_local_response(
-            &Query::select(
-                Selection::new()
-                    .field(fields::REQUEST_ID)
-                    .field(fields::AGENT_DID)
-                    .field(fields::LIFECYCLE_STATE)
-                    .field(fields::FAILURE_REASON),
+        let value = txn
+            .run(
+                &Query::select(
+                    Selection::new()
+                        .field(fields::REQUEST_ID)
+                        .field(fields::AGENT_DID)
+                        .field(fields::LIFECYCLE_STATE)
+                        .field(fields::FAILURE_REASON),
+                )
+                .filter(Filter::eq(fields::NODE_DID, owner))
+                .filter(Filter::eq(fields::REQUEST_ID, &fire.request_id))
+                .render(),
             )
-            .filter(Filter::eq(fields::NODE_DID, owner))
-            .filter(Filter::eq(fields::REQUEST_ID, &fire.request_id))
-            .render(),
+            .await?;
+        query::QueryResponse::success(
+            value
+                .get("data")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null),
         )
-        .await?
     };
     let requests: Vec<gents_protocol::row::AgentRequestRow> =
         gents_store::graphql::rows(&response, "AgentRequest")?;

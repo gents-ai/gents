@@ -532,34 +532,6 @@ impl tracing::Subscriber for CapturedTargetSubscriber {
     fn exit(&self, _span: &tracing::Id) {}
 }
 
-pub fn unbound_journal_schema() -> String {
-    use gents_protocol::schemas::{BuiltInPolicy, CLIENT_JOURNAL_POLICY_RESOURCE};
-    let directive = format!(
-        r#" @policy(id: "{}", resource: "{CLIENT_JOURNAL_POLICY_RESOURCE}")"#,
-        BuiltInPolicy::ClientJournal.placeholder()
-    );
-    let sdl = gents_protocol::schemas::PENDING_CHAT_SUBMISSION;
-    assert!(sdl.contains(&directive));
-    sdl.replacen(&directive, "", 1)
-}
-
-pub async fn client_journal_node(
-    client_did: &str,
-) -> anyhow::Result<std::sync::Arc<defra_node::Node>> {
-    let node = std::sync::Arc::new(
-        defra_node::Node::builder()
-            .with_edge(test_edge())
-            .with_node_identity_did(client_did)
-            .build()
-            .await?,
-    );
-    node.add_collection(
-        &gents_protocol::schemas::HomePolicyIds::node_store().render(&unbound_journal_schema()),
-    )
-    .await?;
-    Ok(node)
-}
-
 pub fn local_authentication_route(
     node: std::sync::Arc<dyn crate::identity::NodeIdentity>,
 ) -> axum::Router {

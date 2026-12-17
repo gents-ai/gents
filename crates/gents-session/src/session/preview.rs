@@ -92,7 +92,13 @@ pub(crate) async fn request_preview_in_txn<'a>(
         .limit(2)
         .render()
     };
-    let response = txn.run_local_response(&query).await?;
+    let response = txn.run(&query).await?;
+    let response = query::QueryResponse::success(
+        response
+            .get("data")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
+    );
     let parents = gents_store::graphql::rows::<gents_protocol::row::AgentRequestRow>(
         &response,
         "AgentRequest",

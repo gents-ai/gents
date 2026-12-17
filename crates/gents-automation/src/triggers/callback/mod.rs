@@ -384,6 +384,7 @@ pub(crate) fn test_snapshot(
         generation: 1,
         node: None,
         local_did: gents_store::test_support::PIN_FIXED_DID.into(),
+        workspace_root_revision: None,
         default_agent_did: agent.did().to_owned(),
         agents: Default::default(),
         tool_surfaces: Default::default(),

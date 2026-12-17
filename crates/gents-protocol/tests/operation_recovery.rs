@@ -183,6 +183,12 @@ lean_map!(LeanAgentError => AgentOperationError {
     AdmissionActorMismatch => AgentOperationError::AdmissionActorMismatch,
     CandidateIdentityMissing => AgentOperationError::CandidateIdentityMissing,
     CandidateDoesNotResolve => AgentOperationError::CandidateDoesNotResolve,
+    WorkspaceRootGrantRefused => AgentOperationError::WorkspaceRootGrantRefused {
+        agent_did: "did:key:a".into(),
+        root: "/workspace".into(),
+        remedy: "publish the root first".into(),
+        source: None,
+    },
     Passthrough => AgentOperationError::Passthrough(passthrough()),
 });
 
@@ -365,6 +371,10 @@ lean_map!(LeanInferenceError => InferenceOperationError {
     ExistsProfile => InferenceOperationError::Exists {
         document: InferenceDocument::Profile,
         id: "p-1".into(),
+    },
+    DuplicateBackendName => InferenceOperationError::DuplicateBackendName {
+        name: "Workstation".into(),
+        existing_backend_id: "b-1".into(),
     },
     MissingBackend => InferenceOperationError::Missing {
         document: InferenceDocument::Backend,

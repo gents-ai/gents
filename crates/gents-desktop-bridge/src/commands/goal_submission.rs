@@ -54,7 +54,7 @@ pub async fn recover_goal_submission(
         .await?
     else {
         if let Some(record) = gents_store::client_journal::outbox::lookup(
-            &core.node_arc(),
+            core.journal_store(),
             &query.client_did,
             &query.node_did,
             &query.command_id,

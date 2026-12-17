@@ -115,6 +115,35 @@ pub fn reader_decision(change: ReaderChange, subject: ReaderSubject) -> ReaderDe
     }
 }
 
+/// Lean `WorkspaceRootOperations.CreateRootCoverage`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CreateRootCoverage {
+    NotNeeded,
+    Published,
+    Unpublished,
+}
+
+/// Lean `WorkspaceRootOperations.CreateRootAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CreateRootAction {
+    None,
+    GrantInTransaction,
+    ReportWaitingForUser,
+    Refuse,
+}
+
+/// Lean `WorkspaceRootOperations.createRootAction`.
+pub fn create_root_action(agent_caller: bool, coverage: CreateRootCoverage) -> CreateRootAction {
+    match (coverage, agent_caller) {
+        (CreateRootCoverage::NotNeeded, _) => CreateRootAction::None,
+        (CreateRootCoverage::Published, false) => CreateRootAction::GrantInTransaction,
+        (CreateRootCoverage::Unpublished, false) => CreateRootAction::Refuse,
+        (_, true) => CreateRootAction::ReportWaitingForUser,
+    }
+}
+
 /// Lean `WorkspaceRootOperations.Refusal`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

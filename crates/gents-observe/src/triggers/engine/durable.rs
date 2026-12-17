@@ -4,17 +4,20 @@ mod recovery;
 #[cfg(test)]
 mod task_delivery_tests;
 use anyhow::{ensure, Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::request_lifecycle::EnqueuedAgentRequest;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequest;
 use gents_protocol::trigger_delivery::{FireIdentity, TriggerFire};
+use gents_session::request::lifecycle::admit_client_request_in_txn;
 use gents_session::request::lifecycle::materialize::{
     refuse_retired_reserved_cause, sign_request, RequestSigner,
 };
+#[cfg(feature = "embedded-node")]
 use gents_session::request::lifecycle::{
-    admit_client_request_in_txn, stage_revoke_execution_preserving_output,
-    stage_supersede_parked_execution, RequestTerminalOutcome, TerminalizeResult,
+    stage_revoke_execution_preserving_output, stage_supersede_parked_execution,
+    RequestTerminalOutcome, TerminalizeResult,
 };
 use gents_store::config_client::ConfigApplyTxn;
 use gents_store::graphql::escape_graphql_string;
@@ -660,6 +663,7 @@ pub async fn write_task_delivery(
         .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn write_task_delivery_local(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: ::identity::Did,
@@ -671,6 +675,7 @@ pub async fn write_task_delivery_local(
     write_task_delivery(&access, fire, continue_existing, create).await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn write_trigger_delivery_with_identity(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: ::identity::Did,
@@ -681,6 +686,7 @@ pub async fn write_trigger_delivery_with_identity(
     Ok(admit_trigger_delivery(node, actor, prepared, create, identity).await??)
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn admit_trigger_delivery(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: ::identity::Did,
@@ -755,6 +761,7 @@ pub async fn admit_trigger_delivery(
 }
 
 #[doc(hidden)]
+#[cfg(feature = "embedded-node")]
 pub async fn supersede_trigger_requests_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     owner: &str,
@@ -884,10 +891,18 @@ async fn stage_task_delivery_with_receipt(
             );
         }
         if create.caused_by_trigger_kind.as_deref() == Some("event") {
-            let generation = expected_event_source
-                .context("event source generation is required for admission")?;
-            gents_documents::event_consumer::validate_event_admission(txn, fire, generation)
-                .await?;
+            #[cfg(feature = "embedded-node")]
+            {
+                let generation = expected_event_source
+                    .context("event source generation is required for admission")?;
+                gents_documents::event_consumer::validate_event_admission(txn, fire, generation)
+                    .await?;
+            }
+            #[cfg(not(feature = "embedded-node"))]
+            {
+                let _ = expected_event_source;
+                anyhow::bail!("event trigger admission requires embedded node");
+            }
         }
         anyhow::ensure!(
             create.node_did == fire.identity.owner_did
