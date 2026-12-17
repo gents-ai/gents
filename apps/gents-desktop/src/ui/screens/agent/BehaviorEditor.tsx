@@ -44,7 +44,7 @@ import {
   TextRow,
 } from "./editors";
 import { ProfileSheet } from "./ProfileSheet";
-import { profileLabel, toolsInWords } from "./automation";
+import { profileLabel, toolsInWords, toolsLabel } from "./automation";
 import { ToolsSheet } from "./ToolsSheet";
 import { CompactionSheet, compactionInWords } from "./CompactionEditor";
 import { NewSkillSheet } from "./NewSkillSheet";
@@ -73,7 +73,7 @@ import {
 } from "./behaviorDraft";
 import { ContextPicker } from "./ContextPicker";
 import { AgentSummaryCards } from "./AgentCard";
-import { contextOutcome, writeAgentDraft } from "./behaviorSave";
+import { contextOutcome, renameTools, writeAgentDraft } from "./behaviorSave";
 
 export function AgentEditor({
   deployment,
@@ -360,6 +360,16 @@ export function AgentEditor({
   const env = deployment.agentEnvironments.find((e) => e.agentDid === agent.agentDid);
   const attention =
     agent.enabled && !readiness.ready ? `It can’t run: ${readiness.reason}.` : null;
+  const configuredTools =
+    configure?.kind === "tools"
+      ? (deployment.tools.find((tools) => tools.tools_id === configure.id) ?? null)
+      : null;
+  const configuredProfile =
+    configure?.kind === "profile"
+      ? (deployment.inferenceProfiles.find(
+          (profile) => profile.profile_id === configure.id,
+        ) ?? null)
+      : null;
   return (
     <>
       <header
@@ -639,7 +649,7 @@ export function AgentEditor({
                 error={errors.toolsId}
                 items={deployment.tools.map((t) => ({
                   value: t.tools_id,
-                  label: `${t.display_name ?? t.tools_id} · ${toolsInWords(t)}`,
+                  label: `${toolsLabel(deployment, t)} · ${toolsInWords(t)}`,
                   pack: packOrigin(t.tags),
                 }))}
                 createLabel="New tools…"
@@ -649,6 +659,9 @@ export function AgentEditor({
                   })
                 }
                 onOpen={(toolsId) => setConfigure({ kind: "tools", id: toolsId })}
+                onRename={(toolsId, name) =>
+                  renameTools(changeConfig, deployment, toolsId, name)
+                }
               />
               <ChipsRow
                 id={id("skills")}
@@ -773,23 +786,19 @@ export function AgentEditor({
         onClose={() => setConfigure(null)}
         title={
           configure?.kind === "tools"
-            ? (deployment.tools.find((x) => x.tools_id === configure.id)
-                ?.display_name ?? "Tools")
-            : (deployment.inferenceProfiles.find((x) => x.profile_id === configure?.id)
-                ?.display_name ?? "Model")
+            ? configuredTools
+              ? toolsLabel(deployment, configuredTools)
+              : "Tools"
+            : (configuredProfile?.display_name ?? "Model")
         }
         description={
           configure?.kind === "profile"
-            ? (() => {
-                const p = deployment.inferenceProfiles.find(
-                  (x) => x.profile_id === configure.id,
-                );
-                return p ? modelSentence(deployment, p) : undefined;
-              })()
-            : (() => {
-                const t = deployment.tools.find((x) => x.tools_id === configure?.id);
-                return t ? toolsInWords(t) : undefined;
-              })()
+            ? configuredProfile
+              ? modelSentence(deployment, configuredProfile)
+              : undefined
+            : configuredTools
+              ? toolsInWords(configuredTools)
+              : undefined
         }
         page={
           configure
@@ -801,22 +810,12 @@ export function AgentEditor({
             : undefined
         }
       >
-        {configure?.kind === "tools" &&
-          (() => {
-            const t = deployment.tools.find((x) => x.tools_id === configure.id);
-            return t ? (
-              <ToolsEditor deployment={deployment} tools={t} embedded />
-            ) : null;
-          })()}
-        {configure?.kind === "profile" &&
-          (() => {
-            const p = deployment.inferenceProfiles.find(
-              (x) => x.profile_id === configure.id,
-            );
-            return p ? (
-              <ProfileEditor deployment={deployment} profile={p} embedded />
-            ) : null;
-          })()}
+        {configure?.kind === "tools" && configuredTools && (
+          <ToolsEditor deployment={deployment} tools={configuredTools} embedded />
+        )}
+        {configure?.kind === "profile" && configuredProfile && (
+          <ProfileEditor deployment={deployment} profile={configuredProfile} embedded />
+        )}
       </EditorSheet>
       <NewSkillSheet
         deployment={deployment}
