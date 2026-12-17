@@ -292,6 +292,8 @@ async fn recover_expired_generation_with_access_and_facts(
                                 .field(fields::NODE_DID)
                                 .field(fields::REQUESTER_DID)
                                 .field(fields::SESSION_ID)
+                                .field(fields::WORKSPACE_ID)
+                                .field(fields::WORKSPACE_OWNER_NODE_DID)
                                 .field(fields::LIFECYCLE_STATE)
                                 .field(fields::INTERRUPT_GENERATION)
                                 .field(fields::EXECUTION_GENERATION)
@@ -762,6 +764,14 @@ async fn recover_expired_generation_with_access_and_facts(
                     {
                         anyhow::bail!("expired-generation recovery lost request CAS");
                     }
+                    crate::request::workspace_binding::release_optional_writer_binding_in_txn(
+                        txn,
+                        &request_doc_id,
+                        &row.request_id,
+                        row.workspace_id.as_deref(),
+                        row.workspace_owner_node_did.as_deref(),
+                    )
+                    .await?;
                     crate::request::hooks::points::request_terminal(
                         txn,
                         agent,

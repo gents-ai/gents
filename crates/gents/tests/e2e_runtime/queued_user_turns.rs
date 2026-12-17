@@ -76,6 +76,90 @@ async fn a_followup_is_claimed_after_a_mid_turn_failure() {
 }
 
 #[nuclei::test(threads = 2)]
+async fn queued_and_continue_messages_drain_after_execution_lease_expired() {
+    use crate::support::interrupt::wait_for_request_terminal_state;
+    use crate::support::snapshots::fetch_request_snapshot;
+    use gents::runtime::agent::DocumentRuntimeOptions;
+    use gents::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
+
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        vec![
+            StreamPlan::current_authored_user(
+                "turn-a-input",
+                vec![StreamResponse::Stream(StreamScript::paused(
+                    "turn-a-stream",
+                    ["partial-a"],
+                ))],
+            ),
+            StreamPlan::current_authored_user(
+                "turn-b-input",
+                vec![StreamResponse::completes("turn-b-stream", ["reply-b"])],
+            ),
+            StreamPlan::current_authored_user(
+                "turn-c-input",
+                vec![StreamResponse::completes("turn-c-stream", ["reply-c"])],
+            ),
+        ],
+    )
+    .unwrap();
+    let home = AgentRuntimeHome::start(
+        "expired-lease-drain",
+        None,
+        backend.endpoint(),
+        1,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let runtime = BootedRuntime::boot(&home, DocumentRuntimeOptions::default()).await;
+    let agent = &home.binding.agent_did;
+    let access = home.agent_access();
+    let session = "expired-lease-session";
+
+    let first_doc = home
+        .submit_request(agent, "turn-a", session, "turn-a-input")
+        .await;
+    backend.wait_for_chunks("turn-a-stream", 1).await;
+
+    let queued_b_doc = home
+        .submit_request(agent, "turn-b", session, "turn-b-input")
+        .await;
+    let continue_c_doc = home
+        .submit_request(agent, "turn-c", session, "turn-c-input")
+        .await;
+
+    gents_session::request::lifecycle::test_support::expire_observed_execution(&access, &first_doc)
+        .await;
+    let _ = gents_session::request::lifecycle::RequestLifecycle::recover_all_with_identities(
+        &home.home.store.node,
+        home.home.node_did(),
+        std::slice::from_ref(&home.agent),
+    )
+    .await
+    .unwrap();
+
+    backend.hold("turn-a-stream").close();
+
+    assert_eq!(
+        wait_for_request_terminal_state(&access, &first_doc).await,
+        RequestLifecycleState::Failed,
+    );
+    let first_snapshot = fetch_request_snapshot(&access, &first_doc).await;
+    assert_eq!(first_snapshot.failure_reason, "execution lease expired");
+
+    assert_eq!(
+        wait_for_request_terminal_state(&access, &queued_b_doc).await,
+        RequestLifecycleState::Completed,
+    );
+    assert_eq!(
+        wait_for_request_terminal_state(&access, &continue_c_doc).await,
+        RequestLifecycleState::Completed,
+    );
+
+    runtime.shutdown().await.unwrap();
+}
+
+#[nuclei::test(threads = 2)]
 async fn ordinary_queued_turns_follow_the_model_after_client_rediscovery() {
     use gents_lean_vocab::families::fold_queue_contracts_queued_turn_rediscovery as family;
     for case in family::cases::<String, String, String, String, String>() {
