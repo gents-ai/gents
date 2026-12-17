@@ -53,7 +53,7 @@ async fn wait_for_request_state(
                 .home
                 .user_access
                 .read_data(&format!(
-                    r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{escaped}" }} }}, limit: 1) {{ lifecycle_state failure_reason }} }}"#
+                    r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{escaped}" }} }}, limit: 1) {{ lifecycle_state failure_reason end_reason }} }}"#
                 ))
                 .await;
             let row = data["AgentRequest"]
@@ -98,7 +98,7 @@ fn agent_document(
     )
 }
 
-/// While a request is held in Turn 0 on `max_turns = 1`, `config apply` creates
+/// While a request is held in Turn 0 on `max_turns = 2`, `config apply` creates
 /// a new `InferenceProfile` and `InferenceExecution` (`max_turns = 4`, same
 /// backend and model) and points the Agent at them, revoking `selected_by` on
 /// the old profile. Releasing the held call before waiting for reconcile lets
@@ -131,9 +131,9 @@ async fn switching_profile_during_held_call_adopts_new_profile_at_turn_boundary_
     let agent_did = home.agent.did().to_owned();
     let backend_id = format!("{agent_did}:backend");
 
-    // Start with an explicit InferenceExecution that limits the agent to 1 turn
-    // so Turn 1 can only run if the replacement profile's `max_turns = 4` is
-    // adopted at the turn boundary.
+    // Start with an explicit InferenceExecution that limits the agent to 2 turns
+    // so Turn 0 is a normal turn and Turn 1 would be the wrap-up turn unless the
+    // replacement profile's `max_turns = 4` is adopted at the turn boundary.
     apply_plan(
         &home,
         vec![
@@ -142,7 +142,7 @@ async fn switching_profile_during_held_call_adopts_new_profile_at_turn_boundary_
                 json!({
                     "node_did": node_did,
                     "execution_id": "exec-initial",
-                    "max_turns": 1,
+                    "max_turns": 2,
                 }),
             ),
             (
@@ -212,6 +212,11 @@ async fn switching_profile_during_held_call_adopts_new_profile_at_turn_boundary_
 
     let row = wait_for_request_state(&home, REQUEST, "completed").await;
     assert_no_failure(&row, "switched request must complete without error");
+    assert_ne!(
+        row["end_reason"].as_str(),
+        Some("turn_budget"),
+        "Turn 1 must run as a normal turn under the adopted max_turns=4, not as the wrap-up of max_turns=2: {row}"
+    );
     assert_eq!(
         backend.observed_completion_requests(),
         2,
