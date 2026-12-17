@@ -1498,6 +1498,36 @@ async fn backend_park_releases_local_lease_only_after_durable_transition() {
 }
 
 #[nuclei::test]
+async fn backend_park_holds_renewal_gate_and_stops_renewal_task() {
+    let (_fx, mut lifecycle) = LeaseFixture::executing().await;
+    let renewal_gate = lifecycle
+        .renewal_task
+        .as_ref()
+        .expect("claimed request holds a renewal task")
+        .gate();
+    let gate_held_during_commit = std::sync::atomic::AtomicBool::new(false);
+    let (parked, paused) =
+        gents_store::config_client::ConfigApplyTxn::with_concurrent_write_before_commit(
+            lifecycle.park_for_backend(),
+            async {
+                gate_held_during_commit.store(
+                    renewal_gate.try_lock().is_err(),
+                    std::sync::atomic::Ordering::SeqCst,
+                );
+            },
+        )
+        .await;
+    assert!(paused);
+    assert!(
+        gate_held_during_commit.load(std::sync::atomic::Ordering::SeqCst),
+        "renewal gate must stay held across the backend park commit"
+    );
+    assert!(parked.unwrap());
+    assert!(!lifecycle.holds_renewal_task());
+    assert!(renewal_gate.try_lock().is_ok());
+}
+
+#[nuclei::test]
 async fn backend_park_allows_closed_auxiliary_audit_sources_on_normal_request() {
     use gents_protocol::output::rows::{
         output_segment_create_variables, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
@@ -1678,6 +1708,10 @@ async fn backend_park_still_rejects_unpublished_closed_inference_source() {
         err.to_string()
             .contains("closed provider output has not been published"),
         "unexpected error: {err:#}"
+    );
+    assert!(
+        lifecycle.holds_renewal_task(),
+        "a refused park must leave the renewal task alive"
     );
 }
 

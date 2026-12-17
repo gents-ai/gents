@@ -264,6 +264,13 @@ where
                         ),
                         Err(error) => OwnedWorkOutcome::UncertainParking(error),
                     },
+                    Err(park_error)
+                        if gents_store::config_client::is_transaction_step_unavailable(
+                            &park_error,
+                        ) =>
+                    {
+                        OwnedWorkOutcome::UncertainParking(park_error)
+                    }
                     Err(park_error) => match lifecycle.owns_execution().await {
                         Ok(true) => OwnedWorkOutcome::observed(
                             TaskAgentResult::Failure,
