@@ -41,6 +41,7 @@ pub(crate) struct StartArgs {
     pub(crate) agent: Option<String>,
     pub(crate) print: Option<String>,
     pub(crate) steer: bool,
+    pub(crate) detach: bool,
     pub(crate) prompt: Option<String>,
     pub(crate) continue_session: Option<Option<String>>,
     pub(crate) yolo: bool,
@@ -94,6 +95,7 @@ pub(crate) async fn run(mut args: StartArgs, runtime: Handle) -> Result<()> {
         session: session.as_deref(),
         message: &message,
         steer: args.steer,
+        detach: args.detach,
         unrestricted_run: args.yolo,
     })
     .await
@@ -977,6 +979,7 @@ mod tests {
             agent: None,
             print: None,
             steer: false,
+            detach: false,
             prompt: prompt.then(|| "hello".to_string()),
             continue_session: continuing.then(|| Some("s1".to_string())),
             yolo: false,

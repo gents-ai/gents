@@ -20,6 +20,7 @@ use syn::{Expr, ExprCall, ExprMethodCall, ItemFn, ItemImpl};
 #[rustfmt::skip]
 const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-cli/src/commands/chat/mod.rs", &["wait_stopped_exit_code"]),
+    ("crates/gents-cli/src/commands/chat/signal.rs", &["signal_exit_code"]),
     ("crates/gents-client-host/src/editor_store.rs", &["HistoryUnlockRequired::occurs_in"]),
     ("crates/gents-desktop-bridge/src/client_runtime/authored_delivery.rs", &["SavedForDelivery::in_error"]),
     ("crates/gents-store/src/client_error.rs", &["BridgeError::carried_by", "BridgeError::classify_transport_error"]),

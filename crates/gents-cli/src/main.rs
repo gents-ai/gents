@@ -27,6 +27,10 @@ fn main() {
             stderr.write(&error.to_string());
             std::process::exit(code);
         }
+        if let Some(code) = gents_server::signal_exit_code(error.as_ref()) {
+            stderr.write(&error.to_string());
+            std::process::exit(code);
+        }
         tracing::error!(error = %format!("{error:#}"), "gents exited with an error");
         if let Some(code) = gents_server::refused_exit_code(error.as_ref()) {
             stderr.write(&format!("Error: {error:#}"));

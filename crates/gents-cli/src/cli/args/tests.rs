@@ -145,6 +145,14 @@ fn print_sends_one_message_to_the_chosen_agent() {
         .expect("--yolo names its own agent");
     assert_eq!(conflict.kind(), ErrorKind::ArgumentConflict);
     assert!(Cli::try_parse_from(["gents", "-p", "hi", "status"]).is_err());
+    let detached =
+        Cli::try_parse_from(["gents", "--detach", "-p", "hi"]).expect("--detach with -p parses");
+    assert!(detached.detach);
+    assert_eq!(detached.print.as_deref(), Some("hi"));
+    let missing_print = Cli::try_parse_from(["gents", "--detach"])
+        .err()
+        .expect("--detach requires -p");
+    assert_eq!(missing_print.kind(), ErrorKind::MissingRequiredArgument);
 }
 
 #[test]

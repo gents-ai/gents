@@ -305,6 +305,10 @@ pub fn wait_stopped_exit_code(error: &(dyn std::error::Error + 'static)) -> Opti
     commands::chat::wait_stopped_exit_code(error)
 }
 
+pub fn signal_exit_code(error: &(dyn std::error::Error + 'static)) -> Option<i32> {
+    commands::chat::signal_exit_code(error)
+}
+
 /// The CLI, over the field CRDT types this binary composes.
 ///
 /// Gents names no type's crate, so `crdts` is the entry point's own list; a
@@ -377,6 +381,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                     agent: cli.agent,
                     print: cli.print,
                     steer: cli.steer,
+                    detach: cli.detach,
                     prompt: cli.prompt,
                     continue_session: cli.continue_session,
                     yolo: cli.yolo,
