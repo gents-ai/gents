@@ -30,6 +30,7 @@ const pending = (overrides: Partial<JoinRequestView> = {}): JoinRequestView => (
   networkId: "network-1",
   candidateDid: "did:key:z6MkCandidateLaptop",
   candidatePeer: "peer-1",
+  candidateName: "Ivan's laptop",
   ownerNodeDid: "did:key:z6MkOwnerNode",
   expiresAt: "2026-11-05T12:00:00Z",
   profile: "client",
@@ -95,10 +96,10 @@ function binding(list: JoinRequestView[] = [pending()]) {
 afterEach(() => vi.useRealTimers());
 
 describe("the runtime's join requests as sharing", () => {
-  it("maps a pending request to a node-wide request known by its DID", () => {
+  it("maps a pending request to a node-wide request with its signed name", () => {
     expect(joinRequestOf(pending())).toEqual({
       requestId: "request-1",
-      from: { did: "did:key:z6MkCandidateLaptop", name: null },
+      from: { did: "did:key:z6MkCandidateLaptop", name: "Ivan's laptop" },
       scope: { kind: "node" },
       profile: { id: "client", name: "client", grants: [] },
       requestedAt: "2026-11-05T11:55:00Z",
@@ -107,9 +108,12 @@ describe("the runtime's join requests as sharing", () => {
   });
 
   it("keeps a request whose runtime names no profile or issue time", () => {
-    const request = joinRequestOf(pending({ profile: null, issuedAt: null }));
+    const request = joinRequestOf(
+      pending({ candidateName: null, profile: null, issuedAt: null }),
+    );
     expect(request.requestedAt).toBeNull();
     expect(request.profile).toEqual({ id: "", name: "", grants: [] });
+    expect(request.from.name).toBeNull();
   });
 
   it("maps a member to a node-wide grant by DID, with no name and no start", () => {

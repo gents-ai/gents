@@ -15,6 +15,7 @@ pub struct ManagedPendingEnrollment {
     pub network_id: String,
     pub candidate_did: String,
     pub candidate_peer: String,
+    pub candidate_name: Option<String>,
     pub owner_node_did: String,
     pub expires_at: String,
     pub profile: Option<String>,
@@ -278,10 +279,12 @@ mod tests {
         let response = serde_json::json!({"pending": [{
             "request_id": "request", "network_id": "network",
             "candidate_did": "did:key:client", "candidate_peer": "peer",
+            "candidate_name": "Laptop",
             "owner_node_did": "did:key:node", "expires_at": "later",
             "profile": "client", "issued_at": "now"
         }]});
         let pending: super::ManagedPendingEnrollments = serde_json::from_value(response).unwrap();
+        assert_eq!(pending.pending[0].candidate_name.as_deref(), Some("Laptop"));
         assert_eq!(pending.pending[0].owner_node_did, "did:key:node");
     }
 }

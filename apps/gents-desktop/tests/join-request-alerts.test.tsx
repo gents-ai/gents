@@ -26,6 +26,7 @@ const request = (id: string, did: string): JoinRequestView => ({
   networkId: "network-1",
   candidateDid: did,
   candidatePeer: "peer-1",
+  candidateName: null,
   ownerNodeDid: OWN,
   expiresAt: "2026-11-05T12:00:00Z",
   profile: "client",
