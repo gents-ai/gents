@@ -14,6 +14,7 @@ use anyhow::{ensure, Context, Result};
 use clap::CommandFactory as _;
 use edge::Edge as Handle;
 use gents_host::args::StoreKeyCustodyArg;
+use gents_observe::client_inference::{load_inference_setup_state, AgentView};
 use gents_store::config_client::GraphqlEndpoint;
 
 use crate::cli::args::ShellArgs;
@@ -107,8 +108,13 @@ async fn chosen_agent(
     args: &StartArgs,
     session: Option<&str>,
 ) -> Result<Option<String>> {
+    if let Some(requested) = args.agent.as_deref() {
+        let access = ConfigAccess::Graphql(graphql.clone());
+        let setup = load_inference_setup_state(&access, &config.node_did).await?;
+        return resolve_agent_handle(&setup.agents, &config.node_did, requested).map(Some);
+    }
     if session.is_none() && !args.yolo {
-        return Ok(args.agent.clone());
+        return Ok(None);
     }
     if let Some(session) = session {
         return Ok(Some(
@@ -117,6 +123,60 @@ async fn chosen_agent(
     }
     let access = ConfigAccess::Graphql(graphql.clone());
     Ok(Some(default_agent(&access, &config.node_did).await?))
+}
+
+fn resolve_agent_handle(agents: &[AgentView], node_did: &str, requested: &str) -> Result<String> {
+    let requested = requested.trim();
+    let enabled: Vec<&AgentView> = agents.iter().filter(|agent| agent.enabled).collect();
+    if let Some(exact) = enabled.iter().find(|agent| agent.agent_did == requested) {
+        return Ok(exact.agent_did.clone());
+    }
+    let named: Vec<&AgentView> = enabled
+        .iter()
+        .copied()
+        .filter(|agent| agent.display_name.trim().eq_ignore_ascii_case(requested))
+        .collect();
+    match named.as_slice() {
+        [one] => return Ok(one.agent_did.clone()),
+        many if many.len() > 1 => {
+            anyhow::bail!(
+                "agent name {requested:?} is ambiguous on node {node_did}; matching agents: {}. Pass `--agent` with a DID or run `gents config agent list`.",
+                agent_list(&many)
+            )
+        }
+        _ => {}
+    }
+    if let Some(previous) = agents.iter().find(|agent| agent.agent_did == requested) {
+        let name = previous.display_name.trim();
+        let replacements: Vec<&AgentView> = enabled
+            .iter()
+            .copied()
+            .filter(|agent| agent.display_name.trim().eq_ignore_ascii_case(name))
+            .collect();
+        if !name.is_empty() && !replacements.is_empty() {
+            anyhow::bail!(
+                "agent {requested} is no longer enabled on node {node_did}; enabled agent{} {} {} the same name {name:?}. Pass `--agent {name}`.",
+                if replacements.len() == 1 { "" } else { "s" },
+                agent_list(&replacements),
+                if replacements.len() == 1 { "has" } else { "have" },
+            )
+        }
+    }
+    anyhow::bail!(
+        "agent {requested} is not one enabled Agent of node {node_did}; enabled agents: {}. Pass `--agent` with one of those names or run `gents config agent list`.",
+        agent_list(&enabled)
+    )
+}
+
+fn agent_list(agents: &[&AgentView]) -> String {
+    match agents {
+        [] => "none".to_string(),
+        agents => agents
+            .iter()
+            .map(|agent| format!("{} ({})", agent.display_name.trim(), agent.agent_did))
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
 }
 
 /// The node's default agent, as its DefaultAgentSelection document names it.
@@ -989,5 +1049,70 @@ mod tests {
             message.contains("gents --continue SESSION_ID -p MESSAGE"),
             "{message}"
         );
+    }
+
+    fn agent_view(did: &str, name: &str, enabled: bool) -> AgentView {
+        AgentView {
+            creation_nonce: "nonce".to_string(),
+            agent_did: did.to_string(),
+            node_did: "did:key:node".to_string(),
+            display_name: name.to_string(),
+            description: None,
+            context_id: None,
+            inference_profile_id: None,
+            enabled,
+            is_default: false,
+            tags: Vec::new(),
+            request_workers: None,
+            wait_cap: None,
+            created_at: None,
+        }
+    }
+
+    #[test]
+    fn an_agent_name_resolves_to_its_enabled_did() {
+        let agents = [
+            agent_view("did:key:coder-new", "Coder", true),
+            agent_view("did:key:reviewer", "Reviewer", true),
+            agent_view("did:key:coder-old", "Coder", false),
+        ];
+        assert_eq!(
+            resolve_agent_handle(&agents, "did:key:node", "Coder").unwrap(),
+            "did:key:coder-new"
+        );
+        assert_eq!(
+            resolve_agent_handle(&agents, "did:key:node", "coder").unwrap(),
+            "did:key:coder-new"
+        );
+        assert_eq!(
+            resolve_agent_handle(&agents, "did:key:node", "did:key:reviewer").unwrap(),
+            "did:key:reviewer"
+        );
+    }
+
+    #[test]
+    fn a_replaced_or_missing_agent_names_the_current_choices() {
+        let agents = [
+            agent_view("did:key:coder-new", "Coder", true),
+            agent_view("did:key:reviewer", "Reviewer", true),
+            agent_view("did:key:coder-old", "Coder", false),
+        ];
+        let replaced = resolve_agent_handle(&agents, "did:key:node", "did:key:coder-old")
+            .unwrap_err()
+            .to_string();
+        for expected in ["did:key:coder-new", "Coder", "--agent Coder"] {
+            assert!(replaced.contains(expected), "{replaced}");
+        }
+        let missing = resolve_agent_handle(&agents, "did:key:node", "did:key:missing")
+            .unwrap_err()
+            .to_string();
+        for expected in [
+            "did:key:coder-new",
+            "Coder (did:key:coder-new)",
+            "Reviewer (did:key:reviewer)",
+            "gents config agent list",
+        ] {
+            assert!(missing.contains(expected), "{missing}");
+        }
     }
 }
