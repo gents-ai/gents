@@ -1,4 +1,4 @@
-import { supportsLoopback } from "./automation";
+import { supportsLoopback, toolsLabel } from "./automation";
 import type { NodeView } from "../../../hooks/fleetStore";
 import type { Tools, AgentTargetDocument } from "@source-inc/gents-desktop-client";
 import { deleteBlocker } from "./dependents";
@@ -493,7 +493,7 @@ export function ToolsEditor({
       />
       {!embedded && !draftMode && (
         <DeleteButton
-          label={tools.display_name ?? tools.tools_id}
+          label={toolsLabel(deployment, tools)}
           blocked={deleteBlocker(deployment, "tools", tools.tools_id)}
           base={sectionRoute(deployment.nodeDid, "tools")}
           onDelete={() =>
@@ -524,12 +524,12 @@ export function ToolsPanel({
       entries={deployment.tools}
       idOf={(t) => t.tools_id}
       row={(t, base) => ({
-        title: t.display_name ?? t.tools_id,
+        title: toolsLabel(deployment, t),
         meta: t.host?.files?.mode ?? "no host tools",
         tags: t.tags,
         trailing: (
           <RowMenu
-            name={t.display_name ?? t.tools_id}
+            name={toolsLabel(deployment, t)}
             base={base}
             id={t.tools_id}
             onDuplicate={async () => {
@@ -538,7 +538,7 @@ export function ToolsPanel({
                 document: {
                   ...t,
                   tools_id,
-                  display_name: `${t.display_name ?? t.tools_id} copy`,
+                  display_name: `${toolsLabel(deployment, t)} copy`,
                 },
               });
               return tools_id;
