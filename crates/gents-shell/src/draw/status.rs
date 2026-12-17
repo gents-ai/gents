@@ -113,6 +113,21 @@ fn panel_hints(app: &App) -> Vec<Hint> {
     hints
 }
 
+/// The right pane's keys while it shows a diff or is expanded: `layer` when it is a layer.
+fn side_hints(app: &App, layer: bool) -> Vec<Hint> {
+    let mut hints = Vec::new();
+    if app.diff.is_some() {
+        hints.push((moves(app.keymap.set()), "scroll"));
+        hints.push(("← →", "sideways"));
+    }
+    hints.push(("z", if app.expanded { "restore" } else { "expand" }));
+    if !layer {
+        hints.push(("< >", "width"));
+    }
+    hints.push(("esc", if app.diff.is_some() { "files" } else { "close" }));
+    hints
+}
+
 fn hints(app: &App) -> Vec<Hint> {
     let set = app.keymap.set();
     match app.layers.last() {
@@ -126,6 +141,12 @@ fn hints(app: &App) -> Vec<Hint> {
                 ("pgup/pgdn", "page"),
             ]);
             return hints;
+        }
+        Some(top) if top.kind == LayerKind::Sidebar && (app.expanded || app.diff.is_some()) => {
+            return side_hints(app, true);
+        }
+        None if app.focus == Pane::Sidebar && app.diff.is_some() && app.search.is_none() => {
+            return side_hints(app, false);
         }
         Some(top) if top.only == Some(Group::Sessions) => {
             return vec![("", "type to filter sessions")];

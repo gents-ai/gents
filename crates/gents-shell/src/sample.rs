@@ -1373,6 +1373,11 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
     ("Switch node", "ctrl-p, then Nodes"),
     ("Toggle the sessions sidebar", "ctrl-b"),
     ("Toggle the right sidebar", "ctrl-r"),
+    (
+        "Right sidebar: expand, width",
+        "z · < > · = resets · drag its edge",
+    ),
+    ("Scroll a diff sideways", "← → · home/end · shift-wheel"),
     ("Scroll the focused pane", "up/down · pgup/pgdn"),
     ("Open or close the last run", "ctrl-l, or click a run line"),
     ("Quit", "ctrl-q · ctrl-c twice"),
@@ -1394,6 +1399,11 @@ const VIM_KEYS: &[(&str, &str)] = &[
     ("Switch node", ": then Nodes"),
     ("Toggle the sessions sidebar", "[ or ctrl-w ["),
     ("Toggle the right sidebar", "] or ctrl-w ]"),
+    (
+        "Right sidebar: expand, width",
+        "z · < > · = resets · drag its edge",
+    ),
+    ("Scroll a diff sideways", "← → · home/end · shift-wheel"),
     ("Quick-jump bar", ": / ctrl-p · F1"),
     ("Slash commands", "/ while writing"),
     ("Paste an image", "ctrl-v, or paste its file's path"),
@@ -1423,6 +1433,14 @@ const EMACS_KEYS: &[(&str, &str)] = &[
     ("Switch node", "alt-x, then Nodes"),
     ("Toggle the sessions sidebar", "ctrl-x ["),
     ("Toggle the right sidebar", "ctrl-x ]"),
+    (
+        "Right sidebar: expand, width",
+        "z · < > · = resets · drag its edge",
+    ),
+    (
+        "Scroll a diff sideways",
+        "← → · ctrl-x < / > · home/end · shift-wheel",
+    ),
     ("Quick-jump bar", "alt-x / ctrl-x x · F1"),
     ("Slash commands", "/"),
     ("Search the focused pane", "ctrl-s"),

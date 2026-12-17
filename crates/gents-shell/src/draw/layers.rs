@@ -12,7 +12,7 @@ use crate::app::layers::{Layer, LayerKind};
 use crate::app::App;
 use crate::jump;
 use crate::keys::KeySet;
-use crate::layout::{keys_rows_area, layer_rect, titled_area};
+use crate::layout::{keys_rows_area, titled_area};
 use crate::sample::{key_rows, note, MenuId, SidebarRow, Tone, PICKER_FOOTER};
 
 const KEYS_FOOTNOTE: &str = "Sample bindings to react to. Switch sets from the jump bar.";
@@ -44,8 +44,7 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
         if focused {
             buf.set_style(buf.area, Style::new().fg(theme::FAINT));
         }
-        let widest = app.layer_widest(layer);
-        let rect = layer_rect(layer.kind, area, depth as u16, focused, widest);
+        let rect = app.layer_rect(layer, area, depth as u16, focused);
         Clear.render(rect, buf);
         buf.set_style(rect, Style::new().fg(theme::DEFAULT).bg(theme::BG));
         match layer.kind {
