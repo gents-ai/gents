@@ -212,12 +212,26 @@ where
             Ok(processed) => processed,
             Err(error) => {
                 drop(stream);
-                return Err(match flush_failure {
+                let base_error = match flush_failure {
                     Some(flush_error) => error.context(format!(
                         "retaining the received stream item after a flush failed: {flush_error:#}"
                     )),
                     None => error,
-                });
+                };
+                if gents_store::config_client::is_transient_store_failure_in(base_error.as_ref()) {
+                    if let Err(retention_error) = processor
+                        .persist_received_partial_turn(
+                            "persist received assistant turn after transient store failure",
+                        )
+                        .await
+                        .map_err(processor_failure)
+                    {
+                        return Err(retention_error.context(format!(
+                            "retaining received output after transient store failure: {base_error:#}"
+                        )));
+                    }
+                }
+                return Err(base_error);
             }
         };
         if let Some(error) = flush_failure {
@@ -361,6 +375,11 @@ async fn finish_inference_stream(
             }
             Some((gents_loop::error::LoopVerdict::ConfigurationUnavailable, _)) => {
                 return Ok(HandleRequestOutcome::ConfigurationUnavailable(
+                    anyhow::Error::new(error).context("agent stream failed"),
+                ));
+            }
+            _ if gents_store::config_client::is_transient_store_failure_in(&error) => {
+                return Ok(HandleRequestOutcome::StoreUnavailable(
                     anyhow::Error::new(error).context("agent stream failed"),
                 ));
             }
