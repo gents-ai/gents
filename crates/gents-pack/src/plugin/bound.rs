@@ -1,15 +1,41 @@
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
+use gents_store::local::file_lock::FileLock;
 
 use crate::pack::BindAccess;
 
 const PRIVATE_ROOT: &str = ".gents-bind";
 
 const STALE: Duration = Duration::from_secs(24 * 60 * 60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SweepDecision {
+    Keep,
+    Remove,
+}
+
+fn sweep_decision(older_than_threshold: bool, owner_alive: bool) -> SweepDecision {
+    match (owner_alive, older_than_threshold) {
+        (true, _) | (false, false) => SweepDecision::Keep,
+        (false, true) => SweepDecision::Remove,
+    }
+}
+
+#[derive(Debug)]
+struct PrivateBinding {
+    _lock: FileLock,
+    _dir: tempfile::TempDir,
+}
+
+impl PrivateBinding {
+    fn path(&self) -> &Path {
+        self._dir.path()
+    }
+}
 
 /// The approval a bound directory was shared under, rechecked before each
 /// use because it can outlive an approval wait or a plugin host round.
@@ -31,7 +57,7 @@ pub struct BoundDir {
     original: PathBuf,
     access: BindAccess,
     consent: Option<Arc<dyn InvocationConsent>>,
-    _private: Option<Arc<tempfile::TempDir>>,
+    _private: Option<Arc<PrivateBinding>>,
 }
 
 impl BoundDir {
@@ -350,7 +376,7 @@ fn link_roots(file: &Path) -> Vec<PathBuf> {
     roots
 }
 
-fn private_folder(root: &Path) -> Result<tempfile::TempDir> {
+fn private_folder(root: &Path) -> Result<PrivateBinding> {
     let shared = root.join(PRIVATE_ROOT);
     #[cfg(unix)]
     let create = {
@@ -381,10 +407,29 @@ fn private_folder(root: &Path) -> Result<tempfile::TempDir> {
         );
     }
     sweep(&shared);
-    tempfile::Builder::new()
+    let dir = tempfile::Builder::new()
         .prefix("b-")
         .tempdir_in(&shared)
-        .with_context(|| format!("creating a private folder in {}", shared.display()))
+        .with_context(|| format!("creating a private folder in {}", shared.display()))?;
+    let name = dir
+        .path()
+        .file_name()
+        .and_then(|name| name.to_str())
+        .context("private bind folder has no UTF-8 name")?;
+    let lock_path = bind_lock_path(&shared, name);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .with_context(|| format!("creating {}", lock_path.display()))?;
+    let lock =
+        FileLock::exclusive(file).with_context(|| format!("locking {}", lock_path.display()))?;
+    Ok(PrivateBinding {
+        _lock: lock,
+        _dir: dir,
+    })
 }
 
 fn sweep(shared: &Path) {
@@ -393,14 +438,56 @@ fn sweep(shared: &Path) {
     };
     let now = SystemTime::now();
     for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if !kind.is_dir() || !name.starts_with("b-") {
+            continue;
+        }
         let old = entry
             .metadata()
             .and_then(|meta| meta.modified())
             .is_ok_and(|modified| now.duration_since(modified).is_ok_and(|age| age > STALE));
-        if old {
-            if let Err(error) = std::fs::remove_dir_all(entry.path()) {
-                tracing::debug!(%error, "could not remove a stale plugin bind folder");
+        if sweep_decision(old, bind_lock_held(shared, &name)) != SweepDecision::Remove {
+            continue;
+        }
+        if let Err(error) = std::fs::remove_dir_all(entry.path()) {
+            tracing::debug!(%error, "could not remove a stale plugin bind folder");
+            continue;
+        }
+        if let Err(error) = std::fs::remove_file(bind_lock_path(shared, &name)) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                tracing::debug!(%error, "could not remove a stale plugin bind lock");
             }
+        }
+    }
+}
+
+fn bind_lock_path(shared: &Path, name: &str) -> PathBuf {
+    shared.join(format!(".{name}.lock"))
+}
+
+fn bind_lock_held(shared: &Path, name: &str) -> bool {
+    let path = bind_lock_path(shared, name);
+    let Ok(file) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+    else {
+        return false;
+    };
+    match FileLock::try_exclusive(file) {
+        Ok(lock) => {
+            drop(lock);
+            false
+        }
+        Err(TryLockError::WouldBlock) => true,
+        Err(TryLockError::Error(error)) => {
+            tracing::debug!(%error, "could not inspect a plugin bind lock; keeping its folder");
+            true
         }
     }
 }
