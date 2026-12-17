@@ -10,6 +10,7 @@ import { resolveTargets } from "./resolveTargets.js";
 
 export type PersistBackendOptions = {
   name: string;
+  profileName: string;
   providerKind: BackendProviderKind;
   endpoint: string;
   modelName: string;
@@ -32,12 +33,16 @@ export async function persistInferenceBackend({
   if (!targets.profile || !targets.backend) {
     throw new Error(targets.error ?? "Inference target binding is unavailable");
   }
+  const profileName = options.profileName.trim();
+  if (!profileName) throw new Error("Profile name is required");
+  const backendId = targets.backend.backendId;
+  const profileId = targets.profile.profile_id;
   await onPatchConfigComponents({
     nodeDid: deployment.nodeDid,
     patches: [
       {
         collection: "InferenceBackend",
-        id: targets.backend.backendId,
+        id: backendId,
         changes: {
           name: options.name,
           provider_kind: options.providerKind,
@@ -49,9 +54,13 @@ export async function persistInferenceBackend({
       },
       {
         collection: "InferenceProfile",
-        id: targets.profile.profile_id,
-        changes: { model_name: options.modelName },
+        id: profileId,
+        changes: {
+          display_name: profileName,
+          model_name: options.modelName,
+        },
       },
     ],
   });
+  return { backendId, profileId };
 }

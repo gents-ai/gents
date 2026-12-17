@@ -138,4 +138,27 @@ def durableReduction : Family DurableReductionInput DurableReductionOutput where
       i.titleCites
     { outcome := row.outcome, durableAfter := row.durableAfter, consumed := row.consumed }
 
+deriving instance Lean.ToJson for CompactionStage, CompactionPersistFailure,
+  CompactionFallbackDecision
+
+structure CompactionPersistFallbackInput where
+  stage : CompactionStage
+  failure : CompactionPersistFailure
+  attempt : Nat
+  inputFitsHardWindow : Bool
+  deriving Lean.ToJson
+
+@[conformance_family]
+def compactionPersistFallback :
+    Family CompactionPersistFallbackInput CompactionFallbackDecision where
+  inputs :=
+    [CompactionStage.compactor, .persist].flatMap fun stage =>
+      [CompactionPersistFailure.transientUncommitted, .transientUnknownOutcome, .permanent].flatMap
+        fun failure =>
+          (List.range (defaultPersistRetries + 2)).flatMap fun attempt =>
+            [false, true].map fun inputFitsHardWindow =>
+              { stage, failure, attempt, inputFitsHardWindow }
+  model := fun i =>
+    decideCompactionPersistFallback i.stage i.failure i.attempt i.inputFitsHardWindow
+
 end Conformance.ContractCases

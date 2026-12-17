@@ -26,6 +26,13 @@ export type InferenceSetupSettings = {
   maxConcurrent: string;
 };
 
+export function defaultInferenceProfileName(
+  backendName: string,
+  modelName: string,
+): string {
+  return `${backendName.trim()} · ${modelName.trim()}`;
+}
+
 export function buildInferenceSetupPlan({
   deployment,
   provider,
@@ -36,6 +43,7 @@ export function buildInferenceSetupPlan({
   model,
   recommendation,
   settings,
+  profileName,
   purpose = "onboarding",
 }: {
   deployment: NodeView;
@@ -47,8 +55,13 @@ export function buildInferenceSetupPlan({
   model: string;
   recommendation: InferenceModelRecommendation;
   settings: InferenceSetupSettings;
+  profileName?: string;
   purpose?: "onboarding" | "add-backend" | "select-model";
-}): { document: NodeExportConfig; profileId: string; defaultAgentDid: string | null } {
+}): {
+  document: NodeExportConfig;
+  profileId: string;
+  defaultAgentDid: string | null;
+} {
   const addingBackend = purpose === "add-backend";
   const normalizedEndpoint = (endpoint: string | null) =>
     endpoint?.trim().replace(/\/+$/, "") ?? "";
@@ -99,6 +112,10 @@ export function buildInferenceSetupPlan({
   const shouldRebindDefault =
     purpose === "select-model" ||
     shouldRebindSetupDefault(deployment, addingExtra);
+  const resolvedProfileName =
+    profileName?.trim() ||
+    (purpose === "select-model" ? existingProfile?.display_name?.trim() : "") ||
+    defaultInferenceProfileName(discovery.backendName, model);
   const agentConfigs = (addingBackend ? [] : deployment.agentConfigs)
     .filter((agent) =>
       purpose === "select-model"
@@ -142,7 +159,7 @@ export function buildInferenceSetupPlan({
           ...existingProfile,
           node_did: deployment.nodeDid,
           profile_id: profileId,
-          display_name: discovery.backendName,
+          display_name: resolvedProfileName,
           backend_id: backendId,
           model_name: model.trim(),
           reasoning_effort: settings.reasoningEffort || null,

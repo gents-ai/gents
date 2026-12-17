@@ -1,6 +1,10 @@
+#[cfg(feature = "embedded-node")]
 use defra_node::Node;
-use gents_protocol::schemas::{identity_policy_resource, BuiltInPolicy, HomePolicyIds};
+#[cfg(feature = "embedded-node")]
+use gents_protocol::schemas::BuiltInPolicy;
+use gents_protocol::schemas::{identity_policy_resource, HomePolicyIds};
 
+#[cfg(feature = "embedded-node")]
 use super::{BaselineCollection, SchemaError};
 
 /// The account and object IDs selected during household admission. Installation
@@ -14,6 +18,7 @@ pub struct SharedTransportHome {
     pub device_node: String,
 }
 
+#[cfg(feature = "http-server")]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum HostAdmissionError {
     #[error("missing host identity")]
@@ -30,6 +35,7 @@ pub(crate) enum HostAdmissionError {
     Registration(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+#[cfg(feature = "http-server")]
 impl SharedTransportHome {
     pub(crate) async fn create_host(
         node: &std::sync::Arc<Node>,
@@ -98,6 +104,7 @@ pub(super) const ADMISSION_COLLECTIONS: [&str; 2] = [
 
 /// Install only the collections needed to create signed device registrations
 /// and their group before the account can register transport collections.
+#[cfg(feature = "http-server")]
 pub(crate) async fn ensure_admission_schema(node: &Node) -> Result<(), SchemaError> {
     let ids = crate::local::document_acp::node_policy_ids(node);
     let catalog = super::runtime_catalog(ids);
@@ -134,6 +141,7 @@ pub(super) fn resource(ids: &HomePolicyIds, collection: &str) -> Option<&'static
 
 /// Recheck every installed collection against its certified registration before
 /// serving a reopened shared home. This path must not recreate a withdrawn grant.
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn verify_installed_transport(node: &Node) -> Result<(), SchemaError> {
     let ids = crate::local::document_acp::node_policy_ids(node);
     for entry in super::runtime_catalog(ids).baseline {
@@ -151,6 +159,7 @@ pub(crate) async fn verify_installed_transport(node: &Node) -> Result<(), Schema
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) async fn verify(
     node: &Node,
     entry: &BaselineCollection<'_>,

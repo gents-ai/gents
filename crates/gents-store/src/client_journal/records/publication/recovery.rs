@@ -1,8 +1,7 @@
-use std::sync::Arc;
-
 use anyhow::{bail, ensure, Result};
 
 use super::{lookup, replace, Record};
+use crate::client_journal::store::ClientJournalStore;
 use crate::config_client::host_grant::HostCredential;
 use crate::config_client::{
     recovery_disposition, ConfigAccess, ConfigRelationshipGrant, HostReading, PublicationStage,
@@ -24,16 +23,16 @@ pub enum HostRecoveryError {
 /// Settle `client`'s retained publication of `agent_did` on `node_did`
 /// before it publishes again (`Identity.ClientAgentJournal.recoveryDisposition`).
 pub async fn ensure_recovered(
-    node: &Arc<defra_node::Node>,
+    store: &ClientJournalStore,
     access: &ConfigAccess,
     client: &str,
     node_did: &str,
     agent_did: &str,
 ) -> Result<()> {
-    super::super::require_client_signer(node, client)?;
+    super::super::require_client_signer(store, client)?;
     let actor_matches = access.actor_did().as_deref() == Some(client);
     ensure!(actor_matches, "Agent publication actor changed");
-    let record = lookup(node, client, node_did, agent_did).await?;
+    let record = lookup(store, client, node_did, agent_did).await?;
     let binding_matches = record.as_ref().is_some_and(|record| {
         record.journal.client == client
             && record.journal.node_did == node_did
@@ -71,12 +70,12 @@ pub async fn ensure_recovered(
                 .host_credential
                 .clone()
                 .filter(|_| token_valid);
-            resend(node, access, client, record, token_valid, credential).await
+            resend(store, access, client, record, token_valid, credential).await
         }
         RecoveryDisposition::ObservedHost | RecoveryDisposition::SupersededHost => {
             let mut next = record.clone();
             next.journal.observe_host(reading);
-            replace(node, &[record], &[next]).await
+            replace(store, &[record], &[next]).await
         }
         RecoveryDisposition::AbsentHost => Err(HostRecoveryError::NotPlaced {
             agent_did: agent_did.to_owned(),
@@ -90,7 +89,7 @@ pub async fn ensure_recovered(
 /// Send the `host` grant again: a pending one only under its retained
 /// delegation, which the provider applies once.
 async fn resend(
-    node: &Arc<defra_node::Node>,
+    store: &ClientJournalStore,
     access: &ConfigAccess,
     client: &str,
     record: Record,
@@ -108,7 +107,7 @@ async fn resend(
         "Agent {} host grant cannot be sent again",
         record.journal.agent_did
     );
-    replace(node, &[record], std::slice::from_ref(&next)).await?;
+    replace(store, &[record], std::slice::from_ref(&next)).await?;
     next.journal.dispatch(PublicationStage::Host);
     let sent = next.clone();
     match (&next.host, &credential) {
@@ -123,7 +122,7 @@ async fn resend(
     }
     next.journal
         .finish_attempt(PublicationStage::Host, true, false);
-    replace(node, &[sent], &[next]).await
+    replace(store, &[sent], &[next]).await
 }
 
 /// What the Agent's `host` relationships show of this publication's Node.

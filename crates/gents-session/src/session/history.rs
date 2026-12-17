@@ -16,6 +16,7 @@ pub fn sequence_message_key(
     )
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_history(
     node: &EmbeddedNode,
     session_id: &str,
@@ -45,6 +46,7 @@ pub async fn load_history_with_access(
     .collect())
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn load_history_through_sequence(
     node: &EmbeddedNode,
     session_id: &str,
@@ -67,6 +69,7 @@ pub(crate) async fn load_history_through_sequence(
     .collect())
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_sequenced_history_for_request(
     node: &std::sync::Arc<EmbeddedNode>,
     request: &gents_protocol::row::AgentRequest,
@@ -94,6 +97,7 @@ pub async fn load_sequenced_history_for_request(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn resumed_request_has_published_input(
     node: &std::sync::Arc<EmbeddedNode>,
     request: &gents_protocol::row::AgentRequest,
@@ -137,6 +141,7 @@ pub async fn resumed_request_has_published_input(
     Ok(true)
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn retry_has_published_input(
     node: &std::sync::Arc<EmbeddedNode>,
     request: &gents_protocol::row::AgentRequest,
@@ -248,6 +253,7 @@ pub async fn retry_has_published_input(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn load_sequenced_history_projection(
     node: &EmbeddedNode,
     session_id: &str,

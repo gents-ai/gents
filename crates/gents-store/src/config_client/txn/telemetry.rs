@@ -12,6 +12,7 @@ use crate::config_client::write_telemetry::{
 pub(super) fn backend_for_access(access: &ConfigAccess) -> WriteBackend {
     match access.write_route() {
         WriteRoute::Http(_) => WriteBackend::Http,
+        #[cfg(feature = "embedded-node")]
         WriteRoute::Local(_) => WriteBackend::Embedded,
     }
 }

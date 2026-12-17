@@ -379,9 +379,9 @@ pub async fn discover_models(
                 .bearer_auth(&credential.access_token)
                 .header(
                     "anthropic-version",
-                    crate::clients::claude_messages::ANTHROPIC_VERSION,
+                    gents_claude::profile::ANTHROPIC_VERSION,
                 )
-                .header("anthropic-beta", crate::clients::claude_messages::OAUTH_BETA)
+                .header("anthropic-beta", gents_claude::betas::OAUTH)
                 .query(&[("limit", "100")]);
         } else if kind == BackendProviderKind::AnthropicApiKey {
             if let Some(api_key) = api_key {
@@ -390,7 +390,7 @@ pub async fn discover_models(
             request = request
                 .header(
                     "anthropic-version",
-                    crate::clients::claude_messages::ANTHROPIC_VERSION,
+                    gents_claude::profile::ANTHROPIC_VERSION,
                 )
                 .query(&[("limit", "100")]);
         } else if let Some(api_key) = api_key {

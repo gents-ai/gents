@@ -30,6 +30,7 @@ pub enum IdentityError {
     },
     #[error("agent key derivation requested an invalid output length")]
     AgentDerivationLength,
+    #[cfg(feature = "embedded-node")]
     #[error("constructing validated Agent block signer")]
     AgentBlockSigner(#[source] defra_node::Error),
     #[error(transparent)]

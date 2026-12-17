@@ -2,6 +2,11 @@
 //!
 //! Lean models live in `crates/gents/proofs/Proofs/Inference/`; test fixtures live in `src/test_support/` (`test-fixtures`).
 
+#![cfg_attr(
+    not(feature = "embedded-node"),
+    allow(dead_code, unused_imports, irrefutable_let_patterns)
+)]
+
 pub mod accounts;
 pub mod admission;
 pub mod auth;
@@ -11,6 +16,7 @@ pub mod clients;
 pub mod compaction;
 pub mod connection_fingerprint;
 pub mod inference_observation;
+#[cfg(feature = "provider-clients")]
 pub mod llm;
 pub mod operations;
 pub mod profile_switch;

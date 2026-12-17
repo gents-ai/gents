@@ -6,16 +6,20 @@ use super::user_write::Verdict;
 
 mod access;
 mod client;
+#[cfg(feature = "embedded-node")]
 mod pass;
 
+#[cfg(feature = "embedded-node")]
+pub use access::serve_await;
 pub use access::{
-    dependent_step, observed_grant, serve_await, DependentStep, GrantWait, OwedAccessTicket,
-    OwnGrantError, OWN_GRANT_DEADLINE,
+    dependent_step, observed_grant, DependentStep, GrantWait, OwedAccessTicket, OwnGrantError,
+    OWN_GRANT_DEADLINE,
 };
 
 pub use client::{
     settle_owed_while_online, spawn_settlement, EndpointPass, OwedPass, OwedSettlementFailed,
 };
+#[cfg(feature = "embedded-node")]
 pub use pass::{settle_pass, OwedPassError};
 
 /// `Identity.OwedRegistration.retrySeconds`.

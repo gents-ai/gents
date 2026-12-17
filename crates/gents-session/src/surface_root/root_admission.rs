@@ -264,6 +264,7 @@ pub fn tool_root_refusal<'a>(
 }
 
 impl RootExecutionGuard {
+    #[cfg(feature = "embedded-node")]
     pub async fn validate(
         &self,
         node: &std::sync::Arc<defra_node::Node>,
@@ -798,6 +799,7 @@ pub fn reader_grant_step_for(
     })
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_workspace_root_policy(
     node: &defra_node::Node,
     ceiling_root: Option<&Path>,
@@ -831,6 +833,7 @@ pub async fn load_workspace_root_policy(
 /// Read-only startup check that the configured host tool root (the process
 /// ceiling) is covered by a WorkspaceRoot published for this Node. A mismatch
 /// is reported with the operator's fix; nothing is written here.
+#[cfg(feature = "embedded-node")]
 pub async fn ensure_configured_root_published(
     node: &defra_node::Node,
     configured_root: &Path,
@@ -843,6 +846,7 @@ pub async fn ensure_configured_root_published(
 /// tool root while a WorkspaceRoot published for this Node still covers it.
 /// Refuses to launch when no operator tool root is configured (never falls back
 /// to the daemon process's working directory).
+#[cfg(feature = "embedded-node")]
 pub async fn node_command_root(
     node: &defra_node::Node,
     ceiling_root: Option<&Path>,

@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::session::{AgentSession, SessionArchiveOutcome, SessionArchiveReceipt};
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
@@ -64,6 +65,7 @@ pub async fn set_session_archived_on(
     );
     let now = chrono::Utc::now().to_rfc3339();
     match access {
+        #[cfg(feature = "embedded-node")]
         ConfigAccess::Local(local) => {
             let selected = ConfigAccess::local_with_optional_agent_signer(
                 Arc::clone(local.node()),
@@ -86,6 +88,7 @@ pub async fn set_session_archived_on(
                 .await
         }
         ConfigAccess::Graphql(_) => {
+            let _ = actor;
             // The callback re-reads the session and fences on its archive revision, so
             // a confirmed conflict is rebuilt and a concurrent archive reports Conflict.
             access

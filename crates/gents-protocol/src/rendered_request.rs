@@ -378,6 +378,9 @@ pub enum ContextCompactionReason {
     ProviderViewRepaired,
     /// This completion loop had no per-turn compactor.
     CompactorUnavailable,
+    /// Threshold-triggered compaction hit a transient store error on persistence
+    /// and fell back to dispatching the uncompacted input within the hard window.
+    PersistFallback,
 }
 
 /// Token-estimate components for the exact provider-wire request that was

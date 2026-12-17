@@ -323,7 +323,11 @@ pub async fn build_session_snapshot_for_node(
         .map(|node_did| crate::snapshot::node_reads(core, node_did))
         .transpose()
         .expect("routed runtime reads")
-        .unwrap_or_else(|| ConfigAccess::local(core.node_arc()));
+        .unwrap_or_else(|| {
+            ConfigAccess::Graphql(gents_store::config_client::GraphqlEndpoint::anonymous(
+                "http://127.0.0.1:1/api/v0/graphql",
+            ))
+        });
     build_session_snapshot_for_node_with_transcript(
         core,
         &access,

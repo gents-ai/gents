@@ -1,9 +1,11 @@
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use serde_json::{json, Value};
 
 use super::*;
 
+#[cfg(feature = "embedded-node")]
 pub fn runtime_credential_access(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
@@ -34,6 +36,7 @@ pub(super) async fn lookup_oauth_credential_by_id_on(
         .transpose()
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn list_oauth_credentials(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
@@ -59,6 +62,7 @@ pub async fn list_oauth_credentials_on(
     Ok(rows)
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn lookup_oauth_credential_by_doc_id(
     node: &std::sync::Arc<EmbeddedNode>,
     doc_id: &str,
@@ -76,6 +80,7 @@ pub async fn lookup_oauth_credential_by_doc_id(
         .transpose()
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn upsert_oauth_credential(
     node: &std::sync::Arc<EmbeddedNode>,
     credential: &OAuthCredential,

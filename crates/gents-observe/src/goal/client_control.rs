@@ -61,109 +61,119 @@ pub(crate) async fn attach_client_goal_graphs(
     command: &SessionGoalControl,
     prepared: &mut PreparedGoalControl,
 ) -> Result<Result<(), String>> {
-    let PreparedGoalControl::Create {
-        request,
-        replacement,
-        client_graphs,
-        ..
-    } = prepared
-    else {
-        return Ok(Err("native Goal graphs require a creation".into()));
-    };
-    let Some(evidence) = command.native_evidence.as_ref() else {
-        return Ok(Err("goal creation has no native graph evidence".into()));
-    };
-    if replacement.is_some() {
-        if let Err(refusal) = txn.admit_stored_user_write(
-            &command.requester_did,
-            gents_store::config_client::user_write::WriteKind::Delete,
-        ) {
+    #[cfg(not(feature = "embedded-node"))]
+    {
+        let _ = (txn, command, prepared);
+        Err(gents_store::config_client::ConfigClientError::EmbeddedAccessRequired.into())
+    }
+    #[cfg(feature = "embedded-node")]
+    {
+        let PreparedGoalControl::Create {
+            request,
+            replacement,
+            client_graphs,
+            ..
+        } = prepared
+        else {
+            return Ok(Err("native Goal graphs require a creation".into()));
+        };
+        let Some(evidence) = command.native_evidence.as_ref() else {
+            return Ok(Err("goal creation has no native graph evidence".into()));
+        };
+        if replacement.is_some() {
+            if let Err(refusal) = txn.admit_stored_user_write(
+                &command.requester_did,
+                gents_store::config_client::user_write::WriteKind::Delete,
+            ) {
+                return Ok(Err(refused(refusal)));
+            }
+        }
+        if txn.managed_agent_signer().is_none()
+            || txn.actor_did() != Some(command.agent_did.as_str())
+            || request.admission.signer_did != command.requester_did
+            || request.agent_did != command.agent_did
+            || request.agent_doc_id.as_deref() != Some(command.agent_doc_id.as_str())
+            || request.session_doc_id != command.session_doc_id
+            || command.initial_request.as_deref() != Some(request.as_ref())
+        {
+            return Ok(Err("goal creation actor or physical targets differ".into()));
+        }
+        let input = gents_store::config_client::client_request_input(request)?;
+        let ids = txn.home_policy_ids().await?;
+        let graph = match gents_store::config_client::verify_request_evidence(
+            input,
+            evidence.request.clone(),
+            ids,
+        )
+        .await
+        {
+            Ok(graph) if graph.signer_did() == command.requester_did => std::sync::Arc::new(graph),
+            Ok(_)
+            | Err(
+                gents_store::config_client::ConfigClientError::ClientAgentGraph(_)
+                | gents_store::config_client::ConfigClientError::Json(_),
+            ) => return Ok(Err("invalid native goal request evidence".into())),
+            Err(error) => return Err(error.into()),
+        };
+        if let Err(refusal) =
+            txn.admit_stored_user_create(request, graph.doc_id(), &evidence.request_credentials)?
+        {
             return Ok(Err(refused(refusal)));
         }
-    }
-    if txn.managed_agent_signer().is_none()
-        || txn.actor_did() != Some(command.agent_did.as_str())
-        || request.admission.signer_did != command.requester_did
-        || request.agent_did != command.agent_did
-        || request.agent_doc_id.as_deref() != Some(command.agent_doc_id.as_str())
-        || request.session_doc_id != command.session_doc_id
-        || command.initial_request.as_deref() != Some(request.as_ref())
-    {
-        return Ok(Err("goal creation actor or physical targets differ".into()));
-    }
-    let input = gents_store::config_client::client_request_input(request)?;
-    let ids = txn.home_policy_ids().await?;
-    let graph = match gents_store::config_client::verify_request_evidence(
-        input,
-        evidence.request.clone(),
-        ids,
-    )
-    .await
-    {
-        Ok(graph) if graph.signer_did() == command.requester_did => std::sync::Arc::new(graph),
-        Ok(_)
-        | Err(
-            gents_store::config_client::ConfigClientError::ClientAgentGraph(_)
-            | gents_store::config_client::ConfigClientError::Json(_),
-        ) => return Ok(Err("invalid native goal request evidence".into())),
-        Err(error) => return Err(error.into()),
-    };
-    if let Err(refusal) =
-        txn.admit_stored_user_create(request, graph.doc_id(), &evidence.request_credentials)?
-    {
-        return Ok(Err(refused(refusal)));
-    }
-    let deletion = match (replacement, evidence.replacement_delete.as_ref()) {
-        (None, None) => None,
-        (Some((prior, _)), Some(evidence)) => {
-            let subject = ::identity::Did::new(&command.requester_did)?;
-            let allowed = txn
-                .actor_holds_document_permission(
-                    &subject,
-                    "Goal",
-                    std::slice::from_ref(&prior.doc_id),
-                    defra_node::DocumentAccessMode::Named {
-                        permission: "delete".into(),
-                        node_permission: acp::nac::NodePermission::DocumentDelete,
-                    },
-                )
-                .await?;
-            if !allowed {
-                return Ok(Err("permission denied or goal unavailable".into()));
-            }
-            let graph = match gents_store::config_client::verify_goal_delete_evidence(
-                txn,
-                &prior.doc_id,
-                evidence.clone(),
-            )
-            .await
-            {
-                Ok(graph)
-                    if graph.signer_did() == command.requester_did
-                        && graph.doc_id() == prior.doc_id =>
-                {
-                    graph
+        let deletion = match (replacement, evidence.replacement_delete.as_ref()) {
+            (None, None) => None,
+            (Some((prior, _)), Some(evidence)) => {
+                let subject = ::identity::Did::new(&command.requester_did)?;
+                let allowed = txn
+                    .actor_holds_document_permission(
+                        &subject,
+                        "Goal",
+                        std::slice::from_ref(&prior.doc_id),
+                        defra_node::DocumentAccessMode::Named {
+                            permission: "delete".into(),
+                            node_permission: acp::nac::NodePermission::DocumentDelete,
+                        },
+                    )
+                    .await?;
+                if !allowed {
+                    return Ok(Err("permission denied or goal unavailable".into()));
                 }
-                Ok(_)
-                | Err(
-                    gents_store::config_client::ConfigClientError::ClientVerifiedMutationGraph(_)
-                    | gents_store::config_client::ConfigClientError::Json(_),
-                ) => return Ok(Err("invalid or stale native goal deletion evidence".into())),
-                Err(error) => return Err(error.into()),
-            };
-            Some(std::sync::Arc::new(graph))
-        }
-        _ => {
-            return Ok(Err(
-                "goal replacement evidence does not match its target".into()
-            ))
-        }
-    };
-    *client_graphs = Some(GoalClientGraphs {
-        request: graph,
-        replacement_delete: deletion,
-    });
-    Ok(Ok(()))
+                let graph = match gents_store::config_client::verify_goal_delete_evidence(
+                    txn,
+                    &prior.doc_id,
+                    evidence.clone(),
+                )
+                .await
+                {
+                    Ok(graph)
+                        if graph.signer_did() == command.requester_did
+                            && graph.doc_id() == prior.doc_id =>
+                    {
+                        graph
+                    }
+                    Ok(_)
+                    | Err(
+                        gents_store::config_client::ConfigClientError::ClientVerifiedMutationGraph(
+                            _,
+                        )
+                        | gents_store::config_client::ConfigClientError::Json(_),
+                    ) => return Ok(Err("invalid or stale native goal deletion evidence".into())),
+                    Err(error) => return Err(error.into()),
+                };
+                Some(std::sync::Arc::new(graph))
+            }
+            _ => {
+                return Ok(Err(
+                    "goal replacement evidence does not match its target".into()
+                ))
+            }
+        };
+        *client_graphs = Some(GoalClientGraphs {
+            request: graph,
+            replacement_delete: deletion,
+        });
+        Ok(Ok(()))
+    }
 }
 
 fn refused(refusal: gents_store::config_client::user_write::UserWriteRefusal) -> String {
@@ -453,16 +463,27 @@ pub(crate) async fn stage_goal_control(
             .await?;
             if let Some((prior, _)) = &replacement {
                 if let Some(graphs) = client_graphs.as_ref() {
-                    let graph = graphs
-                        .replacement_delete
-                        .as_ref()
-                        .context("verified replacement lacks its native deletion")?;
-                    txn.delete_verified_configuration_document(
-                        gents_protocol::schemas::GOAL_NAME,
-                        &prior.doc_id,
-                        graph.clone(),
-                    )
-                    .await?;
+                    #[cfg(feature = "embedded-node")]
+                    {
+                        let graph = graphs
+                            .replacement_delete
+                            .as_ref()
+                            .context("verified replacement lacks its native deletion")?;
+                        txn.delete_verified_configuration_document(
+                            gents_protocol::schemas::GOAL_NAME,
+                            &prior.doc_id,
+                            graph.clone(),
+                        )
+                        .await?;
+                    }
+                    #[cfg(not(feature = "embedded-node"))]
+                    {
+                        let _ = graphs;
+                        return Err(
+                            gents_store::config_client::ConfigClientError::EmbeddedAccessRequired
+                                .into(),
+                        );
+                    }
                 } else {
                     txn.delete_configuration_document(
                         gents_protocol::schemas::GOAL_NAME,

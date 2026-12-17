@@ -102,9 +102,22 @@ export function InferencePanel({
         provider={adding}
         nodeDid={deployment.nodeDid}
         onCancel={() => leave(here, models)}
-        onDone={() => {
+        onDone={(snapshot) => {
+          const next = snapshot.client?.deployments.find(
+            (candidate) => candidate.nodeDid === deployment.nodeDid,
+          );
+          const knownProfiles = new Set(
+            deployment.inferenceProfiles.map((profile) => profile.profile_id),
+          );
+          const savedProfile = next?.inferenceProfiles.find(
+            (profile) => !knownProfiles.has(profile.profile_id),
+          );
           leave(here, models);
-          toast("Backend connected. Add a profile under it to use it.");
+          toast(
+            savedProfile
+              ? `Saved profile ${savedProfile.display_name ?? savedProfile.profile_id} · ${savedProfile.model_name}`
+              : "Backend connected.",
+          );
           void reload();
         }}
       />

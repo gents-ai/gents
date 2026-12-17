@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::output::{MessagePublication, MessageRole, OutputOutcome, OutputSource};
 use std::collections::BTreeSet;
@@ -46,6 +47,7 @@ pub struct SequencedMessageFilter<'a> {
     pub replay_profile: Option<gents_loop::provider_input::ProviderInputProfile>,
 }
 
+#[cfg(feature = "embedded-node")]
 pub(in crate::session) async fn load_sequenced_messages(
     node: &EmbeddedNode,
     session_id: &str,

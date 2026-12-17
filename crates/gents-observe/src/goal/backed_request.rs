@@ -370,6 +370,7 @@ pub(crate) async fn stage_goal_backed_request_with_identity_in_txn(
     })
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn submit_goal_backed_request_with_identity(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: ::identity::Did,

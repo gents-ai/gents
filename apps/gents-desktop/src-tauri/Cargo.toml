@@ -37,7 +37,7 @@ clap = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 defra-p2p-adapter = { workspace = true, optional = true }
 gents = { path = "../../../crates/gents", optional = true }
-gents-store = { workspace = true }
+gents-store = { path = "../../../crates/gents-store", default-features = false }
 gents-documents = { workspace = true, optional = true }
 gents-inference = { workspace = true, optional = true }
 gents-p2p = { workspace = true, optional = true }
@@ -121,7 +121,6 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 nuclei.workspace = true
-workers.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Android has no system OpenSSL for native-tls (reached through vera's

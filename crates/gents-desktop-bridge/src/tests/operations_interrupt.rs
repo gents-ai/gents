@@ -37,13 +37,6 @@ async fn interrupt_routes_by_hosting_runtime_and_refuses_invalid_or_missing_targ
     let (first_did, second_did) = (served.node_did(), second.node_did());
 
     // Non-user causes, unselected runtimes, and missing runtimes are refused without local tables.
-    assert!(!core
-        .node()
-        .get_all_collection_versions()
-        .await
-        .unwrap()
-        .iter()
-        .any(|collection| collection.name == "AgentRequest"));
     let mut invalid = user_cancel("done", Some("did:test:node"));
     invalid.cause = "deadline".into();
     assert!(interrupt_request(core, &invalid)

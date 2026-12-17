@@ -183,6 +183,7 @@ impl Registry {
         })
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(crate) fn for_node(
         node: &defra_node::Node,
         point: &'static str,

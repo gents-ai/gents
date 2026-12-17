@@ -1,6 +1,10 @@
+#[cfg(feature = "embedded-node")]
 use serde_json::Value;
 
-use super::{ConfigApplyTxn, ConfigClientError};
+#[cfg(feature = "embedded-node")]
+use super::ConfigApplyTxn;
+use super::ConfigClientError;
+#[cfg(feature = "embedded-node")]
 use crate::graphql::escape_graphql_string;
 
 #[derive(Debug, thiserror::Error)]
@@ -15,6 +19,7 @@ pub enum RuntimeHopCapError {
     Decode,
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) fn runtime_hop_cap_query(node_did: &str) -> String {
     format!(
         r#"{{ Node(filter: {{ node_did: {{ _eq: "{}" }} }}, limit: 2) {{ _docID max_request_hop }} }}"#,
@@ -22,6 +27,7 @@ pub(super) fn runtime_hop_cap_query(node_did: &str) -> String {
     )
 }
 
+#[cfg(feature = "embedded-node")]
 impl ConfigApplyTxn<'_> {
     /// The runtime Node's `max_request_hop` as the bound runtime uses it on
     /// this Agent transaction's snapshot. The Agent's own Node visibility does

@@ -258,6 +258,7 @@ impl ObservedGoalAgent {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn observe_goal_agent(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,

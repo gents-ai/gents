@@ -162,7 +162,7 @@ fn goal_creation_claim_query(creation_key: String, session_doc_id: &str) -> Stri
 }
 
 fn goal_creation_claim_fingerprint(
-    response: &defra_node::QueryResponse,
+    response: &query::QueryResponse,
 ) -> Result<Option<GoalCreationFingerprint>> {
     #[derive(Deserialize)]
     struct ClaimRow {
@@ -587,6 +587,7 @@ pub async fn create_goal_for_session_from_access(
 
 /// The goal-tool creation. The model's Goal has no Task, so it keeps the
 /// default `GoalLimits`.
+#[cfg(feature = "embedded-node")]
 pub async fn create_goal_for_request_from_access(
     node: &std::sync::Arc<EmbeddedNode>,
     access: Option<&gents_store::config_client::ConfigAccess>,
@@ -864,26 +865,34 @@ async fn refresh_created_goal_observation(
     session_id: &str,
     requester_did: Option<&str>,
 ) {
-    let (Some(node), Some(signer)) = (access.local_node(), access.managed_agent_signer()) else {
-        return;
-    };
-    if node.node_identity_did() != Some(node_did) {
-        return;
-    }
-    if let Err(error) = super::observation::project_session_goal_for_agent(
-        node,
-        node_did,
-        &signer,
-        session_id,
-        requester_did,
-    )
-    .await
+    #[cfg(feature = "embedded-node")]
     {
-        tracing::warn!(
+        let (Some(node), Some(signer)) = (access.local_node(), access.managed_agent_signer())
+        else {
+            return;
+        };
+        if node.node_identity_did() != Some(node_did) {
+            return;
+        }
+        if let Err(error) = super::observation::project_session_goal_for_agent(
+            node,
+            node_did,
+            &signer,
             session_id,
-            agent_did = signer.did(),
-            %error,
-            "session goal observation could not be projected after goal creation"
-        );
+            requester_did,
+        )
+        .await
+        {
+            tracing::warn!(
+                session_id,
+                agent_did = signer.did(),
+                %error,
+                "session goal observation could not be projected after goal creation"
+            );
+        }
+    }
+    #[cfg(not(feature = "embedded-node"))]
+    {
+        let _ = (access, node_did, session_id, requester_did);
     }
 }

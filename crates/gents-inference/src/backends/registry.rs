@@ -8,10 +8,13 @@ use gents_documents::{
 };
 use gents_loop::openai_wire::OpenAiWireApi;
 use gents_store::graphql::escape_graphql_string;
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
+#[cfg(feature = "embedded-node")]
 use futures::future::BoxFuture;
 
 pub const HEALTHY_PROBE_STATUS: &str = "healthy";
@@ -60,6 +63,7 @@ fn scope_filter(node_did: &str, backend_id: &str) -> Result<String> {
     ))
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn lookup_backend(
     node: &EmbeddedNode,
     node_did: &str,
@@ -70,6 +74,7 @@ pub async fn lookup_backend(
         .map(|(_, backend)| backend))
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn lookup_backend_record(
     node: &EmbeddedNode,
     node_did: &str,
@@ -94,6 +99,7 @@ pub fn unknown_provider_kind(row: &serde_json::Value) -> Option<&str> {
     .then_some(kind)
 }
 
+#[cfg(feature = "embedded-node")]
 async fn query_backend_records(
     node: &EmbeddedNode,
     arguments: &str,
@@ -141,12 +147,14 @@ fn decode_backend_records(
         .collect()
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn list_backend_records(
     node: &EmbeddedNode,
 ) -> Result<Vec<(String, InferenceBackend)>> {
     query_backend_records(node, "order: { backend_id: ASC }", true).await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn list_all_backends(node: &EmbeddedNode) -> Result<Vec<InferenceBackend>> {
     Ok(list_backend_records(node)
         .await?
@@ -155,6 +163,7 @@ pub async fn list_all_backends(node: &EmbeddedNode) -> Result<Vec<InferenceBacke
         .collect())
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn list_enabled_backends(node: &EmbeddedNode) -> Result<Vec<InferenceBackend>> {
     Ok(
         query_backend_records(node, "filter: { enabled: { _eq: true } }", true)
@@ -165,6 +174,7 @@ pub async fn list_enabled_backends(node: &EmbeddedNode) -> Result<Vec<InferenceB
     )
 }
 
+#[cfg(feature = "embedded-node")]
 fn enabled_backend_filter(node_did: &str) -> String {
     format!(
         r#"filter: {{ node_did: {{ _eq: "{}" }}, enabled: {{ _eq: true }} }}"#,
@@ -172,6 +182,7 @@ fn enabled_backend_filter(node_did: &str) -> String {
     )
 }
 
+#[cfg(feature = "embedded-node")]
 fn unique_backends(records: Vec<(String, InferenceBackend)>) -> Result<Vec<InferenceBackend>> {
     let mut ids = std::collections::BTreeSet::new();
     records
@@ -186,6 +197,7 @@ fn unique_backends(records: Vec<(String, InferenceBackend)>) -> Result<Vec<Infer
         .collect()
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn list_enabled_backends_for_agent(
     node: &EmbeddedNode,
     node_did: &str,
@@ -199,6 +211,7 @@ pub async fn list_enabled_backends_for_agent(
 
 /// Lists the held Node's backend configuration its operational prober may use
 /// (`Identity.Household.runtimeMayUse`), not every backend it reads.
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn list_enabled_backends_for_runtime(
     node: &Arc<EmbeddedNode>,
     node_did: &str,
@@ -216,6 +229,7 @@ pub(crate) async fn list_enabled_backends_for_runtime(
     unique_backends(decode_backend_records(response.get("data"), true)?)
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn lookup_backend_observation_for_runtime(
     node: &Arc<EmbeddedNode>,
     node_did: &str,
@@ -231,6 +245,7 @@ pub(crate) async fn lookup_backend_observation_for_runtime(
         .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn lookup_backend_observation(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
@@ -376,6 +391,7 @@ pub async fn set_backend_probe_status_with_last_probe_as(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn set_backend_probe_status_for_connection(
     node: &Arc<EmbeddedNode>,
     backend: &InferenceBackend,
@@ -458,7 +474,7 @@ async fn write_probe_observation(
 
 // The connection is re-checked in the transaction so an in-flight probe
 // cannot publish a catalog for a replaced provider/authentication selection.
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub async fn record_model_catalog(
     node: &std::sync::Arc<EmbeddedNode>,
     backend: &InferenceBackend,
@@ -476,6 +492,7 @@ pub async fn record_model_catalog(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn capture_backend_document(
     node: &Arc<EmbeddedNode>,
     backend: &InferenceBackend,
@@ -503,6 +520,7 @@ pub(crate) async fn capture_backend_document(
         .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn record_model_catalog_for_document(
     node: &Arc<EmbeddedNode>,
     backend: &InferenceBackend,
@@ -771,6 +789,7 @@ pub fn scoped_observation_view(
     }))
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn probe_and_promote_enabled_backends(node: &Arc<EmbeddedNode>) {
     let backends = match list_enabled_backends(node).await {
         Ok(backends) => backends,
@@ -793,6 +812,7 @@ pub async fn probe_and_promote_enabled_backends(node: &Arc<EmbeddedNode>) {
 
 // The caller must resolve and authorize the backend document first; this
 // function never accepts a free-standing URL.
+#[cfg(feature = "embedded-node")]
 pub async fn discover_shared_backend(
     node: &Arc<EmbeddedNode>,
     backend: &InferenceBackend,
@@ -859,6 +879,7 @@ pub async fn backend_endpoint_answers(backend: &InferenceBackend) -> bool {
 }
 
 /// Observe the exact backend as the calling actor before runtime secret access.
+#[cfg(feature = "embedded-node")]
 pub async fn discover_runtime_backend_models(
     access: &gents_store::config_client::ConfigAccess,
     backend: &InferenceBackend,
@@ -866,6 +887,7 @@ pub async fn discover_runtime_backend_models(
     discover_runtime_backend_models_boxed(access, backend).await
 }
 
+#[cfg(feature = "embedded-node")]
 #[inline(never)]
 fn discover_runtime_backend_models_boxed<'a>(
     access: &'a gents_store::config_client::ConfigAccess,
@@ -987,6 +1009,7 @@ impl ActorBackendDiscoveryError {
 
 /// Perform an actor-authorized discovery and commit its observation as the
 /// runtime only while the actor retains native update authority over that backend.
+#[cfg(feature = "embedded-node")]
 pub async fn discover_backend_for_actor(
     node: &Arc<EmbeddedNode>,
     actor: &identity::Did,

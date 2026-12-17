@@ -268,7 +268,7 @@ pub fn fixture_logs(root: &Path, extra: &[&str]) -> String {
 
 pub async fn retain_journal_input(core: &gents_desktop_bridge::client_runtime::ClientRuntime) {
     gents_store::client_journal::outbox::reserve(
-        &core.node_arc(),
+        core.journal_store(),
         core.node_identity().did(),
         &gents_protocol::authored_submission::AuthoredSubmission::Chat(Box::new(
             gents_protocol::operations::request::MessageSendInput {
@@ -288,7 +288,7 @@ pub async fn assert_retained_journal_input(
     core: &gents_desktop_bridge::client_runtime::ClientRuntime,
 ) {
     let rows = gents_store::client_journal::outbox::pending(
-        &core.node_arc(),
+        core.journal_store(),
         core.node_identity().did(),
         "did:key:retained-runtime",
     )

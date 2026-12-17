@@ -3,14 +3,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use nuclei::sync::Mutex;
 
+#[cfg(feature = "embedded-node")]
 pub mod auxiliary;
 #[cfg(test)]
 mod auxiliary_tests;
 #[cfg(test)]
 mod batch_tests;
+#[cfg(feature = "embedded-node")]
 pub mod canonical;
 #[cfg(test)]
 mod canonical_tests;
@@ -48,6 +51,7 @@ pub const REASONING_BATCH_FACTOR: u32 = 5;
 use gents_loop::stream_writer::PendingOutput;
 pub use gents_loop::stream_writer::StreamWriter;
 
+#[cfg(feature = "embedded-node")]
 pub struct DefraStreamWriter {
     actor_did: String,
     pub agent_signer: Option<gents_store::identity::ManagedAgentSigner>,
@@ -155,6 +159,7 @@ impl StreamBufferSnapshot {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl DefraStreamWriter {
     pub async fn publish_authored_message(
         &self,
@@ -711,7 +716,7 @@ impl DefraStreamWriter {
     }
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 impl DefraStreamWriter {
     /// Moves the batch clock as if `elapsed` had passed since the last flush.
     pub async fn advance_batch_clock(&self, doc_id: &str, elapsed: Duration) {
@@ -724,6 +729,7 @@ impl DefraStreamWriter {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl gents_loop::stream_writer::CanonicalStreamWriter<crate::request::lifecycle::RequestLifecycle>
     for DefraStreamWriter
 {
@@ -870,6 +876,7 @@ impl gents_loop::stream_writer::CanonicalStreamWriter<crate::request::lifecycle:
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl StreamWriter for DefraStreamWriter {
     type Error = crate::request::seam_error::RuntimeSeamError;
 
@@ -912,6 +919,7 @@ impl StreamWriter for DefraStreamWriter {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl DefraStreamWriter {
     async fn write_tokens(&self, doc_id: &str, tokens: &str) -> Result<bool> {
         if tokens.is_empty() {

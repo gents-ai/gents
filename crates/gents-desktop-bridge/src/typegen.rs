@@ -100,7 +100,7 @@ fn bridge_visible_derived_types(source: &str, derive_marker: &str) -> Vec<String
 
     for line in source.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("#[derive(") {
+        if trimmed.starts_with("#[derive(") || trimmed.starts_with("#[cfg_attr(") {
             derive.clear();
             collecting_derive = true;
         }
@@ -108,9 +108,13 @@ fn bridge_visible_derived_types(source: &str, derive_marker: &str) -> Vec<String
             derive.push_str(trimmed);
             if trimmed.ends_with(")]") {
                 collecting_derive = false;
-                pending_match = derive
-                    .split(|character: char| !character.is_ascii_alphanumeric() && character != '_')
-                    .any(|token| token == derive_marker);
+                if derive.contains("derive(") {
+                    pending_match |= derive
+                        .split(|character: char| {
+                            !character.is_ascii_alphanumeric() && character != '_'
+                        })
+                        .any(|token| token == derive_marker);
+                }
             }
             continue;
         }

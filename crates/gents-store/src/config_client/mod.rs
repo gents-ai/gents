@@ -14,15 +14,18 @@
 //! - `Option` fields omitted from an `update:` clause preserve the stored
 //!   value; explicit clearing requires `field: null`.
 
+#[cfg(feature = "embedded-node")]
 use crate::node_scope::ContextCalls as _;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod access_classification_fixture;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod agent_signer_conformance;
 mod application_failure;
 mod application_pairing;
+#[cfg(feature = "embedded-node")]
 pub mod assignment_receiver;
+#[cfg(feature = "embedded-node")]
 pub mod assignments;
 pub mod authored_document;
 pub mod body_verification;
@@ -31,14 +34,19 @@ pub mod client_authentication;
 mod client_pack_evidence;
 pub mod client_request_input;
 pub mod client_signed_agent;
+pub mod client_signed_socket;
 mod device_group;
+#[cfg(feature = "embedded-node")]
 pub mod placement_fence;
 #[cfg(feature = "vera")]
 pub(crate) use device_group::registration_evidence;
 #[cfg(all(any(test, feature = "test-fixtures"), feature = "vera"))]
 pub use device_group::signed_registration;
+#[cfg(feature = "embedded-node")]
 pub use device_group::verified_publisher_node;
+#[cfg(feature = "embedded-node")]
 pub(crate) mod transport_replica;
+#[cfg(feature = "embedded-node")]
 pub use device_group::DeviceGroupReadError;
 pub mod account_recovery;
 pub mod runtime_access;
@@ -61,7 +69,7 @@ pub use pack_difference::{
     PackMutationDifference, PackMutationKind, ValueShape, MAX_REPORTED_DIFFERENCES,
 };
 pub mod agent_session;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod client_signed_agent_conformance;
 mod common;
 pub mod decision_read;
@@ -69,28 +77,33 @@ mod delegation;
 #[cfg(test)]
 mod delegation_conformance;
 mod destructive_decision;
+#[cfg(feature = "embedded-node")]
 pub mod document_decide;
+#[cfg(feature = "embedded-node")]
 mod document_policy;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod dormant_file_request_conformance;
 mod error;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod event_policy_conformance;
 mod graphql;
 mod held_audience;
 mod home_provider;
 pub mod home_status;
 pub mod host_grant;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod isolation_premise_tests;
+#[cfg(feature = "embedded-node")]
 pub mod node_deferred_operation;
 mod node_document_publication;
 mod node_permissions;
+#[cfg(feature = "embedded-node")]
 pub use node_permissions::holds_node_read;
 pub mod node_readiness;
 pub mod owed;
 #[cfg(test)]
 mod owed_conformance;
+#[cfg(feature = "embedded-node")]
 mod owed_delivery;
 mod owner_staged_route;
 mod pack_effect;
@@ -103,9 +116,11 @@ mod retry;
 
 pub const TRANSACT_CONFLICT_MAX_RETRIES: u32 = 3;
 mod schema_contract;
+#[cfg(feature = "embedded-node")]
 pub mod schema_gate;
 mod schema_install;
 pub mod schema_introspection;
+#[cfg(feature = "embedded-node")]
 mod schema_management;
 mod schema_view;
 mod self_config_permission;
@@ -113,6 +128,7 @@ pub mod session_children;
 mod stored_create;
 mod subscription;
 pub mod transport_publication;
+#[cfg(feature = "embedded-node")]
 pub mod transport_sentinel;
 mod txn;
 pub mod user_write;
@@ -121,11 +137,10 @@ mod user_write_conformance;
 pub use acp::nac::NodePermission;
 pub use pack_effect::{PackApprovalError, PackEffectApprover, PackReplayTransport};
 pub use subscription::{GraphqlSubscription, SubscriptionEnd, SUBSCRIPTION_RENEWAL_PERIOD};
+#[cfg(feature = "embedded-node")]
+pub use txn::reconcile_tool_permissions_as_node;
 pub use txn::TRACING_TARGET as TXN_TRACING_TARGET;
-pub use txn::{
-    reconcile_tool_permissions_as_node, ResourceRelationship, VerifiedPackTransactionError,
-    VerifiedPackTxn,
-};
+pub use txn::{ResourceRelationship, VerifiedPackTransactionError, VerifiedPackTxn};
 pub mod write_telemetry;
 
 pub fn is_transaction_step_unavailable<E>(error: &E) -> bool
@@ -193,15 +208,16 @@ pub use client_agent_publication::{
     PublicationStage, PublicationStatus, RecoveryDisposition,
 };
 pub use common::{mint_recreate_identity, mint_recreate_identity_timestamp};
+#[cfg(feature = "embedded-node")]
 pub use node_deferred_operation::recover_deferred_node_operations;
+#[cfg(feature = "embedded-node")]
 pub use node_deferred_operation::{
     maybe_link_deferred_operation_in_txn, require_node_update_in_txn, DeferredOperationError,
 };
 pub use node_document_publication::publish_node_managers_in_txn;
-pub use owner_staged_route::{
-    consume_signed_command_nonce, OwnerStagedRoute, SignedCommandNonceError,
-    NONCE_RETENTION_SECONDS,
-};
+#[cfg(feature = "embedded-node")]
+pub use owner_staged_route::{consume_signed_command_nonce, OwnerStagedRoute};
+pub use owner_staged_route::{SignedCommandNonceError, NONCE_RETENTION_SECONDS};
 pub use pairing_reader::{PairingObservation, PairingReadReason};
 pub use schema_contract::collection_schema_contract_digest;
 pub use schema_contract::{SchemaContractError, SchemaFieldDelta};
@@ -220,13 +236,14 @@ pub use txn::NativeOperationObservation;
 pub(crate) use txn::ReadAccess;
 pub use txn::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT;
 pub use txn::{
-    actor_admitted, check_runtime_actor_authority, classify_acting_principal,
-    ensure_access_for_runtime_path, ensure_runtime_path_actor, is_runtime_actor_authority_error,
-    required_authority, ActingPrincipal, CallbackAgentSelection, ConfigApplyTxn, ConfigCursor,
-    IdempotentTransactionRetry, LocalConfigAccess, NativeOperationAbandoned, ReceiptWriteError,
-    ReentrantEmbeddedWrite, RequiredAuthority, RuntimeActorAuthorityError, RuntimePath,
-    TransactionFinalityError,
+    actor_admitted, check_runtime_actor_authority, ensure_access_for_runtime_path,
+    is_runtime_actor_authority_error, required_authority, ActingPrincipal, CallbackAgentSelection,
+    ConfigApplyTxn, ConfigCursor, IdempotentTransactionRetry, NativeOperationAbandoned,
+    ReceiptWriteError, ReentrantEmbeddedWrite, RequiredAuthority, RuntimeActorAuthorityError,
+    RuntimePath, TransactionFinalityError,
 };
+#[cfg(feature = "embedded-node")]
+pub use txn::{classify_acting_principal, ensure_runtime_path_actor, LocalConfigAccess};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use txn::{count_statements, StatementCounts};
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -239,12 +256,14 @@ pub use delegation::{
     DelegationError, RequestBoundAudience, VERA_DELEGATION_LIFETIME, VERA_REQUEST_BOUND_LIFETIME,
 };
 pub use destructive_decision::{DestructiveAuthority, DestructiveRefusal, InventoryRead};
-pub use error::{ConfigClientError, RerunNote, RerunRequest, TransactionConflict};
+pub use error::{
+    ConfigClientError, RerunNote, RerunRequest, StoreTransientClass, TransactionConflict,
+};
 pub use held_audience::ResolveAudience;
 pub use relationship_fence::{decide_grant, CompletionDecision, GrantOrigin};
 pub use relationships::ConfigRelationshipGrant;
 pub(crate) use retry::access_owner;
-pub use retry::TransactionFailure;
+pub use retry::{is_transient_store_failure_in, transient_store_class_in, TransactionFailure};
 
 /// The DefraDB access failure an erased error carries, if any. Callers that
 /// must classify a failure without downcasting ask this instead of naming a
@@ -261,6 +280,7 @@ pub use write_telemetry::WriteTelemetryError;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+#[cfg(feature = "embedded-node")]
 use defra_node::Node;
 use futures::future::BoxFuture;
 use gents_protocol::graphql::GraphqlRequestOptions;
@@ -270,6 +290,7 @@ type Result<T, E = ConfigClientError> = std::result::Result<T, E>;
 
 pub(crate) enum WriteRoute<'a> {
     Http(&'a GraphqlEndpoint),
+    #[cfg(feature = "embedded-node")]
     Local(&'a LocalConfigAccess),
 }
 
@@ -801,6 +822,7 @@ impl std::fmt::Display for GraphqlEndpoint {
 #[derive(Clone)]
 pub enum ConfigAccess {
     Graphql(GraphqlEndpoint),
+    #[cfg(feature = "embedded-node")]
     Local(Box<LocalConfigAccess>),
 }
 
@@ -871,12 +893,14 @@ impl ConfigAccess {
         Self::Graphql(GraphqlEndpoint::as_principal(url, principal_did))
     }
 
+    #[cfg(feature = "embedded-node")]
     pub fn local(node: Arc<Node>) -> Self {
         Self::Local(Box::new(LocalConfigAccess::new(node)))
     }
 
     /// Bind document reads and writes to this actor across retries and transactions.
     /// A denied operation retains this identity; it never retries as the node.
+    #[cfg(feature = "embedded-node")]
     pub fn local_as(node: Arc<Node>, identity: identity::Did) -> Self {
         Self::Local(Box::new(
             LocalConfigAccess::new(node).with_identity(identity),
@@ -892,6 +916,7 @@ impl ConfigAccess {
         presented: Option<user_write::PresentedDelegation>,
     ) -> Self {
         match (self, presented) {
+            #[cfg(feature = "embedded-node")]
             (Self::Local(local), Some(presented)) => {
                 Self::Local(Box::new(local.with_presented_delegation(presented)))
             }
@@ -901,6 +926,7 @@ impl ConfigAccess {
 
     /// The runtime host's own access as its node: it holds the runtime key,
     /// so it carries the key's proof (`Identity.OwnerStaged.KeyCarrier.hostAccess`).
+    #[cfg(feature = "embedded-node")]
     pub fn local_runtime(
         node: Arc<Node>,
         runtime: Arc<dyn crate::identity::NodeIdentity>,
@@ -911,6 +937,7 @@ impl ConfigAccess {
         Ok(access.with_runtime_agent_proof(crate::identity::RuntimeAgentProof::new(runtime)))
     }
 
+    #[cfg(feature = "embedded-node")]
     pub fn local_managed_agent(
         node: Arc<Node>,
         actor: identity::Did,
@@ -925,6 +952,7 @@ impl ConfigAccess {
         Self::local_with_agent_signer(node, actor, signer)
     }
 
+    #[cfg(feature = "embedded-node")]
     pub fn local_with_agent_signer(
         node: Arc<Node>,
         actor: identity::Did,
@@ -951,6 +979,7 @@ impl ConfigAccess {
             return self;
         };
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(mut local) => {
                 let proof_did = proof.runtime_did().to_owned();
                 if !local.attach_agent_proof(proof) {
@@ -962,10 +991,14 @@ impl ConfigAccess {
                 }
                 Self::Local(local)
             }
-            other => other,
+            other => {
+                let _ = proof;
+                other
+            }
         }
     }
 
+    #[cfg(feature = "embedded-node")]
     pub fn local_with_optional_agent_signer(
         node: Arc<Node>,
         actor: identity::Did,
@@ -980,10 +1013,14 @@ impl ConfigAccess {
     #[cfg(any(test, feature = "test-fixtures"))]
     #[doc(hidden)]
     pub fn has_managed_agent_signer(&self) -> bool {
-        matches!(self, Self::Local(local) if local.has_agent_signer())
+        match self {
+            #[cfg(feature = "embedded-node")]
+            Self::Local(local) => local.has_agent_signer(),
+            Self::Graphql(_) => false,
+        }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "embedded-node"))]
     fn check_local_mutation_signer(&self) -> Result<()> {
         match self {
             Self::Local(local) => local.require_mutation_signer(),
@@ -995,6 +1032,7 @@ impl ConfigAccess {
     /// bearer contents or substituting the runtime identity.
     pub fn actor_did(&self) -> Option<String> {
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => local.identity().map(ToString::to_string),
             Self::Graphql(endpoint) => endpoint.principal_did.clone(),
         }
@@ -1005,21 +1043,30 @@ impl ConfigAccess {
     /// the loopback HTTP endpoint of this same node held by the same actor.
     /// Reads stay on the embedded node as that actor.
     pub fn with_client_signed_writes_through(mut self, endpoint: GraphqlEndpoint) -> Result<Self> {
-        let Self::Local(local) = &mut self else {
-            return Err(ConfigClientError::EmbeddedAccessRequired);
-        };
-        let capability = endpoint.held_client_signing_capability()?;
-        if local.identity().map(identity::Did::as_str) != Some(capability.did()) {
-            return Err(ConfigClientError::ClientSignerMismatch);
+        #[cfg(feature = "embedded-node")]
+        {
+            let Self::Local(local) = &mut self else {
+                return Err(ConfigClientError::EmbeddedAccessRequired);
+            };
+            let capability = endpoint.held_client_signing_capability()?;
+            if local.identity().map(identity::Did::as_str) != Some(capability.did()) {
+                return Err(ConfigClientError::ClientSignerMismatch);
+            }
+            local.route_client_signed_writes(endpoint);
+            Ok(self)
         }
-        local.route_client_signed_writes(endpoint);
-        Ok(self)
+        #[cfg(not(feature = "embedded-node"))]
+        {
+            let _ = (&mut self, endpoint);
+            Err(ConfigClientError::EmbeddedAccessRequired)
+        }
     }
 
     /// The transport a mutation takes from this access.
     pub(crate) fn write_route(&self) -> WriteRoute<'_> {
         match self {
             Self::Graphql(endpoint) => WriteRoute::Http(endpoint),
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => local
                 .client_endpoint()
                 .map_or(WriteRoute::Local(local), WriteRoute::Http),
@@ -1035,6 +1082,7 @@ impl ConfigAccess {
                 .held_client_signing_capability()
                 .ok()
                 .map(|capability| capability.did()),
+            #[cfg(feature = "embedded-node")]
             WriteRoute::Local(_) => None,
         }
     }
@@ -1042,12 +1090,14 @@ impl ConfigAccess {
     pub fn client_signer(&self) -> Result<ClientSigningCapability> {
         match self.write_route() {
             WriteRoute::Http(endpoint) => endpoint.held_client_signing_capability().cloned(),
+            #[cfg(feature = "embedded-node")]
             WriteRoute::Local(_) => Err(ConfigClientError::ClientAgentSignerRequired),
         }
     }
 
     pub fn with_client_signed_configuration(mut self) -> Self {
         match &mut self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => local.require_client_signed_writes(),
             Self::Graphql(endpoint) => endpoint.client_signed_agent_creates = true,
         }
@@ -1056,12 +1106,14 @@ impl ConfigAccess {
 
     pub fn managed_agent_signer(&self) -> Option<crate::identity::ManagedAgentSigner> {
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => local.agent_signer(),
             Self::Graphql(_) => None,
         }
     }
 
     /// See [`LocalConfigAccess::begin_store_release`].
+    #[cfg(feature = "embedded-node")]
     pub fn begin_store_release(&self) -> Option<crate::local::home::StoreRelease> {
         match self {
             Self::Local(local) => local.begin_store_release(),
@@ -1071,17 +1123,20 @@ impl ConfigAccess {
 
     /// See [`LocalConfigAccess::release_store`].
     pub fn release_store(&self) {
+        #[cfg(feature = "embedded-node")]
         if let Self::Local(local) = self {
             local.release_store();
         }
     }
 
+    #[cfg(feature = "embedded-node")]
     pub fn claimed_local(node: Arc<Node>, claim: crate::local::home::StoreLock) -> Result<Self> {
         Ok(Self::Local(Box::new(LocalConfigAccess::claimed(
             node, claim,
         )?)))
     }
 
+    #[cfg(feature = "embedded-node")]
     pub fn claimed_local_as(
         node: Arc<Node>,
         claim: crate::local::home::StoreLock,
@@ -1092,6 +1147,7 @@ impl ConfigAccess {
         )))
     }
 
+    #[cfg(feature = "embedded-node")]
     pub fn local_node(&self) -> Option<&Arc<Node>> {
         match self {
             Self::Local(local) => Some(local.node()),
@@ -1099,6 +1155,7 @@ impl ConfigAccess {
         }
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(crate) async fn run_local_owned<T, E, F, Fut>(&self, operation: F) -> Result<T, E>
     where
         T: Send + 'static,
@@ -1115,6 +1172,7 @@ impl ConfigAccess {
     pub fn mode(&self) -> &'static str {
         match self {
             Self::Graphql(_) => "graphql",
+            #[cfg(feature = "embedded-node")]
             Self::Local(_) => "local",
         }
     }
@@ -1125,6 +1183,7 @@ impl ConfigAccess {
             txn::record_statement(None, query);
             match self {
                 Self::Graphql(graphql) => post_graphql(graphql, query).await,
+                #[cfg(feature = "embedded-node")]
                 Self::Local(local) => {
                     let response = Self::read_local_response_owned(
                         local,
@@ -1161,8 +1220,10 @@ impl ConfigAccess {
             txn::record_statement(None, query);
             match self {
                 Self::Graphql(graphql) => {
+                    let _ = access;
                     post_graphql_with_variables(graphql, query, variables).await
                 }
+                #[cfg(feature = "embedded-node")]
                 Self::Local(local) => {
                     let response = Self::read_local_response_owned(
                         local,
@@ -1246,6 +1307,7 @@ impl ConfigAccess {
                 }
                 Ok(())
             }
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => {
                 let sdl = sdl.to_owned();
                 let context = local.request_context();
@@ -1278,6 +1340,7 @@ impl ConfigAccess {
 
     pub async fn collection_names(&self) -> Result<BTreeSet<String>> {
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) if local.identity().is_some() => Ok(self
                 .collection_versions()
                 .await?
@@ -1285,6 +1348,7 @@ impl ConfigAccess {
                 .filter(|version| version["IsActive"].as_bool().unwrap_or(true))
                 .filter_map(|version| version["Name"].as_str().map(str::to_owned))
                 .collect()),
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => Ok(local.node().list_collections()?.into_iter().collect()),
             Self::Graphql(graphql) => {
                 let api_base = graphql_api_base(graphql.url())?;
@@ -1325,9 +1389,77 @@ impl ConfigAccess {
         }
     }
 
+    pub(super) async fn schema_request(
+        &self,
+        method: net::http::Method,
+        route: &str,
+        body: Option<Value>,
+    ) -> Result<Value> {
+        #[cfg(feature = "embedded-node")]
+        let Self::Graphql(endpoint) = self
+        else {
+            return Err(ConfigClientError::SchemaEndpointRequired);
+        };
+        #[cfg(not(feature = "embedded-node"))]
+        let Self::Graphql(endpoint) = self;
+        let url = format!("{}/{}", graphql_api_base(endpoint.url())?, route);
+        let client = graphql::http_client().await?;
+        let response = endpoint
+            .send_resolving(|endpoint| {
+                let request = endpoint.authorize(client.request(method.clone(), &url))?;
+                Ok(match &body {
+                    Some(body) => request.json(body),
+                    None => request,
+                })
+            })
+            .await?
+            .map_err(|source| ConfigClientError::SchemaOperation {
+                url: url.clone(),
+                source: Box::new(source),
+            })?;
+        schema_response(response).await
+    }
+
+    pub async fn collection_versions(&self) -> Result<Vec<Value>> {
+        match self {
+            #[cfg(feature = "embedded-node")]
+            Self::Local(local) => {
+                let context = local.request_context();
+                local
+                    .run_owned(move |node| async move {
+                        let versions = match context.identity() {
+                            Some(_) => {
+                                let selector = schema::CollectionSelector {
+                                    get_inactive: true,
+                                    ..Default::default()
+                                };
+                                node.get_collections_as(&context, &selector).await?
+                            }
+                            None => node.get_all_collection_versions().await?,
+                        };
+                        versions
+                            .into_iter()
+                            .map(|v| serde_json::to_value(v).map_err(Into::into))
+                            .collect::<Result<_>>()
+                    })
+                    .await
+            }
+            Self::Graphql(_) => serde_json::from_value(
+                self.schema_request(
+                    net::http::Method::GET,
+                    "collections?get_inactive=true",
+                    None,
+                )
+                .await?,
+            )
+            .map_err(Into::into),
+        }
+    }
+
     pub async fn collection_version(&self, collection: &str) -> Result<Option<Value>> {
         crate::graphql::validate_collection_identifier(collection)?;
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) if local.identity().is_some() => {
                 let collection = collection.to_owned();
                 let context = local.request_context();
@@ -1344,6 +1476,7 @@ impl ConfigAccess {
                     })
                     .await
             }
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => local
                 .node()
                 .get_collection(collection)?
@@ -1393,6 +1526,22 @@ impl ConfigAccess {
 pub struct ExistingDocumentRef {
     pub doc_id: String,
     pub deleted: bool,
+}
+
+pub(super) async fn schema_response(response: net::http::Response) -> Result<Value> {
+    let status = response.status();
+    let bytes = response.bytes().await?;
+    if !status.is_success() {
+        return Err(ConfigClientError::SchemaOperationStatus {
+            status,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        });
+    }
+    if bytes.is_empty() {
+        Ok(Value::Null)
+    } else {
+        Ok(serde_json::from_slice(&bytes)?)
+    }
 }
 
 pub fn graphql_api_base(graphql: &str) -> Result<String, ConfigClientError> {

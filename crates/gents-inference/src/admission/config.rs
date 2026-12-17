@@ -1,7 +1,7 @@
 use std::sync::OnceLock;
 
 use anyhow::Result;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
 use crate::{
@@ -21,10 +21,13 @@ static FINGERPRINT_KEY: OnceLock<[u8; 32]> = OnceLock::new();
 fn keyed_fingerprint(encoded: &[u8], key: &[u8; 32]) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts a 32-byte key");
     mac.update(encoded);
-    format!(
-        "{PUBLIC_FINGERPRINT_PREFIX}{:x}",
-        mac.finalize().into_bytes()
-    )
+    let mut out = String::with_capacity(PUBLIC_FINGERPRINT_PREFIX.len() + 64);
+    out.push_str(PUBLIC_FINGERPRINT_PREFIX);
+    for byte in mac.finalize().into_bytes() {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }
 
 fn process_keyed_fingerprint(encoded: &[u8]) -> String {

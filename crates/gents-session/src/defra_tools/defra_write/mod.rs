@@ -93,6 +93,7 @@ impl BoundedWriteTool {
     /// over HTTP at the call, so for it this judges the declaration alone.
     pub fn ensure_well_formed(&self) -> Result<()> {
         self.ensure_declaration()?;
+        #[cfg(feature = "embedded-node")]
         if matches!(self.access, ConfigAccess::Local(_)) {
             self.field_types()?;
         }
@@ -111,6 +112,7 @@ impl BoundedWriteTool {
     }
 
     /// The field types read from the embedded node, without I/O.
+    #[cfg(feature = "embedded-node")]
     fn field_types(&self) -> Result<std::collections::BTreeMap<String, String>> {
         let ConfigAccess::Local(local) = &self.access else {
             bail!(
@@ -127,6 +129,7 @@ impl BoundedWriteTool {
 
     /// The field types from wherever `access` reads the schema.
     async fn resolved_field_types(&self) -> Result<std::collections::BTreeMap<String, String>> {
+        #[cfg(feature = "embedded-node")]
         if matches!(self.access, ConfigAccess::Local(_)) {
             return self.field_types();
         }

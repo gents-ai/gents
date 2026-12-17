@@ -279,7 +279,7 @@ async fn preview_schema(
         return Err(SchemaInstallError::MixedCollections { existing, missing });
     }
     Ok(SchemaInstallPlan {
-        artifact_digest: format!("sha256:{:x}", Sha256::digest(sdl.as_bytes())),
+        artifact_digest: format!("sha256:{}", hex::encode(Sha256::digest(sdl.as_bytes()))),
         collection_contracts: contracts,
         requires_publication: !missing.is_empty(),
         field_deltas,

@@ -145,7 +145,7 @@ mod tests {
             .kill_on_drop(true);
         command.as_std_mut().process_group(0);
         let mut child =
-            ManagedChild::new(crate::exec::native_spawn::spawn_nuclei(&mut command).unwrap());
+            ManagedChild::new(gents_store::native_spawn::spawn_nuclei(&mut command).unwrap());
         let identity =
             crate::exec::ownership::ProcessIdentity::of_live(child.pgid().unwrap()).unwrap();
         let stdout = child.inner.stdout.take().unwrap();

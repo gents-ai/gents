@@ -449,6 +449,13 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
         agent_access.write("test.edit.lost_removal_receipt", &format!(r#"mutation {{ update_AgentSessionInputEdit(docID: "{}", input: {{ receipt_json: "{{}}" }}) {{ _docID }} }}"#, escape_graphql_string(&removal_doc))).await?;
         process_command(&node, &root, &removal_doc, agent.as_ref()).await?;
         let uncertain = access.execute(&format!(r#"{{ AgentSessionInputEdit(docID: "{}") {{ receipt_json }} AgentRequest(docID: "{}") {{ lifecycle_state failure_reason }} }}"#, escape_graphql_string(&removal_doc), escape_graphql_string(&removed_doc))).await?;
+        let reissued: SessionInputEditReceipt = serde_json::from_str(
+            uncertain["data"]["AgentSessionInputEdit"][0]["receipt_json"]
+                .as_str()
+                .context("reissued removal receipt missing")?,
+        )?;
+        reissued.validate_for(&removal)?;
+        assert_eq!(reissued.outcome, SessionInputEditOutcome::Applied);
         let unproven_removal_pending =
             uncertain["data"]["AgentSessionInputEdit"][0]["receipt_json"] == "{}"
                 && uncertain["data"]["AgentRequest"][0] == removed["data"]["AgentRequest"][0];

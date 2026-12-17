@@ -1,4 +1,5 @@
 use anyhow::Result;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::output::reconstruction::ObservedSegment;
 use gents_protocol::output::{OutputSource, PayloadRef};
@@ -293,6 +294,7 @@ pub async fn load_canonical_message(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_canonical_message_from_node(
     node: &EmbeddedNode,
     header_doc_id: &str,

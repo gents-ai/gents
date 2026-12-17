@@ -1,7 +1,11 @@
-use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
+use anyhow::Context;
+use anyhow::Result;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "embedded-node")]
 use gents_store::graphql::{escape_graphql_string, graphql_with_transaction_retry};
 
 mod persistence;
@@ -103,6 +107,7 @@ pub fn default_inference_profile_id_for_node(node_did: &str) -> String {
     format!("{node_did}:default-profile")
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_inference_profile(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
@@ -113,6 +118,7 @@ pub async fn load_inference_profile(
         .map(|(_, profile)| profile))
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn load_inference_profile_record(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
@@ -137,6 +143,7 @@ pub(crate) async fn load_inference_profile_record(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn list_inference_profile_records(
     node: &EmbeddedNode,
     node_did: &str,

@@ -10,6 +10,7 @@ pub enum ResetResume {
     Resumed(GoalResumeReceipt),
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn next_reset_resume_at(
     node: &std::sync::Arc<EmbeddedNode>,
     identity: &dyn NodeIdentity,
@@ -40,6 +41,7 @@ pub async fn next_reset_resume_at(
         .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn resume_at_reset_with_deadline(
     node: &std::sync::Arc<EmbeddedNode>,
     runtime: &dyn NodeIdentity,
@@ -87,6 +89,7 @@ pub async fn resume_at_reset_with_deadline(
     Ok((outcome, None))
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn resume_at_reset(
     node: &std::sync::Arc<EmbeddedNode>,
     runtime: &dyn NodeIdentity,

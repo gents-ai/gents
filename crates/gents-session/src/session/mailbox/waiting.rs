@@ -72,7 +72,13 @@ pub async fn required_question_in_txn(
             .filter(Filter::eq(fields::STATUS, "open"))
             .render()
     };
-    let response = txn.run_local_response(&rendered).await?;
+    let response = txn.run(&rendered).await?;
+    let response = query::QueryResponse::success(
+        response
+            .get("data")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
+    );
     let items = gents_store::graphql::rows::<MailboxItemRow>(
         &response,
         gents_protocol::row::MAILBOX_COLLECTION,

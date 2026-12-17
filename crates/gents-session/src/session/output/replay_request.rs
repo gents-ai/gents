@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -98,6 +99,7 @@ pub struct ReplayRequestFacts {
     commits: Vec<gents_store::graphql::CompositeCommit>,
 }
 
+#[cfg(feature = "embedded-node")]
 #[async_trait::async_trait]
 impl ReplayRequestReader for EmbeddedNode {
     async fn request_facts(

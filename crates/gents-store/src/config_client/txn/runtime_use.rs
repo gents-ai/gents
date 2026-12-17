@@ -1,5 +1,6 @@
 use serde_json::Value;
 
+#[cfg(feature = "embedded-node")]
 use super::apply_txn::TxnBackend;
 use super::{ConfigAccess, ConfigApplyTxn, ConfigClientError};
 
@@ -12,6 +13,7 @@ impl ConfigApplyTxn<'_> {
     /// carries none of the `bypass-dac` read the node key holds. A document
     /// that is missing or unregistered is not usable. Ask it in the
     /// transaction that makes the use (`queued_revocation_needs_current_permission`).
+    #[cfg(feature = "embedded-node")]
     pub async fn runtime_may_use(
         &self,
         runtime: &identity::Did,
@@ -46,6 +48,7 @@ impl ConfigApplyTxn<'_> {
     /// so with NAC off the node key's read is already document ACP's answer and
     /// there is nothing to filter. A served runtime never runs with NAC off
     /// (`Identity.NodeProvisioning.runtimeMayStart`).
+    #[cfg(feature = "embedded-node")]
     async fn hosting_runtime_reader(&self) -> Result<Option<identity::Did>> {
         let TxnBackend::Embedded {
             node,
@@ -80,6 +83,7 @@ impl ConfigApplyTxn<'_> {
 
     /// Drops from `response`'s `collection` rows those `runtime` may not use
     /// (`Identity.Household.usedRead`). Each row must select `_docID`.
+    #[cfg(feature = "embedded-node")]
     pub async fn retain_runtime_usable(
         &self,
         runtime: &identity::Did,
@@ -116,10 +120,12 @@ impl ConfigApplyTxn<'_> {
     /// otherwise every document it read, since any other actor's read is
     /// already document ACP's answer (`without_bypass_document_acp_decides`).
     pub async fn reader_may_use(&self, collection: &str, doc_ids: &[String]) -> Result<Vec<bool>> {
-        match self.hosting_runtime_reader().await? {
-            Some(runtime) => self.runtime_may_use(&runtime, collection, doc_ids).await,
-            None => Ok(vec![true; doc_ids.len()]),
+        #[cfg(feature = "embedded-node")]
+        if let Some(runtime) = self.hosting_runtime_reader().await? {
+            return self.runtime_may_use(&runtime, collection, doc_ids).await;
         }
+        let _ = collection;
+        Ok(vec![true; doc_ids.len()])
     }
 
     /// [`Self::execute`] for a read whose rows the reader goes on to use. When
@@ -142,12 +148,21 @@ impl ConfigApplyTxn<'_> {
         self.retain_reader_usable(response, collection).await
     }
 
-    async fn retain_reader_usable(&self, mut response: Value, collection: &str) -> Result<Value> {
-        if let Some(runtime) = self.hosting_runtime_reader().await? {
-            self.retain_runtime_usable(&runtime, &mut response, collection)
-                .await?;
+    async fn retain_reader_usable(&self, response: Value, collection: &str) -> Result<Value> {
+        #[cfg(feature = "embedded-node")]
+        {
+            let mut response = response;
+            if let Some(runtime) = self.hosting_runtime_reader().await? {
+                self.retain_runtime_usable(&runtime, &mut response, collection)
+                    .await?;
+            }
+            Ok(response)
         }
-        Ok(response)
+        #[cfg(not(feature = "embedded-node"))]
+        {
+            let _ = collection;
+            Ok(response)
+        }
     }
 }
 
@@ -156,6 +171,7 @@ impl ConfigAccess {
     /// Access that does not read as the hosting runtime executes the read as is.
     pub async fn execute_for_use(&self, document: &str, collection: &str) -> Result<Value> {
         let hosting = match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => local
                 .identity()
                 .is_some_and(|actor| local.node().node_identity_did() == Some(actor.as_str())),

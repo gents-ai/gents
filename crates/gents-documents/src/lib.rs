@@ -30,7 +30,7 @@ mod agent_tool_config;
 pub mod automation;
 pub mod backend_credential;
 pub(crate) mod desired_state;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod detached_grant_fence_tests;
 pub mod event_consumer;
 pub mod event_source_cursor;
@@ -47,7 +47,7 @@ mod principal;
 mod references;
 mod schedule;
 pub mod schedule_cron;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod schema_migration_gate_tests;
 mod serde_helpers;
 mod skill;
@@ -62,11 +62,12 @@ pub mod template;
 pub mod tool_limits;
 mod tool_modes;
 mod tools;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod trigger_budget_contract;
 
 pub use tool_modes::{BashMode, FileToolMode};
 mod trigger;
+#[cfg(feature = "embedded-node")]
 mod unattended_admission;
 pub mod ux_page;
 pub mod views;
@@ -75,9 +76,9 @@ mod voice_listening;
 mod voice_profile;
 mod write_tool;
 
-pub use principal::{
-    load_default_agent_did, load_default_agent_did_in_txn, load_node, DefaultAgentSelection, Node,
-};
+#[cfg(feature = "embedded-node")]
+pub use principal::{load_default_agent_did, load_node};
+pub use principal::{load_default_agent_did_in_txn, DefaultAgentSelection, Node};
 
 pub use callback::{
     BuiltInCallback, Callback, CallbackBinding, CallbackHandler, CallbackInvocationOrigin,
@@ -134,11 +135,13 @@ pub use pack_config::{NodeExportConfig, PackConfig};
 pub use references::references_of;
 pub(crate) use references::RequiredReference;
 pub use references::{ApplicationCollectionUsers, ConfigReferences, MissingReference};
+#[cfg(feature = "embedded-node")]
 pub use unattended_admission::observe_unattended_agent_in_txn;
 
-pub use behavior::load_agent_record;
-pub use behavior::{list_agents, load_agent, write_agent_document, Agent};
+#[cfg(feature = "embedded-node")]
+pub use behavior::{list_agents, load_agent, load_agent_record};
 pub use behavior::{request_workers_valid, resolve_wait_cap, wait_cap_valid, MAX_LEVEL_WORKERS};
+pub use behavior::{write_agent_document, Agent};
 
 pub use inference_backend::write_inference_backend_document;
 pub use inference_backend::{backend_metadata_fields, write_inference_backend_in_txn};
@@ -155,10 +158,11 @@ pub use inference_sampling::InferenceSampling;
 
 pub use inference_profile::{
     default_inference_profile_id_for_agent, default_inference_profile_id_for_node,
-    list_inference_profile_records, list_inference_profiles_for_tenant_in_txn,
-    list_inference_profiles_in_txn, load_inference_profile, write_inference_profile_document,
-    InferenceProfile,
+    list_inference_profiles_for_tenant_in_txn, list_inference_profiles_in_txn,
+    write_inference_profile_document, InferenceProfile,
 };
+#[cfg(feature = "embedded-node")]
+pub use inference_profile::{list_inference_profile_records, load_inference_profile};
 
 pub use serde_helpers::deserialize_dual_shape;
 pub(crate) use serde_helpers::string_list_schema;
@@ -208,17 +212,19 @@ pub use voice_listening::VoiceListening;
 pub use voice_profile::{VoiceProfile, VoiceSpeech, VoiceTranscription, VoiceTurn};
 
 mod command_task_run;
-pub use command_task_run::{
-    ensure_single_updated_command_task_run, fail_manual_command_run, record_manual_command_run,
-};
+pub use command_task_run::ensure_single_updated_command_task_run;
+#[cfg(feature = "embedded-node")]
+pub use command_task_run::{fail_manual_command_run, record_manual_command_run};
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 pub use event_trigger::count_trigger_cursor_batch_queries;
+#[cfg(feature = "embedded-node")]
 pub use event_trigger::{
     load_trigger_next_run_at_batch, record_trigger_command_run, stop_trigger_for_budget,
-    update_trigger_runtime_fields, TriggerRuntimeUpdate, TRIGGER_CURSOR_BATCH_SIZE,
+    update_trigger_runtime_fields,
 };
 pub use event_trigger::{EventGroup, EventGroupCount, EventSource};
+pub use event_trigger::{TriggerRuntimeUpdate, TRIGGER_CURSOR_BATCH_SIZE};
 pub use schedule::{Schedule, ScheduleCadence, ScheduleObservation};
 pub use task::{Task, TaskCommand, TaskHook, TaskHookPhase};
 pub use trigger::{
@@ -227,10 +233,13 @@ pub use trigger::{
 };
 pub mod trigger_explain;
 
+#[cfg(feature = "embedded-node")]
 use anyhow::Result;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 
 /// Runtime startup requires a Node created by an authenticated client.
+#[cfg(feature = "embedded-node")]
 pub async fn ensure_node(node: &std::sync::Arc<EmbeddedNode>, node_did: &str) -> Result<Node> {
     use anyhow::Context;
     anyhow::ensure!(!node_did.trim().is_empty(), "node DID must not be blank");
@@ -239,14 +248,14 @@ pub async fn ensure_node(node: &std::sync::Arc<EmbeddedNode>, node_did: &str) ->
         .context("Node must be created by an authenticated client")
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests;
 
 #[cfg(test)]
 mod claude_platform_tests;
 #[cfg(test)]
 mod config_model_tests;
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub mod test_support;
 
 /// The workspace-selection owner's reading of a Callback's selected Agents,

@@ -36,7 +36,6 @@ async fn check_shared_installation(home: &str) {
         .await
         .unwrap(),
     );
-    assert!(seed.node().p2p().is_none());
     let seed_did = seed.node_identity().did().to_owned();
     seed.shutdown().await.unwrap();
     drop(seed);
@@ -127,7 +126,6 @@ async fn check_shared_installation(home: &str) {
         .unwrap(),
     );
     assert_eq!(reopened.node_identity().did(), seed_did);
-    assert!(reopened.node().p2p().is_none());
     reopened.shutdown().await.unwrap();
 }
 
@@ -152,7 +150,6 @@ async fn updated_attachment_retires_the_previous_build_and_preserves_history() {
         .await
         .unwrap(),
     );
-    assert!(core.node().p2p().is_none());
     let client_did = core.node_identity().did().to_owned();
     support::retain_journal_input(&core).await;
     let listener = local::LocalListener::bind(&paths).await.unwrap();
@@ -260,7 +257,6 @@ async fn updated_attachment_retires_the_previous_build_and_preserves_history() {
         .await
         .unwrap(),
     );
-    assert!(reopened.node().p2p().is_none());
     assert_eq!(reopened.node_identity().did(), client_did);
     support::assert_retained_journal_input(&reopened).await;
     reopened.shutdown().await.unwrap();

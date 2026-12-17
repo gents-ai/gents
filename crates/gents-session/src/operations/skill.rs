@@ -9,8 +9,10 @@ use gents_protocol::operations::skill::SkillOperationError;
 use gents_store::config_client::ConfigAccess;
 
 pub use gents_documents::operations::skill::{
-    document_patch, get, list, load_source, resolve_owner, SkillImport, SkillSourceRoot, SkillWrite,
+    document_patch, get, list, resolve_owner, SkillWrite,
 };
+#[cfg(feature = "skill-import")]
+pub use gents_documents::operations::skill::{load_source, SkillImport, SkillSourceRoot};
 
 pub async fn save(
     access: &ConfigAccess,
@@ -30,6 +32,7 @@ pub async fn preview_save(
         .map_err(gents_documents::operations::skill::finish)
 }
 
+#[cfg(feature = "skill-import")]
 pub async fn import(
     access: &ConfigAccess,
     import: &SkillImport<'_>,
@@ -39,6 +42,7 @@ pub async fn import(
         .map_err(gents_documents::operations::skill::finish)
 }
 
+#[cfg(feature = "skill-import")]
 pub async fn preview_import(
     access: &ConfigAccess,
     import: &SkillImport<'_>,

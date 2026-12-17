@@ -1,3 +1,4 @@
+#[cfg(feature = "http-server")]
 use crate::node_scope::ContextCalls as _;
 use std::{
     path::{Path, PathBuf},
@@ -5,7 +6,8 @@ use std::{
 };
 
 use futures::FutureExt as _;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
+#[cfg(feature = "http-server")]
 use nuclei::io::AsyncWriteExt;
 use sha2::Sha256;
 
@@ -22,8 +24,8 @@ use crate::identity::NodeIdentity;
 /// [`MARKER_PREFIX`] followed by [`VERSION`]. A new lineage bumps this name,
 /// [`VERSION`] and [`DOMAIN`] together.
 const MARKER: &str = ".gents-private-backend-v4";
-pub(crate) const MARKER_PREFIX: &str = ".gents-private-backend-v";
-const VERSION: u64 = 4;
+pub(crate) use super::store_migration::MARKER_PREFIX;
+const VERSION: u64 = super::store_migration::LINEAGE_VERSION;
 pub const LINEAGE_VERSION: u64 = VERSION;
 pub const PROVENANCE_MARKER: &str = MARKER;
 const DOMAIN: &[u8] = b"gents private backend fresh store v4\0";
@@ -491,6 +493,7 @@ impl<'a> FreshBackendStore<'a> {
 
     /// The temporary native Node has no HTTP or P2P transport. An interrupted
     /// initialization or partial marker is never promoted on a later open.
+    #[cfg(feature = "http-server")]
     pub async fn initialize(
         self,
         key: &StoreKey,
@@ -509,6 +512,7 @@ impl<'a> FreshBackendStore<'a> {
         .await
     }
 
+    #[cfg(feature = "http-server")]
     pub async fn initialize_with_connection(
         self,
         key: &StoreKey,
@@ -541,6 +545,7 @@ impl<'a> FreshBackendStore<'a> {
         .await
     }
 
+    #[cfg(feature = "http-server")]
     async fn initialize_with_connection_held(
         self,
         key: &StoreKey,
@@ -781,6 +786,7 @@ impl<'a> FreshBackendStore<'a> {
 
     /// Record a new home once its node has closed: its deployment, its
     /// compatibility stamp, its manifest and, last, its lineage marker.
+    #[cfg(feature = "http-server")]
     async fn finish(
         self,
         key: &StoreKey,
@@ -809,6 +815,7 @@ impl<'a> FreshBackendStore<'a> {
     }
 }
 
+#[cfg(feature = "http-server")]
 pub(crate) async fn write_provenance_marker_for_lineage(
     data: &Path,
     key: &StoreKey,
@@ -1295,6 +1302,7 @@ impl BackendAdmission {
 
 /// The owner grants the Node `Identity.GrantSets.nodeRuntimePermissions` once,
 /// when the fresh store is first opened and before anything else is written.
+#[cfg(feature = "http-server")]
 async fn grant_node_runtime(
     node: &defra_node::Node,
     owner: &identity::Did,

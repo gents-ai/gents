@@ -26,7 +26,13 @@ fn payload_digest(catalog: &BackendModelCatalog) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(b"gents-backend-catalog-payload-v1\0");
     hash.update(serde_json::to_vec(&catalog.models)?);
-    Ok(format!("sha256:{:x}", hash.finalize()))
+    let mut out = String::with_capacity("sha256:".len() + 64);
+    out.push_str("sha256:");
+    for byte in hash.finalize() {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    Ok(out)
 }
 
 impl Freshness {

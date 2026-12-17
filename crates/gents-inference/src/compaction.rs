@@ -59,7 +59,7 @@ impl ReductionEngine for BackendScopedReductionEngine {
     fn retention_target(
         &self,
         configured_keep_recent: usize,
-        messages: &[crate::llm::message::Message],
+        messages: &[gents_protocol::message::Message],
         admission: ReductionAdmission,
         options: &ReductionOptions,
         context_window: usize,
@@ -75,7 +75,7 @@ impl ReductionEngine for BackendScopedReductionEngine {
 
     fn reduce<'a>(
         &'a self,
-        messages: Vec<crate::llm::message::Message>,
+        messages: Vec<gents_protocol::message::Message>,
         context_window: usize,
         options: &'a ReductionOptions,
         admission: ReductionAdmission,

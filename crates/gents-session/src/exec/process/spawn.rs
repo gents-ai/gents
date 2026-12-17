@@ -9,9 +9,9 @@ use std::process::Stdio;
 
 use nuclei::process::{Child, Command};
 
-use super::super::native_spawn::spawn_nuclei;
 use super::native_pipe::OutputWriters;
 use crate::workspace::sandbox::LinuxSandboxConfig;
+use gents_store::native_spawn::spawn_nuclei;
 
 #[cfg(test)]
 mod tests;
