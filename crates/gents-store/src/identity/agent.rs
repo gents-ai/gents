@@ -657,12 +657,17 @@ pub fn derive_agent_identity(
     Ok(Arc::new(derive_agent_key(node, creation_nonce)?))
 }
 
-fn derive_agent_key(node: &dyn NodeIdentity, creation_nonce: &str) -> Result<KeyIdentity> {
-    if creation_nonce.len() != 64
-        || !creation_nonce
+/// Whether `creation_nonce` is a canonical 32-byte lowercase hexadecimal agent
+/// creation nonce (64 hex chars).
+pub fn is_valid_agent_creation_nonce(creation_nonce: &str) -> bool {
+    creation_nonce.len() == 64
+        && creation_nonce
             .bytes()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-    {
+}
+
+fn derive_agent_key(node: &dyn NodeIdentity, creation_nonce: &str) -> Result<KeyIdentity> {
+    if !is_valid_agent_creation_nonce(creation_nonce) {
         return Err(IdentityError::InvalidAgentCreationNonce);
     }
     let held =
@@ -678,11 +683,7 @@ fn derive_from_root(
     node_did: &str,
     creation_nonce: &str,
 ) -> Result<KeyIdentity> {
-    if creation_nonce.len() != 64
-        || !creation_nonce
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-    {
+    if !is_valid_agent_creation_nonce(creation_nonce) {
         return Err(IdentityError::InvalidAgentCreationNonce);
     }
     let root = &held.identity;

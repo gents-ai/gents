@@ -140,6 +140,8 @@ pub(crate) struct ConfigApplyReport {
     pub(crate) node_did: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) schemas: Option<gents_pack::pack::collection_ownership::PackSchemaPhase>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) home: Option<desired_state::home::HomeConfigApplyReport>,
     pub(crate) planned: desired_state::DesiredStateDiffCollectionsCounts,
     pub(crate) applied: ConfigApplyCounts,
     pub(crate) pruned: ConfigApplyCounts,

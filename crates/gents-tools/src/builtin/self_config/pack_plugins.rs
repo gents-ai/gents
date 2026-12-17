@@ -8,33 +8,27 @@ impl PackInstaller {
         args: &PackChangeInput,
         distribution: &Distribution,
         commit: bool,
+        move_pin_tools: &[String],
     ) -> Result<String> {
-        self.plugins_pack_final(operation, args, distribution, commit)
+        let mut guards = node_packs::PublicationGuards::default();
+        if commit && !move_pin_tools.is_empty() {
+            let access = self.core.access()?;
+            guards.pins = gents_pack::pack::prepare_archive_for_home(
+                &access,
+                self.core.node_did(),
+                distribution.archive(),
+                self.home(),
+                move_pin_tools,
+            )
+            .await?;
+        }
+        self.plugins_pack_guarded(operation, args, distribution, commit, guards)
             .await
             .map_err(|error| error.into_change_error().into_anyhow())
     }
 
-    /// [`Self::plugins_pack`], with a failure that says whether the
-    /// publication stayed installed ([`node_packs::InstallError`]).
-    pub(super) async fn plugins_pack_final(
-        &self,
-        operation: &str,
-        args: &PackChangeInput,
-        distribution: &Distribution,
-        commit: bool,
-    ) -> Result<String, node_packs::InstallError> {
-        self.plugins_pack_guarded(
-            operation,
-            args,
-            distribution,
-            commit,
-            node_packs::PublicationGuards::default(),
-        )
-        .await
-    }
-
-    /// [`Self::plugins_pack_final`] under `guards`, which the publication's
-    /// own transaction checks before it writes.
+    /// Installs or previews a plugins/assets pack under `guards`, which the
+    /// publication's own transaction checks before it writes.
     pub(super) async fn plugins_pack_guarded(
         &self,
         operation: &str,

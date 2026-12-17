@@ -223,6 +223,7 @@ pub fn effective_agent_admission<'a>(
 pub struct ResolvedRuntimeSnapshot {
     pub node: Option<Arc<RuntimeNode>>,
     pub(crate) local_did: String,
+    pub workspace_root_revision: Option<String>,
     pub default_agent_did: String,
     pub agents: RapidHashMap<String, Arc<ResolvedAgent>>,
     pub tool_configs: RapidHashMap<String, Arc<AgentToolSurfaceConfig>>,
@@ -325,6 +326,7 @@ impl ResolvedRuntimeSnapshot {
         Self {
             node: None,
             local_did: String::new(),
+            workspace_root_revision: None,
             default_agent_did,
             agents: resolved_agents,
             tool_configs,
@@ -368,6 +370,11 @@ impl ResolvedRuntimeSnapshot {
 
     pub fn with_local_did(mut self, local_did: String) -> Self {
         self.local_did = local_did;
+        self
+    }
+
+    pub fn with_workspace_root_revision(mut self, workspace_root_revision: Option<String>) -> Self {
+        self.workspace_root_revision = workspace_root_revision;
         self
     }
 
@@ -462,6 +469,7 @@ impl ResolvedRuntimeSnapshot {
             generation,
             node: self.node,
             local_did: self.local_did,
+            workspace_root_revision: self.workspace_root_revision,
             default_agent_did: self.default_agent_did,
             agents: self.agents,
             tool_configs: self.tool_configs,
@@ -484,6 +492,7 @@ impl ResolvedRuntimeSnapshot {
         SnapshotConfiguration {
             default_agent_did: &self.default_agent_did,
             local_did: &self.local_did,
+            workspace_root_revision: self.workspace_root_revision.as_deref(),
             agents: &self.agents,
             tool_configs: &self.tool_configs,
             tool_surfaces: &self.tool_surfaces,
@@ -504,6 +513,7 @@ pub struct ActiveRuntimeSnapshot {
     pub generation: u64,
     pub node: Option<Arc<RuntimeNode>>,
     pub local_did: String,
+    pub workspace_root_revision: Option<String>,
     pub default_agent_did: String,
     pub agents: RapidHashMap<String, Arc<ResolvedAgent>>,
     pub tool_configs: RapidHashMap<String, Arc<AgentToolSurfaceConfig>>,
@@ -642,6 +652,7 @@ impl ActiveRuntimeSnapshot {
         SnapshotConfiguration {
             default_agent_did: &self.default_agent_did,
             local_did: &self.local_did,
+            workspace_root_revision: self.workspace_root_revision.as_deref(),
             agents: &self.agents,
             tool_configs: &self.tool_configs,
             tool_surfaces: &self.tool_surfaces,
@@ -662,6 +673,7 @@ impl ActiveRuntimeSnapshot {
 struct SnapshotConfiguration<'a> {
     default_agent_did: &'a str,
     local_did: &'a str,
+    workspace_root_revision: Option<&'a str>,
     agents: &'a RapidHashMap<String, Arc<ResolvedAgent>>,
     tool_configs: &'a RapidHashMap<String, Arc<AgentToolSurfaceConfig>>,
     tool_surfaces: &'a RapidHashMap<String, Arc<ToolSurface>>,
@@ -679,6 +691,7 @@ impl SnapshotConfiguration<'_> {
         let SnapshotConfiguration {
             default_agent_did,
             local_did,
+            workspace_root_revision,
             agents,
             tool_configs,
             tool_surfaces,
@@ -694,6 +707,11 @@ impl SnapshotConfiguration<'_> {
         fingerprint.push_str("local_did:");
         fingerprint.push_str(local_did);
         fingerprint.push('\n');
+        if let Some(revision) = workspace_root_revision {
+            fingerprint.push_str("workspace_root_revision:");
+            fingerprint.push_str(revision);
+            fingerprint.push('\n');
+        }
         fingerprint.push_str("default:");
         fingerprint.push_str(default_agent_did);
         fingerprint.push('\n');

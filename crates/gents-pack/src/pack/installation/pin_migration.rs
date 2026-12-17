@@ -184,6 +184,18 @@ pub fn move_pin(named: bool, replacing: bool, pin: Pin) -> bool {
     named && replacing && pin == Pin::Previous
 }
 
+/// Whether a first install with no prior `PackInstallation` stages the move of
+/// a dangling pin whose digest is not installed in the local plugin home (Lean
+/// `PackPinMigration.stageDangling`).
+pub fn move_dangling_pin(
+    named: bool,
+    has_prior_installation: bool,
+    pin_installed: bool,
+    differs: bool,
+) -> bool {
+    named && !has_prior_installation && !pin_installed && differs
+}
+
 /// Whether a staged pin moves with the publication (Lean
 /// `PackPinMigration.publish`).
 pub fn publish_pin(staged: bool, before_matches: bool, acp_permits: bool) -> bool {
@@ -365,6 +377,50 @@ fn update_tools(
     moved
 }
 
+fn pin_installed_in_home(home: &std::path::Path, plugin: &str, digest: &str) -> bool {
+    let Some((namespace, name)) = plugin.split_once('/') else {
+        return false;
+    };
+    crate::plugin::store::read_record(home, namespace, name)
+        .is_ok_and(|record| record.digest == digest)
+}
+
+fn update_tools_dangling(
+    tools: &mut Tools,
+    namespace: &str,
+    home: &std::path::Path,
+    named: bool,
+    has_prior_installation: bool,
+    next: &[InstalledPackPlugin],
+) -> Vec<(String, String)> {
+    let references = tools
+        .integrations
+        .as_mut()
+        .and_then(|integrations| integrations.plugins.as_mut());
+    let mut moved = Vec::new();
+    for reference in references.into_iter().flatten() {
+        let Some((reference_namespace, plugin)) = reference.plugin.split_once('/') else {
+            continue;
+        };
+        if reference_namespace != namespace {
+            continue;
+        }
+        let Some(current_digest) = reference.digest.as_deref() else {
+            continue;
+        };
+        let Some(new) = next.iter().find(|entry| entry.name == plugin) else {
+            continue;
+        };
+        let pin_installed = pin_installed_in_home(home, &reference.plugin, current_digest);
+        let differs = current_digest != new.digest;
+        if move_dangling_pin(named, has_prior_installation, pin_installed, differs) {
+            reference.digest = Some(new.digest.clone());
+            moved.push((reference.plugin.clone(), new.digest.clone()));
+        }
+    }
+    moved
+}
+
 /// Every selection pinned to a digest other than the one `replacements`
 /// publishes, once per Tools document and plugin.
 async fn conflicts_in(
@@ -388,18 +444,127 @@ pub(super) async fn prepare(
     root: &PackIdentity,
     named_tools: &[String],
 ) -> Result<Option<PinPlan>, PinMigrationError> {
+    prepare_for_home(access, owner, root, None, named_tools).await
+}
+
+/// [`prepare`] with optional local `plugin_home`: when `root` has no previous
+/// installation record yet (e.g. an imported config), pins on `named_tools`
+/// whose digests are not installed in `plugin_home` are migrated atomically
+/// inside the install transaction.
+pub(super) async fn prepare_for_home(
+    access: &ConfigAccess,
+    owner: &str,
+    root: &PackIdentity,
+    plugin_home: Option<&std::path::Path>,
+    named_tools: &[String],
+) -> Result<Option<PinPlan>, PinMigrationError> {
     if named_tools.is_empty() {
         return Ok(None);
     }
-    plan_pins(
+    plan_pins_for_home(
         access,
         owner,
         &root.coordinate,
         &root.plugins,
+        plugin_home,
         PinsToMove::Named(named_tools),
     )
     .await
     .map(Some)
+}
+
+/// [`prepare_for_home`] for the plugins `archive` publishes.
+pub async fn prepare_archive_for_home(
+    access: &ConfigAccess,
+    owner: &str,
+    archive: &crate::pack::archive::PackArchive,
+    plugin_home: Option<&std::path::Path>,
+    named_tools: &[String],
+) -> Result<Option<PinPlan>, PinMigrationError> {
+    if named_tools.is_empty() {
+        return Ok(None);
+    }
+    let manifest = archive.manifest();
+    let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
+    let next = archive_installed_plugins(archive)?;
+    plan_pins_for_home(
+        access,
+        owner,
+        &coordinate,
+        &next,
+        plugin_home,
+        PinsToMove::Named(named_tools),
+    )
+    .await
+    .map(Some)
+}
+
+fn archive_installed_plugins(
+    archive: &crate::pack::archive::PackArchive,
+) -> Result<Vec<InstalledPackPlugin>, PinMigrationError> {
+    Ok(crate::pack::plugin_lifecycle::published_digests(archive)?
+        .into_iter()
+        .filter_map(|(plugin, digest)| {
+            plugin.split_once('/').map(|(_, name)| InstalledPackPlugin {
+                name: name.to_owned(),
+                digest,
+            })
+        })
+        .collect())
+}
+
+/// Tools document IDs on `owner` that pin a plugin `archive` publishes to a
+/// digest not installed in `home`, excluding Tools documents `archive` itself
+/// authors.
+pub async fn dangling_pin_tools(
+    access: &ConfigAccess,
+    owner: &str,
+    home: &std::path::Path,
+    archive: &crate::pack::archive::PackArchive,
+) -> Result<Vec<String>, PinMigrationError> {
+    let replacements: BTreeMap<String, String> =
+        crate::pack::plugin_lifecycle::published_digests(archive)?
+            .into_iter()
+            .collect();
+    if replacements.is_empty() {
+        return Ok(Vec::new());
+    }
+    let authored_tools: std::collections::BTreeSet<String> = archive
+        .manifest()
+        .config
+        .as_deref()
+        .and_then(|path| archive.asset(path).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
+        .and_then(|value| value.get("tools").and_then(Value::as_array).cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            row.get("tools_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .collect();
+    access
+        .transact_readonly("pack.pin_migration.dangling", |txn| {
+            let replacements = &replacements;
+            let authored_tools = &authored_tools;
+            Box::pin(async move {
+                let conflicts = conflicts_in(txn, owner, replacements).await?;
+                Ok::<_, PinMigrationError>(
+                    conflicts
+                        .into_iter()
+                        .filter(|conflict| {
+                            !authored_tools.contains(&conflict.tools)
+                                && !pin_installed_in_home(home, &conflict.plugin, &conflict.pin)
+                        })
+                        .map(|conflict| conflict.tools)
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .into_iter()
+                        .collect(),
+                )
+            })
+        })
+        .await
 }
 
 /// [`plan_pins`] for the plugins `archive` publishes, by the digests the
@@ -412,15 +577,7 @@ pub async fn plan_archive_pins(
 ) -> Result<PinPlan, PinMigrationError> {
     let manifest = archive.manifest();
     let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
-    let next: Vec<InstalledPackPlugin> = crate::pack::plugin_lifecycle::published_digests(archive)?
-        .into_iter()
-        .filter_map(|(plugin, digest)| {
-            plugin.split_once('/').map(|(_, name)| InstalledPackPlugin {
-                name: name.to_owned(),
-                digest,
-            })
-        })
-        .collect();
+    let next = archive_installed_plugins(archive)?;
     plan_pins(access, owner, &coordinate, &next, moving).await
 }
 
@@ -432,6 +589,17 @@ pub async fn plan_pins(
     owner: &str,
     coordinate: &str,
     next: &[InstalledPackPlugin],
+    moving: PinsToMove<'_>,
+) -> Result<PinPlan, PinMigrationError> {
+    plan_pins_for_home(access, owner, coordinate, next, None, moving).await
+}
+
+async fn plan_pins_for_home(
+    access: &ConfigAccess,
+    owner: &str,
+    coordinate: &str,
+    next: &[InstalledPackPlugin],
+    plugin_home: Option<&std::path::Path>,
     moving: PinsToMove<'_>,
 ) -> Result<PinPlan, PinMigrationError> {
     let named = match moving {
@@ -502,8 +670,6 @@ pub async fn plan_pins(
                 if names.is_empty() {
                     return Ok(plan);
                 }
-                let installation =
-                    replaced.ok_or(PinMigrationError::PreviousInstallationMissing)?;
                 let (namespace, _) = crate::pack::registry::split_pack_coordinate(coordinate);
                 for id in &names {
                     let (doc_id, before) =
@@ -515,8 +681,15 @@ pub async fn plan_pins(
                             id: id.clone(),
                             source,
                         })?;
-                    let expected_pins =
-                        update_tools(&mut after, namespace, &installation.plugins, next);
+                    let expected_pins = match (&replaced, plugin_home) {
+                        (Some(installation), _) => {
+                            update_tools(&mut after, namespace, &installation.plugins, next)
+                        }
+                        (None, Some(home)) => {
+                            update_tools_dangling(&mut after, namespace, home, true, false, next)
+                        }
+                        (None, None) => return Err(PinMigrationError::PreviousInstallationMissing),
+                    };
                     if expected_pins.is_empty() {
                         return Err(PinMigrationError::MatchingPinMissing(id.clone()));
                     }

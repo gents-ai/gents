@@ -249,7 +249,7 @@ pub async fn agent_apply_access(
             .await
     } else {
         access
-            .transact_write("self_config.agent", |txn| {
+            .transact_signed_conflict_rebuild("self_config.agent", |txn| {
                 Box::pin(agent_apply_in_txn(txn, request))
             })
             .await
@@ -439,6 +439,8 @@ pub async fn agent_apply_in_txn(
     let mut effective_tenant = caller_tenant.clone();
     let doc: Agent;
     let mut root_access = None;
+    let mut pending_root_grant: Option<String> = None;
+    let mut granted_workspace_roots = Vec::new();
     let mut not_copied = Vec::new();
     let mut overridden_on_request = Vec::new();
     let mut prompt_warning = None;
@@ -471,11 +473,11 @@ pub async fn agent_apply_in_txn(
             if let Some(held) = caller.held {
                 reselection_keeps_grants(held, None, tools_doc.as_ref())?;
             }
-            if caller_tenant.is_some() {
-                if let Some(tools_map) = tools_doc {
-                    let tools: Tools = serde_json::from_value(
-                        gents_documents::strip_tenant_metadata(&Value::Object(tools_map)),
-                    )?;
+            if let Some(tools_map) = tools_doc {
+                let tools: Tools = serde_json::from_value(gents_documents::strip_tenant_metadata(
+                    &Value::Object(tools_map),
+                ))?;
+                if caller_tenant.is_some() {
                     if let Err(violations) =
                         crate::surface_root::validate_tools_against_tenant_ceiling(&tools)
                     {
@@ -486,6 +488,24 @@ pub async fn agent_apply_in_txn(
                         .into());
                     }
                 }
+                let policy = crate::surface_root::load_workspace_root_policy_in_txn(
+                    txn,
+                    ceiling.root.as_deref(),
+                    owner,
+                )
+                .await?;
+                let (step, grant) = plan_create_root_access(
+                    txn,
+                    owner,
+                    &id,
+                    &policy,
+                    &tools,
+                    caller.held.is_some(),
+                    home,
+                )
+                .await?;
+                root_access = step;
+                pending_root_grant = grant;
             }
             guard_agent_profile_choice(txn, owner, None, None, Some(&input.inference_profile_id))
                 .await?;
@@ -652,23 +672,18 @@ pub async fn agent_apply_in_txn(
             if report.prompt_warning {
                 prompt_warning = Some("The cloned prompt names config, but the clone does not have self_config. To grant it, run not_copied[0].grant_command against the intended node.".to_owned());
             }
-            // A new Agent DID holds no WorkspaceRoot relationship yet.
-            let published =
-                match crate::surface_root::tools_root_reader_in_txn(txn, owner, &policy, &tools)
-                    .await?
-                {
-                    crate::surface_root::ToolRootReader::NotNeeded => None,
-                    crate::surface_root::ToolRootReader::Published(root) => Some(Some(root)),
-                    crate::surface_root::ToolRootReader::Unpublished(_) => Some(None),
-                };
-            if let Some(published) = published {
-                root_access = Some(crate::surface_root::reader_grant_step(
-                    &id,
-                    published.as_deref(),
-                    home,
-                    true,
-                ));
-            }
+            let (step, grant) = plan_create_root_access(
+                txn,
+                owner,
+                &id,
+                &policy,
+                &tools,
+                caller.held.is_some(),
+                home,
+            )
+            .await?;
+            root_access = step;
+            pending_root_grant = grant;
             validate_tool_network_selection(args.network_mode)?;
             context.tools_id = Some(tools.tools_id.clone());
             if let Some(held) = caller.held {
@@ -894,6 +909,31 @@ pub async fn agent_apply_in_txn(
             &gents_inference::resolved::ProviderProfilePolicy,
         )
         .await?;
+        if let Some(root_path) = pending_root_grant.as_deref() {
+            if let Err(error) =
+                crate::surface_root::root_publication::grant_workspace_root_reader_in_txn(
+                    txn, owner, root_path, &id,
+                )
+                .await
+            {
+                if error
+                    .config_client_error()
+                    .is_some_and(ConfigClientError::is_permission_denied)
+                {
+                    return Err(AgentOperationError::WorkspaceRootGrantRefused {
+                        agent_did: id.clone(),
+                        root: root_path.to_owned(),
+                        remedy: format!(
+                            "re-run `gents config agent create` as a User who administers WorkspaceRoot {root_path:?}"
+                        ),
+                        source: Some(error.into()),
+                    }
+                    .into());
+                }
+                return Err(error.into());
+            }
+            granted_workspace_roots.push(root_path.to_owned());
+        }
         if let Some(source) = clone_memory_source.as_deref() {
             stage_memory_share(txn, owner, &id, source).await?;
             memory = Some(AgentMemoryShare {
@@ -930,6 +970,7 @@ pub async fn agent_apply_in_txn(
         operation: kind,
         agent_did: id,
         host_root_access: root_access,
+        granted_workspace_roots,
         not_copied,
         overridden_on_request,
         prompt_warning,
@@ -938,4 +979,63 @@ pub async fn agent_apply_in_txn(
         agent: doc,
         make_default: args.make_default,
     })
+}
+
+async fn plan_create_root_access(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    owner: &str,
+    agent_did: &str,
+    policy: &crate::surface_root::WorkspaceRootPolicy,
+    tools: &Tools,
+    agent_caller: bool,
+    home: Option<&std::path::Path>,
+) -> Result<(Option<Value>, Option<String>), AgentApplyError> {
+    use gents_protocol::operations::workspace_root::{
+        create_root_action, CreateRootAction, CreateRootCoverage,
+    };
+
+    let (coverage, root_path) =
+        match crate::surface_root::tools_root_reader_in_txn(txn, owner, policy, tools).await? {
+            crate::surface_root::ToolRootReader::NotNeeded => (CreateRootCoverage::NotNeeded, None),
+            crate::surface_root::ToolRootReader::Published(root) => {
+                (CreateRootCoverage::Published, Some(root))
+            }
+            crate::surface_root::ToolRootReader::Unpublished(root) => {
+                (CreateRootCoverage::Unpublished, Some(root))
+            }
+        };
+    match create_root_action(agent_caller, coverage) {
+        CreateRootAction::None => Ok((None, None)),
+        CreateRootAction::GrantInTransaction => Ok((None, root_path)),
+        CreateRootAction::ReportWaitingForUser => {
+            let published = (coverage == CreateRootCoverage::Published)
+                .then_some(root_path.as_deref())
+                .flatten();
+            Ok((
+                Some(crate::surface_root::reader_grant_step(
+                    agent_did, published, home, true,
+                )),
+                None,
+            ))
+        }
+        CreateRootAction::Refuse => {
+            let root = root_path.unwrap_or_default();
+            let publish_cmd = match home {
+                Some(home) => format!(
+                    "gents config workspace-root set --path {root} --home {}",
+                    home.display()
+                ),
+                None => format!("gents config workspace-root set --path {root}"),
+            };
+            Err(AgentOperationError::WorkspaceRootGrantRefused {
+                agent_did: agent_did.to_owned(),
+                root,
+                remedy: format!(
+                    "publish the root first (`{publish_cmd}`), then re-run `gents config agent create`"
+                ),
+                source: None,
+            }
+            .into())
+        }
+    }
 }

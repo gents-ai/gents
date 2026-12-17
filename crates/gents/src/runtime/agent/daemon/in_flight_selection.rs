@@ -1057,6 +1057,7 @@ mod tests {
                 generation,
                 node: None,
                 local_did: node_did.clone(),
+                workspace_root_revision: None,
                 default_agent_did: binding.agent_did.clone(),
                 agents: rapidhash::RapidHashMap::from_iter([(binding.agent_did.clone(), agent)]),
                 tool_configs: Default::default(),

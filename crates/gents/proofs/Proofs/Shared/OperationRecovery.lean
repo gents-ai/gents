@@ -213,6 +213,7 @@ inductive AgentError where
   | admissionActorMismatch
   | candidateIdentityMissing
   | candidateDoesNotResolve
+  | workspaceRootGrantRefused
   | passthrough
   deriving DecidableEq, Repr
 
@@ -223,6 +224,7 @@ def agentTargetRecovery : AgentError → Option NextCall
   | .defaultAgentDisabled | .agentMissing => some (NextCall.list "agent")
   | .missingAgentContext => some (NextCall.list "context")
   | .profileNotPublished => some (NextCall.list "profile")
+  | .workspaceRootGrantRefused => some (NextCall.list "workspace-root")
   | _ => none
 
 def agentRecovery (error : AgentError) (operation : AgentCreateOperation) : NextCall :=

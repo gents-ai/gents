@@ -64,6 +64,43 @@ pub(crate) async fn apply_desired_state_changes(
     apply_selected_plan(txn, &plan).await
 }
 
+pub(crate) fn applied_engineer_agent_did(
+    config: &gents_documents::NodeExportConfig,
+) -> Option<&str> {
+    let default_did = config
+        .default_agent_selection
+        .as_ref()
+        .and_then(|selection| selection.default_agent_did.as_deref())?;
+    let agent = config
+        .agents
+        .iter()
+        .find(|agent| agent.agent_did == default_did && agent.enabled)?;
+    let is_engineer = agent
+        .tags
+        .iter()
+        .any(|tag| tag == gents_tools::builtin::self_config::ENGINEER_AGENT_TAG);
+    if !is_engineer {
+        return None;
+    }
+    let context_id = agent.context_id.as_deref()?;
+    let tools_id = config
+        .contexts
+        .iter()
+        .find(|ctx| ctx.context_id == context_id)?
+        .tools_id
+        .as_deref()?;
+    let tools = config
+        .tools
+        .iter()
+        .find(|tools| tools.tools_id == tools_id)?;
+    let has_self_config = tools
+        .self_config
+        .as_ref()
+        .and_then(|cfg| cfg.enable_self_config)
+        .unwrap_or(false);
+    has_self_config.then_some(default_did)
+}
+
 async fn apply_selected_plan(
     txn: &ConfigApplyTxn<'_>,
     plan: &DesiredStateApplyPlan,

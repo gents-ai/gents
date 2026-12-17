@@ -12,13 +12,10 @@ use crate::{
     diff_has_pending_apply, live_manifest_from_bundle, resolve_config_access,
 };
 
-pub(super) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-
-    let schemas =
-        gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(&access, &args.root)
-            .await
-            .context("config apply: pack-local schemas/")?;
+pub(crate) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
+    let (access, home) =
+        resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let exported_home = desired_state::home::read_exported_home_config(&args.root)?;
 
     let bound = super::binding::load_bound_manifest(super::binding::ManifestBindingOptions {
         root: &args.root,
@@ -30,12 +27,41 @@ pub(super) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
     })
     .await?
     .require_valid()?;
+    let prepared_home = exported_home
+        .as_ref()
+        .map(|exported| {
+            desired_state::home::prepare_exported_home_config(
+                &home,
+                &bound.context.target_node_did,
+                &access,
+                exported,
+            )
+        })
+        .transpose()?;
+
+    let schemas =
+        gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(&access, &args.root)
+            .await
+            .context("config apply: pack-local schemas/")?;
+
     let mut report = apply_bound_desired_manifest(&args.root, &access, &bound, args.prune).await?;
     report.schemas = schemas;
-    if report
+    if let Some(prepared) = prepared_home {
+        let home_report = desired_state::home::commit_prepared_home_config(
+            &home,
+            &bound.context.target_node_did,
+            &access,
+            &bound.manifest,
+            prepared,
+        )
+        .await?;
+        report.home = Some(home_report);
+    }
+    if (report
         .schemas
         .as_ref()
         .is_some_and(gents_pack::pack::collection_ownership::PackSchemaPhase::changed)
+        || report.home.as_ref().is_some_and(|home| home.changed))
         && report.status == "noop"
     {
         report.status = "applied";
@@ -107,6 +133,21 @@ pub(crate) async fn apply_bound_desired_manifest(
         .await
         .context("config apply transaction")?;
 
+    if access.actor_did().is_some() {
+        if let Some(engineer_did) =
+            crate::config_import::applied_engineer_agent_did(desired_manifest)
+        {
+            gents_documents::provision_default_admin_engineer(
+                access,
+                access,
+                &bound.context.target_node_did,
+                engineer_did,
+            )
+            .await
+            .context("config apply: provisioning default Engineer authority")?;
+        }
+    }
+
     let remaining_bundle = build_desired_state_live_bundle(access, desired_manifest).await?;
     let (remaining_node, remaining_manifest) =
         live_manifest_from_bundle(desired_manifest, &remaining_bundle)?;
@@ -129,6 +170,7 @@ pub(crate) async fn apply_bound_desired_manifest(
         access_mode: access.mode().to_string(),
         node_did: bound.context.target_node_did.clone(),
         schemas: None,
+        home: None,
         planned: planned.counts.clone(),
         applied,
         pruned,
