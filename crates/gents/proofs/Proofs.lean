@@ -199,6 +199,7 @@ import Proofs.Pack.CollectionPolicy
 import Proofs.Pack.PluginActor
 import Proofs.Pack.EmbeddedScript
 import Proofs.Pack.SandboxDbBudget
+import Proofs.Pack.BindLiveness
 
 import Proofs.Session.Request.PreclaimBoundary
 import Proofs.Session.SearchIndex

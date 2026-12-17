@@ -54,6 +54,35 @@ fn a_stale_private_folder_is_swept_and_a_fresh_one_kept() {
     std::fs::remove_dir_all(&fresh).unwrap();
 }
 
+#[test]
+fn a_live_private_folder_older_than_the_threshold_is_kept() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().canonicalize().unwrap();
+    std::fs::write(work.join("a.txt"), "a").unwrap();
+    let live = BoundDir::for_file(&work.join("a.txt"), BindAccess::Read).unwrap();
+    File::open(live.path())
+        .unwrap()
+        .set_modified(SystemTime::now() - 2 * STALE)
+        .unwrap();
+
+    let _next = BoundDir::for_file(&work.join("a.txt"), BindAccess::Read).unwrap();
+
+    assert!(
+        live.path().exists(),
+        "a binding whose owner still holds its lock must survive the age threshold"
+    );
+}
+
+#[test]
+fn sweep_decisions_match_the_lean_owner() {
+    gents_lean_vocab::families::pack_bind_liveness_sweep::replay(|input| {
+        match sweep_decision(input.older_than_threshold, input.owner_alive) {
+            SweepDecision::Keep => "keep".to_owned(),
+            SweepDecision::Remove => "remove".to_owned(),
+        }
+    });
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_path_that_is_not_the_one_the_scope_checked_is_refused() {
