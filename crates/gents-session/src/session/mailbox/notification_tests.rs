@@ -403,6 +403,58 @@ async fn concurrent_notifications_converge_without_cross_requester_collisions() 
 }
 
 #[nuclei::test]
+async fn a_start_request_surface_files_text_notices_and_refuses_a_question_payload() {
+    use gents_loop::tool::{AdmittedClientContext, Tool, ToolRequestContext};
+    let node = tests::test_node().await;
+    let access = gents_store::test_support::fixture_agent_access(&node, tests::AGENT_NONCE);
+    let context = tests::context("did:test:owner");
+    let policy = MailboxNotificationPolicy {
+        kind: MailboxKind::Ask,
+        action: MailboxAction::StartRequest,
+        ..Default::default()
+    };
+    let tool = MailboxTool::new(node.clone(), policy).with_access(access.clone());
+    let request_context = ToolRequestContext {
+        request_id: "ask".into(),
+        request_doc_id: "request-doc".into(),
+        node_did: context.node_did.clone(),
+        agent_did: context.agent_did.clone(),
+        session_id: "session".into(),
+        caused_by_source_doc_id: None,
+        admitted_client: Some(AdmittedClientContext {
+            signer_did: context.requester_did.clone(),
+            request_doc_id: "request-doc".into(),
+            session_doc_id: "session-doc".into(),
+            agent_doc_id: "agent-doc".into(),
+        }),
+    };
+    let envelope = gents_loop::tool::ToolCallEnvelope::default();
+    let file = |title: &str, payload: &str| {
+        let params: MailboxParams = serde_json::from_value(
+            json!({"argv":["file"],"options":{"title":title,"payload":payload}}),
+        )
+        .unwrap();
+        tool.call_with_request(params, &envelope, &request_context)
+    };
+    let question = json!({"version":3,"prompt":"Ship?","options":[{"id":"yes","label":"Yes"},{"id":"no","label":"No"}]});
+    let refused = file("Ship", &question.to_string()).await.unwrap_err();
+    assert!(matches!(refused, MailboxToolError::AskInstead), "{refused}");
+    assert!(tests::list_as_creator(&node, &context.requester_did, None)
+        .await
+        .unwrap()
+        .is_empty());
+    let filed: Value = serde_json::from_str(
+        &file("Ship", "Reply with the version to ship.")
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(filed["item"]["kind"], "ask");
+    assert_eq!(filed["item"]["action"], "start_request");
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
 async fn mailbox_tool_supports_full_crud_updates_help_and_acp_boundaries() {
     use gents_loop::tool::{AdmittedClientContext, Tool, ToolRequestContext};
 

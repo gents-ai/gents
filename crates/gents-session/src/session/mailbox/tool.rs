@@ -6,9 +6,10 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use gents_documents::mailbox_write_decl::{
-    MailboxKind, MailboxNotificationPolicy, NotificationIdentity, MAILBOX_TOOL_NAME,
+    MailboxAction, MailboxKind, MailboxNotificationPolicy, NotificationIdentity, MAILBOX_TOOL_NAME,
 };
 use gents_loop::tool::ToolDefinition;
+use gents_protocol::mailbox_question::MailboxQuestion;
 use gents_protocol::operations::mailbox::{
     MailboxListInput, MailboxListScope, MailboxOperationError, MailboxUpdateInput,
 };
@@ -142,6 +143,16 @@ impl MailboxTool {
         self
     }
 
+    /// A payload readers take as a question: an ask that starts a request, carrying one.
+    fn files_question(&self, file: &FileOptions) -> bool {
+        self.policy.kind == MailboxKind::Ask
+            && self.policy.action == MailboxAction::StartRequest
+            && file
+                .payload
+                .as_deref()
+                .is_some_and(|payload| MailboxQuestion::from_payload(payload).is_ok())
+    }
+
     fn require_access(&self) -> std::result::Result<&ConfigAccess, MailboxToolError> {
         self.access
             .as_ref()
@@ -253,6 +264,9 @@ impl MailboxTool {
         file: FileOptions,
         request: &gents_loop::tool::ToolRequestContext,
     ) -> std::result::Result<String, MailboxToolError> {
+        if self.files_question(&file) {
+            return Err(MailboxToolError::AskInstead);
+        }
         let access = self.require_access()?;
         let requester_did = recipient::observed_recipient(&self.node, access, request)
             .await?
