@@ -853,131 +853,134 @@ mod tests {
         .unwrap();
         write(&home.user_access, &node_did, &seed).await.unwrap();
 
+        struct BackendNameCaseSetup {
+            candidate: InferenceBackend,
+            stored_name: Option<&'static str>,
+            pending: Vec<InferenceBackend>,
+            planned_ids: Vec<(String, String)>,
+        }
+
         for case in cases {
-            let (candidate, stored_name, pending, planned_ids): (
-                InferenceBackend,
-                Option<&str>,
-                Vec<InferenceBackend>,
-                Vec<(String, String)>,
-            ) = match case.input.backend_name_match {
-                BackendNameMatch::Empty => (
-                    serde_json::from_value(backend_doc(
+            let setup = match case.input.backend_name_match {
+                BackendNameMatch::Empty => BackendNameCaseSetup {
+                    candidate: serde_json::from_value(backend_doc(
                         &node_did,
                         "beta",
                         "   ",
                         "http://127.0.0.1:8001/v1",
                     ))
                     .unwrap(),
-                    None,
-                    Vec::new(),
-                    Vec::new(),
-                ),
-                BackendNameMatch::Unique => (
-                    serde_json::from_value(backend_doc(
+                    stored_name: None,
+                    pending: Vec::new(),
+                    planned_ids: Vec::new(),
+                },
+                BackendNameMatch::Unique => BackendNameCaseSetup {
+                    candidate: serde_json::from_value(backend_doc(
                         &node_did,
                         "beta",
                         "Beta Box",
                         "http://127.0.0.1:8001/v1",
                     ))
                     .unwrap(),
-                    None,
-                    Vec::new(),
-                    Vec::new(),
-                ),
-                BackendNameMatch::SameBackendId => (
-                    serde_json::from_value(backend_doc(
+                    stored_name: None,
+                    pending: Vec::new(),
+                    planned_ids: Vec::new(),
+                },
+                BackendNameMatch::SameBackendId => BackendNameCaseSetup {
+                    candidate: serde_json::from_value(backend_doc(
                         &node_did,
                         "alpha",
                         "  alpha box ",
                         "http://127.0.0.1:8000/v1",
                     ))
                     .unwrap(),
-                    Some("Old Name"),
-                    Vec::new(),
-                    Vec::new(),
-                ),
-                BackendNameMatch::UnchangedNameOnUpdate => (
-                    serde_json::from_value(backend_doc(
+                    stored_name: Some("Old Name"),
+                    pending: Vec::new(),
+                    planned_ids: Vec::new(),
+                },
+                BackendNameMatch::UnchangedNameOnUpdate => BackendNameCaseSetup {
+                    candidate: serde_json::from_value(backend_doc(
                         &node_did,
                         "beta",
                         "Alpha Box",
                         "http://127.0.0.1:8001/v1",
                     ))
                     .unwrap(),
-                    Some("Alpha Box"),
-                    Vec::new(),
-                    Vec::new(),
-                ),
-                BackendNameMatch::AnotherBackendInPlan => (
-                    serde_json::from_value(backend_doc(
+                    stored_name: Some("Alpha Box"),
+                    pending: Vec::new(),
+                    planned_ids: Vec::new(),
+                },
+                BackendNameMatch::AnotherBackendInPlan => BackendNameCaseSetup {
+                    candidate: serde_json::from_value(backend_doc(
                         &node_did,
                         "gamma",
                         "BETA BOX",
                         "http://127.0.0.1:8002/v1",
                     ))
                     .unwrap(),
-                    None,
-                    vec![serde_json::from_value(backend_doc(
+                    stored_name: None,
+                    pending: vec![serde_json::from_value(backend_doc(
                         &node_did,
                         "beta",
                         "Beta Box",
                         "http://127.0.0.1:8001/v1",
                     ))
                     .unwrap()],
-                    vec![
+                    planned_ids: vec![
                         (node_did.clone(), "beta".to_owned()),
                         (node_did.clone(), "gamma".to_owned()),
                     ],
-                ),
-                BackendNameMatch::AnotherStoredBackend => (
-                    serde_json::from_value(backend_doc(
+                },
+                BackendNameMatch::AnotherStoredBackend => BackendNameCaseSetup {
+                    candidate: serde_json::from_value(backend_doc(
                         &node_did,
                         "beta",
                         "alpha box",
                         "http://127.0.0.1:8001/v1",
                     ))
                     .unwrap(),
-                    Some("Old Beta"),
-                    Vec::new(),
-                    Vec::new(),
-                ),
-                BackendNameMatch::StoredBackendReplacedByPlan => (
-                    serde_json::from_value(backend_doc(
+                    stored_name: Some("Old Beta"),
+                    pending: Vec::new(),
+                    planned_ids: Vec::new(),
+                },
+                BackendNameMatch::StoredBackendReplacedByPlan => BackendNameCaseSetup {
+                    candidate: serde_json::from_value(backend_doc(
                         &node_did,
                         "beta",
                         "Alpha Box",
                         "http://127.0.0.1:8001/v1",
                     ))
                     .unwrap(),
-                    None,
-                    Vec::new(),
-                    vec![
+                    stored_name: None,
+                    pending: Vec::new(),
+                    planned_ids: vec![
                         (node_did.clone(), "beta".to_owned()),
                         (node_did.clone(), "alpha".to_owned()),
                     ],
-                ),
-                BackendNameMatch::StoredBackendRemovedByPlan => (
-                    serde_json::from_value(backend_doc(
+                },
+                BackendNameMatch::StoredBackendRemovedByPlan => BackendNameCaseSetup {
+                    candidate: serde_json::from_value(backend_doc(
                         &node_did,
                         "workstation",
                         "Alpha Box",
                         "http://127.0.0.1:8001/v1",
                     ))
                     .unwrap(),
-                    None,
-                    Vec::new(),
-                    vec![
+                    stored_name: None,
+                    pending: Vec::new(),
+                    planned_ids: vec![
                         (node_did.clone(), "workstation".to_owned()),
                         (node_did.clone(), "alpha".to_owned()),
                     ],
-                ),
+                },
             };
             let admitted = home
                 .user_access
                 .transact_readonly("test.backend_name_lean", |txn| {
-                    let candidate = candidate.clone();
-                    let pending = pending.clone();
-                    let planned_ids = planned_ids.clone();
+                    let candidate = setup.candidate.clone();
+                    let stored_name = setup.stored_name;
+                    let pending = setup.pending.clone();
+                    let planned_ids = setup.planned_ids.clone();
                     Box::pin(async move {
                         Ok::<bool, anyhow::Error>(
                             ensure_unique_backend_name_in_txn(
