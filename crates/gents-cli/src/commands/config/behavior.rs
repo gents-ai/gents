@@ -3,6 +3,7 @@ use gents_documents::views::agents::AgentList;
 use gents_documents::views::config::{AgentContextList, DatastoreToolSurfaceList, ToolsList};
 use gents_documents::Agent;
 use gents_inference::views::profiles::ProfileList;
+use gents_inference::views::settings::ExecutionList;
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use gents_protocol::document_query::fields;
 use gents_protocol::operations::agent::{
@@ -497,6 +498,20 @@ pub(super) async fn agent_show(args: AgentShowArgs) -> Result<()> {
                 scoped_row(txn.read_view(&ProfileList::new(owner).profile_id(&agent.inference_profile_id)).await?,
                     Collection::InferenceProfile, owner, &agent.inference_profile_id)?.map(|row| row.profile)
             };
+            let execution = match profile
+                .as_ref()
+                .and_then(|profile| profile.execution_id.as_deref())
+                .filter(|id| !id.trim().is_empty())
+            {
+                Some(id) => scoped_row(
+                    txn.read_view(&ExecutionList::new(owner).id(id)).await?,
+                    Collection::InferenceExecution,
+                    owner,
+                    id,
+                )?
+                .map(|row| row.settings),
+                None => None,
+            };
             let preset_name = match tools.as_ref() {
                 Some(tools) => Some(classify_preset(txn, tools).await?.unwrap_or("custom")),
                 None => None,
@@ -523,6 +538,7 @@ pub(super) async fn agent_show(args: AgentShowArgs) -> Result<()> {
                 "root": root,
                 "preset_name": preset_name,
                 "profile": profile.as_ref().map(|profile| document_value(profile, fields::inference_profile::FIELD_NAMES)).transpose()?,
+                "execution": execution.as_ref().map(|execution| document_value(execution, fields::inference_execution::FIELD_NAMES)).transpose()?,
                 "context": context.as_ref().map(|context| document_value(context, fields::agent_context::FIELD_NAMES)).transpose()?,
                 "tools": tools,
             }));
@@ -860,14 +876,9 @@ mod tests {
   },
   "agent_did": "<CREATED>",
   "committed": true,
-  "host_root_access": {
-    "answer": "Saved, but <CREATED> cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot <ROOT>. Until then the runtime cannot load its tools and reports the agent unavailable.",
-    "how_to_proceed": "Keep these Tools and give the User user_command and target_guidance to run it from their own client; no config or policy call, and no change to your own Tools, can grant it.",
-    "published_root": "<ROOT>",
-    "state": "waiting_for_user",
-    "target_guidance": "Add --home with this node's home when running against a node other than your default one.",
-    "user_command": "gents config workspace-root grant-reader --path <ROOT> --agent-did <CREATED>"
-  },
+  "granted_workspace_roots": [
+    "<ROOT>"
+  ],
   "make_default": false,
   "operation": "create"
 }
@@ -884,14 +895,9 @@ mod tests {
   },
   "agent_did": "<CLONED>",
   "committed": true,
-  "host_root_access": {
-    "answer": "Saved, but <CLONED> cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot <ROOT>. Until then the runtime cannot load its tools and reports the agent unavailable.",
-    "how_to_proceed": "Keep these Tools and give the User user_command and target_guidance to run it from their own client; no config or policy call, and no change to your own Tools, can grant it.",
-    "published_root": "<ROOT>",
-    "state": "waiting_for_user",
-    "target_guidance": "Add --home with this node's home when running against a node other than your default one.",
-    "user_command": "gents config workspace-root grant-reader --path <ROOT> --agent-did <CLONED>"
-  },
+  "granted_workspace_roots": [
+    "<ROOT>"
+  ],
   "make_default": false,
   "memory": {
     "carry_call": "memory carry from_agent=<CREATED>"

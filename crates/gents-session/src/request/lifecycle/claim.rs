@@ -184,7 +184,7 @@ pub async fn claim_gate_in_txn(
                 &request.node_did,
                 &request.doc_id,
                 &request.request_id,
-                &successor,
+                Some(&successor),
                 &reason,
                 claimed_at,
             )
@@ -199,24 +199,25 @@ pub async fn claim_gate_in_txn(
     }
 }
 
-/// Core's pending-supersede path (Lean `Hooks.ClaimCore.retire`): supersedes
-/// the request if it is still pending and stages `request.terminal.stage` for
-/// it. Returns whether the row was still pending.
+/// Core's pending-supersede path (Lean `Hooks.ClaimCore.retire` and
+/// `BackgroundCompletion.claimWakeDisposition`): supersedes the request if it
+/// is still pending, releases any writer binding, and stages
+/// `request.terminal.stage`. Returns whether the row was still pending.
 pub(crate) async fn supersede_pending_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     node_did: &str,
     doc_id: &str,
     request_id: &str,
-    successor: &crate::request::hooks::claim::Successor,
+    successor: Option<&crate::request::hooks::claim::Successor>,
     reason: &str,
     at: &str,
 ) -> Result<bool> {
     let mutation = super::queue::supersede_pending_mutation(
         doc_id,
         node_did,
-        &successor.request_id,
-        &successor.request_doc_id,
+        successor.map(|s| (s.request_id.as_str(), s.request_doc_id.as_str())),
         reason,
+        Some(at),
     )?;
     let response = txn.execute_local_response(&mutation).await?;
     let superseded = response
@@ -225,6 +226,17 @@ pub(crate) async fn supersede_pending_in_txn(
         .and_then(|data| data.get("update_AgentRequest"))
         .is_some_and(response_has_documents);
     if superseded {
+        if let Some(rows) = response
+            .data
+            .as_ref()
+            .and_then(|data| data.get("update_AgentRequest"))
+            .and_then(serde_json::Value::as_array)
+        {
+            for row in rows {
+                crate::request::workspace_binding::release_terminal_writer_binding(txn, row)
+                    .await?;
+            }
+        }
         crate::request::hooks::points::request_terminal(
             txn,
             node_did,
@@ -342,8 +354,49 @@ where
                     &request.session_id,
                 )
                 .await?;
-                let creates_session =
-                    request.purpose == gents_protocol::request_admission::RequestPurpose::Normal;
+                let creates_session = request.purpose
+                    == gents_protocol::request_admission::RequestPurpose::Normal
+                    && !capture_background_snapshot;
+                if capture_background_snapshot
+                    && marker == crate::session::interrupt_marker::SessionMarker::NoSession
+                {
+                    let originating_parent =
+                        super::wake_eligibility::resolve_originating_parent_doc_id_in_txn(
+                            txn,
+                            &request.doc_id,
+                        )
+                        .await?;
+                    let parent_ctx = super::wake_eligibility::load_parent_wake_context_in_txn(
+                        txn,
+                        &request.node_did,
+                        session_id,
+                        request.requester_did.as_deref(),
+                        originating_parent.as_deref(),
+                    )
+                    .await?;
+                    if let super::wake_eligibility::CompletionWakeDisposition::SettleWithoutWake(
+                        reason,
+                    ) = super::wake_eligibility::claim_wake_disposition(
+                        parent_ctx.parent_state,
+                        parent_ctx.session_exists,
+                        parent_ctx.session_open,
+                        parent_ctx.parent_has_later_active_or_completed_turn,
+                        parent_ctx.parent_redrivable,
+                        true,
+                    ) {
+                        supersede_pending_in_txn(
+                            txn,
+                            &request.node_did,
+                            &request.doc_id,
+                            &request.request_id,
+                            None,
+                            reason.settlement_reason(),
+                            claimed_at,
+                        )
+                        .await?;
+                        return Ok(None);
+                    }
+                }
                 let Some(recorded_at_claim) =
                     crate::session::interrupt_marker::claim_record(&marker, creates_session)
                 else {
@@ -408,7 +461,9 @@ where
                             };
                             let page_response = txn
                                 .execute_local_response(&format!(
-                                    r#"{{ AgentMessage(filter: {{ {scope}, request_doc_id: {{ _ne: null }}, message_key: {{ _ge: "background-completion-notification:", _lt: "background-completion-notification;" }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID sequence message_key request_doc_id }} }}"#,
+                                    r#"{{ AgentMessage(filter: {{ {scope}, request_doc_id: {{ _ne: null }}, message_key: {{ _ge: "{key_ge}", _lt: "{key_lt}" }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID sequence message_key request_doc_id }} }}"#,
+                                    key_ge = gents_protocol::background_completion::BACKGROUND_COMPLETION_NOTIFICATION_KEY_GE,
+                                    key_lt = gents_protocol::background_completion::BACKGROUND_COMPLETION_NOTIFICATION_KEY_LT,
                                     limit = NOTIFICATION_PAGE_SIZE + 1,
                                 ))
                                 .await?;
@@ -480,24 +535,85 @@ where
                             "failed wake receipt has no available revision cutoff");
                         (retained, cutoff)
                     } else { (Vec::new(), None) };
-                    let mut notification_keys = Vec::new();
+                    let mut matched_notifications = Vec::new();
                     for row in notifications() {
                         let source = row.get("request_doc_id").and_then(serde_json::Value::as_str)
                             .context("background notification has no physical request binding")?;
                         let key = row.get("message_key").and_then(serde_json::Value::as_str)
                             .context("background notification has no key")?;
+                        let sequence = row
+                            .get("sequence")
+                            .and_then(serde_json::Value::as_u64)
+                            .context("background notification has no sequence")?;
                         let retained = retained_keys.iter().any(|prior| prior == key)
-                            && row.get("sequence").and_then(serde_json::Value::as_u64)
-                                .zip(retained_cutoff).is_some_and(|(sequence,cutoff)| sequence <= cutoff);
+                            && retained_cutoff.is_some_and(|cutoff| sequence <= cutoff);
                         if assignments.scope(source)? == assignment || retained {
-                            notification_keys.push(key.to_string());
+                            matched_notifications.push((key.to_string(), sequence));
                         }
                     }
-                    anyhow::ensure!(retained_keys.iter().all(|key| notification_keys.contains(key)),
-                        "failed wake retained notifications are missing from the current snapshot");
+                    anyhow::ensure!(
+                        retained_keys.iter().all(|key| matched_notifications
+                            .iter()
+                            .any(|(matched, _)| matched == key)),
+                        "failed wake retained notifications are missing from the current snapshot"
+                    );
+                    let originating_parent =
+                        super::wake_eligibility::resolve_originating_parent_doc_id_in_txn(
+                            txn,
+                            &request.doc_id,
+                        )
+                        .await?;
+                    let acknowledged =
+                        super::wake_eligibility::load_acknowledged_notifications_in_txn(
+                            txn,
+                            &request.node_did,
+                            session_id,
+                            request.requester_did.as_deref(),
+                            Some(&request.doc_id),
+                            Some(&request.created_at),
+                            through_sequence,
+                        )
+                        .await?;
+                    let captured_keys: Vec<String> = matched_notifications
+                        .iter()
+                        .map(|(key, _)| key.clone())
+                        .collect();
+                    let has_unacknowledged = matched_notifications
+                        .iter()
+                        .any(|(key, seq)| !acknowledged.is_consumed(key, *seq));
+                    let parent_ctx = super::wake_eligibility::load_parent_wake_context_in_txn(
+                        txn,
+                        &request.node_did,
+                        session_id,
+                        request.requester_did.as_deref(),
+                        originating_parent.as_deref(),
+                    )
+                    .await?;
+                    if let super::wake_eligibility::CompletionWakeDisposition::SettleWithoutWake(
+                        reason,
+                    ) = super::wake_eligibility::claim_wake_disposition(
+                        parent_ctx.parent_state,
+                        parent_ctx.session_exists,
+                        parent_ctx.session_open,
+                        parent_ctx.parent_has_later_active_or_completed_turn,
+                        parent_ctx.parent_redrivable,
+                        has_unacknowledged,
+                    ) {
+                        supersede_pending_in_txn(
+                            txn,
+                            &request.node_did,
+                            &request.doc_id,
+                            &request.request_id,
+                            None,
+                            reason.settlement_reason(),
+                            claimed_at,
+                        )
+                        .await?;
+                        return Ok(None);
+                    }
                     BackgroundCompletionClaimSnapshot {
                         through_sequence,
-                        notification_keys,
+                        notification_keys: captured_keys,
                     }
                 } else {
                     BackgroundCompletionClaimSnapshot::default()

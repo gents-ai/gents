@@ -29,7 +29,13 @@ import { useApp } from "@/app/AppContext";
 import { useAccounts, useProviderUsage, useSetupCatalog } from "@/hooks/useProviders";
 import { healthy, KINDS, SUBSCRIPTION } from "./inferenceKinds";
 import { UsageSummary, AllProviderLimits } from "./ProviderUsage";
-import { AccountDialogs, backendAccount, type AccountAction } from "./ProviderAccounts";
+import {
+  AccountDialogs,
+  backendAccount,
+  backendSubtitle,
+  type AccountAction,
+} from "./ProviderAccounts";
+import { RenameDialog } from "../AgentsScreen";
 import { BackendEditor } from "./BackendEditor";
 import { addItem, addingFrom } from "./draftItems";
 import { leave, navigate } from "@/lib/router";
@@ -78,6 +84,9 @@ export function InferencePanel({
   };
   const { accounts, reload } = useAccounts(deployment.nodeDid);
   const [acting, setActing] = useState<AccountAction | null>(null);
+  const [renamingBackend, setRenamingBackend] = useState<InferenceBackendView | null>(
+    null,
+  );
   const providerUsage = useProviderUsage(deployment.nodeDid, item);
   const usageOf = (backendId: string) =>
     providerUsage.usage.find((u) => u.backendIds.includes(backendId));
@@ -102,9 +111,22 @@ export function InferencePanel({
         provider={adding}
         nodeDid={deployment.nodeDid}
         onCancel={() => leave(here, models)}
-        onDone={() => {
+        onDone={(snapshot) => {
+          const next = snapshot.client?.deployments.find(
+            (candidate) => candidate.nodeDid === deployment.nodeDid,
+          );
+          const knownProfiles = new Set(
+            deployment.inferenceProfiles.map((profile) => profile.profile_id),
+          );
+          const savedProfile = next?.inferenceProfiles.find(
+            (profile) => !knownProfiles.has(profile.profile_id),
+          );
           leave(here, models);
-          toast("Backend connected. Add a profile under it to use it.");
+          toast(
+            savedProfile
+              ? `Saved profile ${savedProfile.display_name ?? savedProfile.profile_id} · ${savedProfile.model_name}`
+              : "Backend connected.",
+          );
           void reload();
         }}
       />
@@ -212,6 +234,9 @@ export function InferencePanel({
                 : title;
             })(),
             meta: rowMeta(b),
+            subtitle: SUBSCRIPTION[b.providerKind ?? ""]
+              ? undefined
+              : (backendSubtitle(accounts, b) ?? undefined),
             icon: <ProviderLogo kind={b.providerKind} endpoint={b.endpoint} />,
             badge: healthy(b.probeStatus) ? undefined : (b.probeStatus ?? undefined),
             badgeTone: "bad" as const,
@@ -246,6 +271,9 @@ export function InferencePanel({
                   }
                   blocked={deleteBlocker(deployment, "backend", b.backendId)}
                 >
+                  <DropdownMenuItem onClick={() => setRenamingBackend(b)}>
+                    Rename…
+                  </DropdownMenuItem>
                   {providers.some((option) => option.id === provider) && (
                     <DropdownMenuItem onClick={() => setAdding(provider)}>
                       Add another{" "}
@@ -353,6 +381,29 @@ export function InferencePanel({
         accounts={accounts}
         acting={acting}
         onClose={() => setActing(null)}
+      />
+      <RenameDialog
+        key={renamingBackend?.backendId ?? "none"}
+        title="Rename backend"
+        description="The name this backend goes by in pickers and lists on this node."
+        value={
+          renamingBackend ? (renamingBackend.name ?? renamingBackend.backendId) : null
+        }
+        onSave={async (name) => {
+          if (!renamingBackend) return;
+          await changeConfig("patchConfigComponents", {
+            nodeDid: deployment.nodeDid,
+            patches: [
+              {
+                collection: "InferenceBackend",
+                id: renamingBackend.backendId,
+                changes: { name },
+              },
+            ],
+          });
+          toast("Renamed");
+        }}
+        onClose={() => setRenamingBackend(null)}
       />
     </>
   );

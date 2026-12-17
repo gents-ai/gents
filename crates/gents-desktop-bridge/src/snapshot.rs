@@ -211,6 +211,7 @@ pub async fn build_client_snapshot_with_grants(
             bootstrap,
             client,
             repair_note: None,
+            warnings: None,
         },
         grants,
     ))

@@ -208,3 +208,102 @@ async fn publication_replays_the_model_with_the_signed_tools_owner() -> anyhow::
     home.node.shutdown().await?;
     Ok(())
 }
+
+#[nuclei::test]
+async fn stage_dangling_replays_through_plan_pins_for_home() -> anyhow::Result<()> {
+    use gents_documents::test_support::{AdmitAllProfiles, SignedHome};
+    use gents_lean_vocab::families::pack_pin_migration_stage_dangling as family;
+    use gents_store::node_extension::Extensions;
+
+    let home = SignedHome::start("pin-migration-dangling", Extensions::none()).await;
+    let owner = home.node_did();
+    let digest = |byte: char| format!("sha256:{}", byte.to_string().repeat(64));
+    let stale_digest = digest('1');
+    let new_digest = digest('2');
+    let prior_pack_digest = digest('9');
+    let prior_plugin_digest = digest('8');
+
+    for (index, case) in family::cases().into_iter().enumerate() {
+        let plugin_home = tempfile::tempdir()?;
+        let coordinate = format!("dangling{index}/widget");
+        let plugin_ref = format!("dangling{index}/worker");
+        let tools_id = format!("dangling-tools-{index}");
+        let pinned_digest = if case.input.differs {
+            stale_digest.clone()
+        } else {
+            new_digest.clone()
+        };
+        if case.input.has_prior_installation {
+            let prior = PackIdentity {
+                installation_doc_id: None,
+                agent_bindings: Default::default(),
+                coordinate: coordinate.clone(),
+                digest: prior_pack_digest.clone(),
+                version: "1.0.0".into(),
+                collections: Vec::new(),
+                plugins: vec![InstalledPackPlugin {
+                    name: "worker".into(),
+                    digest: prior_plugin_digest.clone(),
+                }],
+                dependencies: Vec::new(),
+                explicit: true,
+            };
+            let empty = serde_json::from_value(serde_json::json!({}))?;
+            crate::pack::install_pack_documents(
+                &home.user_access,
+                owner,
+                &prior,
+                &empty,
+                crate::pack::DriftPolicy::Refuse,
+                &AdmitAllProfiles,
+            )
+            .await?;
+        }
+        if case.input.pin_installed {
+            let record: crate::plugin::store::InstalledPlugin =
+                serde_json::from_value(serde_json::json!({
+                    "namespace": format!("dangling{index}"),
+                    "name": "worker",
+                    "version": "0.1.0",
+                    "digest": pinned_digest,
+                    "language": "rust",
+                    "declaration": {
+                        "name": "worker",
+                        "description": "installed",
+                        "artifact": "plugins/worker.afb",
+                        "language": "rust",
+                        "input_schema": {"type": "object"},
+                        "job": false
+                    }
+                }))?;
+            crate::plugin::store::write_record(plugin_home.path(), &record)?;
+        }
+        let tools: Tools = serde_json::from_value(serde_json::json!({
+            "tools_id": tools_id,
+            "node_did": owner,
+            "integrations": {"plugins": [
+                {"plugin": plugin_ref, "digest": pinned_digest},
+            ]},
+        }))?;
+        gents_documents::write_tools_document(&home.user_access, &tools, &AdmitAllProfiles).await?;
+
+        let named = [tools_id.clone()];
+        let next = vec![InstalledPackPlugin {
+            name: "worker".into(),
+            digest: new_digest.clone(),
+        }];
+        let plan = plan_pins_for_home(
+            &home.user_access,
+            owner,
+            &coordinate,
+            &next,
+            Some(plugin_home.path()),
+            PinsToMove::Named(if case.input.named { &named } else { &[] }),
+        )
+        .await;
+        let staged = matches!(plan, Ok(ref plan) if !plan.edits.is_empty());
+        case.check(staged);
+    }
+    home.node.shutdown().await?;
+    Ok(())
+}

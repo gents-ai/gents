@@ -5,7 +5,8 @@ deriving instance Lean.ToJson for PackPinMigration.Pin, PackPinMigration.PinOutc
   PackPinMigration.PinObservation, PackPinMigration.Publication
 
 attribute [conformance_function]
-  PackPinMigration.stage PackPinMigration.publish PackPinMigration.pinHandoff
+  PackPinMigration.stage PackPinMigration.stageDangling PackPinMigration.publish
+  PackPinMigration.pinHandoff
 
 namespace Conformance.PackPinMigration
 

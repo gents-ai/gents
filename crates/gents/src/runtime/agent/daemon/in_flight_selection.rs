@@ -166,6 +166,20 @@ impl InFlightSelection {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    pub(super) fn profile_context(
+        &self,
+    ) -> (
+        Option<String>,
+        Option<gents_documents::inference_defaults::ReasoningEffort>,
+        String,
+    ) {
+        (
+            self.admitted.profile_id.clone(),
+            self.admitted.sampling.reasoning_effort,
+            self.admitted.model_name.clone(),
+        )
+    }
+
     pub(super) fn set_max_turns_provenance(&self, provenance: MaxTurnsProvenance) {
         *self
             .current_max_turns_provenance
@@ -1058,6 +1072,7 @@ mod tests {
                 generation,
                 node: None,
                 local_did: node_did.clone(),
+                workspace_root_revision: None,
                 default_agent_did: binding.agent_did.clone(),
                 agents: rapidhash::RapidHashMap::from_iter([(binding.agent_did.clone(), agent)]),
                 tool_configs: Default::default(),

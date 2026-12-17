@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { Pencil } from "lucide-react";
-import type {
-  InferenceBackendView,
-  InferenceProfile,
-  ProviderAccountView,
+import {
+  endpointHost,
+  type InferenceBackendView,
+  type InferenceProfile,
+  type ProviderAccountView,
 } from "@source-inc/gents-desktop-client";
 import type { NodeView } from "../../../hooks/fleetStore";
 import { Badge } from "@gents/ui/components/badge";
@@ -132,7 +133,14 @@ export function ProviderSummary({
               )}
             </Button>
           </div>
-          <p className="mt-0.5 text-sm text-foreground/80">{draft.kindLabel}</p>
+          <p className="mt-0.5 text-sm text-foreground/80">
+            {[
+              draft.kindLabel,
+              !SUBSCRIPTION[draft.kind] ? endpointHost(draft.endpoint) : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
           {problem && <p className="mt-1 text-sm text-destructive">{problem}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-3">

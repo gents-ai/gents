@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 pub const MANAGED_SERVER_CONFIG: &str = "managed-server.json";
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, TS)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
-#[ts(rename_all = "kebab-case")]
+#[cfg_attr(feature = "typescript", ts(rename_all = "kebab-case"))]
 pub enum ManagedServerToolCeiling {
     MetaOnly,
     Readonly,

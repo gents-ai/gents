@@ -113,7 +113,7 @@ pub async fn select_agent_model_on(
 pub async fn upsert_inference_profile_on(
     access: &ConfigAccess,
     document: &InferenceProfile,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     super::inference::put_document(
         access,
         InferenceDocument::Profile,

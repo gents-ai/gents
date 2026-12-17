@@ -96,9 +96,9 @@ pub use installation::{
     Retained,
 };
 pub use installation::{
-    move_pin, pin_handoff, plan_archive_pins, plan_pins, publication, publish_pin, FoundPin, Pin,
-    PinMigrationError, PinObservation, PinOutcome, PinPlan, PinRefusal, PinsToMove, Publication,
-    PublicationFence,
+    dangling_pin_tools, move_pin, pin_handoff, plan_archive_pins, plan_pins,
+    prepare_archive_for_home, publication, publish_pin, FoundPin, Pin, PinMigrationError,
+    PinObservation, PinOutcome, PinPlan, PinRefusal, PinsToMove, Publication, PublicationFence,
 };
 pub(crate) use installation::{
     prepare_document_pack_archive_with_provisioner,

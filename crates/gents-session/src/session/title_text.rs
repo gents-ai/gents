@@ -29,7 +29,11 @@ fn phrase(text: &str) -> String {
 }
 
 pub fn generated_title(raw: &str, fallback: &str) -> String {
-    let candidate = first_line(raw).trim_matches(['\'', '"', '`']);
+    let candidate = if gents_loop::openai_chat_wire::is_control_markup(raw) {
+        ""
+    } else {
+        first_line(raw).trim_matches(['\'', '"', '`'])
+    };
     let source = if candidate.is_empty() {
         first_line(fallback)
     } else {

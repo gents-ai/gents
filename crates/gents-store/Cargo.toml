@@ -11,7 +11,7 @@ default = ["embedded-node", "http-server"]
 embedded-node = ["dep:defra-node", "defra-node/native", "dep:workers"]
 http-server = ["embedded-node", "defra-node/http", "dep:defra-http", "dep:axum", "dep:hyper"]
 p2p = ["embedded-node", "defra-node/p2p", "dep:defra-p2p-adapter", "dep:p2p"]
-typescript = ["gents-protocol/typescript"]
+typescript = ["dep:ts-rs", "gents-protocol/typescript"]
 # Carries the single-validator Vera node a home may decide document access
 # through. It runs on a runtime of its own; see AGENTS.md.
 vera = ["http-server", "defra-node/embedded-vera", "dep:commonware-codec", "dep:vera", "dep:vera-embedded", "dep:vera-node"]
@@ -20,7 +20,7 @@ test-home-guard = []
 test-fixtures = ["http-server", "test-home-guard", "gents-fs-runner/test-fixtures", "gents-protocol/test-fixtures"]
 
 [dependencies]
-ts-rs = { version = "10.1", default-features = false, features = ["serde-compat", "no-serde-warnings"] }
+ts-rs = { version = "10.1", optional = true, default-features = false, features = ["serde-compat", "no-serde-warnings"] }
 acp.workspace = true
 aes-gcm = "0.11"
 schema.workspace = true
@@ -55,7 +55,6 @@ http.workspace = true
 hyper = { workspace = true, optional = true }
 net.workspace = true
 nuclei.workspace = true
-tower-service.workspace = true
 url.workspace = true
 eventsource-stream = "0.2.3"
 lens.workspace = true
@@ -67,13 +66,12 @@ regolith = "0.2.5"
 serde.workspace = true
 serde_json.workspace = true
 regex = "1"
-sha2.workspace = true
+sha2 = "0.11"
 hmac.workspace = true
 hkdf.workspace = true
 zeroize.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
 uuid.workspace = true
 workers = { workspace = true, optional = true }
 vera-crypto.workspace = true
@@ -99,3 +97,4 @@ gents-store = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
+tracing-subscriber.workspace = true

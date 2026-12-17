@@ -63,6 +63,22 @@ pub struct SessionListInput {
     pub include_archived: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutstandingBackgroundWork {
+    pub tool_call_doc_id: String,
+    pub tool_call_id: String,
+    pub tool_name: String,
+    pub request_id: String,
+    pub lifecycle_state: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settlement_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SessionEntry {
     #[serde(flatten)]
@@ -83,6 +99,8 @@ pub struct SessionEntry {
     /// running.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_reason: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outstanding_background_work: Vec<OutstandingBackgroundWork>,
 }
 
 /// The turn a session's latest request is reported with. `budget` is the

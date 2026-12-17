@@ -11,10 +11,12 @@ import {
 } from "react";
 import {
   ChevronRight,
+  Eraser,
   ExternalLink,
   FolderOpen,
   Package,
   Plus,
+  Upload,
   XIcon,
 } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@gents/ui/components/toggle-group";
@@ -48,12 +50,18 @@ import { href, type Route } from "@/lib/router";
 import { Switch } from "@gents/ui/components/switch";
 import { Textarea } from "@gents/ui/components/textarea";
 import { Fact, Row, StackedRow } from "./rows";
+import { errorText } from "../../../lib/errorText";
 import { focusFirstProblem } from "./draft";
 import { usePackGroups } from "./ListDetail";
 
 /** `pack` names the pack a document came from; a reference list groups
     those under it, after the person's own */
-export type Choice = { value: string; label: string; pack?: string | null };
+export type Choice = {
+  value: string;
+  label: string;
+  subtitle?: string | null;
+  pack?: string | null;
+};
 
 type Common = {
   id: string;
@@ -343,16 +351,22 @@ export function MarkdownRow({
   rows = 12,
   error,
   disabled,
+  importFile,
+  clearable,
 }: Common & {
   value: string;
   onChange: (v: string) => void;
   /** what the rendered view says while there is no text */
   empty: string;
   rows?: number;
+  /** a local file whose text the caller takes in, of the `accept` types */
+  importFile?: { accept: string; onLoad: (text: string) => Promise<void> | void };
+  clearable?: boolean;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const read = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<"rendered" | "raw">("rendered");
+  const [importError, setImportError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const raw = view === "raw";
   const overflowing = useOverflowing(
@@ -367,32 +381,55 @@ export function MarkdownRow({
       label={label}
       description={description}
       htmlFor={raw ? id : undefined}
-      error={error}
+      error={error ?? importError ?? undefined}
       action={
-        <ToggleGroup
-          aria-label={`${String(label)} view`}
-          value={[view]}
-          onValueChange={(next) => {
-            const chosen = next[0] as "rendered" | "raw" | undefined;
-            if (chosen) setView(chosen);
-          }}
-          className="gap-0.5 rounded-xl bg-muted/60 p-0.5"
-        >
-          {(
-            [
-              ["rendered", "Rendered"],
-              ["raw", "Raw"],
-            ] as const
-          ).map(([v, name]) => (
-            <ToggleGroupItem
-              key={v}
-              value={v}
-              className="h-6 rounded-lg px-2 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
-            >
-              {name}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <div className="flex items-center gap-2">
+          {importFile && !disabled && (
+            <ImportTextButton
+              label={label}
+              accept={importFile.accept}
+              onLoad={async (text) => {
+                setImportError(null);
+                await importFile.onLoad(text);
+              }}
+              onError={setImportError}
+            />
+          )}
+          {clearable && !disabled && (
+            <ClearTextButton
+              label={label}
+              disabled={!value}
+              onClear={() => {
+                setImportError(null);
+                onChange("");
+              }}
+            />
+          )}
+          <ToggleGroup
+            aria-label={`${String(label)} view`}
+            value={[view]}
+            onValueChange={(next) => {
+              const chosen = next[0] as "rendered" | "raw" | undefined;
+              if (chosen) setView(chosen);
+            }}
+            className="gap-0.5 rounded-xl bg-muted/60 p-0.5"
+          >
+            {(
+              [
+                ["rendered", "Rendered"],
+                ["raw", "Raw"],
+              ] as const
+            ).map(([v, name]) => (
+              <ToggleGroupItem
+                key={v}
+                value={v}
+                className="h-6 rounded-lg px-2 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+              >
+                {name}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
       }
     >
       {raw ? (
@@ -429,6 +466,85 @@ export function MarkdownRow({
         </div>
       )}
     </StackedRow>
+  );
+}
+
+function readText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () =>
+      reject(reader.error ?? new Error("the file could not be read"));
+    reader.readAsText(file);
+  });
+}
+
+/** Picks one local file and hands over its text; the caller decides what
+    replacing a field with it means. */
+export function ImportTextButton({
+  label,
+  accept,
+  onLoad,
+  onError,
+}: {
+  label: ReactNode;
+  accept: string;
+  onLoad: (text: string) => Promise<void> | void;
+  onError: (message: string) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <Button
+        type="button"
+        size="xs"
+        variant="quiet"
+        aria-label={`Import ${String(label)} from a file`}
+        onClick={() => input.current?.click()}
+      >
+        <Upload /> Import
+      </Button>
+      <input
+        ref={input}
+        type="file"
+        accept={accept}
+        hidden
+        data-testid="import-text-file"
+        onChange={async (e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
+          if (!file) return;
+          try {
+            await onLoad(await readText(file));
+          } catch (failure) {
+            onError(`Could not import ${file.name}: ${errorText(failure)}`);
+          }
+        }}
+      />
+    </>
+  );
+}
+
+export function ClearTextButton({
+  label,
+  disabled,
+  onClear,
+}: {
+  label: ReactNode;
+  disabled: boolean;
+  onClear: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      size="xs"
+      variant="quiet"
+      aria-label={`Clear ${String(label)}`}
+      disabled={disabled}
+      onClick={onClear}
+    >
+      <Eraser /> Clear
+    </Button>
   );
 }
 
@@ -614,11 +730,16 @@ export function RefRow({
   const invalid = error ? true : !known && value ? true : undefined;
   const popover = useExclusivePopover();
   const labelOf = (v: string) => {
-    const full = shown.find((i) => i.value === v)?.label ?? v;
+    const item = shown.find((i) => i.value === v);
+    const full = item?.label ?? v;
     const at = full.indexOf(" · ");
     return at === -1
-      ? { name: full, hint: "" }
-      : { name: full.slice(0, at), hint: full.slice(at + 3) };
+      ? { name: full, hint: "", subtitle: item?.subtitle ?? "" }
+      : {
+          name: full.slice(0, at),
+          hint: full.slice(at + 3),
+          subtitle: item?.subtitle ?? "",
+        };
   };
   const packOf = (v: string) => shown.find((i) => i.value === v)?.pack ?? "";
   const packs = [
@@ -647,11 +768,18 @@ export function RefRow({
     const l = labelOf(v);
     return (
       <ComboboxItem key={v || "∅"} value={v}>
-        <span className="flex min-w-0 flex-1 items-baseline justify-between gap-4">
-          <span className="truncate">{l.name}</span>
-          {l.hint && (
-            <span className="max-w-48 shrink-0 truncate text-xs text-muted-foreground">
-              {l.hint}
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-baseline justify-between gap-4">
+            <span className="truncate">{l.name}</span>
+            {l.hint && (
+              <span className="max-w-48 shrink-0 truncate text-xs text-muted-foreground">
+                {l.hint}
+              </span>
+            )}
+          </span>
+          {l.subtitle && (
+            <span className="block truncate text-xs text-muted-foreground">
+              {l.subtitle}
             </span>
           )}
         </span>
@@ -690,7 +818,10 @@ export function RefRow({
           filter={(v: string, query: string) => {
             const q = query.trim().toLowerCase();
             const l = labelOf(v);
-            return !q || `${l.name} ${l.hint} ${packOf(v)}`.toLowerCase().includes(q);
+            return (
+              !q ||
+              `${l.name} ${l.hint} ${l.subtitle} ${packOf(v)}`.toLowerCase().includes(q)
+            );
           }}
         >
           <ComboboxTrigger

@@ -94,6 +94,7 @@ export function createBridgeHttpAdapter(
     forkSessionBeforeMessage: unsupported("forkSessionBeforeMessage"),
     saveSkillConfig: unsupported("saveSkillConfig"),
     deleteSkillConfig: unsupported("deleteSkillConfig"),
+    readSkillFile: unsupported("readSkillFile"),
     deleteTaskConfig: unsupported("deleteTaskConfig"),
     deleteBackendConfig: unsupported("deleteBackendConfig"),
     deleteInferenceProfileConfig: unsupported("deleteInferenceProfileConfig"),

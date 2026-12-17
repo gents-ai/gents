@@ -38,7 +38,7 @@ blake3 = "1"
 chrono.workspace = true
 dirs.workspace = true
 futures = "0.3"
-gents-store = { path = "../gents-store", default-features = false }
+gents-store = { path = "../gents-store", default-features = false, features = ["typescript"] }
 gents-shared-home = { path = "../gents-shared-home", default-features = false }
 gents-documents = { path = "../gents-documents", default-features = false }
 gents-inference = { path = "../gents-inference", default-features = false }

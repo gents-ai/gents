@@ -1,7 +1,6 @@
 use gents_store::client_error::{BridgeError, BridgeErrorCode};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use ts_rs::TS;
 
 use crate::preference::{StoredManagedServer, MANAGED_SERVER_CONFIG};
 const ARCHIVE_CONSEQUENCE: &str = "The selected local state is moved into a timestamped backup. The desktop User identity, key custody, and saved runtime connections other than this node are retained.";
@@ -23,7 +22,8 @@ pub enum ClientBinding {
     Orphaned,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedServerResetResult {
     /// The managed runtime home whose own entries are in scope, if any.
@@ -63,9 +63,10 @@ pub struct ManagedServerResetResult {
     pub retired_pairings: u32,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, TS)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
+#[cfg_attr(feature = "typescript", ts(rename_all = "camelCase"))]
 pub enum HomeResetReason {
     /// A store this version refuses to open.
     IncompatibleStore,
@@ -104,17 +105,19 @@ where
         && !peer_node_dids.into_iter().any(|peer| peer == node_did)
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, TS)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
-#[ts(rename_all = "lowercase")]
+#[cfg_attr(feature = "typescript", ts(rename_all = "lowercase"))]
 pub enum HomeResetDisposition {
     Archive,
     Delete,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, TS)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
-#[ts(rename_all = "lowercase")]
+#[cfg_attr(feature = "typescript", ts(rename_all = "lowercase"))]
 pub enum IncompatibleStoreScope {
     /// The managed runtime's store in its home.
     Runtime,
@@ -122,7 +125,8 @@ pub enum IncompatibleStoreScope {
     Client,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct IncompatibleStoreView {
     pub scope: IncompatibleStoreScope,

@@ -5,8 +5,8 @@ use tauri::{AppHandle, Runtime, State};
 
 use super::pairing::enroll_managed_runtime;
 use super::port::{
-    observe_port_readiness, occupied_port_message, status_unreadable_error, user_status_signer,
-    PortReadiness,
+    observe_port_readiness, occupied_port_message, pairing_status_from_denied,
+    status_unreadable_error, user_status_signer, PortReadiness,
 };
 use super::start::reconnect_started_runtime;
 use crate::state::{current_core, DesktopAppState};
@@ -63,7 +63,7 @@ where
         )
     })?;
     let lifecycle = state.managed_server_lifecycle.lock().await;
-    let enrolled = enroll_managed_runtime(&state, core).await;
+    let enrolled = enroll_managed_runtime(&state, core, node_home, &status).await;
     drop(lifecycle);
     enrolled.map_err(|failure| {
         BridgeError::new(
@@ -84,6 +84,10 @@ async fn serving_node(
         .await?
     {
         PortReadiness::Ready(status) => Ok(status),
+        PortReadiness::StatusUnreadable {
+            public,
+            cause: gents_observe::client_runtime::HostedRuntimeStatusError::Denied { .. },
+        } => pairing_status_from_denied(node_home, public).await,
         PortReadiness::StatusUnreadable { cause, .. } => Err(status_unreadable_error(&cause)),
         PortReadiness::NotListening | PortReadiness::Booting => refused(
             BridgeErrorCode::EndpointUnreachable,

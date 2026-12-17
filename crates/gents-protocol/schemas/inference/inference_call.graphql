@@ -39,4 +39,9 @@ type InferenceCall @policy(id: "$household", resource: "children") {
     provider_total_tokens: Int
     usage_completeness: String
     context_accounting_json: String
+
+    http_status: Int
+    bytes_received: Int
+    last_sse_event: String
+    finish_reason: String
 }

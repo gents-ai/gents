@@ -23,7 +23,7 @@ pub(crate) enum RequestCommand {
     RemovePending(RequestRemovePendingArgs),
     #[command(about = "Reorder adjacent pending messages through signed replacements")]
     ReorderPending(RequestReorderPendingArgs),
-    #[command(about = "Resend a stale-terminal request with a fresh TTL")]
+    #[command(about = "Resend a failed or stale-dead request in a fresh session")]
     Resend(RequestResendArgs),
 }
 

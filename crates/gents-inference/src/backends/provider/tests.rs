@@ -264,6 +264,44 @@ async fn discover_models_accepts_common_models_id_name_model_fields() {
 }
 
 #[nuclei::test]
+async fn discover_models_reads_openai_compatible_reasoning_effort_lists() {
+    use gents_documents::inference_defaults::ReasoningEffort;
+
+    let (endpoint, _requests) = spawn_model_discovery_server(
+        r#"{"object":"list","data":[{"id":"glm-5.4","reasoning_efforts":["low","high","max"]},{"id":"qwen-3","supported_reasoning_levels":[{"effort":"minimal"},{"effort":"medium"},"high"]}]}"#,
+    )
+    .await;
+
+    let models = discover_models(
+        &Client::new(gents_store::test_support::test_edge()),
+        BackendProviderKind::OpenAiCompatible,
+        &endpoint,
+        None,
+        None,
+        None,
+    )
+    .await
+    .expect("OpenAI-compatible discovery should parse reasoning effort lists");
+
+    assert_eq!(
+        models[0].reasoning_efforts,
+        Some(vec![
+            ReasoningEffort::Low,
+            ReasoningEffort::High,
+            ReasoningEffort::Max,
+        ])
+    );
+    assert_eq!(
+        models[1].reasoning_efforts,
+        Some(vec![
+            ReasoningEffort::Minimal,
+            ReasoningEffort::Medium,
+            ReasoningEffort::High,
+        ])
+    );
+}
+
+#[nuclei::test]
 async fn discover_models_reads_grok_models_v2_shape() {
     let (endpoint, requests) = spawn_model_discovery_server(
         r#"{"data":[{"id":"row-1","model":"grok-4.5","name":"Grok 4.5","contextWindow":256000,"apiBackend":"responses"},{"id":"row-2","modelId":"grok-build-0.1","name":"Grok Build"}]}"#,

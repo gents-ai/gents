@@ -86,9 +86,10 @@ end PromptAssembly.ClaudeCache
 
 namespace RequestExecutionLease
 
-deriving instance Lean.ToJson for Outcome
+deriving instance Lean.ToJson for Outcome, RenewalAttemptResult, RenewalLoopAction
 
 attribute [conformance_function] Outcome.requestState providerEofIsFailure retryWakeDispatches
+  renewalAttemptDisposition
 
 end RequestExecutionLease
 

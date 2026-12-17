@@ -251,6 +251,14 @@ pub struct TimelineInferenceCallRow {
     pub usage_completeness: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_accounting_json: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http_status: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_received: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_sse_event: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

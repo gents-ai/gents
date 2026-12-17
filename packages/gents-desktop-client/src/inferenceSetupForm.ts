@@ -7,6 +7,7 @@ import type {
   InferenceProviderOption,
   ProviderAccountView,
 } from "./types.js";
+import { defaultInferenceProfileName } from "./inferenceSetup.js";
 
 import {
   PROVIDER_CREDENTIAL_KIND,
@@ -40,6 +41,10 @@ type ModelChoice = {
   recommendation: InferenceModelRecommendation | null;
   settings: InferenceSettingsDraft | null;
   customize: boolean;
+  backendName: string;
+  backendNameEdited: boolean;
+  profileName: string;
+  profileNameEdited: boolean;
 };
 
 export type SetupForm = {
@@ -97,7 +102,9 @@ export type SetupEvent =
   | { type: "settingsEdited"; settings: InferenceSettingsDraft }
   | { type: "customizeToggled"; expanded: boolean }
   | { type: "searchEdited"; search: string }
-  | { type: "pickerOpened" };
+  | { type: "pickerOpened" }
+  | { type: "backendNameEdited"; name: string }
+  | { type: "profileNameEdited"; name: string };
 
 export function initialSetupForm(fixedProvider?: ProviderId): SetupForm {
   return {
@@ -126,8 +133,32 @@ export function initialSetupForm(fixedProvider?: ProviderId): SetupForm {
       recommendation: null,
       settings: null,
       customize: false,
+      backendName: "",
+      backendNameEdited: false,
+      profileName: "",
+      profileNameEdited: false,
     },
   };
+}
+
+export function setupBackendName(
+  model: SetupForm["model"],
+  defaultBackendName?: string,
+): string {
+  if (model.backendNameEdited) return model.backendName;
+  return defaultBackendName ?? model.discovery?.backendName ?? "";
+}
+
+export function setupProfileName(
+  model: SetupForm["model"],
+  defaultBackendName?: string,
+): string {
+  if (model.profileNameEdited) return model.profileName;
+  if (!model.discovery || !model.name.trim()) return "";
+  const backendName =
+    setupBackendName(model, defaultBackendName).trim() ||
+    model.discovery.backendName;
+  return defaultInferenceProfileName(backendName, model.name);
 }
 
 const modelCleared = (model: ModelChoice): ModelChoice => ({
@@ -138,6 +169,10 @@ const modelCleared = (model: ModelChoice): ModelChoice => ({
   recommendation: null,
   settings: null,
   customize: false,
+  backendName: "",
+  backendNameEdited: false,
+  profileName: "",
+  profileNameEdited: false,
 });
 
 const asked = (form: SetupForm, provider: ProviderId) => ({
@@ -335,6 +370,24 @@ export function setupFormReducer(
       return { ...form, model: { ...form.model, search: event.search } };
     case "pickerOpened":
       return { ...form, model: { ...form.model, pickerOpen: true } };
+    case "backendNameEdited":
+      return {
+        ...form,
+        model: {
+          ...form.model,
+          backendName: event.name,
+          backendNameEdited: true,
+        },
+      };
+    case "profileNameEdited":
+      return {
+        ...form,
+        model: {
+          ...form.model,
+          profileName: event.name,
+          profileNameEdited: true,
+        },
+      };
   }
 }
 

@@ -352,6 +352,7 @@ fn owned_loop_stream(
                 || provider_profile == crate::provider_input::ProviderInputProfile::ClaudeMessages;
         let mut active_reduction_keys = config.active_reduction_keys.clone();
         let mut reduction_chain_keys = config.reduction_chain_keys.clone();
+        let mut uncertain_reduction_keys = Vec::new();
 
         'turns: loop {
             refresh_turn_selection(&mut config).await?;
@@ -455,6 +456,7 @@ fn owned_loop_stream(
                     replay: &mut replay,
                     reduction_chain_keys: &mut reduction_chain_keys,
                     active_reduction_keys: &mut active_reduction_keys,
+                    uncertain_reduction_keys: &mut uncertain_reduction_keys,
                 },
             )
             .await?;
@@ -732,6 +734,7 @@ fn owned_loop_stream(
                                             replay: &mut replay,
                                             reduction_chain_keys: &mut reduction_chain_keys,
                                             active_reduction_keys: &mut active_reduction_keys,
+                                            uncertain_reduction_keys: &mut uncertain_reduction_keys,
                                         },
                                         RejectedProviderInput {
                                             overflow,
@@ -1023,6 +1026,7 @@ fn owned_loop_stream(
                                             replay: &mut replay,
                                             reduction_chain_keys: &mut reduction_chain_keys,
                                             active_reduction_keys: &mut active_reduction_keys,
+                                            uncertain_reduction_keys: &mut uncertain_reduction_keys,
                                         },
                                         RejectedProviderInput {
                                             overflow,
@@ -1320,7 +1324,12 @@ fn owned_loop_stream(
             }
 
             if pending_calls.is_empty() && turn_text.trim().is_empty() {
-                match retry.on_no_visible_output(Utc::now(), config.deadline) {
+                let wire = activity
+                    .as_deref()
+                    .map(crate::provider_activity::ProviderActivity::wire_diagnostics)
+                    .unwrap_or_default();
+                let empty_kind = wire.empty_completion_kind();
+                match retry.on_no_visible_output(empty_kind, Utc::now(), config.deadline) {
                     MidStreamDirective::RetractAndResample { delay } => {
                         yield OwnedLoopItem::Output(LoopStreamItem::TurnRetracted {
                             turn: turn_index,
@@ -1331,6 +1340,8 @@ fn owned_loop_stream(
                             turn = turn_index,
                             attempt,
                             delay_ms = delay.as_millis() as u64,
+                            empty_kind = ?empty_kind,
+                            finish_metadata = %wire.format_finish_metadata(),
                             "retracting completion turn with no visible output"
                         );
                         if let Some(hook) = &hook {
@@ -1351,12 +1362,21 @@ fn owned_loop_stream(
                         );
                     }
                     MidStreamDirective::Fail { reason } => {
+                        let verdict = match empty_kind.terminal_disposition() {
+                            crate::completion_retry::EmptyTerminalDisposition::BackendUnavailable => {
+                                crate::error::LoopVerdict::BackendUnavailable
+                            }
+                            crate::completion_retry::EmptyTerminalDisposition::NoVisibleOutput => {
+                                crate::error::LoopVerdict::NoVisibleOutput
+                            }
+                        };
+                        let finish_metadata = wire.format_finish_metadata();
                         Err(loop_verdict_error(
-                            crate::error::LoopVerdict::NoVisibleOutput,
+                            verdict,
                             format!(
                                 "{NO_VISIBLE_OUTPUT_PREFIX}{reason}; \
                                  raw_output_preview=\"\"; \
-                                 finish_metadata=unavailable_at_streaming_boundary"
+                                 finish_metadata={finish_metadata}"
                             ),
                         ))?;
                         unreachable!("Err(..)? above ends the stream");
@@ -1365,6 +1385,10 @@ fn owned_loop_stream(
             }
 
             if let Some(error) = structured_output_error {
+                let wire = activity
+                    .as_deref()
+                    .map(crate::provider_activity::ProviderActivity::wire_diagnostics)
+                    .unwrap_or_default();
                 let capped = config
                     .structured_output
                     .as_ref()
@@ -1414,9 +1438,12 @@ fn owned_loop_stream(
                         );
                     }
                     MidStreamDirective::Fail { reason } => {
+                        let finish_metadata = wire.format_finish_metadata();
                         Err(loop_verdict_error(
                             crate::error::LoopVerdict::StructuredOutputInvalid,
-                            format!("structured-output validation failed: {error}; {reason}"),
+                            format!(
+                                "structured-output validation failed: {error}; finish_metadata={finish_metadata}; {reason}"
+                            ),
                         ))?;
                         unreachable!("Err(..)? above ends the stream");
                     }

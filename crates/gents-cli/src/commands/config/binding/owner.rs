@@ -1,8 +1,10 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
-use gents_documents::NodeExportConfig;
+use gents_documents::{CallbackHandler, NodeExportConfig};
 use gents_store::collection::Collection;
+use gents_store::identity::{derive_agent_identity, is_valid_agent_creation_nonce, NodeIdentity};
+use rapidhash::RapidHashMap;
 use serde_json::Value;
 
 fn document_roots() -> impl Iterator<Item = &'static str> {
@@ -75,6 +77,91 @@ pub(super) fn rebind_manifest_node_did(config: &mut NodeExportConfig, target: &s
         }
     }
     *config = rebound;
+    Ok(())
+}
+
+/// Re-derive locally owned Agent DIDs for `runtime` when a manifest is rebound
+/// to a different home key, rewriting every local Agent DID reference while
+/// leaving foreign `AgentTarget` entries untouched.
+pub(super) fn rebind_manifest_agent_dids(
+    config: &mut NodeExportConfig,
+    runtime: &dyn NodeIdentity,
+) -> Result<()> {
+    let target_node_did = runtime.did();
+    let mut mapping: RapidHashMap<String, String> = RapidHashMap::default();
+    for agent in &mut config.agents {
+        if agent.node_did != target_node_did
+            || !is_valid_agent_creation_nonce(&agent.creation_nonce)
+        {
+            continue;
+        }
+        let derived = derive_agent_identity(runtime, &agent.creation_nonce)?;
+        let derived_did = derived.did().to_owned();
+        if derived_did != agent.agent_did {
+            mapping.insert(agent.agent_did.clone(), derived_did.clone());
+            agent.agent_did = derived_did;
+        }
+    }
+    if mapping.is_empty() {
+        return Ok(());
+    }
+    let remap = |value: &mut String| {
+        if let Some(replacement) = mapping.get(value.as_str()) {
+            *value = replacement.clone();
+        }
+    };
+    if let Some(selection) = &mut config.default_agent_selection {
+        if let Some(default_did) = &mut selection.default_agent_did {
+            remap(default_did);
+        }
+    }
+    for target in &mut config.agent_targets {
+        if target.target_node_did == target_node_did {
+            remap(&mut target.agent_did);
+        }
+    }
+    for binding in &mut config.projection_acp_bindings {
+        if let Some(agent_did) = &mut binding.agent_did {
+            remap(agent_did);
+        }
+    }
+    for task in &mut config.tasks {
+        remap(&mut task.agent_did);
+        for reader in &mut task.outcome_readers {
+            remap(&mut reader.agent_did);
+        }
+    }
+    for placement in &mut config.repository_placements {
+        for reader in &mut placement.readers {
+            remap(&mut reader.agent_did);
+        }
+    }
+    for callback in &mut config.callbacks {
+        let workspace_agents = match &mut callback.handler {
+            CallbackHandler::BuiltIn {
+                workspace_agents, ..
+            }
+            | CallbackHandler::Module {
+                workspace_agents, ..
+            } => workspace_agents.as_mut(),
+            CallbackHandler::Plugin { .. } => None,
+        };
+        if let Some(selection) = workspace_agents {
+            remap(&mut selection.writer_agent_did);
+            remap(&mut selection.integrator_agent_did);
+            for reader in &mut selection.readers {
+                remap(&mut reader.agent_did);
+            }
+        }
+    }
+    for binding in &mut config.callback_bindings {
+        remap(&mut binding.agent_did);
+    }
+    for profile in &mut config.voice_profiles {
+        if let Some(agent_did) = &mut profile.agent_did {
+            remap(agent_did);
+        }
+    }
     Ok(())
 }
 

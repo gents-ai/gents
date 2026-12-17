@@ -18,6 +18,8 @@ import {
 } from "@gents/ui/components/sheet";
 import { Textarea } from "@gents/ui/components/textarea";
 import { newId } from "./draft";
+import { ClearTextButton, ImportTextButton } from "./editors";
+import { SKILL_FILE_TYPES, useReadSkillFile } from "./skillFile";
 import { useApp } from "@/app/AppContext";
 import { errorText } from "../../../lib/errorText";
 
@@ -43,6 +45,7 @@ export function NewSkillSheet({
   const [instructions, setInstructions] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const readSkillFile = useReadSkillFile();
   const reset = () => {
     setName("");
     setDescription("");
@@ -125,7 +128,31 @@ export function NewSkillSheet({
             />
           </Field>
           <Field className="flex min-h-0 flex-1 flex-col">
-            <FieldLabel htmlFor="new-skill-instructions">Instructions</FieldLabel>
+            <div className="flex items-center justify-between gap-2">
+              <FieldLabel htmlFor="new-skill-instructions">Instructions</FieldLabel>
+              <div className="flex items-center gap-2">
+                <ImportTextButton
+                  label="Instructions"
+                  accept={SKILL_FILE_TYPES}
+                  onLoad={async (text) => {
+                    setError(null);
+                    const file = await readSkillFile(text);
+                    setInstructions(file.instructions);
+                    if (file.name) setName(file.name);
+                    if (file.description) setDescription(file.description);
+                  }}
+                  onError={setError}
+                />
+                <ClearTextButton
+                  label="Instructions"
+                  disabled={!instructions}
+                  onClear={() => {
+                    setError(null);
+                    setInstructions("");
+                  }}
+                />
+              </div>
+            </div>
             <Textarea
               id="new-skill-instructions"
               rows={14}

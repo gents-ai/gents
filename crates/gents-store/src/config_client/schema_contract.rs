@@ -181,8 +181,8 @@ fn collection_schema_contract(version: &Value) -> Result<CollectionSchemaContrac
 pub fn collection_schema_contract_digest(version: &Value) -> Result<String> {
     let contract = collection_schema_contract(version)?;
     Ok(format!(
-        "sha256:{:x}",
-        Sha256::digest(serde_json::to_vec(&contract)?)
+        "sha256:{}",
+        hex::encode(Sha256::digest(serde_json::to_vec(&contract)?))
     ))
 }
 

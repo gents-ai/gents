@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import type {
   DesktopApiAdapter,
   DesktopClientSnapshot,
@@ -59,7 +60,11 @@ export function createConfigActions({
       request: ConfigRequest<K>,
     ) => Promise<DesktopClientSnapshot>;
     try {
-      return await mutateSnapshot(() => write(request));
+      const snapshot = await mutateSnapshot(() => write(request));
+      for (const warning of snapshot.warnings ?? []) {
+        toast.warning(warning);
+      }
+      return snapshot;
     } catch (error) {
       reportFailure(actionFailure(label, error));
       throw shownFailure(error);
@@ -72,5 +77,7 @@ export function createConfigActions({
     testToolService: (
       request: ToolServiceTestRequest,
     ): Promise<ToolServiceTestResult> => api.testToolService(request),
+    readSkillFile: (request: Parameters<DesktopApiAdapter["readSkillFile"]>[0]) =>
+      api.readSkillFile(request),
   };
 }

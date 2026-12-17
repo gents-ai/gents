@@ -7,10 +7,12 @@ import { cn } from "@gents/ui/lib/utils";
 import { InferenceModelControls } from "../inference/InferenceModelControls";
 import { Field, IconAction } from "./parts";
 import type { SetupEvent, SetupForm } from "./inferenceSetupForm";
+import { setupBackendName, setupProfileName } from "./inferenceSetupForm";
 import { SEARCH_FIELD } from "@/lib/textAssist";
 
 export function ModelChoice({
   choice,
+  defaultBackendName,
   busy,
   dispatch,
   purpose,
@@ -19,6 +21,7 @@ export function ModelChoice({
   onSave,
 }: {
   choice: SetupForm["model"];
+  defaultBackendName?: string;
   busy: boolean;
   dispatch: Dispatch<SetupEvent>;
   purpose: "onboarding" | "add-backend";
@@ -39,6 +42,8 @@ export function ModelChoice({
   const advertised = discovery?.models.find(
     (option) => option.advertised.model_name === model,
   )?.advertised;
+  const backendName = setupBackendName(choice, defaultBackendName);
+  const profileName = setupProfileName(choice, defaultBackendName);
   const contextWindow =
     advertised?.context_window ?? selectedRecommendation?.contextWindow?.recommended;
   const maxOutput =
@@ -197,7 +202,33 @@ export function ModelChoice({
           className="grid animate-in gap-3 duration-300 ease-out fade-in slide-in-from-top-2 motion-reduce:animate-none"
           aria-label="Model defaults"
         >
-          <fieldset disabled={busy} className="min-w-0">
+          <fieldset disabled={busy} className="grid min-w-0 gap-3">
+            <Field label="Backend name">
+              <Input
+                data-testid="setup-backend-name"
+                disabled={busy}
+                value={backendName}
+                onChange={(event) =>
+                  dispatch({
+                    type: "backendNameEdited",
+                    name: event.currentTarget.value,
+                  })
+                }
+              />
+            </Field>
+            <Field label="Profile name">
+              <Input
+                data-testid="setup-profile-name"
+                disabled={busy}
+                value={profileName}
+                onChange={(event) =>
+                  dispatch({
+                    type: "profileNameEdited",
+                    name: event.currentTarget.value,
+                  })
+                }
+              />
+            </Field>
             {selectedRecommendation && settings ? (
               <InferenceModelControls
                 recommendation={selectedRecommendation}
@@ -215,7 +246,7 @@ export function ModelChoice({
           <Button
             data-testid="setup-save-inference"
             variant="brand"
-            disabled={busy}
+            disabled={busy || !backendName.trim() || !profileName.trim()}
             onClick={onSave}
           >
             {busy ? <Spinner /> : null}{" "}

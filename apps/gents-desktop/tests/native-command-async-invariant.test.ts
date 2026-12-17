@@ -19,39 +19,34 @@ function rustSources(directory: string): string[] {
 
 describe("native command async invariants", () => {
   it("never blocks async work on a Tauri command thread", () => {
-    const offenders = rustSources(COMMANDS_DIR)
-      .filter((path) => path !== STARTUP_SOURCE)
-      .filter((path) => {
-        const content = readFileSync(path, "utf8");
-        return (
-          content.includes("tauri::async_runtime::block_on") ||
-          content.includes("desktop_edge().block_on")
-        );
-      });
+    const offenders = rustSources(COMMANDS_DIR).filter((path) => {
+      const content = readFileSync(path, "utf8");
+      return (
+        content.includes("tauri::async_runtime::block_on") ||
+        content.includes("desktop_edge().block_on")
+      );
+    });
 
     expect(offenders).toEqual([]);
   });
 
-  it("only blocks runtime startup on its dedicated background thread", () => {
+  it("starts the runtime on the desktop edge and awaits it through a oneshot", () => {
     const source = readFileSync(STARTUP_SOURCE, "utf8");
-    const tauriOccurrences = source.match(/tauri::async_runtime::block_on/g) ?? [];
-    const edgeOccurrences = source.match(/desktop_edge\(\)\.block_on/g) ?? [];
 
-    expect(tauriOccurrences).toHaveLength(0);
-    expect(edgeOccurrences).toHaveLength(1);
-    expect(source).toContain(
-      "ClientRuntime::start_with_paths_reporting_stages(paths, options, stage_tx)",
-    );
     expect(source).toContain("start_client_core_async");
-    expect(source).toContain("std::thread::Builder::new()");
-    expect(source).toContain('.name("desktop-client-start".to_string())');
-    expect(source).toContain(".spawn(move || {");
+    expect(source).toContain("tokio::sync::oneshot::channel()");
+    expect(source).toContain("crate::runtime_setup::desktop_edge().spawn(async move {");
+    expect(source).toContain(
+      "ClientRuntime::start_with_paths_reporting_stages(paths, options, stage_tx).await",
+    );
+    expect(source).toContain("bounded_client_start(rx, ");
+    expect(source).not.toContain("std::thread::");
+    expect(source).not.toContain(".join()");
     const coordinator = readFileSync(
       join(COMMANDS_DIR, "lifecycle", "single_flight.rs"),
       "utf8",
     );
     expect(coordinator).toContain("single-flight");
     expect(coordinator).toContain("start_client_core_async(");
-    expect(source).not.toContain(".join()");
   });
 });

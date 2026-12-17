@@ -9,7 +9,7 @@ import { Spinner } from "@gents/ui/components/spinner";
 import type { NodeView } from "../../../hooks/fleetStore";
 import { useNodeConfigReadOnly } from "@/hooks/useClient";
 import { href } from "@/lib/router";
-import { useStoppedLocalNode } from "../agent/LocalServer";
+import { PairLocalNodeButton, useStoppedLocalNode } from "../agent/LocalServer";
 
 /** Why nothing typed here could be sent, for as long as that holds: the
     node has no inference it can use, the node is out of reach (the app is
@@ -144,6 +144,13 @@ export function ComposerReasonBox({
                 >
                   {stopped.busy || stopped.starting ? <Spinner /> : null} Start node
                 </Button>
+              )}
+              {reason.kind === "refused" && deployment && (
+                <PairLocalNodeButton
+                  deployment={deployment}
+                  size="sm"
+                  variant="raised"
+                />
               )}
               {reason.kind === "inference" && deployment && (
                 <SetUp deployment={deployment} />

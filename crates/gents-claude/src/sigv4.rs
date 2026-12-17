@@ -18,7 +18,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use kovan_map::HopscotchMap;
 use rapidhash::fast::RandomState;
 use sha2::{Digest, Sha256};

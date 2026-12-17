@@ -30,7 +30,15 @@ pub enum RenderedRequestError {
     #[error("encoding canonical JSON")]
     EncodeCanonicalJson(#[source] serde_json::Error),
     #[error(fmt = gents_protocol::error_chain::held)]
+    TransientStore(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(fmt = gents_protocol::error_chain::held)]
     Sink(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+impl RenderedRequestError {
+    pub fn is_transient_store_failure(&self) -> bool {
+        matches!(self, Self::TransientStore(_))
+    }
 }
 
 type Result<T, E = RenderedRequestError> = std::result::Result<T, E>;

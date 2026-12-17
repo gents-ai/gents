@@ -1,9 +1,10 @@
 import type { NodeView } from "../../../hooks/fleetStore";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import type {
-  InferenceBackendView,
-  ProviderAccountView,
+import {
+  endpointHost,
+  type InferenceBackendView,
+  type ProviderAccountView,
 } from "@source-inc/gents-desktop-client";
 import { Badge } from "@gents/ui/components/badge";
 import { Button } from "@gents/ui/components/button";
@@ -46,6 +47,22 @@ export function backendAccount(
   return sub ? referencedAccount(accounts, sub.provider, b.accountRef) : undefined;
 }
 
+export function backendSubtitle(
+  accounts: readonly ProviderAccountView[],
+  b: InferenceBackendView,
+): string | null {
+  const sub = SUBSCRIPTION[b.providerKind ?? ""];
+  if (sub) {
+    if (b.authKind === "node_oauth_pool") return "Account pool";
+    return backendAccount(accounts, b) ? null : sub.title;
+  }
+  const host = endpointHost(b.endpoint);
+  if (!host) return null;
+  return host.toLowerCase() === (b.name ?? b.backendId).trim().toLowerCase()
+    ? null
+    : host;
+}
+
 export function profileBackend(
   accounts: readonly ProviderAccountView[],
   b: InferenceBackendView,
@@ -57,6 +74,7 @@ export function profileBackend(
     account,
     usable: !sub || Boolean(account?.enabled),
     label: sub && account ? `${account.label} · ${sub.title}` : (b.name ?? b.backendId),
+    subtitle: backendSubtitle(accounts, b),
   };
 }
 
