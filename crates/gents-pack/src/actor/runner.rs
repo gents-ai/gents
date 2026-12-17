@@ -29,6 +29,7 @@ use super::stream::{
 use crate::pack::{PluginActorDeclaration, MIN_ACTOR_TICK_MS};
 use crate::plugin::host_bridge::{Bridge, Call, Stop, StopOnDrop};
 use crate::plugin::host_imports::{run_with_imports, ImportSession};
+use crate::plugin::http_calls;
 use crate::plugin::store::InstalledPlugin;
 use crate::plugin::PluginBudget;
 
@@ -95,6 +96,9 @@ enum ActorRequest {
         doc_id: Option<String>,
         #[serde(default)]
         fields: Map<String, Value>,
+    },
+    Http {
+        requests: Value,
     },
     CallReply {
         call_id: String,
@@ -173,6 +177,7 @@ struct ActorContext {
     node: Arc<defra_node::Node>,
     access: Option<ConfigAccess>,
     actor: PluginActorDeclaration,
+    manifold: Manifold,
     allowed_protocols: RapidHashSet<String>,
     allowed_fields: RapidHashMap<String, RapidHashSet<String>>,
     kv: Option<PackKvStore>,
@@ -301,6 +306,9 @@ impl ActorContext {
             } => {
                 self.handle_doc_mutate(action, &collection, doc_id.as_deref(), &fields)
                     .await
+            }
+            ActorRequest::Http { requests } => {
+                serve_http(&self.pack_id, &self.manifold, requests).await
             }
             ActorRequest::CallReply {
                 call_id,
@@ -938,10 +946,11 @@ pub async fn run_actor(
         }),
         refill_fuel: Some(ACTOR_SLICE_FUEL),
     }));
+    let manifold = record.granted.clone().unwrap_or_else(Manifold::sealed);
     let request = AfbRunRequest {
         stdin: Vec::new(),
         args: Vec::new(),
-        manifold: record.granted.clone().unwrap_or_else(Manifold::sealed),
+        manifold: manifold.clone(),
         fuel: Some(ACTOR_SLICE_FUEL),
         memory_bytes: Some(budget.memory_bytes),
         timeout: Some(ACTOR_SLICE_DURATION),
@@ -953,6 +962,7 @@ pub async fn run_actor(
         node: Arc::clone(&node),
         access,
         actor,
+        manifold,
         allowed_protocols,
         allowed_fields,
         kv,
@@ -1026,6 +1036,30 @@ pub async fn run_actor(
         }
     }
     Ok(())
+}
+
+/// An actor's HTTP goes through the same host-mediated session as a plugin
+/// call's `http_calls`: the granted allow-list, address checks and timeouts
+/// apply, and each host call is one call's request and response budget.
+async fn serve_http(coordinate: &str, manifold: &Manifold, requests: Value) -> Vec<u8> {
+    let batch = match http_calls::parse_batch(&json!({ "http_calls": { "requests": requests } })) {
+        Ok(Some(batch)) => batch,
+        Ok(None) => return err_json("http_calls.requests must be an array"),
+        Err(why) => return err_json(why),
+    };
+    let mut session = match http_calls::Session::for_grant(coordinate, manifold) {
+        Ok(Some(session)) => session,
+        Ok(None) => {
+            return err_json(format!(
+                "plugin {coordinate} has no granted network allow-list; add hosts to the plugin's \
+                 manifold net OutboundHttp allow-list and reinstall with --grant-authority"
+            ))
+        }
+        Err(error) => return err_json(format!("{error:#}")),
+    };
+    let deadline = Instant::now() + Duration::from_millis(session.request_timeout_ms());
+    let results = session.serve(batch.requests, deadline).await;
+    ok_json(json!({ "ok": true, "results": results }))
 }
 
 async fn recv_live_actor_call(
@@ -1104,5 +1138,70 @@ mod tests {
             .expect("caller join")
             .expect("live call succeeds");
         assert_eq!(reply, b"ok");
+    }
+
+    fn granted(hosts: Vec<String>) -> Manifold {
+        Manifold {
+            net: afterburner_core::manifold::NetAccess::OutboundHttp(Some(hosts)),
+            ..Manifold::sealed()
+        }
+    }
+
+    async fn http(manifold: &Manifold, requests: Value) -> Value {
+        serde_json::from_slice(&serve_http("team/actor", manifold, requests).await).unwrap()
+    }
+
+    #[nuclei::test]
+    async fn actor_http_reaches_only_granted_hosts() {
+        let server = crate::plugin::http_test_server::Server::start().await;
+        let answer = http(
+            &granted(vec![server.literal()]),
+            json!([{"id": "a", "url": server.url("hello")}]),
+        )
+        .await;
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert_eq!(answer["results"]["a"]["status"], 200, "{answer}");
+
+        let answer = http(
+            &granted(vec!["api.example.com".into()]),
+            json!([{"id": "a", "url": server.url("hello")}]),
+        )
+        .await;
+        let error = answer["results"]["a"]["error"].as_str().unwrap_or_default();
+        assert!(
+            error.contains("is not in plugin team/actor's granted network allow-list"),
+            "{answer}"
+        );
+
+        let answer = http(
+            &Manifold::sealed(),
+            json!([{"id": "a", "url": server.url("hello")}]),
+        )
+        .await;
+        assert_eq!(answer["ok"], false, "{answer}");
+        assert!(
+            answer["error"]
+                .as_str()
+                .is_some_and(|error| error.contains("no granted network allow-list")),
+            "{answer}"
+        );
+        assert_eq!(server.hits(), ["hello"]);
+    }
+
+    #[nuclei::test]
+    async fn actor_http_refuses_malformed_and_oversized_rounds() {
+        let manifold = granted(vec!["api.example.com".into()]);
+        let answer = http(&manifold, json!({"id": "a"})).await;
+        assert_eq!(answer["ok"], false, "{answer}");
+        let too_many: Vec<Value> = (0..=http_calls::MAX_REQUESTS_PER_ROUND)
+            .map(|n| json!({"id": n.to_string(), "url": "https://api.example.com/"}))
+            .collect();
+        let answer = http(&manifold, Value::Array(too_many)).await;
+        assert!(
+            answer["error"]
+                .as_str()
+                .is_some_and(|error| error.contains("at most")),
+            "{answer}"
+        );
     }
 }
