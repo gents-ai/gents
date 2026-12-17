@@ -2809,6 +2809,9 @@ export function createDesktopUiHarness(
       notify("config");
       return snapshot();
     },
+    async readSkillFile() {
+      throw new Error("Reading a skill file needs the desktop bridge.");
+    },
     async deleteSkillConfig(request) {
       const skillId = request.skillId.trim();
       deployment = {

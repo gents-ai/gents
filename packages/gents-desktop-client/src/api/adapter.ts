@@ -169,6 +169,8 @@ export function createDesktopApiAdapter(
       invokeDesktop("desktop_skill_save", { request }),
     deleteSkillConfig: (request) =>
       invokeDesktop("desktop_skill_delete", { request }),
+    readSkillFile: (request) =>
+      invokeDesktop("desktop_skill_file_read", { request }),
     deleteTaskConfig: (request) =>
       invokeDesktop("desktop_task_delete", { request }),
     deleteScheduleConfig: (request) =>

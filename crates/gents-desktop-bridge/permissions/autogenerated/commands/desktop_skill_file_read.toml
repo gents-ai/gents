@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-desktop-skill-file-read"
+description = "Enables the desktop_skill_file_read command without any pre-configured scope."
+commands.allow = ["desktop_skill_file_read"]
+
+[[permission]]
+identifier = "deny-desktop-skill-file-read"
+description = "Denies the desktop_skill_file_read command without any pre-configured scope."
+commands.deny = ["desktop_skill_file_read"]

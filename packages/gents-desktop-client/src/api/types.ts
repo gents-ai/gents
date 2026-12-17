@@ -1,4 +1,6 @@
 import type { AgentIdentityBinding } from "../generated/AgentIdentityBinding.js";
+import type { SkillFileReadRequest } from "../generated/SkillFileReadRequest.js";
+import type { SkillFileView } from "../generated/SkillFileView.js";
 import type { MailboxItemObservation } from "../generated/MailboxItemObservation.js";
 import type { MailboxItemObservationRequest } from "../generated/MailboxItemObservationRequest.js";
 import type { RequestAttachment } from "../generated/RequestAttachment.js";
@@ -346,6 +348,8 @@ export type DesktopApiAdapter = {
   deleteSkillConfig: (
     request: SkillDeleteRequest,
   ) => Promise<DesktopClientSnapshot>;
+  /** what a skill file picked on this computer says; nothing is saved */
+  readSkillFile: (request: SkillFileReadRequest) => Promise<SkillFileView>;
   deleteTaskConfig: (
     request: TaskDeleteRequest,
   ) => Promise<DesktopClientSnapshot>;
