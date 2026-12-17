@@ -175,6 +175,41 @@ def leaseCases : List LeaseCase :=
     , action := .renew .mutationWriteGate 101 10
     , expected := none
     }
+  , { name := "committed_progress_extends_the_deadline_before_the_timer_comes_due"
+    , pre := processing 101 5 10 6
+    , action := .progress .mutationWriteGate 101 10
+    , expected := some (processing 101 5 11 6)
+    }
+  , { name := "progress_on_a_full_deadline_is_rejected"
+    , pre := processing 101 5 10 5
+    , action := .progress .mutationWriteGate 101 10
+    , expected := none
+    }
+  , { name := "deadline_boundary_rejects_progress"
+    , pre := processing 101 5 10 10
+    , action := .progress .mutationWriteGate 101 10
+    , expected := none
+    }
+  , { name := "stale_generation_cannot_report_progress"
+    , pre := { processing 202 5 20 5 with usedGenerations := [202, 101] }
+    , action := .progress .mutationWriteGate 101 20
+    , expected := none
+    }
+  , { name := "stale_expected_deadline_cannot_report_progress"
+    , pre := processing 101 5 10 6
+    , action := .progress .mutationWriteGate 101 9
+    , expected := none
+    }
+  , { name := "terminal_lifecycle_rejects_progress_even_with_active_lease"
+    , pre := { processing 101 5 10 6 with request := .completed }
+    , action := .progress .mutationWriteGate 101 10
+    , expected := none
+    }
+  , { name := "consumed_deadline_progress_replay_is_rejected"
+    , pre := processing 101 5 11 6
+    , action := .progress .mutationWriteGate 101 10
+    , expected := none
+    }
   , { name := "close_or_retract_authorization_does_not_renew"
     , pre := processing 101 5 10 5
     , action := .authorizeProducerDecision .mutationWriteGate 101 .closeOrRetract
@@ -304,7 +339,7 @@ def leaseCases : List LeaseCase :=
     }
   ]
 
-theorem leaseCases_count : leaseCases.length = 49 := by native_decide
+theorem leaseCases_count : leaseCases.length = 56 := by native_decide
 
 theorem leaseCases_hold :
     leaseCases.all (fun testCase =>
@@ -568,6 +603,9 @@ def ActionWire.ofModel : Action Generation → ActionWire
   | .renew boundary generation deadline =>
       { kind := "renew", boundary := boundaryName boundary, generation := generation,
         expectedDeadline := deadline }
+  | .progress boundary generation deadline =>
+      { kind := "progress", boundary := boundaryName boundary, generation := generation,
+        expectedDeadline := deadline }
   | .authorizeProducerDecision boundary generation decision =>
       { kind := "authorize_producer_decision", boundary := boundaryName boundary,
         generation := generation, decision := decisionName decision }
@@ -618,6 +656,7 @@ def ActionWire.toModel (wire : ActionWire) : Action Generation :=
   | "begin" => .begin boundary generation
   | "append_output" => .appendOutput boundary generation
   | "renew" => .renew boundary generation (wire.expectedDeadline.getD 0)
+  | "progress" => .progress boundary generation (wire.expectedDeadline.getD 0)
   | "authorize_producer_decision" =>
       .authorizeProducerDecision boundary generation (decisionOf (wire.decision.getD ""))
   | "socket_traffic" => .socketTraffic generation
@@ -675,11 +714,14 @@ def admission : Family StepInput Bool where
   inputs := admissionCases.map StepInput.ofCase
   model := fun i => (stepOf i).isSome
 
-/-- `authorize_renewal` decides on an active lease observed at the mutation gate. -/
+/-- `authorize_renewal` decides on an active lease observed at the mutation gate,
+and `authorize_progress_renewal` decides the same lease's committed progress
+renewal, which the model admits before the timer comes due. -/
 def renewalCases : List LeaseCase :=
   leaseCases.filter fun testCase =>
     match testCase.pre.lease, testCase.action with
-    | .active .., .renew .mutationWriteGate _ _ => true
+    | .active .., .renew .mutationWriteGate _ _
+    | .active .., .progress .mutationWriteGate _ _ => true
     | _, _ => false
 
 @[conformance_family]
@@ -708,11 +750,11 @@ def relinquishment : Family StepInput (Option RelinquishOutput) where
       status := (LeaseWire.ofModel world.lease).status }
 
 example :
-    (leaseCases.map fun testCase => (ActionWire.ofModel testCase.action).kind).eraseDups.length = 16 ∧
+    (leaseCases.map fun testCase => (ActionWire.ofModel testCase.action).kind).eraseDups.length = 17 ∧
       ["advance_time", "append_output", "authorize_producer_decision", "begin", "claim", "drop",
-        "finalize", "no_op", "policy_revoke", "recover_dropped", "recover_dropped_and_fail",
-        "recover_expired", "recover_expired_and_fail", "recover_expired_terminal", "renew",
-        "socket_traffic"].all (fun kind =>
+        "finalize", "no_op", "policy_revoke", "progress", "recover_dropped",
+        "recover_dropped_and_fail", "recover_expired", "recover_expired_and_fail",
+        "recover_expired_terminal", "renew", "socket_traffic"].all (fun kind =>
           (leaseCases.map fun testCase => (ActionWire.ofModel testCase.action).kind).contains kind) := by
   native_decide
 

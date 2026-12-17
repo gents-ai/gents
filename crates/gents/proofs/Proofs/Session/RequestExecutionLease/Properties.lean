@@ -69,6 +69,13 @@ theorem stale_generation_cannot_renew
     step? pre (.renew .mutationWriteGate stale expectedDeadline) = none := by
   simp [step?, admitted, hlease, Ne.symm hstale]
 
+theorem stale_generation_cannot_report_progress
+    (pre : World Generation) (owner stale : Generation)
+    (duration deadline expectedDeadline : Time)
+    (hlease : pre.lease = .active owner duration deadline) (hstale : stale ≠ owner) :
+    step? pre (.progress .mutationWriteGate stale expectedDeadline) = none := by
+  simp [step?, admitted, hlease, Ne.symm hstale]
+
 theorem expired_rejects_all_producer_actions
     (pre : World Generation) (owner : Generation) (duration deadline : Time)
     (decision : ProducerDecision) (outcome : Outcome)
@@ -76,6 +83,7 @@ theorem expired_rejects_all_producer_actions
     step? pre (.begin .mutationWriteGate owner) = none ∧
       step? pre (.appendOutput .mutationWriteGate owner) = none ∧
       step? pre (.renew .mutationWriteGate owner deadline) = none ∧
+      step? pre (.progress .mutationWriteGate owner deadline) = none ∧
       step? pre (.authorizeProducerDecision .mutationWriteGate owner decision) = none ∧
       step? pre (.finalize .mutationWriteGate owner outcome) = none := by
   have hnot : ¬ admitted pre .mutationWriteGate owner := by
@@ -93,6 +101,54 @@ theorem renewal_success_is_due_exact_cas_and_advances
   simp [step?, hlease, admitted, renewDeadline] at h
   rcases h with ⟨⟨hlive, hcas, hdue, hadvance, _⟩, rfl⟩
   exact ⟨hcas.symm, hdue, hlive, hadvance, rfl⟩
+
+/-- Committing progress evidence extends the deadline exactly like an explicit
+renewal does: the same deadline CAS, the same duration-derived deadline, and
+the owner generation and duration untouched. -/
+theorem progress_renews
+    (pre post : World Generation) (generation : Generation)
+    (duration deadline expectedDeadline : Time)
+    (hlease : pre.lease = .active generation duration deadline)
+    (h : step? pre (.progress .mutationWriteGate generation expectedDeadline) = some post) :
+    expectedDeadline = deadline ∧ pre.now < deadline ∧ deadline < pre.now + duration ∧
+      post.lease = .active generation duration (pre.now + duration) := by
+  simp [step?, hlease, admitted, renewDeadline] at h
+  rcases h with ⟨⟨hlive, hcas, hadvance, _⟩, rfl⟩
+  exact ⟨hcas.symm, hlive, hadvance, rfl⟩
+
+/-- Progress renewal keeps the deadline ahead of the clock at admission, so a
+committed progress step is never a renewal of an already expired lease. -/
+theorem progress_keeps_deadline_ahead
+    (pre post : World Generation) (generation : Generation)
+    (duration deadline expectedDeadline : Time)
+    (hlease : pre.lease = .active generation duration deadline)
+    (h : step? pre (.progress .mutationWriteGate generation expectedDeadline) = some post) :
+    pre.now < effectiveExpiry post ∧ deadline < effectiveExpiry post := by
+  have renewed := progress_renews pre post generation duration deadline expectedDeadline
+    hlease h
+  obtain ⟨_, hlive, hadvance, hlease'⟩ := renewed
+  simp only [effectiveExpiry, hlease']
+  exact ⟨Nat.lt_trans hlive hadvance, hadvance⟩
+
+/-- Progress evidence is not a renewal timer: a live lease whose deadline is
+still `duration` ahead cannot be extended by reporting progress. -/
+theorem progress_on_a_full_deadline_is_rejected
+    (pre : World Generation) (generation : Generation) (duration : Time)
+    (hlease : pre.lease = .active generation duration pre.now) :
+    step? pre (.progress .mutationWriteGate generation pre.now) = none := by
+  simp [step?, hlease, admitted, renewDeadline]
+
+theorem progress_before_due_is_admitted_unlike_renewal
+    (pre : World Generation) (generation : Generation) (duration deadline : Time)
+    (hlease : pre.lease = .active generation duration deadline)
+    (hlive : pre.now < deadline) (hearly : pre.now < renewalDue duration deadline)
+    (hadvance : deadline < pre.now + duration)
+    (hrenewable : renewableLifecycle pre.request) :
+    step? pre (.progress .validatedTransaction generation deadline) =
+      some { pre with lease := .active generation duration (pre.now + duration) } ∧
+    step? pre (.renew .validatedTransaction generation deadline) = none := by
+  have hnotdue : ¬ renewalDue duration deadline ≤ pre.now := Nat.not_le_of_gt hearly
+  simp [step?, hlease, admitted, hlive, hadvance, hrenewable, renewDeadline, hnotdue]
 
 theorem renewal_before_due_is_rejected
     (pre : World Generation) (generation : Generation) (duration deadline : Time)
