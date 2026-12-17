@@ -95,12 +95,13 @@ impl Lines {
     }
 }
 
-/// `line`'s rows as byte ranges. A badge is not cut unless it is wider than a row.
+/// `line`'s rows as byte ranges. A badge is never cut: one wider than a row overflows it, and the
+/// drawing clips it there.
 fn cut(line: &LineInput, width: usize) -> Vec<Range<usize>> {
     let mut rows = Vec::new();
     let (mut start, mut at, mut used) = (0, 0, 0);
     let mut space: Option<(usize, usize)> = None;
-    for (len, cells) in units(line, width) {
+    for (len, cells) in units(line) {
         while used + cells > width && at > start {
             let (end, kept) = space.take().unwrap_or((at, used));
             rows.push(start..end);
@@ -120,26 +121,26 @@ fn cut(line: &LineInput, width: usize) -> Vec<Range<usize>> {
     rows
 }
 
-/// What the cursor moves over, with the columns each takes: a badge that fits a row, else a
-/// cluster.
-fn units(line: &LineInput, width: usize) -> Vec<(usize, usize)> {
+/// What the cursor moves over, with the columns each takes: a badge whole, even one wider than
+/// a row, which then takes a row of its own, else a cluster, as `LineInput::after` steps.
+fn units(line: &LineInput) -> Vec<(usize, usize)> {
+    let text = line.text.as_str();
     let mut units = Vec::new();
-    let (mut at, mut skip) = (0, 0);
-    for (len, cells) in clusters(&line.text) {
-        let start = at;
-        at += len;
-        if start < skip {
+    let mut at = 0;
+    // The clusters from `at`, read again after a badge, whose end can fall inside one.
+    let mut rest = clusters(text).into_iter();
+    while at < text.len() {
+        if let Some(badge) = line.badges().find(|badge| text[at..].starts_with(badge)) {
+            units.push((badge.len(), columns(badge)));
+            at += badge.len();
+            rest = clusters(&text[at..]).into_iter();
             continue;
         }
-        let rest = &line.text[start..];
-        let badge = line.badges().find(|badge| rest.starts_with(badge));
-        match badge.filter(|badge| columns(badge) <= width) {
-            Some(badge) => {
-                units.push((badge.len(), columns(badge)));
-                skip = start + badge.len();
-            }
-            None => units.push((len, cells)),
-        }
+        let Some((len, cells)) = rest.next() else {
+            break;
+        };
+        units.push((len, cells));
+        at += len;
     }
     units
 }
@@ -211,6 +212,33 @@ mod tests {
         lines.paste_message(&"x\n".repeat(9));
         assert_eq!(shown(&lines, 26), ["ab ", "[Pasted text #1 +9 lines]"]);
         assert_eq!(lines.wrap(26).cursor, (1, 25));
+    }
+
+    #[test]
+    fn a_badge_wider_than_a_row_stays_whole_and_up_never_lands_inside_it() {
+        let mut lines = Lines::default();
+        lines.paste("ab ");
+        lines.paste_message(&"x\n".repeat(9));
+        let badge = "[Pasted text #1 +9 lines]";
+        assert_eq!(shown(&lines, 10), ["ab ", badge, ""]);
+        assert_eq!(lines.wrap(10).cursor, (2, 0));
+        assert!(lines.step_row(false, 10));
+        assert_eq!(lines.wrap(10).cursor, (1, 0), "at the badge's start");
+        lines.edit(Action::Backspace);
+        assert_eq!(lines.text(), format!("ab{badge}"));
+        assert_eq!(lines.sent(), format!("ab{}", "x\n".repeat(9).trim_end()));
+        // At one column, as a screen too small to draw clamps the width.
+        assert_eq!(shown(&lines, 1), ["a", "b", badge, ""]);
+    }
+
+    #[test]
+    fn a_combining_mark_after_a_badge_is_its_own_unit() {
+        let mut lines = Lines::default();
+        lines.paste_message(&"x\n".repeat(9));
+        lines.paste("\u{301}y");
+        let rows = shown(&lines, 40);
+        assert_eq!(rows.concat(), lines.text(), "every byte is on a row");
+        assert_eq!(lines.wrap(40).cursor.0, 0);
     }
 
     #[test]
