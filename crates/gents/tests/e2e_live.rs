@@ -12,6 +12,8 @@ mod lsp_live;
 mod mailbox_live;
 #[path = "e2e_live/p2p_admission_concurrent_live.rs"]
 mod p2p_admission_concurrent_live;
+#[path = "e2e_live/question_live.rs"]
+mod question_live;
 #[path = "e2e_live/seed_live.rs"]
 mod seed_live;
 #[cfg(unix)]

@@ -9,7 +9,8 @@ pub struct MailboxWriteReceipt {
 #[derive(Debug, thiserror::Error)]
 pub enum MailboxFilingRefusal {
     #[error(
-        "another request's question is still open under this notification key and stays unchanged; wait for its answer, or call mailbox {{\"argv\":[\"ask\"],\"options\":{{\"title\":\"...\",\"question\":{{...}}}}}} to file this request's own question"
+        "another request's item is still open under this notification key and stays unchanged; wait for its reply, or call the {} tool to ask this request's own question",
+        gents_protocol::tool_names::ASK_TOOL_NAME
     )]
     QuestionHeldByAnotherRequest,
 }

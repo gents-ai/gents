@@ -6,15 +6,13 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use gents_documents::mailbox_write_decl::{
-    MailboxAction, MailboxKind, MailboxNotificationPolicy, NotificationIdentity, MAILBOX_TOOL_NAME,
+    MailboxKind, MailboxNotificationPolicy, NotificationIdentity, MAILBOX_TOOL_NAME,
 };
 use gents_loop::tool::ToolDefinition;
-use gents_protocol::mailbox_question::{
-    MailboxQuestion, MAILBOX_QUESTION_MAX_OPTIONS, MAILBOX_QUESTION_VERSION,
-};
 use gents_protocol::operations::mailbox::{
     MailboxListInput, MailboxListScope, MailboxOperationError, MailboxUpdateInput,
 };
+use gents_protocol::tool_names::ASK_TOOL_NAME;
 use gents_store::config_client::ConfigAccess;
 
 use super::{
@@ -32,6 +30,8 @@ pub enum MailboxToolError {
     Guided { reason: String, call: Value },
     #[error("{0:#}; next call: {MAILBOX_TOOL_NAME} {{\"argv\":[\"help\"]}}")]
     Other(#[from] anyhow::Error),
+    #[error("the mailbox files notices and asks nothing; to ask a person, call the {ASK_TOOL_NAME} tool instead: {ASK_TOOL_NAME} {{\"title\":\"...\",\"question\":{{\"prompt\":\"...\",\"options\":[{{\"id\":\"...\",\"label\":\"...\"}}]}}}}")]
+    AskInstead,
 }
 
 impl MailboxToolError {
@@ -87,15 +87,6 @@ struct FileOptions {
     payload: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AskOptions {
-    title: String,
-    question: MailboxQuestion,
-    #[serde(default)]
-    summary: Option<String>,
-}
-
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ListOptions {
@@ -113,7 +104,6 @@ struct ListOptions {
 enum ParsedCommand {
     Help(Option<String>),
     File(FileOptions),
-    Ask(AskOptions),
     List(ListOptions),
     Get(String),
     Update {
@@ -158,41 +148,12 @@ impl MailboxTool {
             .ok_or_else(|| anyhow::anyhow!("mailbox tool requires managed Agent access").into())
     }
 
-    fn help(&self, topic: Option<&str>) -> std::result::Result<String, MailboxToolError> {
-        let policy = serde_json::to_string(&self.policy).expect("serialize policy");
-        let text = match topic {
-            None => format!(
-                "Manage mailbox items under ACP. Call {{\"argv\":[VERB,...],\"options\"?:{{...}}}}. Verbs: file (or create), ask, list, get <id>, update <id>, dismiss <id>, delete <id>. Configured policy: {policy}. Runtime stamps ownership and provenance; never supply IDs or routing. Call [\"help\",VERB] for exact options and schemas."
-            ),
-            Some("file" | "create") => format!(
-                "{{\"argv\":[\"file\"],\"options\":{{\"title\":\"...\",\"summary\"?:\"\",\"payload\"?:\"\"}}}}. File a notification using the configured policy ({policy}). Runtime stamps requester, node, agent, session and provenance. Receipt reports outcome (created, reused, or updated) and the stored item. To ask the user a structured question, use [\"ask\"] instead (see [\"help\",\"ask\"])."
-            ),
-            Some("ask") => format!(
-                "{{\"argv\":[\"ask\"],\"options\":{{\"title\":\"...\",\"summary\"?:\"\",\"question\":{{\"version\":1|2|{MAILBOX_QUESTION_VERSION},\"prompt\":\"...\",\"options\":[{{\"id\":\"...\",\"label\":\"...\",\"description\"?:\"\",\"prompt\"?:\"\"}}],\"multi_select\"?:bool,\"recommended_order\"?:[ids],\"optional\"?:bool,\"allow_free_text\"?:bool}}}}}}. Files an ask/start_request item; an answer or explicit optional Skip arrives later in this session through its original signed reply. Filing never waits: keep working or end your turn to wait. Question versions: 1 = ordinary choices (2–{MAILBOX_QUESTION_MAX_OPTIONS} options), 2 = optional Skip or free-text-only (empty options with allow_free_text=true), {MAILBOX_QUESTION_VERSION} = editable option.prompt (requires single-select + allow_free_text; answering is a preference, not direct worker dispatch) or recommended_order (every option id once, best first; requires multi_select; suggestions never select or submit). Omit payload when passing question."
-            ),
-            Some("list") => r#"{"argv":["list"],"options":{"scope"?:"waiting"|"all","kind"?:"ask"|"gate"|"finished"|"failed"|"flag","session_id"?:"...","limit"?:20}}. List mailbox items readable through DefraDB ACP, newest first. scope defaults to "waiting" (open items only); "all" includes closed items. limit is 1–100 (default 20)."#.to_owned(),
-            Some("get") => r#"{"argv":["get",ITEM_ID]} (or options.item_id). Inspect one mailbox item readable through DefraDB ACP."#.to_owned(),
-            Some("update") => r#"{"argv":["update",ITEM_ID],"options":{"title"?:"...","summary"?:"..."|null,"payload"?:"..."|null,"question"?:{...},"deadline_at"?:"RFC3339"|null}} (or options.item_id). Edit mutable content fields of an open item under ACP. At least one mutable field is required; pass null to clear summary, payload, or deadline_at. Question items (ask/start_request) accept structured question updates rather than raw payload; non-question items accept payload rather than question. Ownership, provenance, kind, action, and status never change through update."#.to_owned(),
-            Some("dismiss") => r#"{"argv":["dismiss",ITEM_ID]} (or options.item_id). Dismiss an open item under ACP. Already-closed items return unchanged. Modern v2/v3 questions require a signed reply (answer or explicit Skip) and cannot be dismissed."#.to_owned(),
-            Some("delete") => r#"{"argv":["delete",ITEM_ID]} (or options.item_id). Delete a creator-owned mailbox item under ACP (requires delete-document node permission and creator ownership; otherwise use dismiss). Acted items carry a reply link and cannot be deleted."#.to_owned(),
-            Some(other) => {
-                return Err(MailboxToolError::guided(
-                    format!(
-                        "unknown mailbox help topic {other:?}; topics: file, ask, list, get, update, dismiss, delete"
-                    ),
-                    json!({"argv":["help"]}),
-                ));
-            }
-        };
-        Ok(serde_json::to_string(&json!({"help": text})).context("serialize mailbox help")?)
-    }
-
     async fn run_non_filing(
         &self,
         command: ParsedCommand,
     ) -> std::result::Result<String, MailboxToolError> {
         match command {
-            ParsedCommand::Help(topic) => self.help(topic.as_deref()),
+            ParsedCommand::Help(topic) => help_text(&self.policy, topic.as_deref()),
             ParsedCommand::List(options) => {
                 let access = self.require_access()?;
                 let limit = options.limit.unwrap_or(DEFAULT_LIST_LIMIT);
@@ -281,15 +242,15 @@ impl MailboxTool {
                 )
                 .context("serialize mailbox delete")?)
             }
-            ParsedCommand::File(_) | ParsedCommand::Ask(_) => Err(MailboxToolError::Other(
-                anyhow::anyhow!("mailbox file/ask requires an admitted request context"),
-            )),
+            ParsedCommand::File(_) => Err(MailboxToolError::Other(anyhow::anyhow!(
+                "mailbox file requires an admitted request context"
+            ))),
         }
     }
 
     async fn run_filing(
         &self,
-        command: ParsedCommand,
+        file: FileOptions,
         request: &gents_loop::tool::ToolRequestContext,
     ) -> std::result::Result<String, MailboxToolError> {
         let access = self.require_access()?;
@@ -304,44 +265,11 @@ impl MailboxTool {
             session_id: Some(request.session_id.clone()),
         };
         self.policy.validate()?;
-        let (identity, event_id, kind, action, expected_collection, title, summary, payload) =
-            match command {
-                ParsedCommand::Ask(ask) => {
-                    let filing = QuestionFiling::from_ask(&ask, &request_id).map_err(|error| {
-                        MailboxToolError::guided(
-                            format!("{error:#}"),
-                            json!({"argv":["help","ask"]}),
-                        )
-                    })?;
-                    (
-                        &NotificationIdentity::Event,
-                        filing.event_id,
-                        MailboxKind::Ask,
-                        MailboxAction::StartRequest,
-                        None,
-                        ask.title,
-                        ask.summary,
-                        Some(filing.payload),
-                    )
-                }
-                ParsedCommand::File(file) => {
-                    let event_id = match self.policy.identity {
-                        NotificationIdentity::Event => notice_event_id(&request_id, &file)?,
-                        NotificationIdentity::Condition { .. } => request_id.clone(),
-                    };
-                    (
-                        &self.policy.identity,
-                        event_id,
-                        self.policy.kind,
-                        self.policy.action,
-                        self.policy.expected_collection.clone(),
-                        file.title,
-                        file.summary,
-                        file.payload,
-                    )
-                }
-                other => return self.run_non_filing(other).await,
-            };
+        let identity = &self.policy.identity;
+        let event_id = match identity {
+            NotificationIdentity::Event => notice_event_id(&request_id, &file)?,
+            NotificationIdentity::Condition { .. } => request_id.clone(),
+        };
         let source_id = identity.source_id(
             &context.node_did,
             &context.requester_did,
@@ -353,17 +281,17 @@ impl MailboxTool {
             access,
             &context,
             FileMailboxItemArgs {
-                kind,
-                action,
-                title,
-                summary,
-                payload,
+                kind: self.policy.kind,
+                action: self.policy.action,
+                title: file.title,
+                summary: file.summary,
+                payload: file.payload,
                 source_kind: MailboxSourceKind::Agent,
                 source_id,
                 session_id: None,
                 request_id: Some(request_id),
                 cause_doc_id: request.caused_by_source_doc_id.clone(),
-                expected_collection,
+                expected_collection: self.policy.expected_collection.clone(),
                 parent_item_id: None,
                 deadline_at: None,
             },
@@ -388,10 +316,7 @@ impl gents_loop::tool::Tool for MailboxTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: MAILBOX_TOOL_NAME.to_string(),
-            description: format!(
-                "Manage mailbox items under ACP. Call {{\"argv\":[VERB,...],\"options\"?:{{...}}}}. Verbs: file, ask, list, get <id>, update <id>, dismiss <id>, delete <id>, help [verb]. Policy: {}. Filing never waits; use [\"help\",\"ask\"] for the question schema.",
-                serde_json::to_string(&self.policy).expect("serialize policy")
-            ),
+            description: description(&self.policy),
             parameters: json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -401,7 +326,7 @@ impl gents_loop::tool::Tool for MailboxTool {
                         "type": "array",
                         "items": {"type": "string"},
                         "minItems": 1,
-                        "description": "Command words, e.g. [\"file\"], [\"ask\"], [\"list\"], [\"get\",ID], [\"update\",ID], [\"dismiss\",ID], [\"delete\",ID], [\"help\",\"ask\"]."
+                        "description": "Command words, e.g. [\"file\"], [\"list\"], [\"get\",ID], [\"update\",ID], [\"dismiss\",ID], [\"delete\",ID], [\"help\",\"file\"]."
                     },
                     "options": {
                         "type": "object",
@@ -430,19 +355,53 @@ impl gents_loop::tool::Tool for MailboxTool {
     ) -> std::result::Result<Self::Output, Self::Error> {
         let command = parse_command(args)?;
         match command {
-            ParsedCommand::File(_) | ParsedCommand::Ask(_) => {
-                self.run_filing(command, request).await
-            }
+            ParsedCommand::File(file) => self.run_filing(file, request).await,
             other => self.run_non_filing(other).await,
         }
     }
+}
+
+fn help_text(
+    policy: &MailboxNotificationPolicy,
+    topic: Option<&str>,
+) -> std::result::Result<String, MailboxToolError> {
+    let policy = serde_json::to_string(policy).expect("serialize policy");
+    let text = match topic {
+        None => format!(
+            "Manage mailbox notices under ACP. Call {{\"argv\":[VERB,...],\"options\"?:{{...}}}}. Verbs: file (or create), list, get <id>, update <id>, dismiss <id>, delete <id>. Configured policy: {policy}. Runtime stamps ownership and provenance; never supply IDs or routing. Call [\"help\",VERB] for exact options. To ask a person a question, call the {ASK_TOOL_NAME} tool."
+        ),
+        Some("file" | "create") => format!(
+            "{{\"argv\":[\"file\"],\"options\":{{\"title\":\"...\",\"summary\"?:\"\",\"payload\"?:\"\"}}}}. File a notification using the configured policy ({policy}). Runtime stamps requester, node, agent, session and provenance. Receipt reports outcome (created, reused, or updated) and the stored item. To ask a person a question, call the {ASK_TOOL_NAME} tool."
+        ),
+        Some("list") => r#"{"argv":["list"],"options":{"scope"?:"waiting"|"all","kind"?:"ask"|"gate"|"finished"|"failed"|"flag","session_id"?:"...","limit"?:20}}. List mailbox items readable through DefraDB ACP, newest first. scope defaults to "waiting" (open items only); "all" includes closed items. limit is 1–100 (default 20)."#.to_owned(),
+        Some("get") => r#"{"argv":["get",ITEM_ID]} (or options.item_id). Inspect one mailbox item readable through DefraDB ACP."#.to_owned(),
+        Some("update") => r#"{"argv":["update",ITEM_ID],"options":{"title"?:"...","summary"?:"..."|null,"payload"?:"..."|null,"deadline_at"?:"RFC3339"|null}} (or options.item_id). Edit mutable content fields of an open item under ACP. At least one mutable field is required; pass null to clear summary, payload, or deadline_at. Ownership, provenance, kind, action, and status never change through update."#.to_owned(),
+        Some("dismiss") => r#"{"argv":["dismiss",ITEM_ID]} (or options.item_id). Dismiss an open item under ACP. Already-closed items return unchanged. Modern v2/v3 questions require a signed reply (answer or explicit Skip) and cannot be dismissed."#.to_owned(),
+        Some("delete") => r#"{"argv":["delete",ITEM_ID]} (or options.item_id). Delete a creator-owned mailbox item under ACP (requires delete-document node permission and creator ownership; otherwise use dismiss). Acted items carry a reply link and cannot be deleted."#.to_owned(),
+        Some(other) => {
+            return Err(MailboxToolError::guided(
+                format!(
+                    "unknown mailbox help topic {other:?}; topics: file, list, get, update, dismiss, delete"
+                ),
+                json!({"argv":["help"]}),
+            ));
+        }
+    };
+    Ok(serde_json::to_string(&json!({"help": text})).context("serialize mailbox help")?)
+}
+
+fn description(policy: &MailboxNotificationPolicy) -> String {
+    format!(
+        "Manage mailbox notices under ACP. Call {{\"argv\":[VERB,...],\"options\"?:{{...}}}}. Verbs: file, list, get <id>, update <id>, dismiss <id>, delete <id>, help [verb]. Policy: {}. Filing never waits. To ask a person a question, call the {ASK_TOOL_NAME} tool.",
+        serde_json::to_string(policy).expect("serialize policy")
+    )
 }
 
 fn parse_command(params: MailboxParams) -> std::result::Result<ParsedCommand, MailboxToolError> {
     let words: Vec<&str> = params.argv.iter().map(String::as_str).collect();
     if words.is_empty() {
         return Err(MailboxToolError::guided(
-            "argv requires a mailbox verb: file, ask, list, get, update, dismiss, delete, or help",
+            "argv requires a mailbox verb: file, list, get, update, dismiss, delete, or help",
             json!({"argv":["help"]}),
         ));
     }
@@ -472,16 +431,16 @@ fn parse_command(params: MailboxParams) -> std::result::Result<ParsedCommand, Ma
             }
             Some(words[0].to_owned())
         };
+        if topic.as_deref() == Some("ask") {
+            return Err(MailboxToolError::AskInstead);
+        }
         return Ok(ParsedCommand::Help(topic));
     }
     let mut options = params.options;
     match words.as_slice() {
         ["file" | "create"] => {
             if options.contains_key("question") {
-                return Err(MailboxToolError::guided(
-                    "pass question with verb \"ask\", not \"file\"",
-                    json!({"argv":["help","ask"]}),
-                ));
+                return Err(MailboxToolError::AskInstead);
             }
             let file: FileOptions =
                 serde_json::from_value(Value::Object(options)).map_err(|error| {
@@ -492,22 +451,7 @@ fn parse_command(params: MailboxParams) -> std::result::Result<ParsedCommand, Ma
                 })?;
             Ok(ParsedCommand::File(file))
         }
-        ["ask"] => {
-            if options.contains_key("payload") {
-                return Err(MailboxToolError::guided(
-                    "a question is the item's payload; omit `payload` when calling ask",
-                    json!({"argv":["help","ask"]}),
-                ));
-            }
-            let ask: AskOptions =
-                serde_json::from_value(Value::Object(options)).map_err(|error| {
-                    MailboxToolError::guided(
-                        format!("invalid mailbox ask options: {error}"),
-                        json!({"argv":["help","ask"]}),
-                    )
-                })?;
-            Ok(ParsedCommand::Ask(ask))
-        }
+        ["ask", ..] => Err(MailboxToolError::AskInstead),
         ["list"] => {
             let list: ListOptions =
                 serde_json::from_value(Value::Object(options)).map_err(|error| {
@@ -618,7 +562,10 @@ fn parse_nullable_string(
 fn parse_update_options(
     mut options: Map<String, Value>,
 ) -> std::result::Result<MailboxUpdateInput, MailboxToolError> {
-    const ALLOWED: &[&str] = &["title", "summary", "payload", "question", "deadline_at"];
+    if options.contains_key("question") {
+        return Err(MailboxToolError::AskInstead);
+    }
+    const ALLOWED: &[&str] = &["title", "summary", "payload", "deadline_at"];
     if let Some(unknown) = options.keys().find(|key| !ALLOWED.contains(&key.as_str())) {
         return Err(MailboxToolError::guided(
             format!(
@@ -649,29 +596,11 @@ fn parse_update_options(
         None => None,
         Some(value) => Some(parse_nullable_string("deadline_at", value)?),
     };
-    let question = match options.remove("question") {
-        None => None,
-        Some(value) => {
-            let parsed: MailboxQuestion = serde_json::from_value(value).map_err(|error| {
-                MailboxToolError::guided(
-                    format!("invalid options.question: {error}"),
-                    json!({"argv":["help","ask"]}),
-                )
-            })?;
-            Some(parsed)
-        }
-    };
-    if question.is_some() && payload.is_some() {
-        return Err(MailboxToolError::guided(
-            "pass either question or payload in mailbox update, not both",
-            json!({"argv":["help","update"]}),
-        ));
-    }
     Ok(MailboxUpdateInput {
         title,
         summary,
         payload,
-        question,
+        question: None,
         deadline_at,
     })
 }
@@ -693,26 +622,64 @@ fn notice_event_id(request_id: &str, file: &FileOptions) -> Result<String> {
     Ok(format!("{request_id}:notice:{notice_key}"))
 }
 
-struct QuestionFiling {
-    event_id: String,
-    payload: String,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-impl QuestionFiling {
-    fn from_ask(ask: &AskOptions, request_id: &str) -> Result<Self> {
-        ask.question.validate()?;
-        let payload = serde_json::to_string(&ask.question).context("serialize mailbox question")?;
-        use sha2::Digest;
-        let digest = sha2::Sha256::digest(
-            serde_json::to_vec(&(ask.title.trim(), &payload)).context("digest question")?,
+    fn refused(call: Value) -> String {
+        let params: MailboxParams = serde_json::from_value(call).unwrap();
+        parse_command(params).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn asking_through_the_mailbox_is_refused_with_the_ask_tool_named() {
+        let question = json!({"prompt":"Which size?","options":[{"id":"s","label":"Small"},{"id":"l","label":"Large"}]});
+        for call in [
+            json!({"argv":["ask"],"options":{"title":"Size","question":question}}),
+            json!({"argv":["file"],"options":{"title":"Size","question":question}}),
+            json!({"argv":["update","item"],"options":{"question":question}}),
+            json!({"argv":["help","ask"]}),
+        ] {
+            assert_eq!(
+                refused(call.clone()),
+                r#"the mailbox files notices and asks nothing; to ask a person, call the ask tool instead: ask {"title":"...","question":{"prompt":"...","options":[{"id":"...","label":"..."}]}}"#,
+                "{call}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_filing_held_by_another_request_points_at_the_ask_tool() {
+        assert_eq!(
+            super::super::notification::MailboxFilingRefusal::QuestionHeldByAnotherRequest
+                .to_string(),
+            "another request's item is still open under this notification key and stays unchanged; wait for its reply, or call the ask tool to ask this request's own question"
         );
-        let question_key: String = digest[..8]
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        Ok(Self {
-            event_id: format!("{request_id}:question:{question_key}"),
-            payload,
-        })
+    }
+
+    #[test]
+    fn help_and_description_name_no_ask_verb() {
+        let policy = MailboxNotificationPolicy::default();
+        let help = help_text(&policy, None).unwrap();
+        assert_eq!(
+            help,
+            r#"{"help":"Manage mailbox notices under ACP. Call {\"argv\":[VERB,...],\"options\"?:{...}}. Verbs: file (or create), list, get <id>, update <id>, dismiss <id>, delete <id>. Configured policy: {\"identity\":{\"mode\":\"event\"},\"kind\":\"flag\",\"action\":\"ack\"}. Runtime stamps ownership and provenance; never supply IDs or routing. Call [\"help\",VERB] for exact options. To ask a person a question, call the ask tool."}"#
+        );
+        let file = help_text(&policy, Some("file")).unwrap();
+        assert!(
+            file.contains("To ask a person a question, call the ask tool."),
+            "{file}"
+        );
+        let update = help_text(&policy, Some("update")).unwrap();
+        assert!(!update.contains("question"), "{update}");
+        assert_eq!(
+            description(&policy),
+            r#"Manage mailbox notices under ACP. Call {"argv":[VERB,...],"options"?:{...}}. Verbs: file, list, get <id>, update <id>, dismiss <id>, delete <id>, help [verb]. Policy: {"identity":{"mode":"event"},"kind":"flag","action":"ack"}. Filing never waits. To ask a person a question, call the ask tool."#
+        );
+        let unknown = help_text(&policy, Some("other")).unwrap_err().to_string();
+        assert!(
+            unknown.contains("topics: file, list, get, update, dismiss, delete;"),
+            "{unknown}"
+        );
     }
 }

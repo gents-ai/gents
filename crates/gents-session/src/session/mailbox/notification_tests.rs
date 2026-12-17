@@ -403,137 +403,8 @@ async fn concurrent_notifications_converge_without_cross_requester_collisions() 
 }
 
 #[nuclei::test]
-async fn question_files_an_ask_whatever_the_surface_policy_and_refuses_invalid_payloads() {
-    use gents_loop::tool::{AdmittedClientContext, Tool, ToolRequestContext};
-    use gents_protocol::mailbox_question::{
-        MailboxQuestion, MailboxQuestionOption, MAILBOX_QUESTION_VERSION,
-    };
-    let node = tests::test_node().await;
-    let access = gents_store::test_support::fixture_agent_access(&node, tests::AGENT_NONCE);
-    let context = tests::context("did:test:owner");
-    let tool = MailboxTool::new(node.clone(), MailboxNotificationPolicy::default())
-        .with_access(access.clone());
-    let request_context = ToolRequestContext {
-        request_id: "ask".into(),
-        request_doc_id: "request-doc".into(),
-        node_did: context.node_did.clone(),
-        agent_did: context.agent_did.clone(),
-        session_id: "session".into(),
-        caused_by_source_doc_id: None,
-        admitted_client: Some(AdmittedClientContext {
-            signer_did: context.requester_did.clone(),
-            request_doc_id: "request-doc".into(),
-            session_doc_id: "session-doc".into(),
-            agent_doc_id: "agent-doc".into(),
-        }),
-    };
-    let question = |prompt: &str, options: &[&str]| MailboxQuestion {
-        version: MAILBOX_QUESTION_VERSION,
-        prompt: prompt.into(),
-        options: options
-            .iter()
-            .map(|id| MailboxQuestionOption {
-                id: (*id).into(),
-                label: id.to_uppercase(),
-                description: None,
-                prompt: None,
-            })
-            .collect(),
-        multi_select: false,
-        allow_free_text: true,
-        optional: None,
-        recommended_order: None,
-    };
-    let envelope = gents_loop::tool::ToolCallEnvelope::default();
-    let call = |args: MailboxParams| tool.call_with_request(args, &envelope, &request_context);
-    let ask_call = |title: &str, extra_payload: Option<&str>, question: MailboxQuestion| {
-        let mut options = serde_json::Map::new();
-        options.insert("title".into(), json!(title));
-        options.insert("question".into(), serde_json::to_value(question).unwrap());
-        if let Some(payload) = extra_payload {
-            options.insert("payload".into(), json!(payload));
-        }
-        MailboxParams {
-            argv: vec!["ask".into()],
-            options,
-        }
-    };
-    let file_call = |title: &str, payload: Option<&str>| {
-        let mut options = serde_json::Map::new();
-        options.insert("title".into(), json!(title));
-        if let Some(payload) = payload {
-            options.insert("payload".into(), json!(payload));
-        }
-        MailboxParams {
-            argv: vec!["file".into()],
-            options,
-        }
-    };
-    for invalid in [
-        ask_call("One option", None, question("Ship?", &["yes"])),
-        ask_call("Duplicate", None, question("Ship?", &["yes", "yes"])),
-        ask_call("Both", Some("extra"), question("Ship?", &["yes", "no"])),
-    ] {
-        assert!(call(invalid).await.is_err());
-    }
-    assert!(tests::list_as_creator(&node, &context.requester_did, None)
-        .await
-        .unwrap()
-        .is_empty());
-
-    let first = question("Ship the release?", &["yes", "no"]);
-    let receipt: Value = serde_json::from_str(
-        &call(ask_call("Release", None, first.clone()))
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(receipt["outcome"], "created");
-    assert_eq!(receipt["item"]["kind"], "ask");
-    assert_eq!(receipt["item"]["action"], "start_request");
-    let stored = MailboxQuestion::from_payload(receipt["item"]["payload"].as_str().unwrap());
-    assert_eq!(stored.unwrap(), first);
-    let second: Value = serde_json::from_str(
-        &call(ask_call(
-            "Backend",
-            None,
-            question("Which backend?", &["a", "b"]),
-        ))
-        .await
-        .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(second["outcome"], "created");
-    assert_ne!(second["item"]["_docID"], receipt["item"]["_docID"]);
-    let retitled: Value = serde_json::from_str(
-        &call(ask_call("Release B", None, first.clone()))
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(retitled["outcome"], "created");
-    assert_ne!(retitled["item"]["_docID"], receipt["item"]["_docID"]);
-    let again: Value = serde_json::from_str(
-        &call(ask_call("Release", None, first.clone()))
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(again["outcome"], "reused");
-    assert_eq!(again["item"]["_docID"], receipt["item"]["_docID"]);
-    let flag: Value =
-        serde_json::from_str(&call(file_call("Note", Some("fyi"))).await.unwrap()).unwrap();
-    assert_eq!(flag["item"]["kind"], "flag");
-    assert_eq!(flag["item"]["action"], "ack");
-    node.shutdown().await.expect("shut down test node");
-}
-
-#[nuclei::test]
 async fn mailbox_tool_supports_full_crud_updates_help_and_acp_boundaries() {
     use gents_loop::tool::{AdmittedClientContext, Tool, ToolRequestContext};
-    use gents_protocol::mailbox_question::{
-        MailboxQuestion, MailboxQuestionOption, MAILBOX_QUESTION_VERSION,
-    };
 
     let node = tests::test_node().await;
     let access = gents_store::test_support::fixture_agent_access(&node, tests::AGENT_NONCE);
@@ -564,16 +435,15 @@ async fn mailbox_tool_supports_full_crud_updates_help_and_acp_boundaries() {
     let help: Value = serde_json::from_str(
         &tool
             .call(
-                serde_json::from_value(json!({"argv":["help","ask"]})).unwrap(),
+                serde_json::from_value(json!({"argv":["help","update"]})).unwrap(),
                 &envelope,
             )
             .await
             .unwrap(),
     )
     .unwrap();
-    assert!(help["help"].as_str().unwrap().contains("recommended_order"));
+    assert!(help["help"].as_str().unwrap().contains("deadline_at"));
 
-    // Create notification via `file` and question via `ask`.
     let created: Value = serde_json::from_str(
         &invoke(json!({
             "argv": ["file"],
@@ -585,38 +455,16 @@ async fn mailbox_tool_supports_full_crud_updates_help_and_acp_boundaries() {
     .unwrap();
     let note_id = created["item"]["_docID"].as_str().unwrap().to_owned();
 
-    let q1 = MailboxQuestion {
-        version: MAILBOX_QUESTION_VERSION,
-        prompt: "Pick one".into(),
-        options: vec![
-            MailboxQuestionOption {
-                id: "a".into(),
-                label: "A".into(),
-                description: None,
-                prompt: None,
-            },
-            MailboxQuestionOption {
-                id: "b".into(),
-                label: "B".into(),
-                description: None,
-                prompt: None,
-            },
-        ],
-        multi_select: false,
-        allow_free_text: false,
-        optional: None,
-        recommended_order: None,
-    };
-    let asked: Value = serde_json::from_str(
+    let second: Value = serde_json::from_str(
         &invoke(json!({
-            "argv": ["ask"],
-            "options": {"title": "Decision", "question": q1}
+            "argv": ["file"],
+            "options": {"title": "Second alert"}
         }))
         .await
         .unwrap(),
     )
     .unwrap();
-    let ask_id = asked["item"]["_docID"].as_str().unwrap().to_owned();
+    let second_id = second["item"]["_docID"].as_str().unwrap().to_owned();
 
     // List and get.
     let listed: Value =
@@ -626,7 +474,7 @@ async fn mailbox_tool_supports_full_crud_updates_help_and_acp_boundaries() {
         serde_json::from_str(&invoke(json!({"argv":["get", &note_id]})).await.unwrap()).unwrap();
     assert_eq!(fetched["item"]["title"], "Initial alert");
 
-    // Update notification content (including clearing summary) and reject question on non-question.
+    // Update notification content (including clearing summary).
     let updated: Value = serde_json::from_str(
         &invoke(json!({
             "argv": ["update", &note_id],
@@ -641,37 +489,6 @@ async fn mailbox_tool_supports_full_crud_updates_help_and_acp_boundaries() {
     assert!(updated["item"]["summary"].is_null());
     assert_eq!(updated["item"]["payload"], "v2");
 
-    assert!(invoke(json!({
-        "argv": ["update", &note_id],
-        "options": {"question": q1}
-    }))
-    .await
-    .is_err());
-
-    // Update question with structured question; reject raw payload on question.
-    assert!(invoke(json!({
-        "argv": ["update", &ask_id],
-        "options": {"payload": "raw text"}
-    }))
-    .await
-    .is_err());
-    let mut q2 = q1.clone();
-    q2.prompt = "Pick one (updated)".into();
-    let updated_ask: Value = serde_json::from_str(
-        &invoke(json!({
-            "argv": ["update", &ask_id],
-            "options": {"question": q2}
-        }))
-        .await
-        .unwrap(),
-    )
-    .unwrap();
-    let stored_q =
-        MailboxQuestion::from_payload(updated_ask["item"]["payload"].as_str().unwrap()).unwrap();
-    assert_eq!(stored_q.prompt, "Pick one (updated)");
-
-    // Dismissing modern v3 question is refused; dismissing notification succeeds.
-    assert!(invoke(json!({"argv":["dismiss", &ask_id]})).await.is_err());
     let dismissed: Value =
         serde_json::from_str(&invoke(json!({"argv":["dismiss", &note_id]})).await.unwrap())
             .unwrap();
@@ -685,7 +502,7 @@ async fn mailbox_tool_supports_full_crud_updates_help_and_acp_boundaries() {
     .await
     .is_err());
 
-    // List waiting sees only open ask; list all sees both.
+    // List waiting sees only the open notice; list all sees both.
     let waiting: Value =
         serde_json::from_str(&invoke(json!({"argv":["list"]})).await.unwrap()).unwrap();
     assert_eq!(waiting["count"], 1);
@@ -742,7 +559,7 @@ async fn mailbox_tool_supports_full_crud_updates_help_and_acp_boundaries() {
         .with_access(stranger_access);
     assert!(stranger_tool
         .call(
-            serde_json::from_value(json!({"argv":["delete", &ask_id]})).unwrap(),
+            serde_json::from_value(json!({"argv":["delete", &second_id]})).unwrap(),
             &envelope,
         )
         .await
