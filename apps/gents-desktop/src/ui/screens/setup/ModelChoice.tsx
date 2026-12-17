@@ -7,6 +7,7 @@ import { cn } from "@gents/ui/lib/utils";
 import { InferenceModelControls } from "../inference/InferenceModelControls";
 import { Field, IconAction } from "./parts";
 import type { SetupEvent, SetupForm } from "./inferenceSetupForm";
+import { setupProfileName } from "./inferenceSetupForm";
 import { SEARCH_FIELD } from "@/lib/textAssist";
 
 export function ModelChoice({
@@ -39,6 +40,7 @@ export function ModelChoice({
   const advertised = discovery?.models.find(
     (option) => option.advertised.model_name === model,
   )?.advertised;
+  const profileName = setupProfileName(choice);
   const contextWindow =
     advertised?.context_window ?? selectedRecommendation?.contextWindow?.recommended;
   const maxOutput =
@@ -198,6 +200,19 @@ export function ModelChoice({
           aria-label="Model defaults"
         >
           <fieldset disabled={busy} className="min-w-0">
+            <Field label="Profile name">
+              <Input
+                data-testid="setup-profile-name"
+                disabled={busy}
+                value={profileName}
+                onChange={(event) =>
+                  dispatch({
+                    type: "profileNameEdited",
+                    name: event.currentTarget.value,
+                  })
+                }
+              />
+            </Field>
             {selectedRecommendation && settings ? (
               <InferenceModelControls
                 recommendation={selectedRecommendation}
@@ -215,7 +230,7 @@ export function ModelChoice({
           <Button
             data-testid="setup-save-inference"
             variant="brand"
-            disabled={busy}
+            disabled={busy || !profileName.trim()}
             onClick={onSave}
           >
             {busy ? <Spinner /> : null}{" "}

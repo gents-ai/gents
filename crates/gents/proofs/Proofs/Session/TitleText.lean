@@ -1,4 +1,5 @@
 import Proofs.Shared.TextNormalization
+import Proofs.Shared.ProviderControlMarkup
 import Proofs.Session.Enrollment.CapturedContext
 import Lean
 
@@ -51,8 +52,10 @@ def capitalize (text : String) : String :=
   | [] => "Conversation"
   | first :: rest => String.mk (first.toUpper :: rest)
 
+/-- Provider control markup is never a title: the reply is refused whole and
+the fallback names the conversation. -/
 def generated (raw fallback : String) : String :=
-  let candidate := unquote (firstLine raw)
+  let candidate := if ProviderControlMarkup.isControlMarkup raw then "" else unquote (firstLine raw)
   let source := if candidate.isEmpty then firstLine fallback else candidate
   let words := ((phrase source).splitOn " ").filter (fun word => !word.isEmpty)
   capitalize (boundedWords (words.take maxWords) "")
@@ -121,5 +124,9 @@ theorem user_title_preserved (text : String) : display false text = text := rfl
 theorem empty_generated_title : generated "" "" = "Conversation" := by native_decide
 
 theorem generated_title_is_a_phrase : generated "fix-session-title-format" "" = "Fix session title format" := by native_decide
+
+theorem dsml_reply_falls_back :
+    generated "<｜DSML｜function_calls>\n<｜DSML｜invoke name=\"read\">" "Fix the login flow" =
+      "Fix the login flow" := by native_decide
 
 end TitleText

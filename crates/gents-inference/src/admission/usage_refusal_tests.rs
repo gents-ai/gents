@@ -50,6 +50,7 @@ async fn an_agent_reads_its_recorded_refusal_as_typed_fields() {
         None,
         CachedInputTokensObservation::NotAvailable,
         None,
+        None,
     )
     .await
     .unwrap();

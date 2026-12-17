@@ -138,20 +138,21 @@ def sameUsageRow (left right : UsageRow) : Bool :=
     left.persisted.call.state = right.persisted.call.state ∧
     left.persisted.terminalStamp = right.persisted.terminalStamp ∧
     left.persisted.usage = right.persisted.usage ∧
-    left.persisted.providerLimit = right.persisted.providerLimit)
+    left.persisted.providerLimit = right.persisted.providerLimit ∧
+    left.persisted.wire = right.persisted.wire)
 
 theorem sameUsageRow_sound (left right : UsageRow)
     (same : sameUsageRow left right = true) : left = right := by
   simp only [sameUsageRow, decide_eq_true_eq] at same
-  rcases same with ⟨hphysical, hcallId, hrequestId, hbackend, hstate, hstamp, husage, hlimit⟩
+  rcases same with ⟨hphysical, hcallId, hrequestId, hbackend, hstate, hstamp, husage, hlimit, hwire⟩
   cases left with
   | mk leftPhysical leftPersisted =>
     cases right with
     | mk rightPhysical rightPersisted =>
       cases leftPersisted with
-      | mk leftCall leftStamp leftUsage leftLimit =>
+      | mk leftCall leftStamp leftUsage leftLimit leftWire =>
         cases rightPersisted with
-        | mk rightCall rightStamp rightUsage rightLimit =>
+        | mk rightCall rightStamp rightUsage rightLimit rightWire =>
           cases leftCall with
           | mk leftId leftRequest leftBackend leftState =>
             cases rightCall with
@@ -164,6 +165,7 @@ theorem sameUsageRow_sound (left right : UsageRow)
               cases hstamp
               cases husage
               cases hlimit
+              cases hwire
               rfl
 
 def coherentCheck (records : List (Nat × UsageRow))

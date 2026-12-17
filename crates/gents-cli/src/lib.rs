@@ -226,7 +226,7 @@ AgentToolCall rows without mutating runtime state.
 Examples:
   gents utils debug trace export --home /path/to/home
   gents utils debug trace export --graphql http://127.0.0.1:9191/api/v0/graphql
-  gents utils debug trace export --graphql http://192.0.2.10:9191/api/v0/graphql --run-id RUN_ID --limit 200 > tool-calls.jsonl
+  gents utils debug trace export --graphql http://192.0.2.10:9191/api/v0/graphql --request-id REQUEST_ID --stamp-run-id RUN_ID --limit 200 > tool-calls.jsonl
   gents utils debug trace timeline --request-id REQUEST_ID --home /path/to/home
   gents utils debug trace project --projection atif --request-id REQUEST_ID --format native-json --output-file /logs/agent/trajectory.json --home /path/to/home
   gents utils debug trace project --projection openai-codex --request-id REQUEST_ID --redaction public --home /path/to/home

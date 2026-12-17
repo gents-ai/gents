@@ -204,6 +204,7 @@ pub async fn persist_existing_call_terminal(
     usage: Option<ProviderCallUsage>,
     cache_observation: CachedInputTokensObservation,
     first_token_at: Option<&str>,
+    wire: Option<&gents_loop::provider_activity::WireDiagnostics>,
 ) -> Result<()> {
     let Some(sources) = terminal_write_sources(call_state) else {
         anyhow::bail!("invalid terminal InferenceCall state: {call_state}");
@@ -224,12 +225,13 @@ pub async fn persist_existing_call_terminal(
     let (prompt_tokens, completion_tokens, cached_input_tokens) =
         usage_fields(usage, cache_observation)?;
     let first_token_at = optional_graphql_string("first_token_at", first_token_at);
+    let wire_fields = wire_diagnostics_fields(wire);
     let mutation = format!(
         r#"mutation {{ update_InferenceCall(
             docID: "{doc_id}",
             filter: {{ call_id: {{ _eq: "{call_id}" }}, call_state: {live_source} }},
             input: {{ call_state: "{call_state}", {failure_reason} {provider_limit} ended_at: "{ended_at}",
-                {prompt_tokens} {completion_tokens} {cached_input_tokens} {first_token_at} }}
+                {prompt_tokens} {completion_tokens} {cached_input_tokens} {first_token_at} {wire_fields} }}
         ) {{ _docID }} }}"#
     );
     let response = call_access(&node, call)?
@@ -386,6 +388,27 @@ fn optional_graphql_string(field: &str, value: Option<&str>) -> String {
     value
         .map(|value| format!(r#"{field}: "{}","#, escape_graphql_string(value)))
         .unwrap_or_default()
+}
+
+fn wire_diagnostics_fields(
+    wire: Option<&gents_loop::provider_activity::WireDiagnostics>,
+) -> String {
+    let Some(wire) = wire else {
+        return String::new();
+    };
+    let http_status = wire
+        .http_status
+        .map(|status| format!("http_status: {status},"))
+        .unwrap_or_default();
+    let bytes_received = if wire.http_status.is_some() || wire.bytes_received > 0 {
+        let bytes = wire.bytes_received.min(i64::MAX as u64);
+        format!("bytes_received: {bytes},")
+    } else {
+        String::new()
+    };
+    let last_sse_event = optional_graphql_string("last_sse_event", wire.last_sse_event.as_deref());
+    let finish_reason = optional_graphql_string("finish_reason", wire.finish_reason.as_deref());
+    format!("{http_status} {bytes_received} {last_sse_event} {finish_reason}")
 }
 
 fn usage_fields(

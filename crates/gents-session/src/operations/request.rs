@@ -53,11 +53,15 @@ pub fn request_lookup(found: RequestMatches) -> RequestLookup {
 pub fn reissue_decision(
     kind: ReissueKind,
     parent: ReissueParent,
+    successor_exists: bool,
     interactive: bool,
     budget_remains: bool,
     deadline_open: bool,
     latest: bool,
 ) -> ReissueDecision {
+    if successor_exists {
+        return ReissueDecision::ReturnExisting;
+    }
     match (kind, parent) {
         (ReissueKind::Retry, ReissueParent::Failed) => {
             if !interactive {
@@ -72,7 +76,7 @@ pub fn reissue_decision(
                 ReissueDecision::Admit
             }
         }
-        (ReissueKind::Resend, ReissueParent::StaleDead) => {
+        (ReissueKind::Resend, ReissueParent::StaleDead | ReissueParent::Failed) => {
             if budget_remains {
                 ReissueDecision::Admit
             } else {
@@ -1210,6 +1214,189 @@ mod tests {
             "the wait must end on the successor document, not the replaced one"
         );
         assert_eq!(waited.1, CanonicalRequestOutput::TerminalNoMessage);
+
+        signed_home.store.node.shutdown().await.unwrap();
+    }
+
+    #[nuclei::test]
+    async fn resend_recovers_expired_lease_failed_request_and_shares_idempotency_with_retry() {
+        use gents_store::identity::NodeIdentity;
+
+        let signed_home = gents_documents::test_support::SignedHome::start(
+            "resend-expired-lease",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let binding = gents_inference::test_support::default_agent(&signed_home).await;
+        let node_did = signed_home.node_did().to_owned();
+        let managed = gents_store::identity::resolve_agent_identity(
+            signed_home.store.node_identity.as_ref(),
+            &binding,
+        )
+        .unwrap();
+
+        let session_a = "sess-expired-resend";
+        let parent_a = "req-expired-parent";
+        let claimed_a = crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
+            .ids(parent_a, session_a)
+            .content("recover this expired turn")
+            .drive(crate::test_support::Stage::Executing)
+            .await;
+        crate::request::lifecycle::test_support::expire_observed_execution(
+            &claimed_a.agent_access,
+            &claimed_a.doc_id,
+        )
+        .await;
+        let report = crate::request::lifecycle::RequestLifecycle::recover_all_with_identities(
+            &signed_home.store.node,
+            &node_did,
+            std::slice::from_ref(&managed),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.requests_recovered, 1);
+
+        let followup = send(
+            &signed_home.user_access,
+            &signed_home.user,
+            MessageSendInput {
+                node_did: node_did.clone(),
+                session_id: Some(session_a.to_owned()),
+                agent_did: Some(binding.agent_did.clone()),
+                content: "continue message after lease expiry".to_owned(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(followup.session_id, session_a);
+
+        let parent_a_ref = RequestRef {
+            node_did: node_did.clone(),
+            requester_did: Some(signed_home.user.did().to_owned()),
+            request_id: parent_a.to_owned(),
+        };
+        let retry_err = reissue(
+            &signed_home.user_access,
+            &signed_home.user,
+            RequestReissueInput {
+                kind: ReissueKind::Retry,
+                parent: parent_a_ref.clone(),
+                request_id: None,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(retry_err, RequestOperationError::ReissueNotLatest { .. }),
+            "retry in the original session must refuse when a newer turn exists: {retry_err}"
+        );
+
+        let resent = reissue(
+            &signed_home.user_access,
+            &signed_home.user,
+            RequestReissueInput {
+                kind: ReissueKind::Resend,
+                parent: parent_a_ref.clone(),
+                request_id: None,
+            },
+        )
+        .await
+        .expect("resend must recover a failed execution-lease-expired request");
+        assert_ne!(resent.session_id, session_a);
+        assert_eq!(resent.retry_parent_request, parent_a);
+        assert_eq!(resent.retry_count, 1);
+
+        let stored = get(
+            &signed_home.user_access,
+            &RequestRef {
+                node_did: node_did.clone(),
+                requester_did: Some(signed_home.user.did().to_owned()),
+                request_id: resent.request_id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(stored.lifecycle_state, Some(RequestLifecycleState::Pending));
+        assert_eq!(stored.content.as_deref(), Some("recover this expired turn"));
+
+        let resent_again = reissue(
+            &signed_home.user_access,
+            &signed_home.user,
+            RequestReissueInput {
+                kind: ReissueKind::Resend,
+                parent: parent_a_ref.clone(),
+                request_id: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(resent_again, resent);
+
+        let retry_after_resend = reissue(
+            &signed_home.user_access,
+            &signed_home.user,
+            RequestReissueInput {
+                kind: ReissueKind::Retry,
+                parent: parent_a_ref,
+                request_id: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(retry_after_resend, resent);
+
+        let session_b = "sess-retry-then-resend";
+        let parent_b = "req-retry-first";
+        let claimed_b = crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
+            .ids(parent_b, session_b)
+            .content("retry before resend")
+            .drive(crate::test_support::Stage::Executing)
+            .await;
+        crate::request::lifecycle::test_support::expire_observed_execution(
+            &claimed_b.agent_access,
+            &claimed_b.doc_id,
+        )
+        .await;
+        let report_b = crate::request::lifecycle::RequestLifecycle::recover_all_with_identities(
+            &signed_home.store.node,
+            &node_did,
+            std::slice::from_ref(&managed),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report_b.requests_recovered, 1);
+
+        let parent_b_ref = RequestRef {
+            node_did: node_did.clone(),
+            requester_did: Some(signed_home.user.did().to_owned()),
+            request_id: parent_b.to_owned(),
+        };
+        let retried = reissue(
+            &signed_home.user_access,
+            &signed_home.user,
+            RequestReissueInput {
+                kind: ReissueKind::Retry,
+                parent: parent_b_ref.clone(),
+                request_id: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(retried.session_id, session_b);
+
+        let resend_after_retry = reissue(
+            &signed_home.user_access,
+            &signed_home.user,
+            RequestReissueInput {
+                kind: ReissueKind::Resend,
+                parent: parent_b_ref,
+                request_id: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(resend_after_retry, retried);
 
         signed_home.store.node.shutdown().await.unwrap();
     }

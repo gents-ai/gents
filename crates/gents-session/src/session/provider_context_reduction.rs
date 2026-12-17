@@ -285,27 +285,53 @@ impl StagedProviderContextReduction {
     ) -> Result<gents_loop::loop_stream::TurnCompactionOutcome> {
         let messages = self.checkpoint_tagged_messages()?;
         let reduction_key = self.reduction_key().to_string();
+        let staged = std::sync::Arc::new(self);
         Ok(gents_loop::loop_stream::TurnCompactionOutcome::Reduced {
             messages,
             reduction_key,
-            commit: gents_loop::loop_stream::TurnReductionCommit::new(move || async move {
-                self.commit(&node, &signer)
-                    .await
-                    .map(drop)
-                    .map_err(|error| {
-                        gents_loop::loop_stream::TurnCompactionError::Compactor(error.into())
-                    })
+            adopted_reduction_keys: Vec::new(),
+            commit: gents_loop::loop_stream::TurnReductionCommit::new(move || {
+                let staged = std::sync::Arc::clone(&staged);
+                let node = std::sync::Arc::clone(&node);
+                let signer = signer.clone();
+                async move {
+                    staged
+                        .commit(&node, &signer)
+                        .await
+                        .map(drop)
+                        .map_err(|error| {
+                            match gents_store::config_client::transient_store_class_in(
+                                error.as_ref(),
+                            ) {
+                                gents_store::config_client::StoreTransientClass::TransientUncommitted => {
+                                    gents_loop::loop_stream::TurnCompactionError::TransientStore(
+                                        error.into(),
+                                    )
+                                }
+                                gents_store::config_client::StoreTransientClass::TransientUnknownOutcome => {
+                                    gents_loop::loop_stream::TurnCompactionError::TransientStoreUnknownOutcome(
+                                        error.into(),
+                                    )
+                                }
+                                gents_store::config_client::StoreTransientClass::NotTransient => {
+                                    gents_loop::loop_stream::TurnCompactionError::Compactor(
+                                        error.into(),
+                                    )
+                                }
+                            }
+                        })
+                }
             }),
         })
     }
 
     #[cfg(feature = "embedded-node")]
     pub(crate) async fn commit(
-        self,
+        &self,
         node: &std::sync::Arc<EmbeddedNode>,
         signer: &gents_store::identity::ManagedAgentSigner,
     ) -> Result<ProviderContextReduction> {
-        let intended = self.intended;
+        let intended = &self.intended;
         anyhow::ensure!(
             signer.did() == intended.agent_did && signer.node_did() == intended.node_did,
             "provider context reduction differs from managed Agent signer"
@@ -758,6 +784,37 @@ pub fn rendered_capture_cites_reduction(
 }
 
 const REDUCTION_FIELDS: &str = "_docID reduction_key node_did requester_did session_id request_id request_doc_id request_commit_cid reduction_index turn_index parent_reduction_key producer_call_id producer_call_seq source_boundary_json compacted_prefix_json retained_suffix_json pair_closed checkpoint_messages_json replay_associations_json summary messages_compacted original_tokens compacted_tokens created_at";
+
+/// Probe uncertain reduction keys from earlier unknown-outcome commits via
+/// `load_by_key` before selecting the next `reduction_index`. Any key that
+/// landed durably is adopted into the returned `(effective_prior, adopted)`
+/// lists so the next reduction chains off it instead of colliding at the same
+/// index.
+pub async fn resolve_prior_reduction_keys(
+    access: &gents_store::config_client::ConfigAccess,
+    prior_keys: &[String],
+    uncertain_keys: &[String],
+) -> Result<(Vec<String>, Vec<String>)> {
+    let mut effective_prior = prior_keys.to_vec();
+    let mut adopted = Vec::new();
+    for key in uncertain_keys {
+        if effective_prior.contains(key) {
+            continue;
+        }
+        match load_by_key(access, key).await?.as_slice() {
+            [] => {}
+            [existing] => {
+                effective_prior.push(existing.reduction_key.clone());
+                adopted.push(existing.reduction_key.clone());
+            }
+            twins => anyhow::bail!(
+                "provider-context reduction key {key} has {} visible logical twins",
+                twins.len()
+            ),
+        }
+    }
+    Ok((effective_prior, adopted))
+}
 
 async fn load_by_key(
     access: &gents_store::config_client::ConfigAccess,

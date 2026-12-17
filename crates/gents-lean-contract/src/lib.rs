@@ -40,6 +40,122 @@ static PROJECT_STDOUT_CACHES: Mutex<StdoutByProject> = Mutex::new(BTreeMap::new(
 
 static PROCESS_LOAD_MUTEX: Mutex<()> = Mutex::new(());
 
+const LEAN_PACKAGES_FIX_HINT: &str =
+    "run `make lean-packages` (or recreate the worktree with `make worktree`)";
+
+#[derive(serde::Deserialize)]
+struct LakeManifest {
+    #[serde(rename = "packagesDir")]
+    packages_dir: Option<String>,
+    #[serde(default)]
+    packages: Vec<LakeManifestPackage>,
+}
+
+#[derive(serde::Deserialize)]
+struct LakeManifestPackage {
+    name: String,
+    #[serde(rename = "type", default)]
+    kind: String,
+    rev: Option<String>,
+}
+
+fn ensure_lean_packages_ready(proofs_dir: &Path) -> Result<()> {
+    let canonical = canonicalize_proofs_dir(proofs_dir)?;
+    check_lean_packages_ready(&canonical)
+}
+
+fn check_lean_packages_ready(proofs_dir: &Path) -> Result<()> {
+    let manifest_path = proofs_dir.join("lake-manifest.json");
+    let raw = match std::fs::read_to_string(&manifest_path) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("reading Lean manifest {}", manifest_path.display()));
+        }
+    };
+    let manifest: LakeManifest = serde_json::from_str(&raw)
+        .with_context(|| format!("parsing Lean manifest {}", manifest_path.display()))?;
+    let required: Vec<&LakeManifestPackage> = manifest
+        .packages
+        .iter()
+        .filter(|pkg| pkg.kind != "path")
+        .collect();
+    if required.is_empty() {
+        return Ok(());
+    }
+
+    let packages_rel = manifest
+        .packages_dir
+        .as_deref()
+        .filter(|dir| !dir.is_empty())
+        .unwrap_or(".lake/packages");
+    let packages_root = proofs_dir.join(packages_rel);
+    if !packages_root.is_dir() {
+        anyhow::bail!(
+            "Lean packages are missing in {} ({packages_rel} not found); {LEAN_PACKAGES_FIX_HINT}.",
+            proofs_dir.display()
+        );
+    }
+
+    let missing_dirs: Vec<&str> = required
+        .iter()
+        .map(|pkg| pkg.name.as_str())
+        .filter(|name| !packages_root.join(name).is_dir())
+        .collect();
+    if !missing_dirs.is_empty() {
+        anyhow::bail!(
+            "Lean packages are incomplete in {} (missing: {}); {LEAN_PACKAGES_FIX_HINT}.",
+            proofs_dir.display(),
+            missing_dirs.join(", ")
+        );
+    }
+
+    let mismatched_revs: Vec<&str> = required
+        .iter()
+        .filter_map(|pkg| {
+            let expected = pkg.rev.as_deref().filter(|rev| !rev.is_empty())?;
+            let head =
+                std::fs::read_to_string(packages_root.join(&pkg.name).join(".git/HEAD")).ok();
+            match head.as_deref().map(str::trim) {
+                Some(actual) if actual == expected => None,
+                _ => Some(pkg.name.as_str()),
+            }
+        })
+        .collect();
+    if !mismatched_revs.is_empty() {
+        anyhow::bail!(
+            "Lean packages are out of date in {} (revision mismatch: {}); {LEAN_PACKAGES_FIX_HINT}.",
+            proofs_dir.display(),
+            mismatched_revs.join(", ")
+        );
+    }
+
+    let mut unbuilt = Vec::new();
+    if required.iter().any(|pkg| pkg.name == "mathlib")
+        && !packages_root
+            .join("mathlib/.lake/build/lib/lean/Mathlib")
+            .is_dir()
+    {
+        unbuilt.push("mathlib");
+    }
+    if required.iter().any(|pkg| pkg.name == "proofwidgets")
+        && !packages_root
+            .join("proofwidgets/.lake/build/js/lake.trace")
+            .is_file()
+    {
+        unbuilt.push("proofwidgets");
+    }
+    if !unbuilt.is_empty() {
+        anyhow::bail!(
+            "Lean packages are not built in {} (missing prebuilt {}); {LEAN_PACKAGES_FIX_HINT}.",
+            proofs_dir.display(),
+            unbuilt.join(", ")
+        );
+    }
+    Ok(())
+}
+
 /// A Lake project whose contract program prints a conformance snapshot.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ContractProject {
@@ -175,6 +291,10 @@ fn load_project_stdout(project: &ContractProject) -> Result<String> {
             .entry(key)
             .or_default(),
     );
+    if let Some((_, cached)) = cache.get() {
+        return Ok(cached.clone());
+    }
+    ensure_lean_packages_ready(&project.proofs_dir)?;
     let built = project.built();
     load_contract_stdout_with_reader(
         &project.proofs_dir,
@@ -304,6 +424,7 @@ pub fn run_lake_build(proofs_dir: &Path) -> Result<()> {
 }
 
 pub fn run_lake_build_for(project: &ContractProject) -> Result<()> {
+    ensure_lean_packages_ready(&project.proofs_dir)?;
     run_lake_build_with(&project.proofs_dir, project.built(), &|_| {
         run_lake_build_unlocked(project)
     })
@@ -564,7 +685,6 @@ fn is_retryable_lake_build_failure(stdout: &str, stderr: &str) -> bool {
     let combined = format!("{stdout}\n{stderr}");
     combined.contains("external command 'git' exited with code 128")
         || combined.contains("failed to fetch GitHub release")
-        || combined.contains("ProofWidgets not up-to-date")
 }
 
 pub fn run_contract_generator(proofs_dir: &Path) -> Result<String> {
@@ -572,6 +692,7 @@ pub fn run_contract_generator(proofs_dir: &Path) -> Result<String> {
 }
 
 pub fn run_contract_generator_for(project: &ContractProject) -> Result<String> {
+    ensure_lean_packages_ready(&project.proofs_dir)?;
     with_proofs_dir_lock(&project.proofs_dir, || {
         run_contract_generator_unlocked(project)
     })
@@ -585,6 +706,7 @@ pub fn run_prepared_generator(proofs_dir: &Path, target: &str, file: &str) -> Re
         if let Some(stdout) = try_read_contract_file_override()? {
             return Ok(stdout);
         }
+        ensure_lean_packages_ready(proofs_dir)?;
         let project = ContractProject::gents_at(proofs_dir.to_path_buf());
         return run_prepared_generator_with(
             proofs_dir,
@@ -595,6 +717,7 @@ pub fn run_prepared_generator(proofs_dir: &Path, target: &str, file: &str) -> Re
             &|_, file, input| run_contract_or_generator_with_input_unlocked(&project, file, input),
         );
     }
+    ensure_lean_packages_ready(proofs_dir)?;
     run_prepared_generator_with(
         proofs_dir,
         target.into(),
@@ -614,6 +737,7 @@ pub fn run_prepared_generator_with_input(
     file: &str,
     input: &str,
 ) -> Result<String> {
+    ensure_lean_packages_ready(proofs_dir)?;
     run_prepared_generator_with(
         proofs_dir,
         target.into(),
@@ -2602,6 +2726,101 @@ mod tests {
             Ok(())
         })();
         std::fs::remove_dir_all(outside)?;
+        result
+    }
+
+    #[test]
+    fn missing_or_unbuilt_lean_packages_fail_with_single_line_fix() -> Result<()> {
+        let root = std::fs::canonicalize(unique_temp_dir("missing-packages"))?;
+        let result = (|| {
+            std::fs::write(
+                root.join("lake-manifest.json"),
+                r#"{
+                    "version": "1.1.0",
+                    "packagesDir": ".lake/packages",
+                    "packages": [
+                        {"type": "git", "name": "mathlib", "rev": "rev-mathlib"},
+                        {"type": "git", "name": "proofwidgets", "rev": "rev-pw"},
+                        {"type": "path", "name": "local_only"}
+                    ]
+                }"#,
+            )?;
+
+            let missing = check_lean_packages_ready(&root)
+                .expect_err("missing .lake/packages must fail preflight");
+            let missing_msg = format!("{missing:#}");
+            assert!(
+                !missing_msg.contains('\n'),
+                "preflight error must be a single line, got: {missing_msg:?}"
+            );
+            assert!(missing_msg.contains("make lean-packages"), "{missing_msg}");
+            assert!(missing_msg.contains("make worktree"), "{missing_msg}");
+
+            let project = ContractProject::for_root(root.clone(), "Proofs");
+            for entry_err in [
+                load_contract_stdout_for_project(&project)
+                    .expect_err("contract loader must fail fast before running lake"),
+                run_lake_build_for(&project).expect_err("run_lake_build_for must fail fast"),
+                run_contract_generator_for(&project)
+                    .expect_err("run_contract_generator_for must fail fast"),
+                run_prepared_generator(&root, "Proofs.Foo:olean", "Proofs/Foo.lean")
+                    .expect_err("run_prepared_generator must fail fast"),
+                run_prepared_generator_with_input(
+                    &root,
+                    "Proofs.Foo:olean",
+                    "Proofs/Foo.lean",
+                    "in",
+                )
+                .expect_err("run_prepared_generator_with_input must fail fast"),
+            ] {
+                assert_eq!(format!("{entry_err:#}"), missing_msg);
+            }
+            assert!(
+                !root.join(".lake").exists(),
+                "preflight failure must not touch .lake or acquire locks"
+            );
+
+            let packages = root.join(".lake/packages");
+            std::fs::create_dir_all(packages.join("mathlib/.git"))?;
+            let incomplete = check_lean_packages_ready(&root)
+                .expect_err("missing proofwidgets directory must fail preflight");
+            let incomplete_msg = format!("{incomplete:#}");
+            assert!(!incomplete_msg.contains('\n'));
+            assert!(incomplete_msg.contains("proofwidgets"), "{incomplete_msg}");
+            assert!(
+                incomplete_msg.contains("make lean-packages"),
+                "{incomplete_msg}"
+            );
+
+            std::fs::create_dir_all(packages.join("proofwidgets/.git"))?;
+            std::fs::write(packages.join("mathlib/.git/HEAD"), "old-rev\n")?;
+            std::fs::write(packages.join("proofwidgets/.git/HEAD"), "rev-pw\n")?;
+            let stale = check_lean_packages_ready(&root)
+                .expect_err("mismatched .git/HEAD revision must fail preflight");
+            let stale_msg = format!("{stale:#}");
+            assert!(!stale_msg.contains('\n'));
+            assert!(stale_msg.contains("mathlib"), "{stale_msg}");
+            assert!(stale_msg.contains("make lean-packages"), "{stale_msg}");
+
+            std::fs::write(packages.join("mathlib/.git/HEAD"), "rev-mathlib\n")?;
+            let unbuilt = check_lean_packages_ready(&root)
+                .expect_err("unbuilt mathlib and proofwidgets must fail preflight");
+            let unbuilt_msg = format!("{unbuilt:#}");
+            assert!(!unbuilt_msg.contains('\n'));
+            assert!(unbuilt_msg.contains("mathlib"), "{unbuilt_msg}");
+            assert!(unbuilt_msg.contains("proofwidgets"), "{unbuilt_msg}");
+            assert!(unbuilt_msg.contains("make lean-packages"), "{unbuilt_msg}");
+
+            std::fs::create_dir_all(packages.join("mathlib/.lake/build/lib/lean/Mathlib"))?;
+            std::fs::create_dir_all(packages.join("proofwidgets/.lake/build/js"))?;
+            std::fs::write(
+                packages.join("proofwidgets/.lake/build/js/lake.trace"),
+                "{}",
+            )?;
+            check_lean_packages_ready(&root)?;
+            Ok(())
+        })();
+        std::fs::remove_dir_all(root)?;
         result
     }
 }

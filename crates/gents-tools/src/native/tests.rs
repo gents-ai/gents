@@ -12,7 +12,7 @@ mod workspace_permissions;
 
 use super::args::{
     BashArgs, EditArgs, EditFileArgs, GlobArgs, GrepArgs, ListFilesArgs, ReadFileArgs,
-    WriteFileArgs,
+    ReadOnlyBashArgs, WriteFileArgs,
 };
 use super::bash_tools::{ReadOnlyBashTool, UnrestrictedBashTool};
 use super::file_tools::edit_file::EditFileTool;
@@ -1745,7 +1745,7 @@ async fn bash_output_supports_raw_json_escape_hatch() {
 
     let output = gents_loop::tool::Tool::call(
         &tool,
-        BashArgs {
+        ReadOnlyBashArgs {
             command: "printf".to_string(),
             args: vec!["json".to_string()],
             cwd: None,
@@ -3191,7 +3191,7 @@ async fn backgrounded_bash_is_exempt_from_foreground_ceiling() {
     .call();
     let output = gents_loop::tool::Tool::call(
         &tool,
-        BashArgs {
+        ReadOnlyBashArgs {
             command: "sleep".to_string(),
             args: vec!["2".to_string()],
             cwd: None,

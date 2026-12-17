@@ -90,6 +90,22 @@ pub fn is_create_refusal_message(message: &str) -> bool {
     message.starts_with(CREATE_REFUSED)
 }
 
+/// Whether one GraphQL error message is DefraDB's query execution deadline
+/// timeout.
+///
+/// External premise: DefraDB emits this deadline message without a dedicated
+/// error code. A timed-out mutation may still commit.
+pub fn is_query_timeout_message(message: &str) -> bool {
+    message
+        .strip_prefix("query execution timed out after ")
+        .and_then(|rest| rest.split_once(' '))
+        .is_some_and(|(seconds, detail)| {
+            seconds.parse::<u64>().is_ok()
+                && (detail.starts_with("seconds; raise or turn off the node's query timeout")
+                    || detail.starts_with("second; raise or turn off the node's query timeout"))
+        })
+}
+
 impl GraphqlFailure {
     pub fn new(operation: impl Into<String>, errors: Value) -> Self {
         let codes = || {
@@ -155,14 +171,7 @@ impl GraphqlFailure {
         let Some((message, None)) = self.sole_error() else {
             return false;
         };
-        message
-            .strip_prefix("query execution timed out after ")
-            .and_then(|rest| rest.split_once(' '))
-            .is_some_and(|(seconds, detail)| {
-                seconds.parse::<u64>().is_ok()
-                    && (detail.starts_with("seconds; raise or turn off the node's query timeout")
-                        || detail.starts_with("second; raise or turn off the node's query timeout"))
-            })
+        is_query_timeout_message(message)
     }
 
     /// The access check a strict read failed on, when it failed on one.

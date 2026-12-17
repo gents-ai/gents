@@ -81,7 +81,6 @@ async fn repeated_tool_failures_follow_the_lean_model() {
         let dispatched = dispatched.lock().unwrap().clone();
         let rows = tool_call_rows(&lifecycle.access().unwrap()).await;
         let mut actions = Vec::new();
-        let mut charged = 0;
         for index in 0..call_turns {
             let Some(result) = collected.tool_results.get(index) else {
                 actions.push("stop".to_string());
@@ -91,12 +90,6 @@ async fn repeated_tool_failures_follow_the_lean_model() {
                 .iter()
                 .find(|row| row["tool_call_id"] == format!("repeat-{index}"))
                 .unwrap_or_else(|| panic!("{label}: missing durable row {index}"));
-            if matches!(
-                row["tool_failure_class"].as_str(),
-                Some("argumentInvalid" | "policyDenied")
-            ) {
-                charged += 1;
-            }
             if result.contains("repeated_tool_call_not_run") {
                 assert_eq!(row["lifecycle_state"], "failed", "{label}: {row}");
                 assert_eq!(row["tool_failure_class"], "policyDenied", "{label}: {row}");
@@ -133,7 +126,6 @@ async fn repeated_tool_failures_follow_the_lean_model() {
             gents_lean_vocab::families::repeated_tool_failure_contracts_owned_loop::Output {
                 actions,
                 ending,
-                invalid_used: charged,
             },
         );
     }
