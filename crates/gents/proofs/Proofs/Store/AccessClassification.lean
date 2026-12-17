@@ -801,4 +801,80 @@ theorem passthrough_text_is_printed_once (wrapper : PassthroughWrapper) :
     passthroughPrinted wrapper .errorChain = 1 ∧ passthroughPrinted wrapper .errorReport = 1 :=
   ⟨rfl, rfl⟩
 
+/-! ## Transient store failure classification
+
+`ConfigClientError::transient_store_class` (and `retry::transient_store_class_in`
+on erased errors) decides whether a store error is a transient contention or
+timeout failure and whether its write outcome may have landed despite the error.
+Every caller that retries a store write or falls back on transient store pressure
+decides by this and by nothing else. -/
+
+/-- Whether a store failure is transient and whether the write outcome may have
+landed despite returning an error. -/
+inductive StoreTransientClass where
+  | notTransient
+  | transientUncommitted
+  | transientUnknownOutcome
+  deriving DecidableEq, Repr
+
+def StoreTransientClass.isTransient : StoreTransientClass → Bool
+  | .notTransient => false
+  | .transientUncommitted | .transientUnknownOutcome => true
+
+def StoreTransientClass.outcomeUnknown : StoreTransientClass → Bool
+  | .transientUnknownOutcome => true
+  | .notTransient | .transientUncommitted => false
+
+/-- The store failures `ConfigClientError` distinguishes for transient store
+classification. -/
+inductive StoreFailure where
+  | storageFull
+  | permissionDenied
+  | transactionConflict
+  | retryableDatabaseConflict
+  | queryTimeout
+  | embeddedQueryTimeout
+  | writeAdmissionTimeout
+  | phaseTimeout
+  | executeCallerTimeout
+  | autoCommitCallerTimeout
+  | poisonedByAbandonedOperation
+  | commitAfterAbandonedOperation
+  | rollbackDeferred
+  | executionTaskEnded
+  | autoCommitTaskEnded
+  | ownedOperationEnded
+  | other
+  deriving DecidableEq, Repr
+
+def StoreFailure.transientClass : StoreFailure → StoreTransientClass
+  | .storageFull | .permissionDenied | .other => .notTransient
+  | .transactionConflict | .retryableDatabaseConflict
+  | .writeAdmissionTimeout | .poisonedByAbandonedOperation
+  | .rollbackDeferred => .transientUncommitted
+  | .queryTimeout | .embeddedQueryTimeout
+  | .phaseTimeout | .executeCallerTimeout | .autoCommitCallerTimeout
+  | .commitAfterAbandonedOperation | .executionTaskEnded
+  | .autoCommitTaskEnded | .ownedOperationEnded => .transientUnknownOutcome
+
+def storeTransientClassified (failure : StoreFailure) (erasure : Erasure) : StoreTransientClass :=
+  match erasure with
+  | .typed => failure.transientClass
+  | .anyhow | .boxed =>
+      ((Chain.wrapper .sourced (.owner failure.transientClass)).found .ownerOrBox).getD .notTransient
+
+theorem store_transient_classified_preserves_owner (failure : StoreFailure) (erasure : Erasure) :
+    storeTransientClassified failure erasure = failure.transientClass := by
+  cases erasure <;> rfl
+
+theorem storage_full_and_permission_denied_are_not_transient :
+    StoreFailure.storageFull.transientClass = .notTransient ∧
+      StoreFailure.permissionDenied.transientClass = .notTransient := ⟨rfl, rfl⟩
+
+theorem unknown_outcome_timeouts_are_transient_and_unknown :
+    StoreFailure.embeddedQueryTimeout.transientClass = .transientUnknownOutcome ∧
+      StoreFailure.phaseTimeout.transientClass = .transientUnknownOutcome ∧
+      StoreFailure.commitAfterAbandonedOperation.transientClass = .transientUnknownOutcome :=
+  ⟨rfl, rfl, rfl⟩
+
 end AccessClassification

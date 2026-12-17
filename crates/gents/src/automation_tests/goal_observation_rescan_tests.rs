@@ -42,6 +42,7 @@ async fn generated_goal_rescans_recover_lost_notifications() {
                     generation: 1,
                     node: None,
                     local_did: f.identity.did().into(),
+                    workspace_root_revision: None,
                     default_agent_did: f.agent.did().into(),
                     agents: Default::default(),
                     tool_surfaces: Default::default(),

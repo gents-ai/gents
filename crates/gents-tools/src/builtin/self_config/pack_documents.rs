@@ -9,6 +9,7 @@ impl PackInstaller {
         distribution: &Distribution,
         commit: bool,
         edited: EditedDocuments,
+        move_pin_tools: &[String],
     ) -> anyhow::Result<String> {
         let access = self.core.access()?;
         let packs = self.packs(&access);
@@ -45,9 +46,20 @@ impl PackInstaller {
             }),
             _ => None,
         };
-        let prepared = packs
+        let mut prepared = packs
             .prepare_documents(args, distribution, &dependencies, provisioner.as_ref())
             .await?;
+        if commit && !move_pin_tools.is_empty() {
+            prepared
+                .prepare_pin_migration_for_home(
+                    &access,
+                    self.core.node_did(),
+                    distribution.archive(),
+                    self.home(),
+                    move_pin_tools,
+                )
+                .await?;
+        }
         let drift = gents_pack::operations::pack::drift_policy(edited);
         let grants_guard = std::sync::Arc::new(PackGrantsGuard::new(
             self.core.held_grants().clone(),

@@ -87,9 +87,9 @@ pub use management::{
     validate_pending_user_edit_in_txn, PersistedReplacements,
 };
 pub use management::{
-    pending_steer_edit, pending_user_queue, pending_user_queue_projection,
-    prepare_pending_user_edit, PendingQueueEntry, PendingQueueProjection, PendingQueueSnapshot,
-    REMOVED_REASON, REPLACED_REASON,
+    pending_removal_completed_in_txn, pending_steer_edit, pending_user_queue,
+    pending_user_queue_projection, prepare_pending_user_edit, PendingQueueEntry,
+    PendingQueueProjection, PendingQueueSnapshot, REMOVED_REASON, REPLACED_REASON,
 };
 #[cfg(test)]
 use management::{replace_pending_user_messages, PendingEditActor};
@@ -108,6 +108,7 @@ pub struct EnqueuedBackgroundCompletionInput {
     #[cfg(any(test, feature = "test-fixtures"))]
     pub message_sequence: u32,
     pub created_request: bool,
+    pub settled_without_wake_reason: Option<String>,
 }
 
 #[cfg(test)]

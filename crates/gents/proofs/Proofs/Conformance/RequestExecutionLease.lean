@@ -922,4 +922,38 @@ def observedRecheck : Family RecheckInput Bool where
         fun recheck => { admitted, recheck }
   model := fun i => (observedLeaseExpected i.recheck.toCase).isSome
 
+structure RenewalRetryDelayInput where
+  durationMs : Nat
+  remainingMs : Nat
+  attempt : Nat
+  jitterSlot : Nat
+  deriving Lean.ToJson
+
+/-- Bounded short retry backoff with deterministic jitter for transient store
+errors during lease renewal (`RequestExecutionLease.renewalRetryDelayMs`). -/
+@[conformance_family]
+def renewalRetryDelay : Family RenewalRetryDelayInput Nat where
+  inputs :=
+    [ { durationMs := 120000, remainingMs := 60000, attempt := 0, jitterSlot := 0 }
+    , { durationMs := 120000, remainingMs := 60000, attempt := 0, jitterSlot := 1 }
+    , { durationMs := 120000, remainingMs := 60000, attempt := 0, jitterSlot := 2 }
+    , { durationMs := 120000, remainingMs := 60000, attempt := 0, jitterSlot := 3 }
+    , { durationMs := 120000, remainingMs := 60000, attempt := 1, jitterSlot := 0 }
+    , { durationMs := 120000, remainingMs := 60000, attempt := 2, jitterSlot := 1 }
+    , { durationMs := 120000, remainingMs := 60000, attempt := 3, jitterSlot := 2 }
+    , { durationMs := 120000, remainingMs := 60000, attempt := 4, jitterSlot := 3 }
+    , { durationMs := 120000, remainingMs := 60000, attempt := 5, jitterSlot := 0 }
+    , { durationMs := 120000, remainingMs := 60000, attempt := 8, jitterSlot := 3 }
+    , { durationMs := 120000, remainingMs := 1000, attempt := 5, jitterSlot := 2 }
+    , { durationMs := 120000, remainingMs := 2, attempt := 0, jitterSlot := 3 }
+    , { durationMs := 120000, remainingMs := 1, attempt := 0, jitterSlot := 0 }
+    , { durationMs := 120000, remainingMs := 0, attempt := 0, jitterSlot := 0 }
+    , { durationMs := 5000, remainingMs := 2500, attempt := 0, jitterSlot := 0 }
+    , { durationMs := 5000, remainingMs := 2500, attempt := 3, jitterSlot := 3 }
+    , { durationMs := 5000, remainingMs := 100, attempt := 3, jitterSlot := 1 }
+    , { durationMs := 100, remainingMs := 50, attempt := 0, jitterSlot := 2 }
+    , { durationMs := 10, remainingMs := 5, attempt := 0, jitterSlot := 1 }
+    ]
+  model := fun i => renewalRetryDelayMs i.durationMs i.remainingMs i.attempt i.jitterSlot
+
 end Conformance.RequestExecutionLeaseContracts

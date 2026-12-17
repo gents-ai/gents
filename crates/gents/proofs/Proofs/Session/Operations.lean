@@ -94,15 +94,16 @@ theorem a_timed_out_read_cannot_extend_a_wait :
     waitDisposition .queryTimeout false = .follow := rfl
 
 /-- `retry` runs a failed turn again in its own session; `resend` sends a
-stale-dead request again in a fresh session. -/
+failed or stale-dead request again in a fresh session. -/
 inductive ReissueKind where
   | retry
   | resend
   deriving DecidableEq, Repr
 
-/-- The parent's lifecycle as a reissue sees it: `staleDead` is a dead request
-whose failure reason is `Stale`; `otherTerminal` is any other terminal state;
-`live` is a request that has not terminated. -/
+/-- The parent's lifecycle as a reissue sees it: `failed` is any failed
+terminal request (including `execution lease expired`); `staleDead` is a dead
+request whose failure reason is `Stale`; `otherTerminal` is any other terminal
+state; `live` is a request that has not terminated. -/
 inductive ReissueParent where
   | failed
   | staleDead
@@ -111,6 +112,7 @@ inductive ReissueParent where
   deriving DecidableEq, Repr
 
 inductive ReissueDecision where
+  | returnExisting
   | admit
   | refuseParentState
   | refuseNotInteractive
@@ -120,44 +122,69 @@ inductive ReissueDecision where
   deriving DecidableEq, Repr
 
 /-- The handler, not the client, decides a reissue and owns the retry budget
-for both kinds. A retry needs a failed parent and then refuses, in this order,
-a turn no person started, an exhausted budget, a closed deadline, and a turn
-that is not its session's latest. A resend needs a stale-dead parent and only
-the budget: it opens a fresh session, so interactivity, the parent's deadline
-and its position in the old session do not apply. -/
+for both kinds. Both kinds share one unique successor slot per physical parent:
+when a successor of either kind already exists, both `retry` and `resend` return
+that existing successor instead of creating a second execution on the same
+budget. Otherwise, a retry needs a failed parent and then refuses, in this
+order, a turn no person started, an exhausted budget, a closed deadline, and a
+turn that is not its session's latest. A resend admits a failed or stale-dead
+parent and checks only the budget: it opens a fresh session, so interactivity,
+the parent's deadline and its position in the old session do not apply. -/
 def reissueDecision (kind : ReissueKind) (parent : ReissueParent)
-    (interactive budgetRemains deadlineOpen latest : Bool) : ReissueDecision :=
-  match kind, parent with
+    (successorExists interactive budgetRemains deadlineOpen latest : Bool) : ReissueDecision :=
+  if successorExists then .returnExisting
+  else match kind, parent with
   | .retry, .failed =>
     if !interactive then .refuseNotInteractive
     else if !budgetRemains then .refuseBudgetExhausted
     else if !deadlineOpen then .refuseDeadlineClosed
     else if !latest then .refuseNotLatest
     else .admit
-  | .resend, .staleDead => if budgetRemains then .admit else .refuseBudgetExhausted
+  | .resend, .staleDead | .resend, .failed =>
+    if budgetRemains then .admit else .refuseBudgetExhausted
   | _, _ => .refuseParentState
+
+/-- When a successor of either kind already exists for the parent, every reissue
+kind returns it instead of creating a duplicate execution. -/
+theorem reissueDecision_existing_returns (kind : ReissueKind) (parent : ReissueParent)
+    (interactive budgetRemains deadlineOpen latest : Bool) :
+    reissueDecision kind parent true interactive budgetRemains deadlineOpen latest =
+      .returnExisting := by
+  simp [reissueDecision]
+
+/-- Every admitted reissue had no existing successor of either kind. -/
+theorem reissueDecision_admit_no_successor (kind : ReissueKind) (parent : ReissueParent)
+    (successorExists interactive budgetRemains deadlineOpen latest : Bool)
+    (h : reissueDecision kind parent successorExists interactive budgetRemains deadlineOpen latest =
+      .admit) :
+    successorExists = false := by
+  cases successorExists <;> simp_all [reissueDecision]
 
 /-- Every admitted reissue had budget remaining; the other facts only refuse. -/
 theorem reissueDecision_admit_budget (kind : ReissueKind) (parent : ReissueParent)
-    (interactive budgetRemains deadlineOpen latest : Bool)
-    (h : reissueDecision kind parent interactive budgetRemains deadlineOpen latest = .admit) :
+    (successorExists interactive budgetRemains deadlineOpen latest : Bool)
+    (h : reissueDecision kind parent successorExists interactive budgetRemains deadlineOpen latest =
+      .admit) :
     budgetRemains = true := by
-  cases kind <;> cases parent <;> cases interactive <;> cases budgetRemains <;>
-    cases deadlineOpen <;> cases latest <;> simp_all [reissueDecision]
+  cases kind <;> cases parent <;> cases successorExists <;> cases interactive <;>
+    cases budgetRemains <;> cases deadlineOpen <;> cases latest <;> simp_all [reissueDecision]
 
 theorem reissueDecision_retry_admit_iff (parent : ReissueParent)
-    (interactive budgetRemains deadlineOpen latest : Bool) :
-    reissueDecision .retry parent interactive budgetRemains deadlineOpen latest = .admit ↔
-      parent = .failed ∧ interactive = true ∧ budgetRemains = true ∧
-        deadlineOpen = true ∧ latest = true := by
-  cases parent <;> cases interactive <;> cases budgetRemains <;>
+    (successorExists interactive budgetRemains deadlineOpen latest : Bool) :
+    reissueDecision .retry parent successorExists interactive budgetRemains deadlineOpen latest =
+      .admit ↔
+      successorExists = false ∧ parent = .failed ∧ interactive = true ∧
+        budgetRemains = true ∧ deadlineOpen = true ∧ latest = true := by
+  cases parent <;> cases successorExists <;> cases interactive <;> cases budgetRemains <;>
     cases deadlineOpen <;> cases latest <;> simp [reissueDecision]
 
 theorem reissueDecision_resend_admit_iff (parent : ReissueParent)
-    (interactive budgetRemains deadlineOpen latest : Bool) :
-    reissueDecision .resend parent interactive budgetRemains deadlineOpen latest = .admit ↔
-      parent = .staleDead ∧ budgetRemains = true := by
-  cases parent <;> cases budgetRemains <;> simp [reissueDecision]
+    (successorExists interactive budgetRemains deadlineOpen latest : Bool) :
+    reissueDecision .resend parent successorExists interactive budgetRemains deadlineOpen latest =
+      .admit ↔
+      successorExists = false ∧ (parent = .staleDead ∨ parent = .failed) ∧
+        budgetRemains = true := by
+  cases parent <;> cases successorExists <;> cases budgetRemains <;> simp [reissueDecision]
 
 /-- The budget a parent leaves its successor: the request model's retry
 budget is exhausted once `retryCount ≥ maxRetries`. -/
@@ -233,12 +260,12 @@ theorem reissueChain_admits_within_budget (maxRetries : Nat) :
 
 /-- Once the count reaches `maxRetries`, no reissue of either kind is admitted. -/
 theorem exhausted_budget_refuses (kind : ReissueKind) (parent : ReissueParent)
-    (interactive deadlineOpen latest : Bool) (count maxRetries : Nat)
+    (successorExists interactive deadlineOpen latest : Bool) (count maxRetries : Nat)
     (h : maxRetries ≤ count) :
-    reissueDecision kind parent interactive (budgetRemains count maxRetries)
+    reissueDecision kind parent successorExists interactive (budgetRemains count maxRetries)
       deadlineOpen latest ≠ .admit := by
   intro hadmit
-  have := reissueDecision_admit_budget _ _ _ _ _ _ hadmit
+  have := reissueDecision_admit_budget _ _ _ _ _ _ _ hadmit
   simp [budgetRemains] at this
   omega
 

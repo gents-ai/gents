@@ -58,6 +58,28 @@ step once past it. -/
 def Policy.pacing (p : Policy) (used : Nat) : Nat :=
   p.backoff[used]?.getD (p.backoff.getLast?.getD 0)
 
+/-- Default ceiling (in seconds) for growing backoff on empty completions
+without finish metadata. -/
+def defaultEmptyBackoffCeilingSecs : Nat := 30
+
+/-- Growing backoff for empty completions without finish metadata: follows the
+configured ladder, then doubles from the last ladder step up to
+`max last defaultEmptyBackoffCeilingSecs`. An empty ladder returns `0`. -/
+def emptyWithoutFinishDelay (backoff : List Nat) (used : Nat) : Nat :=
+  match backoff[used]? with
+  | some delay => delay
+  | none =>
+      match backoff.getLast? with
+      | none => 0
+      | some last =>
+          let ceiling := max last defaultEmptyBackoffCeilingSecs
+          let extra := used - (backoff.length - 1)
+          let shift := min extra 16
+          min (last * (2 ^ shift)) ceiling
+
+def Policy.emptyWithoutFinishDelay (p : Policy) (used : Nat) : Nat :=
+  Directive.emptyWithoutFinishDelay p.backoff used
+
 structure Step where
   entry : Entry
   failure : FailureClass
@@ -75,12 +97,14 @@ def start (p : Policy) (now : Time) (deadline : Option Time) : State :=
     transportUsed := 0, resampleUsed := 0, repairUsed := false, lastParseError := none,
     now, deadline, attempt := 0, usageCharged := 0 }
 
-def retryCount (s : State) : Nat := s.transportUsed + s.resampleUsed + s.emptyUsed
+def retryCount (s : State) : Nat :=
+  s.transportUsed + s.resampleUsed + s.emptyUsed + s.emptyWithoutFinishUsed
 
 def wakeFor (p : Policy) (s : State) : FailureClass → Time
   | .transport => s.now + p.ladder s.transportUsed
   | .parseBadRequest => s.now + p.pacing s.resampleUsed
   | .emptySample => s.now + p.pacing s.emptyUsed
+  | .emptyWithoutFinish => s.now + p.emptyWithoutFinishDelay s.emptyWithoutFinishUsed
   | _ => s.now
 
 def retractThenSchedule (s : State) (failure : FailureClass) (error : String) (wake : Time) :
@@ -142,7 +166,7 @@ def apply (p : Policy) (s : State) (step : Step) : List Outcome × Option State 
         (preStreamKind step.failure)
   | .midStream => midStreamOutcome p s step.effects
   | .noVisibleOutput =>
-      failureOutcome s .emptySample "" (wakeFor p s .emptySample) retractKind
+      failureOutcome s step.failure "" (wakeFor p s step.failure) retractKind
   | .repairIssued => ([], (step? s .repairIssue).bind (step? · .issue))
   | .compactionIssued => ([], (step? s .compactIssue).bind (step? · .issue))
 

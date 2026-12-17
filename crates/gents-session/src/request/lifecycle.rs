@@ -11,11 +11,12 @@ pub use client::{
     build_signed_client_request, build_signed_client_request_in_txn,
     build_signed_reserved_client_request, client_request_key, held_client_request,
     reconcile_client_request, reconcile_client_retry, reserve_goal_session, send_client_request,
-    send_client_retry, submit_client_request, submit_client_request_with_files, ClientRequestScope,
-    ClientSubmissionError, HeldClientRequest,
+    send_client_retry, send_client_retry_with_files, submit_client_request,
+    submit_client_request_with_files, ClientRequestScope, ClientSubmissionError, HeldClientRequest,
 };
 pub(crate) use client::{
-    recover_delegated_client_request_relationships_with_access, stage_pending_child_request_in_txn,
+    client_retry_key, recover_delegated_client_request_relationships_with_access,
+    stage_pending_child_request_in_txn,
 };
 #[cfg(feature = "embedded-node")]
 use std::sync::Arc;
@@ -44,6 +45,7 @@ pub use background_wake_recovery::{
 pub mod arrival_order;
 #[cfg(feature = "embedded-node")]
 pub mod claim;
+pub mod wake_eligibility;
 #[cfg(feature = "embedded-node")]
 pub(crate) use claim::supersede_pending_in_txn;
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
@@ -637,7 +639,10 @@ impl RequestLifecycle {
     pub fn drop_renewal_task(&mut self) {
         drop(self.renewal_task.take());
     }
+}
 
+#[cfg(feature = "embedded-node")]
+impl RequestLifecycle {
     /// Committed-progress evidence for the running renewal loop; a no-op when
     /// no lease renewal task holds this request's lease.
     pub fn record_progress(&self) {
@@ -645,10 +650,6 @@ impl RequestLifecycle {
             task.heartbeat().record_progress();
         }
     }
-}
-
-#[cfg(feature = "embedded-node")]
-impl RequestLifecycle {
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn managed_agent_signer(&self) -> Option<gents_store::identity::ManagedAgentSigner> {
         self.agent_signer.clone()
@@ -837,6 +838,7 @@ pub struct BackgroundWakeRedriveReport {
     pub coalesced: usize,
     pub ineligible: usize,
     pub failed: usize,
+    pub has_more_eligible: bool,
 }
 
 impl BackgroundWakeRedriveReport {

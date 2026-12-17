@@ -21,14 +21,13 @@ impl InterruptDisposition {
     }
 }
 
-use completion_delivery::CompletionDelivery;
+use gents_protocol::background_completion::CompletionDelivery;
 use gents_protocol::tool_call::{AwaitMode, CancelCause, ToolCallState};
 use gents_session::session::plugin_effect_rows::PluginEffectBinding;
 use std::sync::Arc;
 
 use defra_node::Node as EmbeddedNode;
 
-pub mod completion_delivery;
 pub mod delivery;
 pub(crate) use delivery::publish_background_receipt_in_txn;
 #[cfg(any(test, feature = "test-fixtures"))]

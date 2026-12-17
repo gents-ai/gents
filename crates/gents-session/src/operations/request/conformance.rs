@@ -23,6 +23,7 @@ fn reissue_decision_matches_lean() {
         reissue_decision(
             i.kind,
             i.parent,
+            i.successor_exists,
             i.interactive,
             i.budget_remains,
             i.deadline_open,

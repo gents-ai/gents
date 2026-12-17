@@ -6,4 +6,4 @@ export type RuntimeRemoveResponse = { removed: boolean, bootstrap: DesktopBootst
 /**
  * What this client start set aside before opening, for the repair banner.
  */
-repairNote?: string | null, };
+repairNote?: string | null, warnings?: Array<string>, };

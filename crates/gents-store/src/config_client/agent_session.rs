@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use gents_protocol::session::{decode_session_row, SessionOwnerRow, SESSION_SCOPE_FIELDS};
+use gents_protocol::session::{decode_session_row, SessionOwnerRow, AGENT_SESSION_FIELDS};
 
 use crate::graphql::escape_graphql_string;
 
@@ -74,7 +74,7 @@ fn session_owner_query(node_did: &str, session_id: &str) -> String {
     format!(
         r#"{{
             AgentSession(filter: {{ {scope} }}, limit: 2) {{
-                {SESSION_SCOPE_FIELDS}
+                {AGENT_SESSION_FIELDS}
             }}
         }}"#
     )

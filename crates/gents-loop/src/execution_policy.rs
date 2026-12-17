@@ -206,9 +206,108 @@ pub fn provider_eof_is_failure(saw_explicit_final: bool) -> bool {
     !saw_explicit_final
 }
 
+/// Lean `RequestExecutionLease.RenewalAttemptResult`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenewalAttemptResult {
+    Committed,
+    Skipped,
+    TransientError,
+    Lost,
+}
+
+/// Lean `RequestExecutionLease.RenewalLoopAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenewalLoopAction {
+    WaitUntilDue,
+    RetrySoon,
+    RevokeOwner,
+}
+
+/// Lean `RequestExecutionLease.renewalAttemptDisposition`.
+pub fn renewal_attempt_disposition(
+    result: RenewalAttemptResult,
+    before_deadline: bool,
+) -> RenewalLoopAction {
+    match result {
+        RenewalAttemptResult::Committed => RenewalLoopAction::WaitUntilDue,
+        RenewalAttemptResult::Skipped => {
+            if before_deadline {
+                RenewalLoopAction::WaitUntilDue
+            } else {
+                RenewalLoopAction::RevokeOwner
+            }
+        }
+        RenewalAttemptResult::TransientError => {
+            if before_deadline {
+                RenewalLoopAction::RetrySoon
+            } else {
+                RenewalLoopAction::RevokeOwner
+            }
+        }
+        RenewalAttemptResult::Lost => RenewalLoopAction::RevokeOwner,
+    }
+}
+
+/// Lean `RequestExecutionLease.renewalRetryBaseMs`.
+const RENEWAL_RETRY_BASE_MS: u64 = 100;
+
+/// Lean `RequestExecutionLease.renewalRetryCapMs`.
+const RENEWAL_RETRY_CAP_MS: u64 = 2_000;
+
+/// Lean `RequestExecutionLease.renewalRetryBackoffMs`.
+pub fn renewal_retry_backoff_ms(duration_ms: u64, remaining_ms: u64, attempt: u32) -> u64 {
+    let shift = attempt.min(6);
+    let raw = RENEWAL_RETRY_BASE_MS.saturating_mul(1u64 << shift);
+    let lease_cap = (duration_ms / 16).max(1);
+    let ceiling = RENEWAL_RETRY_CAP_MS.min(lease_cap);
+    let bounded = raw.min(ceiling);
+    bounded.min((remaining_ms / 2).max(1)).max(1)
+}
+
+/// Lean `RequestExecutionLease.renewalRetryDelayMs`.
+pub fn renewal_retry_delay_ms(
+    duration_ms: u64,
+    remaining_ms: u64,
+    attempt: u32,
+    jitter_slot: u64,
+) -> u64 {
+    let base = renewal_retry_backoff_ms(duration_ms, remaining_ms, attempt);
+    let spread = base.saturating_mul(jitter_slot % 4) / 16;
+    let with_jitter = base.saturating_add(spread);
+    if remaining_ms <= 1 {
+        1
+    } else {
+        with_jitter.min(remaining_ms - 1)
+    }
+}
+
 #[cfg(test)]
 mod conformance {
     use super::*;
+
+    #[test]
+    fn renewal_attempt_disposition_matches_lean() {
+        gents_lean_vocab::families::request_execution_lease_renewal_attempt_disposition::replay::<
+            RenewalAttemptResult,
+            RenewalLoopAction,
+        >(|case| renewal_attempt_disposition(case.result, case.before_deadline));
+    }
+
+    #[test]
+    fn renewal_retry_delay_matches_the_generated_model() {
+        gents_lean_vocab::families::request_execution_lease_contracts_renewal_retry_delay::replay(
+            |case| {
+                renewal_retry_delay_ms(
+                    case.duration_ms,
+                    case.remaining_ms,
+                    u32::try_from(case.attempt).expect("modeled attempt fits in u32"),
+                    case.jitter_slot,
+                )
+            },
+        );
+    }
 
     #[test]
     fn parked_terminal_outcomes_match_the_generated_model() {

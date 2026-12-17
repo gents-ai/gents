@@ -236,6 +236,7 @@ pub async fn session_command_agent_snapshot(
         generation: 1,
         node: Some(runtime_node),
         local_did: db.node_identity.did().into(),
+        workspace_root_revision: None,
         default_agent_did,
         agents,
         tool_configs,

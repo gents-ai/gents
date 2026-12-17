@@ -383,6 +383,7 @@ async fn observe(
                         "compacted prompt",
                     ))],
                     reduction_key: "reduction-1".into(),
+                    adopted_reduction_keys: Vec::new(),
                     commit: TurnReductionCommit::new(|| async { Ok(()) }),
                 })
             })
@@ -398,6 +399,7 @@ async fn observe(
                         "compacted prompt",
                     ))],
                     reduction_key: format!("overflow-reduction-{key}"),
+                    adopted_reduction_keys: Vec::new(),
                     commit: TurnReductionCommit::new(|| async { Ok(()) }),
                 })
             })

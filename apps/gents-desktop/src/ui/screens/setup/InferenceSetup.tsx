@@ -19,7 +19,10 @@ import {
   currentInferenceDiscovery,
   inferenceDiscoveryKey,
 } from "@/lib/providerDiscovery";
-import { buildInferenceSetupPlan } from "@/lib/inferenceSetupPersistence";
+import {
+  buildInferenceSetupPlan,
+  resolveSetupBackendIdentity,
+} from "@/lib/inferenceSetupPersistence";
 import { validateInferenceSettings } from "../inference/InferenceModelControls";
 import { useApp } from "@/app/AppContext";
 import { useBootstrap, useSelectedNode } from "@/hooks/useClient";
@@ -33,6 +36,8 @@ import {
   connectionDefaults,
   initialSetupForm,
   oauthProviderFor,
+  setupBackendName,
+  setupProfileName,
   setupFormReducer,
   type ConnectionDraft,
   type ProviderId,
@@ -377,6 +382,14 @@ export function InferenceSetup({
     );
     if (!deployment) throw new Error("No node to configure");
 
+    const defaultBackendName = resolveSetupBackendIdentity({
+      deployment,
+      purpose,
+      provider,
+      oauth: oauthProviderFor(connection.authMethod) !== null,
+      accountRef: oauthAccountRef,
+      discovery,
+    }).backendName;
     const plan = buildInferenceSetupPlan({
       purpose,
       deployment,
@@ -386,6 +399,10 @@ export function InferenceSetup({
       accountRef: oauthAccountRef,
       discovery,
       model,
+      backendName: form.model.backendNameEdited
+        ? setupBackendName(form.model, defaultBackendName).trim()
+        : undefined,
+      profileName: setupProfileName(form.model, defaultBackendName).trim(),
       recommendation: selectedRecommendation,
       settings,
     });
@@ -410,6 +427,8 @@ export function InferenceSetup({
   const waitForSelectedAgent = async (
     profileId: string,
     defaultAgentDid: string | null,
+    backendName: string,
+    profileName: string,
   ) => {
     const deadline = Date.now() + SAVE_CONFIRMATION_TIMEOUT_MS;
     while (Date.now() < deadline) {
@@ -433,8 +452,10 @@ export function InferenceSetup({
       );
       const savedSelection =
         savedProfile?.model_name === model.trim() &&
+        savedProfile?.display_name === profileName &&
         (savedProfile?.reasoning_effort ?? null) ===
           (settings?.reasoningEffort || null) &&
+        savedBackend?.name === backendName &&
         savedBackend?.providerKind === discovery?.providerKind &&
         savedBackend?.endpoint === discovery?.effectiveEndpoint;
       if (savedSelection && (purpose === "add-backend" || (bound && ready)))
@@ -446,11 +467,36 @@ export function InferenceSetup({
     );
   };
 
+  const formDefaultBackendName =
+    setupDeployment && discovery && connection
+      ? resolveSetupBackendIdentity({
+          deployment: setupDeployment,
+          purpose,
+          provider,
+          oauth: oauthProviderFor(connection.authMethod) !== null,
+          accountRef: oauthAccountRef,
+          discovery,
+        }).backendName
+      : discovery?.backendName;
+
   const saveInference = async () => {
     dispatch({ type: "opStarted", op: "save" });
     try {
-      const { profileId, defaultAgentDid } = await persistInference();
-      const snapshot = await waitForSelectedAgent(profileId, defaultAgentDid);
+      const backendName = setupBackendName(form.model, formDefaultBackendName).trim();
+      if (!backendName) throw new Error("Backend name is required");
+      const profileName = setupProfileName(form.model, formDefaultBackendName).trim();
+      if (!profileName) throw new Error("Profile name is required");
+      const plan = await persistInference();
+      const savedBackendName =
+        plan.document.inference_backends?.[0]?.name ?? backendName;
+      const savedProfileName =
+        plan.document.inference_profiles?.[0]?.display_name ?? profileName;
+      const snapshot = await waitForSelectedAgent(
+        plan.profileId,
+        plan.defaultAgentDid,
+        savedBackendName,
+        savedProfileName,
+      );
       onDone(snapshot);
     } catch (cause) {
       dispatch({ type: "failed", error: setupErrorMessage(cause) });
@@ -594,6 +640,7 @@ export function InferenceSetup({
       />
       <ModelChoice
         choice={form.model}
+        defaultBackendName={formDefaultBackendName}
         busy={busy}
         dispatch={dispatch}
         purpose={purpose}

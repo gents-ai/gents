@@ -480,10 +480,17 @@ async fn process_command_with_now(
                         (SessionInputEditOutcome::Rejected, "replacement identity conflicts with edit".into(), Vec::new()),
                     gents_session::request::lifecycle::queue::PersistedReplacements::None => {
                         if command.replacements.is_empty()
-                            && replacements_were_applied(txn, &command, &[]).await? {
-                            // A terminal removal does not name the command that caused it.
-                            return Ok(None);
-                        }
+                            && gents_session::request::lifecycle::queue::pending_removal_completed_in_txn(
+                                txn,
+                                &command.node_did,
+                                &command.session_id,
+                                &command.requester_did,
+                                &command.edit,
+                            )
+                            .await?
+                        {
+                            (SessionInputEditOutcome::Applied, String::new(), Vec::new())
+                        } else {
                         let now = now_override.unwrap_or_else(Utc::now);
                         let issued_at = DateTime::parse_from_rfc3339(&command.issued_at)?.with_timezone(&Utc);
                         if now < issued_at { return Ok(Some(issued_at)); }
@@ -506,6 +513,7 @@ async fn process_command_with_now(
                                         gents_session::request::lifecycle::queue::apply_pending_user_edit_in_txn(txn, validated, graphs).await?.request_doc_ids),
                                 }
                             }
+                        }
                         }
                     }
                 }

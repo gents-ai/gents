@@ -309,6 +309,18 @@ async fn replay(
     .await;
     names.id(&wake_doc, 101);
     names.id(&wake_request, 901);
+    crate::test_support::seed_wake_notification_message(
+        &db.agent_access,
+        node_did,
+        &identity::Did::new(agent_did).unwrap(),
+        &session,
+        Some(requester),
+        &wake_doc,
+        &wake_request,
+        2,
+        &fixture_time(1),
+    )
+    .await;
     crate::request::retry_budget::write_pin(
         db.node.clone(),
         db.node_identity.clone(),

@@ -119,9 +119,9 @@ def r6RestartCase : R6BackgroundingCase :=
   , result := none
   , reason := notification.map (·.notificationReason)
   , errorCode := none
-  , queueSource := notification.map (·.queueSource)
-  , queueKey := notification.map (fun obligation =>
-      obligation.queueKeyPrefix ++ "900")
+  , queueSource := notification.bind (·.queueSource)
+  , queueKey := notification.bind (fun obligation =>
+      obligation.queueKeyPrefix.map (· ++ "900"))
   }
 
 def r6CompletionQueueCase : R6BackgroundingCase :=

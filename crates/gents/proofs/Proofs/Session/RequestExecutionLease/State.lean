@@ -147,4 +147,61 @@ window after the deadline (`tla/RetryBackoffLease`, `Unfenced`). -/
 def retryWakeDispatches (owned processing beforeDeadline : Bool) : Bool :=
   owned && processing && beforeDeadline
 
+/-- Outcome of one lease-renewal poll against the store. -/
+inductive RenewalAttemptResult where
+  | committed
+  | skipped
+  | transientError
+  | lost
+  deriving DecidableEq, Repr
+
+/-- Next scheduling action for the background renewal loop. -/
+inductive RenewalLoopAction where
+  | waitUntilDue
+  | retrySoon
+  | revokeOwner
+  deriving DecidableEq, Repr
+
+/-- Decides what the background renewal task does after one renewal attempt.
+A transient store error (stall, timeout, or lost CAS) never revokes ownership
+while the confirmed lease deadline is still ahead of the clock: it retries with
+bounded short backoff (`renewalRetryDelayMs`) instead of sleeping a quarter of
+the lease (`tla/StoreStallLeaseExpiry`). Once the confirmed deadline has passed
+without a fresh commit, or the store observes ownership lost, the owner stops. -/
+def renewalAttemptDisposition
+    (result : RenewalAttemptResult) (beforeDeadline : Bool) : RenewalLoopAction :=
+  match result with
+  | .committed => .waitUntilDue
+  | .skipped => if beforeDeadline then .waitUntilDue else .revokeOwner
+  | .transientError => if beforeDeadline then .retrySoon else .revokeOwner
+  | .lost => .revokeOwner
+
+/-- Base retry backoff (in milliseconds) after a transient renewal error. -/
+def renewalRetryBaseMs : Time := 100
+
+/-- Maximum retry backoff (in milliseconds) after a transient renewal error. -/
+def renewalRetryCapMs : Time := 2000
+
+/-- Bounded exponential retry backoff (in milliseconds) after a transient store
+error during lease renewal. Capped both by `renewalRetryCapMs` and by
+`max 1 (duration / 16)` so neither production leases nor short test leases burn
+their renewal margin in a single sleep, and bounded below `remaining` so retries
+always wake before the lease expires whenever at least 2ms remain. -/
+def renewalRetryBackoffMs (duration remaining : Time) (attempt : Nat) : Time :=
+  let shift := min attempt 6
+  let raw := renewalRetryBaseMs * (2 ^ shift)
+  let leaseCap := max 1 (duration / 16)
+  let ceiling := min renewalRetryCapMs leaseCap
+  let bounded := min raw ceiling
+  max 1 (min bounded (max 1 (remaining / 2)))
+
+/-- Adds bounded deterministic jitter (`0..3` slots, up to 3/16 of the base
+backoff) so concurrent active leases hitting a shared store stall do not retry
+in lockstep, while staying strictly under `remaining` whenever `remaining ≥ 2`. -/
+def renewalRetryDelayMs (duration remaining : Time) (attempt jitterSlot : Nat) : Time :=
+  let base := renewalRetryBackoffMs duration remaining attempt
+  let spread := (base * (jitterSlot % 4)) / 16
+  let withJitter := base + spread
+  if remaining ≤ 1 then 1 else min withJitter (remaining - 1)
+
 end RequestExecutionLease

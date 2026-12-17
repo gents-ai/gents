@@ -3143,6 +3143,7 @@ async fn callback_recovery_skips_disabled_agents_and_caches_non_retryable_failur
         generation: 1,
         node: None,
         local_did: owner.to_owned(),
+        workspace_root_revision: None,
         default_agent_did: enabled_agent.did().to_owned(),
         agents: Default::default(),
         tool_surfaces: Default::default(),

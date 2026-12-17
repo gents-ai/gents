@@ -89,12 +89,13 @@ namespace AccessClassification
 deriving instance Lean.ToJson for Classification, Failure, Erasure, StoreWrapper,
   InferenceWrapper, SessionWrapper, P2pWrapper, ServiceWrapper, ToolsWrapper, ObserveWrapper, DesktopBridgeWrapper,
   StoreRetryWrapper, ProtocolRetryWrapper, OwnerProbe, StoreOwnerWrapper, PassthroughWrapper,
-  Printer, EvalWrapper, PluginExecWrapper, ToolcallsWrapper, DocumentsWrapper
+  Printer, EvalWrapper, PluginExecWrapper, ToolcallsWrapper, DocumentsWrapper,
+  StoreTransientClass, StoreFailure
 
 attribute [conformance_function] storeWrapped inferenceWrapped sessionWrapped p2pWrapped
   serviceWrapped toolsWrapped observeWrapped desktopBridgeWrapped storeRetryWrapped protocolRetryWrapped
   storeOwnerFound passthroughWrapped passthroughPrinted evalWrapped pluginExecWrapped toolcallsWrapped
-  documentsWrapped
+  documentsWrapped storeTransientClassified
 
 end AccessClassification
 

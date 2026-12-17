@@ -19,6 +19,33 @@ theorem stage_exact (named replacing : Bool) (pin : Pin) :
     stage named replacing pin = true ↔ named = true ∧ replacing = true ∧ pin = .previous := by
   simp [stage, and_assoc]
 
+/-- On a first install of a pack (no prior `PackInstallation` record, e.g. a
+home created via `gents config apply`), a pin on a named Tools document whose
+digest is not installed in the local plugin home (`pinInstalled = false`) and
+differs from the published digest (`differs = true`) is a dangling prior-home
+pin and may be staged for atomic migration inside the publishing transaction.
+A pin whose digest is installed locally, or a pack that already has a prior
+installation record, is never treated as dangling. -/
+def stageDangling (named hasPriorInstallation pinInstalled differs : Bool) : Bool :=
+  named && !hasPriorInstallation && !pinInstalled && differs
+
+theorem stageDangling_exact (named hasPriorInstallation pinInstalled differs : Bool) :
+    stageDangling named hasPriorInstallation pinInstalled differs = true ↔
+      named = true ∧ hasPriorInstallation = false ∧ pinInstalled = false ∧ differs = true := by
+  simp [stageDangling, and_assoc]
+
+theorem stageDangling_never_moves_installed_pin (named hasPriorInstallation differs : Bool) :
+    stageDangling named hasPriorInstallation true differs = false := by
+  simp [stageDangling]
+
+theorem stageDangling_requires_no_prior_installation (named pinInstalled differs : Bool) :
+    stageDangling named true pinInstalled differs = false := by
+  simp [stageDangling]
+
+theorem stageDangling_requires_named (hasPriorInstallation pinInstalled differs : Bool) :
+    stageDangling false hasPriorInstallation pinInstalled differs = false := by
+  simp [stageDangling]
+
 /-- The signed install transaction compares the prepared physical Tools
 document, its before value and the previous installation receipt. Native ACP decides whether its signer can
 write that document; the installer uses the same actor for the pin and the

@@ -5,8 +5,9 @@ use super::super::types::{
     AgentDeleteRequest, AgentSaveRequest, BackendDeleteRequest, BackendRotationSetRequest,
     BackendSaveRequest, ContextDeleteRequest, DefaultAgentSetRequest,
     InferenceProfileDeleteRequest, InferenceProfileSaveRequest, NodeConfigSaveRequest,
-    ScheduleDeleteRequest, SkillDeleteRequest, SkillSaveRequest, TaskDeleteRequest,
-    ToolServiceDeleteRequest, ToolsDeleteRequest, ToolsSaveRequest, TriggerDeleteRequest,
+    ScheduleDeleteRequest, SkillDeleteRequest, SkillFileReadRequest, SkillFileView,
+    SkillSaveRequest, TaskDeleteRequest, ToolServiceDeleteRequest, ToolsDeleteRequest,
+    ToolsSaveRequest, TriggerDeleteRequest,
 };
 
 pub async fn save_node_config(core: &ClientRuntime, request: NodeConfigSaveRequest) -> Result<()> {
@@ -28,6 +29,15 @@ pub async fn save_agent_config(core: &ClientRuntime, request: AgentSaveRequest) 
 
 pub async fn save_skill_config(core: &ClientRuntime, request: SkillSaveRequest) -> Result<()> {
     core.save_skill(&request.document).await
+}
+
+pub fn read_skill_file(request: &SkillFileReadRequest) -> Result<SkillFileView> {
+    let (frontmatter, instructions) = gents_documents::skills::parse_skill_md(&request.contents)?;
+    Ok(SkillFileView {
+        name: frontmatter.name,
+        description: frontmatter.description,
+        instructions,
+    })
 }
 
 pub async fn delete_skill_config(core: &ClientRuntime, request: SkillDeleteRequest) -> Result<()> {
@@ -118,7 +128,7 @@ pub async fn set_backend_rotation_config(
 pub async fn save_inference_profile_config(
     core: &ClientRuntime,
     request: InferenceProfileSaveRequest,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     core.save_inference_profile(&request.document).await
 }
 
@@ -129,7 +139,7 @@ pub async fn save_tools_config(core: &ClientRuntime, request: ToolsSaveRequest) 
 pub async fn apply_config_components(
     core: &ClientRuntime,
     request: super::super::types::ConfigComponentsApplyRequest,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     core.apply_config_components(&request.document).await
 }
 

@@ -39,12 +39,12 @@ pub(super) async fn put_document(
     access: &ConfigAccess,
     document: InferenceDocument,
     value: &serde_json::Value,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     let (node_did, write) = put_write(document, value, WriteMode::Put)?;
-    operations::write(access, &node_did, &write)
+    let receipt = operations::write(access, &node_did, &write)
         .await
         .map_err(|error| refusal(error, document, "update"))?;
-    Ok(())
+    Ok(receipt.warnings)
 }
 
 pub(super) async fn remove_document(
@@ -68,7 +68,8 @@ pub async fn upsert_inference_backend_on(
         InferenceDocument::Backend,
         &serde_json::to_value(document)?,
     )
-    .await
+    .await?;
+    Ok(())
 }
 
 pub async fn delete_inference_backend_on(

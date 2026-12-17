@@ -1,32 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 
-import type {
-  CodexLoginResult,
-  GrokLoginResult,
-} from "@source-inc/gents-desktop-client";
 import {
-  CODEX_DEFAULT_MODEL,
-  CODEX_ENDPOINT,
-  GROK_DEFAULT_MODEL,
-  GROK_ENDPOINT,
-  LOCAL_PROBE_URLS,
-  OLLAMA_DEFAULT_URL,
-  OPENAI_DEFAULT_MODEL,
-  OPENAI_ENDPOINT,
-  PROVIDER_CODEX,
-  PROVIDER_GROK,
-  PROVIDER_OPENAI,
-  WIRE_CHAT_COMPLETIONS,
-  WIRE_RESPONSES,
-  type Detection,
-  type WizardStep,
-} from "./constants.js";
+  defaultBackendNameForEndpoint,
+  defaultInferenceProfileName,
+  type CodexLoginResult,
+  type GrokLoginResult,
+} from "@source-inc/gents-desktop-client";
+import * as C from "./constants.js";
+import type { WizardStep } from "./constants.js";
 import {
   persistInferenceBackend,
   type PersistBackendOptions,
 } from "./persistBackend.js";
 import { resolveTargets } from "./resolveTargets.js";
 import type { InferenceSetupOptions } from "./types.js";
+import { useLocalDetection } from "./useLocalDetection.js";
 
 export type { InferenceSetupOptions } from "./types.js";
 
@@ -41,51 +29,36 @@ export function useInferenceSetup({
   onGrokLogin,
   onCancelGrokLogin,
   onGrokLoginUrl,
+  onOpenProfile,
 }: InferenceSetupOptions) {
   const targets = resolveTargets(deployment);
+  const {
+    detection,
+    localModel,
+    localUrl,
+    reprobeLocal,
+    setLocalModel,
+    setLocalUrl,
+  } = useLocalDetection(onProbeInferenceEndpoint);
   const [step, setStep] = useState<WizardStep>("choose");
   const [submitting, setSubmitting] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(targets.error);
   const [done, setDone] = useState<string | null>(null);
+  const [savedProfile, setSavedProfile] = useState<{
+    profileId: string;
+    displayName: string;
+    modelName: string;
+  } | null>(null);
+  const [profileNameOverride, setProfileNameOverride] = useState<string | null>(null);
+  const [backendNameOverride, setBackendNameOverride] = useState<string | null>(null);
   const [openaiKey, setOpenaiKey] = useState("");
-  const [openaiModel, setOpenaiModel] = useState(OPENAI_DEFAULT_MODEL);
-  const [localUrl, setLocalUrl] = useState(OLLAMA_DEFAULT_URL);
-  const [localModel, setLocalModel] = useState("");
+  const [openaiModel, setOpenaiModel] = useState(C.OPENAI_DEFAULT_MODEL);
   const [customUrl, setCustomUrl] = useState("");
   const [customModel, setCustomModel] = useState("");
   const [customKey, setCustomKey] = useState("");
-  const [detection, setDetection] = useState<Detection>({
-    status: "idle",
-    url: "",
-    models: [],
-  });
   const [codexAuthUrl, setCodexAuthUrl] = useState<string | null>(null);
   const [codexResult, setCodexResult] = useState<CodexLoginResult | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setDetection({ status: "probing", url: "", models: [] });
-      for (const url of LOCAL_PROBE_URLS) {
-        try {
-          const result = await onProbeInferenceEndpoint(url);
-          if (cancelled) return;
-          if (result.reachable && result.models.length > 0) {
-            setDetection({ status: "found", url, models: result.models });
-            setLocalUrl(url);
-            setLocalModel(result.models[0]);
-            return;
-          }
-        } catch {}
-      }
-      if (!cancelled) setDetection({ status: "none", url: "", models: [] });
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const [grokAuthUrl, setGrokAuthUrl] = useState<string | null>(null);
   const [grokResult, setGrokResult] = useState<GrokLoginResult | null>(null);
@@ -106,130 +79,155 @@ export function useInferenceSetup({
     return () => document.removeEventListener("keydown", handler);
   }, [cancelAndClose]);
 
-  function persistBackend(options: PersistBackendOptions) {
-    return persistInferenceBackend({
+  async function persistBackend(options: PersistBackendOptions) {
+    const saved = await persistInferenceBackend({
       deployment,
       options,
       onPatchConfigComponents,
     });
+    setSavedProfile({
+      profileId: saved.profileId,
+      displayName: options.profileName,
+      modelName: options.modelName,
+    });
+    return saved;
   }
 
-  function backendName(fallback: string) {
-    return targets.backend?.name ?? targets.backend?.backendId ?? fallback;
+  function backendName(fallback: string, endpoint?: string) {
+    if (backendNameOverride !== null) return backendNameOverride;
+    return (
+      targets.backend?.name ??
+      targets.backend?.backendId ??
+      (endpoint ? defaultBackendNameForEndpoint(endpoint, fallback) : fallback)
+    );
+  }
+
+  function profileNameFor(
+    model: string,
+    fallbackBackend: string,
+    endpoint?: string,
+  ) {
+    if (profileNameOverride !== null) return profileNameOverride;
+    const modelName = model.trim();
+    if (!modelName) return "";
+    return defaultInferenceProfileName(
+      backendName(fallbackBackend, endpoint),
+      modelName,
+    );
+  }
+
+  async function runSubmit(options: PersistBackendOptions, doneLabel: string) {
+    setSubmitting(true);
+    setError(null);
+    try {
+      await persistBackend(options);
+      setDone(doneLabel);
+    } catch (caught) {
+      setError(String(caught));
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function submitOpenai() {
-    if (!openaiKey.trim() || !openaiModel.trim()) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      await persistBackend({
+    const model = openaiModel.trim();
+    const profileName = profileNameFor(model, "OpenAI");
+    if (!openaiKey.trim() || !model || !profileName.trim()) return;
+    await runSubmit(
+      {
         name: backendName("OpenAI"),
-        providerKind: PROVIDER_OPENAI,
-        openaiWireApi: WIRE_RESPONSES,
-        endpoint: OPENAI_ENDPOINT,
-        modelName: openaiModel.trim(),
+        providerKind: C.PROVIDER_OPENAI,
+        openaiWireApi: C.WIRE_RESPONSES,
+        endpoint: C.OPENAI_ENDPOINT,
+        profileName,
+        modelName: model,
         auth: { kind: "api_key", key: openaiKey },
-      });
-      setDone(`OpenAI · ${openaiModel.trim()}`);
-    } catch (caught) {
-      setError(String(caught));
-    } finally {
-      setSubmitting(false);
-    }
+      },
+      `OpenAI · ${model}`,
+    );
   }
 
-  async function submitLocal() {
-    const url = localUrl.trim();
-    const model = localModel.trim();
-    if (!url || !model) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      await persistBackend({
-        name: backendName("Local server"),
-        providerKind: PROVIDER_OPENAI,
-        openaiWireApi: WIRE_CHAT_COMPLETIONS,
+  async function submitOpenAiCompat(
+    rawUrl: string,
+    rawModel: string,
+    fallbackBackend: string,
+    apiKey?: string,
+  ) {
+    const url = rawUrl.trim();
+    const model = rawModel.trim();
+    const resolvedBackendName = backendName(fallbackBackend, url).trim();
+    const profileName = profileNameFor(model, fallbackBackend, url);
+    if (!url || !model || !resolvedBackendName || !profileName.trim()) return;
+    await runSubmit(
+      {
+        name: resolvedBackendName,
+        providerKind: C.PROVIDER_OPENAI,
+        openaiWireApi: C.WIRE_CHAT_COMPLETIONS,
         endpoint: url,
+        profileName,
         modelName: model,
-        auth: { kind: "unauthenticated" },
-      });
-      setDone(`${url} · ${model}`);
-    } catch (caught) {
-      setError(String(caught));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function reprobeLocal() {
-    const url = localUrl.trim();
-    if (!url) return;
-    setDetection({ status: "probing", url, models: [] });
-    try {
-      const result = await onProbeInferenceEndpoint(url);
-      if (result.reachable && result.models.length > 0) {
-        setDetection({ status: "found", url, models: result.models });
-        setLocalModel((current) => current || result.models[0]);
-      } else {
-        setDetection({ status: "none", url, models: [] });
-      }
-    } catch {
-      setDetection({ status: "none", url, models: [] });
-    }
-  }
-
-  async function submitCustom() {
-    const url = customUrl.trim();
-    const model = customModel.trim();
-    if (!url || !model) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      await persistBackend({
-        name: backendName("Custom backend"),
-        providerKind: PROVIDER_OPENAI,
-        openaiWireApi: WIRE_CHAT_COMPLETIONS,
-        endpoint: url,
-        modelName: model,
-        auth: customKey.trim()
-          ? { kind: "api_key", key: customKey }
+        auth: apiKey?.trim()
+          ? { kind: "api_key", key: apiKey }
           : { kind: "unauthenticated" },
-      });
-      setDone(`${url} · ${model}`);
+      },
+      `${url} · ${model}`,
+    );
+  }
+
+  const submitLocal = () =>
+    submitOpenAiCompat(localUrl, localModel, "Local server");
+
+  const submitCustom = () =>
+    submitOpenAiCompat(customUrl, customModel, "Custom backend", customKey);
+
+  async function runOAuthSignIn<T>(
+    profileName: string,
+    onLogin: (nodeDid: string) => Promise<T>,
+    onLoginUrl: ((listener: (url: string | null) => void) => Promise<() => void> | (() => void)) | undefined,
+    setAuthUrl: (url: string | null) => void,
+    setResult: (result: T) => void,
+    options: PersistBackendOptions,
+    doneLabel: string,
+  ) {
+    if (!profileName.trim()) return;
+    setSubmitting(true);
+    setSigningIn(true);
+    setError(null);
+    setAuthUrl(null);
+    let unlisten: (() => void) | undefined;
+    try {
+      unlisten = await onLoginUrl?.(setAuthUrl);
+      setResult(await onLogin(deployment.nodeDid));
+      await persistBackend(options);
+      setDone(doneLabel);
     } catch (caught) {
       setError(String(caught));
     } finally {
+      unlisten?.();
+      setAuthUrl(null);
+      setSigningIn(false);
       setSubmitting(false);
     }
   }
 
   async function signInWithChatGpt() {
-    setSubmitting(true);
-    setSigningIn(true);
-    setError(null);
-    setCodexAuthUrl(null);
-    let unlisten: (() => void) | undefined;
-    try {
-      unlisten = await onCodexLoginUrl?.(setCodexAuthUrl);
-      const result = await onCodexLogin(deployment.nodeDid);
-      setCodexResult(result);
-      await persistBackend({
+    const profileName = profileNameFor(C.CODEX_DEFAULT_MODEL, "ChatGPT / Codex");
+    await runOAuthSignIn(
+      profileName,
+      onCodexLogin,
+      onCodexLoginUrl,
+      setCodexAuthUrl,
+      setCodexResult,
+      {
         name: backendName("ChatGPT / Codex"),
-        providerKind: PROVIDER_CODEX,
-        endpoint: CODEX_ENDPOINT,
-        modelName: CODEX_DEFAULT_MODEL,
+        providerKind: C.PROVIDER_CODEX,
+        endpoint: C.CODEX_ENDPOINT,
+        profileName,
+        modelName: C.CODEX_DEFAULT_MODEL,
         auth: { kind: "node_oauth" },
-      });
-      setDone(`ChatGPT / Codex · ${CODEX_DEFAULT_MODEL}`);
-    } catch (caught) {
-      setError(String(caught));
-    } finally {
-      unlisten?.();
-      setCodexAuthUrl(null);
-      setSigningIn(false);
-      setSubmitting(false);
-    }
+      },
+      `ChatGPT / Codex · ${C.CODEX_DEFAULT_MODEL}`,
+    );
   }
 
   async function signInWithGrok() {
@@ -237,39 +235,35 @@ export function useInferenceSetup({
       setError("Grok login is not available in this build");
       return;
     }
-    setSubmitting(true);
-    setSigningIn(true);
-    setError(null);
-    setGrokAuthUrl(null);
-    let unlisten: (() => void) | undefined;
-    try {
-      unlisten = await onGrokLoginUrl?.(setGrokAuthUrl);
-      const result = await onGrokLogin(deployment.nodeDid);
-      setGrokResult(result);
-      await persistBackend({
+    const profileName = profileNameFor(C.GROK_DEFAULT_MODEL, "Grok subscription");
+    await runOAuthSignIn(
+      profileName,
+      onGrokLogin,
+      onGrokLoginUrl,
+      setGrokAuthUrl,
+      setGrokResult,
+      {
         name: backendName("Grok subscription"),
-        providerKind: PROVIDER_GROK,
-        endpoint: GROK_ENDPOINT,
-        modelName: GROK_DEFAULT_MODEL,
+        providerKind: C.PROVIDER_GROK,
+        endpoint: C.GROK_ENDPOINT,
+        profileName,
+        modelName: C.GROK_DEFAULT_MODEL,
         auth: { kind: "node_oauth" },
-      });
-      setDone(`Grok · ${GROK_DEFAULT_MODEL}`);
-    } catch (caught) {
-      setError(String(caught));
-    } finally {
-      unlisten?.();
-      setGrokAuthUrl(null);
-      setSigningIn(false);
-      setSubmitting(false);
-    }
+      },
+      `Grok · ${C.GROK_DEFAULT_MODEL}`,
+    );
   }
 
   function backToOptions() {
     setError(null);
+    setBackendNameOverride(null);
+    setProfileNameOverride(null);
+    setSavedProfile(null);
     setStep("choose");
   }
 
   return {
+    backendNameFor: backendName,
     codexAuthUrl,
     codexResult,
     customKey,
@@ -282,8 +276,11 @@ export function useInferenceSetup({
     grokResult,
     localModel,
     localUrl,
+    openProfile: onOpenProfile,
     openaiKey,
     openaiModel,
+    profileNameFor,
+    savedProfile,
     signingIn,
     step,
     submitting,
@@ -297,6 +294,8 @@ export function useInferenceSetup({
     setLocalUrl,
     setOpenaiKey,
     setOpenaiModel,
+    setBackendName: setBackendNameOverride,
+    setProfileName: setProfileNameOverride,
     setStep,
     signInWithChatGpt,
     signInWithGrok,

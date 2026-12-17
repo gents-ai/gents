@@ -288,8 +288,10 @@ impl BackgroundCompletionObserver {
                     &identities,
                 )
                 .await?;
-            self.wake_redrive_needed =
-                wake_redrive.deferred > 0 || wake_redrive.failed > 0 || wake_redrive.redriven > 0;
+            self.wake_redrive_needed = wake_redrive.deferred > 0
+                || wake_redrive.failed > 0
+                || wake_redrive.redriven > 0
+                || wake_redrive.has_more_eligible;
             if !wake_redrive.is_noop() {
                 tracing::debug!(
                     redriven = wake_redrive.redriven,

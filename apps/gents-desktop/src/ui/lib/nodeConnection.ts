@@ -58,6 +58,7 @@ export type PageConnection = {
   kind: "loading" | "unavailable" | "stale";
   name: string;
   status: OperationalStatus;
+  node: NodeView;
 };
 
 export function pageConnection(
@@ -68,6 +69,6 @@ export function pageConnection(
   const status = projectRuntimeConnectionStatus(node.runtimeConnection);
   const name = node.node.displayName ?? node.label;
   if (status.reason === "connecting")
-    return hasData ? null : { kind: "loading", name, status };
-  return { kind: hasData ? "stale" : "unavailable", name, status };
+    return hasData ? null : { kind: "loading", name, status, node };
+  return { kind: hasData ? "stale" : "unavailable", name, status, node };
 }

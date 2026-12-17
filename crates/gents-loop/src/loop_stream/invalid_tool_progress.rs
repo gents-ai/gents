@@ -22,8 +22,13 @@ impl InvalidToolProgress {
     }
 
     pub(super) fn record(&mut self, outcome: &ToolOutcome) {
-        if !self.exhausted() && Self::charges(outcome) {
+        if self.exhausted() {
+            return;
+        }
+        if Self::charges(outcome) {
             self.invalid_used += 1;
+        } else {
+            self.invalid_used = 0;
         }
     }
 
@@ -43,7 +48,7 @@ impl InvalidToolProgress {
 
     pub(super) fn exhaustion_reason(&self) -> String {
         format!(
-            "invalid_tool_call_budget_exhausted: limit={}, used={}; repeated invalid arguments, unknown tools, or policy-denied calls exhausted this execution's allowance",
+            "invalid_tool_call_budget_exhausted: limit={}, used={}; consecutive invalid arguments, unknown tools, or policy-denied calls exhausted this execution's allowance",
             self.limit, self.invalid_used,
         )
     }

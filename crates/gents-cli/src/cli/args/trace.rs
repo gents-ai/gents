@@ -90,8 +90,11 @@ pub(crate) struct TraceExportArgs {
     pub(crate) session_id: Option<String>,
     #[arg(long, help = "Restrict export to one request_id")]
     pub(crate) request_id: Option<String>,
-    #[arg(long, help = "Run id to stamp on exported JSONL records")]
-    pub(crate) run_id: Option<String>,
+    #[arg(
+        long = "stamp-run-id",
+        help = "Run id label to stamp on exported JSONL records (use --request-id to filter)"
+    )]
+    pub(crate) stamp_run_id: Option<String>,
     #[arg(long, help = "Case id to stamp on exported JSONL records")]
     pub(crate) case_id: Option<String>,
     #[arg(

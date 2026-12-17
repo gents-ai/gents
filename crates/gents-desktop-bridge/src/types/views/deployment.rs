@@ -204,6 +204,15 @@ pub struct SkillView {
     pub tags: Vec<String>,
 }
 
+/// What a `SKILL.md` file says about a skill: its frontmatter and its body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillFileView {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub instructions: String,
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TriggerView {
@@ -450,6 +459,9 @@ pub struct DesktopClientSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub repair_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub warnings: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

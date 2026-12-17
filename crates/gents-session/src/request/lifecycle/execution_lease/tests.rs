@@ -3018,3 +3018,130 @@ fn parked_unassigned_authorization_matches_lean() {
         )
     });
 }
+
+#[nuclei::test]
+async fn expired_lease_recovery_releases_active_writer_binding() {
+    use gents_protocol::document_query::{
+        fields::workspace_binding as binding_fields, Filter, Query, Selection,
+    };
+
+    let fx = LeaseFixture::start().await;
+    let owner_did = fx.identity.did().to_owned();
+    let workspace_id = "ws-expired-lease-recovery";
+    let request_id = "req-expired-workspace-binding";
+    let workspace_doc = crate::workspace::IsolatedWorkspaceDoc {
+        path_capability: crate::workspace::WorkspacePathCapability::exact_paths(Vec::new())
+            .unwrap(),
+        workspace_id: workspace_id.to_owned(),
+        work_unit_id: "unit-expired".to_owned(),
+        repository_id: "repo-expired".to_owned(),
+        base_sha: "abc123".to_owned(),
+        branch: "expired-branch".to_owned(),
+        creation_policy: "git_worktree_diff".to_owned(),
+        adapter: "git_worktree".to_owned(),
+        owner_node_did: owner_did.clone(),
+        writer_principal: fx.agent.agent_did.clone(),
+        integrator_principal: fx.agent.agent_did.clone(),
+        instruction_manifest: "{}".to_owned(),
+        seal_hash: None,
+        lifecycle_state: "ready".to_owned(),
+        caused_by_invocation_id: "inv-expired".to_owned(),
+        caused_by_correlation: "corr-expired".to_owned(),
+        route: Default::default(),
+    };
+    let workspace_mutation = crate::workspace::isolated_workspace_upsert_mutation(&workspace_doc);
+    fx.access
+        .write("test.expired_lease.create_workspace", &workspace_mutation)
+        .await
+        .unwrap();
+    let host_dir = tempfile::tempdir().unwrap();
+    let placement = crate::workspace::WorkspacePlacementDoc {
+        workspace_id: workspace_id.to_owned(),
+        owner_node_did: owner_did.clone(),
+        host_path: host_dir.path().display().to_string(),
+        repository_placement_id: "repo-expired".to_owned(),
+        adapter: "git_worktree".to_owned(),
+        adapter_version: "gents-workspace-adapter/1".to_owned(),
+        dirty_base: false,
+        dirty_base_summary: String::new(),
+        provisioning_state: "{}".to_owned(),
+        observed_tree_hash: "tree-expired".to_owned(),
+    };
+    let placement_mutation =
+        crate::workspace::workspace_placement_upsert_mutation(&placement, &Utc::now().to_rfc3339());
+    fx.access
+        .write("test.expired_lease.create_placement", &placement_mutation)
+        .await
+        .unwrap();
+    let mut create = fx
+        .signed_input(
+            "sess-expired-workspace-binding",
+            request_id,
+            "workspace work",
+        )
+        .await;
+    create.workspace_id = Some(workspace_id.to_owned());
+    create.workspace_owner_node_did = Some(owner_did.clone());
+    create.workspace_authority = Some("readWrite".to_owned());
+    crate::request::admission::sign_agent_request_create(fx.managed().as_ref(), &mut create)
+        .await
+        .unwrap();
+    let doc_id = fx
+        .write_input("test.expired_lease.create_workspace_request", &create)
+        .await;
+    let binding = crate::workspace::WorkspaceBindingDoc {
+        workspace_doc_id: None,
+        binding_id: format!("binding:{workspace_id}:{request_id}"),
+        workspace_id: workspace_id.to_owned(),
+        request_id: request_id.to_owned(),
+        request_doc_id: doc_id.clone(),
+        authority: "readWrite".to_owned(),
+        owner_node_did: owner_did.clone(),
+        seal_hash: None,
+        lifecycle_state: "active".to_owned(),
+    };
+    let binding_mutation = crate::workspace::workspace_binding_upsert_mutation(&binding);
+    fx.access
+        .write("test.expired_lease.create_binding", &binding_mutation)
+        .await
+        .unwrap();
+    let _claimed = fx
+        .existing(&doc_id)
+        .backend("lease-test")
+        .drive(Stage::Executing)
+        .await;
+
+    expire_observed_execution(&fx.access, &doc_id).await;
+    let recovered =
+        RequestLifecycle::recover_all_with_identities(&fx.node, &owner_did, &[fx.managed()])
+            .await
+            .unwrap();
+    assert_eq!(recovered.requests_recovered, 1);
+
+    let after_req = fx.row(&doc_id).await;
+    assert_eq!(
+        after_req.lifecycle_state,
+        Some(RequestLifecycleState::Failed)
+    );
+    assert_eq!(
+        after_req.failure_reason.as_deref(),
+        Some("execution lease expired")
+    );
+
+    let binding_query = Query::select(Selection::new().field(binding_fields::LIFECYCLE_STATE))
+        .filter(
+            Filter::eq(binding_fields::WORKSPACE_ID, workspace_id)
+                .and(Filter::eq(binding_fields::REQUEST_DOC_ID, doc_id.as_str())),
+        )
+        .limit(1)
+        .render();
+    let binding_rows = fx.access.read(&binding_query).await.unwrap();
+    let state = binding_rows
+        .pointer("/data/WorkspaceBinding/0/lifecycle_state")
+        .and_then(serde_json::Value::as_str);
+    assert_eq!(
+        state,
+        Some("released"),
+        "expired-lease recovery must release the active writer binding atomically: {binding_rows}"
+    );
+}
