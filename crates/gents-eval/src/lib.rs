@@ -4,6 +4,7 @@
 
 pub mod authoring;
 pub mod checks;
+pub mod export;
 pub mod optimization;
 pub mod report;
 pub mod runner;
