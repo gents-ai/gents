@@ -176,7 +176,30 @@ pub(crate) async fn commit_prepared_home_config(
         .await
         .with_context(|| format!("publishing imported workspace root {published_root:?}"))?;
 
+        let existing_readers =
+            match gents_session::surface_root::root_publication::show_workspace_root_with_readers(
+                access,
+                published_root,
+            )
+            .await
+            .with_context(|| format!("reading workspace root readers for {published_root:?}"))?
+            .readers
+            {
+                gents_protocol::operations::workspace_root::WorkspaceRootReaders::Known {
+                    agents,
+                } => Some(agents.into_iter().collect::<rapidhash::RapidHashSet<_>>()),
+                gents_protocol::operations::workspace_root::WorkspaceRootReaders::Unknown {
+                    ..
+                } => None,
+            };
+
         for agent in manifest.agents.iter().filter(|agent| agent.enabled) {
+            if existing_readers
+                .as_ref()
+                .is_some_and(|readers| readers.contains(&agent.agent_did))
+            {
+                continue;
+            }
             let needs_reader = match gents_session::surface_root::agent_tool_root_reader(
                 access,
                 target_node_did,
