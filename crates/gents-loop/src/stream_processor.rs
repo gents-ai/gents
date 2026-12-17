@@ -344,6 +344,7 @@ where
                 if let Some(reply) = message_time_reply {
                     let _ = reply.send(published.message_time);
                 }
+                self.lifecycle.record_progress();
                 self.stream_writer
                     .flush_pending(self.doc_id)
                     .await
@@ -360,6 +361,7 @@ where
                     .adopt_accepted_tool_calls(accepted)
                     .await
                     .map_err(StreamProcessorError::hook)?;
+                self.lifecycle.record_progress();
                 self.final_message_doc_id = Some(published.message_doc_id);
                 self.active_provider_attempt = None;
                 self.active_capture_scope = None;

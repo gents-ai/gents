@@ -637,6 +637,14 @@ impl RequestLifecycle {
     pub fn drop_renewal_task(&mut self) {
         drop(self.renewal_task.take());
     }
+
+    /// Committed-progress evidence for the running renewal loop; a no-op when
+    /// no lease renewal task holds this request's lease.
+    pub fn record_progress(&self) {
+        if let Some(task) = &self.renewal_task {
+            task.heartbeat().record_progress();
+        }
+    }
 }
 
 #[cfg(feature = "embedded-node")]
@@ -850,6 +858,10 @@ impl gents_loop::request_lifecycle::RequestLifecycleControl for RequestLifecycle
 
     async fn validate_owned_execution(&self) -> Result<(), Self::Error> {
         Ok(RequestLifecycle::validate_owned_execution(self).await?)
+    }
+
+    fn record_progress(&self) {
+        RequestLifecycle::record_progress(self);
     }
 }
 
