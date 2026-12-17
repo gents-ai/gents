@@ -103,13 +103,30 @@ fn stream_failure_reason(
     error_display: &str,
     failure: &LoopFailureCause,
     provenance: MaxTurnsProvenance,
+    profile_id: Option<&str>,
+    reasoning_effort: Option<gents_documents::inference_defaults::ReasoningEffort>,
+    model_name: &str,
 ) -> String {
     match failure {
         LoopFailureCause::MaxTurns => format!(
             "agent stream failed: {error_display} ({})",
             provenance.describe()
         ),
-        _ => format!("agent stream failed: {error_display}"),
+        _ => {
+            let classified = gents_loop::error::classify_loop_failure(failure, error_display);
+            if let Some(rejected) = classified.report.reasoning_effort_rejected {
+                let accepted = rejected.accepted();
+                let actionable = gents_inference::resolved::format_reasoning_effort_rejection(
+                    profile_id,
+                    reasoning_effort,
+                    model_name,
+                    &accepted,
+                );
+                format!("agent stream failed: {actionable}")
+            } else {
+                format!("agent stream failed: {error_display}")
+            }
+        }
     }
 }
 
@@ -499,7 +516,20 @@ where
 fn compactor_failure(
     error: impl Into<Box<dyn std::error::Error + Send + Sync>>,
 ) -> crate::runtime::agent::loop_stream::TurnCompactionError {
-    crate::runtime::agent::loop_stream::TurnCompactionError::Compactor(error.into())
+    let error = error.into();
+    match gents_store::config_client::transient_store_class_in(error.as_ref()) {
+        gents_store::config_client::StoreTransientClass::TransientUncommitted => {
+            crate::runtime::agent::loop_stream::TurnCompactionError::TransientStore(error)
+        }
+        gents_store::config_client::StoreTransientClass::TransientUnknownOutcome => {
+            crate::runtime::agent::loop_stream::TurnCompactionError::TransientStoreUnknownOutcome(
+                error,
+            )
+        }
+        gents_store::config_client::StoreTransientClass::NotTransient => {
+            crate::runtime::agent::loop_stream::TurnCompactionError::Compactor(error)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -529,6 +559,9 @@ pub(super) mod tests {
             MAX_TURNS_DISPLAY,
             &LoopFailureCause::MaxTurns,
             MaxTurnsProvenance::Default,
+            Some("default"),
+            None,
+            "test-model",
         );
         assert!(
             reason.starts_with(PINNED_PREFIX),
@@ -546,6 +579,42 @@ pub(super) mod tests {
             reason.contains("InferenceExecution")
                 && reason.contains(r#"config ["help","execution"]"#),
             "must point to InferenceExecution via config: {reason}"
+        );
+    }
+
+    #[test]
+    fn reasoning_effort_400_refusal_surfaces_actionable_profile_message() {
+        let body = r#"CompletionError: HttpError: Invalid status code 400 Bad Request with message: {"error":{"type":"invalid_request_error","message":"Model does not support disabling thinking. Please use low, high, or max."}}"#;
+        let reason = stream_failure_reason(
+            body,
+            &LoopFailureCause::Completion {
+                failure: gents_loop::error::CompletionFailure::Http { status: Some(400) },
+                reason: body.to_owned(),
+            },
+            MaxTurnsProvenance::Default,
+            Some("opencode-coder"),
+            Some(gents_documents::inference_defaults::ReasoningEffort::Medium),
+            "glm-5.4",
+        );
+        assert_eq!(
+            reason,
+            "agent stream failed: profile opencode-coder: reasoning_effort 'medium' isn't accepted by glm-5.4; it accepts low, high or max"
+        );
+
+        let without_profile = stream_failure_reason(
+            body,
+            &LoopFailureCause::Completion {
+                failure: gents_loop::error::CompletionFailure::Http { status: Some(400) },
+                reason: body.to_owned(),
+            },
+            MaxTurnsProvenance::Default,
+            None,
+            Some(gents_documents::inference_defaults::ReasoningEffort::Medium),
+            "glm-5.4",
+        );
+        assert_eq!(
+            without_profile,
+            "agent stream failed: reasoning_effort 'medium' isn't accepted by glm-5.4; it accepts low, high or max"
         );
     }
 

@@ -62,6 +62,16 @@ def step? (s : State) : Action → Option State
                           emptyUsed := s.emptyUsed + 1,
                           attempt := s.attempt + 1 }
           else some { s with phase := .exhausted }
+      | .retracted .emptyWithoutFinish _ wake =>
+          if ¬ withinMaxWait s.now wake s.budget.maxWait then
+            some { s with phase := .failedPermanent }
+          else if emptyWithoutFinishAdmitted wake s.emptyWithoutFinishUsed
+                s.budget.transportRetries s.deadline ∧
+              s.now ≤ wake then
+            some { s with phase := .backingOff wake,
+                          emptyWithoutFinishUsed := s.emptyWithoutFinishUsed + 1,
+                          attempt := s.attempt + 1 }
+          else some { s with phase := .exhausted }
       | .retracted .parseBadRequest error wake =>
           if s.lastParseError ≠ some error ∧
               s.resampleUsed < s.budget.resampleRetries ∧

@@ -18,15 +18,19 @@ pub(super) async fn inference_profile_set(args: InferenceProfileSetArgs) -> Resu
         std::fs::read(&args.file).with_context(|| format!("reading {}", args.file.display()))?;
     let (access, _) =
         crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    crate::print_json(
-        &set_profile(
-            &access,
-            &contents,
-            args.account.as_deref(),
-            args.provider.as_deref(),
-        )
-        .await?,
+    let output = set_profile(
+        &access,
+        &contents,
+        args.account.as_deref(),
+        args.provider.as_deref(),
     )
+    .await?;
+    if let Some(warnings) = output.get("warnings").and_then(Value::as_array) {
+        for warning in warnings.iter().filter_map(Value::as_str) {
+            eprintln!("warning: {warning}");
+        }
+    }
+    crate::print_json(&output)
 }
 
 pub(super) async fn profile_set_account(args: InferenceProfileSetAccountArgs) -> Result<()> {
@@ -213,6 +217,9 @@ async fn set_profile(
     }
     if account.is_none() && provider.is_some() {
         output["picked"] = json!("default");
+    }
+    if !receipt.warnings.is_empty() {
+        output["warnings"] = json!(receipt.warnings);
     }
     Ok(output)
 }
@@ -433,8 +440,11 @@ pub(super) async fn profile_effort_warning(
         crate::shared::load_backend_observation(access, node_did, &profile.backend_id)
             .await
             .ok();
-    gents_inference::resolved::unsent_reasoning_effort(&backend, &profile, observation.as_ref())
-        .map(|unsent| unsent.to_string())
+    gents_inference::resolved::profile_reasoning_effort_warning(
+        &backend,
+        &profile,
+        observation.as_ref(),
+    )
 }
 
 #[cfg(test)]
@@ -454,6 +464,7 @@ mod tests {
             .expect("warning");
         assert!(warning.contains("profile grok"), "{warning}");
     }
+
     const DID: &str = gents_session::test_support::lineage_fixtures::FIXTURE_DID;
     const CLAUDE: &str = "claude-subscription";
 

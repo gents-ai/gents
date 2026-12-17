@@ -500,4 +500,48 @@ fn connect_this_desktop_joins_a_terminal_node_and_reads_its_settings() {
     assert_eq!(core.node_identity().did(), member);
     shut_down(app);
     stop(served);
+
+    let replaced_home = path("replaced-home");
+    let replaced_desktop = path("replaced-desktop");
+    terminal_home(&replaced_home, &replaced_desktop);
+    let first_served = serve(&replaced_home);
+    let app = desktop_app(&replaced_desktop, &replaced_home);
+    connect(&app).unwrap();
+    let _ = settings_as_the_desktop(&app, &first_served.node_did);
+    let first_node_did = first_served.node_did.clone();
+    stop(first_served);
+
+    std::fs::remove_dir_all(&replaced_home).unwrap();
+    terminal_home(&replaced_home, &replaced_desktop);
+    let second_served = serve(&replaced_home);
+    assert_ne!(
+        second_served.node_did, first_node_did,
+        "a freshly initialized replacement home gets a new node DID"
+    );
+    let replacement_agents_before = node_agents(&replaced_home, &second_served);
+
+    connect(&app).unwrap();
+    let repaired = settings_as_the_desktop(&app, &second_served.node_did);
+    let client = repaired.client.unwrap();
+    assert!(
+        client
+            .deployments
+            .iter()
+            .any(|deployment| deployment.node_did == second_served.node_did),
+        "re-pair must connect the desktop to the replacement node"
+    );
+    assert!(
+        !client
+            .deployments
+            .iter()
+            .any(|deployment| deployment.node_did == first_node_did),
+        "re-pair must replace the superseded local node record"
+    );
+    assert_eq!(
+        node_agents(&replaced_home, &second_served),
+        replacement_agents_before,
+        "re-pairing must leave the replacement home untouched"
+    );
+    shut_down(app);
+    stop(second_served);
 }

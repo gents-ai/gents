@@ -136,7 +136,7 @@ impl CoreOperation for SupersedePending {
                 &selector.node_did,
                 &retirement.doc,
                 &retirement.request,
-                &successor,
+                Some(&successor),
                 &retirement.reason,
                 &selector.at,
             )

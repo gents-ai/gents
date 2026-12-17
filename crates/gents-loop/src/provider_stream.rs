@@ -40,6 +40,9 @@ pub fn guard_response(
     protocol: Option<ProviderStreamProtocol>,
     activity: Option<Arc<ProviderActivity>>,
 ) -> StreamingResponse {
+    if let Some(activity) = &activity {
+        activity.observe_http_status(response.status().as_u16());
+    }
     let protocol = protocol.filter(|_| response.status().is_success());
     if protocol.is_none() && activity.is_none() {
         return response;
@@ -61,9 +64,16 @@ pub fn guard_response(
                 Some(Ok(bytes)) => {
                     if let Some(activity) = &activity {
                         activity.touch();
+                        activity.observe_bytes_received(bytes.len() as u64);
                     }
                     if let Some((parser, evidence)) = events.as_mut() {
                         evidence.feed(parser, &bytes);
+                        if let Some(activity) = &activity {
+                            activity.observe_wire_event(
+                                evidence.last_sse_event.as_deref(),
+                                evidence.finish_reason.as_deref(),
+                            );
+                        }
                         if evidence.token_limit_reached {
                             if let Some(activity) = &activity {
                                 activity.observe_token_limit();
@@ -114,6 +124,8 @@ pub struct TerminalEvidence {
     /// The event that ends the response was read: nothing follows it.
     pub ended: bool,
     pub token_limit_reached: bool,
+    pub last_sse_event: Option<String>,
+    pub finish_reason: Option<String>,
 }
 
 impl TerminalEvidence {
@@ -123,6 +135,8 @@ impl TerminalEvidence {
             terminal: false,
             ended: false,
             token_limit_reached: false,
+            last_sse_event: None,
+            finish_reason: None,
         }
     }
 
@@ -148,6 +162,7 @@ impl TerminalEvidence {
             return Ok(None);
         }
         if matches!(self.protocol, ProviderStreamProtocol::ChatCompletions) && data == "[DONE]" {
+            self.last_sse_event = Some("[DONE]".to_owned());
             self.terminal = true;
             self.ended = true;
             return Ok(None);
@@ -156,6 +171,9 @@ impl TerminalEvidence {
         let kind = value.get("type").and_then(Value::as_str);
         match self.protocol {
             ProviderStreamProtocol::ChatCompletions => {
+                if let Some(event) = kind.or_else(|| value.get("object").and_then(Value::as_str)) {
+                    self.last_sse_event = Some(event.to_owned());
+                }
                 let reason = |choice: &Value| {
                     choice
                         .get("finish_reason")
@@ -166,19 +184,51 @@ impl TerminalEvidence {
                 let choices = value.get("choices").and_then(Value::as_array);
                 let mut reasons = choices.into_iter().flatten().map(reason);
                 let first = reasons.next().flatten();
+                let observed_reason = first.clone().or_else(|| reasons.find_map(|r| r));
                 self.token_limit_reached |= first.as_deref() == Some("length");
-                self.terminal |= first.is_some() || reasons.any(|reason| reason.is_some());
+                if let Some(finish) = observed_reason {
+                    self.finish_reason = Some(finish);
+                    self.terminal = true;
+                }
             }
             ProviderStreamProtocol::Responses => {
+                if let Some(event) = kind {
+                    self.last_sse_event = Some(event.to_owned());
+                }
                 let token_limit = kind == Some("response.incomplete")
                     && value["response"]["incomplete_details"]["reason"] == "max_output_tokens";
                 self.token_limit_reached |= token_limit;
+                if kind == Some("response.completed") {
+                    let status = value["response"]["status"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("response.completed");
+                    self.finish_reason = Some(status.to_owned());
+                } else if kind == Some("response.incomplete") {
+                    let reason = value["response"]["incomplete_details"]["reason"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("incomplete");
+                    self.finish_reason = Some(reason.to_owned());
+                } else if kind == Some("response.failed") {
+                    self.finish_reason = Some("failed".to_owned());
+                }
                 self.ended |= token_limit || kind == Some("response.completed");
                 self.terminal |= self.ended;
             }
             ProviderStreamProtocol::Anthropic => {
-                self.token_limit_reached |=
-                    kind == Some("message_delta") && value["delta"]["stop_reason"] == "max_tokens";
+                if let Some(event) = kind {
+                    self.last_sse_event = Some(event.to_owned());
+                }
+                if kind == Some("message_delta") {
+                    if let Some(reason) = value["delta"]["stop_reason"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                    {
+                        self.finish_reason = Some(reason.to_owned());
+                        self.token_limit_reached |= reason == "max_tokens";
+                    }
+                }
                 self.ended |= kind == Some("message_stop");
                 self.terminal |= self.ended;
             }

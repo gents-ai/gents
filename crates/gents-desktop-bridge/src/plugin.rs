@@ -168,6 +168,7 @@ where
             tauri_commands::config::desktop_agent_identity_provision,
             tauri_commands::config::desktop_skill_save,
             tauri_commands::config::desktop_skill_delete,
+            tauri_commands::config::desktop_skill_file_read,
             tauri_commands::config::desktop_task_delete,
             tauri_commands::config::desktop_schedule_delete,
             tauri_commands::config::desktop_trigger_delete,

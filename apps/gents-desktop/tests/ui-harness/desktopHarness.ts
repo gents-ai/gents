@@ -4,11 +4,12 @@ import {
   isSharingScenario,
   type SharingScenario,
 } from "./sharingHarness";
-import type {
-  ChatSendRequest,
-  ChatSendResult,
-  FileImage,
-  RequestAttachment,
+import {
+  defaultBackendNameForEndpoint,
+  type ChatSendRequest,
+  type ChatSendResult,
+  type FileImage,
+  type RequestAttachment,
 } from "@source-inc/gents-desktop-client";
 import type { BackendHealth, DefaultPack } from "@source-inc/gents-desktop-client";
 import { deriveDisplayState } from "@source-inc/gents-desktop-operations";
@@ -2808,6 +2809,9 @@ export function createDesktopUiHarness(
       notify("config");
       return snapshot();
     },
+    async readSkillFile() {
+      throw new Error("Reading a skill file needs the desktop bridge.");
+    },
     async deleteSkillConfig(request) {
       const skillId = request.skillId.trim();
       deployment = {
@@ -3141,7 +3145,7 @@ export function createDesktopUiHarness(
         effectiveEndpoint: request.endpoint,
         backendName:
           request.provider === "local"
-            ? "Local server"
+            ? defaultBackendNameForEndpoint(request.endpoint)
             : request.provider === "anthropic"
               ? request.authMethod === "api_key"
                 ? "Anthropic API"

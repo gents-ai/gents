@@ -26,9 +26,9 @@ pub mod request_receipt;
 pub mod tenant;
 
 pub use agent::{
-    derive_agent_identity, provision_agent_identity, resolve_agent_identity,
-    AgentAdmissionObservationError, AgentProvisionError, ObservedDocumentPermissions,
-    RuntimeAgentProof,
+    derive_agent_identity, is_valid_agent_creation_nonce, provision_agent_identity,
+    resolve_agent_identity, AgentAdmissionObservationError, AgentProvisionError,
+    ObservedDocumentPermissions, RuntimeAgentProof,
 };
 #[cfg(feature = "embedded-node")]
 pub use agent::{

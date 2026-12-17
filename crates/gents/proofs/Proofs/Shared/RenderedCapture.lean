@@ -1054,6 +1054,17 @@ inductive FailureStage where
   | persist
   deriving DecidableEq, Repr
 
+/-- Typed classification of why a pre-send rendered-request capture failed.
+`decodeBody`, `buildFact` and `persistIntegrity` are deterministic local or
+integrity failures; `persistTransientStore` is a transient store or timeout
+failure before any provider send was issued. -/
+inductive CaptureFailureKind where
+  | decodeBody
+  | buildFact
+  | persistIntegrity
+  | persistTransientStore
+  deriving DecidableEq, Repr
+
 structure RecordedCapture where
   family : RecordedFamily
   source : Source

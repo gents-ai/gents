@@ -817,14 +817,14 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     };
     let preview: Value = serde_json::from_str(
         &installer
-            .plugins_pack("install", &args, &distribution, false)
+            .plugins_pack("install", &args, &distribution, false, &[])
             .await
             .context("previewing the Agent's plugin pack")?,
     )?;
     assert_eq!(preview["ready"], true);
     let installed: Value = serde_json::from_str(
         &installer
-            .plugins_pack("install", &args, &distribution, true)
+            .plugins_pack("install", &args, &distribution, true, &[])
             .await
             .context("installing the Agent's plugin pack")?,
     )?;
@@ -1974,7 +1974,14 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     };
     let pack: Value = serde_json::from_str(
         &installer
-            .documents("install", &args, &distribution, true, Default::default())
+            .documents(
+                "install",
+                &args,
+                &distribution,
+                true,
+                Default::default(),
+                &[],
+            )
             .await?,
     )?;
     let pack_child = pack["install"]["agents"]["worker"]

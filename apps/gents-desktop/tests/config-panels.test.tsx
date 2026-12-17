@@ -108,6 +108,7 @@ function harness() {
       error: null,
     }),
     saveSkillConfig: vi.fn().mockResolvedValue({}),
+    readSkillFile: vi.fn(),
     saveTaskConfig: vi.fn().mockResolvedValue({}),
     runTask: vi.fn().mockResolvedValue({ requestId: "request-a" }),
     saveScheduleConfig: vi.fn().mockResolvedValue({}),
@@ -2633,6 +2634,75 @@ describe("configuration panels", () => {
     await waitFor(() =>
       expect(api.saveSkillConfig).toHaveBeenCalledWith({
         document: expect.objectContaining({ instructions: "Run skill A" }),
+      }),
+    );
+  });
+
+  it("imports a skill file through the bridge's reader, saved with the rest of the form", async () => {
+    const user = userEvent.setup();
+    const { api, app } = harness();
+    const contents = "---\nname: release-notes\n---\n## Imported";
+    api.readSkillFile.mockResolvedValueOnce({
+      name: "release-notes",
+      description: "Drafts release notes",
+      instructions: "## Imported\n\nFollow the imported steps.",
+    });
+    renderIn(app, <SkillsPanel deployment={deployment} item="skill-a" />);
+    const file = screen.getByTestId("import-text-file");
+    await user.upload(
+      file,
+      new File([contents], "SKILL.md", { type: "text/markdown" }),
+    );
+    expect(api.readSkillFile).toHaveBeenCalledWith({ contents });
+    expect(
+      await screen.findByRole("heading", { name: "Imported" }),
+    ).toBeInTheDocument();
+    expect(api.saveSkillConfig).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.saveSkillConfig).toHaveBeenCalledWith({
+        document: expect.objectContaining({
+          name: "release-notes",
+          description: "Drafts release notes",
+          instructions: "## Imported\n\nFollow the imported steps.",
+        }),
+      }),
+    );
+
+    api.readSkillFile.mockRejectedValueOnce(
+      new Error("SKILL.md frontmatter is missing its closing --- delimiter"),
+    );
+    await user.upload(
+      file,
+      new File(["---\nname: x"], "broken.md", { type: "text/markdown" }),
+    );
+    expect(
+      await screen.findByText(
+        "Could not import broken.md: SKILL.md frontmatter is missing its closing --- delimiter",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("clears a skill's instructions, saved with the rest of the form", async () => {
+    const user = userEvent.setup();
+    const { api, app } = harness();
+    const withSkill = {
+      ...deployment,
+      skills: deployment.skills.map((s) => ({
+        ...s,
+        instructions: "## Steps\n\nRun skill A things.",
+      })),
+    };
+    renderIn(app, <SkillsPanel deployment={withSkill} item="skill-a" />);
+    const clear = screen.getByRole("button", { name: "Clear Instructions" });
+    await user.click(clear);
+    expect(screen.getByText("No instructions yet.")).toBeInTheDocument();
+    expect(clear).toBeDisabled();
+    expect(api.saveSkillConfig).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.saveSkillConfig).toHaveBeenCalledWith({
+        document: expect.objectContaining({ instructions: "" }),
       }),
     );
   });

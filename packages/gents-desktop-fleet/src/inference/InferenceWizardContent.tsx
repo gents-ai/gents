@@ -73,11 +73,17 @@ function ActiveStep({ setup }: { setup: InferenceSetupController }) {
     case "local":
       return (
         <LocalStep
+          backendName={setup.backendNameFor("Local server", setup.localUrl)}
           detection={setup.detection}
           model={setup.localModel}
-          profileName={setup.profileNameFor(setup.localModel, "Local server")}
+          profileName={setup.profileNameFor(
+            setup.localModel,
+            "Local server",
+            setup.localUrl,
+          )}
           submitting={setup.submitting}
           url={setup.localUrl}
+          onBackendNameChange={setup.setBackendName}
           onDetect={() => void setup.reprobeLocal()}
           onModelChange={setup.setLocalModel}
           onProfileNameChange={setup.setProfileName}
@@ -89,14 +95,17 @@ function ActiveStep({ setup }: { setup: InferenceSetupController }) {
       return (
         <CustomStep
           apiKey={setup.customKey}
+          backendName={setup.backendNameFor("Custom backend", setup.customUrl)}
           model={setup.customModel}
           profileName={setup.profileNameFor(
             setup.customModel,
             "Custom backend",
+            setup.customUrl,
           )}
           submitting={setup.submitting}
           url={setup.customUrl}
           onApiKeyChange={setup.setCustomKey}
+          onBackendNameChange={setup.setBackendName}
           onModelChange={setup.setCustomModel}
           onProfileNameChange={setup.setProfileName}
           onSubmit={() => void setup.submitCustom()}

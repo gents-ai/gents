@@ -213,6 +213,7 @@ inductive AgentError where
   | admissionActorMismatch
   | candidateIdentityMissing
   | candidateDoesNotResolve
+  | workspaceRootGrantRefused
   | passthrough
   deriving DecidableEq, Repr
 
@@ -223,6 +224,7 @@ def agentTargetRecovery : AgentError → Option NextCall
   | .defaultAgentDisabled | .agentMissing => some (NextCall.list "agent")
   | .missingAgentContext => some (NextCall.list "context")
   | .profileNotPublished => some (NextCall.list "profile")
+  | .workspaceRootGrantRefused => some (NextCall.list "workspace-root")
   | _ => none
 
 def agentRecovery (error : AgentError) (operation : AgentCreateOperation) : NextCall :=
@@ -361,6 +363,7 @@ inductive InferenceError where
   | accountOperation
   | existsBackend
   | existsProfile
+  | duplicateBackendName
   | missingBackend
   | missingProfile
   | idRequiredBackend
@@ -375,7 +378,7 @@ def inferenceRecovery (error : InferenceError) (document : InferenceDocument)
   | .rawCredential | .oauthAccount | .oauthPool | .localServerOnly | .startsEnabled =>
       NextCall.resourceHelp "backend"
   | .otherAccount | .otherPool | .accountOperation => NextCall.runVerb "backend" "accounts"
-  | .missingBackend => NextCall.list "backend"
+  | .missingBackend | .duplicateBackendName => NextCall.list "backend"
   | .missingProfile => NextCall.list "profile"
   | .existsBackend => NextCall.verbHelp "backend" "update"
   | .existsProfile => NextCall.verbHelp "profile" "update"

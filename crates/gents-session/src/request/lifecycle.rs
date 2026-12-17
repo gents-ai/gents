@@ -11,11 +11,12 @@ pub use client::{
     build_signed_client_request, build_signed_client_request_in_txn,
     build_signed_reserved_client_request, client_request_key, held_client_request,
     reconcile_client_request, reconcile_client_retry, reserve_goal_session, send_client_request,
-    send_client_retry, submit_client_request, submit_client_request_with_files, ClientRequestScope,
-    ClientSubmissionError, HeldClientRequest,
+    send_client_retry, send_client_retry_with_files, submit_client_request,
+    submit_client_request_with_files, ClientRequestScope, ClientSubmissionError, HeldClientRequest,
 };
 pub(crate) use client::{
-    recover_delegated_client_request_relationships_with_access, stage_pending_child_request_in_txn,
+    client_retry_key, recover_delegated_client_request_relationships_with_access,
+    stage_pending_child_request_in_txn,
 };
 #[cfg(feature = "embedded-node")]
 use std::sync::Arc;
@@ -44,6 +45,7 @@ pub use background_wake_recovery::{
 pub mod arrival_order;
 #[cfg(feature = "embedded-node")]
 pub mod claim;
+pub mod wake_eligibility;
 #[cfg(feature = "embedded-node")]
 pub(crate) use claim::supersede_pending_in_txn;
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
@@ -829,6 +831,7 @@ pub struct BackgroundWakeRedriveReport {
     pub coalesced: usize,
     pub ineligible: usize,
     pub failed: usize,
+    pub has_more_eligible: bool,
 }
 
 impl BackgroundWakeRedriveReport {

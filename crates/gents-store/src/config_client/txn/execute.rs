@@ -13,7 +13,10 @@ use serde_json::{json, Value};
 
 use super::apply_txn::TxnBackend;
 #[cfg(any(test, feature = "test-fixtures"))]
-use super::fault_injection::{after_successful_mutation_for_test, SUCCESSFUL_MUTATION_FAULT};
+use super::fault_injection::{
+    after_successful_mutation_for_test, operation_query_timeout_once_for_test,
+    SUCCESSFUL_MUTATION_FAULT,
+};
 #[cfg(feature = "embedded-node")]
 use super::native::execute_owned_native;
 
@@ -1539,6 +1542,16 @@ impl ConfigApplyTxn<'_> {
                         return Ok(replay.0.read(document, variables).await?);
                     }
                 }
+            }
+            #[cfg(any(test, feature = "test-fixtures"))]
+            if document.trim_start().starts_with("mutation")
+                && operation_query_timeout_once_for_test(self.operation)
+            {
+                return Err(ConfigClientError::EmbeddedGraphqlErrors {
+                    errors: vec![query::QueryResponseError::new(
+                        "query execution timed out after 30 seconds; raise or turn off the node's query timeout: api.query_timeout",
+                    )],
+                });
             }
             #[cfg(any(test, feature = "test-fixtures"))]
             if !document.trim_start().starts_with("mutation")

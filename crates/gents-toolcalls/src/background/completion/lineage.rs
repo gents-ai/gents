@@ -1,8 +1,9 @@
 use std::collections::VecDeque;
 
 use super::*;
-use crate::call::lifecycle::completion_delivery::owes_completion_delivery;
-use gents_protocol::background_completion::background_completion_notification_message_key;
+use gents_protocol::background_completion::{
+    background_completion_notification_message_key, owes_completion_delivery,
+};
 use gents_protocol::tool_call::ToolCallState;
 use gents_store::config_client::ConfigAccess;
 

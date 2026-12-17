@@ -344,10 +344,14 @@ async fn finish_inference_stream(
             .persist_received_partial_turn("persist errored assistant turn")
             .await
             .map_err(processor_failure)?;
+        let (profile_id, reasoning_effort, model_name) = in_flight_selection.profile_context();
         let error_reason = stream_failure_reason(
             &error.to_string(),
             error.cause(),
             in_flight_selection.max_turns_provenance(),
+            profile_id.as_deref(),
+            reasoning_effort,
+            &model_name,
         );
         match error.loop_verdict() {
             Some((gents_loop::error::LoopVerdict::BackendUnavailable, _)) => {

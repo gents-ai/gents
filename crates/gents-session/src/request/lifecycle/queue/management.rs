@@ -938,9 +938,9 @@ pub async fn apply_pending_user_edit_in_txn(
             supersede_pending_mutation(
                 old_id,
                 node_did,
-                &receipt.request_ids[index],
-                new_id,
+                Some((&receipt.request_ids[index], new_id)),
                 REPLACED_REASON,
+                None,
             )?
         } else {
             let transition =

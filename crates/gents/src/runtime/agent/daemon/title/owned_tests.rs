@@ -1361,6 +1361,7 @@ impl TitleFixture {
             generation: 1,
             node: None,
             local_did: String::new(),
+            workspace_root_revision: None,
             default_agent_did: self.agent_config.agent_did.clone(),
             tool_configs: if include_agents {
                 rapidhash::RapidHashMap::from_iter([(

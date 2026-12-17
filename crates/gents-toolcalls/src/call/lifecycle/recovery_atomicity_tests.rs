@@ -236,7 +236,16 @@ async fn exercise_running_tool_recovery(lose_receipt: bool) {
     };
     let (notices, wakes) = obligations().await;
     assert_eq!(notices.len(), 1);
-    assert_eq!(wakes.len(), 1);
+    assert_eq!(wakes.len(), 0);
+    assert_eq!(
+        settled["AgentToolCall"][0]["status"],
+        gents_protocol::background_completion::CompletionDelivery::SettledWithoutWake {
+            reason:
+                gents_session::request::lifecycle::wake_eligibility::WakeSkipReason::ParentFailed
+                    .settlement_reason(),
+        }
+        .render()
+    );
 
     let (replay, mutations) =
         ConfigApplyTxn::with_successful_mutation_failure_at(None, recover()).await;

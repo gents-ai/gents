@@ -35,9 +35,9 @@ def restartDispositionCase
   , notificationReason :=
       row.notification.map RestartNotificationObligation.notificationReason
   , queueSource :=
-      row.notification.map RestartNotificationObligation.queueSource
+      row.notification.bind RestartNotificationObligation.queueSource
   , queueKeyPrefix :=
-      row.notification.map RestartNotificationObligation.queueKeyPrefix
+      row.notification.bind RestartNotificationObligation.queueKeyPrefix
   , theoremName := theoremName
   }
 
@@ -153,8 +153,8 @@ theorem restartDispositionCases_notifications_pinned :
         )
       , ("restart_native_background_exited_process_lost"
         , some "process_lost"
-        , some "background_completion"
-        , some "background_completion:"
+        , none
+        , none
         )
       , ("restart_native_background_deadline_expired_times_out"
         , some "deadline_exceeded"
@@ -163,13 +163,13 @@ theorem restartDispositionCases_notifications_pinned :
         )
       , ("restart_native_background_interrupted_parent_lost_on_restart"
         , some "interrupted_on_restart"
-        , some "background_completion"
-        , some "background_completion:"
+        , none
+        , none
         )
       , ("restart_native_background_terminal_parent_lost_on_restart"
         , some "interrupted_on_restart"
-        , some "background_completion"
-        , some "background_completion:"
+        , none
+        , none
         ) ] := by
   native_decide
 

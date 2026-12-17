@@ -103,6 +103,9 @@ export function createLocalServer({ api, store, client }: LocalServerParams) {
       get status() {
         return Boolean(api.managedServerStatus);
       },
+      get enroll() {
+        return Boolean(api.enrollManagedServer);
+      },
       get start() {
         return Boolean(api.startManagedServer);
       },

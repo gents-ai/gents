@@ -101,6 +101,7 @@ const COMMANDS: &[&str] = &[
     "desktop_agent_identity_provision",
     "desktop_skill_save",
     "desktop_skill_delete",
+    "desktop_skill_file_read",
     "desktop_task_delete",
     "desktop_schedule_delete",
     "desktop_trigger_delete",

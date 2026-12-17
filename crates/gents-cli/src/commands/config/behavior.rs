@@ -876,14 +876,9 @@ mod tests {
   },
   "agent_did": "<CREATED>",
   "committed": true,
-  "host_root_access": {
-    "answer": "Saved, but <CREATED> cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot <ROOT>. Until then the runtime cannot load its tools and reports the agent unavailable.",
-    "how_to_proceed": "Keep these Tools and give the User user_command and target_guidance to run it from their own client; no config or policy call, and no change to your own Tools, can grant it.",
-    "published_root": "<ROOT>",
-    "state": "waiting_for_user",
-    "target_guidance": "Add --home with this node's home when running against a node other than your default one.",
-    "user_command": "gents config workspace-root grant-reader --path <ROOT> --agent-did <CREATED>"
-  },
+  "granted_workspace_roots": [
+    "<ROOT>"
+  ],
   "make_default": false,
   "operation": "create"
 }
@@ -900,14 +895,9 @@ mod tests {
   },
   "agent_did": "<CLONED>",
   "committed": true,
-  "host_root_access": {
-    "answer": "Saved, but <CLONED> cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot <ROOT>. Until then the runtime cannot load its tools and reports the agent unavailable.",
-    "how_to_proceed": "Keep these Tools and give the User user_command and target_guidance to run it from their own client; no config or policy call, and no change to your own Tools, can grant it.",
-    "published_root": "<ROOT>",
-    "state": "waiting_for_user",
-    "target_guidance": "Add --home with this node's home when running against a node other than your default one.",
-    "user_command": "gents config workspace-root grant-reader --path <ROOT> --agent-did <CLONED>"
-  },
+  "granted_workspace_roots": [
+    "<ROOT>"
+  ],
   "make_default": false,
   "memory": {
     "carry_call": "memory carry from_agent=<CREATED>"

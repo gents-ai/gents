@@ -337,6 +337,35 @@ theorem deferred_request_retries_under_newer_generation (generation : Generation
     retriesDeferred generation (generation + 1) = true := by
   simp [retriesDeferred]
 
+/-- Before rejecting a request against an active snapshot where the target agent is
+`unavailable` (`workspace_root_reader_missing`) or `unassigned`, the router checks the
+live store. A committed `workspace-root grant-reader` advances `Node.workspace_root_revision`
+and a committed `agent create` writes an enabled `Agent` before the control watcher
+finishes its debounce and activates the replacement generation. Deferring until a newer
+generation is active ensures a grant or create takes effect for the immediately next
+request without failing on stale watcher state (gents#4842). -/
+inductive StaleRefusalAdmission where
+  | reject | awaitNewerGeneration
+  deriving DecidableEq, Repr
+
+def workspaceRootUnavailableAdmission (revisionCurrent : Bool) : StaleRefusalAdmission :=
+  if revisionCurrent then .reject else .awaitNewerGeneration
+
+def unassignedAgentAdmission (enabledInStore : Bool) : StaleRefusalAdmission :=
+  if enabledInStore then .awaitNewerGeneration else .reject
+
+theorem current_workspace_root_revision_rejects :
+    workspaceRootUnavailableAdmission true = .reject := rfl
+
+theorem stale_workspace_root_revision_awaits_newer_generation :
+    workspaceRootUnavailableAdmission false = .awaitNewerGeneration := rfl
+
+theorem absent_unassigned_agent_rejects :
+    unassignedAgentAdmission false = .reject := rfl
+
+theorem present_unassigned_agent_awaits_newer_generation :
+    unassignedAgentAdmission true = .awaitNewerGeneration := rfl
+
 
 def effectiveDispatchers (s : RuntimeState) : Finset AgentDid :=
   s.active.dispatchers \ s.startupDemoted

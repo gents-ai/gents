@@ -226,6 +226,7 @@ pub async fn drive_generated_turn_input(
                         "compacted prompt",
                     ))],
                     reduction_key: "folded-first-turn".to_string(),
+                    adopted_reduction_keys: Vec::new(),
                     commit: TurnReductionCommit::new(|| async { Ok(()) }),
                 })
             })

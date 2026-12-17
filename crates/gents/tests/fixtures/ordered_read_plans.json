@@ -206,26 +206,34 @@
     "read": {
       "path": "crates/gents-session/src/request/lifecycle/claim.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: { $GENTS_scope$, request_doc_id: { _ne: null }, message_key: { _ge: \"background-completion-notification:\", _lt: \"background-completion-notification;\" }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+      "arguments": "filter: { $GENTS_scope$, request_doc_id: { _ne: null }, message_key: { _ge: \"$GENTS_key_ge$\", _lt: \"$GENTS_key_lt$\" }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
     },
     "bindings": [
       {
         "scope": "@session",
+        "key_ge": "background-completion-notification:",
+        "key_lt": "background-completion-notification;",
         "seek": "",
         "limit": "65"
       },
       {
         "scope": "@session",
+        "key_ge": "background-completion-notification:",
+        "key_lt": "background-completion-notification;",
         "seek": ", _docID: { _nin: [\"probe\"] }",
         "limit": "65"
       },
       {
         "scope": "@session-absent",
+        "key_ge": "background-completion-notification:",
+        "key_lt": "background-completion-notification;",
         "seek": "",
         "limit": "65"
       },
       {
         "scope": "@session-absent",
+        "key_ge": "background-completion-notification:",
+        "key_lt": "background-completion-notification;",
         "seek": ", _docID: { _nin: [\"probe\"] }",
         "limit": "65"
       }
