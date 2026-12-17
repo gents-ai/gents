@@ -2474,6 +2474,9 @@ def node_prerequisites():
     }
 
 
+LEAN_PREREQUISITE = "Lean (install elan and use the repository toolchain)"
+NEXTEST_PREREQUISITE = "cargo nextest (cargo install cargo-nextest --locked)"
+
 DIRECT_JOBS = {
     "fmt": (run_fmt, {"cargo fmt": (("cargo", "fmt", "--version"),)}),
     "lint": (run_lint, {
@@ -2481,7 +2484,9 @@ DIRECT_JOBS = {
         "cargo clippy": (("cargo", "clippy", "--version"),),
     }),
     "lint-variants": (run_lint_variants, {}),
-    "contract": (run_contract, {}),
+    "contract": (run_contract, {
+        "Python 3.10+": (("python3", "--version"), r"^Python 3\.(\d+)", 10),
+    }),
     "notary-control": (lambda _selection: run_notary_control(), {}),
 }
 
@@ -2491,12 +2496,11 @@ def local_prerequisites(selection, job):
     if job in TS_JOBS or (job == "contract" and selection["contract"].get("ts_lean")):
         tools.update(node_prerequisites())
     if job == "contract" or job.startswith(("build:", "test:")):
-        lake = os.environ.get("LAKE", "lake")
-        tools["Lean (install elan and use the repository toolchain)"] = ((lake, "--version"), None, None, ROOT / PROOFS)
-        tools["Python 3.10+"] = (("python3", "--version"), r"^Python 3\.(\d+)", 10)
-    if job.startswith(("build:", "shard:")) or job == f"test:{NATIVE}":
-        tools["cargo nextest (cargo install cargo-nextest --locked)"] = (
-            ("cargo", "nextest", "--version"),)
+        tools[LEAN_PREREQUISITE] = (("lake", "--version"), None, None, ROOT / PROOFS)
+    if job == "contract" and (lake := os.environ.get("LAKE", "lake")) != "lake":
+        tools[f"LAKE ({lake})"] = ((lake, "--version"), None, None, ROOT / PROOFS)
+    if job.startswith(("build:", "shard:")) or job in {f"test:{NATIVE}", f"test:{MACOS_ONLY}"}:
+        tools[NEXTEST_PREREQUISITE] = (("cargo", "nextest", "--version"),)
     if job == "lint-variants":
         variants = {entry["variant"] for entry in selection.get("lint_variants", [])}
         if variants & {"live-e2e", "vera-cli", "wasi"}:
@@ -2529,6 +2533,11 @@ def missing_local_prerequisites(selection):
                   if not available(*probe)]
         if absent:
             missing[job] = absent
+    for job in selection["jobs"]:
+        if job.startswith("shard:"):
+            build_job = f"build:{job.split(':', 2)[1]}"
+            if build_job in missing:
+                missing[job] = list(dict.fromkeys([*missing.get(job, []), *missing[build_job]]))
     return missing
 
 

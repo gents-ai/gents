@@ -42,7 +42,7 @@ def groups(selection):
 
 
 class LocalPrerequisitePreflight(unittest.TestCase):
-    def fake_tools(self, directory):
+    def fake_tools(self, directory, **overrides):
         tools = {
             "node": "echo v22.0.0",
             "python3": "echo 'Python 3.9.6'",
@@ -50,7 +50,10 @@ class LocalPrerequisitePreflight(unittest.TestCase):
             "cargo": '[ "$1" = fmt ]',
             "rustup": "echo x86_64-unknown-linux-gnu",
         }
+        tools.update(overrides)
         for name, command in tools.items():
+            if command is None:
+                continue
             path = Path(directory) / name
             path.write_text(f"#!/bin/sh\n{command}\n")
             path.chmod(0o755)
@@ -67,9 +70,66 @@ class LocalPrerequisitePreflight(unittest.TestCase):
                 self.assertEqual(gate.missing_local_prerequisites(selection), {
                     "lint": ["cargo hakari (cargo install cargo-hakari)", "cargo clippy"],
                     "lint-variants": ["cargo", "wasm32-wasip1 (rustup target add wasm32-wasip1)"],
-                    "contract": ["npm", "Python 3.10+"],
+                    "contract": ["Python 3.10+", "npm"],
                     "ts-unit": ["npm"],
                 })
+
+    def test_macos_only_requires_nextest_and_tests_skip_python_check(self):
+        selection = {"jobs": ["test:macos-only", "test:foundation"]}
+        with tempfile.TemporaryDirectory() as directory:
+            self.fake_tools(directory)
+            with mock.patch.dict(os.environ, {"PATH": directory}):
+                self.assertEqual(gate.missing_local_prerequisites(selection), {
+                    "test:macos-only": [gate.NEXTEST_PREREQUISITE],
+                })
+
+    def test_lean_probe_checks_lake_executable_called_by_loader(self):
+        selection = {
+            "jobs": ["contract", "build:portable", "test:foundation"],
+            "contract": {},
+        }
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as alt:
+            custom_lake = Path(alt) / "custom-lake"
+            custom_lake.write_text("#!/bin/sh\ntest -f lean-toolchain && echo 'Lake version 5'\n")
+            custom_lake.chmod(0o755)
+            self.fake_tools(directory, lake=None, python3="echo 'Python 3.12.0'", cargo='[ "$1" = nextest ]')
+            with mock.patch.dict(os.environ, {"PATH": directory, "LAKE": str(custom_lake)}):
+                self.assertEqual(gate.missing_local_prerequisites(selection), {
+                    "contract": [gate.LEAN_PREREQUISITE],
+                    "build:portable": [gate.LEAN_PREREQUISITE],
+                    "test:foundation": [gate.LEAN_PREREQUISITE],
+                })
+        with tempfile.TemporaryDirectory() as directory:
+            self.fake_tools(directory, python3="echo 'Python 3.12.0'", cargo='[ "$1" = nextest ]')
+            missing_lake = str(Path(directory) / "no-such-lake")
+            with mock.patch.dict(os.environ, {"PATH": directory, "LAKE": missing_lake}):
+                self.assertEqual(gate.missing_local_prerequisites(selection), {
+                    "contract": [f"LAKE ({missing_lake})"],
+                })
+
+    def test_skip_missing_skips_portable_shards_when_build_is_skipped(self):
+        for shard_job in ("shard:portable", "shard:portable:1"):
+            selection = {"jobs": ["build:portable", shard_job]}
+            with self.subTest(shard_job=shard_job), tempfile.TemporaryDirectory() as directory:
+                self.fake_tools(directory, lake=None, cargo='[ "$1" = nextest ]')
+                with contextlib.ExitStack() as stack:
+                    for patch in (
+                        mock.patch.dict(os.environ, {"PATH": directory}),
+                        mock.patch.object(sys, "platform", "linux"),
+                        mock.patch.object(sys, "argv", ["gate.py", "all", "--skip-missing"]),
+                        mock.patch.object(gate, "resolve_plan", return_value=selection),
+                        mock.patch.object(gate, "results", []),
+                        mock.patch.object(gate, "report", return_value=True),
+                    ):
+                        stack.enter_context(patch)
+                    run = stack.enter_context(mock.patch.object(gate, "run"))
+                    gate.main()
+                    run.assert_not_called()
+                    expected_verdict = f"skipped: missing {gate.LEAN_PREREQUISITE}"
+                    self.assertEqual(gate.results, [
+                        ("build:portable", expected_verdict, "", 0),
+                        (shard_job, expected_verdict, "", 0),
+                    ])
 
     def test_all_stops_before_dispatch_or_skips_only_jobs_missing_tools(self):
         selection = {"jobs": ["fmt", "ts-unit"]}
