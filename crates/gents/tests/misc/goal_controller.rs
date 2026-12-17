@@ -510,8 +510,8 @@ async fn assert_exhausted_budget_after_terminal_request_materializes_wrapup_not_
         let requests = data["AgentRequest"].as_array().unwrap();
         assert_eq!(
             requests.len(),
-            3,
-            "expected the parent, the Goal wrapup and one completion wake; observed={data}"
+            2,
+            "expected the failed/dead parent and the Goal wrapup with no completion wake; observed={data}"
         );
         let goal_requests = requests
             .iter()
@@ -528,10 +528,9 @@ async fn assert_exhausted_budget_after_terminal_request_materializes_wrapup_not_
                 row["request_id"] != parent && row["_docID"] != goal_requests[0]["_docID"]
             })
             .collect::<Vec<_>>();
-        assert_eq!(
-            wakes.len(),
-            1,
-            "besides the parent and the Goal wrapup, only the completion wake exists: {requests:?}"
+        assert!(
+            wakes.is_empty(),
+            "a failed or dead parent must settle background completion without a wake: {requests:?}"
         );
         let wrapup = goal_requests[0];
         assert_eq!(
@@ -555,7 +554,7 @@ async fn assert_exhausted_budget_after_terminal_request_materializes_wrapup_not_
             }
         }
         assert_eq!(completions.len(), 1);
-        assert_eq!(completions[0].0["request_doc_id"], wakes[0]["_docID"]);
+        assert_eq!(completions[0].0["request_doc_id"], parent_doc);
         let background_rows = data["AgentToolCall"]
             .as_array()
             .unwrap()
@@ -579,7 +578,7 @@ async fn assert_exhausted_budget_after_terminal_request_materializes_wrapup_not_
             Some(GoalStatus::BudgetLimited),
             "the runtime's sole GoalSource owns the budget decision after {terminal}"
         );
-        runtime.shutdown().await;
+        runtime.crash().await;
         assert_eq!(goal.tokens_used, Some(expected_usage), "{terminal}");
         assert_eq!(goal.wrapup_requested, Some(true), "{terminal}");
         assert!(!goal.wrapup_completed.unwrap_or(false), "{terminal}");
