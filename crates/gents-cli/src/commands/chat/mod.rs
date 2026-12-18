@@ -1,11 +1,13 @@
 mod approvals;
 pub(crate) mod streaming;
 
+use std::future::Future;
 use std::path::Path;
 
 use anyhow::{bail, Result};
 use gents_protocol::operations::request::{
-    DeliveryChoice, MessageSendInput, RequestOperationError, RequestReceipt, RequestWaitInput,
+    DeliveryChoice, MessageSendInput, RequestInterruptInput, RequestOperationError, RequestReceipt,
+    RequestWaitInput,
 };
 use gents_protocol::request_input::RequestInput;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
@@ -29,6 +31,7 @@ pub(crate) struct PrintReply<'a> {
     pub(crate) agent_did: Option<&'a str>,
     pub(crate) session: Option<&'a str>,
     pub(crate) message: &'a str,
+    pub(crate) detach: bool,
     pub(crate) max_turns: Option<u32>,
     pub(crate) steer: bool,
     pub(crate) unrestricted_run: bool,
@@ -46,6 +49,7 @@ pub(crate) async fn print_reply(request: PrintReply<'_>) -> Result<()> {
         agent_did,
         session,
         message,
+        detach,
         max_turns,
         steer,
         unrestricted_run,
@@ -74,6 +78,16 @@ pub(crate) async fn print_reply(request: PrintReply<'_>) -> Result<()> {
     )
     .await
     .map_err(|error| send_error(home, error))?;
+    if detach {
+        eprintln!(
+            "Request {} is running in session {}.\nFollow it with `gents utils debug response wait {} --home {}`",
+            receipt.request_id,
+            receipt.session_id,
+            receipt.request_id,
+            crate::shell_word(home),
+        );
+        return Ok(());
+    }
     let envelope = wait_for_reply(home, &access, &receipt).await?;
     if let Some(reason) = envelope
         .request
@@ -147,8 +161,25 @@ impl WaitStopped {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum PrintWaitError {
+    #[error(transparent)]
+    Stopped(#[from] WaitStopped),
+    #[error("Interrupted request {request_id} in session {session_id}; the node acknowledged it.")]
+    Interrupted {
+        request_id: String,
+        session_id: String,
+    },
+}
+
 pub(crate) fn wait_stopped_exit_code(error: &(dyn std::error::Error + 'static)) -> Option<i32> {
     gents_protocol::error_chain::find_map_source(error, |cause| {
+        if let Some(error) = gents_protocol::error_chain::as_owner::<PrintWaitError>(cause) {
+            return Some(match error {
+                PrintWaitError::Interrupted { .. } => 130,
+                PrintWaitError::Stopped(_) => 4,
+            });
+        }
         gents_protocol::error_chain::as_owner::<WaitStopped>(cause).map(|_| 4)
     })
 }
@@ -157,28 +188,125 @@ async fn wait_for_reply(
     home: &Path,
     access: &ConfigAccess,
     receipt: &RequestReceipt,
-) -> Result<RequestOutputEnvelope, WaitStopped> {
+) -> Result<RequestOutputEnvelope, PrintWaitError> {
+    wait_for_reply_until(home, access, receipt, wait_for_interrupt()).await
+}
+
+async fn wait_for_reply_until<F>(
+    home: &Path,
+    access: &ConfigAccess,
+    receipt: &RequestReceipt,
+    interrupt: F,
+) -> Result<RequestOutputEnvelope, PrintWaitError>
+where
+    F: Future<Output = ()>,
+{
     let input = RequestWaitInput {
         request: request_ref(&receipt.node_did, &receipt.request_id),
         timeout_secs: PRINT_TIMEOUT_SECS,
         poll_secs: PRINT_POLL_SECS,
     };
     let mut state = None;
-    let result = gents_session::operations::request::wait(access, input, &mut state, || {
-        deny_pending_approvals(home, &receipt.session_id)
-    })
-    .await;
-    let stopped = |reason| {
-        WaitStopped::new(
-            home,
-            &receipt.request_id,
-            &receipt.session_id,
-            state,
-            reason,
-        )
-    };
-    let (row, output) = result.map_err(|error| stopped(wait_reason(&error)))?;
-    request_output_envelope(&row, output).map_err(|_| stopped("the reply could not be decoded"))
+    let mut interrupt = std::pin::pin!(interrupt);
+    let mut was_interrupted = false;
+    loop {
+        let wait =
+            gents_session::operations::request::wait(access, input.clone(), &mut state, || {
+                deny_pending_approvals(home, &receipt.session_id)
+            });
+        let result = if was_interrupted {
+            wait.await
+        } else {
+            nuclei::select! {
+                result = wait => result,
+                _ = &mut interrupt => {
+                    was_interrupted = true;
+                    let request = request_ref(&receipt.node_did, &receipt.request_id);
+                    gents::operations::request::interrupt(access, RequestInterruptInput { request })
+                        .await
+                        .map_err(|error| {
+                            stopped_wait(home, receipt, state, wait_reason(&error))
+                        })?;
+                    let row = gents_session::operations::request::get(
+                        access,
+                        &request_ref(&receipt.node_did, &receipt.request_id),
+                    )
+                    .await
+                    .map_err(|error| {
+                        stopped_wait(home, receipt, state, wait_reason(&error))
+                    })?;
+                    if row.lifecycle_state.is_some_and(|state| state.is_terminal()) {
+                        return Err(PrintWaitError::Interrupted {
+                            request_id: receipt.request_id.clone(),
+                            session_id: receipt.session_id.clone(),
+                        });
+                    }
+                    continue;
+                }
+            }
+        };
+        if was_interrupted {
+            if let Err(error) = result {
+                let terminal = gents_session::operations::request::get(
+                    access,
+                    &request_ref(&receipt.node_did, &receipt.request_id),
+                )
+                .await
+                .ok()
+                .and_then(|row| row.lifecycle_state)
+                .is_some_and(RequestLifecycleState::is_terminal);
+                if !terminal {
+                    return Err(stopped_wait(home, receipt, state, wait_reason(&error)));
+                }
+            }
+            return Err(PrintWaitError::Interrupted {
+                request_id: receipt.request_id.clone(),
+                session_id: receipt.session_id.clone(),
+            });
+        }
+        let (row, output) =
+            result.map_err(|error| stopped_wait(home, receipt, state, wait_reason(&error)))?;
+        return request_output_envelope(&row, output)
+            .map_err(|_| stopped_wait(home, receipt, state, "the reply could not be decoded"));
+    }
+}
+
+fn stopped_wait(
+    home: &Path,
+    receipt: &RequestReceipt,
+    state: Option<RequestLifecycleState>,
+    reason: &'static str,
+) -> PrintWaitError {
+    PrintWaitError::Stopped(WaitStopped::new(
+        home,
+        &receipt.request_id,
+        &receipt.session_id,
+        state,
+        reason,
+    ))
+}
+
+async fn wait_for_interrupt() {
+    #[cfg(unix)]
+    {
+        use nuclei::signal::unix::{signal, SignalKind};
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                nuclei::select! {
+                    _ = nuclei::signal::ctrl_c() => {}
+                    _ = terminate.recv() => {}
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "failed to install SIGTERM handler; waiting for Ctrl-C");
+                let _ = nuclei::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = nuclei::signal::ctrl_c().await;
+    }
 }
 
 /// A turn refused because its agent has no model that answers is fixed in the shell, which
@@ -336,6 +464,52 @@ mod tests {
             assert!(diagnostic.contains(text), "{diagnostic}");
         }
         assert!(!diagnostic.contains("gents init"));
+        home.store.node.shutdown().await.unwrap();
+    }
+
+    #[nuclei::test]
+    async fn a_signal_interrupts_the_request_and_waits_for_acknowledgement() {
+        let home = gents_documents::test_support::SignedHome::start(
+            "print-interrupt",
+            gents_session::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let agent = gents_inference::test_support::default_agent(&home).await;
+        let receipt = gents_session::operations::request::send(
+            &home.user_access,
+            &home.user,
+            super::MessageSendInput {
+                node_did: home.node_did().to_owned(),
+                session_id: Some("print-interrupt-session".into()),
+                request_id: Some("print-interrupt-request".into()),
+                agent_did: Some(agent.agent_did),
+                content: "one turn".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let error = nuclei::time::timeout(
+            gents_store::test_support::STALL_CEILING,
+            super::wait_for_reply_until(home.path(), &home.user_access, &receipt, async {}),
+        )
+        .await
+        .expect("the interrupt must be acknowledged before the stall ceiling")
+        .unwrap_err();
+
+        assert!(matches!(error, super::PrintWaitError::Interrupted { .. }));
+        assert_eq!(crate::wait_stopped_exit_code(&error), Some(130));
+        let row = gents_session::operations::request::get(
+            &home.user_access,
+            &super::request_ref(&receipt.node_did, &receipt.request_id),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            row.lifecycle_state,
+            Some(gents_protocol::request_lifecycle::RequestLifecycleState::Interrupted)
+        );
         home.store.node.shutdown().await.unwrap();
     }
 

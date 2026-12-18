@@ -164,9 +164,12 @@ pub(crate) struct Cli {
     /// Agent to open or message instead of the node's default. See `gents config agent list`.
     #[arg(long, value_name = "AGENT_DID", value_parser = parse_agent_did)]
     pub(crate) agent: Option<String>,
-    /// Send MESSAGE and print the reply. Exit 4 means the message was sent but the wait stopped. Follow the printed request ID to avoid sending it twice.
+    /// Send MESSAGE and print the reply. SIGINT or SIGTERM interrupts the request; exit 130 means the interrupt was acknowledged. Exit 4 means the message was sent but the wait stopped. Follow the printed request ID to avoid sending it twice.
     #[arg(short = 'p', long = "print", value_name = "MESSAGE", value_parser = parse_message)]
     pub(crate) print: Option<String>,
+    /// Send MESSAGE and return without waiting for the reply
+    #[arg(long, requires = "print", conflicts_with = "steer")]
+    pub(crate) detach: bool,
     /// Turns this run may take. Lower than the agent's ceiling; a higher value is clamped to it.
     #[arg(long = "max-turns", value_name = "TURNS", value_parser = parse_max_turns, requires = "print")]
     pub(crate) max_turns: Option<u32>,
