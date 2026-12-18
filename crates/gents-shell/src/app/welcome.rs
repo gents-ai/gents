@@ -1,7 +1,8 @@
 use ratatui::text::Span;
 
 use super::markdown::{Look, Marks};
-use super::App;
+use super::transcript::clip;
+use super::{App, UNAVAILABLE_REASON_COLUMNS};
 use crate::draw::logo::MARK;
 use crate::draw::status;
 use crate::layout::{HEADER_FULL_W, NARROW_W, SHORT_H};
@@ -67,7 +68,9 @@ fn standing(agent: &Agent, with_account: bool) -> Parts {
                 Tone::Warn,
             )]
         }
-        Readiness::Unavailable(why) => vec![part(why, Tone::Warn)],
+        Readiness::Unavailable(why) => {
+            vec![part(&clip(why, UNAVAILABLE_REASON_COLUMNS), Tone::Warn)]
+        }
     }
 }
 
@@ -137,11 +140,11 @@ impl App {
                 rows.push(row(vec![part(&fix, Tone::Plain)]));
             }
         } else {
-            rows.push(row(vec![
-                part(SWITCH, Tone::Label),
-                part("tab", Tone::Plain),
-                part(" switches it.", Tone::Label),
-            ]));
+            let mut switches = vec![part(SWITCH, Tone::Label)];
+            if tab.session.is_none() {
+                switches.extend([part("tab", Tone::Plain), part(" switches it.", Tone::Label)]);
+            }
+            rows.push(row(switches));
         }
         rows.push(blank());
         rows

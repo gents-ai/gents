@@ -283,7 +283,7 @@ mod tests {
         assert_ne!(cell_bg(&app, "src/cli/args", 7), theme::MARKER);
         assert_ne!(cell_bg(&app, "M cli/args.rs", 6), theme::MARKER);
 
-        for (key, current) in [("n", 1), ("n", 0), ("N", 1), ("N", 0)] {
+        for (key, current) in [("n", 1), ("n", 2), ("n", 0), ("N", 2), ("N", 1), ("N", 0)] {
             press(&mut app, key);
             assert_eq!(app.search.as_ref().unwrap().current, current, "{key}");
         }
@@ -295,20 +295,37 @@ mod tests {
 
     #[test]
     fn the_current_match_stands_out() {
+        use crate::testing::line;
         let mut app = App::new(Vim, 132, 36);
         session_tab(&mut app);
+        app.tabs[0].lines = vec![
+            line("first needle", Tone::Reply),
+            line("", Tone::Plain),
+            line("second needle", Tone::Reply),
+        ];
         press(&mut app, "/");
-        type_text(&mut app, "args");
+        type_text(&mut app, "needle");
         press(&mut app, "enter");
-        let modifier = |app: &App, row| {
-            let (_, column) = find(&screen(app)[row..], "args").expect("a match");
-            buffer(app)[(column, row as u16)].modifier
+        let found = |app: &App| {
+            screen(app)
+                .iter()
+                .enumerate()
+                .filter_map(|(row, shown)| {
+                    let byte = shown.find("needle")?;
+                    let column = shown[..byte].chars().count() as u16;
+                    Some((row as u16, column))
+                })
+                .take(2)
+                .collect::<Vec<_>>()
         };
-        let (first, second) = (modifier(&app, 10), modifier(&app, 15));
+        let at = found(&app);
+        assert_eq!(at.len(), 2, "{at:?}");
+        let modifier = |app: &App, (row, column): (u16, u16)| buffer(app)[(column, row)].modifier;
+        let (first, second) = (modifier(&app, at[0]), modifier(&app, at[1]));
         assert_ne!(first, second);
         press(&mut app, "n");
-        assert_eq!(modifier(&app, 10), second);
-        assert_eq!(modifier(&app, 15), first);
+        assert_eq!(modifier(&app, at[0]), second);
+        assert_eq!(modifier(&app, at[1]), first);
     }
 
     #[test]
@@ -673,6 +690,34 @@ mod tests {
         }
         assert_ne!(buf[(x + 3, row)].bg, theme::MARKER);
         assert_ne!(buf[(x - 1, row)].bg, theme::MARKER);
+    }
+
+    #[test]
+    fn a_match_that_runs_past_a_cut_session_title_never_lights_its_ellipsis() {
+        let mut app = App::new(Vim, 200, 40);
+        app.sessions.push(Session {
+            id: "long".to_string(),
+            agent: "Engineer".to_string(),
+            name: "Investigate why the login redirect fails on mobile Safari".to_string(),
+            tab: "long".to_string(),
+            day: Day::Today,
+            state: SessionState::Idle,
+        });
+        press(&mut app, "esc ctrl-w h /");
+        type_text(&mut app, "why the login");
+        assert_eq!(
+            matches(&app.search_lines(Pane::Sessions), "why the login").len(),
+            1
+        );
+        let s = screen(&app);
+        let (row, _) = find(&s, "why").expect("the title's row");
+        let ellipsis = s[usize::from(row)]
+            .chars()
+            .position(|c| c == '…')
+            .expect("the clipped title") as u16;
+        let cell = &buffer(&app)[(ellipsis, row)];
+        assert_ne!(cell.bg, theme::MARKER);
+        assert!(!cell.modifier.contains(ratatui::style::Modifier::UNDERLINED));
     }
 
     #[test]

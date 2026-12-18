@@ -139,11 +139,22 @@ fn draw_search(app: &App, search: &Search, has_keys: bool, buf: &mut Buffer) {
     let lines = app.search_lines(search.pane);
     let found = matches(&lines, search.query.text());
     // A closed run shows its first line clipped: a match the clip hides has no cells to light.
-    let shown: Option<Vec<String>> = matches!(search.pane, Pane::Agent).then(|| {
-        let rows = app.conversation_rows(rows.width).into_iter();
-        rows.map(|(row, _)| row).collect()
-    });
     let visible = app.visible_rows(search.pane, rows);
+    let shown: Option<Vec<String>> = match search.pane {
+        Pane::Agent => Some(
+            app.conversation_rows(rows.width)
+                .into_iter()
+                .map(|(row, _)| row)
+                .collect(),
+        ),
+        Pane::Sessions => Some(
+            list::clipped(&lines, visible.width)
+                .into_iter()
+                .map(|line| line.text)
+                .collect(),
+        ),
+        _ => None,
+    };
     let visible = match search.pane {
         Pane::Agent => app.pinned(visible).1,
         _ => visible,

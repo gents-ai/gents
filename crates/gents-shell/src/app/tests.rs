@@ -5711,6 +5711,29 @@ fn returning_welcome_has_the_hint_instead_of_try() {
 }
 
 #[test]
+fn a_bound_welcome_session_drops_the_agent_switch_hint() {
+    let mut app = App::new(Regular, 132, 36);
+    app.tabs[0].session = Some("s1".to_string());
+    let s = screen(&app);
+    assert!(shows_words(&s, "Messages go to the agent picked above."));
+    assert_eq!(find(&s, "tab switches it."), None);
+}
+
+#[test]
+fn a_long_unavailable_reason_keeps_the_welcome_columns_aligned() {
+    let mut app = first_run();
+    let long = format!("cannot run because {} and the rest", "x".repeat(100));
+    app.agents[1].ready = Readiness::Unavailable(long.clone());
+    let s = screen(&app);
+    let clipped = crate::app::transcript::clip(&long, UNAVAILABLE_REASON_COLUMNS);
+    assert!(shows_words(&s, &clipped), "{s:#?}");
+    assert!(!shows_words(&s, &long), "{s:#?}");
+    let code = find(&s, "writes and changes code").expect("Engineer's role");
+    let review = find(&s, "reviews what Engineer changes").expect("Reviewer's role");
+    assert_eq!(code.1, review.1, "both roles start in the same column");
+}
+
+#[test]
 fn the_welcome_marks_the_first_ready_agent() {
     let mut app = first_run();
     app.agents.swap(0, 2);

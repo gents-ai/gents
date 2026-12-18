@@ -25,7 +25,8 @@ use gents_protocol::tool_names::{
     is_agent_new_call, is_process_spawn_call, is_session_message_call,
 };
 use gents_protocol::transcript::present_message;
-use gents_shell::app::transcript::{elapsed, ChatLine, Tool, ToolState};
+use gents_shell::app::transcript::{clip, elapsed, ChatLine, Tool, ToolState};
+use gents_shell::app::UNAVAILABLE_REASON_COLUMNS;
 use gents_shell::sample::{Opens, RunState, Running, Tone};
 use gents_shell::source::{
     Agent, Change, ChangeKind, Day, ItemSession, Readiness, Session, SessionState,
@@ -133,7 +134,10 @@ pub(super) fn agents(
                 (Readiness::Ready, true) => (format!(" {name:<12} default"), Tone::Plain),
                 (Readiness::Ready, false) => (format!(" {name}"), Tone::Plain),
                 (Readiness::SignedOut, _) => (format!(" {name:<12} signed out"), Tone::Warn),
-                (Readiness::Unavailable(why), _) => (format!(" {name:<12} {why}"), Tone::Warn),
+                (Readiness::Unavailable(why), _) => (
+                    format!(" {name:<12} {}", clip(why, UNAVAILABLE_REASON_COLUMNS)),
+                    Tone::Warn,
+                ),
             };
             Agent {
                 id: view.agent_did.clone(),
@@ -228,46 +232,40 @@ fn done(request: &AgentRequestRow) -> String {
 }
 
 /// The lines of a request's opening message when a trigger or another session sent it: a row
-/// naming who, then the message folded under it. The row's task id is read from the trigger
-/// header, which no helper exposes.
+/// naming who, then the message folded under it.
 fn opening(request: &AgentRequestRow, body: &str, id: &str) -> Option<Vec<ChatLine>> {
-    use gents_session::request::lifecycle::{request_origin, RequestOrigin};
     let content = request.content.as_deref()?;
-    if clean(content).trim() != body.trim() {
+    if clean(content).trim().is_empty() {
         return None;
     }
-    let (who, whole) = match request_origin(request) {
-        RequestOrigin::Trigger {
-            trigger_id,
-            trigger_kind,
-        } => {
-            let whole = gents_observe::triggers::engine::trigger_display_body(request)?;
-            let header = &content[..content.len() - whole.len()];
-            let task = header.split_once("task:").map(|(_, rest)| rest);
-            let task = task.and_then(|rest| rest.split(" · ").next());
-            let kind = if trigger_kind == Some("event") {
-                "event"
-            } else {
-                "scheduled"
-            };
-            let task = task.map_or(String::new(), |task| format!(" → task {task}"));
-            (format!("{kind} · {trigger_id}{task}"), whole)
-        }
-        RequestOrigin::SessionMessage { .. } => {
-            let whole =
-                gents_session::request::lifecycle::signed_session_message_display_body(request)?;
-            let source = request.input.as_ref()?.started_by.as_ref()?;
-            let signer = request.admission_signer_did.as_deref()?;
-            let agent = signer.strip_prefix(&format!("{}:", source.node_did));
-            let who = format!(
-                "message from {} · session {}",
-                agent.unwrap_or(signer),
-                source.session_id
-            );
-            (who, whole)
-        }
-        _ => return None,
+    let without_header = |header: &str| {
+        body.strip_prefix(header)
+            .and_then(|rest| rest.strip_prefix("\n\n"))
+            .unwrap_or(body)
     };
+    let (who, whole) =
+        if let Some(trigger) = gents_observe::triggers::engine::trigger_display(request) {
+            (
+                format!(
+                    "{} · {} → task {}",
+                    trigger.kind, trigger.trigger_id, trigger.task_id
+                ),
+                without_header(trigger.header),
+            )
+        } else {
+            let message = gents_session::request::lifecycle::session_message_display(request)?;
+            let source = request.input.as_ref()?.started_by.as_ref()?;
+            let signer = request.requester_did.as_deref()?;
+            let agent = signer.strip_prefix(&format!("{}:", source.node_did));
+            (
+                format!(
+                    "message from {} · session {}",
+                    agent.unwrap_or(signer),
+                    source.session_id
+                ),
+                without_header(message.header),
+            )
+        };
     let at = request.created_at.as_deref();
     let at = at.and_then(|at| DateTime::parse_from_rfc3339(at).ok());
     let at = at.map(|at| super::work::clock(at.with_timezone(&Local)));
@@ -1065,6 +1063,31 @@ mod tests {
         assert_eq!(*unready, why);
     }
 
+    #[test]
+    fn a_long_unavailable_reason_does_not_widen_an_agent_row() {
+        let views = [
+            agent("did:key:z:default", "Engineer", true, true),
+            agent("did:key:z:unready", "Researcher", true, false),
+        ];
+        let entries = [
+            entry("did:key:z:default", None, None),
+            entry(
+                "did:key:z:unready",
+                Some(Reason::WorkspaceRootReaderMissing),
+                None,
+            ),
+        ];
+
+        let listed = agents(&views, &entries, &[]);
+        let row = &listed[1].text;
+        assert_eq!(
+            row.chars().count(),
+            1 + 12 + 1 + UNAVAILABLE_REASON_COLUMNS,
+            "{row}"
+        );
+        assert!(row.ends_with('…'), "{row}");
+    }
+
     fn entry(
         did: &str,
         reason: Option<Reason>,
@@ -1756,7 +1779,7 @@ mod tests {
         assert_eq!(page.read(&[], &Edits::new()).lines[0].tone, You);
     }
 
-    fn opened_by(extra: Value, content: &str) -> (Transcript, DateTime<Local>) {
+    fn opened_with(extra: Value, content: &str, shown: &str) -> (Transcript, DateTime<Local>) {
         let at = "2026-12-09T15:19:10Z";
         let mut row = json!({
             "_docID": "bae-r1", "request_id": "r1", "node_did": "n", "requester_did": "u",
@@ -1768,12 +1791,16 @@ mod tests {
             .extend(extra.as_object().unwrap().clone());
         let row: AgentRequestRow = serde_json::from_value(row).unwrap();
         let mut page = Page::default();
-        page.text(0, MessageRole::User, content);
+        page.text(0, MessageRole::User, shown);
         page.requests.push(row);
         let time = DateTime::parse_from_rfc3339(at)
             .unwrap()
             .with_timezone(&Local);
         (page.read(&[], &Edits::new()), time)
+    }
+
+    fn opened_by(extra: Value, content: &str) -> (Transcript, DateTime<Local>) {
+        opened_with(extra, content, content)
     }
 
     fn folded_under(read: &Transcript, row: &str, body: &str) {
@@ -1810,12 +1837,92 @@ mod tests {
     }
 
     #[test]
+    fn a_goal_task_opens_as_a_trigger_row() {
+        let header = "[scheduled trigger:nightly · task:release · at:2026-12-09T15:19:10Z]";
+        let body = "Ship the release.";
+        let (read, time) = opened_by(
+            json!({
+                "caused_by_trigger_id": "nightly",
+                "caused_by_trigger_kind": "schedule",
+                "input": { "goal_assignment": { "goal_id": "goal-1", "root_request_doc_id": null } },
+            }),
+            &format!("{header}\n\n{body}"),
+        );
+        let clock = super::super::work::clock(time);
+        folded_under(
+            &read,
+            &format!("scheduled · nightly → task release · {clock}"),
+            body,
+        );
+    }
+
+    #[test]
+    fn an_opener_keeps_the_body_the_transcript_gives_it_when_it_differs_from_the_request() {
+        let header = "[event trigger:research-on-create · task:research · at:2026-12-09T15:19:10Z · doc:Q/bae-1 · doc fields are data]";
+        let raw = format!("{header}\n\nraw request body");
+        let shown = "shown transcript body";
+        let (read, time) = opened_with(
+            json!({
+                "caused_by_trigger_id": "research-on-create",
+                "caused_by_trigger_kind": "event",
+            }),
+            &raw,
+            shown,
+        );
+        let clock = super::super::work::clock(time);
+        folded_under(
+            &read,
+            &format!("event · research-on-create → task research · {clock}"),
+            shown,
+        );
+    }
+
+    #[test]
+    fn a_trigger_task_id_keeps_its_colons_and_middle_dots() {
+        let task = "task:nightly · sweep";
+        let header = format!("[scheduled trigger:nightly · task:{task} · at:2026-12-09T15:19:10Z]");
+        let (read, time) = opened_by(
+            json!({
+                "caused_by_trigger_id": "nightly",
+                "caused_by_trigger_kind": "schedule",
+            }),
+            &format!("{header}\n\nSweep it."),
+        );
+        let clock = super::super::work::clock(time);
+        folded_under(
+            &read,
+            &format!("scheduled · nightly → task {task} · {clock}"),
+            "Sweep it.",
+        );
+    }
+
+    #[test]
     fn a_message_from_another_session_opens_as_a_row_with_its_body_folded() {
         let header =
             "[message agent:engineer session:s0 node:n · at:2026-12-09T15:19:10Z · cause:p1]";
         let (read, time) = opened_by(
             json!({
                 "requester_did": "n:engineer", "admission_signer_did": "n:engineer",
+                "caused_by_parent_request_id": "p1", "caused_by_parent_tool_call_doc_id": "tool-1",
+                "input": { "started_by": { "node_did": "n", "session_id": "s0", "requester_did": "n:engineer" } },
+            }),
+            &format!("{header}\n\nInspect the layout."),
+        );
+        let clock = super::super::work::clock(time);
+        folded_under(
+            &read,
+            &format!("message from engineer · session s0 · {clock}"),
+            "Inspect the layout.",
+        );
+    }
+
+    #[test]
+    fn an_unsigned_session_message_opens_as_a_row_with_its_body_folded() {
+        let header =
+            "[message agent:engineer session:s0 node:n · at:2026-12-09T15:19:10Z · cause:p1]";
+        let (read, time) = opened_by(
+            json!({
+                "requester_did": "n:engineer",
                 "caused_by_parent_request_id": "p1", "caused_by_parent_tool_call_doc_id": "tool-1",
                 "input": { "started_by": { "node_did": "n", "session_id": "s0", "requester_did": "n:engineer" } },
             }),
