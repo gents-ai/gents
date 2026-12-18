@@ -45,9 +45,68 @@ structure CaptureKey where
   attempt : Nat
   deriving DecidableEq, Repr
 
-/-- The final HTTP JSON body as capture stores it: parsed and canonicalized
-(`canonical_json` in gents-loop), so two captures are equal when their canonical
-JSON is, and the body's original key order and whitespace are not retained. -/
+/-- One part of a sent body. `file` is the data of an image, PDF or file block;
+`other` is the rest, text a person typed and tool results included. -/
+inductive BodyPart where
+  | other (content : Nat)
+  | file (data : Nat)
+  deriving DecidableEq, Repr
+
+inductive RecordedPart where
+  | kept (part : BodyPart)
+  | named (reference : Nat)
+  deriving DecidableEq, Repr
+
+/-- What a record holds for one part: a file block whose data equals a file this
+request has read is replaced by the reference that names the file. `known` pairs
+each read file's reference with its data. Everything else is kept as it was sent,
+so text that only looks like a file stays. -/
+def recordedPart (known : List (Nat × Nat)) : BodyPart → RecordedPart
+  | .other content => .kept (.other content)
+  | .file data =>
+      match known.find? (·.2 == data) with
+      | some (reference, _) => .named reference
+      | none => .kept (.file data)
+
+def recorded (known : List (Nat × Nat)) (body : List BodyPart) : List RecordedPart :=
+  body.map (recordedPart known)
+
+/-- Equal records are records of equal bodies, also when two requests had read
+different files. `digests` is the premise that a digest names one file's bytes. -/
+theorem equal_records_have_equal_bodies (known known' : List (Nat × Nat))
+    (digests : ∀ a ∈ known, ∀ b ∈ known', a.1 = b.1 → a.2 = b.2)
+    (body body' : List BodyPart) (same : recorded known body = recorded known' body') :
+    body = body' := by
+  have part (a b : BodyPart) (same : recordedPart known a = recordedPart known' b) : a = b := by
+    cases a <;> cases b <;> simp only [recordedPart] at same
+    · simpa using same
+    · split at same <;> simp at same
+    · split at same <;> simp at same
+    · split at same <;> split at same
+      · rename_i foundA _ _ _ foundB
+        have dataA := List.find?_some foundA
+        have dataB := List.find?_some foundB
+        have equal := digests _ (List.mem_of_find?_eq_some foundA) _
+          (List.mem_of_find?_eq_some foundB) (by simpa using same)
+        simp only [beq_iff_eq] at dataA dataB
+        exact congrArg BodyPart.file (dataA.symm.trans (equal.trans dataB))
+      · simp at same
+      · simp at same
+      · simpa using same
+  induction body generalizing body' with
+  | nil => cases body' <;> simp_all [recorded]
+  | cons first rest ih =>
+      cases body' with
+      | nil => simp [recorded] at same
+      | cons first' rest' =>
+          simp only [recorded, List.map_cons, List.cons.injEq] at same
+          rw [part _ _ same.1, ih _ same.2]
+
+/-- The HTTP JSON body as capture stores it: the sent body with each file this
+request has read named by its reference (`recorded`), then parsed and
+canonicalized (`canonical_json` in gents-loop). Two captures are equal when their
+canonical JSON is, and the body's original key order and whitespace are not
+retained. -/
 structure CanonicalRequest where
   value : Nat
   deriving DecidableEq, Repr
@@ -993,6 +1052,17 @@ inductive FailureStage where
   | decodeBody
   | buildFact
   | persist
+  deriving DecidableEq, Repr
+
+/-- Typed classification of why a pre-send rendered-request capture failed.
+`decodeBody`, `buildFact` and `persistIntegrity` are deterministic local or
+integrity failures; `persistTransientStore` is a transient store or timeout
+failure before any provider send was issued. -/
+inductive CaptureFailureKind where
+  | decodeBody
+  | buildFact
+  | persistIntegrity
+  | persistTransientStore
   deriving DecidableEq, Repr
 
 structure RecordedCapture where

@@ -45,7 +45,7 @@ async fn replay(trace: Trace) {
         .collect();
     let registry = BackgroundToolRegistry::from_config(
         tools,
-        &gents_tools::surface::BackgroundToolConfig {
+        &gents_session::surface_root::selection::BackgroundToolConfig {
             allowlist: names.clone(),
             limit,
             ..Default::default()
@@ -56,7 +56,7 @@ async fn replay(trace: Trace) {
         "admission-trace",
         registry,
         executions.clone(),
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let hook = &fixture.hook;

@@ -23,6 +23,20 @@ export type WrittenAgent = {
   newName: string;
 };
 
+export function renameTools(
+  changeConfig: ShellActions["changeConfig"],
+  deployment: NodeView,
+  toolsId: string,
+  displayName: string,
+) {
+  return changeConfig("patchConfigComponents", {
+    nodeDid: deployment.nodeDid,
+    patches: [
+      { collection: "Tools", id: toolsId, changes: { display_name: displayName } },
+    ],
+  });
+}
+
 export async function writeAgentDraft({
   changeConfig,
   identity,
@@ -78,6 +92,7 @@ export async function writeAgentDraft({
     request_workers: next.requestWorkers.trim()
       ? Number(next.requestWorkers.trim())
       : null,
+    wait_cap: next.waitCap.trim() ? Number(next.waitCap.trim()) : null,
     created_at: agent.createdAt,
   };
   const before = target ? contextFields(target) : null;
@@ -127,6 +142,7 @@ export async function writeAgentDraft({
             inference_profile_id: agentDocument.inference_profile_id,
             tags: agentDocument.tags,
             request_workers: agentDocument.request_workers,
+            wait_cap: agentDocument.wait_cap,
           },
         },
       ],

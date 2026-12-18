@@ -245,11 +245,7 @@ pub async fn build_runtime_snapshot(core: &ClientRuntime) -> DesktopRuntimeSnaps
                 .local_node_home
                 .as_deref()
                 .map(std::path::Path::new)
-                .and_then(|home| {
-                    super::resolve_node_home_tool_ceiling(home)
-                        .ok()
-                        .and_then(|(ceiling, _)| ceiling.root().map(ToOwned::to_owned))
-                });
+                .and_then(super::resolve_node_home_tool_root);
             let agent_environments = resolve_agent_environments(
                 &agents,
                 &inference_profiles,
@@ -576,7 +572,7 @@ fn resolve_agent_environments(
                         .map(str::trim)
                         .filter(|root| !root.is_empty())
                         .map(std::path::Path::new);
-                    gents_tools::surface::resolve_effective_tool_root(
+                    gents_session::surface_root::resolve_effective_tool_root(
                         &agent.agent_did,
                         stored_root,
                         operator_root,
@@ -700,6 +696,7 @@ mod agent_environment_tests {
             is_default: true,
             tags: Vec::new(),
             request_workers: None,
+            wait_cap: None,
             created_at: None,
         }
     }

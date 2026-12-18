@@ -8,12 +8,14 @@ use nuclei::task::JoinError;
 /// Tracing target of the daemon's request interruption events; tests observe it by this name.
 pub(crate) const TRACING_TARGET: &str = module_path!();
 
+mod attachment_source;
 mod auxiliary_tasks;
 mod construction;
 #[cfg(test)]
 mod enrollment_claim_boundary_tests;
 #[cfg(test)]
 mod failure_reason_tests;
+mod in_flight_selection;
 mod inference;
 mod owned_work;
 mod process;
@@ -67,9 +69,9 @@ fn permits_natural_finish(request: &AgentRequest, task_owned: bool) -> bool {
                 .workspace_authority
                 .as_deref()
                 .and_then(|authority| {
-                    gents_tools::native::WorkspaceAuthority::parse(authority).ok()
+                    gents_session::command_policy::WorkspaceAuthority::parse(authority).ok()
                 })
-                == Some(gents_tools::native::WorkspaceAuthority::ReadOnly))
+                == Some(gents_session::command_policy::WorkspaceAuthority::ReadOnly))
 }
 
 /// Authenticate the exact durable request immediately before claim so a stale
@@ -163,7 +165,7 @@ where
     approval_home: Option<PathBuf>,
     request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier,
     auxiliary_tasks: auxiliary_tasks::AuxiliaryTasks,
-    root_execution_guard: Option<gents_tools::surface::RootExecutionGuard>,
+    root_execution_guard: Option<gents_session::surface_root::root_admission::RootExecutionGuard>,
     tool_rebinding: Option<RebindingSource>,
     #[cfg(test)]
     driven_deadline: Option<Arc<nuclei::sync::Notify>>,
@@ -175,6 +177,9 @@ enum HandleRequestOutcome {
     /// The provider stayed unavailable through the transport budget; the
     /// request may wait for it instead of failing.
     BackendUnavailable(anyhow::Error),
+    /// The selected provider configuration is unavailable; the request pauses
+    /// and may resume on the Agent's reconciled backend once restored.
+    ConfigurationUnavailable(anyhow::Error),
     Interrupted(RequestInterruptionSource),
 }
 

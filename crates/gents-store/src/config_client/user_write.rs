@@ -180,6 +180,7 @@ impl std::fmt::Debug for PresentedDelegation {
 impl PresentedDelegation {
     /// The bearer DefraDB authenticated `caller`'s request by, when that
     /// bearer is a Vera delegation; an identity token is none.
+    #[cfg(feature = "embedded-node")]
     pub fn of_request(
         node: &defra_node::Node,
         context: &defra_core::RequestContext,
@@ -208,6 +209,7 @@ impl PresentedDelegation {
     /// again, for every clone of this delegation. External premise
     /// (`DocumentACP::caller_of_delegation`): DefraDB verifies a general
     /// delegation only, so a verified one is general.
+    #[cfg(feature = "embedded-node")]
     pub fn refresh(
         &self,
         node: &defra_node::Node,
@@ -235,6 +237,7 @@ impl PresentedDelegation {
 /// carries to DefraDB, or the refusal that stops it before anything is
 /// written. `presented` is the delegation of the direct request the write
 /// serves; a stored command carries none yet.
+#[cfg(feature = "embedded-node")]
 pub(crate) fn signer_credential(
     node: &defra_node::Node,
     author: Author,
@@ -294,6 +297,7 @@ impl StoredCreate {
 /// The credential a stored create for `signer` carries to DefraDB, or the
 /// refusal that stops it before anything is written
 /// (`Identity.UserDelegation.admit`).
+#[cfg(feature = "embedded-node")]
 pub(crate) fn stored_create_credential(
     node: &defra_node::Node,
     signer: &str,
@@ -326,6 +330,7 @@ pub(crate) fn stored_create_credential(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) fn verdict(node: &defra_node::Node, signer: &str, token: &str) -> Verdict {
     let acp = node.document_acp();
     match acp.caller_of_delegation(token) {
@@ -342,6 +347,7 @@ pub(crate) fn verdict(node: &defra_node::Node, signer: &str, token: &str) -> Ver
 }
 
 /// Who authors a write made in an embedded transaction acting as `actor`.
+#[cfg(feature = "embedded-node")]
 pub(crate) fn author_of(node: &defra_node::Node, actor: &str, managed_agent: bool) -> Author {
     if node.node_identity_did() == Some(actor) {
         Author::Node

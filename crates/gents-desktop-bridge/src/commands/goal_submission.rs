@@ -4,7 +4,7 @@ use gents_protocol::goal_control::GoalControlOutcome;
 
 use crate::types::{
     GoalControlRequest, GoalControlResult, GoalSubmissionOutcome, GoalSubmissionQuery,
-    GoalSubmissionReceipt, GoalSubmissionRecovery,
+    GoalSubmissionReceipt, GoalSubmissionRecovery, SubmissionWithdrawRequest, SubmissionWithdrawal,
 };
 use gents_store::client_error::BridgeError;
 
@@ -54,7 +54,7 @@ pub async fn recover_goal_submission(
         .await?
     else {
         if let Some(record) = gents_store::client_journal::outbox::lookup(
-            &core.node_arc(),
+            core.journal_store(),
             &query.client_did,
             &query.node_did,
             &query.command_id,
@@ -65,10 +65,14 @@ pub async fn recover_goal_submission(
                 if let gents_protocol::authored_submission::AuthoredSubmission::Goal(input) =
                     record.authored()?
                 {
+                    let refusal = core
+                        .files_refusal(&input.node_did, &input.input.attachments)
+                        .await;
                     return Ok(GoalSubmissionRecovery::Retained {
                         node_did: input.node_did,
                         command_id: input.command_id,
                         session_id: input.session_id,
+                        refusal: refusal.map(|refused| refused.to_string()),
                     });
                 }
             }
@@ -117,6 +121,22 @@ pub async fn resume_goal_submission(
     submission: GoalSubmissionReceipt,
 ) -> Result<GoalControlResult, BridgeError> {
     super::goal::control_goal_with_reference(core, request, Some(submission)).await
+}
+
+pub async fn withdraw_submission(
+    core: &ClientRuntime,
+    request: SubmissionWithdrawRequest,
+) -> Result<SubmissionWithdrawal> {
+    anyhow::ensure!(
+        request.client_did == core.node_identity().did(),
+        "this was written under another client identity"
+    );
+    core.withdraw_submission(
+        &request.node_did,
+        &request.session_id,
+        &request.submission_id,
+    )
+    .await
 }
 
 pub async fn acknowledge_goal_submission(

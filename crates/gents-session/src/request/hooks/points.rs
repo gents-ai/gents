@@ -8,6 +8,7 @@ use super::registry::{
     RequestCreated, RequestTerminal, SessionHalt, SessionResume,
 };
 use super::stage::{gate, stage, stage_dropping, stage_naming, HookError, Plugin, Staged};
+#[cfg(feature = "embedded-node")]
 use crate::request::admission::{
     load_exact_parent_request, required_row_string, AdmissionResult, AgentRequestAdmissionError,
 };
@@ -274,7 +275,7 @@ pub async fn claim_applied_in(
         fields::trigger_fire as fields, Filter, Query, Selection,
     };
     let response = txn
-        .run_local_response(
+        .run(
             &Query::select(
                 Selection::doc_id()
                     .field(fields::SESSION_ID)
@@ -289,6 +290,12 @@ pub async fn claim_applied_in(
             .render(),
         )
         .await?;
+    let response = query::QueryResponse::success(
+        response
+            .get("data")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
+    );
     let mut fires: Vec<serde_json::Value> = gents_store::graphql::rows(&response, "TriggerFire")?;
     anyhow::ensure!(fires.len() <= 1, "request has multiple Task fire receipts");
     let event = ClaimApplied {
@@ -315,6 +322,7 @@ pub async fn claim_applied_in(
 /// parent, read as the request's agent, and its verdict is re-validated
 /// (Lean `Hooks.admit`). A request no plugin claims is core's own decision and
 /// reads nothing more; a claiming plugin admits only with a matching `Allow`.
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn request_admit_verify(
     node: &std::sync::Arc<defra_node::Node>,
     request: &AgentRequestRow,

@@ -8,6 +8,11 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bin=gents=/STACK:16777216");
     }
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+        && env::var("PROFILE").as_deref() == Ok("release")
+    {
+        println!("cargo:rustc-link-arg-bin=gents=-Wl,-no_exported_symbols");
+    }
     println!("cargo:rerun-if-env-changed=GENTS_BUILD_GIT_SHA");
     println!("cargo:rerun-if-env-changed=GENTS_BUILD_GIT_REF");
     println!("cargo:rerun-if-env-changed=GENTS_BUILD_GIT_TAG");

@@ -13,11 +13,12 @@ path = "tests/integration.rs"
 
 [features]
 default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime", "gents-store/p2p"]
+memory-embed = ["dep:gents-memory-embed"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript", "gents-p2p/typescript", "gents-pack/typescript", "gents-session/typescript"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e", "gents-p2p/live-e2e", "gents-pack/live-e2e", "gents-session/live-e2e"]
 vera = ["gents-store/vera"]
 test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard", "gents-p2p/test-home-guard", "gents-pack/test-home-guard", "gents-session/test-home-guard"]
-test-fixtures = ["test-home-guard", "dep:notify", "gents-fs-runner/test-fixtures", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures", "gents-p2p/test-fixtures", "gents-pack/test-fixtures", "gents-session/test-fixtures"]
+test-fixtures = ["memory-embed", "test-home-guard", "dep:notify", "gents-fs-runner/test-fixtures", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures", "gents-p2p/test-fixtures", "gents-pack/test-fixtures", "gents-session/test-fixtures"]
 
 [dependencies]
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"], optional = true }
@@ -35,7 +36,6 @@ db.workspace = true
 rapidhash = { workspace = true }
 ts-rs = { version = "10.1", optional = true, default-features = false, features = ["serde-compat", "no-serde-warnings"] }
 anyhow.workspace = true
-async-tungstenite.workspace = true
 axum.workspace = true
 async-trait = "0.1"
 base64.workspace = true
@@ -44,13 +44,12 @@ defra-core.workspace = true
 defra-p2p-adapter.workspace = true
 gents-fs-runner = { path = "../gents-fs-runner" }
 gents-loop.workspace = true
-gents-memory-embed.workspace = true
+gents-memory-embed = { workspace = true, optional = true }
 gents-protocol.workspace = true
 defra-node.workspace = true
 dirs.workspace = true
 edge.workspace = true
 events.workspace = true
-eventsource-stream = "0.2.3"
 futures = "0.3"
 hostname.workspace = true
 identity.workspace = true
@@ -62,7 +61,6 @@ p2p.workspace = true
 query.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-serde_path_to_error = "0.1"
 same-file = "1.0.6"
 serde_yaml.workspace = true
 regex = "1"

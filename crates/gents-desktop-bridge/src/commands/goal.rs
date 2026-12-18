@@ -7,7 +7,7 @@ use crate::types::{
     GoalControlAction, GoalControlRequest, GoalControlResult, GoalControlView, SessionGoalState,
     SessionGoalView,
 };
-use gents_automation::goal::SessionGoalObservationState;
+use gents_observe::goal::SessionGoalObservationState;
 use gents_protocol::goal_control::SessionGoalObservation;
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
@@ -37,7 +37,7 @@ fn session_goal_state(
         SessionGoalObservationState::Unknown(cause) => SessionGoalState::Unknown {
             cause,
             next,
-            reason: gents_automation::goal::GoalInputRefused::from(cause).to_string(),
+            reason: gents_observe::goal::GoalInputRefused::from(cause).to_string(),
         },
         SessionGoalObservationState::Observed(observation) => SessionGoalState::Observed {
             observation: Box::new(view(*observation)),
@@ -60,7 +60,7 @@ fn waiting_question_ids(
     });
     let source = sessions.next().filter(|_| sessions.next().is_none())?;
     let latest = source.observation.as_ref()?.latest_request.as_ref()?;
-    let ids = gents_automation::goal::awaiting_goal_question_ids(
+    let ids = gents_observe::goal::awaiting_goal_question_ids(
         observation,
         latest,
         &snapshot.requests,
@@ -300,13 +300,12 @@ mod tests {
             requester_did: Some("did:key:user".into()),
             observed_at: "2026-11-08T00:00:00Z".into(),
             goal: (!goal.is_null()).then(|| {
-                let document: gents_automation::goal::GoalDocument =
-                    serde_json::from_value(json!({
-                        "_docID": "goal-document", "node_did": "did:key:node", "session_id": "chat",
-                        "goal_id": format!("goal:{}", goal["goal"]), "objective": "Modeled",
-                        "status": "active"
-                    }))
-                    .unwrap();
+                let document: gents_observe::goal::GoalDocument = serde_json::from_value(json!({
+                    "_docID": "goal-document", "node_did": "did:key:node", "session_id": "chat",
+                    "goal_id": format!("goal:{}", goal["goal"]), "objective": "Modeled",
+                    "status": "active"
+                }))
+                .unwrap();
                 ObservedGoal {
                     assignment_root_request_doc_id: goal["root"]
                         .as_u64()
@@ -315,7 +314,7 @@ mod tests {
                         document: document.doc_id.clone(),
                         composite: "composite".into(),
                     },
-                    snapshot: gents_automation::goal::snapshot(&document, chrono::Utc::now()),
+                    snapshot: gents_observe::goal::snapshot(&document, chrono::Utc::now()),
                 }
             }),
             signature: Vec::new(),
@@ -376,18 +375,16 @@ mod tests {
                 other => panic!("unmodeled session read {other}"),
             };
             let projection = match case.projection.kind.as_str() {
-                "missing" => gents_automation::goal::SessionGoalProjectionRead::Missing,
-                "unverified" => gents_automation::goal::SessionGoalProjectionRead::Unverified,
-                "verified" => {
-                    gents_automation::goal::SessionGoalProjectionRead::Verified(Box::new(
-                        modeled_observation(&serde_json::to_value(&case.projection.goal).unwrap()),
-                    ))
-                }
+                "missing" => gents_observe::goal::SessionGoalProjectionRead::Missing,
+                "unverified" => gents_observe::goal::SessionGoalProjectionRead::Unverified,
+                "verified" => gents_observe::goal::SessionGoalProjectionRead::Verified(Box::new(
+                    modeled_observation(&serde_json::to_value(&case.projection.goal).unwrap()),
+                )),
                 other => panic!("unmodeled projection read {other}"),
             };
-            let state = gents_automation::goal::observe_session_goal(&session, projection);
+            let state = gents_observe::goal::observe_session_goal(&session, projection);
             let root = match &state {
-                gents_automation::goal::SessionGoalObservationState::Observed(observation) => {
+                gents_observe::goal::SessionGoalObservationState::Observed(observation) => {
                     observation.goal.as_ref().and_then(|goal| {
                         goal.assignment_root_request_doc_id
                             .as_deref()
@@ -422,11 +419,11 @@ mod tests {
                     cause: Some("session_not_readable".into()),
                 },
                 "unknown" => {
-                    let refused: gents_automation::goal::SessionGoalUnknownCause =
+                    let refused: gents_observe::goal::SessionGoalUnknownCause =
                         serde_json::from_value(dto["cause"].clone()).unwrap();
                     assert_eq!(
                         dto["reason"],
-                        gents_automation::goal::GoalInputRefused::from(refused).to_string(),
+                        gents_observe::goal::GoalInputRefused::from(refused).to_string(),
                         "the view's reason is the refusal a send returns: {dto}"
                     );
                     wire::ViewWire {

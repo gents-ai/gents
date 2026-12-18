@@ -1,4 +1,5 @@
 use anyhow::Result;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::output::reconstruction::ObservedSegment;
 use gents_protocol::output::{OutputSource, PayloadRef};
@@ -99,6 +100,20 @@ impl<'a, 'txn> TxnCanonicalReader<'a, 'txn> {
     pub fn clear_output_cache(&mut self) {
         self.cache.requests.clear();
         self.cache.sources.clear();
+    }
+
+    pub async fn preload_request_output_segments(
+        &mut self,
+        request_doc_ids: &[String],
+    ) -> Result<()> {
+        super::reconstruct::preload_request_output_segments(
+            ReadAccess::Txn(self.txn),
+            request_doc_ids,
+            self.node_did,
+            self.requester_did,
+            &mut self.cache,
+        )
+        .await
     }
 
     pub(crate) async fn load_cached_request_source_rows(
@@ -279,6 +294,7 @@ pub async fn load_canonical_message(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_canonical_message_from_node(
     node: &EmbeddedNode,
     header_doc_id: &str,

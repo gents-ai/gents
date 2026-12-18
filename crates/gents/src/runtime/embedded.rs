@@ -196,7 +196,7 @@ impl EmbeddedHome {
             .evaluator
             .as_ref()
             .context("evaluation requires the held client signing capability")?;
-        Ok(gents_automation::lifecycle_hooks::compose_endpoint(
+        Ok(gents_observe::lifecycle_hooks::compose_endpoint(
             gents_store::config_client::GraphqlEndpoint::as_principal(self.graphql_endpoint(), did)
                 .with_client_signing_capability(capability.clone())?
                 .with_client_signed_agent_creates(),
@@ -222,7 +222,7 @@ async fn trial_projection(
     pack_router: Option<Arc<gents_pack::actor::PackStreamRouter>>,
 ) -> Result<(NodeProjection, gents_pack::plugin::store::StoreGuard)> {
     let (plugins, guard) = crate::runtime::node_start::installed_plugins(home).await?;
-    let mut composition = gents_automation::lifecycle_hooks::composition();
+    let mut composition = gents_observe::lifecycle_hooks::composition();
     composition.attach(gents_pack::actor::PackActorCallRouter::new())?;
     if let Some(router) = pack_router {
         composition.attach(router)?;
@@ -325,7 +325,7 @@ fn goal_control_routes(served: ServedNode) -> axum::Router {
                     else {
                         return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response();
                     };
-                    gents_automation::goal::client_application::apply_http(
+                    gents_observe::goal::client_application::apply_http(
                         &node, runtime, &identity, &headers, request,
                     )
                     .await

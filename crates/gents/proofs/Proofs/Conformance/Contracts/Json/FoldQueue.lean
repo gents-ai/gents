@@ -109,6 +109,7 @@ structure EntryWire where
   executionDirectory : Option Nat
   goalAssignment : Option GoalAssignmentWire
   fresh : Bool
+  readable : Bool
   deriving ToJson
 
 def EntryWire.ofModel (entry : QueueEntry) : EntryWire :=
@@ -118,7 +119,7 @@ def EntryWire.ofModel (entry : QueueEntry) : EntryWire :=
     requesterId := entry.requester, turnContext := entry.turnContext
     executionDirectory := entry.executionDirectory
     goalAssignment := entry.goalAssignment.map fun (goal, opening) => { goal, opening }
-    fresh := entry.fresh }
+    fresh := entry.fresh, readable := entry.readable }
 
 def EntryWire.toModel (entry : EntryWire) : QueueEntry :=
   { requestId := entry.requestId, createdAt := entry.requestId, orderKey := entry.orderKey
@@ -127,7 +128,7 @@ def EntryWire.toModel (entry : EntryWire) : QueueEntry :=
     requester := entry.requesterId, turnContext := entry.turnContext
     executionDirectory := entry.executionDirectory
     goalAssignment := entry.goalAssignment.map fun g => (g.goal, g.opening)
-    fresh := entry.fresh }
+    fresh := entry.fresh, readable := entry.readable }
 
 structure IssuedEntryWire where
   requestId : Nat
@@ -144,6 +145,7 @@ structure IssuedEntryWire where
   executionDirectory : Option Nat
   goalAssignment : Option GoalAssignmentWire
   fresh : Bool
+  readable : Bool
   deriving ToJson
 
 def IssuedEntryWire.ofModel (entry : QueueEntry) : IssuedEntryWire :=
@@ -153,7 +155,7 @@ def IssuedEntryWire.ofModel (entry : QueueEntry) : IssuedEntryWire :=
     policy := wire.policy, queueKey := wire.queueKey, queuedAfter := wire.queuedAfter
     requesterId := wire.requesterId, turnContext := wire.turnContext
     executionDirectory := wire.executionDirectory, goalAssignment := wire.goalAssignment
-    fresh := wire.fresh }
+    fresh := wire.fresh, readable := wire.readable }
 
 def IssuedEntryWire.toModel (entry : IssuedEntryWire) : QueueEntry :=
   { (EntryWire.toModel
@@ -162,7 +164,8 @@ def IssuedEntryWire.toModel (entry : IssuedEntryWire) : QueueEntry :=
         source := entry.source, policy := entry.policy, queueKey := entry.queueKey
         queuedAfter := entry.queuedAfter, requesterId := entry.requesterId
         turnContext := entry.turnContext, executionDirectory := entry.executionDirectory
-        goalAssignment := entry.goalAssignment, fresh := entry.fresh })
+        goalAssignment := entry.goalAssignment, fresh := entry.fresh
+        readable := entry.readable })
     with createdAt := entry.createdAt }
 
 inductive EventKind where

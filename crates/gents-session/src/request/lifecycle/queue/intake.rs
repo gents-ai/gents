@@ -7,6 +7,16 @@ pub async fn pending_rows_in_txn(
     node_did: &str,
     session_id: &str,
 ) -> Result<Vec<AgentRequestRow>> {
+    Ok(pending_queue_in_txn(txn, node_did, session_id).await?.0)
+}
+
+/// The session's pending requests this version reads, and the documents of
+/// those another version wrote in a form it cannot read.
+pub(crate) async fn pending_queue_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+) -> Result<(Vec<AgentRequestRow>, Vec<String>)> {
     let rendered = {
         use gents_protocol::document_query::{
             fields::agent_request as fields, Filter, Query, Selection,
@@ -25,8 +35,16 @@ pub async fn pending_rows_in_txn(
         .render()
     };
     let response = txn.run(&rendered).await?;
-    serde_json::from_value(response["data"]["AgentRequest"].clone())
-        .context("decode pending session requests")
+    let mut unreadable = Vec::new();
+    let rows = crate::views::requests::decode_request_rows(
+        response["data"]["AgentRequest"].clone(),
+        |row| {
+            unreadable.extend(row.doc_id);
+            None
+        },
+    )
+    .context("decode pending session requests")?;
+    Ok((rows, unreadable))
 }
 
 pub async fn pending_in_txn(
@@ -35,7 +53,16 @@ pub async fn pending_in_txn(
     session_id: &str,
 ) -> Result<Vec<AgentRequestRow>> {
     let rows = pending_rows_in_txn(txn, node_did, session_id).await?;
-    order_pending_in_txn(txn, rows).await
+    order_pending_in_txn(txn, rows, Vec::new()).await
+}
+
+async fn steering_queue_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+) -> Result<Vec<AgentRequestRow>> {
+    let (rows, unreadable) = pending_queue_in_txn(txn, node_did, session_id).await?;
+    order_pending_in_txn(txn, rows, unreadable).await
 }
 
 pub(crate) async fn pending_with_new_candidate_in_txn(
@@ -44,7 +71,7 @@ pub(crate) async fn pending_with_new_candidate_in_txn(
     session_id: &str,
     candidate_doc_id: &str,
 ) -> Result<Vec<AgentRequestRow>> {
-    let mut rows = pending_rows_in_txn(txn, node_did, session_id).await?;
+    let (mut rows, unreadable) = pending_queue_in_txn(txn, node_did, session_id).await?;
     let index = rows
         .iter()
         .position(|row| row.doc_id.as_deref() == Some(candidate_doc_id))
@@ -56,7 +83,7 @@ pub(crate) async fn pending_with_new_candidate_in_txn(
             .any(|row| row.doc_id.as_deref() == Some(candidate_doc_id)),
         "new steering request is ambiguous"
     );
-    let mut ordered = order_pending_in_txn(txn, rows).await?;
+    let mut ordered = order_pending_in_txn(txn, rows, unreadable).await?;
     ordered.push(candidate);
     Ok(ordered)
 }
@@ -64,8 +91,9 @@ pub(crate) async fn pending_with_new_candidate_in_txn(
 async fn order_pending_in_txn(
     txn: &ConfigApplyTxn<'_>,
     rows: Vec<AgentRequestRow>,
+    unreadable: Vec<String>,
 ) -> Result<Vec<AgentRequestRow>> {
-    let ids = rows
+    let mut ids = rows
         .iter()
         .map(|row| {
             row.doc_id
@@ -73,6 +101,7 @@ async fn order_pending_in_txn(
                 .context("pending message has no physical identity")
         })
         .collect::<Result<Vec<_>>>()?;
+    ids.extend(unreadable.iter().cloned());
     let order = crate::request::lifecycle::arrival_order::request_arrival_order(txn, &ids).await?;
     anyhow::ensure!(
         order.len() == ids.len(),
@@ -81,6 +110,11 @@ async fn order_pending_in_txn(
     let mut by_id = rows
         .into_iter()
         .map(|row| (row.doc_id.clone().unwrap(), row))
+        .chain(
+            unreadable
+                .into_iter()
+                .map(|id| (id.clone(), unreadable_marker(id))),
+        )
         .collect::<rapidhash::RapidHashMap<_, _>>();
     order
         .into_iter()
@@ -88,39 +122,27 @@ async fn order_pending_in_txn(
         .collect()
 }
 
-pub(crate) fn is_ordinary_queued(row: &AgentRequestRow) -> bool {
-    row.execution_origin.as_deref() == Some("interactive")
-        && row.caused_by_trigger_id.is_none()
-        && row.caused_by_source_doc_id.is_none()
-        && row.execution_generation.is_none()
-        && row.admission_kind.as_deref() != Some("runtime-internal")
-        && row.runtime_source_kind.is_none()
-        && row.retry_parent_request.is_none()
-        && row.retry_parent_request_doc_id.is_none()
-        && row.input.as_ref().is_none_or(|input| {
-            input.goal_continuation.is_none()
-                && input.queue.as_ref().is_none_or(|queue| {
-                    queue.delivery == QueueDelivery::Queue
-                        && queue.policy == QueuePolicy::Append
-                        && queue.key.is_none()
-                        && queue.interrupted_request_id.is_none()
-                        && queue.background_completion_wake_version.is_none()
-                        && match queue.source {
-                            QueueSource::User => true,
-                            QueueSource::Steering => {
-                                row.caused_by_parent_request_doc_id.is_some()
-                                    && row.caused_by_parent_tool_call_doc_id.is_some()
-                            }
-                            _ => false,
-                        }
-                })
-        })
+pub(crate) fn is_queued_turn(row: &AgentRequestRow) -> bool {
+    row.input
+        .as_ref()
+        .and_then(|input| input.queue.as_ref())
+        .is_some_and(|queue| queue.delivery == QueueDelivery::Queue)
+}
+
+/// Stands where a pending request this version cannot read arrived (Lean
+/// `BoundaryInputKind.unreadable`). It carries no queue input, so
+/// [`boundary_candidate`] stops at it.
+pub(crate) fn unreadable_marker(doc_id: String) -> AgentRequestRow {
+    AgentRequestRow {
+        doc_id: Some(doc_id),
+        ..AgentRequestRow::default()
+    }
 }
 
 pub(crate) fn boundary_candidate(rows: &[AgentRequestRow]) -> Option<&AgentRequestRow> {
     let mut passed_queue = false;
     for row in rows {
-        if is_ordinary_queued(row) {
+        if is_queued_turn(row) {
             passed_queue = true;
             continue;
         }
@@ -180,6 +202,7 @@ pub fn steer_reachable(
     Err(SteerAdmissionRefusal::Blocked)
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn steering_snapshot(
     node: &std::sync::Arc<EmbeddedNode>,
     head: &AgentRequest,
@@ -190,7 +213,11 @@ pub async fn steering_snapshot(
         node,
         Some(identity::Did::new(head.agent_did.clone())?),
         "queue.steering_snapshot",
-        |txn| Box::pin(async move { pending_in_txn(txn, &head.node_did, &head.session_id).await }),
+        |txn| {
+            Box::pin(
+                async move { steering_queue_in_txn(txn, &head.node_did, &head.session_id).await },
+            )
+        },
     )
     .await?;
     let mut pending_request_doc_ids = rows
@@ -255,6 +282,7 @@ pub async fn steering_snapshot(
     })
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn steering_inputs(
     node: &std::sync::Arc<EmbeddedNode>,
     head: &AgentRequest,
@@ -271,10 +299,11 @@ pub(crate) async fn pending_ids_in_txn(
     node_did: &str,
     session_id: &str,
 ) -> Result<Vec<String>> {
-    let mut ids = pending_rows_in_txn(txn, node_did, session_id)
-        .await?
+    let (rows, unreadable) = pending_queue_in_txn(txn, node_did, session_id).await?;
+    let mut ids = rows
         .into_iter()
         .map(|row| row.doc_id.context("pending input lacks physical identity"))
+        .chain(unreadable.into_iter().map(Ok))
         .collect::<Result<Vec<_>>>()?;
     ids.sort();
     Ok(ids)
@@ -338,14 +367,13 @@ mod tests {
                     .inputs
                     .iter()
                     .map(|input| {
+                        if input.kind == "unreadable" {
+                            return unreadable_marker(input.id.to_string());
+                        }
                         let (delivery, source, parent) = match input.kind.as_str() {
                             "queued" => (QueueDelivery::Queue, QueueSource::User, None),
                             "user_steer" => (QueueDelivery::Steer, QueueSource::User, None),
-                            "blocked" => (
-                                QueueDelivery::Queue,
-                                QueueSource::BackgroundCompletion,
-                                None,
-                            ),
+                            "blocked" => (QueueDelivery::Steer, QueueSource::Goal, None),
                             "agent_steer" => (
                                 QueueDelivery::Steer,
                                 QueueSource::Steering,
@@ -380,50 +408,97 @@ mod tests {
                     .collect::<Vec<_>>();
                 let actual =
                     boundary_candidate(&rows).map(|row| row.request_id.parse::<u64>().unwrap());
-                if let Some(index) = case.inputs.iter().position(|input| input.kind == "blocked") {
-                    let mut wake = rows.clone();
-                    let queue = wake[index].input.as_mut().unwrap().queue.as_mut().unwrap();
-                    queue.source = QueueSource::User;
-                    queue.background_completion_wake_version = Some(1);
-                    assert_eq!(
-                        boundary_candidate(&wake).map(|row| row.request_id.parse::<u64>().unwrap()),
-                        actual,
-                        "wake marker {case:?}"
-                    );
-                    let mut internal = rows.clone();
-                    let queue = internal[index]
-                        .input
-                        .as_mut()
-                        .unwrap()
-                        .queue
-                        .as_mut()
-                        .unwrap();
-                    queue.source = QueueSource::Goal;
-                    assert_eq!(
-                        boundary_candidate(&internal)
-                            .map(|row| row.request_id.parse::<u64>().unwrap()),
-                        actual,
-                        "internal source {case:?}"
-                    );
-                    let mut internal_issuance = rows.clone();
-                    let queue = internal_issuance[index]
-                        .input
-                        .as_mut()
-                        .unwrap()
-                        .queue
-                        .as_mut()
-                        .unwrap();
-                    queue.source = QueueSource::User;
-                    internal_issuance[index].admission_kind = Some("runtime-internal".to_owned());
-                    assert_eq!(
-                        boundary_candidate(&internal_issuance)
-                            .map(|row| row.request_id.parse::<u64>().unwrap()),
-                        actual,
-                        "internal issuance {case:?}"
-                    );
-                }
                 actual
             },
         );
+    }
+
+    #[test]
+    fn a_direct_steer_passes_any_readable_queued_row() {
+        let row = |id: &str,
+                   queue: RequestQueue,
+                   admission_kind: Option<&str>,
+                   execution_origin: &str| AgentRequestRow {
+            doc_id: Some(id.to_owned()),
+            request_id: id.to_owned(),
+            admission_kind: admission_kind.map(str::to_owned),
+            execution_origin: Some(execution_origin.to_owned()),
+            input: Some(RequestInput {
+                queue: Some(queue),
+                ..RequestInput::default()
+            }),
+            ..AgentRequestRow::default()
+        };
+        for (source, policy, admission_kind, execution_origin, wake_version, key) in [
+            (
+                QueueSource::BackgroundCompletion,
+                QueuePolicy::Coalesce,
+                Some("runtime-internal"),
+                "scheduled",
+                Some(1),
+                Some("background_completion:session".to_owned()),
+            ),
+            (
+                QueueSource::Goal,
+                QueuePolicy::Coalesce,
+                None,
+                "scheduled",
+                None,
+                Some("goal:session".to_owned()),
+            ),
+            (
+                QueueSource::Steering,
+                QueuePolicy::Append,
+                Some("client"),
+                "interactive",
+                None,
+                None,
+            ),
+            (
+                QueueSource::User,
+                QueuePolicy::Append,
+                Some("client"),
+                "interactive",
+                None,
+                None,
+            ),
+        ] {
+            let rows = vec![
+                row(
+                    "queued",
+                    RequestQueue {
+                        delivery: QueueDelivery::Queue,
+                        source,
+                        policy,
+                        key,
+                        queued_after_request_id: None,
+                        interrupted_request_id: None,
+                        background_completion_wake_version: wake_version,
+                        position: None,
+                    },
+                    admission_kind,
+                    execution_origin,
+                ),
+                row(
+                    "steer",
+                    RequestQueue {
+                        delivery: QueueDelivery::Steer,
+                        source: QueueSource::User,
+                        policy: QueuePolicy::Append,
+                        key: None,
+                        queued_after_request_id: None,
+                        interrupted_request_id: None,
+                        background_completion_wake_version: None,
+                        position: None,
+                    },
+                    Some("client"),
+                    "interactive",
+                ),
+            ];
+            assert_eq!(
+                boundary_candidate(&rows).and_then(|row| row.doc_id.as_deref()),
+                Some("steer")
+            );
+        }
     }
 }

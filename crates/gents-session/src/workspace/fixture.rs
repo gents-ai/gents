@@ -48,7 +48,7 @@ pub fn cleanup_caps() -> BTreeSet<String> {
 }
 
 pub fn git(cwd: &Path, args: &[&str]) -> String {
-    let output = crate::exec::native_spawn::output_std(
+    let output = gents_store::native_spawn::output_std(
         std::process::Command::new("git")
             .args(args)
             .current_dir(cwd)

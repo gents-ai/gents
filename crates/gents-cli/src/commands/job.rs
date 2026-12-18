@@ -6,19 +6,15 @@ use anyhow::{Context, Result};
 use chrono::Utc;
 #[cfg(test)]
 use gents_client_ops::jobs::pick_job;
-use gents_client_ops::jobs::{
-    job_promote, next_calls, read_error, resolve_job, ACTIVE_STATES, ALL_STATES,
-};
+use gents_client_ops::jobs::{job_promote, read_error, resolve_job, ACTIVE_STATES, ALL_STATES};
+use gents_observe::job_view::split_address;
+use gents_observe::job_view::view::{list_jobs, load_job_view, JobFilter, JobKey, StateFilter};
 use gents_protocol::job::{
-    JobControlKind, JobControlOutcome, JobOrigin, JobPauseReason, JobPhaseState, JobReadError,
-    JobState, JobView,
+    next_calls, JobControlKind, JobControlOutcome, JobOrigin, JobPauseReason, JobPhaseState,
+    JobReadError, JobState, JobView,
 };
+use gents_session::tool_control::client::send::ControlSendError;
 use gents_store::config_client::{ConfigAccess, ConfigClientError};
-use gents_toolcalls::background::job::dispatch::split_address;
-use gents_toolcalls::background::job::view::{
-    list_jobs, load_job_view, JobFilter, JobKey, StateFilter,
-};
-use gents_toolcalls::call::control::client::send::ControlSendError;
 
 use serde_json::{json, Value};
 
@@ -313,7 +309,7 @@ async fn control_job_remote(
         }
         error => ControlSendError::Unavailable(error.into()),
     })?;
-    gents_toolcalls::call::control::client::send::control_job(
+    gents_session::tool_control::client::send::control_job(
         access,
         &signer,
         &view.scope.node_did,
@@ -571,12 +567,12 @@ fn print_table(views: &[JobView], now_ms: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gents_observe::job_view::split_address;
     use gents_protocol::job::{
         JobBudget, JobChildRow, JobChildState, JobOutcome, JobPauseReason, JobPhase, JobPhaseState,
         JobPinSummary, JobProgress, JobScope, JobState, JobUsage, JobView,
     };
     use gents_toolcalls::background::job::admit::Refusal;
-    use gents_toolcalls::background::job::dispatch::split_address;
 
     const ACTOR: &str = "did:key:actor";
 
@@ -896,7 +892,7 @@ mod tests {
     #[test]
     fn next_calls_takes_pure_inputs_through_the_jobs_facade() {
         assert_eq!(
-            gents_client_ops::jobs::next_calls(JobState::Completed, "s:t"),
+            gents_protocol::job::next_calls(JobState::Completed, "s:t"),
             ["gents automation job show s:t"]
         );
         assert_eq!(

@@ -2,6 +2,7 @@ pub mod background_completion;
 #[cfg(unix)]
 pub mod held_process;
 pub mod plugin_job;
+pub mod recording_worker;
 
 /// An Agent identity watch that publishes a fixed set of signers and never
 /// changes.

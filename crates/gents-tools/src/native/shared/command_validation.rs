@@ -56,7 +56,7 @@ fn validate_command_policy_inner(
         ));
     }
 
-    if policy.deny_all_argv {
+    if policy.deny_all_argv() {
         return Err(policy_denial(
             policy,
             DenialReason::AllowedPrefixRequired { argv: argv.clone() },
@@ -81,11 +81,11 @@ fn validate_command_policy_inner(
         validate_read_only_command_inner(
             command,
             args,
-            &policy.read_only_allowlist,
+            policy.read_only_allowlist(),
             allowed_prefix_matched,
             policy,
         )?;
-    } else if policy.deny_git_metadata_writes {
+    } else if policy.deny_git_metadata_writes() {
         validate_git_worktree_diff_policy(command, args, policy)?;
     }
 
@@ -193,6 +193,15 @@ pub(super) fn validate_network_mode(
     args: &[String],
     policy: &CommandExecutionPolicy,
 ) -> std::result::Result<(), ToolError> {
+    if policy.network_mode == CommandNetworkMode::Loopback {
+        return match policy.mode {
+            CommandExecutionMode::WorkspaceWrite | CommandExecutionMode::ArtifactWrite => Ok(()),
+            _ => Err(policy_denial(
+                policy,
+                DenialReason::DisabledNetworkUnenforceable,
+            )),
+        };
+    }
     if !matches!(policy.network_mode, CommandNetworkMode::Disabled) {
         return Ok(());
     }

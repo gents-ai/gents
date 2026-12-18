@@ -1,8 +1,10 @@
 use anyhow::{Context, Result};
 use gents_protocol::authored_submission::AuthoredGoal;
 use gents_protocol::goal_control::SessionGoalControlReceipt;
+use gents_protocol::request_input::AttachmentFile;
 use gents_store::identity::NodeIdentity;
 
+use crate::client_runtime::authored_delivery::signed_files;
 use crate::client_runtime::ClientRuntime;
 use gents_protocol::goal_control::GoalSubmissionReference;
 use gents_store::client_journal::{goal_delivery, records};
@@ -34,9 +36,13 @@ impl ClientRuntime {
         node_did: &str,
         command_id: &str,
     ) -> Result<Option<RetainedGoalSubmission>> {
-        let mut record =
-            records::goal::lookup(&self.node, self.node_identity.did(), node_did, command_id)
-                .await?;
+        let mut record = records::goal::lookup(
+            self.journal_store(),
+            self.node_identity.did(),
+            node_did,
+            command_id,
+        )
+        .await?;
         if let Some(retained) = &record {
             if retained.receipt.is_none() {
                 let command = retained
@@ -45,7 +51,7 @@ impl ClientRuntime {
                     .context("Goal signed preparation is unavailable")?;
                 let peer = self.connection_for_write(node_did)?;
                 let (signer, _, _) = self.request_authority(node_did, peer.as_ref()).await?;
-                if let Some(receipt) = gents_automation::goal::recover_session_goal_control(
+                if let Some(receipt) = gents_observe::goal::recover_session_goal_control(
                     &self.session_queue_access(node_did)?,
                     signer.as_ref(),
                     command,
@@ -54,7 +60,7 @@ impl ClientRuntime {
                 {
                     record = Some(
                         records::goal::update(
-                            &self.node_arc(),
+                            self.journal_store(),
                             &retained.intent,
                             &retained.reference,
                             Some(&receipt),
@@ -87,6 +93,7 @@ impl ClientRuntime {
         &self,
         node_did: &str,
         reference: &GoalSubmissionReference,
+        files: &[AttachmentFile],
     ) -> Result<SessionGoalControlReceipt> {
         let retained = self
             .recover_goal_submission(node_did, &reference.command_id)
@@ -100,7 +107,7 @@ impl ClientRuntime {
             return Ok(receipt);
         }
         let record = records::goal::lookup(
-            &self.node,
+            self.journal_store(),
             self.node_identity.did(),
             node_did,
             &reference.command_id,
@@ -137,15 +144,20 @@ impl ClientRuntime {
         let peer = self.connection_for_write(node_did)?;
         super::ensure_runtime_connection(node_did, peer.as_ref())?;
         let (signer, _, _) = self.request_authority(node_did, peer.as_ref()).await?;
-        let receipt = gents_automation::goal::submit_prepared_session_goal_control(
+        let receipt = gents_observe::goal::submit_prepared_session_goal_control(
             &self.session_queue_access(node_did)?,
             signer.as_ref(),
             command,
+            files,
         )
         .await?;
-        let settled =
-            records::goal::update(&self.node_arc(), &record.intent, reference, Some(&receipt))
-                .await?;
+        let settled = records::goal::update(
+            self.journal_store(),
+            &record.intent,
+            reference,
+            Some(&receipt),
+        )
+        .await?;
         settled.receipt.context("Goal outcome was not retained")
     }
 
@@ -162,20 +174,24 @@ impl ClientRuntime {
         let node_did = node_did.as_str();
         let command_id = command_id.as_str();
         if let Some(reference) = resume_reference {
-            let retained =
-                records::goal::lookup(&self.node, self.node_identity.did(), node_did, command_id)
-                    .await?
-                    .context(
-                        "Goal caller preparation is unavailable; its delivery remains unconfirmed",
-                    )?;
+            let retained = records::goal::lookup(
+                self.journal_store(),
+                self.node_identity.did(),
+                node_did,
+                command_id,
+            )
+            .await?
+            .context("Goal caller preparation is unavailable; its delivery remains unconfirmed")?;
             anyhow::ensure!(
                 retained.reference == *reference,
                 "Goal caller reference changed"
             );
         }
         super::ensure_runtime_connection(node_did, self.connection_for_write(node_did)?.as_ref())?;
+        self.refuse_files(node_did, Some(command_id), &goal.input.attachments)
+            .await?;
         let queued = gents_store::client_journal::outbox::reserve(
-            &self.node,
+            self.journal_store(),
             self.node_identity.did(),
             &gents_protocol::authored_submission::AuthoredSubmission::Goal(Box::new(goal)),
         )
@@ -188,20 +204,7 @@ impl ClientRuntime {
                 .context("the acknowledged Goal has no verified receipt");
         }
         self.require_reachable(&queued)?;
-        let _delivery = self.delivery_lock.lock().await;
-        while let Some(next) = gents_store::client_journal::outbox::next(
-            &self.node,
-            self.node_identity.did(),
-            node_did,
-            None,
-        )
-        .await?
-        {
-            self.deliver_authored_record(&next).await?;
-            if next.submission_id == command_id {
-                break;
-            }
-        }
+        self.deliver_through(&queued, false).await?;
         self.recover_goal_submission(node_did, command_id)
             .await?
             .and_then(|retained| retained.receipt)
@@ -234,7 +237,7 @@ impl ClientRuntime {
             session_id.into(),
             &authored,
         );
-        let existing = records::goal::recover(&self.node, &intent).await?;
+        let existing = records::goal::recover(self.journal_store(), &intent).await?;
         let record = if let Some(record) = existing {
             anyhow::ensure!(
                 goal_delivery::query(std::slice::from_ref(&record), &intent)
@@ -245,10 +248,18 @@ impl ClientRuntime {
         } else {
             let (_, command) = self.prepare_session_goal_command(*input.clone()).await?;
             let proposal = goal_delivery::Record::proposal(intent, command)?;
-            records::goal::reserve(&self.node_arc(), &proposal).await?
+            records::goal::reserve(self.journal_store(), &proposal).await?
+        };
+        let signed = record
+            .prepared
+            .as_ref()
+            .and_then(|command| command.initial_request.as_ref());
+        let files = match signed {
+            Some(request) => signed_files(input.input, &request.input)?,
+            None => Vec::new(),
         };
         let receipt = self
-            .resume_goal_submission(node_did, &record.reference)
+            .resume_goal_submission(node_did, &record.reference, &files)
             .await?;
         Ok(receipt)
     }
@@ -269,14 +280,14 @@ impl ClientRuntime {
             "Goal caller acknowledgement has no confirmed binding"
         );
         let record = records::goal::lookup(
-            &self.node,
+            self.journal_store(),
             self.node_identity.did(),
             node_did,
             &reference.command_id,
         )
         .await?
         .context("Goal caller preparation is unavailable")?;
-        records::goal::update(&self.node_arc(), &record.intent, reference, None).await?;
+        records::goal::update(self.journal_store(), &record.intent, reference, None).await?;
         Ok(())
     }
 }

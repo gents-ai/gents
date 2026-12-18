@@ -14,7 +14,7 @@ use super::RenderedRequestSource;
 /// is rendered by its `Display` alone, so each message carries its whole
 /// cause; the source keeps the capture failure typed for chain walkers.
 #[derive(Debug, thiserror::Error)]
-enum TransportError {
+pub(crate) enum TransportError {
     #[error(
         "a completion request to {path} reached the provider transport for request \
          {request_id} with no armed rendered-request capture; the completion loop that issued \
@@ -35,6 +35,19 @@ enum TransportError {
         #[source]
         source: scope::CaptureBodyError,
     },
+}
+
+impl TransportError {
+    pub(crate) fn capture_failure_kind_in(
+        error: &(dyn std::error::Error + 'static),
+    ) -> Option<scope::CaptureFailureKind> {
+        gents_protocol::error_chain::find_map_source(error, |cause| {
+            match cause.downcast_ref::<Self>()? {
+                Self::CaptureFailed { source, .. } => Some(source.failure_kind()),
+                Self::UnexplainedSend { .. } => Some(scope::CaptureFailureKind::BuildFact),
+            }
+        })
+    }
 }
 
 /// Persist the exact provider body before sending; a failed capture refuses
@@ -257,7 +270,7 @@ async fn capture_or_refuse(
     let claimed = pending.clone();
     match scope::capture_body(
         scope.as_ref(),
-        call.admission.as_ref(),
+        call,
         *pending,
         source,
         provider_endpoint,
@@ -341,7 +354,11 @@ where
                 }
             };
             if let Some(activity) = &activity {
-                activity.touch();
+                if response.status().is_success() {
+                    activity.accept();
+                } else {
+                    activity.touch();
+                }
             }
             Ok(crate::provider_stream::guard_response(
                 response, protocol, activity,
@@ -358,7 +375,9 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::rendered_request::scope::{arm, test_scope, CaptureScopeKind};
+    use crate::rendered_request::scope::{
+        arm, current_attempt_activity, test_scope, CaptureScopeKind,
+    };
     use crate::rendered_request::{
         RenderedCompletionRequest, RenderedRequestCaptureSink, RenderedRequestContext,
         RenderedRequestError,
@@ -407,7 +426,7 @@ mod tests {
     fn timed_out_sink() -> RenderedRequestCaptureSink {
         Arc::new(|_| {
             Box::pin(async {
-                Err(RenderedRequestError::Sink(
+                Err(RenderedRequestError::TransientStore(
                     "no RenderedRequest matches the capture key to reconcile with the failed create: \
                      graphql returned errors: [QueryResponseError { message: \"query execution timed out \
                      after 30 seconds; raise or turn off the node's query timeout: api.query_timeout in \
@@ -869,6 +888,38 @@ mod tests {
         assert_eq!(seen.len(), 1);
         assert_eq!((seen[0].turn_index, seen[0].attempt), (2, 1));
         assert_eq!(inner.sends.load(Ordering::SeqCst), 2);
+    }
+
+    #[nuclei::test]
+    async fn only_a_success_answer_accepts_the_attempt() {
+        for (status, accepted) in [(200, true), (429, false)] {
+            let client = RenderedRequestCapturingHttpClient::new(CountingInner {
+                status: http::StatusCode::from_u16(status).unwrap(),
+                ..Default::default()
+            });
+            let (sink, _seen) = recording_sink();
+            let call = ProviderCall {
+                capture: Some(test_scope(context(), sink)),
+                ..Default::default()
+            };
+            arm(
+                call.capture.as_ref(),
+                CaptureScopeKind::Inference,
+                0,
+                0,
+                trace(),
+            )
+            .expect("armed");
+            let activity = current_attempt_activity(call.capture.as_ref()).expect("activity");
+            let _ = Transport::send_streaming(
+                &client,
+                &call,
+                responses_request(json!({"model": "m", "input": []})),
+            )
+            .await
+            .expect("answer");
+            assert_eq!(activity.accepted(), accepted, "{status}");
+        }
     }
 
     #[nuclei::test]

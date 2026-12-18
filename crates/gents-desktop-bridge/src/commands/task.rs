@@ -74,12 +74,12 @@ pub async fn save_schedule_config(
 
 async fn submitted_task_run_result(
     core: &ClientRuntime,
-    submitted: gents::client_operations::SubmittedRequest,
+    submitted: gents_observe::client_operations::SubmittedRequest,
     label: &str,
 ) -> Result<TaskRunResult> {
     if submitted.command_run {
         let access = core.operator_access(&submitted.node_did)?;
-        let record = gents_automation::operations::task::load_command_run(
+        let record = gents_observe::operations::task::load_command_run(
             &access,
             &submitted.node_did,
             &submitted.request_id,

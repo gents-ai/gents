@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 
 use std::sync::Arc;
@@ -93,6 +94,7 @@ impl Plan {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn target_goal_assignment(
     node: &Arc<EmbeddedNode>,
     goals: &dyn SessionMessageGoals,
@@ -141,7 +143,7 @@ pub async fn target_goal_assignment(
     .await
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub async fn plan(
     node: &Arc<EmbeddedNode>,
     goals: &dyn SessionMessageGoals,
@@ -167,6 +169,7 @@ pub async fn plan(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn plan_with_delivery(
     node: &Arc<EmbeddedNode>,
     goals: &dyn SessionMessageGoals,

@@ -20,8 +20,8 @@ use super::start_wait::{begin_start_wait, finish_start_wait, LifecycleGuard};
 use super::status::{emit_status, project_external_status, status_from};
 use crate::state::{current_core, DesktopAppState};
 use crate::types::{ManagedServerStartRequest, ManagedServerStatus};
-use gents::client_runtime::{init_standard_local_runtime, DesktopInitOptions};
 use gents_desktop_core::preference::StoredManagedServer;
+use gents_observe::client_runtime::{init_standard_local_runtime, DesktopInitOptions};
 use gents_protocol::operations::service::ServiceLifecycleAction;
 use gents_protocol::serve_lifecycle::outdated_runtime_message;
 use gents_service::args::ServiceAction;
@@ -180,9 +180,10 @@ where
         } else {
             preflight_fresh_home_port(&node_home, user_status_signer(state).await.as_ref()).await?;
         }
-        gents_client_ops::server_host::ensure_standard_home(
-            crate::runtime_setup::desktop_edge(),
-            gents_client_ops::server_host::ProvisionOptions {
+        super::super::desktop_op::ensure_standard_home(
+            app,
+            state,
+            super::super::desktop_op::StandardHomeOptions {
                 home: node_home.clone(),
                 desktop_root: state.policy.desktop_paths.root().to_path_buf(),
                 node_name: node_name.to_string(),

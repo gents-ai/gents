@@ -203,6 +203,7 @@ pub(crate) async fn resolve_document_runtime_snapshot_from_view(
     )
     .with_node(principal)
     .with_local_did(context.identity.did().to_string())
+    .with_workspace_root_revision(view.workspace_root_revision.clone())
     .with_automation(automation)
     .with_placement_basis(view.placement_basis())
     .with_placement_bodies(view.placement_bodies.clone()))
@@ -304,7 +305,7 @@ async fn resolve_agent_factories(
                 let tenant_bounded = tier.is_tenant_bounded() || !agent_tenant.is_empty();
                 let (tool_selection, agent_tools) = if tenant_bounded {
                     (
-                        gents_tools::surface::clamp_selection_to_tenant_ceiling(tool_selection),
+                        gents_session::surface_root::tenant_ceiling::clamp_selection_to_tenant_ceiling(tool_selection),
                         gents_documents::AgentToolConfig::default(),
                     )
                 } else {
@@ -319,6 +320,8 @@ async fn resolve_agent_factories(
                     summary.as_ref(),
                     resolved_context.as_ref(),
                 )?;
+                let summary_inference_doc_ids = configuration_documents.summary_inference_doc_ids;
+                let configuration_documents = configuration_documents.documents;
                 let configuration_node = Arc::clone(node);
                 let tool_ceiling = context.tool_ceiling.clone();
                 let skill_ids = resolved_context
@@ -342,6 +345,7 @@ async fn resolve_agent_factories(
                             agent_config: &behavior_value,
                             node: configuration_node,
                             configuration_documents,
+                            summary_inference_doc_ids,
                             context: resolved_context.as_ref(),
                             compaction,
                             compaction_inference: summary,

@@ -20,21 +20,32 @@
 //! refusal is the apply's `CommittedRelationshipsIncomplete` error with the
 //! documents committed.
 
+#[cfg(feature = "embedded-node")]
 use crate::node_scope::ContextCalls as _;
 
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use serde_json::Value;
 
-use super::apply_txn::{EmbeddedTransactionPurpose, TxnBackend};
+use super::apply_txn::TxnBackend;
+#[cfg(feature = "embedded-node")]
 use super::execute::native_relationship_error;
+#[cfg(feature = "embedded-node")]
 use super::native::execute_owned_native;
-use super::transact::{expect_committed, transact_owned, TransactionMode};
-use super::{ConfigAccess, ConfigApplyTxn, ConfigClientError, Result};
+#[cfg(feature = "http-server")]
+use super::transact::{expect_committed, transact_with_starter, TransactionMode};
+#[cfg(feature = "http-server")]
+use super::transact_entry::TransactionStarter;
+#[cfg(feature = "http-server")]
+use super::ConfigAccess;
+use super::{ConfigApplyTxn, ConfigClientError, Result};
 use crate::config_client::pairing_reader::reader_relation;
+#[cfg(feature = "http-server")]
 use crate::config_client::write_telemetry::WriteBackend;
 use crate::config_client::ConfigRelationshipGrant;
+#[cfg(feature = "embedded-node")]
 use crate::graphql::escape_graphql_string;
 use gents_protocol::owner_staged::OwnerStagedChange;
 
@@ -107,6 +118,7 @@ pub(in crate::config_client) struct StagedRelation {
 }
 
 impl StagedRelation {
+    #[cfg(feature = "embedded-node")]
     pub(in crate::config_client) fn tuple(
         &self,
     ) -> crate::config_client::relationship_fence::RelationshipTuple {
@@ -257,6 +269,7 @@ impl ConfigApplyTxn<'_> {
     pub(super) fn http_endpoint(&self) -> Option<&super::GraphqlEndpoint> {
         match &self.backend {
             TxnBackend::Http { endpoint, .. } => Some(endpoint),
+            #[cfg(feature = "embedded-node")]
             TxnBackend::Embedded { .. } => None,
         }
     }
@@ -270,63 +283,80 @@ impl ConfigApplyTxn<'_> {
         change: &OwnerStagedChange,
         grant: bool,
     ) -> Result<()> {
-        let staged = StagedRelation::of(change)?;
-        match &self.backend {
-            TxnBackend::Embedded { .. } if !self.has_pack_interpreter() => {
-                self.change_owner_staged(
-                    staged.collection,
-                    &staged.doc_id,
-                    staged.relation,
-                    &staged.target,
-                    !grant,
-                    &staged.authority,
-                )
-                .await
-            }
-            TxnBackend::Http { endpoint, .. } if !endpoint.replays_pack() => {
-                if grant {
-                    return self.queue_relationship_grant(ConfigRelationshipGrant::OwnerStaged {
-                        change: change.clone(),
-                    });
-                }
-                {
-                    let mut revocations = self
-                        .owner_staged_revocations
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    match &mut *revocations {
-                        OwnerStagedRevocations::Send => {}
-                        OwnerStagedRevocations::Plan(planned) => {
-                            planned.push(change.clone());
-                            return Ok(());
-                        }
-                        OwnerStagedRevocations::Write { derived, .. } => {
-                            derived.push(change.clone());
-                            return Ok(());
-                        }
-                    }
-                }
-                super::super::owner_staged_route::request(endpoint, change, false).await
-            }
-            // A hosted pack's relationship changes are replayed through its
-            // interpreter on the runtime, which native ACP decides as the
-            // requester; pairing readers are never pack relationships.
-            _ if staged.authority == Authority::PairingNode => {
-                Err(ConfigClientError::LocalAccessRequired)
-            }
-            _ => {
-                self.change_document_relationship(
-                    staged.collection,
-                    &staged.doc_id,
-                    staged.relation,
-                    &staged.target,
-                    !grant,
-                )
-                .await
-            }
-        }
+        self.request_owner_staged_boxed(change, grant).await
     }
 
+    #[inline(never)]
+    fn request_owner_staged_boxed<'a>(
+        &'a self,
+        change: &'a OwnerStagedChange,
+        grant: bool,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let staged = StagedRelation::of(change)?;
+            match &self.backend {
+                #[cfg(feature = "embedded-node")]
+                TxnBackend::Embedded { .. } if !self.has_pack_interpreter() => {
+                    self.change_owner_staged(
+                        staged.collection,
+                        &staged.doc_id,
+                        staged.relation,
+                        &staged.target,
+                        !grant,
+                        &staged.authority,
+                    )
+                    .await
+                }
+                TxnBackend::Http { endpoint, .. } if !endpoint.replays_pack() => {
+                    if grant {
+                        return self.queue_relationship_grant(
+                            ConfigRelationshipGrant::OwnerStaged {
+                                change: change.clone(),
+                            },
+                        );
+                    }
+                    {
+                        let mut revocations = self
+                            .owner_staged_revocations
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        match &mut *revocations {
+                            OwnerStagedRevocations::Send => {}
+                            OwnerStagedRevocations::Plan(planned) => {
+                                planned.push(change.clone());
+                                return Ok(());
+                            }
+                            OwnerStagedRevocations::Write { derived, .. } => {
+                                derived.push(change.clone());
+                                return Ok(());
+                            }
+                        }
+                    }
+                    super::super::owner_staged_route::request(endpoint, change, false).await
+                }
+                // A hosted pack's relationship changes are replayed through its
+                // interpreter on the runtime, which native ACP decides as the
+                // requester; pairing readers are never pack relationships.
+                _ if staged.authority == Authority::PairingNode => {
+                    Err(ConfigClientError::LocalAccessRequired)
+                }
+                _ => {
+                    self.change_document_relationship(
+                        staged.collection,
+                        &staged.doc_id,
+                        staged.relation,
+                        &staged.target,
+                        !grant,
+                    )
+                    .await
+                }
+            }
+        })
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+impl ConfigApplyTxn<'_> {
     pub(super) async fn change_owner_staged(
         &self,
         collection: &str,
@@ -671,6 +701,7 @@ impl ConfigApplyTxn<'_> {
     }
 }
 
+#[cfg(feature = "http-server")]
 impl ConfigAccess {
     /// Begin a transaction as the non-runtime client this access names, for
     /// an operation the runtime authenticated from that client's signed
@@ -693,29 +724,19 @@ impl ConfigAccess {
         if local.node().node_identity_did() == Some(actor.as_str()) {
             return Err(ConfigClientError::TransactionActorMismatch);
         }
-        transact_owned(
+        let mut starter = TransactionStarter::VerifiedClientOwnerStaged {
+            node: local.node(),
+            actor,
+            proof: local.agent_proof.clone(),
+            presented: local.presented_delegation(),
+        };
+        transact_with_starter(
             operation,
             WriteBackend::Embedded,
             TransactionMode::ConflictRetry,
-            move |operation, rollback| {
-                let actor = actor.clone();
-                let proof = local.agent_proof.clone();
-                let presented = local.presented_delegation();
-                Box::pin(async move {
-                    let mut txn = ConfigApplyTxn::begin_local_owned(
-                        local.node(),
-                        Some(actor),
-                        operation,
-                        rollback,
-                        EmbeddedTransactionPurpose::VerifiedClient,
-                    )
-                    .await?;
-                    txn.agent_proof = proof;
-                    txn.presented_delegation = presented;
-                    Ok(txn)
-                })
-            },
+            &mut starter,
             callback,
+            None,
         )
         .await
         .map(expect_committed)

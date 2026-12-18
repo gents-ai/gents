@@ -5,6 +5,7 @@ mod live;
 mod live_context;
 pub mod observe;
 mod transcript;
+mod transcript_fetch;
 
 pub use executor::outcome::provider_reason_from_failure;
 pub use executor::{

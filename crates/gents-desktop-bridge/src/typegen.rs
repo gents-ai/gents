@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 mod commands;
 
-use gents::client_runtime::DesktopInitSummary;
+use gents_observe::client_runtime::DesktopInitSummary;
 use ts_rs::TS;
 
 use crate::accounts::usage::{AccountUsageView, ProviderUsageReadRequest, UsageWindowView};
@@ -100,7 +100,7 @@ fn bridge_visible_derived_types(source: &str, derive_marker: &str) -> Vec<String
 
     for line in source.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("#[derive(") {
+        if trimmed.starts_with("#[derive(") || trimmed.starts_with("#[cfg_attr(") {
             derive.clear();
             collecting_derive = true;
         }
@@ -108,9 +108,13 @@ fn bridge_visible_derived_types(source: &str, derive_marker: &str) -> Vec<String
             derive.push_str(trimmed);
             if trimmed.ends_with(")]") {
                 collecting_derive = false;
-                pending_match = derive
-                    .split(|character: char| !character.is_ascii_alphanumeric() && character != '_')
-                    .any(|token| token == derive_marker);
+                if derive.contains("derive(") {
+                    pending_match |= derive
+                        .split(|character: char| {
+                            !character.is_ascii_alphanumeric() && character != '_'
+                        })
+                        .any(|token| token == derive_marker);
+                }
             }
             continue;
         }
@@ -195,7 +199,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
         crate::accounts::BackendAuthenticationView,
         ConfiguredActionView,
         crate::host::settings::ConfigEditorEntry,
-        gents::client_operations::ConfigEditorDocument,
+        gents_observe::client_operations::ConfigEditorDocument,
         crate::accounts::ProviderSignInRequest,
         crate::host::permissions::WorkspacePermissionsRequest,
         crate::host::permissions::WorkspacePermissionsSaveRequest,
@@ -204,6 +208,9 @@ fn export_all(dir: &Path) -> Result<(), String> {
         crate::host::permissions::WorkspacePermissionsState,
         RequestOutputView,
         gents_protocol::file_changes::ToolFileChanges,
+        gents_protocol::session_review::SessionReview,
+        gents_protocol::session_review::ReviewUndoRequest,
+        gents_protocol::session_review::ReviewUndone,
         gents_protocol::file_inventory::FileInventoryObservation,
         gents_protocol::file_inventory::FileInventoryReadAction,
         gents_protocol::file_inventory::FileInventoryImage,
@@ -232,7 +239,9 @@ fn export_all(dir: &Path) -> Result<(), String> {
         RuntimeAccessDecisionRequest,
         HomeRecoveryRequest,
         ChatSendRequest,
-        gents_protocol::request_input::AuthoredRequestInput,
+        gents_protocol::request_input::AuthoredRequestInput<
+            gents_protocol::request_input::RequestAttachment,
+        >,
         PendingMessageEditRequest,
         PendingQueueEditRequest,
         PendingMessageSteerRequest,
@@ -248,6 +257,8 @@ fn export_all(dir: &Path) -> Result<(), String> {
         GoalSubmissionReceipt,
         GoalSubmissionOutcome,
         GoalSubmissionRecovery,
+        SubmissionWithdrawRequest,
+        SubmissionWithdrawal,
         PendingQueueEntryView,
         MailboxItemRequest,
         MailboxItemObservationRequest,
@@ -288,6 +299,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
         ToolServiceTestRequest,
         TaskSaveRequest,
         SkillSaveRequest,
+        SkillFileReadRequest,
         TaskRunRequest,
         ScheduleSaveRequest,
         ScheduleRunRequest,
@@ -324,6 +336,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
         ManagedServerState,
         ManagedServerStatus,
         ManagedServerRootValidation,
+        SkillFileView,
         ManagedServerResetResult,
         ManagedServerRepairResult,
         ManagedServerRepairOutcome,
@@ -350,7 +363,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
         QuestionReplyView,
         ToolCallView,
         SessionContextDetailsRequest,
-        gents_tools::native::SessionContextDetails,
+        gents_session::usage::SessionContextDetails,
         WorkspaceListingView,
         DesktopObserverMetrics,
         InferenceProbeResult,

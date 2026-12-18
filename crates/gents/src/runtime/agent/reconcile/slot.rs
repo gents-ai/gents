@@ -10,34 +10,39 @@ use nuclei::task::JoinSet;
 use crate::runtime::agent::retry::RetryPolicy;
 use crate::runtime::agent::worker_capacity::WorkerCapacity;
 use crate::runtime::startup_readiness::{BuildOutcome, BuildStanding};
-use gents_automation::triggers::request_queue::{request_queue, RequestReceiver};
 use gents_automation::triggers::runtime_snapshot::{AgentDispatcher, ResolvedRuntimeSnapshot};
 use gents_documents::request_workers_valid;
+use gents_documents::resolve_wait_cap;
+use gents_observe::triggers::request_queue::{request_queue, RequestReceiver};
 use gents_tools::surface::AgentWithTools;
 use gents_tools::surface::ToolSurface;
 
 use rapidhash::{HashMapExt, RapidHashMap};
 
-/// An Agent's worker levels and the most workers of each (Lean
-/// `WorkerLevels.levels`, `WorkerLevels.resolveLevelWorkers`), never sized from a
-/// backend: model calls take their backend's admission permit per call. A
-/// level starts one worker and builds another while all of its workers run
-/// requests.
+/// An Agent's worker levels, the most workers of each and the most of its
+/// requests that may wait without one (Lean `WorkerLevels.levels`,
+/// `WorkerLevels.resolveLevelWorkers`, `WorkerLevels.resolveWaitCap`), never
+/// sized from a backend: model calls take their backend's admission permit per
+/// call. A level starts one worker and builds another while all of its workers
+/// run requests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct WorkerLayout {
     pub(super) levels: usize,
     pub(super) level_workers: usize,
+    pub(super) wait_cap: usize,
 }
 
 impl WorkerLayout {
     pub(super) const DEFAULT_LEVEL_WORKERS: usize = 16;
 
-    pub(super) fn for_agent(request_workers: Option<usize>) -> Self {
+    pub(super) fn for_agent(request_workers: Option<usize>, wait_cap: Option<usize>) -> Self {
+        let level_workers = request_workers
+            .filter(|workers| i64::try_from(*workers).is_ok_and(request_workers_valid))
+            .unwrap_or(Self::DEFAULT_LEVEL_WORKERS);
         Self {
             levels: 3,
-            level_workers: request_workers
-                .filter(|workers| i64::try_from(*workers).is_ok_and(request_workers_valid))
-                .unwrap_or(Self::DEFAULT_LEVEL_WORKERS),
+            level_workers,
+            wait_cap: resolve_wait_cap(level_workers, wait_cap),
         }
     }
 
@@ -264,7 +269,10 @@ where
                     retry_policy: retry_policy.clone(),
                     failure_policy: failure_policy.clone(),
                 },
-                WorkerLayout::for_agent(agent_config.agent.request_workers),
+                WorkerLayout::for_agent(
+                    agent_config.agent.request_workers,
+                    agent_config.agent.wait_cap,
+                ),
                 runner.clone(),
                 shutdown.clone(),
             ),
@@ -307,6 +315,7 @@ where
         WorkerLayout {
             levels: 1,
             level_workers: 1,
+            wait_cap: 1,
         },
         runner,
         shutdown,
@@ -357,7 +366,7 @@ where
         .into_iter()
         .map(|request_rx| SlotRuntime {
             request_rx: Arc::new(Mutex::new(request_rx.stopped_by(retired.clone()))),
-            capacity: WorkerCapacity::new(layout.level_workers),
+            capacity: WorkerCapacity::new(layout.level_workers, layout.wait_cap),
             shutdown: shutdown.clone(),
             state_rx: state_rx.clone(),
             standing: standing.clone(),
@@ -598,12 +607,14 @@ where
             .iter()
             .zip(&spawned)
             .enumerate()
-            .filter(|(_, (_, spawned))| **spawned < layout.level_workers)
             .map(|(level, (runtime, spawned))| {
                 let capacity = runtime.capacity.clone();
                 let spawned = *spawned;
                 Box::pin(async move {
-                    capacity.saturated(spawned).await;
+                    // A daemon holds one request at a time, so a level whose
+                    // daemons are all busy needs another one whenever a worker
+                    // is free: permits bound active work, not daemons.
+                    capacity.needs_daemon(spawned).await;
                     level
                 })
             })

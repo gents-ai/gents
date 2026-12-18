@@ -14,8 +14,6 @@ use thiserror::Error;
 
 use gents_loop::provider::error::CompletionError;
 
-use gents_claude::profile;
-
 mod aws;
 mod bedrock;
 mod error;
@@ -49,8 +47,6 @@ pub use sse::{parse_messages_sse, parse_messages_sse_typed, MessagesSseState};
 /// The Messages endpoint of Claude Code's first-party API, with the beta route every call uses.
 /// It is also the replay issuer's destination, so one const names both.
 pub const MESSAGES_URI: &str = "https://api.anthropic.com/v1/messages?beta=true";
-pub(crate) const ANTHROPIC_VERSION: &str = profile::ANTHROPIC_VERSION;
-pub(crate) const OAUTH_BETA: &str = gents_claude::betas::OAUTH;
 
 pub use gents_loop::claude_messages_body::{
     build_messages_body, ADVERTISED_REASONING_EFFORTS_PARAM, CLAUDE_CODE_IDENTITY,

@@ -1,0 +1,4 @@
+---- MODULE MCAgentWorkersHoldAcrossWait ----
+EXTENDS AgentWorkers
+
+====

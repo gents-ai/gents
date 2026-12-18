@@ -35,11 +35,12 @@ fn root_access(node: &Arc<EmbeddedNode>) -> gents_store::config_client::ConfigAc
 async fn load_agent_goal(
     node: &Arc<EmbeddedNode>,
     session: &str,
-) -> anyhow::Result<Option<crate::goal::GoalDocument>> {
+) -> anyhow::Result<Option<gents_observe::goal::GoalDocument>> {
     fixture_agent_access(node, FIXTURE_AGENT_NONCE)
         .transact_readonly("test.claim_agent_goal", |txn| {
             Box::pin(async move {
-                crate::goal::load_canonical_goal_in_txn(txn, &test_node_did(), session).await
+                gents_observe::goal::load_canonical_goal_in_txn(txn, &test_node_did(), session)
+                    .await
             })
         })
         .await
@@ -727,7 +728,7 @@ async fn session_claim_ordering_goal_assignment_and_budget_scenarios() {
         ensure_agent_session(&node, &session, &node_did, None)
             .await
             .unwrap();
-        let original = crate::goal::seed_goal_from_access(
+        let original = gents_observe::goal::seed_goal_from_access(
             &agent,
             &node_did,
             &session,
@@ -826,7 +827,7 @@ async fn session_claim_ordering_goal_assignment_and_budget_scenarios() {
             .await
             .unwrap();
         if stopped {
-            crate::goal::seed_goal_from_access(
+            gents_observe::goal::seed_goal_from_access(
                 &agent,
                 &node_did,
                 &session,
@@ -863,19 +864,21 @@ async fn session_claim_ordering_goal_assignment_and_budget_scenarios() {
             if stopped { 100 } else { 0 }
         );
         assert_eq!(
-            crate::goal::refresh_goal_usage_from_access(&agent, &assigned)
+            gents_observe::goal::refresh_goal_usage_from_access(&agent, &assigned)
                 .await
                 .unwrap(),
             if stopped { 0 } else { 100 }
         );
-        assert!(!crate::goal::update_goal_fields_if_status_from_access(
-            &agent,
-            &original,
-            gents_protocol::goal_status::GoalStatus::Active,
-            "objective: \"stale controller\""
-        )
-        .await
-        .unwrap());
+        assert!(
+            !gents_observe::goal::update_goal_fields_if_status_from_access(
+                &agent,
+                &original,
+                gents_protocol::goal_status::GoalStatus::Active,
+                "objective: \"stale controller\""
+            )
+            .await
+            .unwrap()
+        );
     }
 
     // Concurrent serial claims follow durable arrival order.

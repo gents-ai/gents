@@ -63,7 +63,7 @@ impl GoalLatencySession {
     async fn start(name: &str, requests: usize, calls: usize) -> Self {
         let db = gents_store::test_support::TestStore::start(
             name,
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let node = db.node.clone();
@@ -71,9 +71,7 @@ impl GoalLatencySession {
         let mut hook =
             DefraSessionHook::with_identity(node.clone(), identity.did(), FailurePolicy::default())
                 .with_goal_tool_authority(true, true)
-                .with_goal_tools(Arc::new(
-                    gents_automation::goal::goal_tools::GoalToolAnswers,
-                ));
+                .with_goal_tools(Arc::new(gents_observe::goal::goal_tools::GoalToolAnswers));
         assert!(matches!(
             hook.on_completion_call(&user_text_message("start"), &[])
                 .await,

@@ -1464,7 +1464,7 @@ mod tests {
                         node_identity,
                         &cfg,
                         std::sync::Arc::new(crate::plugin_host::NoPluginHost),
-                        std::sync::Arc::new(crate::task_run::NoTaskRunService),
+                        std::sync::Arc::new(gents_session::task_run::NoTaskRunService),
                     )
                     .await
                     .expect("build runtime self-config tool");

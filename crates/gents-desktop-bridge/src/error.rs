@@ -1,9 +1,9 @@
 use gents_store::client_error::{BridgeError, BridgeErrorCode};
 
 pub fn control_send_error(
-    error: gents_toolcalls::call::control::client::send::ControlSendError,
+    error: gents_session::tool_control::client::send::ControlSendError,
 ) -> BridgeError {
-    use gents_toolcalls::call::control::client::send::ControlSendError;
+    use gents_session::tool_control::client::send::ControlSendError;
     let code = match &error {
         ControlSendError::NotAuthorized
         | ControlSendError::PermissionDenied

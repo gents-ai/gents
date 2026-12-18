@@ -513,12 +513,32 @@ pub enum CaptureBodyError {
     Persist(RenderedRequestError),
 }
 
+/// Lean `RenderedCapture.CaptureFailureKind`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureFailureKind {
+    DecodeBody,
+    BuildFact,
+    PersistIntegrity,
+    PersistTransientStore,
+}
+
 impl CaptureBodyError {
     pub fn stage(&self) -> CaptureFailureStage {
         match self {
             Self::DecodeBody(_) => CaptureFailureStage::DecodeBody,
             Self::ParseCaptureScope(_) | Self::BuildFact(_) => CaptureFailureStage::BuildFact,
             Self::Persist(_) => CaptureFailureStage::Persist,
+        }
+    }
+
+    pub fn failure_kind(&self) -> CaptureFailureKind {
+        match self {
+            Self::DecodeBody(_) => CaptureFailureKind::DecodeBody,
+            Self::ParseCaptureScope(_) | Self::BuildFact(_) => CaptureFailureKind::BuildFact,
+            Self::Persist(error) if error.is_transient_store_failure() => {
+                CaptureFailureKind::PersistTransientStore
+            }
+            Self::Persist(_) => CaptureFailureKind::PersistIntegrity,
         }
     }
 }
@@ -542,17 +562,21 @@ impl CaptureFailureStage {
 
 pub async fn capture_body(
     scope: &RequestCaptureScope,
-    admission: Option<&crate::provider_call::admission::AdmissionCallContext>,
+    call: &crate::provider_call::ProviderCall,
     pending: PendingCapture,
     source: super::RenderedRequestSource,
     provider_endpoint: Option<String>,
     provider_route_path_sha256: Option<String>,
     body: &[u8],
 ) -> Result<(), CaptureBodyError> {
-    let request_json: serde_json::Value =
+    let mut request_json: serde_json::Value =
         serde_json::from_slice(body).map_err(CaptureBodyError::DecodeBody)?;
+    if let Some(files) = &call.files {
+        files.name_known(&mut request_json);
+    }
     let components = super::RenderedRequestComponents::from_provider_body(request_json, source);
-    let admission_join = (scope.admission_join_lookup)(&pending.capture_scope, admission);
+    let admission_join =
+        (scope.admission_join_lookup)(&pending.capture_scope, call.admission.as_ref());
     let capture_kind = pending
         .capture_scope
         .parse::<gents_protocol::rendered_request::CaptureScope>()

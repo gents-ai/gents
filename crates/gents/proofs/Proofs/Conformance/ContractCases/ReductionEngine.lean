@@ -1,10 +1,17 @@
 import Proofs.Conformance.Family
 import Proofs.Conformance.ContractCases.Types
 import Proofs.Session.Compaction.ReductionEngine
+import Proofs.Session.Compaction.WorkingState
 
 namespace Conformance.ContractCases
 
 open Compaction.ReductionEngine
+open Compaction.WorkingState
+
+deriving instance Lean.ToJson for ReductionMode, PreSplitAction, EmptyPrefixFallback, FileActivity
+
+attribute [conformance_function]
+  Compaction.ReductionEngine.preSplitAction
 
 private def thresholdDecisionName : ThresholdDecision → String
   | .notNeeded => "not_needed"
@@ -101,5 +108,60 @@ def reductionEngineOutcome : Conformance.Family ReductionInput ReductionOutput w
     , outcomeCheckpoint := outcomeCheckpoint result
     , exact := decide (ExactOutcome i.source result)
     }
+
+structure EmptyPrefixFallbackInput where
+  strippedTokens : Nat
+  originalTokens : Nat
+  deriving Lean.ToJson
+
+@[conformance_family]
+def emptyPrefixFallbackCases :
+    Conformance.Family EmptyPrefixFallbackInput EmptyPrefixFallback where
+  inputs :=
+    [ ⟨0, 0⟩
+    , ⟨100, 100⟩
+    , ⟨101, 100⟩
+    , ⟨99, 100⟩
+    , ⟨1200, 99000⟩
+    ]
+  model := fun i => emptyPrefixFallback i.strippedTokens i.originalTokens
+
+structure WorkingStateMergeInput where
+  name : String
+  prior : FileActivity
+  current : FileActivity
+  deriving Lean.ToJson
+
+@[conformance_family]
+def workingStateMergeCases : Conformance.Family WorkingStateMergeInput FileActivity where
+  inputs :=
+    [ { name := "empty_prior_and_current"
+        prior := ⟨[], []⟩
+        current := ⟨[], []⟩ }
+    , { name := "carries_prior_checkpoint_files_when_current_has_none"
+        prior := ⟨["docs/brief.md", "src/main.rs"], ["src/lib.rs"]⟩
+        current := ⟨[], []⟩ }
+    , { name := "unions_and_deduplicates_across_repeated_compactions"
+        prior := ⟨["src/b.rs", "src/a.rs"], ["src/x.rs"]⟩
+        current := ⟨["src/c.rs", "src/a.rs"], ["src/y.rs", "src/x.rs"]⟩ }
+    ]
+  model := fun i => mergeFileActivity i.prior i.current
+
+structure FixedInputTokensInput where
+  totalInputTokens : Nat
+  compactableInputTokens : Nat
+  deriving Lean.ToJson
+
+@[conformance_family]
+def fixedInputTokensCases : Conformance.Family FixedInputTokensInput Nat where
+  inputs :=
+    [ ⟨0, 0⟩
+    , ⟨1000, 0⟩
+    , ⟨99001, 96001⟩
+    , ⟨99001, 10000⟩
+    , ⟨500, 500⟩
+    , ⟨500, 900⟩
+    ]
+  model := fun i => fixedInputTokens i.totalInputTokens i.compactableInputTokens
 
 end Conformance.ContractCases

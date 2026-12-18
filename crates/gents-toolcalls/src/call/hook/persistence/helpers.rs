@@ -31,58 +31,9 @@ impl BackgroundSlotRefusal {
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct BackgroundedRow {
-    lifecycle_state: String,
-    spawned_by_tool_call_doc_id: Option<String>,
-}
-
-/// A pending spawned child is a durable admission reservation created in the
-/// same transaction as its slot check; pending provider calls are not admitted.
-fn decode_live_backgrounded_rows(value: serde_json::Value) -> anyhow::Result<usize> {
-    let rows: Vec<BackgroundedRow> =
-        serde_json::from_value(value).context("decode background row count")?;
-    Ok(rows
-        .into_iter()
-        .filter(|row| row.lifecycle_state == "running" || row.spawned_by_tool_call_doc_id.is_some())
-        .count())
-}
-
-/// The caller request's backgrounded tool rows that have not ended, read
-/// through `reader` so an adoption counts them inside its transaction.
-pub(crate) async fn count_live_backgrounded_rows_in<R>(
-    reader: &R,
-    request_doc_id: &str,
-) -> anyhow::Result<usize>
-where
-    R: gents_store::config_client::ConfigRead,
-{
-    let escaped_request_doc_id = gents_store::graphql::escape_graphql_string(request_doc_id);
-    let nonterminal = gents_protocol::tool_call::ToolCallState::nonterminal_graphql_list();
-    let query = format!(
-        r#"{{
-            AgentToolCall(
-                filter: {{
-                    request_doc_id: {{ _eq: "{escaped_request_doc_id}" }},
-                    await_mode: {{ _eq: "background" }},
-                    lifecycle_state: {{ _in: {nonterminal} }}
-                }}
-            ) {{
-                lifecycle_state spawned_by_tool_call_doc_id
-            }}
-        }}"#
-    );
-    let response = reader.execute_read(&query).await.map_err(|error| {
-        anyhow::Error::from(error).context(format!(
-            "query live backgrounded tool count for request document {request_doc_id} failed"
-        ))
-    })?;
-    let value = response
-        .pointer("/data/AgentToolCall")
-        .cloned()
-        .ok_or_else(|| anyhow::anyhow!("background row count omitted AgentToolCall rows"))?;
-    decode_live_backgrounded_rows(value)
-}
+pub(crate) use gents_session::tool_control::background_status::count_live_backgrounded_rows_in;
+#[cfg(test)]
+use gents_session::tool_control::background_status::decode_live_backgrounded_rows;
 
 /// How an admission's own row stands in the live count it checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

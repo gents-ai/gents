@@ -11,10 +11,10 @@ use gents_protocol::document_query::{
     Filter, Query, QuerySet, Selection,
 };
 use gents_protocol::operations::StringUpdate;
+use gents_session::surface_root::SelfConfigProcessCeiling;
 use gents_session::test_support::{AgentHome, ClaimedRequest, Stage};
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
-use gents_tools::surface::SelfConfigProcessCeiling;
 use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
 
@@ -560,10 +560,10 @@ async fn cloning_a_memory_disabled_agent_does_not_share_memory() {
         .to_owned();
 
     let clone_binding = db.provision_agent().await;
-    let receipt = gents_tools::builtin::self_config::apply_agent(
+    let receipt = gents_session::agent_operations::apply_agent(
         &db.user_access,
         db.node_did(),
-        &gents_tools::builtin::self_config::ConfigureAgentParams {
+        &gents_session::agent_operations::ConfigureAgentParams {
             action: "clone".to_owned(),
             identity_binding: Some(clone_binding.clone()),
             clone_from: Some(source_binding.agent_did.clone()),
@@ -617,10 +617,10 @@ async fn cloning_grants_memory_reader_and_the_clone_carries() {
         .to_owned();
 
     let clone_binding = db.provision_agent().await;
-    let receipt = gents_tools::builtin::self_config::apply_agent(
+    let receipt = gents_session::agent_operations::apply_agent(
         &db.user_access,
         db.node_did(),
-        &gents_tools::builtin::self_config::ConfigureAgentParams {
+        &gents_session::agent_operations::ConfigureAgentParams {
             action: "clone".to_owned(),
             identity_binding: Some(clone_binding.clone()),
             clone_from: Some(source_binding.agent_did.clone()),

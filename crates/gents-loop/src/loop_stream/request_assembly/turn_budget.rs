@@ -14,6 +14,7 @@ pub(in crate::loop_stream) struct TurnState<'a> {
     pub(in crate::loop_stream) replay: &'a mut LoopReplayInput,
     pub(in crate::loop_stream) reduction_chain_keys: &'a mut Vec<String>,
     pub(in crate::loop_stream) active_reduction_keys: &'a mut Vec<String>,
+    pub(in crate::loop_stream) uncertain_reduction_keys: &'a mut Vec<String>,
 }
 
 pub(in crate::loop_stream) struct RejectedProviderInput {
@@ -21,10 +22,117 @@ pub(in crate::loop_stream) struct RejectedProviderInput {
     pub(in crate::loop_stream) input_tokens: usize,
 }
 
+/// Lean `Compaction.DurableReduction.defaultPersistRetries`.
+pub const COMPACTION_PERSIST_MAX_RETRIES: usize = 2;
+
+/// Lean `Compaction.DurableReduction.CompactionStage`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompactionStage {
+    Compactor,
+    Persist,
+}
+
+/// Lean `Compaction.DurableReduction.CompactionPersistFailure`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompactionPersistFailure {
+    TransientUncommitted,
+    TransientUnknownOutcome,
+    Permanent,
+}
+
+/// Lean `Compaction.DurableReduction.CompactionFallbackDecision`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompactionFallbackDecision {
+    RetryPersist,
+    ContinueUncompacted,
+    ContinueUncompactedUncertain,
+    FailHard,
+}
+
+/// Lean `Compaction.DurableReduction.decideCompactionPersistFallback`.
+pub fn decide_compaction_persist_fallback(
+    stage: CompactionStage,
+    failure: CompactionPersistFailure,
+    attempt: usize,
+    input_fits_hard_window: bool,
+) -> CompactionFallbackDecision {
+    match failure {
+        CompactionPersistFailure::Permanent => CompactionFallbackDecision::FailHard,
+        CompactionPersistFailure::TransientUncommitted => match stage {
+            CompactionStage::Persist => {
+                if attempt < COMPACTION_PERSIST_MAX_RETRIES {
+                    CompactionFallbackDecision::RetryPersist
+                } else if input_fits_hard_window {
+                    CompactionFallbackDecision::ContinueUncompacted
+                } else {
+                    CompactionFallbackDecision::FailHard
+                }
+            }
+            CompactionStage::Compactor => {
+                if input_fits_hard_window {
+                    CompactionFallbackDecision::ContinueUncompacted
+                } else {
+                    CompactionFallbackDecision::FailHard
+                }
+            }
+        },
+        CompactionPersistFailure::TransientUnknownOutcome => match stage {
+            CompactionStage::Persist => {
+                if attempt < COMPACTION_PERSIST_MAX_RETRIES {
+                    CompactionFallbackDecision::RetryPersist
+                } else if input_fits_hard_window {
+                    CompactionFallbackDecision::ContinueUncompactedUncertain
+                } else {
+                    CompactionFallbackDecision::FailHard
+                }
+            }
+            CompactionStage::Compactor => {
+                if input_fits_hard_window {
+                    CompactionFallbackDecision::ContinueUncompacted
+                } else {
+                    CompactionFallbackDecision::FailHard
+                }
+            }
+        },
+    }
+}
+
+fn continue_uncompacted(
+    fallback: Option<CompletionRequest>,
+    turn_index: usize,
+    before_tokens: usize,
+    attempts: usize,
+    error: &TurnCompactionError,
+    retained_key: Option<(String, &mut Vec<String>)>,
+) -> (CompletionRequest, TurnContextDecision) {
+    let fallback = fallback.expect("continueUncompacted requires uncompacted fallback");
+    if let Some((key, uncertain_keys)) = retained_key {
+        if !uncertain_keys.contains(&key) {
+            uncertain_keys.push(key);
+        }
+    }
+    tracing::warn!(
+        target: "gents::runtime::agent::loop_stream",
+        turn = turn_index,
+        attempts,
+        before_tokens,
+        error = %ErrorChain(error),
+        "per-turn compaction hit a transient store error; continuing turn uncompacted within hard window"
+    );
+    (
+        fallback,
+        TurnContextDecision {
+            reason: ContextCompactionReason::PersistFallback,
+            pre_compaction_input_tokens: None,
+        },
+    )
+}
+
 struct ReductionPlan {
     admission: crate::compaction::ReductionAdmission,
     provider_budget: usize,
     pre_compaction_tokens: usize,
+    uncompacted_fallback: Option<CompletionRequest>,
 }
 
 pub(in crate::loop_stream) async fn build_budgeted_request(
@@ -70,6 +178,9 @@ pub(in crate::loop_stream) async fn build_budgeted_request(
             },
         ));
     };
+    let uncompacted_fallback = ensure_context_can_dispatch(&request, config, before_tokens)
+        .is_ok()
+        .then_some(request);
     reduce_and_rebuild(
         turn,
         state,
@@ -77,6 +188,7 @@ pub(in crate::loop_stream) async fn build_budgeted_request(
             admission,
             provider_budget,
             pre_compaction_tokens: context.tokens,
+            uncompacted_fallback,
         },
     )
     .await
@@ -159,6 +271,7 @@ pub(in crate::loop_stream) async fn rebuild_after_provider_overflow(
             ),
             provider_budget,
             pre_compaction_tokens: usize::try_from(observed_input_tokens).unwrap_or(usize::MAX),
+            uncompacted_fallback: None,
         },
     )
     .await
@@ -187,6 +300,7 @@ async fn reduce_and_rebuild(
         admission,
         provider_budget,
         pre_compaction_tokens,
+        uncompacted_fallback,
     } = plan;
     let Some(compactor) = config.turn_compactor.as_ref() else {
         return Err(StreamingError::Completion(CompletionError::RequestError(Box::new(
@@ -204,16 +318,41 @@ async fn reduce_and_rebuild(
         .chain(state.new_messages.iter())
         .cloned()
         .collect::<Vec<_>>();
-    let outcome = compactor(TurnCompactionRequest {
+    let outcome = match compactor(TurnCompactionRequest {
         messages: provider_messages,
         required: state.replay.required.clone(),
         admission,
         turn_index,
         prior_reduction_keys: state.reduction_chain_keys.clone(),
+        uncertain_reduction_keys: state.uncertain_reduction_keys.clone(),
         provider_call: config.provider_call.clone(),
     })
     .await
-    .map_err(turn_compaction_failure)?;
+    {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            if matches!(
+                decide_compaction_persist_fallback(
+                    CompactionStage::Compactor,
+                    error.persist_failure(),
+                    0,
+                    uncompacted_fallback.is_some(),
+                ),
+                CompactionFallbackDecision::ContinueUncompacted
+                    | CompactionFallbackDecision::ContinueUncompactedUncertain
+            ) {
+                return Ok(continue_uncompacted(
+                    uncompacted_fallback,
+                    turn_index,
+                    before_tokens,
+                    1,
+                    &error,
+                    None,
+                ));
+            }
+            return Err(turn_compaction_failure(error));
+        }
+    };
     let (mut compacted, staged, reason) = match outcome {
         TurnCompactionOutcome::ProviderViewRepaired { messages } => (
             messages,
@@ -223,12 +362,21 @@ async fn reduce_and_rebuild(
         TurnCompactionOutcome::Reduced {
             messages,
             reduction_key,
+            adopted_reduction_keys,
             commit,
-        } => (
-            messages,
-            Some((reduction_key, commit)),
-            ContextCompactionReason::Compacted,
-        ),
+        } => {
+            for adopted in adopted_reduction_keys {
+                if !state.reduction_chain_keys.contains(&adopted) {
+                    state.reduction_chain_keys.push(adopted.clone());
+                }
+                state.uncertain_reduction_keys.retain(|key| key != &adopted);
+            }
+            (
+                messages,
+                Some((reduction_key, commit)),
+                ContextCompactionReason::Compacted,
+            )
+        }
         TurnCompactionOutcome::CannotFit => {
             return Err(
                 StreamingError::Completion(CompletionError::RequestError(Box::new(
@@ -293,9 +441,55 @@ async fn reduce_and_rebuild(
     }
 
     let reduction_key = match staged {
-        Some((reduction_key, commit)) => {
-            commit.run().await.map_err(turn_compaction_failure)?;
-            Some(reduction_key)
+        Some((reduction_key, mut commit)) => {
+            let mut attempt = 0usize;
+            loop {
+                match commit.run().await {
+                    Ok(()) => break Some(reduction_key),
+                    Err(error) => match decide_compaction_persist_fallback(
+                        CompactionStage::Persist,
+                        error.persist_failure(),
+                        attempt,
+                        uncompacted_fallback.is_some(),
+                    ) {
+                        CompactionFallbackDecision::RetryPersist => {
+                            tracing::warn!(
+                                target: "gents::runtime::agent::loop_stream",
+                                turn = turn_index,
+                                attempt,
+                                max_retries = COMPACTION_PERSIST_MAX_RETRIES,
+                                error = %ErrorChain(&error),
+                                "per-turn compaction persist hit a transient store error; retrying"
+                            );
+                            attempt += 1;
+                            crate::rt::task::yield_now().await;
+                        }
+                        CompactionFallbackDecision::ContinueUncompacted => {
+                            return Ok(continue_uncompacted(
+                                uncompacted_fallback,
+                                turn_index,
+                                before_tokens,
+                                attempt + 1,
+                                &error,
+                                None,
+                            ));
+                        }
+                        CompactionFallbackDecision::ContinueUncompactedUncertain => {
+                            return Ok(continue_uncompacted(
+                                uncompacted_fallback,
+                                turn_index,
+                                before_tokens,
+                                attempt + 1,
+                                &error,
+                                Some((reduction_key, state.uncertain_reduction_keys)),
+                            ));
+                        }
+                        CompactionFallbackDecision::FailHard => {
+                            return Err(turn_compaction_failure(error));
+                        }
+                    },
+                }
+            }
         }
         None => None,
     };
@@ -320,6 +514,15 @@ async fn reduce_and_rebuild(
 fn turn_compaction_failure(
     error: super::super::TurnCompactionError,
 ) -> crate::error::LoopStreamError {
+    if super::super::ProviderConfigurationGuardError::in_chain(&error).is_some() {
+        return crate::provider::error::loop_verdict_error(
+            crate::error::LoopVerdict::ConfigurationUnavailable,
+            format!(
+                "per-turn provider-input compaction failed: {}",
+                ErrorChain(&error)
+            ),
+        );
+    }
     if matches!(
         error,
         super::super::TurnCompactionError::Compaction(
@@ -346,4 +549,410 @@ fn turn_compaction_failure(
             )
         },
     )
+}
+
+#[cfg(test)]
+mod persist_fallback_tests {
+    use super::*;
+    use crate::loop_stream::contract::TurnCompactor;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    #[test]
+    fn compaction_persist_fallback_follows_the_lean_model() {
+        gents_lean_vocab::families::contract_cases_compaction_persist_fallback::replay::<
+            String,
+            String,
+            String,
+        >(|input| {
+            let stage = match input.stage.as_str() {
+                "compactor" => CompactionStage::Compactor,
+                "persist" => CompactionStage::Persist,
+                other => panic!("unknown compaction stage {other}"),
+            };
+            let failure = match input.failure.as_str() {
+                "transient_uncommitted" => CompactionPersistFailure::TransientUncommitted,
+                "transient_unknown_outcome" => CompactionPersistFailure::TransientUnknownOutcome,
+                "permanent" => CompactionPersistFailure::Permanent,
+                other => panic!("unknown compaction persist failure {other}"),
+            };
+            match decide_compaction_persist_fallback(
+                stage,
+                failure,
+                usize::try_from(input.attempt).unwrap(),
+                input.input_fits_hard_window,
+            ) {
+                CompactionFallbackDecision::RetryPersist => "retry_persist",
+                CompactionFallbackDecision::ContinueUncompacted => "continue_uncompacted",
+                CompactionFallbackDecision::ContinueUncompactedUncertain => {
+                    "continue_uncompacted_uncertain"
+                }
+                CompactionFallbackDecision::FailHard => "fail_hard",
+            }
+            .to_owned()
+        });
+    }
+
+    fn compaction_config(
+        context_window: usize,
+        compaction_threshold: f64,
+        compactor: TurnCompactor,
+    ) -> LoopConfig {
+        let mut config = crate::test_support::owned_loop::test_loop_config();
+        config.context_window = context_window;
+        config.compaction_threshold = compaction_threshold;
+        config.max_tokens = Some(64);
+        config.turn_compactor = Some(compactor);
+        config
+    }
+
+    fn transient_store_error() -> TurnCompactionError {
+        TurnCompactionError::TransientStore(Box::new(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "query execution timed out after 30 seconds",
+        )))
+    }
+
+    fn transient_unknown_outcome_error() -> TurnCompactionError {
+        TurnCompactionError::TransientStoreUnknownOutcome(Box::new(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "embedded transaction commit timed out after 30s",
+        )))
+    }
+
+    fn permanent_error() -> TurnCompactionError {
+        TurnCompactionError::Compactor(Box::new(std::io::Error::other(
+            "provider context reduction integrity conflict",
+        )))
+    }
+
+    #[nuclei::test]
+    async fn transient_store_timeout_on_compaction_persist_retries_and_commits() {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_in_commit = Arc::clone(&attempts);
+        let compactor: TurnCompactor = Arc::new(move |_| {
+            let attempts = Arc::clone(&attempts_in_commit);
+            Box::pin(async move {
+                Ok(TurnCompactionOutcome::Reduced {
+                    messages: vec![
+                        TaggedMessage::unassociated(Message::user("summary")),
+                        TaggedMessage::unassociated(Message::user("next")),
+                    ],
+                    reduction_key: "red-retry-ok".to_string(),
+                    adopted_reduction_keys: Vec::new(),
+                    commit: crate::loop_stream::TurnReductionCommit::new(move || {
+                        let attempts = Arc::clone(&attempts);
+                        async move {
+                            if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                                Err(transient_store_error())
+                            } else {
+                                Ok(())
+                            }
+                        }
+                    }),
+                })
+            })
+        });
+        let config = compaction_config(512, 0.2, compactor);
+        let mut history = vec![TaggedMessage::unassociated(Message::user("x".repeat(600)))];
+        let mut new_messages = vec![TaggedMessage::unassociated(Message::user("next"))];
+        let mut replay = LoopReplayInput::default();
+        let mut chain_keys = Vec::new();
+        let mut active_keys = Vec::new();
+        let mut uncertain_keys = Vec::new();
+
+        let (_request, decision) = build_budgeted_request(
+            &TurnInputs {
+                tools: &[],
+                config: &config,
+                turn_index: 1,
+            },
+            &mut TurnState {
+                history: &mut history,
+                new_messages: &mut new_messages,
+                replay: &mut replay,
+                reduction_chain_keys: &mut chain_keys,
+                active_reduction_keys: &mut active_keys,
+                uncertain_reduction_keys: &mut uncertain_keys,
+            },
+        )
+        .await
+        .expect("transient timeout should succeed on retry");
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(decision.reason, ContextCompactionReason::Compacted);
+        assert_eq!(active_keys, vec!["red-retry-ok".to_string()]);
+    }
+
+    #[nuclei::test]
+    async fn exhausted_transient_store_timeout_within_hard_window_continues_uncompacted() {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_in_commit = Arc::clone(&attempts);
+        let compactor: TurnCompactor = Arc::new(move |_| {
+            let attempts = Arc::clone(&attempts_in_commit);
+            Box::pin(async move {
+                Ok(TurnCompactionOutcome::Reduced {
+                    messages: vec![
+                        TaggedMessage::unassociated(Message::user("summary")),
+                        TaggedMessage::unassociated(Message::user("next")),
+                    ],
+                    reduction_key: "red-fallback".to_string(),
+                    adopted_reduction_keys: Vec::new(),
+                    commit: crate::loop_stream::TurnReductionCommit::new(move || {
+                        let attempts = Arc::clone(&attempts);
+                        async move {
+                            attempts.fetch_add(1, Ordering::SeqCst);
+                            Err(transient_store_error())
+                        }
+                    }),
+                })
+            })
+        });
+        let config = compaction_config(512, 0.2, compactor);
+        let original_history = vec![TaggedMessage::unassociated(Message::user("x".repeat(600)))];
+        let original_prompt = vec![TaggedMessage::unassociated(Message::user("next"))];
+        let mut history = original_history.clone();
+        let mut new_messages = original_prompt.clone();
+        let mut replay = LoopReplayInput::default();
+        let mut chain_keys = vec!["prior-key".to_string()];
+        let mut active_keys = vec!["prior-key".to_string()];
+        let mut uncertain_keys = Vec::new();
+
+        let (_request, decision) = build_budgeted_request(
+            &TurnInputs {
+                tools: &[],
+                config: &config,
+                turn_index: 1,
+            },
+            &mut TurnState {
+                history: &mut history,
+                new_messages: &mut new_messages,
+                replay: &mut replay,
+                reduction_chain_keys: &mut chain_keys,
+                active_reduction_keys: &mut active_keys,
+                uncertain_reduction_keys: &mut uncertain_keys,
+            },
+        )
+        .await
+        .expect("threshold-triggered compaction within hard window should fall back uncompacted");
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            COMPACTION_PERSIST_MAX_RETRIES + 1
+        );
+        assert_eq!(decision.reason, ContextCompactionReason::PersistFallback);
+        assert_eq!(history.len(), original_history.len());
+        assert_eq!(active_keys, vec!["prior-key".to_string()]);
+    }
+
+    #[nuclei::test]
+    async fn forced_overflow_compaction_fails_hard_when_persist_retries_exhaust() {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_in_commit = Arc::clone(&attempts);
+        let compactor: TurnCompactor = Arc::new(move |_| {
+            let attempts = Arc::clone(&attempts_in_commit);
+            Box::pin(async move {
+                Ok(TurnCompactionOutcome::Reduced {
+                    messages: vec![
+                        TaggedMessage::unassociated(Message::user("summary")),
+                        TaggedMessage::unassociated(Message::user("next")),
+                    ],
+                    reduction_key: "red-overflow".to_string(),
+                    adopted_reduction_keys: Vec::new(),
+                    commit: crate::loop_stream::TurnReductionCommit::new(move || {
+                        let attempts = Arc::clone(&attempts);
+                        async move {
+                            attempts.fetch_add(1, Ordering::SeqCst);
+                            Err(transient_store_error())
+                        }
+                    }),
+                })
+            })
+        });
+        let config = compaction_config(512, 0.8, compactor);
+        let mut history = vec![TaggedMessage::unassociated(Message::user("x".repeat(600)))];
+        let mut new_messages = vec![TaggedMessage::unassociated(Message::user("next"))];
+        let mut replay = LoopReplayInput::default();
+        let mut chain_keys = Vec::new();
+        let mut active_keys = Vec::new();
+        let mut uncertain_keys = Vec::new();
+
+        let error = rebuild_after_provider_overflow(
+            &TurnInputs {
+                tools: &[],
+                config: &config,
+                turn_index: 1,
+            },
+            &mut TurnState {
+                history: &mut history,
+                new_messages: &mut new_messages,
+                replay: &mut replay,
+                reduction_chain_keys: &mut chain_keys,
+                active_reduction_keys: &mut active_keys,
+                uncertain_reduction_keys: &mut uncertain_keys,
+            },
+            RejectedProviderInput {
+                overflow: crate::error::ContextOverflow {
+                    input_tokens: Some(600),
+                    limit: Some(512),
+                },
+                input_tokens: 200,
+            },
+        )
+        .await
+        .expect_err("forced overflow compaction must fail hard when retries exhaust");
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            COMPACTION_PERSIST_MAX_RETRIES + 1
+        );
+        assert!(error.to_string().contains("timed out"), "{error}");
+    }
+
+    #[nuclei::test]
+    async fn permanent_compaction_persist_error_fails_hard_without_retrying() {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_in_commit = Arc::clone(&attempts);
+        let compactor: TurnCompactor = Arc::new(move |_| {
+            let attempts = Arc::clone(&attempts_in_commit);
+            Box::pin(async move {
+                Ok(TurnCompactionOutcome::Reduced {
+                    messages: vec![
+                        TaggedMessage::unassociated(Message::user("summary")),
+                        TaggedMessage::unassociated(Message::user("next")),
+                    ],
+                    reduction_key: "red-perm".to_string(),
+                    adopted_reduction_keys: Vec::new(),
+                    commit: crate::loop_stream::TurnReductionCommit::new(move || {
+                        let attempts = Arc::clone(&attempts);
+                        async move {
+                            attempts.fetch_add(1, Ordering::SeqCst);
+                            Err(permanent_error())
+                        }
+                    }),
+                })
+            })
+        });
+        let config = compaction_config(512, 0.2, compactor);
+        let mut history = vec![TaggedMessage::unassociated(Message::user("x".repeat(600)))];
+        let mut new_messages = vec![TaggedMessage::unassociated(Message::user("next"))];
+        let mut replay = LoopReplayInput::default();
+        let mut chain_keys = Vec::new();
+        let mut active_keys = Vec::new();
+        let mut uncertain_keys = Vec::new();
+
+        let error = build_budgeted_request(
+            &TurnInputs {
+                tools: &[],
+                config: &config,
+                turn_index: 1,
+            },
+            &mut TurnState {
+                history: &mut history,
+                new_messages: &mut new_messages,
+                replay: &mut replay,
+                reduction_chain_keys: &mut chain_keys,
+                active_reduction_keys: &mut active_keys,
+                uncertain_reduction_keys: &mut uncertain_keys,
+            },
+        )
+        .await
+        .expect_err("permanent persist error must fail hard immediately");
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert!(error.to_string().contains("integrity conflict"), "{error}");
+    }
+
+    #[nuclei::test]
+    async fn unknown_outcome_persist_fallback_retains_key_and_adopts_on_next_compaction() {
+        let turn_seen = Arc::new(std::sync::Mutex::new(Vec::<Vec<String>>::new()));
+        let turn_seen_in_compactor = Arc::clone(&turn_seen);
+        let compactor: TurnCompactor = Arc::new(move |request| {
+            let turn_seen = Arc::clone(&turn_seen_in_compactor);
+            Box::pin(async move {
+                turn_seen
+                    .lock()
+                    .unwrap()
+                    .push(request.uncertain_reduction_keys.clone());
+                if request.turn_index == 1 {
+                    Ok(TurnCompactionOutcome::Reduced {
+                        messages: vec![
+                            TaggedMessage::unassociated(Message::user("summary-1")),
+                            TaggedMessage::unassociated(Message::user("next")),
+                        ],
+                        reduction_key: "red-uncertain-1".to_string(),
+                        adopted_reduction_keys: Vec::new(),
+                        commit: crate::loop_stream::TurnReductionCommit::new(|| async {
+                            Err(transient_unknown_outcome_error())
+                        }),
+                    })
+                } else {
+                    Ok(TurnCompactionOutcome::Reduced {
+                        messages: vec![
+                            TaggedMessage::unassociated(Message::user("summary-2")),
+                            TaggedMessage::unassociated(Message::user("next")),
+                        ],
+                        reduction_key: "red-2".to_string(),
+                        adopted_reduction_keys: request.uncertain_reduction_keys,
+                        commit: crate::loop_stream::TurnReductionCommit::new(|| async { Ok(()) }),
+                    })
+                }
+            })
+        });
+        let config = compaction_config(512, 0.2, compactor);
+        let mut history = vec![TaggedMessage::unassociated(Message::user("x".repeat(600)))];
+        let mut new_messages = vec![TaggedMessage::unassociated(Message::user("next"))];
+        let mut replay = LoopReplayInput::default();
+        let mut chain_keys = Vec::new();
+        let mut active_keys = Vec::new();
+        let mut uncertain_keys = Vec::new();
+
+        let (_, first_decision) = build_budgeted_request(
+            &TurnInputs {
+                tools: &[],
+                config: &config,
+                turn_index: 1,
+            },
+            &mut TurnState {
+                history: &mut history,
+                new_messages: &mut new_messages,
+                replay: &mut replay,
+                reduction_chain_keys: &mut chain_keys,
+                active_reduction_keys: &mut active_keys,
+                uncertain_reduction_keys: &mut uncertain_keys,
+            },
+        )
+        .await
+        .expect("unknown-outcome commit within hard window continues uncompacted");
+        assert_eq!(
+            first_decision.reason,
+            ContextCompactionReason::PersistFallback
+        );
+        assert_eq!(uncertain_keys, vec!["red-uncertain-1".to_string()]);
+        assert!(chain_keys.is_empty());
+
+        let (_, second_decision) = build_budgeted_request(
+            &TurnInputs {
+                tools: &[],
+                config: &config,
+                turn_index: 2,
+            },
+            &mut TurnState {
+                history: &mut history,
+                new_messages: &mut new_messages,
+                replay: &mut replay,
+                reduction_chain_keys: &mut chain_keys,
+                active_reduction_keys: &mut active_keys,
+                uncertain_reduction_keys: &mut uncertain_keys,
+            },
+        )
+        .await
+        .expect("second compaction adopts the landed uncertain key and commits");
+        assert_eq!(second_decision.reason, ContextCompactionReason::Compacted);
+        assert_eq!(
+            *turn_seen.lock().unwrap(),
+            vec![Vec::<String>::new(), vec!["red-uncertain-1".to_string()]]
+        );
+        assert_eq!(
+            chain_keys,
+            vec!["red-uncertain-1".to_string(), "red-2".to_string()]
+        );
+        assert!(uncertain_keys.is_empty());
+    }
 }

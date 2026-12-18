@@ -1,0 +1,4 @@
+---- MODULE MCAgentWorkersUncappedWaits ----
+EXTENDS AgentWorkers
+
+====

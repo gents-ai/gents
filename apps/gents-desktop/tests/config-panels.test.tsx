@@ -108,6 +108,7 @@ function harness() {
       error: null,
     }),
     saveSkillConfig: vi.fn().mockResolvedValue({}),
+    readSkillFile: vi.fn(),
     saveTaskConfig: vi.fn().mockResolvedValue({}),
     runTask: vi.fn().mockResolvedValue({ requestId: "request-a" }),
     saveScheduleConfig: vi.fn().mockResolvedValue({}),
@@ -1734,6 +1735,7 @@ describe("configuration panels", () => {
       "System prompt",
       "Inference profile",
       "Request workers",
+      "Wait cap",
       "Tags",
     ]);
     const user = await replace("Display name", " ");
@@ -1768,6 +1770,28 @@ describe("configuration panels", () => {
         ...api.saveAgentConfig.mock.calls,
       ];
       expect(JSON.stringify(calls)).toContain('"request_workers":24');
+    });
+  });
+
+  it("rejects an out-of-range wait cap and saves a valid one", async () => {
+    const { api, app } = harness();
+    renderIn(app, <AgentsPanel deployment={deployment} agentDid="ops" />);
+    expect(screen.getByPlaceholderText("Default (the workers)")).toBeInTheDocument();
+    const user = await replace("Wait cap", "257");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Enter a whole number from 0 to 256.",
+    );
+    expect(api.patchConfigComponents).not.toHaveBeenCalled();
+    expect(api.saveAgentConfig).not.toHaveBeenCalled();
+    await replace("Wait cap", "0");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      const calls = [
+        ...api.patchConfigComponents.mock.calls,
+        ...api.saveAgentConfig.mock.calls,
+      ];
+      expect(JSON.stringify(calls)).toContain('"wait_cap":0');
     });
   });
 
@@ -2257,6 +2281,96 @@ describe("configuration panels", () => {
     );
   });
 
+  it("labels unnamed agent tools readably and persists an inline rename", async () => {
+    const { api, app } = harness();
+    const ownerDid = "did:key:z6MkToolsOwner";
+    const tools: (typeof deployment.tools)[number] = {
+      ...deployment.tools[0]!,
+      tools_id: `${ownerDid}:tools`,
+      display_name: null,
+    };
+    const orphanTools: (typeof deployment.tools)[number] = {
+      ...deployment.tools[1]!,
+      tools_id: "did:key:z6MkMissingOwner:tools",
+      display_name: null,
+    };
+    const agent = {
+      ...deployment.agents[0]!,
+      agentDid: ownerDid,
+      displayName: "Owner agent",
+      contextId: "context-owner",
+    };
+    const context = {
+      ...deployment.contexts[0]!,
+      context_id: "context-owner",
+      tools_id: tools.tools_id,
+    };
+    const view = {
+      ...deployment,
+      agents: [agent],
+      agentConfigs: [
+        {
+          ...deployment.agentConfigs[0]!,
+          agent_did: ownerDid,
+          display_name: "Owner agent",
+          context_id: "context-owner",
+        },
+      ],
+      contexts: [context],
+      tools: [tools, orphanTools],
+    };
+    api.patchConfigComponents.mockImplementation(async (request) => {
+      for (const patch of request.patches) {
+        if (patch.collection === "Tools" && patch.id === tools.tools_id) {
+          tools.display_name = patch.changes.display_name as string;
+        }
+      }
+      return {};
+    });
+
+    const rendered = renderIn(app, <AgentEditor deployment={view} agent={agent} />);
+    const user = userEvent.setup();
+    const picker = screen.getByRole("combobox", { name: "Tools" });
+    expect(picker).toHaveTextContent("Owner agent");
+    expect(picker).not.toHaveTextContent("did:key");
+
+    await user.click(picker);
+    const options = await screen.findAllByRole("option");
+    const optionText = options.map((option) => option.textContent ?? "").join(" ");
+    expect(optionText).not.toContain("did:key");
+    expect(optionText).toContain("Unnamed tools");
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: "Rename Owner agent" }));
+    const field = screen.getByRole("textbox", { name: "Rename Owner agent" });
+    await user.clear(field);
+    await user.type(field, "Owner tools{Enter}");
+    await waitFor(() =>
+      expect(api.patchConfigComponents).toHaveBeenCalledWith({
+        nodeDid: view.nodeDid,
+        patches: [
+          {
+            collection: "Tools",
+            id: tools.tools_id,
+            changes: { display_name: "Owner tools" },
+          },
+        ],
+      }),
+    );
+    rendered.rerender(
+      <AgentEditor
+        deployment={{
+          ...view,
+          tools: [{ ...tools, display_name: "Owner tools" }, orphanTools],
+        }}
+        agent={agent}
+      />,
+    );
+    expect(screen.getByRole("combobox", { name: "Tools" })).toHaveTextContent(
+      "Owner tools",
+    );
+  });
+
   it("rejects invalid backend endpoints and capacity before writing", async () => {
     const { api, app } = harness();
     renderIn(app, <InferencePanel deployment={deployment} item="backend-a" />);
@@ -2520,6 +2634,75 @@ describe("configuration panels", () => {
     await waitFor(() =>
       expect(api.saveSkillConfig).toHaveBeenCalledWith({
         document: expect.objectContaining({ instructions: "Run skill A" }),
+      }),
+    );
+  });
+
+  it("imports a skill file through the bridge's reader, saved with the rest of the form", async () => {
+    const user = userEvent.setup();
+    const { api, app } = harness();
+    const contents = "---\nname: release-notes\n---\n## Imported";
+    api.readSkillFile.mockResolvedValueOnce({
+      name: "release-notes",
+      description: "Drafts release notes",
+      instructions: "## Imported\n\nFollow the imported steps.",
+    });
+    renderIn(app, <SkillsPanel deployment={deployment} item="skill-a" />);
+    const file = screen.getByTestId("import-text-file");
+    await user.upload(
+      file,
+      new File([contents], "SKILL.md", { type: "text/markdown" }),
+    );
+    expect(api.readSkillFile).toHaveBeenCalledWith({ contents });
+    expect(
+      await screen.findByRole("heading", { name: "Imported" }),
+    ).toBeInTheDocument();
+    expect(api.saveSkillConfig).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.saveSkillConfig).toHaveBeenCalledWith({
+        document: expect.objectContaining({
+          name: "release-notes",
+          description: "Drafts release notes",
+          instructions: "## Imported\n\nFollow the imported steps.",
+        }),
+      }),
+    );
+
+    api.readSkillFile.mockRejectedValueOnce(
+      new Error("SKILL.md frontmatter is missing its closing --- delimiter"),
+    );
+    await user.upload(
+      file,
+      new File(["---\nname: x"], "broken.md", { type: "text/markdown" }),
+    );
+    expect(
+      await screen.findByText(
+        "Could not import broken.md: SKILL.md frontmatter is missing its closing --- delimiter",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("clears a skill's instructions, saved with the rest of the form", async () => {
+    const user = userEvent.setup();
+    const { api, app } = harness();
+    const withSkill = {
+      ...deployment,
+      skills: deployment.skills.map((s) => ({
+        ...s,
+        instructions: "## Steps\n\nRun skill A things.",
+      })),
+    };
+    renderIn(app, <SkillsPanel deployment={withSkill} item="skill-a" />);
+    const clear = screen.getByRole("button", { name: "Clear Instructions" });
+    await user.click(clear);
+    expect(screen.getByText("No instructions yet.")).toBeInTheDocument();
+    expect(clear).toBeDisabled();
+    expect(api.saveSkillConfig).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.saveSkillConfig).toHaveBeenCalledWith({
+        document: expect.objectContaining({ instructions: "" }),
       }),
     );
   });

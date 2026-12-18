@@ -23,12 +23,13 @@ use gents_documents::source_workspace::{LensBinding, SourceSpec, StoredReceipt, 
 use gents_pack::pack::node_packs::PublicationGuards;
 use gents_pack::pack::store::PackStore;
 use gents_pack::pack::{
-    plan_archive_pins, PackSource, PinMigrationError, PinPlan, PinRefusal, PinsToMove, Publication,
+    plan_archive_pins, PinMigrationError, PinPlan, PinRefusal, PinsToMove, Publication,
     PublicationFence as _,
 };
 use gents_pack::source::page::SealedPage;
 use gents_pack::source::view::SealedView;
 use gents_pack::source::SealedArchive;
+use gents_protocol::operations::pack::PackSource;
 use gents_store::config_client::schema_gate::{SchemaCall, SchemaChangeError};
 
 /// What a preview binds beside the receipt and the sealed bytes: the pin

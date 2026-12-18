@@ -12,26 +12,21 @@ anyhow.workspace = true
 thiserror.workspace = true
 async-trait = "0.1"
 blake3 = "1"
-gents-store = { workspace = true }
+gents-store = { path = "../gents-store", default-features = false }
 gents-protocol.workspace = true
-defra-node.workspace = true
 dirs.workspace = true
-edge.workspace = true
 nuclei.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile = "3"
 tracing.workspace = true
-ts-rs = { version = "10.1", default-features = false, features = [
+ts-rs = { version = "10.1", optional = true, default-features = false, features = [
     "serde-compat",
     "no-serde-warnings",
 ] }
 
-[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
-workers.workspace = true
-
 [features]
-typescript = ["gents-protocol/typescript"]
+typescript = ["dep:ts-rs", "gents-protocol/typescript", "gents-store/typescript"]
 # Test seams for downstream crates' tests; never enabled by production builds.
 test-fixtures = []
 
@@ -43,4 +38,3 @@ gents-desktop-core = { path = ".", features = ["test-fixtures", "typescript"] }
 defra-core.workspace = true
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
-workers.workspace = true

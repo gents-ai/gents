@@ -35,7 +35,7 @@ async fn submit_edit(
     db: &TestStore,
     fixture: &support::ManagedAgentFixture,
     session_id: &str,
-    edit: PendingQueueEdit,
+    edit: PendingQueueEdit<gents_protocol::request_input::RequestAttachment>,
 ) -> anyhow::Result<SessionInputEditReceipt> {
     submit_edit_inner(db, fixture, session_id, edit, None).await
 }
@@ -44,7 +44,7 @@ async fn submit_edit_inner(
     db: &TestStore,
     fixture: &support::ManagedAgentFixture,
     session_id: &str,
-    edit: PendingQueueEdit,
+    edit: PendingQueueEdit<gents_protocol::request_input::RequestAttachment>,
     steer: Option<&str>,
 ) -> anyhow::Result<SessionInputEditReceipt> {
     let did = db.node_identity.did();
@@ -345,6 +345,47 @@ async fn stale_queue_snapshot_rejects_edit_without_mutating_signed_requests() {
 }
 
 #[nuclei::test]
+async fn repeated_removal_with_stale_queue_snapshot_reports_success() {
+    let db = trial_store("repeated-queue-removal").await;
+    let fixture = support::managed_agent_fixture(&db).await;
+    let original = enqueue_owned(
+        &db,
+        &fixture,
+        "removed-session",
+        "removed-message",
+        "remove me once",
+        QueueDelivery::Queue,
+    )
+    .await;
+    let edit = PendingQueueEdit {
+        expected_request_doc_ids: vec![original.clone()],
+        selected_request_doc_ids: vec![original.clone()],
+        messages: Vec::new(),
+    };
+    let first = submit_edit(&db, &fixture, "removed-session", edit.clone())
+        .await
+        .unwrap();
+    assert!(first.request_doc_ids.is_empty());
+    assert_eq!(
+        row_as(&fixture, &original).await["lifecycle_state"],
+        "interrupted"
+    );
+
+    let replay = submit_edit(&db, &fixture, "removed-session", edit)
+        .await
+        .unwrap();
+    assert!(replay.request_doc_ids.is_empty());
+    assert_eq!(
+        row_as(&fixture, &original).await["lifecycle_state"],
+        "interrupted"
+    );
+    assert_eq!(
+        row_as(&fixture, &original).await["failure_reason"],
+        gents_session::request::lifecycle::REMOVED_REASON
+    );
+}
+
+#[nuclei::test]
 async fn invalid_edited_attachment_does_not_supersede_the_original() {
     let db = trial_store("invalid-edited-attachment").await;
     let fixture = support::managed_agent_fixture(&db).await;
@@ -493,7 +534,10 @@ async fn authored_edit_keeps_queue_slot_and_retains_new_attachment_bytes() {
     let replacement = row_as(&fixture, &receipt.request_doc_ids[0]).await;
     let input: gents_protocol::request_input::RequestInput =
         serde_json::from_value(replacement["input"].clone()).unwrap();
-    assert_eq!(input.attachments, vec![attachment]);
+    assert_eq!(
+        input.attachments,
+        vec![attachment.freeze().unwrap().reference().clone()]
+    );
     assert_eq!(
         input.queue.unwrap().position.unwrap().slot_request_doc_id,
         original
@@ -509,6 +553,60 @@ async fn authored_edit_keeps_queue_slot_and_retains_new_attachment_bytes() {
     assert_eq!(
         pending.entries[0].request_doc_id,
         receipt.request_doc_ids[0]
+    );
+}
+
+#[nuclei::test]
+async fn an_edit_command_holds_no_bytes() {
+    let db = trial_store("edit-command-bytes").await;
+    let fixture = support::managed_agent_fixture(&db).await;
+    let original = enqueue_owned(
+        &db,
+        &fixture,
+        "edit-bytes",
+        "edit-bytes-original",
+        "original",
+        QueueDelivery::Queue,
+    )
+    .await;
+    let data = "dGhlIGJ5dGVzIG9mIGFuIGVkaXRlZCBmaWxl";
+    let attachment = gents_protocol::request_input::RequestAttachment {
+        name: "note.txt".into(),
+        media_type: "text/plain".into(),
+        data: data.into(),
+    };
+    submit_edit(
+        &db,
+        &fixture,
+        "edit-bytes",
+        PendingQueueEdit {
+            expected_request_doc_ids: vec![original.clone()],
+            selected_request_doc_ids: vec![original.clone()],
+            messages: vec![PendingMessageEdit {
+                request_doc_id: original.clone(),
+                content: "changed".into(),
+                authored_input: Some(gents_protocol::request_input::AuthoredRequestInput {
+                    attachments: vec![attachment.clone()],
+                    ..Default::default()
+                }),
+            }],
+        },
+    )
+    .await
+    .unwrap();
+    let rows = fixture
+        .access
+        .execute("{ AgentSessionInputEdit { intent_json } Attachment { digest } }")
+        .await
+        .unwrap();
+    let digest = attachment.freeze().unwrap().reference().digest.clone();
+    let commands = rows["data"]["AgentSessionInputEdit"].as_array().unwrap();
+    assert_eq!(commands.len(), 1);
+    let intent = commands[0]["intent_json"].as_str().unwrap();
+    assert!(intent.contains(&digest) && !intent.contains(data));
+    assert_eq!(
+        rows["data"]["Attachment"],
+        serde_json::json!([{ "digest": digest }])
     );
 }
 

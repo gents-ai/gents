@@ -5,10 +5,10 @@ use defra_node::Node as EmbeddedNode;
 use gents_protocol::job::{JobControlKind, JobControlOutcome, JobReadError};
 
 use crate::background::job::control::control_by_doc_id;
-use crate::background::status::ProcessControlScope;
 use crate::call::hook::background_executions::BackgroundExecutionRegistry;
 use crate::call::lifecycle::{ToolCallLifecycle, ToolRowKind};
 use gents_protocol::tool_call::{AwaitMode, CancelCause};
+use gents_session::tool_control::background_status::ProcessControlScope;
 use gents_store::config_client::{ConfigAccess, ConfigClientError};
 
 pub mod client;
@@ -231,7 +231,7 @@ pub(crate) async fn cancel_loaded_background_tool_call(
         reason,
         lifecycle.is_deadline_expired(chrono::Utc::now()),
     );
-    let process = if gents_tools::native::is_bash_tool_name(lifecycle.tool_name()) {
+    let process = if gents_session::command_policy::is_bash_tool_name(lifecycle.tool_name()) {
         background_executions
             .stop_native_process(tool_call_id, &doc_id)
             .await

@@ -11,6 +11,7 @@ use gents_loop::completion_retry::CompletionRetryProfileFields;
 use gents_loop::openai_wire::OpenAiWireApi;
 use gents_store::identity::{NodeIdentity, RuntimeNode};
 
+#[cfg(feature = "embedded-node")]
 pub mod visibility;
 
 pub const DEFAULT_CONTEXT_WINDOW: usize = 131_072;
@@ -33,6 +34,7 @@ pub const DEFAULT_MODEL_NAME: &str = "default";
 #[derive(Clone, Debug)]
 pub enum ResolvedConfiguration {
     Static,
+    #[cfg(feature = "embedded-node")]
     Documents(SelectedConfiguration),
 }
 
@@ -44,23 +46,39 @@ pub struct SelectedConfigurationDocument {
     pub logical_id: Option<String>,
 }
 
+#[cfg(feature = "embedded-node")]
 #[derive(Clone)]
 pub struct SelectedConfiguration {
     pub node: Arc<defra_node::Node>,
     pub actor: identity::Did,
     pub documents: Vec<SelectedConfigurationDocument>,
+    pub summary_inference_doc_ids: Vec<String>,
 }
 
+#[cfg(feature = "embedded-node")]
 impl std::fmt::Debug for SelectedConfiguration {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("SelectedConfiguration")
             .field("actor", &self.actor)
             .field("documents", &self.documents)
+            .field("summary_inference_doc_ids", &self.summary_inference_doc_ids)
             .finish_non_exhaustive()
     }
 }
 
+pub fn is_inference_collection(collection: gents_store::collection::Collection) -> bool {
+    matches!(
+        collection,
+        gents_store::collection::Collection::InferenceProfile
+            | gents_store::collection::Collection::InferenceBackend
+            | gents_store::collection::Collection::InferenceSampling
+            | gents_store::collection::Collection::InferenceExecution
+            | gents_store::collection::Collection::InferenceRetryPolicy
+    )
+}
+
+#[cfg(feature = "embedded-node")]
 impl SelectedConfiguration {
     pub fn new(
         node: Arc<defra_node::Node>,
@@ -71,7 +89,93 @@ impl SelectedConfiguration {
             node,
             actor,
             documents,
+            summary_inference_doc_ids: Vec::new(),
         }
+    }
+
+    pub fn with_summary_inference_doc_ids(mut self, doc_ids: Vec<String>) -> Self {
+        self.summary_inference_doc_ids = doc_ids;
+        self
+    }
+
+    pub fn is_summary_inference_document(&self, document: &SelectedConfigurationDocument) -> bool {
+        self.summary_inference_doc_ids
+            .iter()
+            .any(|id| id == &document.doc_id)
+    }
+
+    pub fn is_compaction_document(&self, document: &SelectedConfigurationDocument) -> bool {
+        document.collection == gents_store::collection::Collection::Compaction
+            || self.is_summary_inference_document(document)
+    }
+
+    pub fn is_main_inference_document(&self, document: &SelectedConfigurationDocument) -> bool {
+        is_inference_collection(document.collection)
+            && !self.is_summary_inference_document(document)
+    }
+
+    /// Replaces only the main inference documents with `replacement`'s main
+    /// inference documents, preserving visibility checks on all retained
+    /// non-inference documents (`Agent`, `AgentContext`, `Tools`, `Compaction`,
+    /// `Skill`) and any separate summary-provider documents.
+    pub fn replace_main_inference_from(&self, replacement: &Self) -> Self {
+        let mut documents: Vec<SelectedConfigurationDocument> = self
+            .documents
+            .iter()
+            .filter(|doc| !self.is_main_inference_document(doc))
+            .cloned()
+            .collect();
+        documents.extend(
+            replacement
+                .documents
+                .iter()
+                .filter(|doc| replacement.is_main_inference_document(doc))
+                .cloned(),
+        );
+        Self {
+            node: Arc::clone(&self.node),
+            actor: self.actor.clone(),
+            documents,
+            summary_inference_doc_ids: self.summary_inference_doc_ids.clone(),
+        }
+    }
+
+    /// Replaces only the retained non-inference documents that tool rebinding
+    /// actually rebuilds (`Agent`, `AgentContext`, `Tools`, `Skill`), keeping
+    /// `self`'s main inference documents AND the pinned compactor's `Compaction`
+    /// and summary-provider documents untouched.
+    pub fn replace_rebound_tools_from(&self, replacement: &Self) -> Self {
+        let mut documents: Vec<SelectedConfigurationDocument> = replacement
+            .documents
+            .iter()
+            .filter(|doc| {
+                !replacement.is_main_inference_document(doc)
+                    && !replacement.is_compaction_document(doc)
+            })
+            .cloned()
+            .collect();
+        documents.extend(
+            self.documents
+                .iter()
+                .filter(|doc| {
+                    self.is_main_inference_document(doc) || self.is_compaction_document(doc)
+                })
+                .cloned(),
+        );
+        Self {
+            node: Arc::clone(&self.node),
+            actor: self.actor.clone(),
+            documents,
+            summary_inference_doc_ids: self.summary_inference_doc_ids.clone(),
+        }
+    }
+
+    pub fn main_inference_doc_ids(&self) -> Vec<(gents_store::collection::Collection, String)> {
+        self.documents
+            .iter()
+            .filter(|doc| self.is_main_inference_document(doc))
+            .map(|doc| (doc.collection, doc.doc_id.clone()))
+            .collect()
     }
 }
 
@@ -111,6 +215,8 @@ pub struct ResolvedAgent {
     pub max_request_retries: u64,
     /// The Agent's own count of requests it works on at once per level.
     pub request_workers: Option<usize>,
+    /// The most of those requests that may wait with their worker given back.
+    pub wait_cap: Option<usize>,
     pub stream_batch_ms: u64,
     pub stream_liveness_timeout: Duration,
     pub provider_idle_timeout: Duration,
@@ -435,6 +541,7 @@ impl std::fmt::Debug for ResolvedAgent {
             )
             .field("max_request_retries", &self.max_request_retries)
             .field("request_workers", &self.request_workers)
+            .field("wait_cap", &self.wait_cap)
             .field("stream_batch_ms", &self.stream_batch_ms)
             .field("stream_liveness_timeout", &self.stream_liveness_timeout)
             .field("provider_idle_timeout", &self.provider_idle_timeout)
@@ -629,9 +736,93 @@ pub fn admits_reasoning_effort(
     effort: ReasoningEffort,
     advertised: &[ReasoningEffort],
 ) -> bool {
-    advertised.contains(&effort)
-        || (backend.provider_kind == BackendProviderKind::OpenAiCompatible
-            && crate::backends::setup::is_xai_api_endpoint(&backend.endpoint))
+    advertised.contains(&effort) || backend.provider_kind == BackendProviderKind::OpenAiCompatible
+}
+
+fn format_effort_choices(choices: &[&str]) -> String {
+    match choices {
+        [] => String::new(),
+        [only] => (*only).to_owned(),
+        [first, second] => format!("{first} or {second}"),
+        [head @ .., last] => format!("{} or {last}", head.join(", ")),
+    }
+}
+
+pub fn format_reasoning_effort_rejection(
+    profile: Option<&str>,
+    effort: Option<ReasoningEffort>,
+    model: &str,
+    accepted: &[&str],
+) -> String {
+    let prefix = match profile {
+        Some(profile) => format!("profile {profile}: "),
+        None => String::new(),
+    };
+    let base = match effort {
+        Some(effort) => {
+            format!(
+                "{prefix}reasoning_effort '{}' isn't accepted by {model}",
+                effort.as_str()
+            )
+        }
+        None => format!("{prefix}reasoning_effort isn't accepted by {model}"),
+    };
+    if accepted.is_empty() {
+        base
+    } else {
+        format!("{base}; it accepts {}", format_effort_choices(accepted))
+    }
+}
+
+fn format_unsupported_reasoning_effort(
+    profile_id: &str,
+    effort: ReasoningEffort,
+    model_name: &str,
+    supported: &[ReasoningEffort],
+) -> String {
+    if supported.is_empty() {
+        format!(
+            "{}; it advertises no reasoning effort values",
+            format_reasoning_effort_rejection(Some(profile_id), Some(effort), model_name, &[])
+        )
+    } else {
+        let accepted: Vec<&str> = supported
+            .iter()
+            .copied()
+            .map(ReasoningEffort::as_str)
+            .collect();
+        format_reasoning_effort_rejection(Some(profile_id), Some(effort), model_name, &accepted)
+    }
+}
+
+pub fn profile_reasoning_effort_warning(
+    backend: &gents_documents::InferenceBackend,
+    profile: &gents_documents::InferenceProfile,
+    observation: Option<&gents_documents::InferenceBackendObservation>,
+) -> Option<String> {
+    if let Some(unsent) = unsent_reasoning_effort(backend, profile, observation) {
+        return Some(unsent.to_string());
+    }
+    let effort = profile.reasoning_effort?;
+    let model = backend_catalog(backend, observation)
+        .ok()
+        .flatten()
+        .and_then(|catalog| {
+            catalog
+                .models
+                .iter()
+                .find(|model| model.model_name == profile.model_name)
+        })?;
+    let supported = model.reasoning_efforts.as_deref()?;
+    if supported.contains(&effort) {
+        return None;
+    }
+    Some(format_unsupported_reasoning_effort(
+        &profile.profile_id,
+        effort,
+        &profile.model_name,
+        supported,
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -782,11 +973,17 @@ pub fn advertised_model_for_profile(
     if let (Some(effort), Some(supported)) =
         (profile.reasoning_effort, model.reasoning_efforts.as_ref())
     {
-        anyhow::ensure!(
-            admits_reasoning_effort(backend, effort, supported),
-            "model {} does not advertise selected reasoning effort {effort:?}",
-            profile.model_name
-        );
+        if !admits_reasoning_effort(backend, effort, supported) {
+            anyhow::bail!(
+                "{}",
+                format_unsupported_reasoning_effort(
+                    &profile.profile_id,
+                    effort,
+                    &profile.model_name,
+                    supported,
+                )
+            );
+        }
     }
     validate_advertised_context_override(profile, model)?;
     Ok(Some(model.clone()))
@@ -1042,6 +1239,7 @@ mod tests {
             skills: Vec::new(),
             oauth_pool: Vec::new(),
             request_workers: None,
+            wait_cap: None,
         }
     }
 

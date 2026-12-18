@@ -1,10 +1,12 @@
 use std::path::{Path, PathBuf};
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
 use gents_protocol::delegation_audience::{DelegationAudience, ReportedDelegationAudience};
 use gents_protocol::operations::install_repair::IncompatibleStoreKind;
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "embedded-node")]
 use crate::identity::NodeIdentity;
 use crate::local::home::{StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND};
 use crate::local::store_key::StoreKey;
@@ -15,14 +17,16 @@ mod enrollment;
 mod external_vera;
 #[cfg(feature = "vera")]
 pub mod host_answer;
+#[cfg(feature = "http-server")]
 mod http_edge;
 mod record;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests;
 
+#[cfg(feature = "embedded-node")]
+pub use enrollment::ensure_enrollment;
 pub use enrollment::{
-    enrollment, enrollment_root, ensure_enrollment, EnrollmentAnswer, EnrollmentRequest,
-    EnrollmentRoot,
+    enrollment, enrollment_root, EnrollmentAnswer, EnrollmentRequest, EnrollmentRoot,
 };
 pub use external_vera::{
     normalize_rpc_urls, parse_rpc_url, select_healthy_rpc_url, select_healthy_rpc_url_with_timeout,
@@ -31,6 +35,7 @@ pub use external_vera::{
 };
 #[cfg(feature = "vera")]
 pub use host_answer::HostAnswer;
+#[cfg(feature = "http-server")]
 pub use http_edge::HttpEdge;
 pub use record::{DevicePart, HomeDevice, PendingHandover, PendingSwitch, RelayedAddress};
 
@@ -40,6 +45,7 @@ pub const DEPLOYMENT_RECORD: &str = ".gents-embedded-vera-deployment";
 
 /// Lifecycle hooks for a shared embedded-Vera home whose multi-device
 /// reachability and role settlement live above `gents-store`.
+#[cfg(feature = "embedded-node")]
 pub trait SharedHomeLifecycle: Send + Sync {
     /// Connection a shared home's node starts in, accounting for any pending
     /// role switch recorded in `deployment`.
@@ -358,6 +364,7 @@ pub struct Membership {
 }
 
 impl Deployment {
+    #[cfg(feature = "http-server")]
     pub(super) fn keep_transport(
         &mut self,
         did: &str,
@@ -720,6 +727,7 @@ pub fn runtime_signs_with_held_user_key(provider: DocumentAcp) -> Result<()> {
 /// seconds, which a client mints its delegations at
 /// (`Identity.UserDelegation.issueAt`); none for a node that decides access in
 /// its own store or whose provider has verified no block.
+#[cfg(feature = "embedded-node")]
 pub fn node_provider_time(node: &defra_node::Node) -> Option<u64> {
     #[cfg(feature = "vera")]
     {
@@ -734,6 +742,7 @@ pub fn node_provider_time(node: &defra_node::Node) -> Option<u64> {
 
 /// The worker and deployment `node`'s Vera access control acts under a
 /// delegation for; none for a node that decides access in its own store.
+#[cfg(feature = "embedded-node")]
 pub fn node_delegation_audience(node: &defra_node::Node) -> Option<DelegationAudience> {
     #[cfg(feature = "vera")]
     {
@@ -767,6 +776,7 @@ fn publication_with_admission(provider: DocumentAcp, admitted: bool) -> Publicat
 }
 
 /// Recheck the configured account's membership at a certified revision before publishing.
+#[cfg(feature = "embedded-node")]
 pub async fn node_publication(node: &defra_node::Node) -> Result<Publication> {
     let gate = crate::node_extension::attached::<
         crate::config_client::transport_replica::TransportGate,
@@ -785,6 +795,7 @@ pub async fn node_publication(node: &defra_node::Node) -> Result<Publication> {
 }
 
 /// The registered parent used when this device originates a transport record.
+#[cfg(feature = "embedded-node")]
 pub fn transport_publisher_node(node: &defra_node::Node) -> Result<Option<String>> {
     if node_policy_ids(node) != gents_protocol::schemas::HomePolicyIds::embedded_vera_transport_v2()
     {
@@ -796,6 +807,7 @@ pub fn transport_publisher_node(node: &defra_node::Node) -> Result<Option<String
     Ok(Some(scope.device_node.clone()))
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn ensure_node_publication(node: &defra_node::Node) -> Result<()> {
     match node_publication(node).await? {
         Publication::Proceeds => Ok(()),
@@ -853,6 +865,7 @@ pub fn access_wakes(provider: DocumentAcp) -> bool {
 }
 
 /// [`periodic`] for `node`, whose provider is fixed while it runs.
+#[cfg(feature = "embedded-node")]
 pub fn node_periodic(node: &defra_node::Node, publication: Periodic) -> PeriodicLoop {
     if crate::node_extension::attached::<crate::config_client::transport_replica::TransportGate>(
         node,
@@ -898,12 +911,14 @@ impl BoundPolicyIds {
 }
 
 /// The policy IDs selected when the home was opened.
+#[cfg(feature = "embedded-node")]
 pub fn node_policy_ids(node: &defra_node::Node) -> &'static gents_protocol::schemas::HomePolicyIds {
     crate::node_extension::attached::<BoundPolicyIds>(node)
         .map_or_else(|| home_policy_ids(provider_of(node)), |bound| bound.ids())
 }
 
 /// Where `node` decides document access.
+#[cfg(feature = "embedded-node")]
 pub fn provider_of(node: &defra_node::Node) -> DocumentAcp {
     #[cfg(feature = "vera")]
     {
@@ -937,6 +952,7 @@ pub fn edge(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) fn refused(error: &defra_node::Error) -> Option<DocumentAcpError> {
     #[cfg(feature = "vera")]
     {
@@ -957,6 +973,7 @@ pub fn vera_dir(data: &Path) -> PathBuf {
     data.join(VERA_DIR_NAME)
 }
 
+#[cfg(feature = "embedded-node")]
 fn node_dir(data: &Path) -> PathBuf {
     vera_dir(data).join(NODE_DIR_NAME)
 }
@@ -1075,6 +1092,7 @@ pub(super) fn policy_ids_for_connection(
 }
 
 /// The provider the store at `data` was created with.
+#[cfg(feature = "embedded-node")]
 pub(crate) fn recorded(data: &Path) -> Result<DocumentAcp> {
     Ok(match recorded_deployment(data)? {
         Some(_) => DocumentAcp::Vera,
@@ -1084,6 +1102,7 @@ pub(crate) fn recorded(data: &Path) -> Result<DocumentAcp> {
 
 /// The device key a new Vera home gives this device, kept with what else the
 /// device holds once its node runs. None for a home without Vera.
+#[cfg(feature = "embedded-node")]
 pub(crate) struct NewDevice {
     #[cfg(feature = "vera")]
     key: Option<vera_embedded::DeviceKey>,
@@ -1093,6 +1112,7 @@ pub(crate) struct NewDevice {
 /// material it was dealt are kept where the home keeps its store key, before
 /// anything records the home as created. A shared home keeps the address its
 /// node's consensus listener bound and lists this device at it.
+#[cfg(feature = "http-server")]
 pub(crate) async fn created(
     node: &defra_node::Node,
     requested: DocumentAcp,
@@ -1284,6 +1304,7 @@ fn accepts_deployment(external: bool, hosted: bool, same_deployment: bool) -> bo
     external != hosted && same_deployment
 }
 
+#[cfg(feature = "embedded-node")]
 fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deployment> {
     #[cfg(feature = "vera")]
     {
@@ -1360,6 +1381,7 @@ fn ensure_present(data: &Path) -> Result<()> {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 fn ensure_recorded(data: &Path, started: Option<&Deployment>) -> Result<()> {
     if let (Some(started), Some(record)) = (started, recorded_deployment(data)?) {
         if record.consensus_key == started.consensus_key && record.connection == started.connection
@@ -1373,6 +1395,7 @@ fn ensure_recorded(data: &Path, started: Option<&Deployment>) -> Result<()> {
 }
 
 /// The caller shuts a refused node down.
+#[cfg(feature = "embedded-node")]
 pub(crate) fn check_started(
     node: &defra_node::Node,
     data: &Path,
@@ -1390,6 +1413,7 @@ pub(crate) fn check_started(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 fn signs_for_vera(node: &dyn NodeIdentity) -> bool {
     matches!(
         crypto::parse_did_key(node.did()),
@@ -1420,6 +1444,7 @@ fn decide(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) fn admit(
     data: &Path,
     fresh: bool,
@@ -1470,6 +1495,7 @@ pub fn ensure_home_opens<ToolPackage, ToolCeiling>(
     )
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn configure(
     builder: defra_node::NodeBuilder,
     data: &Path,
@@ -1480,6 +1506,7 @@ pub async fn configure(
     configure_with_hooks(builder, data, key, requested, node, None).await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn configure_with_hooks(
     builder: defra_node::NodeBuilder,
     data: &Path,
@@ -1493,6 +1520,7 @@ pub async fn configure_with_hooks(
         .map(|(builder, _)| builder)
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn configure_preflight(
     builder: defra_node::NodeBuilder,
     data: &Path,
@@ -1506,7 +1534,9 @@ pub(crate) async fn configure_preflight(
         .map(|(builder, _)| builder)
 }
 
+#[cfg(feature = "embedded-node")]
 enum Open<'a> {
+    #[cfg(feature = "http-server")]
     Fresh(&'a VeraConnection),
     /// A paired device's new home, from the record the pairing gives it and
     /// the device key it carries, which the home keeps once its node runs.
@@ -1514,8 +1544,11 @@ enum Open<'a> {
     Paired(&'a Deployment, Box<vera_embedded::DeviceKey>),
     Preflight,
     Serve,
+    #[cfg(not(feature = "http-server"))]
+    _Marker(std::convert::Infallible, std::marker::PhantomData<&'a ()>),
 }
 
+#[cfg(feature = "http-server")]
 pub(crate) async fn configure_fresh(
     builder: defra_node::NodeBuilder,
     data: &Path,
@@ -1573,6 +1606,7 @@ pub fn vera_config_for_serve(
     vera_config(data, key, Open::Serve, false, node, Some(hooks)).map(|(config, _)| config)
 }
 
+#[cfg(feature = "embedded-node")]
 async fn apply(
     builder: defra_node::NodeBuilder,
     data: &Path,
@@ -1584,12 +1618,16 @@ async fn apply(
 ) -> Result<(defra_node::NodeBuilder, NewDevice)> {
     let available = cfg!(feature = "vera");
     let fresh = match open {
+        #[cfg(feature = "http-server")]
         Open::Fresh(_) => true,
         #[cfg(feature = "vera")]
         Open::Paired(..) => true,
         Open::Preflight | Open::Serve => false,
+        #[cfg(not(feature = "http-server"))]
+        Open::_Marker(never, _) => match never {},
     };
     match admit(data, fresh, requested, node.as_ref(), available)? {
+        #[cfg(feature = "http-server")]
         DocumentAcp::Local if matches!(open, Open::Fresh(connection) if *connection != VeraConnection::Solo) => {
             Err(DocumentAcpError::ShareRequiresVera)
         }

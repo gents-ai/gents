@@ -1,7 +1,10 @@
 use gents_protocol::owner_staged::{OwnerStagedChange, SelectedConfiguration};
 
+#[cfg(feature = "embedded-node")]
 use super::apply_txn::TxnBackend;
-use crate::config_client::{ConfigApplyTxn, ConfigClientError, Result};
+#[cfg(feature = "embedded-node")]
+use crate::config_client::ConfigClientError;
+use crate::config_client::{ConfigApplyTxn, Result};
 use crate::local::document_acp::{configuration_grant_route, ConfigurationGrantRoute, DocumentAcp};
 
 impl ConfigApplyTxn<'_> {
@@ -47,26 +50,34 @@ impl ConfigApplyTxn<'_> {
     /// registered owner yet was created in this transaction by its only
     /// identity.
     async fn actor_owns(&self, doc_id: &str) -> Result<bool> {
-        let TxnBackend::Embedded { node, identity, .. } = &self.backend else {
-            return Ok(false);
-        };
-        let timer = crate::acp_telemetry::AcpOpTimer::start("get_doc_owner");
-        let provider = node.document_acp();
-        let policy = crate::local::document_acp::node_policy_ids(node)
-            .id(gents_protocol::schemas::BuiltInPolicy::Household)
-            .to_owned();
-        let doc = doc_id.to_owned();
-        let owner = crate::node_scope::on_pool(node, move || async move {
-            provider.get_doc_owner(&policy, "configuration", &doc).await
-        })
-        .await
-        .and_then(|owner| owner.map_err(defra_node::Error::from))
-        .map_err(|error| ConfigClientError::Node(Box::new(error)));
-        timer.finish_result_for_node(node, "configuration", "", &owner);
-        let owner = owner?;
-        Ok(match owner {
-            Some(owner) => identity.as_ref() == Some(&owner),
-            None => true,
-        })
+        #[cfg(feature = "embedded-node")]
+        {
+            let TxnBackend::Embedded { node, identity, .. } = &self.backend else {
+                return Ok(false);
+            };
+            let timer = crate::acp_telemetry::AcpOpTimer::start("get_doc_owner");
+            let provider = node.document_acp();
+            let policy = crate::local::document_acp::node_policy_ids(node)
+                .id(gents_protocol::schemas::BuiltInPolicy::Household)
+                .to_owned();
+            let doc = doc_id.to_owned();
+            let owner = crate::node_scope::on_pool(node, move || async move {
+                provider.get_doc_owner(&policy, "configuration", &doc).await
+            })
+            .await
+            .and_then(|owner| owner.map_err(defra_node::Error::from))
+            .map_err(|error| ConfigClientError::Node(Box::new(error)));
+            timer.finish_result_for_node(node, "configuration", "", &owner);
+            let owner = owner?;
+            Ok(match owner {
+                Some(owner) => identity.as_ref() == Some(&owner),
+                None => true,
+            })
+        }
+        #[cfg(not(feature = "embedded-node"))]
+        {
+            let _ = doc_id;
+            Ok(false)
+        }
     }
 }

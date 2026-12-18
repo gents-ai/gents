@@ -167,46 +167,79 @@ fn apply_source_notice(
     metrics: &ObserverMetrics,
 ) -> Option<SourceNotice> {
     let kind = SourceNotice::of(event)?;
-    queue.notice(stores, node, generation, kind);
-    sources.observe(
-        node,
-        remote::Origin::Source,
-        event,
-        stores,
-        Instant::now(),
-        metrics,
-    );
+    let now = Instant::now();
+    queue.notice(node, generation, kind, now);
+    if kind == SourceNotice::Refused {
+        sources.prepare_observe(node, remote::Origin::Source, event, now, metrics);
+        stores.clear_node_with_connection(node, event);
+    } else {
+        sources.observe(node, remote::Origin::Source, event, stores, now, metrics);
+    }
     Some(kind)
 }
 
-/// The loop's handling of a finished load of `node`: the connection status
-/// and reconnect schedule (`Sources::observe`, origin `snapshot`) and the
-/// slot transition (`Queue::settle`).
-fn apply_settlement(
+struct NodeReload<'a> {
+    store: &'a ObservedStore,
+    captured: &'a projection_store::StoreReadFence,
+    result: Result<ClientStore, SnapshotReadError>,
+}
+
+/// Publishes and settles a finished full load of `reload.store`'s node:
+/// snapshot rows, reload metrics, and `Connected` (or cleared rows and
+/// `Refused`) commit under both store locks before one fleet change notice
+/// (`ObserverSettlementVisibility.tla`).
+fn finish_node_reload(
     queue: &mut Queue,
     sources: &mut remote::Sources,
     stores: &ObservedStores,
-    node: &str,
-    settlement: Settlement,
+    reload: NodeReload<'_>,
     now: Instant,
     metrics: &ObserverMetrics,
-) {
-    if let Some(event) = settlement.connection_event() {
-        sources.observe(node, remote::Origin::Snapshot, event, stores, now, metrics);
-    }
+) -> Settlement {
+    let node = reload.store.node_did();
+    let settlement = match reload.result {
+        Ok(snapshot) => {
+            let rows = snapshot.row_count() as u64;
+            let event = remote::snapshot_event(remote::SnapshotOutcome::Succeeded);
+            let published = stores.replace_reloaded_snapshot_with_connection(
+                reload.store,
+                reload.captured,
+                snapshot,
+                event,
+                || {
+                    metrics.scope_reloads.fetch_add(1, Ordering::Release);
+                    metrics.docs_fetched.fetch_add(rows, Ordering::Release);
+                },
+            );
+            if published {
+                sources.prepare_observe(node, remote::Origin::Snapshot, event, now, metrics);
+                metrics.notify_changed();
+                Settlement::Published
+            } else {
+                Settlement::Superseded
+            }
+        }
+        Err(error) => {
+            tracing::warn!(node_did = %node, error = %error, "runtime snapshot failed");
+            metrics.fetch_failures.fetch_add(1, Ordering::Release);
+            let event = remote::snapshot_event(remote::snapshot_outcome(&error));
+            if event == RuntimeConnectionEvent::Refused {
+                sources.prepare_observe(node, remote::Origin::Snapshot, event, now, metrics);
+                stores.clear_node_with_connection(node, event);
+                Settlement::Refused
+            } else {
+                sources.observe(node, remote::Origin::Snapshot, event, stores, now, metrics);
+                Settlement::TransportFailed
+            }
+        }
+    };
     queue.settle(node, settlement, now);
+    settlement
 }
 
 impl Queue {
-    /// Applies `notice` from `node`'s source at `generation`. A refusal also
-    /// clears the node's rows, as a refused load does.
-    fn notice(
-        &mut self,
-        stores: &ObservedStores,
-        node: &str,
-        generation: u64,
-        notice: SourceNotice,
-    ) {
+    /// Applies `notice` from `node`'s source at `generation`.
+    fn notice(&mut self, node: &str, generation: u64, notice: SourceNotice, now: Instant) {
         match notice {
             SourceNotice::Armed => {
                 self.pending.insert(node.to_owned());
@@ -219,8 +252,7 @@ impl Queue {
                 self.armed.remove(node);
             }
             SourceNotice::Refused => {
-                clear_node(stores, node);
-                self.settle(node, Settlement::Refused, Instant::now());
+                self.settle(node, Settlement::Refused, now);
             }
         }
     }
@@ -734,38 +766,50 @@ pub fn spawn_observer(
                         Fetched::Node(result) => result,
                         Fetched::Partial(read, result) => {
                             let rows = result.as_ref().map_or(0, ClientStore::row_count) as u64;
-                            let settlement = settle_collection_reload(&store, &captured, read.clone(), result);
-                            match settlement {
-                                CollectionSettlement::Published => {
-                                    metrics_for_task.docs_fetched.fetch_add(rows, Ordering::Relaxed);
+                            let settlement = match result {
+                                Ok(incoming) => match store.publish_partial_at_read_with(
+                                    &captured,
+                                    read.clone(),
+                                    incoming,
+                                    || {
+                                        metrics_for_task
+                                            .docs_fetched
+                                            .fetch_add(rows, Ordering::Release);
+                                    },
+                                ) {
+                                    PartialPublication::Published => {
+                                        metrics_for_task.notify_changed();
+                                        CollectionSettlement::Published
+                                    }
+                                    PartialPublication::Superseded => {
+                                        CollectionSettlement::Superseded
+                                    }
+                                    PartialPublication::Deferred => CollectionSettlement::Deferred,
+                                },
+                                Err(error) => {
+                                    tracing::warn!(node_did = %store.node_did(), error = %error, "runtime collection reload failed");
+                                    metrics_for_task
+                                        .fetch_failures
+                                        .fetch_add(1, Ordering::Release);
+                                    CollectionSettlement::Failed
                                 }
-                                CollectionSettlement::Failed => {
-                                    metrics_for_task.fetch_failures.fetch_add(1, Ordering::Relaxed);
-                                }
-                                CollectionSettlement::Superseded | CollectionSettlement::Deferred => {}
-                            }
+                            };
                             queue.settle_collections(&node, settlement, read);
                             break 'settled;
                         }
                     };
-                    let rows = result.as_ref().map_or(0, ClientStore::row_count) as u64;
-                    let settlement = settle_node_reload(&store, &captured, result);
-                    match settlement {
-                        Settlement::Published => {
-                            metrics_for_task.scope_reloads.fetch_add(1, Ordering::Relaxed);
-                            metrics_for_task.docs_fetched.fetch_add(rows, Ordering::Relaxed);
-                        }
-                        Settlement::Superseded => {}
-                        Settlement::TransportFailed => {
-                            metrics_for_task.fetch_failures.fetch_add(1, Ordering::Relaxed);
-                        }
-                        Settlement::Refused => {
-                            metrics_for_task.fetch_failures.fetch_add(1, Ordering::Relaxed);
-                            clear_node(&stores, &node);
-                        }
-                    }
-                    apply_settlement(&mut queue, &mut sources, &stores, &node, settlement,
-                        Instant::now(), &metrics_for_task);
+                    let settlement = finish_node_reload(
+                        &mut queue,
+                        &mut sources,
+                        &stores,
+                        NodeReload {
+                            store: &store,
+                            captured: &captured,
+                            result,
+                        },
+                        Instant::now(),
+                        &metrics_for_task,
+                    );
                     if settlement.connection_event().is_some_and(settles_retry) {
                         waiters.settle(&node, &stores);
                     }

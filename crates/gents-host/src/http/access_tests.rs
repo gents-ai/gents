@@ -739,7 +739,7 @@ async fn runtime_http_routes_enforce_authentication_and_host_authority() {
 /// without a User signer it sends nothing rather than reading anonymously.
 #[nuclei::test]
 async fn managed_readiness_status_reads_as_the_user_never_the_node_key() {
-    use gents::client_runtime::{fetch_hosted_runtime_status, HostedRuntimeStatusError};
+    use gents_observe::client_runtime::{fetch_hosted_runtime_status, HostedRuntimeStatusError};
     use identity::Identity as _;
     let f = Fixture::start().await;
     // A home whose init.json names a node key: reading status must not open it.
@@ -822,7 +822,7 @@ async fn managed_readiness_status_reads_as_the_user_never_the_node_key() {
 
 #[nuclei::test]
 async fn hosted_status_reader_uses_the_home_admin_independently_of_saved_access_state() {
-    use gents::client_runtime::{fetch_hosted_runtime_status, hosted_status_signer};
+    use gents_observe::client_runtime::{fetch_hosted_runtime_status, hosted_status_signer};
     use gents_store::identity::NodeIdentity as _;
     let f = Fixture::start().await;
     let desktop = f.desktop();

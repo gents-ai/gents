@@ -36,6 +36,38 @@ pub(crate) fn resumed_turn_index(completed: impl IntoIterator<Item = u32>) -> us
         .map_or(0, |last| last as usize + 1)
 }
 
+/// Lean `RuntimeReconcile.InFlightSelection.WaitKind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitKind {
+    Backend,
+    Configuration,
+}
+
+impl WaitKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Backend => "backend",
+            Self::Configuration => "configuration",
+        }
+    }
+
+    pub(crate) fn from_persisted(value: Option<&str>) -> Self {
+        match value.map(str::trim) {
+            Some("configuration") => Self::Configuration,
+            _ => Self::Backend,
+        }
+    }
+}
+
+/// Lean `RuntimeReconcile.InFlightSelection.wakeBackendAllowed`.
+pub(crate) fn wake_backend_allowed(kind: WaitKind, same_backend: bool) -> bool {
+    match kind {
+        WaitKind::Backend => same_backend,
+        WaitKind::Configuration => true,
+    }
+}
+
 #[derive(Debug, serde::Deserialize)]
 struct BackendWaitMetadata {
     #[serde(rename = "_docID")]
@@ -45,8 +77,11 @@ struct BackendWaitMetadata {
     attempts: i64,
     retry_at: String,
     wait_started_at: String,
+    #[serde(default)]
+    wait_kind: Option<String>,
 }
 
+#[cfg(feature = "embedded-node")]
 async fn load_wait_metadata(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
@@ -55,7 +90,7 @@ async fn load_wait_metadata(
     let response = txn
         .execute_local_response(&format!(
             r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc}" }} }}, limit: 1) {{
-                _docID node_did claim_cid attempts retry_at wait_started_at
+                _docID node_did claim_cid attempts retry_at wait_started_at wait_kind
             }} }}"#
         ))
         .await?;
@@ -82,6 +117,7 @@ where
         && observed_expiry_ms <= now_ms
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn repark_expired_resume(
     access: &gents_store::config_client::ConfigAccess,
     request_doc_id: &str,
@@ -133,6 +169,7 @@ pub enum ParkResult {
     Lost,
 }
 
+#[cfg(feature = "embedded-node")]
 impl super::RequestLifecycle {
     pub async fn is_waiting_for_backend(&self) -> anyhow::Result<bool> {
         let row = self.request_view().await?;
@@ -182,18 +219,31 @@ impl super::RequestLifecycle {
 
     /// Release local ownership only after the durable parking transaction wins.
     pub async fn park_for_backend(&mut self) -> anyhow::Result<bool> {
-        self.ensure_state(&[super::LocalLifecycleState::Streaming], "park_for_backend")?;
+        self.park_with_kind(WaitKind::Backend, "park_for_backend")
+            .await
+    }
+
+    /// Park an execution whose selected provider configuration is unavailable,
+    /// allowing it to resume on the Agent's reconciled backend once restored.
+    pub async fn park_for_configuration(&mut self) -> anyhow::Result<bool> {
+        self.park_with_kind(WaitKind::Configuration, "park_for_configuration")
+            .await
+    }
+
+    async fn park_with_kind(&mut self, kind: WaitKind, action: &str) -> anyhow::Result<bool> {
+        self.ensure_state(&[super::LocalLifecycleState::Streaming], action)?;
         let generation = self.execution_generation()?.to_owned();
         let claim_cid = self
             .request_commit_cid()
             .ok_or_else(|| anyhow::anyhow!("backend wait requires the exact claim version"))?
             .to_owned();
-        let result = park_owned_execution(
+        let result = park_owned_execution_with_kind(
             &self.access()?,
             &self.request.doc_id,
             &generation,
             &claim_cid,
             Utc::now(),
+            kind,
         )
         .await?;
         if matches!(result, ParkResult::Parked | ParkResult::AlreadyParked) {
@@ -331,12 +381,33 @@ impl BackendWake {
 
 /// The request CAS is permitted only after every provider source owned by this
 /// generation is closed and no foreground tool remains in flight.
+#[cfg(feature = "embedded-node")]
 pub async fn park_owned_execution(
     access: &gents_store::config_client::ConfigAccess,
     request_doc_id: &str,
     generation: &str,
     claim_cid: &str,
     now: DateTime<Utc>,
+) -> anyhow::Result<ParkResult> {
+    park_owned_execution_with_kind(
+        access,
+        request_doc_id,
+        generation,
+        claim_cid,
+        now,
+        WaitKind::Backend,
+    )
+    .await
+}
+
+#[cfg(feature = "embedded-node")]
+pub async fn park_owned_execution_with_kind(
+    access: &gents_store::config_client::ConfigAccess,
+    request_doc_id: &str,
+    generation: &str,
+    claim_cid: &str,
+    now: DateTime<Utc>,
+    kind: WaitKind,
 ) -> anyhow::Result<ParkResult> {
     use gents_store::config_client::IdempotentTransactionRetry;
     let request_doc_id = request_doc_id.to_owned();
@@ -357,6 +428,7 @@ pub async fn park_owned_execution(
                         &generation,
                         &claim_cid,
                         Utc::now().max(now),
+                        kind,
                     )
                     .await
                 })
@@ -365,12 +437,14 @@ pub async fn park_owned_execution(
         .await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn park_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
     generation: &str,
     claim_cid: &str,
     now: DateTime<Utc>,
+    kind: WaitKind,
 ) -> anyhow::Result<ParkResult> {
     use anyhow::Context;
     use gents_protocol::output::{OutputWriter, SourceClose};
@@ -579,15 +653,24 @@ async fn park_in_txn(
     {
         return Ok(ParkResult::Lost);
     }
+    let effective_kind = if kind == WaitKind::Configuration
+        || metadata.as_ref().is_some_and(|wait| {
+            WaitKind::from_persisted(wait.wait_kind.as_deref()) == WaitKind::Configuration
+        }) {
+        WaitKind::Configuration
+    } else {
+        WaitKind::Backend
+    };
+    let wait_kind = escape_graphql_string(effective_kind.as_str());
     let mutation = if let Some(wait) = metadata {
         let wait_doc = escape_graphql_string(&wait.doc_id);
         format!(
-            r#"mutation {{ update_AgentRequestBackendWait(docID: "{wait_doc}", input: {{ attempts: {next_attempt}, retry_at: "{retry_at}", wait_started_at: "{wait_started_at}" }}) {{ _docID }} }}"#
+            r#"mutation {{ update_AgentRequestBackendWait(docID: "{wait_doc}", input: {{ attempts: {next_attempt}, retry_at: "{retry_at}", wait_started_at: "{wait_started_at}", wait_kind: "{wait_kind}" }}) {{ _docID }} }}"#
         )
     } else {
         let agent = escape_graphql_string(agent);
         format!(
-            r#"mutation {{ create_AgentRequestBackendWait(input: {{ request_doc_id: "{doc_id}", node_did: "{agent}", claim_cid: "{claim_cid}", attempts: {next_attempt}, retry_at: "{retry_at}", wait_started_at: "{wait_started_at}" }}) {{ _docID }} }}"#
+            r#"mutation {{ create_AgentRequestBackendWait(input: {{ request_doc_id: "{doc_id}", node_did: "{agent}", claim_cid: "{claim_cid}", attempts: {next_attempt}, retry_at: "{retry_at}", wait_started_at: "{wait_started_at}", wait_kind: "{wait_kind}" }}) {{ _docID }} }}"#
         )
     };
     let response = txn.execute_local_response(&mutation).await?;
@@ -638,6 +721,13 @@ mod tests {
                 millis(i.now),
             )
         });
+    }
+
+    #[test]
+    fn wake_backend_allowed_replays_the_lean_owner() {
+        gents_lean_vocab::families::runtime_reconcile_in_flight_selection_wake_backend_allowed::replay::<
+            super::WaitKind,
+        >(|i| super::wake_backend_allowed(i.kind, i.same_backend));
     }
 
     #[test]
@@ -701,6 +791,7 @@ pub enum WakeResult {
 /// A wake is bound to the parked backend and installs a new generation; the
 /// caller supplies measured health for that backend or relies on the stored
 /// fallback deadline.
+#[cfg(feature = "embedded-node")]
 pub async fn wake_parked_execution(
     access: &gents_store::config_client::ConfigAccess,
     request_doc_id: &str,
@@ -736,6 +827,7 @@ pub async fn wake_parked_execution(
         .await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn wake_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
@@ -818,7 +910,9 @@ async fn wake_in_txn(
     {
         return Ok(WakeResult::Lost);
     }
-    if row.backend_id.as_deref() != Some(backend_id) {
+    let wait_kind = WaitKind::from_persisted(metadata.wait_kind.as_deref());
+    let same_backend = row.backend_id.as_deref() == Some(backend_id);
+    if !wake_backend_allowed(wait_kind, same_backend) {
         return Ok(WakeResult::OtherBackend {
             bound: row.backend_id.clone().unwrap_or_default(),
         });
@@ -839,7 +933,8 @@ async fn wake_in_txn(
     let due = DateTime::parse_from_rfc3339(retry_at)?.with_timezone(&Utc) <= now;
     let wait_started = DateTime::parse_from_rfc3339(&metadata.wait_started_at)?.with_timezone(&Utc);
     let healthy_since_wait = fresh_healthy(wait_started, now, healthy_at);
-    if !healthy_since_wait && !due {
+    let config_backend_ready = wait_kind == WaitKind::Configuration && healthy_at.is_some();
+    if !healthy_since_wait && !due && !config_backend_ready {
         return Ok(WakeResult::NotDue);
     }
     let previous_generation = row
@@ -860,19 +955,25 @@ async fn wake_in_txn(
         .checked_add_signed(duration)
         .context("execution lease duration overflows")?
         .min(deadline);
-    let backend = escape_graphql_string(backend_id);
+    let current_backend = escape_graphql_string(row.backend_id.as_deref().unwrap_or_default());
+    let target_backend = escape_graphql_string(backend_id);
     let old_generation = escape_graphql_string(previous_generation);
     let generation_gql = escape_graphql_string(generation);
     let expiry = escape_graphql_string(&expiry_at.to_rfc3339());
     let transition = State::WaitingForBackend.transition_to(State::ResumingBackend)?;
     let (from, to) = (transition.from().as_str(), transition.to().as_str());
+    let backend_update = if same_backend {
+        String::new()
+    } else {
+        format!(r#", backend_id: "{target_backend}""#)
+    };
     let result = txn
         .execute_local_response(&format!(
             r#"mutation {{ update_AgentRequest(docID: "{doc_id}",
         filter: {{ _docID: {{ _eq: "{doc_id}" }}, lifecycle_state: {{ _eq: "{from}" }},
-        backend_id: {{ _eq: "{backend}" }}, execution_generation: {{ _eq: "{old_generation}" }} }},
+        backend_id: {{ _eq: "{current_backend}" }}, execution_generation: {{ _eq: "{old_generation}" }} }},
         input: {{ lifecycle_state: "{to}", execution_generation: "{generation_gql}",
-        execution_lease_expires_at: "{expiry}" }} ) {{ _docID }} }}"#
+        execution_lease_expires_at: "{expiry}"{backend_update} }} ) {{ _docID }} }}"#
         ))
         .await?;
     Ok(
@@ -898,6 +999,7 @@ async fn wake_in_txn(
     )
 }
 
+#[cfg(feature = "embedded-node")]
 async fn resumed_terminal_output_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
@@ -939,6 +1041,7 @@ async fn resumed_terminal_output_in_txn(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 async fn resumed_receipt(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,

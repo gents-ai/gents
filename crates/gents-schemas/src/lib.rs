@@ -201,5 +201,24 @@ mod field_tests {
         assert!(callback_invocation::FIELD_NAMES.contains(&"invocation_id"));
     }
 
+    #[test]
+    fn generated_collections_contain_no_checkout_path() {
+        let generated = include_str!(concat!(env!("OUT_DIR"), "/collections.rs"));
+        assert!(
+            !generated.contains("CARGO_MANIFEST_DIR"),
+            "collections.rs references CARGO_MANIFEST_DIR and breaks cross-checkout compiler caching"
+        );
+        assert!(
+            !generated.contains("include_str!"),
+            "collections.rs uses include_str! instead of embedded schema literals"
+        );
+        if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
+            assert!(
+                !generated.contains(&manifest_dir),
+                "collections.rs embeds CARGO_MANIFEST_DIR and breaks cross-checkout compiler caching"
+            );
+        }
+    }
+
     const AGENT_REQUEST_NAME_CHECK: &str = super::AGENT_REQUEST_NAME;
 }

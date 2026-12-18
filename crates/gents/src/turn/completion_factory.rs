@@ -48,40 +48,15 @@ where
     )
 }
 
-pub(crate) fn loop_config(
+pub(crate) fn adopted_turn_settings(
     agent_config: &ResolvedAgent,
-    preamble: String,
-    tool_count: usize,
-    capture_scope: CaptureScopeKind,
-) -> LoopConfig {
-    let provider_input_counter = std::sync::Arc::new(
-        crate::turn::provider_input::ProviderInputCounter::new(
-            agent_config.backend_provider_kind,
-            agent_config.openai_wire_api,
-            agent_config.model_name.clone(),
-        )
-        .with_service_tier(agent_config.service_tier)
-        .with_chat_destination(gents_loop::openai_chat_wire::ChatDestination::for_base_url(
-            &agent_config.backend_endpoint,
-        ))
-        .with_plaintext_reasoning_replay(agent_config.replay_plaintext_reasoning)
-        .with_message_time_mode(agent_config.message_time_mode),
-    );
-    let context_calibration = crate::turn::provider_input::budget::ContextCalibration::prior_for(
-        provider_input_counter.profile(),
-    );
-    LoopConfig {
-        provider_call: Default::default(),
-        replay: Default::default(),
-        provider_input_counter,
-        preamble: Some(preamble),
-        context_message: None,
+) -> gents_loop::loop_stream::AdoptedTurnSettings {
+    gents_loop::loop_stream::AdoptedTurnSettings {
         temperature: agent_config.sampling.temperature,
         max_tokens: effective_max_tokens(
             agent_config.max_output_tokens,
             agent_config.sampling.max_tokens,
         ),
-        aggregate_token_budget: None,
         additional_params: authoritative_reasoning_capabilities(
             merge_optional_params(
                 merge_optional_params(
@@ -116,11 +91,52 @@ pub(crate) fn loop_config(
             agent_config.backend_provider_kind,
             agent_config.resolved_reasoning_efforts.as_deref(),
         ),
+        context_window: agent_config.context_window,
+        compaction_threshold: agent_config.compaction_threshold(),
+        provider_idle_timeout: Some(agent_config.provider_idle_timeout),
+        max_turns: agent_config.max_turns,
+    }
+}
+
+pub(crate) fn loop_config(
+    agent_config: &ResolvedAgent,
+    preamble: String,
+    tool_count: usize,
+    capture_scope: CaptureScopeKind,
+) -> LoopConfig {
+    let provider_input_counter = std::sync::Arc::new(
+        crate::turn::provider_input::ProviderInputCounter::new(
+            agent_config.backend_provider_kind,
+            agent_config.openai_wire_api,
+            agent_config.model_name.clone(),
+        )
+        .with_service_tier(agent_config.service_tier)
+        .with_chat_destination(gents_loop::openai_chat_wire::ChatDestination::for_base_url(
+            &agent_config.backend_endpoint,
+        ))
+        .with_plaintext_reasoning_replay(agent_config.replay_plaintext_reasoning)
+        .with_message_time_mode(agent_config.message_time_mode),
+    );
+    let context_calibration = crate::turn::provider_input::budget::ContextCalibration::prior_for(
+        provider_input_counter.profile(),
+    );
+    let settings = adopted_turn_settings(agent_config);
+    LoopConfig {
+        provider_call: Default::default(),
+        replay: Default::default(),
+        provider_input_counter,
+        preamble: Some(preamble),
+        context_message: None,
+        temperature: settings.temperature,
+        max_tokens: settings.max_tokens,
+        aggregate_token_budget: None,
+        additional_params: settings.additional_params,
         structured_output: None,
         tool_choice: (tool_count > 0).then_some(ToolChoice::Auto),
         configuration_guard: crate::turn::provider_input::configuration::configuration_guard(
             &agent_config.configuration,
         ),
+        turn_selection_refresh: None,
         tool_rebinding: None,
         on_rendered_request: Some(gents_inference::rendered_request::scope::arming_sink(
             capture_scope,
@@ -130,16 +146,16 @@ pub(crate) fn loop_config(
         reduction_chain_keys: Vec::new(),
         initial_turn_index: 0,
         resume_from_history: false,
-        context_window: agent_config.context_window,
-        compaction_threshold: agent_config.compaction_threshold(),
+        context_window: settings.context_window,
+        compaction_threshold: settings.compaction_threshold,
         context_calibration,
         retry_policy: CompletionRetryPolicy {
             max_rate_limit_wait: agent_config.completion_retry.max_rate_limit_wait(),
             ..CompletionRetryPolicy::scheduled_default()
         },
-        provider_idle_timeout: Some(agent_config.provider_idle_timeout),
+        provider_idle_timeout: settings.provider_idle_timeout,
         deadline: None,
-        max_turns: agent_config.max_turns,
+        max_turns: settings.max_turns,
         max_invalid_tool_calls: agent_config.max_invalid_tool_calls,
         repeated_tool_failure_limit: agent_config.repeated_tool_failure_limit,
         output_obligation_gate: None,
@@ -168,6 +184,27 @@ fn authoritative_reasoning_capabilities(
             )
         });
     Some(params)
+}
+
+/// Builds compatible turn settings for an in-flight profile adoption while
+/// preserving request-scoped provider parameters (OpenAI prompt cache key and
+/// Claude request context).
+pub(crate) fn adopted_turn_settings_for_request(
+    agent_config: &ResolvedAgent,
+    request: &AgentRequest,
+    claude_context: Option<&gents_loop::claude_messages_body::ClaudeRequestContext>,
+) -> anyhow::Result<gents_loop::loop_stream::AdoptedTurnSettings> {
+    agent_config.sampling.validate_for_provider(
+        agent_config.backend_provider_kind,
+        agent_config.openai_wire_api,
+    )?;
+    let mut settings = adopted_turn_settings(agent_config);
+    if let Some(additional_params) = request_additional_params(agent_config, request) {
+        settings.additional_params =
+            merge_optional_params(settings.additional_params.take(), Some(additional_params));
+    }
+    crate::claude_request_context::apply_params(&mut settings.additional_params, claude_context)?;
+    Ok(settings)
 }
 
 pub(crate) fn loop_config_for_request(
@@ -221,7 +258,10 @@ pub(crate) async fn aggregate_token_budget_for_request(
     };
     let used = match request.purpose {
         RequestPurpose::Normal => {
-            gents_tools::native::load_parent_inclusive_budget_usage(access, request).await?
+            gents_session::usage::title_audit_usage::load_parent_inclusive_budget_usage(
+                access, request,
+            )
+            .await?
         }
         RequestPurpose::TitleAudit => load_prior_charged_tokens(access, &request.doc_id).await?,
         RequestPurpose::AccessReview => unreachable!("review cannot mint a ledger"),

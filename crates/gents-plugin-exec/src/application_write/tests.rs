@@ -1263,10 +1263,12 @@ mod plugin {
                 ));
             }
             if case.input.has_query {
-                tool = tool.with_query(gents_tools::builtin::defra_query::DefraQueryTool::new(
-                    node.clone(),
-                    CollectionScope::all(),
-                ));
+                tool = tool.with_query(
+                    gents_session::defra_tools::defra_query::DefraQueryTool::new(
+                        node.clone(),
+                        CollectionScope::all(),
+                    ),
+                );
             }
             if case.input.has_mutate {
                 tool =

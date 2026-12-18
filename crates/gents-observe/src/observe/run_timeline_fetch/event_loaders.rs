@@ -757,6 +757,10 @@ pub async fn load_timeline_inference_calls_for_requests(
                 provider_total_tokens
                 usage_completeness
                 context_accounting_json
+                http_status
+                bytes_received
+                last_sse_event
+                finish_reason
             }}
         }}"#,
         );

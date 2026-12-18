@@ -6,8 +6,8 @@ use std::sync::Once;
 use std::time::Duration;
 
 use anyhow::Result;
-use gents_automation::goal::seed_goal_from_access;
 use gents_documents::{AgentTargetDocument, AgentTools, BashMode, BashTools, HostTools, Tools};
+use gents_observe::goal::seed_goal_from_access;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::request_input::{QueuePolicy, QueueSource, RequestInput};
 use gents_protocol::request_lifecycle::RequestLifecycleState;

@@ -1,4 +1,4 @@
-use gents_automation::goal::{load_canonical_goal_in_txn, seed_goal_from_access};
+use gents_observe::goal::{load_canonical_goal_in_txn, seed_goal_from_access};
 use gents_protocol::goal_status::GoalStatus;
 use gents_store::graphql::escape_graphql_string;
 use serde::Deserialize;

@@ -1,5 +1,5 @@
 use anyhow::Context;
-use gents_automation::goal::{load_canonical_goal_in_txn, seed_goal_from_access};
+use gents_observe::goal::{load_canonical_goal_in_txn, seed_goal_from_access};
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::request_input::{QueuePolicy, QueueSource, RequestInput, RequestQueue};
 use gents_protocol::tool_call::AwaitMode;
@@ -34,7 +34,7 @@ async fn canonical_goal(
     access: &ConfigAccess,
     node_did: &str,
     session: &str,
-) -> Option<gents_automation::goal::GoalDocument> {
+) -> Option<gents_observe::goal::GoalDocument> {
     access
         .transact_readonly("test.completion.goal", |txn| {
             Box::pin(async move { load_canonical_goal_in_txn(txn, node_did, session).await })
@@ -112,7 +112,7 @@ async fn admitted_parent(goal: Option<GoalStatus>, branch: &str) -> PublishedAdm
         request_created_at: branch
             .ends_with("redrive")
             .then(|| "2026-07-14T00:00:00Z".to_owned()),
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await
@@ -393,7 +393,7 @@ async fn drive_redrive(
             .to_rfc3339()
     });
     let before = canonical_goal(&access, did, session).await;
-    let input = RequestInput {
+    let input: RequestInput = RequestInput {
         queue: Some(RequestQueue {
             delivery: Default::default(),
             position: None,
@@ -436,11 +436,24 @@ async fn drive_redrive(
     let source = rows(&access, &format!(r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{}" }} }}) {{ _docID request_id lifecycle_state created_at }} }}"#,
         escape_graphql_string(&failed_wake)), "AgentRequest").await;
     assert_eq!(source.len(), 1);
+    let source_doc_id = source[0]["_docID"].as_str().unwrap();
+    gents_session::test_support::seed_wake_notification_message(
+        &access,
+        did,
+        admission.tool.actor(),
+        session,
+        Some(admission.requester_identity.did()),
+        source_doc_id,
+        &failed_wake,
+        2,
+        "2026-07-15T00:00:00Z",
+    )
+    .await;
     gents_session::request::retry_budget::write_pin(
         node.clone(),
         admission.runtime.clone(),
         did,
-        source[0]["_docID"].as_str().unwrap(),
+        source_doc_id,
         max_retries,
     )
     .await
@@ -902,7 +915,7 @@ pub async fn selected_background_wake_with_successor(
         name: "completion-order".into(),
         real_identity: true,
         await_mode: AwaitMode::Background,
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await
@@ -1241,7 +1254,7 @@ async fn an_over_bound_wake_that_never_ran_is_not_redriven() {
     );
     assert!(!gents_protocol::request_lifecycle::request_hop_within_bound(Some(bound), over_bound));
     let refused_wake = "refused-over-bound-wake";
-    let input = RequestInput {
+    let input: RequestInput = RequestInput {
         queue: Some(RequestQueue {
             delivery: Default::default(),
             position: None,

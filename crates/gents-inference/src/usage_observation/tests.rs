@@ -439,10 +439,9 @@ async fn read_claude_on_refresh_sends_the_oauth_beta() {
     let request = handle.join().await.unwrap();
     assert_eq!(first_line(&request), "GET /api/oauth/usage HTTP/1.1");
     assert!(
-        request.to_ascii_lowercase().contains(&format!(
-            "anthropic-beta: {}",
-            crate::clients::claude_messages::OAUTH_BETA
-        )),
+        request
+            .to_ascii_lowercase()
+            .contains(&format!("anthropic-beta: {}", gents_claude::betas::OAUTH)),
         "{request}"
     );
     let stored = usage_for_backend(

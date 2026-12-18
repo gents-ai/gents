@@ -705,7 +705,7 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
     let (access, owner) = command::resolve_scope_owner(&scope(home.path()))
         .await
         .unwrap();
-    gents::operations::tools::save(
+    gents_session::operations::tools::save(
         &access,
         &owner,
         &gents_protocol::operations::tools::ToolsSaveInput {
@@ -991,10 +991,13 @@ async fn the_engineer_owns_the_core_packs_it_starts_with() {
         worker_identity.as_ref(),
     )
     .unwrap();
-    let reader = gents_tools::surface::agent_tool_root_reader(&as_worker, &owner, &worker)
-        .await
-        .unwrap();
-    let gents_tools::surface::ToolRootReader::Published(published) = reader else {
+    let reader = gents_session::surface_root::root_admission::agent_tool_root_reader(
+        &as_worker, &owner, &worker,
+    )
+    .await
+    .unwrap();
+    let gents_session::surface_root::root_admission::ToolRootReader::Published(published) = reader
+    else {
         panic!("the pack's agent reads no published root covering its tool root: {reader:?}")
     };
     assert_eq!(granted[0]["reader_on"], published.as_str(), "{report}");
@@ -1574,4 +1577,252 @@ async fn fresh_init_wires_engineer_self_subagent_and_admits_same_agent_session()
     drop(verifier);
     drop(as_engineer);
     release(access).await;
+}
+
+#[nuclei::test]
+async fn starter_packs_enable_cleanly_over_exported_and_applied_config() {
+    let archives = fixture_archives().await;
+    let borrowed = borrowed(&archives);
+    let tmp = tempfile::tempdir().unwrap();
+    let workspace_root = tmp.path().join("workspace");
+    std::fs::create_dir_all(&workspace_root).unwrap();
+    let canonical_root =
+        gents_session::workspace::root_resolution::resolve_configured_tool_root(&workspace_root)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+
+    let home_a = tmp.path().join("home-a");
+    let mut args_a = init_args(&home_a, &["--write", "--tool-root", &canonical_root]);
+    args_a.node_name = "imported-starter-node".into();
+    let init_a = crate::commands::init::init_home_with_core_packs(
+        args_a,
+        BUNDLE,
+        &borrowed,
+        InitEntryPoint::Cli,
+    )
+    .await
+    .expect("init home A");
+    assert_eq!(init_a["tool_ceiling"], "readwrite");
+    assert_eq!(init_a["tool_root"], canonical_root);
+
+    let export_dir = tmp.path().join("export");
+    let cli_export = crate::cli::Cli::try_parse_from([
+        "gents",
+        "config",
+        "export",
+        "--home",
+        home_a.to_str().unwrap(),
+        "--root",
+        export_dir.to_str().unwrap(),
+    ])
+    .unwrap();
+    let Some(crate::cli::Command::Config {
+        command: crate::cli::ConfigCommand::Export(export_args),
+    }) = cli_export.command
+    else {
+        panic!("expected config export")
+    };
+    crate::commands::config::export::config_export(export_args)
+        .await
+        .expect("config export from home A");
+
+    let skill_sidecar = export_dir.join("skills/core_web/SKILL.md");
+    std::fs::write(&skill_sidecar, "Older exported skill text.\n").unwrap();
+    let pack_config_path = export_dir.join("pack_config.json");
+    let mut exported_json: Value =
+        serde_json::from_slice(&std::fs::read(&pack_config_path).unwrap()).unwrap();
+    let stale_digest = format!("sha256:{}", "0".repeat(64));
+    for tools in exported_json["tools"].as_array_mut().into_iter().flatten() {
+        for plugin in tools
+            .pointer_mut("/integrations/plugins")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            if plugin.get("digest").is_some() {
+                plugin["digest"] = Value::String(stale_digest.clone());
+            }
+        }
+    }
+    let exported_node_did = exported_json["node"]["node_did"].clone();
+    exported_json["tools"].as_array_mut().unwrap().push(json!({
+        "node_did": exported_node_did,
+        "tools_id": "script-compute",
+        "display_name": "Exported script preset",
+        "tags": ["gents:pack:gents/script"],
+        "integrations": {
+            "plugins": [{ "plugin": "gents/script", "digest": stale_digest }]
+        }
+    }));
+    std::fs::write(
+        &pack_config_path,
+        serde_json::to_vec_pretty(&exported_json).unwrap(),
+    )
+    .unwrap();
+
+    let home_b = tmp.path().join("home-b");
+    let cli_init_b = crate::cli::Cli::try_parse_from([
+        "gents",
+        "init",
+        "--store-key-custody",
+        "file",
+        "--identity-only",
+        "--node-name",
+        "imported-starter-node",
+        "--home",
+        home_b.to_str().unwrap(),
+    ])
+    .unwrap();
+    let Some(crate::cli::Command::Init(args_b)) = cli_init_b.command else {
+        panic!("expected init")
+    };
+    crate::commands::init::init_home_with_core_packs(
+        args_b,
+        BUNDLE,
+        &borrowed,
+        InitEntryPoint::Cli,
+    )
+    .await
+    .expect("init home B identity-only");
+
+    let cli_apply = crate::cli::Cli::try_parse_from([
+        "gents",
+        "config",
+        "apply",
+        "--home",
+        home_b.to_str().unwrap(),
+        "--root",
+        export_dir.to_str().unwrap(),
+        "--bind-node-did",
+        "home",
+        "--force-rebind-concrete-did",
+    ])
+    .unwrap();
+    let Some(crate::cli::Command::Config {
+        command: crate::cli::ConfigCommand::Apply(apply_args),
+    }) = cli_apply.command
+    else {
+        panic!("expected config apply")
+    };
+    crate::commands::config::apply::config_apply(apply_args)
+        .await
+        .expect("config apply into home B");
+
+    let stored_b = gents_service::home_state::read_init_config(&home_b)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        stored_b.tool_ceiling,
+        gents_service::args::ToolCeilingArg::Readwrite
+    );
+    assert_eq!(stored_b.tool_root.as_deref(), Some(canonical_root.as_str()));
+
+    let report = enable(&home_b, &borrowed, BUNDLE.packs(), None)
+        .await
+        .expect("starter --enable on imported home");
+    assert_eq!(
+        report["failed"],
+        json!([]),
+        "every starter pack must enable cleanly over imported config: {report}"
+    );
+    assert_eq!(
+        report["enabled"].as_array().map(Vec::len),
+        Some(BUNDLE.packs().len()),
+        "all starter packs enabled: {report}"
+    );
+
+    let (access, owner) = command::resolve_scope_owner(&scope(&home_b)).await.unwrap();
+    let engineer = engineer_of(&access, &owner)
+        .await
+        .unwrap()
+        .expect("Engineer present on home B");
+    let (_, tools) = access
+        .transact_readonly("test.imported_starter_pins", |txn| {
+            let (owner, engineer) = (&owner, &engineer);
+            Box::pin(async move {
+                gents_documents::load_agent_context_and_tools_in_txn(txn, owner, engineer).await
+            })
+        })
+        .await
+        .unwrap();
+    let plugins = tools
+        .expect("Engineer Tools")
+        .integrations
+        .and_then(|i| i.plugins)
+        .unwrap_or_default();
+    assert!(
+        !plugins.is_empty(),
+        "Engineer Tools should select the enabled starter pack plugins"
+    );
+    for plugin in &plugins {
+        assert_ne!(
+            plugin.digest.as_deref(),
+            Some(stale_digest.as_str()),
+            "stale imported plugin pin for {} must be moved to the installed digest",
+            plugin.plugin
+        );
+    }
+    release(access).await;
+
+    let home_c = tmp.path().join("home-c");
+    let mut args_c = init_args(
+        &home_c,
+        &[
+            "--no-default-packs",
+            "--write",
+            "--tool-root",
+            &canonical_root,
+        ],
+    );
+    args_c.node_name = "user-conflict-node".into();
+    crate::commands::init::init_home_with_core_packs(
+        args_c,
+        BUNDLE,
+        &borrowed,
+        InitEntryPoint::Cli,
+    )
+    .await
+    .expect("init home C");
+    let (access_c, owner_c) = command::resolve_scope_owner(&scope(&home_c)).await.unwrap();
+    access_c
+        .transact_signed_conflict_rebuild("test.seed_user_skill", |txn| {
+            let owner_c = &owner_c;
+            Box::pin(async move {
+                let skill = json!({
+                    "node_did": owner_c,
+                    "skill_id": "core-web",
+                    "name": "User skill",
+                    "description": "Hand-authored user skill.",
+                    "instructions": "Custom user instructions."
+                });
+                let plan = gents_documents::DesiredStateApplyPlan::new(vec![
+                    gents_documents::DesiredStateApplyDocument {
+                        collection: gents_store::collection::Collection::Skill,
+                        add: skill.clone(),
+                        update: skill,
+                    },
+                ])?;
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    &plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+    release(access_c).await;
+    let conflict_report = enable(&home_c, &borrowed, &[BUNDLE.packs()[0]], None)
+        .await
+        .expect("enable returns structured failure report");
+    let failed = conflict_report["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1, "{conflict_report}");
+    let err = failed[0]["error"].as_str().unwrap();
+    assert!(
+        err.contains("Skill/core-web"),
+        "user conflict error must name the exact conflicting document: {err}"
+    );
 }

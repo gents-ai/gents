@@ -1,7 +1,7 @@
 mod access;
 mod authored_delivery;
 mod home_recovery;
-pub use authored_delivery::SavedForDelivery;
+pub use authored_delivery::{SavedForDelivery, SubmissionWithdrawal};
 mod bootstrap;
 mod context_details;
 mod file_inventory;
@@ -82,7 +82,7 @@ pub struct ClientRuntime {
     paths: DesktopPaths,
     options: ClientRuntimeOptions,
     node_identity: PrincipalIdentity,
-    node: Arc<defra_node::Node>,
+    edge: edge::Edge,
     directory: RuntimeDirectory,
     stores: Arc<ObservedStores>,
     observer: Mutex<Option<ObserverHandle>>,
@@ -111,15 +111,11 @@ impl ClientRuntime {
     pub fn node_identity(&self) -> &PrincipalIdentity {
         &self.node_identity
     }
-    pub fn node(&self) -> &defra_node::Node {
-        &self.node
+    pub fn journal_store(&self) -> &Arc<gents_store::client_journal::store::ClientJournalStore> {
+        self.journal.store()
     }
     pub fn edge(&self) -> edge::Edge {
-        gents_store::edge_runtime::node_edge(&self.node)
-            .expect("client journal node has attached edge")
-    }
-    pub fn node_arc(&self) -> Arc<defra_node::Node> {
-        self.node.clone()
+        self.edge.clone()
     }
     pub fn runtime_connections(&self) -> Vec<RuntimeConnection> {
         self.directory.records()

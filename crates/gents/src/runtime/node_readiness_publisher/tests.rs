@@ -111,7 +111,7 @@ async fn test_publisher() -> (
 ) {
     let db = gents_store::test_support::TestStore::start(
         "node-readiness-publisher",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = db.node.clone();
@@ -679,7 +679,7 @@ async fn assert_success_stays_private(fixture: &RecoveryFixture) {
         r#"mutation {{ create_Agent(input: {{node_did: "{}", agent_did: "private-agent"}}) {{_docID}} }}"#,
         escape_graphql_string(runtime.did()),
     )).await.unwrap();
-    let goal = gents_automation::goal::observe_goal_agent(
+    let goal = gents_observe::goal::observe_goal_agent(
         &fixture.node,
         runtime.did(),
         Some("general"),
@@ -689,13 +689,13 @@ async fn assert_success_stays_private(fixture: &RecoveryFixture) {
     .unwrap();
     assert!(matches!(
         goal.observation,
-        gents_automation::goal::GoalAgentObservation::Ready { .. }
+        gents_observe::goal::GoalAgentObservation::Ready { .. }
     ));
     assert!(
         !goal.settled,
         "persisted NodeRuntime must not supply live settled state"
     );
-    assert!(gents_automation::goal::observe_goal_agent(
+    assert!(gents_observe::goal::observe_goal_agent(
         &fixture.node,
         fixture.foreign.did(),
         Some("general"),

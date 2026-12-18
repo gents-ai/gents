@@ -1,8 +1,13 @@
 import type { AgentIdentityBinding } from "../generated/AgentIdentityBinding.js";
+import type { SkillFileReadRequest } from "../generated/SkillFileReadRequest.js";
+import type { SkillFileView } from "../generated/SkillFileView.js";
 import type { MailboxItemObservation } from "../generated/MailboxItemObservation.js";
 import type { MailboxItemObservationRequest } from "../generated/MailboxItemObservationRequest.js";
 import type { RequestAttachment } from "../generated/RequestAttachment.js";
 import type { ToolFileChanges } from "../generated/ToolFileChanges.js";
+import type { ReviewUndoRequest } from "../generated/ReviewUndoRequest.js";
+import type { ReviewUndone } from "../generated/ReviewUndone.js";
+import type { SessionReview } from "../generated/SessionReview.js";
 import type { ProviderRecoveryRequest } from "../generated/ProviderRecoveryRequest.js";
 import type { ProviderRecoveryPlan } from "../generated/ProviderRecoveryPlan.js";
 import type { ProviderRecoveryApply } from "../generated/ProviderRecoveryApply.js";
@@ -20,6 +25,8 @@ import type { GoalControlRequest } from "../generated/GoalControlRequest.js";
 import type { GoalControlResult } from "../generated/GoalControlResult.js";
 import type { GoalSubmissionQuery } from "../generated/GoalSubmissionQuery.js";
 import type { GoalSubmissionReceipt } from "../generated/GoalSubmissionReceipt.js";
+import type { SubmissionWithdrawRequest } from "../generated/SubmissionWithdrawRequest.js";
+import type { SubmissionWithdrawal } from "../generated/SubmissionWithdrawal.js";
 import type { GoalSubmissionRecovery } from "../generated/GoalSubmissionRecovery.js";
 import type { SessionGoalState } from "../generated/SessionGoalState.js";
 import type { OauthProvider } from "../transport.js";
@@ -174,6 +181,9 @@ export type DesktopApiAdapter = {
     receipt: GoalSubmissionReceipt,
   ) => Promise<GoalControlResult>;
   acknowledgeGoalSubmission: (receipt: GoalSubmissionReceipt) => Promise<void>;
+  withdrawSubmission: (
+    request: SubmissionWithdrawRequest,
+  ) => Promise<SubmissionWithdrawal>;
   fetchDesktopSnapshot: () => Promise<DesktopClientSnapshot>;
   initLocalStandardRuntime: (request: {
     label: string;
@@ -275,6 +285,14 @@ export type DesktopApiAdapter = {
     requestId: string;
     toolCallDocId: string;
   }) => Promise<ToolFileChanges | null>;
+  /** The edits a session's agents, and those of the sessions it started,
+   *  recorded; null when the client is not running. */
+  fetchSessionReview?: (request: {
+    nodeDid: string;
+    sessionId: string;
+  }) => Promise<SessionReview | null>;
+  /** Returns one file to the version before the edits under review. */
+  undoReviewedFile?: (request: ReviewUndoRequest) => Promise<ReviewUndone>;
   fetchSessionLiveDelta?: (
     request: SessionLiveDeltaRequest,
   ) => Promise<SessionLiveDeltaView | null>;
@@ -330,6 +348,8 @@ export type DesktopApiAdapter = {
   deleteSkillConfig: (
     request: SkillDeleteRequest,
   ) => Promise<DesktopClientSnapshot>;
+  /** what a skill file picked on this computer says; nothing is saved */
+  readSkillFile: (request: SkillFileReadRequest) => Promise<SkillFileView>;
   deleteTaskConfig: (
     request: TaskDeleteRequest,
   ) => Promise<DesktopClientSnapshot>;

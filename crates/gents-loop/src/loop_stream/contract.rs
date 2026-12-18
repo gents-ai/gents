@@ -192,12 +192,49 @@ pub enum ProviderConfigurationGuardError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+impl ProviderConfigurationGuardError {
+    pub fn in_chain<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a Self> {
+        gents_protocol::error_chain::find_map_source(error, |cause| cause.downcast_ref::<Self>())
+    }
+}
+
 /// The caller binds this check to the selected actor and exact configuration
 /// documents. A completed check cannot make a later provider send atomic with
 /// a database revocation.
 pub type ProviderConfigurationGuard = Arc<
     dyn Fn() -> Pin<Box<dyn Future<Output = Result<(), ProviderConfigurationGuardError>> + Send>>
         + Send
+        + Sync,
+>;
+
+/// Compatible turn-level execution settings adopted at a turn boundary when
+/// the agent's inference profile or execution configuration changes while a
+/// request is in flight (Lean `RuntimeReconcile.InFlightSelection.decide`).
+#[derive(Clone, Debug)]
+pub struct AdoptedTurnSettings {
+    pub temperature: Option<f64>,
+    pub max_tokens: Option<u64>,
+    pub additional_params: Option<serde_json::Value>,
+    pub context_window: usize,
+    pub compaction_threshold: f64,
+    pub provider_idle_timeout: Option<std::time::Duration>,
+    pub max_turns: usize,
+}
+
+/// Refreshes an in-flight request's configuration selection at each turn
+/// boundary, returning compatible turn settings when the request moves to a
+/// newer generation.
+pub type TurnSelectionRefresh = Arc<
+    dyn Fn() -> Pin<
+            Box<
+                dyn Future<
+                        Output = Result<
+                            Option<AdoptedTurnSettings>,
+                            ProviderConfigurationGuardError,
+                        >,
+                    > + Send,
+            >,
+        > + Send
         + Sync,
 >;
 
@@ -223,6 +260,11 @@ pub struct TurnCompactionRequest {
     pub admission: crate::compaction::ReductionAdmission,
     pub turn_index: usize,
     pub prior_reduction_keys: Vec<String>,
+    /// Reduction keys from earlier turns whose commit ended with an unknown
+    /// store outcome; the compactor probes them via `load_by_key` before
+    /// selecting the next `reduction_index` so an already-landed row is
+    /// adopted instead of colliding.
+    pub uncertain_reduction_keys: Vec<String>,
     /// What the compacting loop's provider calls carry, from which the
     /// reduction's own calls derive.
     pub provider_call: crate::provider_call::ProviderCall,
@@ -237,6 +279,7 @@ pub enum TurnCompactionOutcome {
     Reduced {
         messages: Vec<TaggedMessage>,
         reduction_key: String,
+        adopted_reduction_keys: Vec<String>,
         commit: TurnReductionCommit,
     },
     CannotFit,
@@ -244,25 +287,51 @@ pub enum TurnCompactionOutcome {
 
 type TurnReductionCommitFuture =
     Pin<Box<dyn Future<Output = Result<(), TurnCompactionError>> + Send>>;
-type TurnReductionCommitFn = Box<dyn FnOnce() -> TurnReductionCommitFuture + Send>;
+type TurnReductionCommitFn = Box<dyn FnMut() -> TurnReductionCommitFuture + Send>;
 
 /// Makes a staged reduction durable. The loop runs it only once the rebuilt
 /// request fits; dropping it discards the reduction, so a request that cannot
 /// fit leaves no durable reduction behind
 /// (`Compaction.ReductionEngine.commitRequestLocalAfterRebuild`).
+///
+/// The commit callback is repeatable because `ProviderContextReduction::commit`
+/// is idempotent, allowing bounded retries on transient store timeouts
+/// (`Compaction.DurableReduction.decideCompactionPersistFallback`).
 pub struct TurnReductionCommit(TurnReductionCommitFn);
 
 impl TurnReductionCommit {
-    pub fn new<F, Fut>(commit: F) -> Self
+    pub fn new<F, Fut>(mut commit: F) -> Self
     where
-        F: FnOnce() -> Fut + Send + 'static,
+        F: FnMut() -> Fut + Send + 'static,
         Fut: Future<Output = Result<(), TurnCompactionError>> + Send + 'static,
     {
         Self(Box::new(move || Box::pin(commit())))
     }
 
-    pub(crate) fn run(self) -> TurnReductionCommitFuture {
+    pub(crate) fn run(&mut self) -> TurnReductionCommitFuture {
         (self.0)()
+    }
+
+    pub fn on_commit<F>(mut self, callback: F) -> Self
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let callback = Arc::new(std::sync::Mutex::new(Some(callback)));
+        Self(Box::new(move || {
+            let future = (self.0)();
+            let callback = Arc::clone(&callback);
+            Box::pin(async move {
+                future.await?;
+                if let Some(callback) = callback
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+                {
+                    callback();
+                }
+                Ok(())
+            })
+        }))
     }
 }
 
@@ -277,16 +346,35 @@ pub enum TurnCompactionError {
     #[error(transparent)]
     Compaction(#[from] CompactionError),
     #[error(fmt = gents_protocol::error_chain::held)]
+    TransientStore(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(fmt = gents_protocol::error_chain::held)]
+    TransientStoreUnknownOutcome(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(fmt = gents_protocol::error_chain::held)]
     Compactor(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl TurnCompactionError {
+    pub fn persist_failure(
+        &self,
+    ) -> super::request_assembly::turn_budget::CompactionPersistFailure {
+        use super::request_assembly::turn_budget::CompactionPersistFailure;
+        match self {
+            Self::TransientStore(_) => CompactionPersistFailure::TransientUncommitted,
+            Self::TransientStoreUnknownOutcome(_) => {
+                CompactionPersistFailure::TransientUnknownOutcome
+            }
+            Self::Compaction(_) | Self::Compactor(_) => CompactionPersistFailure::Permanent,
+        }
+    }
+
     pub fn aggregate_token_budget_exhaustion(&self) -> Option<String> {
         match self {
             Self::Compaction(error) => error
                 .aggregate_token_budget_exhaustion()
                 .map(ToString::to_string),
-            Self::Compactor(error) => aggregate_token_budget_exhaustion_message(error.as_ref()),
+            Self::TransientStore(error)
+            | Self::TransientStoreUnknownOutcome(error)
+            | Self::Compactor(error) => aggregate_token_budget_exhaustion_message(error.as_ref()),
         }
     }
 }
@@ -319,14 +407,12 @@ impl StructuredOutputConfig {
         Self {
             schema: schemars::schema_for!(T),
             validate: Arc::new(|raw| {
-                serde_json::from_str::<T>(raw)
-                    .map(|_| ())
-                    .map_err(|error| {
-                        format!(
-                            "{error}; raw_output_preview={}; finish_metadata=unavailable_at_streaming_boundary",
-                            bounded_structured_output_preview(raw)
-                        )
-                    })
+                serde_json::from_str::<T>(raw).map(|_| ()).map_err(|error| {
+                    format!(
+                        "{error}; raw_output_preview={}",
+                        bounded_structured_output_preview(raw)
+                    )
+                })
             }),
             max_invalid_retries: None,
         }
@@ -447,6 +533,7 @@ pub struct LoopConfig {
     pub tool_choice: Option<ToolChoice>,
     pub on_rendered_request: Option<RenderedRequestSink>,
     pub configuration_guard: Option<ProviderConfigurationGuard>,
+    pub turn_selection_refresh: Option<TurnSelectionRefresh>,
     pub tool_rebinding: Option<ToolRebinding>,
     pub turn_compactor: Option<TurnCompactor>,
     pub active_reduction_keys: Vec<String>,

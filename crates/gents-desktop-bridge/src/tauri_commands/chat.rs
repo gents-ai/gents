@@ -75,6 +75,21 @@ pub async fn desktop_goal_submission_acknowledge(
     })
     .await
 }
+
+#[tauri::command]
+pub async fn desktop_submission_withdraw(
+    request: crate::types::SubmissionWithdrawRequest,
+    state: State<'_, DesktopAppState>,
+) -> Result<crate::types::SubmissionWithdrawal, BridgeError> {
+    let core = current_core(&state)
+        .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
+    run_bridge_on_edge(async move {
+        crate::commands::withdraw_submission(&core, request)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await
+}
 use crate::snapshot::build_session_live_delta;
 use crate::state::{current_core, DesktopAppState};
 use crate::types::{
@@ -144,6 +159,41 @@ pub async fn desktop_tool_file_changes(
         )
         .await
         .map_err(BridgeError::classify_transport_error)
+    })
+    .await
+}
+
+/// The edits a session's agents recorded, for a person to keep or undo.
+#[tauri::command]
+pub async fn desktop_session_review(
+    node_did: String,
+    session_id: String,
+    state: State<'_, DesktopAppState>,
+) -> Result<Option<gents_protocol::session_review::SessionReview>, BridgeError> {
+    let Some(core) = current_core(&state) else {
+        return Ok(None);
+    };
+    run_bridge_on_edge(async move {
+        core.session_review(&node_did, &session_id)
+            .await
+            .map(Some)
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await
+}
+
+/// Returns one file to the version before the edits under review.
+#[tauri::command]
+pub async fn desktop_review_undo(
+    request: gents_protocol::session_review::ReviewUndoRequest,
+    state: State<'_, DesktopAppState>,
+) -> Result<gents_protocol::session_review::ReviewUndone, BridgeError> {
+    let core = current_core(&state)
+        .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
+    run_bridge_on_edge(async move {
+        core.undo_reviewed_file(&request)
+            .await
+            .map_err(BridgeError::classify_transport_error)
     })
     .await
 }
@@ -363,7 +413,7 @@ pub async fn desktop_pending_message_steer(
 pub async fn desktop_session_context_details(
     request: crate::types::SessionContextDetailsRequest,
     state: State<'_, DesktopAppState>,
-) -> Result<Option<gents_tools::native::SessionContextDetails>, BridgeError> {
+) -> Result<Option<gents_session::usage::SessionContextDetails>, BridgeError> {
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
     crate::commands::session_context_details(&core, request).await

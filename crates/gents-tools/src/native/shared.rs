@@ -8,20 +8,20 @@ pub(crate) use command::apply_workspace_authority;
 pub(super) use command::command_env::{build_shell_env_from_vars, FALLBACK_PATH};
 pub(crate) use command::command_host_executable::admit_host_executable;
 pub(crate) use command::command_launch::prepare_declared_cli_command;
-pub(crate) use command::command_output::shell_join;
 pub(super) use command::command_output::{captured_channel, stopped_stream, truncate_stream};
 pub(super) use command::command_run::run_command;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use command::command_run::run_command as run_command_for_test;
 pub use command::command_run::CommandRequest;
 pub use command::command_validation::validate_command_policy;
+#[cfg(test)]
+pub(crate) use command::WorkspaceAuthority;
 pub(crate) use command::{
     current_managed_command_credential_snapshot, default_lsp_network_mode,
     effective_command_policy, lsp_server_sandbox, prepare_managed_command,
 };
-pub use command::{
+pub(crate) use command::{
     CommandConstraints, CommandExecutionMode, CommandExecutionPolicy, CommandNetworkMode,
-    WorkspaceAuthority,
 };
 pub(crate) use context::on_blocking;
 pub use context::ToolContext;

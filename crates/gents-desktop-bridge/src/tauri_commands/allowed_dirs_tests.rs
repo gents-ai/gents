@@ -15,7 +15,13 @@ fn invoke(
             cmd: command.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "http://tauri.localhost".parse().unwrap(),
+            url: if cfg!(any(windows, target_os = "android")) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .unwrap(),
             body: InvokeBody::Json(arguments),
             headers: Default::default(),
             invoke_key: tauri::test::INVOKE_KEY.into(),
@@ -110,7 +116,10 @@ fn folder_command_refuses_broad_and_runtime_aliases_before_persisting() {
     let entries = allowed::list(&home).unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].path, work.canonicalize().unwrap());
-    assert_eq!(entries[0].access, gents_pack::pack::BindAccess::Read);
+    assert_eq!(
+        entries[0].access,
+        gents_protocol::operations::pack::BindAccess::Read
+    );
 }
 
 #[test]

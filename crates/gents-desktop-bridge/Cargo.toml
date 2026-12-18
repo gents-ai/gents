@@ -17,9 +17,6 @@ tauri-host = ["dep:tauri", "dep:tauri-plugin", "dep:tauri-plugin-fs", "dep:tokio
 # and the app's --native-e2e launch argument). Never in default; app forwards
 # for E2E launchers only.
 native-e2e = ["tauri-host", "gents-service/native-e2e"]
-# Homes shared between devices run embedded Vera; recovering one on this
-# device signs with the account key against it.
-vera = ["gents-store/vera", "gents-shared-home/vera"]
 
 [[test]]
 name = "connect_this_desktop"
@@ -30,9 +27,8 @@ nuclei.workspace = true
 syn = { version = "2", features = ["full"], optional = true }
 heck = { version = "0.5", optional = true }
 tempfile = { version = "3", optional = true }
-defra-node.workspace = true
 thiserror.workspace = true
-gents-observe = { workspace = true, features = ["typescript"] }
+gents-observe = { path = "../gents-observe", default-features = false, features = ["typescript"] }
 anyhow.workspace = true
 axum = { workspace = true, optional = true }
 async-trait = "0.1"
@@ -42,20 +38,13 @@ blake3 = "1"
 chrono.workspace = true
 dirs.workspace = true
 futures = "0.3"
-gents = { path = "../gents", features = ["typescript"] }
-gents-store = { workspace = true }
-gents-shared-home = { workspace = true }
-gents-documents = { workspace = true }
-gents-inference = { workspace = true }
-gents-pack = { workspace = true }
-gents-session = { workspace = true }
-gents-tools = { workspace = true }
-gents-plugin-exec = { workspace = true }
-gents-toolcalls = { workspace = true }
-gents-automation = { workspace = true }
+gents-store = { path = "../gents-store", default-features = false, features = ["typescript"] }
+gents-shared-home = { path = "../gents-shared-home", default-features = false }
+gents-documents = { path = "../gents-documents", default-features = false }
+gents-inference = { path = "../gents-inference", default-features = false }
+gents-session = { path = "../gents-session", default-features = false }
 gents-loop = { workspace = true }
-gents-client-ops.workspace = true
-gents-service.workspace = true
+gents-service = { path = "../gents-service", default-features = false }
 gents-chatgpt-login.workspace = true
 gents-claude-login.workspace = true
 gents-desktop-core = { workspace = true, features = ["typescript"] }
@@ -109,6 +98,9 @@ gents-host = { workspace = true, features = ["test-fixtures"] }
 gents-service = { workspace = true, features = ["test-home-guard"] }
 gents-workspace-hack = { workspace = true }
 gents-automation = { workspace = true, features = ["test-fixtures"] }
+gents-pack = { workspace = true }
+gents-tools = { workspace = true }
+gents-client-ops = { workspace = true }
 gents = { path = "../gents", features = ["test-fixtures", "typescript"] }
 clap.workspace = true
 crypto.workspace = true

@@ -250,6 +250,89 @@ async fn endpoint_rebind_during_preflight_does_not_dispatch_to_either_route() {
 }
 
 #[nuclei::test]
+async fn a_failed_discovery_is_shared_by_every_flat_tool_for_one_request() {
+    let (node, _runtime) = remote_node().await;
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let lists = attempts.clone();
+    let pool = crate::mcp::pool::McpPool::new_with_list_tools_handler(move |_, _| {
+        let initial = lists.fetch_add(1, Ordering::SeqCst) == 0;
+        async move {
+            anyhow::ensure!(initial, "discovery unavailable");
+            Ok(catalog())
+        }
+    });
+    let mut context = remote_context(node, pool);
+    context.remote_tools = remote_selection(&["shared"], &["selected", "hidden"]);
+    context.remote_tools.services[0].style = RemoteToolStyle::Flat;
+    let tools = super::build_meta_tools(context.clone()).await.unwrap();
+    assert_eq!(tools.len(), 2);
+    context.mcp_pool.remove("shared").await;
+    let envelope = gents_loop::tool::ToolCallEnvelope::default();
+    let one = gents_loop::loop_stream::tool_definitions(&tools[..1], "", &envelope).await;
+    let first = attempts.load(Ordering::SeqCst);
+    assert!(first > 1);
+    let both = gents_loop::loop_stream::tool_definitions(&tools, "", &envelope).await;
+    assert_eq!(one[0], both[0]);
+    assert!(both
+        .iter()
+        .all(|tool| tool.description.contains("unavailable")));
+    assert_eq!(attempts.load(Ordering::SeqCst) - first, first - 1);
+    context.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn flat_definitions_follow_the_connection_without_rebuilding_the_slot() {
+    let (node, _runtime) = remote_node().await;
+    let count = Arc::new(AtomicUsize::new(0));
+    let lists = count.clone();
+    let pool = crate::mcp::pool::McpPool::new_with_tool_handlers(
+        move |_, endpoint| {
+            let mut result = catalog();
+            if endpoint == "http://remote:8081/mcp" {
+                result.tools[0].description = Some("rebound".into());
+            }
+            if lists.fetch_add(1, Ordering::SeqCst) > 0 {
+                result.tools[0].input_schema.get_mut("properties").unwrap()["session_id"] =
+                    serde_json::json!({"type":"string"});
+            }
+            async move { Ok(result) }
+        },
+        |_| async { Ok(make_call_result(&["ok"])) },
+    );
+    let mut context = remote_context(node, pool);
+    context.remote_tools.services[0].style = RemoteToolStyle::Flat;
+    let tools = super::build_meta_tools(context.clone()).await.unwrap();
+    assert_eq!(tools.len(), 1);
+    let first = tools[0].definition(String::new()).await;
+    assert!(first.parameters["properties"].get("session_id").is_none());
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    context.mcp_pool.remove("shared").await;
+    let changed = tools[0].definition(String::new()).await;
+    assert_eq!(changed.name, first.name);
+    assert_eq!(
+        changed.parameters["properties"]["session_id"]["type"],
+        "string"
+    );
+    let access = gents_store::config_client::ConfigAccess::local_as(
+        context.node.clone(),
+        context.actor.clone(),
+    );
+    let rows = access
+        .execute(r#"{ ToolServiceRegistry(filter: { service_id: { _eq: "shared" } }) { _docID } }"#)
+        .await
+        .unwrap();
+    let id = gents_store::graphql::escape_graphql_string(
+        rows["data"]["ToolServiceRegistry"][0]["_docID"]
+            .as_str()
+            .unwrap(),
+    );
+    access.write("test.mcp.flat_rebind", &format!(r#"mutation {{ update_ToolServiceRegistry(docID: "{id}", input: {{ mcp_port: 8081 }}) {{ _docID }} }}"#)).await.unwrap();
+    let rebound = tools[0].definition(String::new()).await;
+    assert!(rebound.description.contains("rebound"), "{rebound:?}");
+    context.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
 async fn scoped_discovery_and_flat_dispatch_have_identical_permissions() {
     let (node, _runtime) = remote_node().await;
     let calls = Arc::new(AtomicUsize::new(0));
@@ -306,11 +389,7 @@ async fn scoped_discovery_and_flat_dispatch_have_identical_permissions() {
         .unwrap_err();
         assert!(admission.to_string().contains("tool_not_allowed"));
         let flat = super::flat::FlatRemoteTool {
-            definition: gents_loop::tool::ToolDefinition {
-                name: "test".into(),
-                description: String::new(),
-                parameters: serde_json::json!({}),
-            },
+            name: "test".into(),
             service_id: "shared".into(),
             tool_name: "hidden".into(),
             context: context.clone(),

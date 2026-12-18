@@ -280,6 +280,7 @@ pub async fn load_session_current_hop_in_txn(
     ))
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_session_current_hop(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: &::identity::Did,
@@ -636,7 +637,13 @@ pub async fn refresh_session_request_observation_in_txn(
         .limit(2)
         .render()
     };
-    let response = txn.run_local_response(&query).await?;
+    let response = txn.run(&query).await?;
+    let response = ::query::QueryResponse::success(
+        response
+            .get("data")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
+    );
     let rows = gents_store::graphql::rows::<serde_json::Value>(&response, "AgentRequest")?;
     anyhow::ensure!(
         rows.len() <= 1,

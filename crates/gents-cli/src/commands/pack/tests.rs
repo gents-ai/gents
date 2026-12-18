@@ -165,7 +165,11 @@ fn document_pack_preview_shows_the_install_variable_and_its_target() {
     std::fs::write(config_path, serde_json::to_vec(&config).unwrap()).unwrap();
     let (bytes, _) = gents_pack::pack::archive::pack_dir(dir.path()).unwrap();
     let archive = gents_pack::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
-    let source = ResolvedPack::received(archive, gents_pack::pack::PackSource::Installed).unwrap();
+    let source = ResolvedPack::received(
+        archive,
+        gents_protocol::operations::pack::PackSource::Installed,
+    )
+    .unwrap();
     let preview = gents_pack::pack::install_flow::install_variable_preview(
         &source,
         "did:key:node",
@@ -753,9 +757,11 @@ async fn an_install_grants_reader_only_on_its_own_root_and_only_with_the_flag() 
     })
     .await
     .unwrap();
-    gents_tools::surface::set_workspace_root(&access, &owner, other_root, None, true)
-        .await
-        .unwrap();
+    gents_session::surface_root::root_publication::set_workspace_root(
+        &access, &owner, other_root, None, true,
+    )
+    .await
+    .unwrap();
     access.local_node().unwrap().shutdown().await.unwrap();
     drop(access);
 

@@ -42,10 +42,11 @@ async fn configured_background_lifetimes_and_waits_follow_the_target() {
             "max_wait_timeout_secs": 1}]}
     }))
     .unwrap();
-    let remote_name = gents_tools::mcp::meta::flat_tool_name("search", "query");
-    let config = gents_tools::surface::BackgroundToolConfig {
+    let remote_name = gents_session::mcp::flat_tool_name("search", "query");
+    let config = gents_session::surface_root::selection::BackgroundToolConfig {
         allowlist: vec!["bash".into(), remote_name.clone()],
-        timeouts: gents_tools::surface::ToolTimeouts::from_document(&tools).background,
+        timeouts: gents_session::surface_root::timeouts::ToolTimeouts::from_document(&tools)
+            .background,
         limit: Default::default(),
     };
     let hook = hook

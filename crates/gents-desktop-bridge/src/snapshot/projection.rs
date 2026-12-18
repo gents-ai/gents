@@ -292,6 +292,7 @@ mod tests {
                         is_default: true,
                         tags: vec![],
                         request_workers: None,
+                        wait_cap: None,
                         created_at: None,
                     }],
                     agent_environments: vec![AgentEnvironmentView {
@@ -390,6 +391,7 @@ mod tests {
                 unkept_changes: Vec::new(),
             }),
             repair_note: None,
+            warnings: None,
         }
     }
 

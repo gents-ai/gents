@@ -17,7 +17,7 @@ use crate::runner::embedded::home::RUNTIME_READY_TIMEOUT;
 use crate::runner::embedded::observe::CollectionChanges;
 use crate::runner::executor::StageSpec;
 use crate::OutcomeKind;
-use gents_automation::goal::{
+use gents_observe::goal::{
     load_client_session_goal_observation_state, SessionGoalObservationState,
 };
 use gents_protocol::operations::request::MessageSendInput;

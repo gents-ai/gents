@@ -118,7 +118,7 @@ impl SelfConfigTarget {
                 *field != self.unique_field()
                     && !(self == Self::Task && matches!(*field, "agent_did" | "command"))
                     && !(self == Self::Agent
-                        && matches!(*field, "creation_nonce" | "request_workers"))
+                        && matches!(*field, "creation_nonce" | "request_workers" | "wait_cap"))
                     && ![
                         "node_did",
                         "created_at",

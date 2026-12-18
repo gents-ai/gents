@@ -208,6 +208,7 @@ def executionModeOfCode : Nat → CommandPolicy.ExecutionMode
 def networkOfRank : Nat → CommandPolicy.NetworkMode
   | 0 => .disabled
   | 1 => .inherit
+  | 2 => .loopback
   | _ => .enabled
 
 def unitScopeOf {K : Type} [DecidableEq K] (kind : String) (keys : List K) :

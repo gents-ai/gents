@@ -9,11 +9,11 @@ use tracing::Instrument;
 use crate::runtime::agent::retry::RetryPolicy;
 use crate::runtime::agent::worker_capacity::WorkerCapacity;
 use crate::runtime::status::RuntimeStatusHandle;
-use gents_automation::triggers::request_queue::RequestReceiver;
 use gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
 use gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot;
 use gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver;
 use gents_inference::admission::AdmissionRegistry;
+use gents_observe::triggers::request_queue::RequestReceiver;
 use gents_protocol::node_readiness::ReconcilePhase;
 use gents_tools::surface::AgentWithTools;
 use gents_tools::surface::ToolSurface;
@@ -424,25 +424,24 @@ where
                 .get(agent_did)
                 .cloned()
                 .expect("validated runnable/tool-surface keyset parity");
+            let agent_config = resolved_snapshot
+                .agent_with_tools(agent_did)
+                .expect("validated runnable/tool-configuration keyset parity");
+            let layout = WorkerLayout::for_agent(
+                agent_config.agent.request_workers,
+                agent_config.agent.wait_cap,
+            );
             staged.insert(
                 agent_did.clone(),
                 spawn_slot_with_layout(
                     SlotConfig {
-                        agent_config: resolved_snapshot
-                            .agent_with_tools(agent_did)
-                            .expect("validated runnable/tool-configuration keyset parity"),
+                        agent_config,
                         tool_surface,
                         generation,
                         retry_policy: self.retry_policy.clone(),
                         failure_policy: self.slot_failure_policy.clone(),
                     },
-                    WorkerLayout::for_agent(
-                        resolved_snapshot
-                            .agent_with_tools(agent_did)
-                            .expect("validated runnable/tool-configuration keyset parity")
-                            .agent
-                            .request_workers,
-                    ),
+                    layout,
                     self.runner.clone(),
                     shutdown.clone(),
                 ),

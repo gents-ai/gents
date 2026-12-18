@@ -15,6 +15,7 @@ import {
   validateGoalResult,
   type GoalDraft,
 } from "./goalDrafts";
+import { runtimeName } from "./chatDelivery";
 import type { ShellStores } from "./shellProjection";
 
 export function createGoalDelivery(api: DesktopApiAdapter, stores: ShellStores) {
@@ -89,6 +90,7 @@ export function createGoalDelivery(api: DesktopApiAdapter, stores: ShellStores) 
       receipt: result.submissionReceipt!,
       rejection: undefined,
       locallyRetained: undefined,
+      refusal: undefined,
     });
     const consumed = applied(result, draft);
     void Promise.resolve()
@@ -182,7 +184,11 @@ export function createGoalDelivery(api: DesktopApiAdapter, stores: ShellStores) 
           return null;
         }
         if (recovered.kind === "retained") {
-          saveGoalDraft(stores.chat, { ...draft, locallyRetained: true });
+          saveGoalDraft(stores.chat, {
+            ...draft,
+            locallyRetained: true,
+            refusal: recovered.refusal ?? undefined,
+          });
           return null;
         }
         if (!resume) return null;
@@ -209,9 +215,25 @@ export function createGoalDelivery(api: DesktopApiAdapter, stores: ShellStores) 
         track(commandId, false);
       }
     },
-    async dismiss(commandId: string) {
+    /** `unasked`: its runtime could not say whether it has the change. */
+    async dismiss(commandId: string): Promise<{ unasked: boolean }> {
       const draft = original(commandId);
       const recovered = await query(draft);
+      if (recovered.kind === "retained") {
+        const { clientDid, nodeDid, sessionId } = draft;
+        const withdrawal = await api.withdrawSubmission({
+          clientDid,
+          nodeDid,
+          sessionId,
+          submissionId: commandId,
+        });
+        if (withdrawal === "delivered")
+          throw new Error(
+            `This change already reached ${runtimeName(stores, nodeDid)}, so it was not taken back.`,
+          );
+        removeGoalDraft(stores.chat, draft);
+        return { unasked: withdrawal === "withdrawnUnasked" };
+      }
       if (recovered.kind !== "prepared" || recovered.outcome?.kind !== "rejected")
         throw new Error(
           "Check the saved change before dismissing it; its outcome is not a confirmed refusal.",
@@ -220,6 +242,7 @@ export function createGoalDelivery(api: DesktopApiAdapter, stores: ShellStores) 
       void Promise.resolve()
         .then(() => api.acknowledgeGoalSubmission(recovered.receipt))
         .catch(() => {});
+      return { unasked: false };
     },
   };
 }

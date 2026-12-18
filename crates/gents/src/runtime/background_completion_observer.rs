@@ -142,7 +142,7 @@ impl BackgroundCompletionObserver {
                         gents_toolcalls::background::completion::settle_rows_after_request_update(
                             &self.node,
                             &access,
-                            &gents_automation::goal::session_message::SessionGoals,
+                            &gents_observe::goal::session_message::SessionGoals,
                             &self.local_did,
                             &doc_id,
                         )
@@ -218,7 +218,7 @@ impl BackgroundCompletionObserver {
                 &self.local_did,
                 &identities,
                 &self.background_executions,
-                &gents_automation::goal::session_message::SessionGoals,
+                &gents_observe::goal::session_message::SessionGoals,
             )
             .await?
         {
@@ -288,8 +288,10 @@ impl BackgroundCompletionObserver {
                     &identities,
                 )
                 .await?;
-            self.wake_redrive_needed =
-                wake_redrive.deferred > 0 || wake_redrive.failed > 0 || wake_redrive.redriven > 0;
+            self.wake_redrive_needed = wake_redrive.deferred > 0
+                || wake_redrive.failed > 0
+                || wake_redrive.redriven > 0
+                || wake_redrive.has_more_eligible;
             if !wake_redrive.is_noop() {
                 tracing::debug!(
                     redriven = wake_redrive.redriven,

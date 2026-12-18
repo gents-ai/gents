@@ -151,7 +151,7 @@ pub(super) fn request_origin_view(request: &AgentRequestRow) -> Option<RequestOr
                 trigger_id,
                 trigger_kind,
             } => RequestOriginView::Trigger {
-                display_body: gents_automation::triggers::engine::trigger_display_body(request)
+                display_body: gents_observe::triggers::engine::trigger_display_body(request)
                     .map(str::to_owned),
                 trigger_id: trigger_id.to_owned(),
                 trigger_kind: trigger_kind.map(str::to_owned),
@@ -161,13 +161,12 @@ pub(super) fn request_origin_view(request: &AgentRequestRow) -> Option<RequestOr
                 sequence,
                 wrapup,
             } => RequestOriginView::GoalContinuation {
-                retry: gents_automation::triggers::engine::goal_source::goal_retry_presentation(
-                    request,
-                )
-                .map(|retry| crate::types::GoalRetryPresentationView {
-                    cause: retry.cause,
-                    attempt: retry.attempt,
-                    max: retry.max,
+                retry: gents_observe::goal::goal_retry_presentation(request).map(|retry| {
+                    crate::types::GoalRetryPresentationView {
+                        cause: retry.cause,
+                        attempt: retry.attempt,
+                        max: retry.max,
+                    }
                 }),
                 goal_id: goal_id.map(str::to_owned),
                 sequence,
@@ -232,7 +231,7 @@ pub(super) fn message_origin(
             else {
                 return None;
             };
-            gents_tools::rendering::completion_metadata(parts)
+            gents_protocol::rendering::completion_metadata(parts)
         });
         return Some(RequestOriginView::BackgroundCompletion {
             notification: true,
@@ -324,7 +323,11 @@ pub async fn build_session_snapshot_for_node(
         .map(|node_did| crate::snapshot::node_reads(core, node_did))
         .transpose()
         .expect("routed runtime reads")
-        .unwrap_or_else(|| ConfigAccess::local(core.node_arc()));
+        .unwrap_or_else(|| {
+            ConfigAccess::Graphql(gents_store::config_client::GraphqlEndpoint::anonymous(
+                "http://127.0.0.1:1/api/v0/graphql",
+            ))
+        });
     build_session_snapshot_for_node_with_transcript(
         core,
         &access,
@@ -1441,7 +1444,7 @@ fn job_row_fill(
     let (state, tool_call_id) = (state?, tool_call_id?);
     let outcome = outcomes.get(tool_call_id).cloned();
     let next_calls =
-        gents_client_ops::jobs::next_calls(state, &format!("{session_id}:{tool_call_id}"));
+        gents_protocol::job::next_calls(state, &format!("{session_id}:{tool_call_id}"));
     Some((outcome, next_calls))
 }
 

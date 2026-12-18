@@ -19,7 +19,7 @@ pub(super) async fn show(args: PackShowArgs) -> Result<()> {
             let (namespace, name) = gents_pack::pack::registry::split_pack_coordinate(dependency);
             Ok(json!({
                 "pack": dependency,
-                "origin_tag": gents_pack::pack::pack_origin_tag(&format!("{namespace}/{name}"))?,
+                "origin_tag": gents_documents::pack_origin::pack_origin_tag(&format!("{namespace}/{name}"))?,
             }))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -36,7 +36,7 @@ pub(super) async fn show(args: PackShowArgs) -> Result<()> {
         })
         .collect::<Result<Vec<_>>>()?;
     crate::print_json(&json!({
-        "origin_tag": gents_pack::pack::pack_origin_tag(&format!("{}/{}", manifest.metadata.namespace, manifest.name))?,
+        "origin_tag": gents_documents::pack_origin::pack_origin_tag(&format!("{}/{}", manifest.metadata.namespace, manifest.name))?,
         "source": pack.describe(),
         "dependency_origins": dependency_origins,
         "manifest": manifest,

@@ -1,43 +1,22 @@
-use std::sync::Arc;
-
-use gents_protocol::{
-    authored_submission::AuthoredSubmission,
-    document_query::{
-        fields::{client_authored_submission as fields, client_outbox_sequence as sequence},
-        Create, Direction, Filter, Input, Query, Rendered, Selection, Update,
-    },
-};
+use gents_protocol::authored_submission::AuthoredSubmission;
 use serde::{Deserialize, Serialize};
 
-use crate::config_client::{
-    ConfigAccess, ConfigApplyTxn, ConfigClientError, IdempotentTransactionRetry, TransactionFailure,
-};
+use super::store::{ClientJournalError, ClientJournalStore, JournalState};
 
 #[derive(Debug, thiserror::Error)]
 pub enum OutboxError {
-    #[error(fmt = gents_protocol::error_chain::held)]
-    Access(#[from] ConfigClientError),
+    #[error(transparent)]
+    Store(#[from] ClientJournalError),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
-    #[error(fmt = gents_protocol::error_chain::held)]
-    Response(#[from] crate::graphql::GraphqlResponseError),
-    #[error(transparent)]
-    Identity(#[from] identity::Error),
     #[error("the authored submission is bound to different input, client or runtime")]
     Binding,
     #[error("the client outbox contains an invalid record")]
     Record,
     #[error("the client outbox sequence is exhausted")]
     SequenceExhausted,
-}
-
-impl TransactionFailure for OutboxError {
-    fn config_client_error(&self) -> Option<&ConfigClientError> {
-        match self {
-            Self::Access(error) => Some(error),
-            _ => None,
-        }
-    }
+    #[error("This was taken back before it was sent.")]
+    Withdrawn,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -46,11 +25,20 @@ pub enum Reservation {
     Insert,
     Retained,
     Refused,
+    Withdrawn,
 }
 
-pub fn reserve_decision(local_signer: bool, valid: bool, exists: bool, same: bool) -> Reservation {
+pub fn reserve_decision(
+    local_signer: bool,
+    valid: bool,
+    exists: bool,
+    same: bool,
+    taken_back: bool,
+) -> Reservation {
     if !local_signer || !valid {
         Reservation::Refused
+    } else if taken_back {
+        Reservation::Withdrawn
     } else if !exists {
         Reservation::Insert
     } else if same {
@@ -82,20 +70,62 @@ pub fn requires_retained_chat_binding(ordinary: bool, local_binding: bool) -> bo
     ordinary && local_binding
 }
 
-pub fn select<'a>(pending: &'a [String], steer: Option<&str>) -> Option<&'a str> {
-    match steer {
-        None => pending.first().map(String::as_str),
-        Some(id) => pending
-            .iter()
-            .find(|pending| pending.as_str() == id)
-            .map(String::as_str),
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Withdrawal {
+    Withdrawn,
+    InDoubt,
+    Delivered,
+    Refused,
+}
+
+pub fn withdraw_decision(
+    binding: bool,
+    exists: bool,
+    pending: bool,
+    taken_back: bool,
+    sent: bool,
+) -> Withdrawal {
+    if !binding {
+        Withdrawal::Refused
+    } else if taken_back {
+        if sent {
+            Withdrawal::InDoubt
+        } else {
+            Withdrawal::Withdrawn
+        }
+    } else if exists && !pending {
+        Withdrawal::Delivered
+    } else if sent {
+        Withdrawal::InDoubt
+    } else {
+        Withdrawal::Withdrawn
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone)]
+pub struct SavedSend {
+    pub id: String,
+    pub has_files: bool,
+}
+
+pub fn select<'a>(
+    pending: &'a [SavedSend],
+    takes_files: Option<bool>,
+    steer: Option<&str>,
+) -> Option<&'a str> {
+    let mut ready = pending
+        .iter()
+        .filter(|send| takes_files == Some(true) || !send.has_files)
+        .map(|send| send.id.as_str());
+    match steer {
+        None => ready.next(),
+        Some(id) => ready.find(|ready| *ready == id),
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Record {
-    #[serde(rename = "_docID")]
-    pub doc_id: String,
     pub submission_id: String,
     pub client_did: String,
     pub node_did: String,
@@ -104,6 +134,7 @@ pub struct Record {
     pub pending: bool,
     pub payload: Option<String>,
     pub prepared: Option<String>,
+    pub withdrawn: Option<Withdrawal>,
 }
 
 impl Record {
@@ -120,94 +151,31 @@ impl Record {
         }
         Ok(authored)
     }
-}
 
-fn selection() -> Selection<fields::Doc> {
-    Selection::doc_id()
-        .field(fields::SUBMISSION_ID)
-        .field(fields::CLIENT_DID)
-        .field(fields::NODE_DID)
-        .field(fields::ORDINAL)
-        .field(fields::DIGEST)
-        .field(fields::PENDING)
-        .field(fields::PAYLOAD)
-        .field(fields::PREPARED)
-}
-
-fn bound_query(client: &str, node: &str, id: &str) -> Rendered {
-    Query::select(selection())
-        .filter(
-            Filter::eq(fields::SUBMISSION_ID, id)
-                .and(Filter::eq(fields::CLIENT_DID, client))
-                .and(Filter::eq(fields::NODE_DID, node)),
-        )
-        .limit(2)
-        .render()
-}
-
-fn records(response: &serde_json::Value) -> Result<Vec<Record>, OutboxError> {
-    Ok(serde_json::from_value(
-        response["data"]["ClientAuthoredSubmission"].clone(),
-    )?)
-}
-
-async fn retained(
-    txn: &ConfigApplyTxn<'_>,
-    client: &str,
-    node: &str,
-    id: &str,
-) -> Result<Option<Record>, OutboxError> {
-    let mut records = records(&txn.run(&bound_query(client, node, id)).await?)?;
-    if records.len() > 1 {
-        return Err(OutboxError::Record);
+    /// An unreadable record has none: its own delivery reports it.
+    pub fn has_files(&self) -> bool {
+        self.authored()
+            .is_ok_and(|authored| !authored.input().attachments.is_empty())
     }
-    Ok(records.pop())
 }
 
-fn written(response: &serde_json::Value, field: &str) -> Result<(), OutboxError> {
-    if !crate::graphql::mutation_documents(response, field)?.is_some_and(|rows| rows.len() == 1) {
-        return Err(OutboxError::Record);
-    }
-    Ok(())
+fn find_index(state: &JournalState, client: &str, node: &str, id: &str) -> Option<usize> {
+    state.authored.iter().position(|record| {
+        record.client_did == client && record.node_did == node && record.submission_id == id
+    })
 }
 
-#[derive(Deserialize)]
-struct Sequence {
-    #[serde(rename = "_docID")]
-    doc_id: String,
-    next_ordinal: i64,
-}
-
-async fn allocate(txn: &ConfigApplyTxn<'_>, client: &str, node: &str) -> Result<i64, OutboxError> {
-    let query = Query::select(Selection::doc_id().field(sequence::NEXT_ORDINAL))
-        .filter(Filter::eq(sequence::CLIENT_DID, client).and(Filter::eq(sequence::NODE_DID, node)))
-        .limit(2)
-        .render();
-    let response = txn.run(&query).await?;
-    let mut rows: Vec<Sequence> =
-        serde_json::from_value(response["data"]["ClientOutboxSequence"].clone())?;
-    if rows.len() > 1 {
-        return Err(OutboxError::Record);
-    }
-    if let Some(row) = rows.pop() {
-        let next = row
-            .next_ordinal
+fn allocate(state: &mut JournalState, node: &str) -> Result<i64, OutboxError> {
+    if let Some(next_ordinal) = state.sequences.get_mut(node) {
+        let current = *next_ordinal;
+        let next = current
             .checked_add(1)
             .filter(|next| *next > 0)
             .ok_or(OutboxError::SequenceExhausted)?;
-        let update =
-            Update::doc(row.doc_id, Input::new().set(sequence::NEXT_ORDINAL, next)).render();
-        written(&txn.run(&update).await?, "update_ClientOutboxSequence")?;
-        Ok(row.next_ordinal)
+        *next_ordinal = next;
+        Ok(current)
     } else {
-        let create = Create::new(
-            Input::new()
-                .set(sequence::CLIENT_DID, client)
-                .set(sequence::NODE_DID, node)
-                .set(sequence::NEXT_ORDINAL, 1_i64),
-        )
-        .render();
-        written(&txn.run(&create).await?, "create_ClientOutboxSequence")?;
+        state.sequences.insert(node.to_owned(), 1);
         Ok(0)
     }
 }
@@ -230,7 +198,7 @@ pub fn canonical_digest(authored: &AuthoredSubmission) -> Result<String, OutboxE
 }
 
 pub async fn reserve(
-    node: &Arc<defra_node::Node>,
+    store: &ClientJournalStore,
     client: &str,
     authored: &AuthoredSubmission,
 ) -> Result<Record, OutboxError> {
@@ -243,202 +211,229 @@ pub async fn reserve(
         && authored
             .session_id()
             .is_some_and(|session| !session.is_empty());
-    let local_signer = node.node_identity_did() == Some(client) && !client.is_empty();
+    let local_signer = store.client_did() == client && !client.is_empty();
     let (payload, digest) = canonical_payload_and_digest(authored)?;
-    ConfigAccess::transact_local_idempotent(
-        node,
-        Some(client.parse()?),
-        IdempotentTransactionRetry::Standard,
-        "client.outbox.reserve",
-        |txn| {
-            let payload = &payload;
-            let digest = &digest;
-            Box::pin(async move {
-                let existing = retained(txn, client, runtime, id).await?;
-                let same = existing
-                    .as_ref()
-                    .is_some_and(|record| record.digest == *digest);
-                match reserve_decision(local_signer, valid, existing.is_some(), same) {
-                    Reservation::Refused => Err(OutboxError::Binding),
-                    Reservation::Retained => existing.ok_or(OutboxError::Record),
-                    Reservation::Insert => {
-                        let ordinal = allocate(txn, client, runtime).await?;
-                        let create = Create::new(
-                            Input::new()
-                                .set(fields::SUBMISSION_ID, id)
-                                .set(fields::CLIENT_DID, client)
-                                .set(fields::NODE_DID, runtime)
-                                .set(fields::ORDINAL, ordinal)
-                                .set(fields::DIGEST, digest.as_str())
-                                .set(fields::PENDING, true)
-                                .set(fields::PAYLOAD, payload.as_str())
-                                .set_null(fields::PREPARED),
-                        )
-                        .render();
-                        written(&txn.run(&create).await?, "create_ClientAuthoredSubmission")?;
-                        retained(txn, client, runtime, id)
-                            .await?
-                            .ok_or(OutboxError::Record)
-                    }
+    store
+        .transact(|state| {
+            let existing =
+                find_index(state, client, runtime, id).map(|index| &state.authored[index]);
+            let same = existing.is_some_and(|record| record.digest == digest);
+            let taken_back = existing.is_some_and(|record| record.withdrawn.is_some());
+            match reserve_decision(local_signer, valid, existing.is_some(), same, taken_back) {
+                Reservation::Refused => Err(OutboxError::Binding),
+                Reservation::Withdrawn => Err(OutboxError::Withdrawn),
+                Reservation::Retained => Ok((false, existing.cloned().ok_or(OutboxError::Record)?)),
+                Reservation::Insert => {
+                    let ordinal = allocate(state, runtime)?;
+                    let record = Record {
+                        submission_id: id.to_owned(),
+                        client_did: client.to_owned(),
+                        node_did: runtime.to_owned(),
+                        ordinal,
+                        digest,
+                        pending: true,
+                        payload: Some(payload),
+                        prepared: None,
+                        withdrawn: None,
+                    };
+                    state.authored.push(record.clone());
+                    Ok((true, record))
                 }
-            })
-        },
-    )
-    .await
+            }
+        })
+        .await
 }
 
 pub async fn pending(
-    node: &Arc<defra_node::Node>,
+    store: &ClientJournalStore,
     client: &str,
     runtime: &str,
 ) -> Result<Vec<Record>, OutboxError> {
-    if node.node_identity_did() != Some(client) {
+    if store.client_did() != client || client.is_empty() {
         return Err(OutboxError::Binding);
     }
-    let query = Query::select(selection())
-        .filter(
-            Filter::eq(fields::CLIENT_DID, client)
-                .and(Filter::eq(fields::NODE_DID, runtime))
-                .and(Filter::eq(fields::PENDING, true)),
-        )
-        .order_by(fields::ORDINAL, Direction::Asc)
-        .render();
-    records(
-        &ConfigAccess::local_as(node.clone(), client.parse()?)
-            .read(&query)
-            .await?,
-    )
+    let mut records = store
+        .read(|state| {
+            state
+                .authored
+                .iter()
+                .filter(|record| {
+                    record.client_did == client && record.node_did == runtime && record.pending
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .await?;
+    records.sort_by_key(|record| record.ordinal);
+    Ok(records)
 }
 
 pub async fn prepare(
-    node: &Arc<defra_node::Node>,
+    store: &ClientJournalStore,
     proposal: &Record,
     prepared: &str,
 ) -> Result<Record, OutboxError> {
-    ConfigAccess::transact_local_idempotent(
-        node,
-        Some(proposal.client_did.parse()?),
-        IdempotentTransactionRetry::Standard,
-        "client.outbox.prepare",
-        |txn| {
-            Box::pin(async move {
-                let existing = retained(
-                    txn,
-                    &proposal.client_did,
-                    &proposal.node_did,
-                    &proposal.submission_id,
-                )
-                .await?
-                .ok_or(OutboxError::Record)?;
-                let binding = node.node_identity_did() == Some(proposal.client_did.as_str())
-                    && existing.digest == proposal.digest
-                    && existing.ordinal == proposal.ordinal;
-                match prepare_decision(
-                    binding,
-                    existing.pending,
-                    existing.prepared.is_some(),
-                    existing.prepared.as_deref() == Some(prepared),
-                ) {
-                    Reservation::Refused => Err(OutboxError::Binding),
-                    Reservation::Retained => Ok(existing),
-                    Reservation::Insert => {
-                        let update = Update::doc(
-                            &existing.doc_id,
-                            Input::new().set(fields::PREPARED, prepared),
-                        )
-                        .render();
-                        written(&txn.run(&update).await?, "update_ClientAuthoredSubmission")?;
-                        retained(
-                            txn,
-                            &proposal.client_did,
-                            &proposal.node_did,
-                            &proposal.submission_id,
-                        )
-                        .await?
-                        .ok_or(OutboxError::Record)
-                    }
+    let store_client = store.client_did();
+    store
+        .transact(|state| {
+            let index = find_index(
+                state,
+                &proposal.client_did,
+                &proposal.node_did,
+                &proposal.submission_id,
+            )
+            .ok_or(OutboxError::Record)?;
+            let existing = &mut state.authored[index];
+            let binding = store_client == proposal.client_did
+                && existing.digest == proposal.digest
+                && existing.ordinal == proposal.ordinal;
+            match prepare_decision(
+                binding,
+                existing.pending,
+                existing.prepared.is_some(),
+                existing.prepared.as_deref() == Some(prepared),
+            ) {
+                Reservation::Refused => Err(OutboxError::Binding),
+                Reservation::Withdrawn => Err(OutboxError::Withdrawn),
+                Reservation::Retained => Ok((false, existing.clone())),
+                Reservation::Insert => {
+                    existing.prepared = Some(prepared.to_owned());
+                    Ok((true, existing.clone()))
                 }
-            })
-        },
-    )
-    .await
+            }
+        })
+        .await
 }
 
 pub async fn acknowledge(
-    node: &Arc<defra_node::Node>,
+    store: &ClientJournalStore,
     proposal: &Record,
     runtime_confirmed: bool,
 ) -> Result<bool, OutboxError> {
-    ConfigAccess::transact_local_idempotent(
-        node,
-        Some(proposal.client_did.parse()?),
-        IdempotentTransactionRetry::Standard,
-        "client.outbox.acknowledge",
-        |txn| {
-            Box::pin(async move {
-                let existing = retained(
-                    txn,
-                    &proposal.client_did,
-                    &proposal.node_did,
-                    &proposal.submission_id,
-                )
-                .await?
-                .ok_or(OutboxError::Record)?;
-                let binding = node.node_identity_did() == Some(proposal.client_did.as_str())
-                    && existing.digest == proposal.digest
-                    && existing.ordinal == proposal.ordinal;
-                if !acknowledges(binding, runtime_confirmed) {
-                    return Ok(false);
-                }
-                if existing.pending {
-                    let update = Update::doc(
-                        existing.doc_id,
-                        Input::new()
-                            .set(fields::PENDING, false)
-                            .set_null(fields::PAYLOAD)
-                            .set_null(fields::PREPARED),
-                    )
-                    .render();
-                    written(&txn.run(&update).await?, "update_ClientAuthoredSubmission")?;
-                }
-                Ok(true)
-            })
-        },
-    )
-    .await
+    let store_client = store.client_did();
+    store
+        .transact(|state| {
+            let index = find_index(
+                state,
+                &proposal.client_did,
+                &proposal.node_did,
+                &proposal.submission_id,
+            )
+            .ok_or(OutboxError::Record)?;
+            let existing = &mut state.authored[index];
+            let binding = store_client == proposal.client_did
+                && existing.digest == proposal.digest
+                && existing.ordinal == proposal.ordinal;
+            if !acknowledges(binding, runtime_confirmed) {
+                return Ok((false, false));
+            }
+            if existing.pending {
+                existing.pending = false;
+                existing.payload = None;
+                existing.prepared = None;
+                Ok((true, true))
+            } else {
+                Ok((false, true))
+            }
+        })
+        .await
 }
 
-pub async fn next(
-    node: &Arc<defra_node::Node>,
+/// The record delivery attempts next out of `pending`, in the order they were
+/// written.
+pub fn next<'a>(
+    pending: &'a [Record],
+    takes_files: Option<bool>,
+    steer: Option<&str>,
+) -> Option<&'a Record> {
+    let sends = pending
+        .iter()
+        .map(|record| SavedSend {
+            id: record.submission_id.clone(),
+            has_files: record.has_files(),
+        })
+        .collect::<Vec<_>>();
+    let id = select(&sends, takes_files, steer)?;
+    pending.iter().find(|record| record.submission_id == id)
+}
+
+/// Takes a submission back, saved or not yet saved. The caller holds the
+/// delivery lock. The record stays, marked with the answer, so no later send of
+/// the identity is saved; a saved Goal's signed command goes.
+pub async fn withdraw(
+    store: &ClientJournalStore,
     client: &str,
     runtime: &str,
-    steer: Option<&str>,
-) -> Result<Option<Record>, OutboxError> {
-    let pending = pending(node, client, runtime).await?;
-    let ids = pending
-        .iter()
-        .map(|record| record.submission_id.clone())
-        .collect::<Vec<_>>();
-    Ok(select(&ids, steer)
-        .and_then(|id| pending.iter().find(|record| record.submission_id == id))
-        .cloned())
+    submission: &str,
+) -> Result<Withdrawal, OutboxError> {
+    if store.client_did() != client || client.is_empty() {
+        return Err(OutboxError::Binding);
+    }
+    let store_client = store.client_did();
+    store
+        .transact(|state| {
+            let existing_index = find_index(state, client, runtime, submission);
+            let existing = existing_index.map(|index| &state.authored[index]);
+            let signed = state.goals.contains_key(submission);
+            let taken_back = existing.and_then(|record| record.withdrawn);
+            let sent = match taken_back {
+                Some(answer) => answer == Withdrawal::InDoubt,
+                None => signed || existing.is_some_and(|record| record.prepared.is_some()),
+            };
+            let decision = withdraw_decision(
+                store_client == client,
+                existing.is_some(),
+                existing.is_some_and(|record| record.pending),
+                taken_back.is_some(),
+                sent,
+            );
+            if taken_back.is_none()
+                && matches!(decision, Withdrawal::Withdrawn | Withdrawal::InDoubt)
+            {
+                if let Some(index) = existing_index {
+                    let record = &mut state.authored[index];
+                    record.pending = false;
+                    record.withdrawn = Some(decision);
+                    record.payload = None;
+                    record.prepared = None;
+                } else {
+                    let ordinal = allocate(state, runtime)?;
+                    state.authored.push(Record {
+                        submission_id: submission.to_owned(),
+                        client_did: client.to_owned(),
+                        node_did: runtime.to_owned(),
+                        ordinal,
+                        digest: String::new(),
+                        pending: false,
+                        payload: None,
+                        prepared: None,
+                        withdrawn: Some(decision),
+                    });
+                }
+                state.goals.remove(submission);
+                Ok((true, decision))
+            } else {
+                Ok((false, decision))
+            }
+        })
+        .await
 }
 
 pub async fn lookup(
-    node: &Arc<defra_node::Node>,
+    store: &ClientJournalStore,
     client: &str,
     runtime: &str,
     submission: &str,
 ) -> Result<Option<Record>, OutboxError> {
-    let response = ConfigAccess::local_as(node.clone(), client.parse()?)
-        .read(&bound_query(client, runtime, submission))
-        .await?;
-    let mut found = records(&response)?.into_iter();
-    let record = found.next();
-    if found.next().is_some() {
-        return Err(OutboxError::Record);
+    if store.client_did() != client || client.is_empty() {
+        return Err(OutboxError::Binding);
     }
-    Ok(record)
+    Ok(store
+        .read(|state| {
+            find_index(state, client, runtime, submission)
+                .map(|index| state.authored[index].clone())
+        })
+        .await?)
 }
 
 #[cfg(test)]

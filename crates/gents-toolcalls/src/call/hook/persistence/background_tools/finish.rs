@@ -60,7 +60,7 @@ fn resolve_execution(
     } else {
         execution
     };
-    if gents_tools::native::is_bash_tool_name(lifecycle.tool_name()) {
+    if gents_session::command_policy::is_bash_tool_name(lifecycle.tool_name()) {
         let outcome = execution.as_ref().ok();
         if gents_session::exec::ownership::native_terminal_needs_confirmation(outcome) {
             let receipt = match outcome {
@@ -536,7 +536,7 @@ pub(in crate::call::hook::persistence) async fn finish_background_execution(
         executions: &executions,
         ids: &identity,
     };
-    if gents_tools::native::is_bash_tool_name(execution_tool_name)
+    if gents_session::command_policy::is_bash_tool_name(execution_tool_name)
         && gents_session::exec::ownership::native_terminal_needs_confirmation(
             execution.as_ref().ok(),
         )

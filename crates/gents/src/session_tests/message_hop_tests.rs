@@ -14,7 +14,7 @@ async fn generated_session_message_writes_carry_the_calling_edge() {
         name: "session-message-writes".to_owned(),
         real_identity: true,
         await_mode: AwaitMode::Background,
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await

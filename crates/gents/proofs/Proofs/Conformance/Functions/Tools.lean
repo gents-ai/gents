@@ -90,12 +90,13 @@ end SelfConfig.ToolsSave
 namespace WorkspaceRootOperations
 
 deriving instance Lean.ToJson for Stored, Toggle, NameUpdate, ReaderSubject, ReaderChange,
-  ReaderDecision, Refusal, Recovery
+  ReaderDecision, CreateRootCoverage, CreateRootAction, Refusal, Recovery
 
 attribute [conformance_function]
   enabledAfter
   writesDisplayName
   readerDecision
+  createRootAction
   Refusal.recovery
 
 structure RetargetInput where
@@ -118,3 +119,5 @@ attribute [conformance_function]
   admission selectStep refusalFix buildGrants installGrants chain publishedAlone
 
 end SourceInstall
+
+attribute [conformance_function] Proofs.MCPHealth.McpCatalog.reusable Proofs.MCPHealth.McpCatalog.publish

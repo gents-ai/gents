@@ -338,6 +338,14 @@ pub struct SkillSaveRequest {
     pub document: gents_documents::SkillDocument,
 }
 
+/// A skill file's text, read on the client for the runtime's own reader.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
+pub struct SkillFileReadRequest {
+    pub contents: String,
+}
+
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskRunRequest {
@@ -616,7 +624,11 @@ pub struct PendingMessageEditRequest {
     pub content: String,
     #[serde(default)]
     #[ts(optional = nullable)]
-    pub authored_input: Option<gents_protocol::request_input::AuthoredRequestInput>,
+    pub authored_input: Option<
+        gents_protocol::request_input::AuthoredRequestInput<
+            gents_protocol::request_input::RequestAttachment,
+        >,
+    >,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]

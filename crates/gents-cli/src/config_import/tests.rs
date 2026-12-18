@@ -49,7 +49,11 @@ async fn apply_config(
         .transact_write("test.config_import", |txn| {
             let bundle = &bundle;
             let report = &report;
-            Box::pin(async move { apply_desired_state_changes(txn, bundle, report).await })
+            Box::pin(async move {
+                apply_desired_state_changes(txn, bundle, report)
+                    .await
+                    .map(|(counts, _)| counts)
+            })
         })
         .await
 }

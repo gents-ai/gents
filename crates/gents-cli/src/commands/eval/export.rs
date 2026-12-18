@@ -1,6 +1,8 @@
+use std::collections::BTreeMap;
 use std::io::Write;
 
 use anyhow::{Context, Result};
+use futures_util::stream::{self, StreamExt};
 use gents::eval::{load_run, load_trials, StageCompletion, TrialUsage};
 use gents_documents::EvalSplit;
 use gents_eval::report::{
@@ -11,10 +13,13 @@ use gents_eval::runner::embedded::{
 };
 use gents_eval::runner::TrialLocator;
 use gents_observe::observe::adapter_projection::ProjectionRedactionMode;
+use rapidhash::RapidHashMap;
 use serde::Serialize;
 
 use super::EvalContext;
 use crate::cli::{EvalExportArgs, EvalExportCallsArg};
+
+const MAX_EXPORT_CONCURRENCY: usize = 8;
 
 #[derive(Debug, Serialize)]
 pub(crate) struct ExportRecord {
@@ -99,7 +104,9 @@ pub(super) async fn export(
         Some(file) => file,
         None => out,
     };
-    let mut written = 0usize;
+    let mut grouped_indices: Vec<Vec<usize>> = Vec::new();
+    let mut group_by_home: RapidHashMap<String, usize> = RapidHashMap::default();
+    let mut tasks = Vec::new();
     for cell in report
         .cells
         .iter()
@@ -125,11 +132,56 @@ pub(super) async fn export(
                 );
                 continue;
             }
-            let record = export_slot(ctx, &report.run, &cell.cell_id, slot, latest, options).await;
+            let task_index = tasks.len();
+            if let Some(hint) = latest.home_hint.as_deref() {
+                if let Some(&group_index) = group_by_home.get(hint) {
+                    grouped_indices[group_index].push(task_index);
+                } else {
+                    let group_index = grouped_indices.len();
+                    group_by_home.insert(hint.to_owned(), group_index);
+                    grouped_indices.push(vec![task_index]);
+                }
+            } else {
+                grouped_indices.push(vec![task_index]);
+            }
+            tasks.push((cell.cell_id.as_str(), slot, latest));
+        }
+    }
+    let concurrency = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(4)
+        .clamp(1, MAX_EXPORT_CONCURRENCY);
+    let tasks_ref = &tasks;
+    let run_summary = &report.run;
+    let mut completed = stream::iter(grouped_indices)
+        .map(|group| async move {
+            let mut records = Vec::with_capacity(group.len());
+            for task_index in group {
+                let (cell_id, slot, latest) = tasks_ref[task_index];
+                let record = export_slot(ctx, run_summary, cell_id, slot, latest, options).await;
+                records.push((task_index, record));
+            }
+            records
+        })
+        .buffer_unordered(concurrency);
+    let mut pending: BTreeMap<usize, ExportRecord> = BTreeMap::new();
+    let mut next_to_write = 0usize;
+    let mut written = 0usize;
+    while let Some(group_records) = completed.next().await {
+        for (task_index, record) in group_records {
+            pending.insert(task_index, record);
+        }
+        while let Some(record) = pending.remove(&next_to_write) {
             serde_json::to_writer(&mut *sink, &record)?;
             writeln!(sink)?;
             written += 1;
+            next_to_write += 1;
         }
+    }
+    for (_, record) in pending {
+        serde_json::to_writer(&mut *sink, &record)?;
+        writeln!(sink)?;
+        written += 1;
     }
     sink.flush()?;
     anyhow::ensure!(

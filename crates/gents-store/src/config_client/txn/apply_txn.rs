@@ -1,18 +1,24 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
+#[cfg(feature = "embedded-node")]
 use identity::Did;
+#[cfg(feature = "embedded-node")]
 use query::TransactionHandle;
 
+#[cfg(feature = "embedded-node")]
 use super::gate::mutation_write_gate;
+#[cfg(feature = "embedded-node")]
 use super::native::NativeOperationTracker;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 use super::rollback::RollbackDropCleanupPause;
-use super::rollback::{
-    begin_embedded_owned, begin_http_detached, EmbeddedBegin, EmbeddedOwnerHandles, RollbackOnDrop,
-};
+#[cfg(feature = "embedded-node")]
+use super::rollback::{begin_embedded_owned, EmbeddedBegin, EmbeddedOwnerHandles};
+use super::rollback::{begin_http_detached, RollbackOnDrop};
 use super::{ConfigClientError, GraphqlEndpoint, Result};
+#[cfg(feature = "embedded-node")]
 use crate::config_client::write_telemetry::WriteOperation;
 use crate::config_client::AgentPublicationObserver;
 use crate::config_client::ConfigRelationshipGrant;
@@ -23,6 +29,7 @@ pub(super) enum TxnBackend<'a> {
         id: String,
         client: net::http::Client,
     },
+    #[cfg(feature = "embedded-node")]
     Embedded {
         node: Arc<EmbeddedNode>,
         handle: TransactionHandle,
@@ -46,6 +53,7 @@ pub struct ConfigApplyTxn<'a> {
     pub(super) relationship_fence_epoch: u64,
     pub(super) relationship_grant_seq: u64,
     pub(super) relationship_grants: Mutex<Vec<ConfigRelationshipGrant>>,
+    #[cfg(feature = "embedded-node")]
     pub(super) revoked_relationships:
         Mutex<Vec<crate::config_client::relationship_fence::StagedRevocation>>,
     pub(super) owed_deliveries: Mutex<Vec<gents_protocol::owed_delivery::OwedDeliveryRow>>,
@@ -62,6 +70,7 @@ pub struct ConfigApplyTxn<'a> {
     pub(super) pack_approval: Option<Arc<super::super::pack_effect::PackInterpreterApproval>>,
     /// The node whose own loopback endpoint carries this HTTP transaction,
     /// when an embedded access routed its client-signed writes through it.
+    #[cfg(feature = "embedded-node")]
     pub(super) loopback_node: Option<Arc<EmbeddedNode>>,
     /// The Vera delegation of the direct request this embedded transaction
     /// serves for its User actor.
@@ -72,6 +81,7 @@ pub struct ConfigApplyTxn<'a> {
         Mutex<rapidhash::RapidHashMap<String, Arc<crate::config_client::user_write::StoredCreate>>>,
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) struct RevocationCommitGuard {
     node: Arc<EmbeddedNode>,
     fence: Arc<crate::config_client::relationship_fence::RelationshipRevocationFence>,
@@ -80,6 +90,7 @@ pub(super) struct RevocationCommitGuard {
     staged: Vec<crate::config_client::relationship_fence::StagedRevocation>,
 }
 
+#[cfg(feature = "embedded-node")]
 impl RevocationCommitGuard {
     pub(super) async fn committed(self) {
         self.fence
@@ -88,6 +99,16 @@ impl RevocationCommitGuard {
     }
 }
 
+#[cfg(not(feature = "embedded-node"))]
+pub(super) struct RevocationCommitGuard;
+
+#[cfg(not(feature = "embedded-node"))]
+impl RevocationCommitGuard {
+    pub(super) async fn committed(self) {}
+}
+
+#[cfg(feature = "embedded-node")]
+#[derive(Clone)]
 pub(super) enum EmbeddedTransactionPurpose {
     Mutation,
     VerifiedClient,
@@ -101,6 +122,7 @@ impl<'a> ConfigApplyTxn<'a> {
     pub fn owed_access_ticket(&self) -> Result<crate::config_client::owed::OwedAccessTicket> {
         use crate::config_client::owed::OwedAccessTicket;
         match &self.backend {
+            #[cfg(feature = "embedded-node")]
             TxnBackend::Embedded {
                 node,
                 handle,
@@ -111,30 +133,36 @@ impl<'a> ConfigApplyTxn<'a> {
                 handle: handle.clone(),
                 actor: identity.as_ref().map(ToString::to_string),
             }),
-            TxnBackend::Http { endpoint, id, .. } => match &self.loopback_node {
-                Some(node) => Ok(OwedAccessTicket::Embedded {
-                    node: node.clone(),
-                    handle: id
-                        .parse()
-                        .map_err(|_| ConfigClientError::OwedAwaitTransaction)?,
-                    actor: endpoint.principal_did().map(str::to_owned),
-                }),
-                None if !endpoint.reports_external_provider() => Ok(OwedAccessTicket::NothingOwed),
-                None => Ok(OwedAccessTicket::Http {
-                    endpoint: (*endpoint).clone(),
-                    node_did: endpoint
-                        .runtime_node_did()
-                        .ok_or(ConfigClientError::OwedAwaitTransaction)?
-                        .to_owned(),
-                    transaction: id.clone(),
-                }),
-            },
+            TxnBackend::Http { endpoint, id, .. } => {
+                #[cfg(feature = "embedded-node")]
+                if let Some(node) = &self.loopback_node {
+                    return Ok(OwedAccessTicket::Embedded {
+                        node: node.clone(),
+                        handle: id
+                            .parse()
+                            .map_err(|_| ConfigClientError::OwedAwaitTransaction)?,
+                        actor: endpoint.principal_did().map(str::to_owned),
+                    });
+                }
+                if !endpoint.reports_external_provider() {
+                    Ok(OwedAccessTicket::NothingOwed)
+                } else {
+                    Ok(OwedAccessTicket::Http {
+                        endpoint: (*endpoint).clone(),
+                        node_did: endpoint
+                            .runtime_node_did()
+                            .ok_or(ConfigClientError::OwedAwaitTransaction)?
+                            .to_owned(),
+                        transaction: id.clone(),
+                    })
+                }
+            }
         }
     }
 
     /// The node's handle of this embedded transaction, which names what it
     /// owes the document ACP provider once it commits.
-    #[cfg(any(test, feature = "test-fixtures"))]
+    #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
     #[doc(hidden)]
     pub fn embedded_handle_for_test(&self) -> Option<TransactionHandle> {
         match &self.backend {
@@ -143,6 +171,7 @@ impl<'a> ConfigApplyTxn<'a> {
         }
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(crate) fn local_node(&self) -> Option<&Arc<EmbeddedNode>> {
         match &self.backend {
             TxnBackend::Embedded { node, .. } => Some(node),
@@ -150,6 +179,7 @@ impl<'a> ConfigApplyTxn<'a> {
         }
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(super) fn request_context(
         &self,
         actor: Option<identity::Did>,
@@ -160,6 +190,7 @@ impl<'a> ConfigApplyTxn<'a> {
         )
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(super) fn with_client_authorization(
         mut self,
         authorization: Option<crate::config_client::client_authentication::ClientAuthorization>,
@@ -169,17 +200,28 @@ impl<'a> ConfigApplyTxn<'a> {
     }
 
     pub fn has_local_node(&self) -> bool {
-        self.local_node().is_some()
+        #[cfg(feature = "embedded-node")]
+        {
+            self.local_node().is_some()
+        }
+        #[cfg(not(feature = "embedded-node"))]
+        {
+            false
+        }
     }
 
     pub fn extension<T>(&self) -> Option<Arc<T>>
     where
         T: std::any::Any + Send + Sync,
     {
-        match (&self.backend, self.local_node()) {
-            (_, Some(node)) => crate::node_extension::attached(node),
-            (TxnBackend::Http { endpoint, .. }, None) => endpoint.extension::<T>(),
-            (TxnBackend::Embedded { .. }, None) => None,
+        #[cfg(feature = "embedded-node")]
+        if let Some(node) = self.local_node() {
+            return crate::node_extension::attached(node);
+        }
+        match &self.backend {
+            TxnBackend::Http { endpoint, .. } => endpoint.extension::<T>(),
+            #[cfg(feature = "embedded-node")]
+            TxnBackend::Embedded { .. } => None,
         }
     }
 
@@ -187,17 +229,22 @@ impl<'a> ConfigApplyTxn<'a> {
     /// HTTP collection metadata and metadata failures do not prove completeness.
     pub fn collection_has_no_document_policy(&self, name: &str) -> bool {
         match &self.backend {
+            #[cfg(feature = "embedded-node")]
             TxnBackend::Embedded { node, .. } => node
                 .get_collection(name)
                 .ok()
                 .flatten()
                 .is_some_and(|collection| collection.policy.is_none()),
-            TxnBackend::Http { .. } => false,
+            TxnBackend::Http { .. } => {
+                let _ = name;
+                false
+            }
         }
     }
 
     pub fn managed_agent_signer(&self) -> Option<crate::identity::ManagedAgentSigner> {
         match &self.backend {
+            #[cfg(feature = "embedded-node")]
             TxnBackend::Embedded { agent_signer, .. } => agent_signer.as_deref().cloned(),
             TxnBackend::Http { .. } => None,
         }
@@ -211,6 +258,7 @@ impl<'a> ConfigApplyTxn<'a> {
                 .held_client_signing_capability()
                 .ok()
                 .map(|capability| capability.did()),
+            #[cfg(feature = "embedded-node")]
             TxnBackend::Embedded { .. } => None,
         }
     }
@@ -218,6 +266,7 @@ impl<'a> ConfigApplyTxn<'a> {
     /// The explicitly selected transaction actor, never an implicit runtime DID.
     pub fn actor_did(&self) -> Option<&str> {
         match &self.backend {
+            #[cfg(feature = "embedded-node")]
             TxnBackend::Embedded { identity, .. } => identity.as_ref().map(identity::Did::as_str),
             TxnBackend::Http { endpoint, .. } => endpoint.principal_did.as_deref(),
         }
@@ -260,23 +309,31 @@ impl<'a> ConfigApplyTxn<'a> {
     /// Verify a local operation uses this transaction's configured runtime actor.
     pub fn validate_runtime_actor(&self, actor: &identity::Did) -> Result<()> {
         match &self.backend {
+            #[cfg(feature = "embedded-node")]
             TxnBackend::Embedded { node, identity, .. }
                 if identity.as_ref() == Some(actor)
                     && node.node_identity_did() == Some(actor.as_str()) =>
             {
                 Ok(())
             }
-            _ => Err(ConfigClientError::TransactionActorMismatch),
+            _ => {
+                let _ = actor;
+                Err(ConfigClientError::TransactionActorMismatch)
+            }
         }
     }
 
     pub(super) fn embedded_poisoned(&self) -> bool {
-        matches!(
-            &self.backend,
-            TxnBackend::Embedded { native_operations, .. } if native_operations.is_abandoned()
-        )
+        match &self.backend {
+            #[cfg(feature = "embedded-node")]
+            TxnBackend::Embedded {
+                native_operations, ..
+            } => native_operations.is_abandoned(),
+            TxnBackend::Http { .. } => false,
+        }
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(super) async fn begin_local_owned<'txn>(
         node: &Arc<EmbeddedNode>,
         identity: Option<Did>,
@@ -295,6 +352,7 @@ impl<'a> ConfigApplyTxn<'a> {
         .await
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(super) async fn begin_local_owned_with_signer<'txn>(
         node: &Arc<EmbeddedNode>,
         identity: Option<Did>,
@@ -373,7 +431,7 @@ impl<'a> ConfigApplyTxn<'a> {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "embedded-node"))]
     pub(crate) async fn begin_execution_renewal_for_test(
         node: &Arc<EmbeddedNode>,
     ) -> Result<ConfigApplyTxn<'static>> {
@@ -389,7 +447,7 @@ impl<'a> ConfigApplyTxn<'a> {
         .await
     }
 
-    #[cfg(any(test, feature = "test-fixtures"))]
+    #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
     #[doc(hidden)]
     pub async fn begin_execution_renewal_for_test_with_signer(
         node: &Arc<EmbeddedNode>,
@@ -409,7 +467,7 @@ impl<'a> ConfigApplyTxn<'a> {
         .await
     }
 
-    #[cfg(any(test, feature = "test-fixtures"))]
+    #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
     #[doc(hidden)]
     pub async fn begin_local(
         node: &Arc<EmbeddedNode>,
@@ -425,7 +483,7 @@ impl<'a> ConfigApplyTxn<'a> {
         .await
     }
 
-    #[cfg(any(test, feature = "test-fixtures"))]
+    #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
     #[doc(hidden)]
     pub async fn begin_local_with_signer(
         node: &Arc<EmbeddedNode>,
@@ -443,7 +501,7 @@ impl<'a> ConfigApplyTxn<'a> {
         .await
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "embedded-node"))]
     pub(crate) fn pause_drop_rollback_for_test(&mut self, pause: Arc<RollbackDropCleanupPause>) {
         let rollback = self
             .rollback_on_drop
@@ -495,6 +553,7 @@ impl<'a> ConfigApplyTxn<'a> {
                 relationship_fence_epoch: 0,
                 relationship_grant_seq: 0,
                 relationship_grants: Mutex::new(Vec::new()),
+                #[cfg(feature = "embedded-node")]
                 revoked_relationships: Mutex::new(Vec::new()),
                 owed_deliveries: Mutex::new(Vec::new()),
                 rerun_notes: Vec::new(),
@@ -504,6 +563,7 @@ impl<'a> ConfigApplyTxn<'a> {
                 planned_replay_authorized: AtomicBool::new(false),
                 publication_observer: None,
                 pack_approval: None,
+                #[cfg(feature = "embedded-node")]
                 loopback_node: None,
                 presented_delegation: None,
                 stored_creates: Default::default(),
@@ -526,6 +586,7 @@ impl<'a> ConfigApplyTxn<'a> {
             relationship_fence_epoch,
             relationship_grant_seq: 0,
             relationship_grants: Mutex::new(Vec::new()),
+            #[cfg(feature = "embedded-node")]
             revoked_relationships: Mutex::new(Vec::new()),
             owed_deliveries: Mutex::new(Vec::new()),
             rerun_notes: Vec::new(),
@@ -535,6 +596,7 @@ impl<'a> ConfigApplyTxn<'a> {
             planned_replay_authorized: AtomicBool::new(false),
             publication_observer: None,
             pack_approval: None,
+            #[cfg(feature = "embedded-node")]
             loopback_node: None,
             presented_delegation: None,
             stored_creates: Default::default(),
@@ -586,16 +648,19 @@ impl<'a> ConfigApplyTxn<'a> {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()),
         );
-        if rows.is_empty() {
-            return;
+        #[cfg(feature = "embedded-node")]
+        if !rows.is_empty() {
+            let node = match &self.backend {
+                TxnBackend::Embedded { node, .. } => Some(node),
+                TxnBackend::Http { .. } => None,
+            };
+            super::super::owed_delivery::publish_owed(node, rows).await;
         }
-        let node = match &self.backend {
-            TxnBackend::Embedded { node, .. } => Some(node),
-            TxnBackend::Http { .. } => None,
-        };
-        super::super::owed_delivery::publish_owed(node, rows).await;
+        #[cfg(not(feature = "embedded-node"))]
+        let _ = rows;
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(super) fn record_staged_revocation(
         &self,
         revocation: crate::config_client::relationship_fence::StagedRevocation,
@@ -607,29 +672,38 @@ impl<'a> ConfigApplyTxn<'a> {
     }
 
     pub(super) async fn begin_revocation_commit(&self) -> Option<RevocationCommitGuard> {
-        let staged = std::mem::take(
-            &mut *self
-                .revoked_relationships
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()),
-        );
-        if staged.is_empty() {
-            return None;
+        #[cfg(feature = "embedded-node")]
+        {
+            let staged = std::mem::take(
+                &mut *self
+                    .revoked_relationships
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()),
+            );
+            if staged.is_empty() {
+                return None;
+            }
+            let node = match &self.backend {
+                TxnBackend::Embedded { node, .. } => Arc::clone(node),
+                TxnBackend::Http { .. } => return None,
+            };
+            let fence =
+                crate::config_client::relationship_fence::RelationshipRevocationFence::for_node(
+                    &node,
+                );
+            let gate = fence.lock_gate().await;
+            Some(RevocationCommitGuard {
+                node,
+                fence,
+                _gate: gate,
+                tx_begin_grant_seq: self.relationship_grant_seq,
+                staged,
+            })
         }
-        let node = match &self.backend {
-            TxnBackend::Embedded { node, .. } => Arc::clone(node),
-            TxnBackend::Http { .. } => return None,
-        };
-        let fence =
-            crate::config_client::relationship_fence::RelationshipRevocationFence::for_node(&node);
-        let gate = fence.lock_gate().await;
-        Some(RevocationCommitGuard {
-            node,
-            fence,
-            _gate: gate,
-            tx_begin_grant_seq: self.relationship_grant_seq,
-            staged,
-        })
+        #[cfg(not(feature = "embedded-node"))]
+        {
+            None
+        }
     }
 
     pub(super) async fn complete_relationship_grants(&self) -> Result<()> {
@@ -687,6 +761,7 @@ impl<'a> ConfigApplyTxn<'a> {
     fn grant_access(&self) -> Result<super::ConfigAccess> {
         Ok(match &self.backend {
             TxnBackend::Http { endpoint, .. } => super::ConfigAccess::Graphql((*endpoint).clone()),
+            #[cfg(feature = "embedded-node")]
             TxnBackend::Embedded {
                 node,
                 identity: Some(actor),
@@ -697,6 +772,7 @@ impl<'a> ConfigApplyTxn<'a> {
                 actor.clone(),
                 agent_signer.as_deref().cloned(),
             )?,
+            #[cfg(feature = "embedded-node")]
             TxnBackend::Embedded { identity: None, .. } => {
                 return Err(ConfigClientError::RelationshipActorRequired)
             }
@@ -704,7 +780,7 @@ impl<'a> ConfigApplyTxn<'a> {
     }
 
     pub(super) async fn observe_before_commit(&self) -> Result<()> {
-        #[cfg(any(test, feature = "test-fixtures"))]
+        #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
         if let Some(name) = self.operation {
             use crate::test_support::paused_transaction::{observe, TransactionCheckpoint};
             observe(TransactionCheckpoint::Commit(name)).await;

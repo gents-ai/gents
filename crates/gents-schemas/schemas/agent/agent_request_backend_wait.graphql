@@ -5,4 +5,5 @@ type AgentRequestBackendWait @policy(id: "$household", resource: "children") {
     attempts: Int
     retry_at: String
     wait_started_at: String
+    wait_kind: String
 }

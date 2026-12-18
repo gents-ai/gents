@@ -117,18 +117,6 @@ where
     }
 }
 
-#[cfg(unix)]
-pub(super) fn spawn_native_capped<R>(
-    reader: Option<R>,
-    max_bytes: usize,
-    live_output: Option<(LiveToolOutputWriter, LiveOutputStream)>,
-) -> CaptureTask
-where
-    R: AsyncRead + Unpin + Send + 'static,
-{
-    spawn_optional_capped(reader, max_bytes, live_output)
-}
-
 /// Tokio's cooperative budget can yield even when a pipe has data or EOF ready.
 /// Post-exit probes bypass that budget; buffered output remains bounded by bytes.
 async fn read_capped<R>(
@@ -365,11 +353,17 @@ mod tests {
     #[cfg(unix)]
     #[nuclei::test]
     async fn native_eof_is_visible_before_the_reactor_observes_exit() {
-        let (reader, writer) = std::os::unix::net::UnixStream::pair().unwrap();
-        reader.set_nonblocking(true).unwrap();
-        let mut reader = nuclei::net::UnixStream::new(reader).unwrap();
+        use std::io::Write;
+        let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut reader = super::super::native_pipe::NativePipe::new(reader).unwrap();
+        let mut bytes = [0; 64];
+        let read = reader.read(&mut bytes).now_or_never();
+        assert!(read.is_none(), "{read:?}");
+        writer.write_all(b"captured").unwrap();
         writer.shutdown(std::net::Shutdown::Write).unwrap();
-        let mut bytes = [0; 1];
+        let read = reader.read(&mut bytes).now_or_never();
+        assert!(matches!(read, Some(Ok(8))), "{read:?}");
+        assert_eq!(&bytes[..8], b"captured");
         let read = reader.read(&mut bytes).now_or_never();
         assert!(matches!(read, Some(Ok(0))), "{read:?}");
     }

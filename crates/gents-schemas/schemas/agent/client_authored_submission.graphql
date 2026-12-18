@@ -7,4 +7,5 @@ type ClientAuthoredSubmission @policy(id: "$client_journal", resource: "journals
     pending: Boolean @index
     payload: String
     prepared: String
+    withdrawn: String
 }

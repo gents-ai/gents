@@ -22,7 +22,7 @@ pub async fn executable_build_id() -> anyhow::Result<String> {
                     }
                     digest.update(&buffer[..length]);
                 }
-                Ok::<_, anyhow::Error>(format!("{:x}", digest.finalize()))
+                Ok::<_, anyhow::Error>(hex::encode(digest.finalize()))
             })
             .join()
             .await

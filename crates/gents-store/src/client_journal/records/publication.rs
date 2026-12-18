@@ -1,14 +1,12 @@
 use std::sync::Arc;
 
+use crate::client_journal::store::ClientJournalStore;
 use crate::config_client::host_grant::HostCredential;
 use crate::config_client::{
-    AgentPublicationObserver, ClientAgentJournal, ConfigAccess, ConfigClientError,
-    ConfigRelationshipGrant, IdempotentTransactionRetry, PublicationStage, PublicationStatus,
+    AgentPublicationObserver, ClientAgentJournal, ConfigClientError, ConfigRelationshipGrant,
+    PublicationStage, PublicationStatus,
 };
-use crate::graphql::escape_graphql_string;
 use anyhow::{bail, ensure, Context, Result};
-
-use super::{Entry, Envelope};
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -22,7 +20,7 @@ pub struct Record {
 }
 
 impl Record {
-    pub(super) fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         key(
             &self.journal.client,
             &self.journal.node_did,
@@ -34,7 +32,7 @@ impl Record {
         self.journal.commit == PublicationStatus::Failed || self.journal.settled()
     }
 
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         ensure!(!self.attempt.is_empty(), "publication attempt is missing");
         ensure!(
             matches!(&self.parent, ConfigRelationshipGrant::Resource { collection, doc_id, relation, target_resource, target_doc_id }
@@ -64,77 +62,77 @@ fn key(client: &str, node: &str, agent: &str) -> String {
     format!("agent-publication-{}", hash.finalize().to_hex())
 }
 
-fn encode(record: &Record) -> Result<String> {
-    Ok(escape_graphql_string(&serde_json::to_string(
-        &Envelope::Publication(Box::new(record.clone())),
-    )?))
-}
-
-async fn write(
-    txn: &crate::config_client::ConfigApplyTxn<'_>,
-    doc_id: &str,
-    record: &Record,
-) -> Result<()> {
-    let doc_id = escape_graphql_string(doc_id);
-    let payload = encode(record)?;
-    let response = txn.execute(&format!("mutation {{ update_PendingChatSubmission(docID: \"{doc_id}\", input: {{payload: \"{payload}\"}}) {{ _docID }} }}")).await?;
-    super::require_written(&response, "update_PendingChatSubmission")
-}
-
 async fn lookup(
-    node: &Arc<defra_node::Node>,
+    store: &ClientJournalStore,
     client: &str,
     node_did: &str,
     agent_did: &str,
 ) -> Result<Option<Record>> {
+    super::require_client_signer(store, client)?;
     let id = key(client, node_did, agent_did);
-    let rows = ConfigAccess::local_as(node.clone(), identity::Did::new(client)?)
-        .read_view(&crate::views::journals::PendingSubmission { request_id: &id })
+    let (record, collides) = store
+        .read(|state| {
+            (
+                state.publications.get(&id).cloned(),
+                state.goals.contains_key(&id),
+            )
+        })
         .await?;
-    match super::row(rows, &id)? {
-        None => Ok(None),
-        Some((_, Entry::Publication(record))) => Ok(Some(*record)),
-        Some(_) => bail!("configuration publication identity belongs to another journal"),
-    }
+    ensure!(
+        !collides,
+        "configuration publication identity belongs to another journal"
+    );
+    Ok(record)
 }
 
-async fn reserve(node: &Arc<defra_node::Node>, records: &[Record]) -> Result<()> {
+async fn reserve(store: &ClientJournalStore, records: &[Record]) -> Result<()> {
     let Some(first) = records.first() else {
         return Ok(());
     };
-    super::require_client_signer(node, &first.journal.client)?;
+    super::require_client_signer(store, &first.journal.client)?;
     ensure!(
         records
             .iter()
             .all(|record| record.journal.client == first.journal.client),
         "publication records have different clients"
     );
-    ConfigAccess::transact_local_idempotent(node, Some(identity::Did::new(&first.journal.client)?), IdempotentTransactionRetry::Standard,
-        "desktop.agent.publication.reserve", |txn| {
-            Box::pin(async move {
-                for record in records {
-                    let id = record.key();
-                    match super::read_in_txn(txn, &id).await? {
-                        Some((_, Entry::Publication(existing))) if existing.attempt == record.attempt => {
-                            ensure!(serde_json::to_value(&*existing)? == serde_json::to_value(record)?, "publication attempt binding changed");
-                        }
-                        Some((doc_id, Entry::Publication(existing))) if existing.terminal() => write(txn, &doc_id, record).await?,
-                        Some((_, Entry::Publication(existing))) => bail!("Agent {} has an interrupted publication for document {}; inspect its retained journal before repair", existing.journal.agent_did, existing.journal.agent_doc),
-                        Some(_) => bail!("configuration publication identity belongs to another journal"),
-                        None => {
-                            let escaped_id = escape_graphql_string(&id);
-                            let payload = encode(record)?;
-                            let response = txn.execute(&format!("mutation {{ create_PendingChatSubmission(input: {{request_id: \"{escaped_id}\", payload: \"{payload}\"}}) {{ _docID }} }}")).await?;
-                            super::require_written(&response, "create_PendingChatSubmission")?;
-                        }
+    store
+        .transact(|state| -> Result<(bool, ())> {
+            let mut changed = false;
+            for record in records {
+                let id = record.key();
+                ensure!(
+                    !state.goals.contains_key(&id),
+                    "configuration publication identity belongs to another journal"
+                );
+                match state.publications.get(&id) {
+                    Some(existing) if existing.attempt == record.attempt => {
+                        ensure!(
+                            serde_json::to_value(existing)? == serde_json::to_value(record)?,
+                            "publication attempt binding changed"
+                        );
+                    }
+                    Some(existing) if existing.terminal() => {
+                        state.publications.insert(id, record.clone());
+                        changed = true;
+                    }
+                    Some(existing) => bail!(
+                        "Agent {} has an interrupted publication for document {}; inspect its retained journal before repair",
+                        existing.journal.agent_did,
+                        existing.journal.agent_doc
+                    ),
+                    None => {
+                        state.publications.insert(id, record.clone());
+                        changed = true;
                     }
                 }
-                Ok::<_, anyhow::Error>(())
-            })
-        }).await
+            }
+            Ok((changed, ()))
+        })
+        .await
 }
 
-async fn replace(node: &Arc<defra_node::Node>, before: &[Record], after: &[Record]) -> Result<()> {
+async fn replace(store: &ClientJournalStore, before: &[Record], after: &[Record]) -> Result<()> {
     ensure!(
         before.len() == after.len(),
         "publication update changed its extent"
@@ -142,7 +140,7 @@ async fn replace(node: &Arc<defra_node::Node>, before: &[Record], after: &[Recor
     let Some(first) = before.first() else {
         return Ok(());
     };
-    super::require_client_signer(node, &first.journal.client)?;
+    super::require_client_signer(store, &first.journal.client)?;
     ensure!(
         before
             .iter()
@@ -150,40 +148,38 @@ async fn replace(node: &Arc<defra_node::Node>, before: &[Record], after: &[Recor
             .all(|record| record.journal.client == first.journal.client),
         "publication records have different clients"
     );
-    ConfigAccess::transact_local_idempotent(
-        node,
-        Some(identity::Did::new(&first.journal.client)?),
-        IdempotentTransactionRetry::Standard,
-        "desktop.agent.publication.update",
-        |txn| {
-            Box::pin(async move {
-                for (old, next) in before.iter().zip(after) {
-                    ensure!(
-                        old.key() == next.key() && old.attempt == next.attempt,
-                        "publication binding changed"
-                    );
-                    let Some((doc_id, Entry::Publication(stored))) =
-                        super::read_in_txn(txn, &old.key()).await?
-                    else {
-                        bail!("retained Agent publication is unavailable");
-                    };
-                    let stored = serde_json::to_value(&*stored)?;
-                    let expected = serde_json::to_value(old)?;
-                    let updated = serde_json::to_value(next)?;
-                    if stored == updated {
-                        continue;
-                    }
-                    ensure!(
-                        stored == expected,
-                        "retained Agent publication changed concurrently"
-                    );
-                    write(txn, &doc_id, next).await?;
+    store
+        .transact(|state| -> Result<(bool, ())> {
+            let mut changed = false;
+            for (old, next) in before.iter().zip(after) {
+                let id = old.key();
+                ensure!(
+                    id == next.key() && old.attempt == next.attempt,
+                    "publication binding changed"
+                );
+                ensure!(
+                    !state.goals.contains_key(&id),
+                    "configuration publication identity belongs to another journal"
+                );
+                let Some(stored) = state.publications.get(&id) else {
+                    bail!("retained Agent publication is unavailable");
+                };
+                let stored = serde_json::to_value(stored)?;
+                let expected = serde_json::to_value(old)?;
+                let updated = serde_json::to_value(next)?;
+                if stored == updated {
+                    continue;
                 }
-                Ok::<_, anyhow::Error>(())
-            })
-        },
-    )
-    .await
+                ensure!(
+                    stored == expected,
+                    "retained Agent publication changed concurrently"
+                );
+                state.publications.insert(id, next.clone());
+                changed = true;
+            }
+            Ok((changed, ()))
+        })
+        .await
 }
 
 fn grant_stage(grant: &ConfigRelationshipGrant) -> Option<PublicationStage> {
@@ -211,7 +207,7 @@ fn journal_error(error: anyhow::Error) -> ConfigClientError {
 }
 
 pub struct Observer {
-    node: Arc<defra_node::Node>,
+    store: Arc<ClientJournalStore>,
     client: String,
     bindings: Vec<(String, String)>,
     active: nuclei::sync::Mutex<Vec<Record>>,
@@ -219,12 +215,12 @@ pub struct Observer {
 
 impl Observer {
     pub fn new(
-        node: Arc<defra_node::Node>,
+        store: Arc<ClientJournalStore>,
         client: String,
         bindings: Vec<(String, String)>,
     ) -> Arc<Self> {
         Arc::new(Self {
-            node,
+            store,
             client,
             bindings,
             active: nuclei::sync::Mutex::new(Vec::new()),
@@ -270,7 +266,7 @@ impl Observer {
             selected.is_none() || matched,
             "Agent publication grant has no retained binding"
         );
-        replace(&self.node, &before, &after).await?;
+        replace(&self.store, &before, &after).await?;
         if begin {
             for record in &mut after {
                 if record.journal.may_dispatch(stage) {
@@ -291,7 +287,7 @@ impl AgentPublicationObserver for Observer {
         grants: &[ConfigRelationshipGrant],
         host_credentials: &[(ConfigRelationshipGrant, HostCredential)],
     ) -> Result<(), ConfigClientError> {
-        super::require_client_signer(&self.node, &self.client).map_err(journal_error)?;
+        super::require_client_signer(&self.store, &self.client).map_err(journal_error)?;
         let build = || -> Result<Vec<Record>> {
             ensure!(
                 creator == self.client,
@@ -355,7 +351,9 @@ impl AgentPublicationObserver for Observer {
             Ok(records)
         };
         let mut records = build().map_err(journal_error)?;
-        reserve(&self.node, &records).await.map_err(journal_error)?;
+        reserve(&self.store, &records)
+            .await
+            .map_err(journal_error)?;
         for record in &mut records {
             record.journal.dispatch(PublicationStage::Commit);
         }

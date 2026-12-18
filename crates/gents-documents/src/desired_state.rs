@@ -28,7 +28,7 @@ pub use apply::{configuration_node_doc, ConfigurationNodeBinding};
 pub(crate) use apply::{find_node_doc_id, resolve_parent_resource_in_txn};
 pub use apply::{
     grant_node_administration, grant_selected_self_configuration, provision_admin_engineer,
-    provision_tenant_engineer, revoke_node_administration,
+    provision_default_admin_engineer, provision_tenant_engineer, revoke_node_administration,
 };
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigApplyTxn;
@@ -129,8 +129,24 @@ pub async fn apply_desired_state_plan_with_node_binding(
     binding: Option<&ConfigurationNodeBinding>,
     policy: &dyn AdvertisedProfilePolicy,
 ) -> Result<DesiredStateApplyCounts> {
-    apply::apply_desired_state_plan_with_semantics(txn, plan, binding, &DocumentSemantics, policy)
-        .await
+    apply_desired_state_plan_boxed(txn, plan, binding, policy).await
+}
+
+#[inline(never)]
+fn apply_desired_state_plan_boxed<'a>(
+    txn: &'a ConfigApplyTxn<'_>,
+    plan: &'a DesiredStateApplyPlan,
+    binding: Option<&'a ConfigurationNodeBinding>,
+    policy: &'a dyn AdvertisedProfilePolicy,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<DesiredStateApplyCounts>> + Send + 'a>>
+{
+    Box::pin(apply::apply_desired_state_plan_with_semantics(
+        txn,
+        plan,
+        binding,
+        &DocumentSemantics,
+        policy,
+    ))
 }
 
 #[cfg(test)]

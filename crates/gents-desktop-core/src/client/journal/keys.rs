@@ -1,33 +1,41 @@
 use anyhow::{Context, Result};
 use gents_store::client_journal::paths::DesktopPaths;
+use gents_store::client_journal::store::client_journal_incompatible_store_kind;
 
 pub(super) async fn open_or_create_client_store_key(
     paths: &DesktopPaths,
     options: &super::JournalOptions,
 ) -> Result<gents_store::local::store_key::StoreKey> {
+    use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
     use gents_store::local::store_key::{upgrade, StoreEncryption};
     let choice = options.store_key_custody;
     let record = read_client_store_record(paths).await?;
     let data = paths.node_data_dir().to_owned();
-    let pending = nuclei::task::spawn_blocking(move || upgrade::pending_record(&data)).await?;
+    let (pending, incompatible) = nuclei::task::spawn_blocking(move || -> Result<_> {
+        let pending = upgrade::pending_record(&data)?;
+        let incompatible = client_journal_incompatible_store_kind(&data)?;
+        Ok((pending, incompatible))
+    })
+    .await?;
     if let (Some(record), Some(pending)) = (&record, &pending) {
         anyhow::ensure!(
             record == pending,
             "client encryption metadata does not match its pending upgrade"
         );
     }
-    if pending.is_some() || (record.is_none() && paths.node_data_dir().join("MANIFEST").exists()) {
-        if pending.is_none() {
-            gents_store::local::storage_backend::refuse_other_version_schema(
-                paths.node_data_dir(),
-                None,
-            )
-            .await?;
-        }
-        return Err(gents_protocol::operations::install_repair::IncompatibleStore {
-            kind: gents_protocol::operations::install_repair::IncompatibleStoreKind::UnencryptedStore,
+    if let Some(kind) = incompatible {
+        return Err(IncompatibleStore {
+            kind,
             data_path: paths.node_data_dir().to_path_buf(),
-        }.into());
+        }
+        .into());
+    }
+    if pending.is_some() || (record.is_none() && paths.journal_path().exists()) {
+        return Err(IncompatibleStore {
+            kind: IncompatibleStoreKind::UnencryptedStore,
+            data_path: paths.node_data_dir().to_path_buf(),
+        }
+        .into());
     }
     let record = match record {
         Some(record) => record,
@@ -75,7 +83,9 @@ pub async fn client_store_key_missing(paths: &DesktopPaths) -> Result<bool> {
     let Some(record) = read_client_store_record(paths).await? else {
         return Ok(false);
     };
-    if !nuclei::fs::try_exists(paths.node_data_dir().join("MANIFEST")).await? {
+    let has_store = nuclei::fs::try_exists(paths.journal_path()).await?
+        || nuclei::fs::try_exists(paths.node_data_dir().join("MANIFEST")).await?;
+    if !has_store {
         return Ok(false);
     }
     let key_file = paths.store_key_path().to_path_buf();
@@ -91,19 +101,23 @@ pub async fn client_store_key_missing(paths: &DesktopPaths) -> Result<bool> {
     }
 }
 
-/// Whether the client store was written by another Gents version whose schema
-/// this build cannot take. A held store, a missing or unreadable key and an
-/// I/O failure are never reported as one: each keeps its own outcome.
+/// Whether the client store was written by another Gents version whose format
+/// this build cannot take (including legacy embedded-DefraDB `MANIFEST` client
+/// journals). A held store, a newer version's store, a missing key and an I/O
+/// failure are never reported as one: each keeps its own outcome.
 pub async fn client_store_from_other_version(paths: &DesktopPaths) -> Result<bool> {
     use gents_protocol::operations::install_repair::IncompatibleStoreKind;
-    use gents_store::local::storage_backend::{
-        incompatible_store_kind, refuse_other_version_schema,
-    };
-    use gents_store::local::store_key::StoreKeyError;
     let data_path = paths.node_data_dir().to_path_buf();
-    if !nuclei::fs::try_exists(data_path.join("MANIFEST")).await?
-        || incompatible_store_kind(&data_path)?.is_some()
-    {
+    let inspect_path = data_path.clone();
+    let kind =
+        nuclei::task::spawn_blocking(move || client_journal_incompatible_store_kind(&inspect_path))
+            .await?;
+    if kind == Some(IncompatibleStoreKind::ForeignVersion) {
+        return Ok(false);
+    }
+    let has_journal = nuclei::fs::try_exists(paths.journal_path()).await?;
+    let has_legacy = kind == Some(IncompatibleStoreKind::OtherVersionSchema);
+    if !has_journal && !has_legacy {
         return Ok(false);
     }
     let _store_lock = match gents_store::local::home::lock_store(paths.root(), &data_path) {
@@ -111,35 +125,34 @@ pub async fn client_store_from_other_version(paths: &DesktopPaths) -> Result<boo
         Err(error) if error.lock_held().is_some() => return Ok(false),
         Err(error) => return Err(error.into()),
     };
-    let key = match read_client_store_record(paths).await? {
-        None if gents_store::local::store_key::upgrade::pending_record(&data_path)?.is_some() => {
-            return Ok(true)
-        }
-        None => return Ok(true),
-        Some(record) => {
-            let key_file = paths.store_key_path().to_path_buf();
-            let data = data_path.clone();
-            match nuclei::task::spawn_blocking(move || record.load(&key_file, &data)).await {
-                Ok(key) => Some(key),
-                Err(StoreKeyError::Incompatible(store))
-                    if store.kind == IncompatibleStoreKind::MissingStoreKey =>
-                {
-                    return Ok(false)
-                }
-                Err(error) => return Err(error).context("reading the client store key"),
+    let record = read_client_store_record(paths).await?;
+    if let Some(record) = &record {
+        use gents_store::local::store_key::StoreKeyError;
+        let record = record.clone();
+        let key_file = paths.store_key_path().to_path_buf();
+        let key_data_path = data_path.clone();
+        match nuclei::task::spawn_blocking(move || record.load(&key_file, &key_data_path)).await {
+            Ok(_) => {}
+            Err(StoreKeyError::Incompatible(store))
+                if store.kind == IncompatibleStoreKind::MissingStoreKey =>
+            {
+                return Ok(false);
             }
+            Err(error) => return Err(error).context("reading the client store key"),
         }
-    };
-    match refuse_other_version_schema(&data_path, key.as_ref()).await {
-        Ok(()) => Ok(false),
-        Err(error)
-            if error
-                .incompatible()
-                .is_some_and(|store| store.kind == IncompatibleStoreKind::OtherVersionSchema) =>
-        {
-            Ok(true)
+    }
+    if has_legacy {
+        return Ok(true);
+    }
+    match record {
+        None => Ok(true),
+        Some(_) => {
+            let pending = nuclei::task::spawn_blocking(move || {
+                gents_store::local::store_key::upgrade::pending_record(&data_path)
+            })
+            .await?;
+            Ok(pending.is_some())
         }
-        Err(error) => Err(error.into()),
     }
 }
 

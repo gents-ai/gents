@@ -9,7 +9,7 @@ use gents_loop::tool_call_lifecycle::runtime::{
 };
 use gents_loop::tool_effects::ToolEffectDispatcher;
 use gents_session::exec::ownership::{process_recorder, with_process_recorder, ProcessRecorder};
-use gents_tools::plugin::approval::workspace::Context as ApprovalContext;
+use gents_session::plugin_approval::workspace::Context as ApprovalContext;
 use gents_tools::runtime_context::{host, ToolHostContext};
 use nuclei::sync::CancellationToken;
 
@@ -55,7 +55,7 @@ impl World {
     async fn new() -> Self {
         let home = tempfile::tempdir().unwrap();
         let workspace = tempfile::tempdir().unwrap();
-        let approval = gents_tools::plugin::approval::workspace::for_request(
+        let approval = gents_session::plugin_approval::workspace::for_request(
             Some(home.path()),
             "did:key:node",
             Some("did:key:requester"),

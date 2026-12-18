@@ -1,6 +1,6 @@
 import { File, ImageIcon, LoaderCircle, X } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
-import type { AttachmentView } from "@source-inc/gents-desktop-client";
+import type { AttachmentReference } from "@source-inc/gents-desktop-client";
 import type { DraftAttachment } from "../../../hooks/draftStore";
 import { useSentAttachmentPreviews } from "../../../hooks/useAttachments";
 export { useAttachmentDraft } from "../../../hooks/useAttachments";
@@ -110,7 +110,7 @@ export function SentAttachments({
   removed,
   onRemove,
 }: {
-  items?: AttachmentView[] | null;
+  items?: AttachmentReference[] | null;
   requestId?: string | null;
   messageKey?: string;
   removed?: readonly number[];

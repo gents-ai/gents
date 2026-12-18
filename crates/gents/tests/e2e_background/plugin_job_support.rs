@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use gents::{DocumentRuntimeOptions, Gents};
 use gents_documents::{AgentTools, IntegrationTools, PluginToolRef, Tools};
+use gents_observe::job_view::view::{load_job_view, JobKey};
 use gents_pack::pack::archive::{pack_dir, PackArchive};
 use gents_pack::pack::{
     install_prepared_document_pack_with_options, load_pack_config, prepare_document_pack_install,
@@ -13,7 +14,6 @@ use gents_toolcalls::background::job::job::{
     JobControlRequest, JobEffects, JobGuestPin, JobPolicy, JobReadError, JobSpawn, JobStepOutput,
     JobView, PluginJobSettings,
 };
-use gents_toolcalls::background::job::view::{load_job_view, JobKey};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -26,8 +26,7 @@ use crate::support::fixtures::{
 };
 use crate::support::{managed_agent_fixture, trial_store_at, ManagedAgentFixture};
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, StreamChunk, StreamPlan};
-use gents_store::test_support::TestStore;
-use gents_store::test_support::STALL_CEILING;
+use gents_store::test_support::{read_when_changed, TestStore, UNREACHED_DEADLINE};
 
 pub(crate) const PARENT: &str = "plugin-job-parent";
 pub(crate) const CHILD: &str = "plugin-job-child";
@@ -329,11 +328,10 @@ async fn boot_runtime(
     boot_prepared_accepted_turn(db, prepared, agent).await
 }
 
-async fn bind_stream_liveness_timeout_secs(
+async fn bind_unreached_execution_timeouts(
     db: &TestStore,
     fixture: &ManagedAgentFixture,
     agent_dids: &[&str],
-    liveness_secs: i64,
 ) {
     use gents_documents::{
         apply_desired_state_plan, read_desired_state_record_in_txn, DesiredStateApplyDocument,
@@ -342,11 +340,12 @@ async fn bind_stream_liveness_timeout_secs(
     use gents_store::collection::Collection;
 
     let owner = db.node_identity.did();
+    let unreached_secs = i64::try_from(UNREACHED_DEADLINE.as_secs()).expect("unreached deadline");
     for agent_did in agent_dids {
-        let execution_id = format!("{agent_did}:liveness-execution");
+        let execution_id = format!("{agent_did}:unreached-execution");
         fixture
             .access
-            .transact_signed_conflict_rebuild("test.job_liveness_execution", |txn| {
+            .transact_signed_conflict_rebuild("test.job_unreached_execution", |txn| {
                 let execution_id = &execution_id;
                 Box::pin(async move {
                     let (_, agent) =
@@ -368,7 +367,8 @@ async fn bind_stream_liveness_timeout_secs(
                     let execution = json!({
                         "node_did": owner,
                         "execution_id": execution_id,
-                        "stream_liveness_timeout_secs": liveness_secs,
+                        "stream_liveness_timeout_secs": unreached_secs,
+                        "provider_idle_timeout_secs": unreached_secs,
                     });
                     let plan = DesiredStateApplyPlan::new(vec![
                         DesiredStateApplyDocument {
@@ -391,7 +391,7 @@ async fn bind_stream_liveness_timeout_secs(
                 })
             })
             .await
-            .expect("bind job agent stream liveness timeout");
+            .expect("bind job agent unreached execution timeouts");
     }
 }
 
@@ -402,24 +402,42 @@ pub(crate) async fn boot_job_harness(
     accepted_chunks: Vec<StreamChunk>,
     child_plans: Vec<StreamPlan>,
 ) -> JobHarness {
-    boot_job_harness_with_liveness(
+    boot_job_harness_inner(
         db,
         plugin_home,
         session_id,
         accepted_chunks,
         child_plans,
-        None,
+        false,
     )
     .await
 }
 
-pub(crate) async fn boot_job_harness_with_liveness(
+pub(crate) async fn boot_job_harness_with_unreached_timeouts(
     db: TestStore,
     plugin_home: PathBuf,
     session_id: &str,
     accepted_chunks: Vec<StreamChunk>,
     child_plans: Vec<StreamPlan>,
-    stream_liveness_timeout_secs: Option<i64>,
+) -> JobHarness {
+    boot_job_harness_inner(
+        db,
+        plugin_home,
+        session_id,
+        accepted_chunks,
+        child_plans,
+        true,
+    )
+    .await
+}
+
+async fn boot_job_harness_inner(
+    db: TestStore,
+    plugin_home: PathBuf,
+    session_id: &str,
+    accepted_chunks: Vec<StreamChunk>,
+    child_plans: Vec<StreamPlan>,
+    unreached_timeouts: bool,
 ) -> JobHarness {
     let actors = install_job_fixture(&db, &plugin_home, job_settings()).await;
     // A child inherits the pin's cwd, and an empty one cannot be resolved.
@@ -449,12 +467,11 @@ pub(crate) async fn boot_job_harness_with_liveness(
         },
     )
     .await;
-    if let Some(liveness_secs) = stream_liveness_timeout_secs {
-        bind_stream_liveness_timeout_secs(
+    if unreached_timeouts {
+        bind_unreached_execution_timeouts(
             &db,
             &actors.fixture,
             &[&actors.fixture.binding.agent_did, &actors.child_did],
-            liveness_secs,
         )
         .await;
     }
@@ -500,8 +517,8 @@ pub(crate) async fn job_child_states(
 }
 
 /// Boots a second runtime on the store and plugin home a killed worker left
-/// behind, returning the durable child request states observed before the
-/// recovery runtime starts. It installs nothing and writes no request.
+/// behind, returning the durable child request states observed before
+/// expiring crashed active child leases and starting the recovery runtime.
 pub(crate) async fn reboot_job_harness_observing_children(
     data_path: &Path,
     plugin_home: PathBuf,
@@ -539,12 +556,41 @@ pub(crate) async fn reboot_job_harness_observing_children(
     };
     let agent = gents_store::identity::resolve_agent_identity(db.node_identity.as_ref(), &binding)
         .expect("resolve retained parent Agent");
-    let child_did = rows
+    let child_row = rows
         .iter()
         .find(|row| row["node_did"] == db.node_identity.did() && row["display_name"] == "Job child")
-        .and_then(|row| row["agent_did"].as_str())
-        .expect("retained child Agent")
+        .expect("retained child Agent");
+    let child_did = child_row["agent_did"]
+        .as_str()
+        .expect("retained child Agent did")
         .to_owned();
+    let child_binding = gents_protocol::agent_identity::AgentIdentityBinding {
+        agent_did: child_did.clone(),
+        creation_nonce: child_row["creation_nonce"]
+            .as_str()
+            .expect("child creation nonce")
+            .into(),
+    };
+    let child_agent =
+        gents_store::identity::resolve_agent_identity(db.node_identity.as_ref(), &child_binding)
+            .expect("resolve retained child Agent");
+    let child_access = ConfigAccess::local_managed_agent(
+        db.node.clone(),
+        ::identity::Did::new(child_agent.did()).expect("retained child DID"),
+        child_agent.as_ref(),
+    )
+    .expect("retained child managed access");
+    for (doc_id, state) in &pre_reboot_children {
+        if gents_protocol::request_lifecycle::RequestLifecycleState::parse(state)
+            .is_ok_and(gents_loop::execution_policy::renewable_lifecycle)
+        {
+            gents_session::request::lifecycle::test_support::expire_observed_execution(
+                &child_access,
+                doc_id,
+            )
+            .await;
+        }
+    }
     let actors = JobActors {
         fixture: ManagedAgentFixture {
             user,
@@ -568,6 +614,12 @@ pub(crate) async fn reboot_job_harness_observing_children(
         )
         .await;
     }
+    bind_unreached_execution_timeouts(
+        &db,
+        &actors.fixture,
+        &[&actors.fixture.binding.agent_did, &actors.child_did],
+    )
+    .await;
     let runtime = boot_runtime(&db, &plugin_home, PreparedAcceptedTurn { backend }).await;
     (
         JobHarness {
@@ -595,26 +647,27 @@ pub(crate) async fn job_row(h: &JobHarness, tool_call_id: &str) -> String {
         .row_doc_id
 }
 
-/// Fails once `AgentToolCall` has not changed for [`STALL_CEILING`].
 pub(crate) async fn wait_job(
     h: &JobHarness,
     tool_call_id: &str,
     until: impl Fn(&JobView) -> bool,
 ) -> JobView {
     let access = h.actors.fixture.access.clone();
-    use gents_store::test_support::snapshot_reader::SnapshotReader;
-    let mut changes = access.subscribe_changes("AgentToolCall").await;
-    loop {
-        let last = load_job_view(&access, None, address(h, tool_call_id)).await;
-        match &last {
-            Ok(view) if until(view) => return last.unwrap(),
-            Ok(_) | Err(JobReadError::NotYetObservable | JobReadError::NotAJob) => {}
-            Err(error) => panic!("job {tool_call_id} is unreadable: {error:?}"),
-        }
-        nuclei::time::timeout(STALL_CEILING, changes.recv())
-            .await
-            .unwrap_or_else(|_| {
-                panic!("job {tool_call_id} made no progress for {STALL_CEILING:?}; last read: {last:?}")
-            });
-    }
+    read_when_changed(
+        &access,
+        "AgentToolCall",
+        &format!("job {tool_call_id}"),
+        async || {
+            let last = load_job_view(&access, None, address(h, tool_call_id)).await;
+            match last {
+                Ok(view) if until(&view) => Ok(view),
+                Ok(view) => Err(format!("{view:?}")),
+                Err(error @ (JobReadError::NotYetObservable | JobReadError::NotAJob)) => {
+                    Err(format!("{error:?}"))
+                }
+                Err(error) => panic!("job {tool_call_id} is unreadable: {error:?}"),
+            }
+        },
+    )
+    .await
 }

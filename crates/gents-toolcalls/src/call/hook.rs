@@ -62,7 +62,7 @@ pub struct BackgroundToolRegistry {
 struct BackgroundToolRegistryInner {
     tools: RapidHashMap<String, Arc<dyn ToolDyn>>,
     allowlist: Vec<String>,
-    timeouts: gents_tools::surface::BackgroundTimeouts,
+    timeouts: gents_session::surface_root::timeouts::BackgroundTimeouts,
     limit: gents_protocol::job::BackgroundLimit,
 }
 
@@ -95,7 +95,7 @@ impl BackgroundToolRegistry {
 
     pub fn from_config(
         tools: Vec<Box<dyn ToolDyn>>,
-        config: &gents_tools::surface::BackgroundToolConfig,
+        config: &gents_session::surface_root::selection::BackgroundToolConfig,
     ) -> Self {
         let registry = Self::from_tools(tools, &config.allowlist);
         let inner = Arc::into_inner(registry.inner)
@@ -109,7 +109,7 @@ impl BackgroundToolRegistry {
         }
     }
 
-    pub(crate) fn timeouts(&self) -> &gents_tools::surface::BackgroundTimeouts {
+    pub(crate) fn timeouts(&self) -> &gents_session::surface_root::timeouts::BackgroundTimeouts {
         &self.inner.timeouts
     }
 
@@ -225,6 +225,10 @@ pub struct DefraSessionHook {
     steering_input_source: Option<Arc<SteeringInputSource>>,
     inference_observation:
         Option<std::sync::Weak<gents_inference::inference_observation::InferenceObservationGuard>>,
+    /// The worker permit of the request this hook serves, borrowed: a hook
+    /// clone a background owner keeps must not hold the worker past the
+    /// request's end.
+    request_worker: Option<std::sync::Weak<dyn gents_loop::session_hook::RequestWorker>>,
 }
 
 struct SteeringInputSource {
@@ -290,6 +294,16 @@ impl DefraSessionHook {
         observation: Option<Arc<gents_inference::inference_observation::InferenceObservationGuard>>,
     ) -> Self {
         self.inference_observation = observation.as_ref().map(Arc::downgrade);
+        self
+    }
+
+    /// Borrows the worker permit of the request the hook serves, so a
+    /// foreground wait can lend that worker back while the request lives.
+    pub fn with_request_worker(
+        mut self,
+        worker: Option<Arc<dyn gents_loop::session_hook::RequestWorker>>,
+    ) -> Self {
+        self.request_worker = worker.as_ref().map(Arc::downgrade);
         self
     }
 
@@ -457,6 +471,7 @@ impl DefraSessionHook {
             output_obligation_gate: None,
             steering_input_source: None,
             inference_observation: None,
+            request_worker: None,
         }
     }
 
@@ -534,6 +549,7 @@ impl DefraSessionHook {
             output_obligation_gate: None,
             steering_input_source: None,
             inference_observation: None,
+            request_worker: None,
         })
     }
 
@@ -806,7 +822,7 @@ impl DefraSessionHook {
         lifecycle: &ToolCallLifecycle,
         receipt: RetainedStopReceipt,
     ) -> bool {
-        if !gents_tools::native::is_bash_tool_name(lifecycle.tool_name()) {
+        if !gents_session::command_policy::is_bash_tool_name(lifecycle.tool_name()) {
             return true;
         }
         let Some(doc) = lifecycle.doc_id() else {
@@ -1064,6 +1080,48 @@ impl DefraSessionHook {
 }
 
 impl DefraSessionHook {
+    /// Lean `WorkerCapacity.Marks.keep`: the call works in the request's own
+    /// process until it ends, so it marks the worker from admission on.
+    fn keep_the_worker(&self, internal_call_id: &str, tool_name: &str, args: &str) {
+        if let Some(worker) = self
+            .request_worker
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+        {
+            worker.keeps_the_worker(internal_call_id, tool_name, args);
+        }
+    }
+
+    /// Lean `WorkerCapacity.Marks.finish`: the call ends, so its mark goes.
+    fn release_the_worker(&self, internal_call_id: &str) {
+        if let Some(worker) = self
+            .request_worker
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+        {
+            worker.releases_the_worker(internal_call_id);
+        }
+    }
+
+    /// Runs `work` with the worker given back when this call is one the
+    /// request only sits through, so a wait the hook answers itself lends the
+    /// worker as the loop's foreground path does.
+    async fn answering_without_the_worker(
+        &self,
+        tool_name: &str,
+        args: &str,
+        work: gents_loop::session_hook::WorkerlessControl<'_>,
+    ) -> ToolCallHookAction {
+        match self
+            .request_worker
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+        {
+            Some(worker) => worker.released_while_answering(tool_name, args, work).await,
+            None => work.await,
+        }
+    }
+
     async fn ensure_steering_before_deadline(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             gents_session::request::lifecycle::RequestLifecycle::input_publication_before_deadline(
@@ -1110,6 +1168,7 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
         &self,
         name: &str,
         internal_id: &str,
+        args: &str,
         call: gents_loop::session_hook::ForegroundCall,
         context: &gents_loop::tool::ToolCallEnvelope,
     ) -> gents_loop::session_hook::ForegroundResult {
@@ -1118,8 +1177,16 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
             .as_ref()
             .and_then(std::sync::Weak::upgrade)
             .map(|owner| owner.begin_tool(internal_id));
-        self.run_backgroundable_foreground(name, internal_id, call, context)
-            .await
+        let work: gents_loop::session_hook::WorkerlessForeground<'_> =
+            Box::pin(self.run_backgroundable_foreground(name, internal_id, call, context));
+        match self
+            .request_worker
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+        {
+            Some(worker) => worker.released_while(name, args, work).await,
+            None => work.await,
+        }
     }
 
     async fn admit_tool_effect(
@@ -1172,6 +1239,9 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
         internal_id: &str,
         interruption: Option<&gents_loop::tool_call_lifecycle::ToolOutcome>,
     ) -> Result<(), String> {
+        // A batch settles a voided group through this method alone, so the
+        // release belongs here and not only on the path that returns a result.
+        self.release_the_worker(internal_id);
         let Some(binding) = self
             .effect_lifecycles
             .lock()

@@ -98,7 +98,7 @@ fn copy_in_child(source: &Path, target: &Path) -> Result<()> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped());
-    let output = gents_session::exec::native_spawn::output_std(&mut command)
+    let output = gents_store::native_spawn::output_std(&mut command)
         .context("starting /bin/cp to stage an executable")?;
     anyhow::ensure!(
         output.status.success(),

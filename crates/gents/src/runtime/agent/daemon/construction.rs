@@ -168,7 +168,7 @@ where
 
     pub(in crate::runtime::agent) fn with_root_execution_guard(
         mut self,
-        guard: Option<gents_tools::surface::RootExecutionGuard>,
+        guard: Option<gents_session::surface_root::root_admission::RootExecutionGuard>,
     ) -> Self {
         self.root_execution_guard = guard;
         self
@@ -186,7 +186,7 @@ where
 
     pub(in crate::runtime::agent) fn with_tool_surface_runtime_policy(
         self,
-        guard: Option<gents_tools::surface::RootExecutionGuard>,
+        guard: Option<gents_session::surface_root::root_admission::RootExecutionGuard>,
         operator_root: Option<PathBuf>,
     ) -> Self {
         self.with_root_execution_guard(guard)

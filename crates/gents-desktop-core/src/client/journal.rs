@@ -1,11 +1,9 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use gents_store::config_client::ConfigAccess;
-use nuclei::sync::Mutex;
-
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::client_journal::principal_identity::PrincipalIdentity;
+use gents_store::client_journal::store::{ClientJournalError, ClientJournalStore};
 
 pub mod keys;
 
@@ -44,19 +42,14 @@ pub trait ClientStoreKeyProvider: std::fmt::Debug + Send + Sync {
 pub enum JournalError {
     #[error("preparing the encrypted client journal")]
     Prepare(#[source] anyhow::Error),
-    #[error("opening the client journal store")]
-    Open(#[from] defra_node::Error),
-    #[error(fmt = gents_protocol::error_chain::held)]
-    Schemas(#[from] gents_store::schema::journal::JournalSchemaError),
-    #[error(fmt = gents_protocol::error_chain::held)]
-    Access(#[from] gents_store::config_client::ConfigClientError),
+    #[error(transparent)]
+    Store(#[from] ClientJournalError),
 }
 
 pub struct ClientJournal {
     paths: DesktopPaths,
     identity: PrincipalIdentity,
-    node: Arc<defra_node::Node>,
-    access: Mutex<Option<ConfigAccess>>,
+    store: Arc<ClientJournalStore>,
     store_release: gents_store::local::home::StoreRelease,
 }
 
@@ -64,13 +57,25 @@ impl ClientJournal {
     pub async fn open(
         paths: DesktopPaths,
         options: JournalOptions,
-        edge: edge::Edge,
     ) -> std::result::Result<Arc<Self>, JournalError> {
         let prepared: Result<_> = async {
             paths.ensure_root_dirs().await?;
             let owned = paths.clone();
-            nuclei::task::spawn_blocking(move || {
-                gents_store::local::storage_backend::reject_legacy_store(owned.node_data_dir())
+            nuclei::task::spawn_blocking(move || -> Result<()> {
+                if let Some(kind) =
+                    gents_store::client_journal::store::client_journal_incompatible_store_kind(
+                        owned.node_data_dir(),
+                    )?
+                {
+                    return Err(
+                        gents_protocol::operations::install_repair::IncompatibleStore {
+                            kind,
+                            data_path: owned.node_data_dir().to_path_buf(),
+                        }
+                        .into(),
+                    );
+                }
+                Ok(())
             })
             .await?;
             let lease = gents_store::local::home::acquire_store(
@@ -81,60 +86,20 @@ impl ClientJournal {
             .await?;
             let key = keys::open_or_create_client_store_key(&paths, &options).await?;
             let identity = PrincipalIdentity::load_or_create(&paths).await?;
-            let data = paths.node_data_dir().to_owned();
-            let signer = identity.private_key_bytes().to_vec();
-            let builder = nuclei::task::spawn_blocking(move || {
-                gents_store::local::store_key::persistent_builder(
-                    &data,
-                    &key,
-                    gents_store::local::storage_backend::StoreMemory::DESKTOP,
-                )
-                .map(|builder| {
-                    on_platform_workers(
-                        builder
-                            .with_signing_key(defra_node::SigningKey::Ed25519(signer))
-                            .with_edge(edge),
-                    )
-                })
-            })
-            .await?;
-            Ok((lease, identity, builder))
+            Ok((lease, identity, key))
         }
         .await;
-        let (lease, identity, builder) = prepared.map_err(JournalError::Prepare)?;
+        let (lease, identity, key) = prepared.map_err(JournalError::Prepare)?;
         let store_release = lease.release_notice();
-        let node = Arc::new(builder.build().await?);
-        if node.node_identity_did() != Some(identity.did()) {
-            let stopped = node.shutdown().await;
-            drop(lease);
-            stopped?;
-            return Err(JournalError::Prepare(anyhow::anyhow!(
-                "client journal signer differs from its held key"
-            )));
-        }
-        let access = match ConfigAccess::claimed_local(node.clone(), lease) {
-            Ok(access) => access,
-            Err(error) => {
-                node.shutdown().await?;
-                return Err(error.into());
-            }
-        };
-        match gents_store::schema::journal::ensure_journal_schemas(node.clone()).await {
-            Ok(()) => Ok(Arc::new(Self {
-                paths,
-                identity,
-                node,
-                access: Mutex::new(Some(access)),
-                store_release,
-            })),
-            Err(error) => {
-                if let Err(stopped) = node.shutdown().await {
-                    tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&stopped), "client journal shutdown failed after opening was refused");
-                }
-                drop(access);
-                Err(error.into())
-            }
-        }
+        let store =
+            ClientJournalStore::open(paths.node_data_dir(), identity.did(), key, Some(lease))
+                .await?;
+        Ok(Arc::new(Self {
+            paths,
+            identity,
+            store,
+            store_release,
+        }))
     }
 
     pub fn paths(&self) -> &DesktopPaths {
@@ -143,8 +108,8 @@ impl ClientJournal {
     pub fn identity(&self) -> &PrincipalIdentity {
         &self.identity
     }
-    pub fn node(&self) -> &Arc<defra_node::Node> {
-        &self.node
+    pub fn store(&self) -> &Arc<ClientJournalStore> {
+        &self.store
     }
 
     pub fn store_release(&self) -> gents_store::local::home::StoreRelease {
@@ -152,30 +117,9 @@ impl ClientJournal {
     }
 
     pub async fn shutdown(&self) -> std::result::Result<(), JournalError> {
-        drop(
-            self.access
-                .lock()
-                .await
-                .as_ref()
-                .and_then(ConfigAccess::begin_store_release),
-        );
-        let stopped = self.node.shutdown().await;
-        if let Some(access) = self.access.lock().await.take() {
-            access.release_store();
-        }
-        stopped?;
+        self.store.close().await;
         Ok(())
     }
-}
-
-#[cfg(any(target_os = "android", target_os = "ios"))]
-fn on_platform_workers(builder: defra_node::NodeBuilder) -> defra_node::NodeBuilder {
-    builder.with_workers(super::phone::pool_config())
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn on_platform_workers(builder: defra_node::NodeBuilder) -> defra_node::NodeBuilder {
-    builder
 }
 
 #[cfg(test)]

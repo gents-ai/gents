@@ -35,9 +35,11 @@ fn requests() -> Vec<AgentRequestRow> {
                     "uri": format!("file:///workspace/context-{index}.rs"),
                     "unsaved": true, "content": format!("frozen context {index}")
                 }],
-                "attachments": [{
-                    "name": format!("attachment-{index}.txt"), "mediaType": "text/plain", "data": "ZmlsZQ=="
-                }],
+                "attachments": [gents_protocol::request_input::RequestAttachment {
+                    name: format!("attachment-{index}.txt"),
+                    media_type: "text/plain".into(),
+                    data: "ZmlsZQ==".into(),
+                }.freeze().unwrap().reference()],
                 "queue": {
                     "source": "user", "policy": "append", "delivery": "steer", "queued_after_request_id": "head"
                 }
@@ -150,16 +152,7 @@ fn assert_metadata(snapshot: &DesktopSessionSnapshot, requests: &[AgentRequestRo
             })
             .unwrap();
         assert_eq!(metadata.0.as_ref(), Some(&source.captured_context));
-        assert_eq!(
-            metadata.1.as_ref(),
-            Some(
-                &source
-                    .attachments
-                    .iter()
-                    .map(|a| a.view())
-                    .collect::<Vec<_>>()
-            )
-        );
+        assert_eq!(metadata.1.as_ref(), Some(&source.attachments));
     }
 }
 
@@ -178,6 +171,21 @@ fn materialize_metadata(rows: &mut ClientStoreRows, request: &AgentRequestRow) {
         let UserContent::Document(document) = part else {
             continue;
         };
+        let block = |data| {
+            MessageBlock::Media(MediaBlock {
+                kind: MediaKind::Document,
+                data,
+                media_type: document.media_type.clone().map(MediaType::Document),
+                detail: None,
+                additional_params: document.additional_params.clone(),
+            })
+        };
+        if let DocumentSourceKind::Url(url) = &document.data {
+            header
+                .blocks
+                .push(block(MediaData::Url { url: url.clone() }));
+            continue;
+        }
         let SourceClose::Closed { stream_bytes, .. } = segment.close.as_mut().unwrap() else {
             unreachable!()
         };
@@ -186,7 +194,7 @@ fn materialize_metadata(rows: &mut ClientStoreRows, request: &AgentRequestRow) {
             close_doc_id: segment_row.doc_id.clone(),
             stream,
         };
-        let (data, bytes) = match document.data {
+        let (data, bytes) = match &document.data {
             DocumentSourceKind::String(bytes) => (MediaData::String { data: reference }, bytes),
             DocumentSourceKind::Base64(bytes) => (MediaData::Base64 { data: reference }, bytes),
             _ => panic!("fixture documents carry frozen payloads"),
@@ -203,14 +211,8 @@ fn materialize_metadata(rows: &mut ClientStoreRows, request: &AgentRequestRow) {
             }),
         });
         stream_bytes.push(u64::try_from(bytes.len()).unwrap());
-        segment.payload.push_str(&bytes);
-        header.blocks.push(MessageBlock::Media(MediaBlock {
-            kind: MediaKind::Document,
-            data,
-            media_type: document.media_type.map(MediaType::Document),
-            detail: None,
-            additional_params: document.additional_params,
-        }));
+        segment.payload.push_str(bytes);
+        header.blocks.push(block(data));
     }
 }
 

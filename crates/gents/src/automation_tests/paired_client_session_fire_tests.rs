@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::SecondsFormat;
-use gents_automation::triggers::engine::durable::PreparedFire;
 use gents_automation::triggers::engine::production_materializer::ProductionMaterializer;
 use gents_automation::triggers::engine::{FireMaterialization, MaterializerHandle};
 use gents_automation::triggers::runtime_snapshot::{
@@ -12,6 +11,7 @@ use gents_documents::automation::{ResolvedAutomation, ResolvedTask};
 use gents_documents::task_delivery::TriggerKind;
 use gents_inference::backends::provider::BackendProviderKind;
 use gents_inference::resolved::{ResolvedAgent, SamplingConfig};
+use gents_observe::triggers::engine::durable::PreparedFire;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::{KeyIdentity, NodeIdentity, RuntimeNode};
 use gents_tools::surface::{AgentToolSurfaceConfig, AgentWithTools};
@@ -28,7 +28,7 @@ async fn signed_materializer_agent(
 ) {
     let signed_home = gents_documents::test_support::SignedHome::start(
         name,
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let binding = gents_inference::test_support::default_agent(&signed_home).await;
@@ -76,6 +76,7 @@ async fn signed_materializer_agent(
         repeated_tool_failure_limit: gents_loop::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
         max_request_retries: gents_documents::inference_defaults::DEFAULT_REQUEST_MAX_RETRIES,
         request_workers: None,
+        wait_cap: None,
         stream_batch_ms: gents_inference::resolved::DEFAULT_STREAM_BATCH_MS,
         stream_liveness_timeout: Duration::from_secs(
             gents_documents::inference_defaults::DEFAULT_STREAM_LIVENESS_TIMEOUT_SECS,

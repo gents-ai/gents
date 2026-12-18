@@ -10,7 +10,13 @@ namespace CompletionRetry.Contracts
 open Lean Conformance CompletionRetry CompletionRetry.Directive
 
 deriving instance ToJson for FailureClass, FailureOrigin, Kind, Entry, Policy, Step, Outcome
-deriving instance ToJson for CaptureTimeoutOutcome
+deriving instance ToJson for CaptureTimeoutOutcome, RenderedCapture.CaptureFailureKind,
+  EmptyCompletionKind, EmptyTerminalDisposition
+
+attribute [conformance_function]
+  CompletionRetry.captureFailureOrigin
+  CompletionRetry.EmptyCompletionKind.failureClass
+  CompletionRetry.EmptyCompletionKind.terminalDisposition
 
 structure Trace where
   name : String
@@ -49,7 +55,12 @@ private def mid (effects : Bool) : Step :=
   { entry := .midStream, failure := .transport, error := "", effects }
 
 private def empty : Step :=
-  { entry := .noVisibleOutput, failure := .emptySample, error := "", effects := false }
+  { entry := .noVisibleOutput, failure := EmptyCompletionKind.withStopFinish.failureClass,
+    error := "", effects := false }
+
+private def emptyWithoutFinish : Step :=
+  { entry := .noVisibleOutput, failure := EmptyCompletionKind.withoutFinishMetadata.failureClass,
+    error := "", effects := false }
 
 private def repairIssued : Step :=
   { entry := .repairIssued, failure := .transport, error := "", effects := false }
@@ -80,10 +91,15 @@ def jitterSafe (t : Trace) : Bool :=
   match t.deadline with
   | none => true
   | some d =>
+      let maxStep :=
+        let ladderMax := t.policy.backoff.foldl max 0
+        if t.steps.any (·.failure == .emptyWithoutFinish) then
+          max ladderMax defaultEmptyBackoffCeilingSecs
+        else ladderMax
       !t.policy.backoff.isEmpty && t.policy.backoff.all (· > 0) &&
         (d < t.now ||
           4 * (d - t.now) < 3 * t.policy.backoff.foldl min (t.policy.backoff.headD 0) ||
-          d - t.now ≥ 2 * t.steps.length * t.policy.backoff.foldl max 0)
+          d - t.now ≥ 2 * t.steps.length * maxStep)
 
 def preStreamTraces : List Trace :=
   [ trace "transport_failure_requires_retraction" scheduled [pre .transport "io"]
@@ -148,7 +164,35 @@ def noVisibleOutputTraces : List Trace :=
   , trace "empty_sample_retry_exhausted" interactive [empty, empty]
   , trace "empty_sample_retry_respects_deadline" interactive [empty] (some 1000)
   , trace "empty_sample_retry_without_a_ladder" { interactive with backoff := [] } [empty]
+  , trace "empty_without_finish_under_deadline_outlives_fixed_transport_cap" interactive
+      (List.replicate 4 emptyWithoutFinish) (some 1001000)
+  , trace "empty_without_finish_respects_deadline" interactive
+      [emptyWithoutFinish] (some 1000)
+  , trace "empty_without_finish_without_deadline_uses_transport_budget" interactive
+      [emptyWithoutFinish, emptyWithoutFinish]
+  , trace "empty_without_finish_independent_of_explicit_stop_budget" interactive
+      [emptyWithoutFinish, empty, emptyWithoutFinish]
   ]
+
+structure EmptyBackoffInput where
+  backoff : List Nat
+  used : Nat
+  deriving ToJson
+
+@[conformance_family]
+def emptyWithoutFinishBackoff : Family EmptyBackoffInput Nat where
+  inputs :=
+    [ { backoff := [2, 5], used := 0 }
+    , { backoff := [2, 5], used := 1 }
+    , { backoff := [2, 5], used := 2 }
+    , { backoff := [2, 5], used := 3 }
+    , { backoff := [2, 5], used := 4 }
+    , { backoff := [2, 5], used := 5 }
+    , { backoff := [5, 30, 120], used := 2 }
+    , { backoff := [5, 30, 120], used := 3 }
+    , { backoff := [], used := 0 }
+    ]
+  model := fun i => emptyWithoutFinishDelay i.backoff i.used
 
 theorem traces_are_jitter_safe :
     (preStreamTraces ++ midStreamTraces ++ noVisibleOutputTraces).all jitterSafe = true := by

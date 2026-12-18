@@ -8,7 +8,7 @@ async fn steer_reachability_matches_lean() {
     use gents_protocol::request_input::{QueueDelivery, QueuePolicy, QueueSource, RequestQueue};
     let (message, _, head) = started(
         "steer-reachability-model",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     for case in gents_lean_vocab::families::contracts_agent_steer_reachability::cases::<String>() {
@@ -21,11 +21,7 @@ async fn steer_reachability_matches_lean() {
                     "queued" => (QueueDelivery::Queue, QueueSource::User, false),
                     "user_steer" => (QueueDelivery::Steer, QueueSource::User, false),
                     "agent_steer" => (QueueDelivery::Steer, QueueSource::Steering, true),
-                    "blocked" => (
-                        QueueDelivery::Queue,
-                        QueueSource::BackgroundCompletion,
-                        false,
-                    ),
+                    "blocked" => (QueueDelivery::Steer, QueueSource::Goal, false),
                     other => panic!("unexpected modeled boundary kind: {other}"),
                 };
                 let mut input = head.input.clone();
@@ -83,7 +79,7 @@ async fn steer_reachability_matches_lean() {
 async fn explicit_steer_checks_the_physical_head_at_publication() {
     let (message, caller, caused) = started(
         "agent-steer-head-change",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = message.admission.node.clone();

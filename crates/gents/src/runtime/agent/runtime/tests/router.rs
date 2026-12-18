@@ -7,8 +7,8 @@ use crate::test_support::readiness::{
 };
 use crate::test_support::running_runtime::AgentRuntimeHome;
 use crate::test_support::runtime::ScriptedWatcher;
-use gents_automation::triggers::request_queue::{request_queue, RequestQueue, RequestReceiver};
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, Unscripted};
+use gents_observe::triggers::request_queue::{request_queue, RequestQueue, RequestReceiver};
 use gents_store::test_support::snapshot_reader::SnapshotReader as _;
 use gents_store::test_support::{read_when_changed, STALL_CEILING};
 use rapidhash::{HashMapExt, RapidHashMap};
@@ -26,6 +26,7 @@ fn routed_snapshot(
             generation,
             node: None,
             local_did: String::new(),
+            workspace_root_revision: None,
             default_agent_did: agent_did.to_owned(),
             tool_configs: Default::default(),
             agents: RapidHashMap::new(),
@@ -1405,7 +1406,7 @@ fn only_infrastructure_refusals_end_the_router() {
 async fn run_router_marks_serving_only_once_the_gate_is_open() {
     let db = gents_store::test_support::TestStore::start(
         "router-serving-mark",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node_did = db.node_identity.did().to_owned();

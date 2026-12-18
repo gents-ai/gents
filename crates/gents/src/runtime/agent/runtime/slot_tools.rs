@@ -24,7 +24,8 @@ pub(in crate::runtime::agent) struct SlotTools {
         rapidhash::RapidHashMap<String, gents_toolcalls::background::job::JobBinding>,
     pub(in crate::runtime::agent) output_obligations:
         Vec<(String, gents_documents::WriteToolOutputObligation)>,
-    pub(in crate::runtime::agent) root_execution_guard: Option<surface::RootExecutionGuard>,
+    pub(in crate::runtime::agent) root_execution_guard:
+        Option<gents_session::surface_root::RootExecutionGuard>,
     /// The agent targets `agent_new` offers.
     pub(in crate::runtime::agent) agent_targets: Vec<String>,
 }

@@ -1,0 +1,2390 @@
+use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use chrono::{DateTime, Utc};
+#[cfg(feature = "embedded-node")]
+use defra_node::Node as EmbeddedNode;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::RwLock;
+use serde::{Deserialize, Serialize};
+
+use gents_protocol::tool_service_health::ToolServiceHealthProjection;
+
+use crate::mcp::pool::{auth_refusal_of, resolve_mcp_url, McpAuthRefusal, McpPool};
+use gents_store::graphql::escape_graphql_string;
+
+/// Node-local service observation settings; these do not change an agent's
+/// remote-tool call deadlines.
+#[derive(Clone, Debug)]
+pub struct HealthCheckerOptions {
+    pub cycle_interval: Duration,
+    pub probe_timeout: Duration,
+    pub staleness_threshold: Duration,
+    pub failure_threshold_k: u32,
+    pub backoff_initial: Duration,
+    pub backoff_max: Duration,
+}
+
+impl Default for HealthCheckerOptions {
+    fn default() -> Self {
+        Self {
+            cycle_interval: Duration::from_secs(30),
+            probe_timeout: Duration::from_secs(5),
+            staleness_threshold: Duration::from_secs(120),
+            failure_threshold_k: 3,
+            backoff_initial: Duration::from_secs(30),
+            backoff_max: Duration::from_secs(600),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ServiceHealth {
+    pub status: HealthStatus,
+    pub last_seen: DateTime<Utc>,
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HealthStatus {
+    Healthy,
+    Stale,
+    Unreachable,
+}
+
+impl std::fmt::Display for HealthStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Healthy => write!(f, "healthy"),
+            Self::Stale => write!(f, "stale"),
+            Self::Unreachable => write!(f, "unreachable"),
+        }
+    }
+}
+
+impl From<ToolServiceHealthProjection> for HealthStatus {
+    fn from(projection: ToolServiceHealthProjection) -> Self {
+        match projection {
+            ToolServiceHealthProjection::Healthy => Self::Healthy,
+            ToolServiceHealthProjection::Stale => Self::Stale,
+            ToolServiceHealthProjection::Unreachable => Self::Unreachable,
+        }
+    }
+}
+
+/// A registry entry that cannot become a connectable URL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum McpEndpointDefect {
+    #[error("registry entry has invalid endpoint_url")]
+    InvalidEndpointUrl,
+    #[error("registry entry missing mcp_port")]
+    MissingMcpPort,
+    #[error("registry entry missing address fields")]
+    MissingAddressFields,
+}
+
+/// Why the last probe failed, beyond its message.
+#[derive(Debug, Clone)]
+struct ProbeError {
+    message: String,
+    auth_refusal: Option<McpAuthRefusal>,
+    registry_defect: Option<McpEndpointDefect>,
+}
+
+#[derive(Debug, Clone)]
+struct ServiceHealthEntry {
+    health: ServiceHealth,
+    /// Set when the last probe failed because the server refused authorization.
+    auth_refusal: Option<McpAuthRefusal>,
+    /// Set when the last probe failed because the registry entry has no usable endpoint.
+    registry_defect: Option<McpEndpointDefect>,
+    model: ServiceModelInternal,
+    endpoint: Option<String>,
+    tool_count: Option<i64>,
+    last_probe_at: DateTime<Utc>,
+}
+
+impl ServiceHealthEntry {
+    #[cfg(any(test, feature = "test-fixtures"))]
+    fn from_public(health: ServiceHealth) -> Self {
+        let model = ServiceModelInternal::from_status(health.status);
+        let last_probe_at = health.last_seen;
+        Self {
+            health,
+            auth_refusal: None,
+            registry_defect: None,
+            model,
+            endpoint: None,
+            tool_count: None,
+            last_probe_at,
+        }
+    }
+
+    fn from_model(
+        model: ServiceModelInternal,
+        last_seen: DateTime<Utc>,
+        last_error: Option<ProbeError>,
+        endpoint: Option<String>,
+        tool_count: Option<i64>,
+        last_probe_at: DateTime<Utc>,
+    ) -> Self {
+        let (last_error, auth_refusal, registry_defect) = match last_error {
+            Some(error) => (
+                Some(error.message),
+                error.auth_refusal,
+                error.registry_defect,
+            ),
+            None => (None, None, None),
+        };
+        Self {
+            health: ServiceHealth {
+                status: model.state.project().into(),
+                last_seen,
+                last_error,
+            },
+            auth_refusal,
+            registry_defect,
+            model,
+            endpoint,
+            tool_count,
+            last_probe_at,
+        }
+    }
+}
+
+type HealthStateInternal = gents_protocol::tool_service_health::ToolServiceHealthState;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ServiceModelInternal {
+    state: HealthStateInternal,
+    failure_count: u32,
+    backoff_until: Option<DateTime<Utc>>,
+}
+
+impl ServiceModelInternal {
+    fn initial() -> Self {
+        Self {
+            state: HealthStateInternal::Healthy,
+            failure_count: 0,
+            backoff_until: None,
+        }
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    fn from_status(status: HealthStatus) -> Self {
+        Self {
+            state: match status {
+                HealthStatus::Healthy => HealthStateInternal::Healthy,
+                HealthStatus::Stale => HealthStateInternal::Degraded,
+                HealthStatus::Unreachable => HealthStateInternal::Evicted,
+            },
+            failure_count: 0,
+            backoff_until: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProbeEvent {
+    ProbeSuccess { stale: bool },
+    ProbeFail,
+    BackoffExpiry,
+    RegistryAbsent,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct MCPServiceHealthSnapshot {
+    pub service_id: String,
+    pub endpoint: Option<String>,
+    pub status: String,
+    pub tool_count: Option<i64>,
+    pub failure_count: u32,
+    pub k_max: u32,
+    pub backoff_until: Option<DateTime<Utc>>,
+    pub last_probe_at: DateTime<Utc>,
+    pub last_seen: DateTime<Utc>,
+    pub last_error: Option<String>,
+    #[serde(skip)]
+    pub auth_refusal: Option<McpAuthRefusal>,
+    #[serde(skip)]
+    pub registry_defect: Option<McpEndpointDefect>,
+}
+
+#[derive(Clone)]
+pub struct ServiceHealthMap {
+    inner: Arc<RwLock<RapidHashMap<String, ServiceHealthEntry>>>,
+    /// A failed or cancelled write has an ambiguous outcome. Removing the last
+    /// confirmed snapshot before awaiting it forces the next publish to name
+    /// every field. This belongs to the same owner as the live observations.
+    persisted: Arc<nuclei::sync::Mutex<RapidHashMap<(String, String), MCPServiceHealthSnapshot>>>,
+}
+
+impl ServiceHealthMap {
+    pub fn new() -> Self {
+        Self {
+            inner: Arc::new(RwLock::new(RapidHashMap::new())),
+            persisted: Arc::new(nuclei::sync::Mutex::new(RapidHashMap::new())),
+        }
+    }
+
+    pub async fn get(&self, service_id: &str) -> Option<ServiceHealth> {
+        self.inner
+            .read()
+            .await
+            .get(service_id)
+            .map(|entry| entry.health.clone())
+    }
+
+    pub async fn snapshot(&self) -> RapidHashMap<String, ServiceHealth> {
+        self.inner
+            .read()
+            .await
+            .iter()
+            .map(|(service_id, entry)| (service_id.clone(), entry.health.clone()))
+            .collect()
+    }
+
+    pub async fn snapshot_full(&self, k_max: u32) -> Vec<MCPServiceHealthSnapshot> {
+        let k_max = k_max.max(1);
+        self.inner
+            .read()
+            .await
+            .iter()
+            .map(|(service_id, entry)| MCPServiceHealthSnapshot {
+                service_id: service_id.clone(),
+                endpoint: entry.endpoint.clone(),
+                status: entry.model.state.as_str().to_string(),
+                tool_count: entry.tool_count,
+                failure_count: entry.model.failure_count,
+                k_max,
+                backoff_until: entry.model.backoff_until,
+                last_probe_at: entry.last_probe_at,
+                last_seen: entry.health.last_seen,
+                last_error: entry.health.last_error.clone(),
+                auth_refusal: entry.auth_refusal.clone(),
+                registry_defect: entry.registry_defect,
+            })
+            .collect()
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    async fn set(&self, service_id: String, health: ServiceHealth) {
+        self.inner
+            .write()
+            .await
+            .insert(service_id, ServiceHealthEntry::from_public(health));
+    }
+
+    async fn get_entry(&self, service_id: &str) -> Option<ServiceHealthEntry> {
+        self.inner.read().await.get(service_id).cloned()
+    }
+
+    async fn set_entry(&self, service_id: String, entry: ServiceHealthEntry) {
+        self.inner.write().await.insert(service_id, entry);
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub async fn set_for_test(&self, service_id: impl Into<String>, health: ServiceHealth) {
+        self.set(service_id.into(), health).await;
+    }
+
+    async fn retain_services(
+        &self,
+        service_ids: &RapidHashSet<String>,
+        now: DateTime<Utc>,
+        options: &HealthCheckerOptions,
+    ) {
+        self.inner.write().await.retain(|service_id, entry| {
+            service_ids.contains(service_id)
+                || step_service(
+                    entry.model.clone(),
+                    ProbeEvent::RegistryAbsent,
+                    now,
+                    options,
+                )
+                .is_some()
+        });
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+#[derive(Clone, Copy)]
+pub struct HealthPersistenceContext<'a> {
+    pub node: &'a Arc<EmbeddedNode>,
+    pub node_did: &'a str,
+}
+
+#[cfg(feature = "embedded-node")]
+impl HealthPersistenceContext<'_> {
+    fn runtime_access(&self) -> Result<gents_store::config_client::ConfigAccess> {
+        anyhow::ensure!(
+            self.node.node_identity_did() == Some(self.node_did),
+            "health persistence requires the configured runtime identity"
+        );
+        Ok(gents_store::config_client::ConfigAccess::local_as(
+            self.node.clone(),
+            identity::Did::new(self.node_did)?,
+        ))
+    }
+}
+
+impl Default for ServiceHealthMap {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct McpHealthCheckService {
+    pub service_id: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::mcp::registry::null_as_empty_string"
+    )]
+    pub hostname: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::mcp::registry::null_as_empty_string"
+    )]
+    pub tailscale_ip: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::mcp::registry::null_as_empty_string"
+    )]
+    pub lan_ip: String,
+    pub mcp_port: Option<u16>,
+    #[serde(
+        default,
+        deserialize_with = "crate::mcp::registry::null_as_empty_string"
+    )]
+    pub mcp_path: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::mcp::registry::null_as_empty_string"
+    )]
+    pub endpoint_url: String,
+    #[serde(default, deserialize_with = "crate::mcp::registry::null_as_default")]
+    pub send_node_did: bool,
+}
+
+impl From<gents_documents::ToolServiceRegistry> for McpHealthCheckService {
+    fn from(service: gents_documents::ToolServiceRegistry) -> Self {
+        Self {
+            service_id: service.service_id,
+            hostname: service.hostname.unwrap_or_default(),
+            tailscale_ip: service.tailscale_ip.unwrap_or_default(),
+            lan_ip: service.lan_ip.unwrap_or_default(),
+            mcp_port: service.mcp_port.and_then(|port| u16::try_from(port).ok()),
+            mcp_path: service.mcp_path.unwrap_or_default(),
+            endpoint_url: service.endpoint_url.unwrap_or_default(),
+            send_node_did: service.send_node_did,
+        }
+    }
+}
+
+impl McpHealthCheckService {
+    /// The one place a registry entry becomes a connectable URL. A configured
+    /// `endpoint_url` wins and is canonicalised; otherwise the address fields
+    /// select a plain-HTTP endpoint as before. Errors are registry defects.
+    pub fn endpoint(
+        &self,
+        local_hostname: &str,
+        local_subnet: Option<&str>,
+    ) -> std::result::Result<String, McpEndpointDefect> {
+        if !self.endpoint_url.trim().is_empty() {
+            return gents_documents::ToolServiceRegistry::parse_endpoint_url(&self.endpoint_url)
+                .map(String::from)
+                .map_err(|_| McpEndpointDefect::InvalidEndpointUrl);
+        }
+        let Some(mcp_port) = self.mcp_port.filter(|port| *port != 0) else {
+            return Err(McpEndpointDefect::MissingMcpPort);
+        };
+        if self.hostname.is_empty() && self.tailscale_ip.is_empty() && self.lan_ip.is_empty() {
+            return Err(McpEndpointDefect::MissingAddressFields);
+        }
+        Ok(resolve_mcp_url(
+            &self.hostname,
+            &self.tailscale_ip,
+            &self.lan_ip,
+            mcp_port,
+            &self.mcp_path,
+            local_hostname,
+            local_subnet,
+        ))
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+pub struct HealthCheckerRuntime {
+    pub node: Arc<EmbeddedNode>,
+    pub node_did: String,
+    pub mcp_pool: McpPool,
+    pub health_map: ServiceHealthMap,
+    pub local_hostname: String,
+    pub local_subnet: Option<String>,
+    pub options: HealthCheckerOptions,
+}
+
+#[cfg(feature = "embedded-node")]
+impl HealthCheckerRuntime {
+    fn scope(&self) -> HealthCycleScope<'_> {
+        HealthCycleScope {
+            mcp_pool: &self.mcp_pool,
+            health_map: &self.health_map,
+            local: LocalNetwork {
+                hostname: &self.local_hostname,
+                subnet: self.local_subnet.as_deref(),
+            },
+            options: &self.options,
+        }
+    }
+
+    async fn run_cycle(&self, cancel: &CancellationToken) -> Result<()> {
+        run_health_check_with_cancel(
+            self.node.as_ref(),
+            self.scope(),
+            Some(HealthPersistenceContext {
+                node: &self.node,
+                node_did: self.node_did.as_str(),
+            }),
+            Some(cancel),
+        )
+        .await
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct LocalNetwork<'a> {
+    pub hostname: &'a str,
+    pub subnet: Option<&'a str>,
+}
+
+#[derive(Clone, Copy)]
+pub struct HealthCycleScope<'a> {
+    pub mcp_pool: &'a McpPool,
+    pub health_map: &'a ServiceHealthMap,
+    pub local: LocalNetwork<'a>,
+    pub options: &'a HealthCheckerOptions,
+}
+
+#[cfg(feature = "embedded-node")]
+pub fn spawn_health_checker(
+    runtime: HealthCheckerRuntime,
+    cancel: CancellationToken,
+) -> nuclei::Task<()> {
+    nuclei::spawn(async move {
+        if let Err(error) = runtime.run_cycle(&cancel).await {
+            tracing::warn!(error = %error, "initial health check cycle failed");
+        }
+
+        let mut ticker = nuclei::time::interval(runtime.options.cycle_interval);
+        ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
+        ticker.tick().await;
+
+        loop {
+            nuclei::select! {
+                _ = cancel.cancelled() => {
+                    tracing::debug!("health checker cancelled");
+                    return;
+                }
+                _ = ticker.tick() => {
+                    if let Err(error) = runtime.run_cycle(&cancel).await {
+                        tracing::warn!(error = %error, "health check cycle failed");
+                    }
+                }
+            }
+        }
+    })
+}
+
+#[cfg(all(test, feature = "embedded-node"))]
+async fn run_health_check(
+    node: &EmbeddedNode,
+    scope: HealthCycleScope<'_>,
+    persistence: Option<HealthPersistenceContext<'_>>,
+) -> Result<()> {
+    run_health_check_with_cancel(node, scope, persistence, None).await
+}
+
+#[cfg(feature = "embedded-node")]
+async fn run_health_check_with_cancel(
+    node: &EmbeddedNode,
+    scope: HealthCycleScope<'_>,
+    persistence: Option<HealthPersistenceContext<'_>>,
+    cancel: Option<&CancellationToken>,
+) -> Result<()> {
+    if cancel.is_some_and(CancellationToken::is_cancelled) {
+        return Ok(());
+    }
+    let context = persistence
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("registry health checks require a node scope"))?;
+    anyhow::ensure!(
+        std::ptr::eq(context.node.as_ref(), node),
+        "health registry node does not match persistence"
+    );
+    let owner = context.node_did;
+    let services =
+        crate::mcp::registry::configured_mcp_services_on(&context.runtime_access()?, owner)
+            .await?
+            .into_iter()
+            .filter(|service| service.enabled)
+            .map(McpHealthCheckService::from)
+            .collect();
+    let mcp_pool = scope.mcp_pool.for_agent(owner);
+
+    run_health_check_cycle_with_cancel(
+        services,
+        Utc::now(),
+        HealthCycleScope {
+            mcp_pool: &mcp_pool,
+            ..scope
+        },
+        persistence,
+        persistence.as_ref().map(|context| context.node_did),
+        cancel,
+    )
+    .await
+}
+
+#[cfg(feature = "embedded-node")]
+pub async fn run_health_check_cycle(
+    services: Vec<McpHealthCheckService>,
+    now: DateTime<Utc>,
+    scope: HealthCycleScope<'_>,
+    persistence: Option<HealthPersistenceContext<'_>>,
+) -> Result<()> {
+    run_health_check_cycle_with_cancel(
+        services,
+        now,
+        scope,
+        persistence,
+        persistence.as_ref().map(|context| context.node_did),
+        None,
+    )
+    .await
+}
+
+/// A client probe sends its authenticated caller DID only when the service
+/// opts in; the client never substitutes a runtime's Node identity.
+pub async fn run_health_check_cycle_for_actor(
+    services: Vec<McpHealthCheckService>,
+    now: DateTime<Utc>,
+    scope: HealthCycleScope<'_>,
+    actor: &str,
+) -> Result<()> {
+    identity::Did::new(actor)?;
+    run_health_check_cycle_with_cancel(
+        services,
+        now,
+        scope,
+        #[cfg(feature = "embedded-node")]
+        None,
+        Some(actor),
+        None,
+    )
+    .await
+}
+
+/// Cancelling a remote observation is not evidence of a failed service. Persisted
+/// observations already being written drain through their existing owner.
+async fn run_health_check_cycle_with_cancel(
+    services: Vec<McpHealthCheckService>,
+    now: DateTime<Utc>,
+    scope: HealthCycleScope<'_>,
+    #[cfg(feature = "embedded-node")] persistence: Option<HealthPersistenceContext<'_>>,
+    outbound_actor: Option<&str>,
+    cancel: Option<&CancellationToken>,
+) -> Result<()> {
+    let HealthCycleScope {
+        mcp_pool,
+        health_map,
+        local,
+        options,
+    } = scope;
+    let mut online_service_ids = RapidHashSet::new();
+
+    for service in services {
+        if cancel.is_some_and(CancellationToken::is_cancelled) {
+            return Ok(());
+        }
+        #[cfg(feature = "embedded-node")]
+        let service = if let Some(context) = persistence.as_ref() {
+            let current = crate::mcp::registry::configured_mcp_service_on(
+                &context.runtime_access()?,
+                context.node_did,
+                &service.service_id,
+            )
+            .await?;
+            match current.filter(|service| service.enabled) {
+                Some(service) => McpHealthCheckService::from(service),
+                None => continue,
+            }
+        } else {
+            service
+        };
+        let service_id = service.service_id.clone();
+        online_service_ids.insert(service_id.clone());
+
+        let previous = health_map.get_entry(&service_id).await;
+        let previous_model = previous
+            .as_ref()
+            .map(|entry| entry.model.clone())
+            .unwrap_or_else(ServiceModelInternal::initial);
+        let observed_at = previous.as_ref().map(|entry| entry.health.last_seen);
+        let previous_last_seen = observed_at.unwrap_or(now);
+        let previous_endpoint = previous.as_ref().and_then(|entry| entry.endpoint.clone());
+        let previous_tool_count = previous.as_ref().and_then(|entry| entry.tool_count);
+
+        if backoff_is_active(&previous_model, now, options) {
+            continue;
+        }
+        let previous_model = step_service(previous_model, ProbeEvent::BackoffExpiry, now, options)
+            .expect("backoffExpiry must preserve the service model");
+
+        let endpoint = match service.endpoint(local.hostname, local.subnet) {
+            Ok(endpoint) => endpoint,
+            Err(error) => {
+                apply_probe_failure(
+                    mcp_pool,
+                    health_map,
+                    ProbeFailure {
+                        service_id: &service_id,
+                        previous_model,
+                        previous_last_seen,
+                        endpoint: previous_endpoint,
+                        tool_count: previous_tool_count,
+                        error: error.to_string(),
+                        auth_refusal: None,
+                        registry_defect: Some(error),
+                    },
+                    now,
+                    options,
+                )
+                .await;
+                continue;
+            }
+        };
+
+        // External premise: no writer refreshes `ToolServiceRegistry.updated_at`
+        // after its create stamp, so the configuration document carries no
+        // liveness. A probe's freshness is the age of this node's last
+        // observation; an unobserved service has no age and is not stale.
+        let is_stale = observed_at
+            .and_then(|observed_at| now.signed_duration_since(observed_at).to_std().ok())
+            .is_some_and(|age| age > options.staleness_threshold);
+
+        #[cfg(feature = "embedded-node")]
+        if let Some(context) = persistence.as_ref() {
+            let current = crate::mcp::registry::configured_mcp_service_on(
+                &context.runtime_access()?,
+                context.node_did,
+                &service_id,
+            )
+            .await?;
+            let Some(current) = current.filter(|service| service.enabled) else {
+                online_service_ids.remove(&service_id);
+                continue;
+            };
+            anyhow::ensure!(
+                McpHealthCheckService::from(current) == service,
+                "MCP service route changed before health observation"
+            );
+        }
+
+        let outbound_actor = if service.send_node_did {
+            Some(
+                outbound_actor
+                    .context("identity-aware MCP probe requires its authenticated actor")?,
+            )
+        } else {
+            None
+        };
+        let cancellation = cancel.cloned().unwrap_or_default();
+        let Some(probe_result) = cancellation
+            .run_until_cancelled(nuclei::time::timeout(
+                options.probe_timeout,
+                mcp_pool.list_tools_with_node_did(&service_id, &endpoint, outbound_actor),
+            ))
+            .await
+        else {
+            return Ok(());
+        };
+        if cancellation.is_cancelled() {
+            return Ok(());
+        }
+        match probe_result {
+            Ok(Ok(tools)) => {
+                let next_model = step_service(
+                    previous_model,
+                    ProbeEvent::ProbeSuccess { stale: is_stale },
+                    now,
+                    options,
+                )
+                .expect("probeSuccess must preserve the service model");
+                let tool_count = Some(tools.tools.len() as i64);
+                health_map
+                    .set_entry(
+                        service_id.clone(),
+                        ServiceHealthEntry::from_model(
+                            next_model,
+                            now,
+                            None,
+                            Some(endpoint.clone()),
+                            tool_count,
+                            now,
+                        ),
+                    )
+                    .await;
+            }
+            Ok(Err(error)) => {
+                tracing::warn!(
+                    service_id = %service_id,
+                    endpoint = %endpoint,
+                    error = %error,
+                    "MCP health probe failed"
+                );
+                apply_probe_failure(
+                    mcp_pool,
+                    health_map,
+                    ProbeFailure {
+                        service_id: &service_id,
+                        previous_model,
+                        previous_last_seen,
+                        endpoint: Some(endpoint.clone()),
+                        tool_count: previous_tool_count,
+                        error: error.to_string(),
+                        auth_refusal: auth_refusal_of(&error),
+                        registry_defect: None,
+                    },
+                    now,
+                    options,
+                )
+                .await;
+            }
+            Err(_) => {
+                tracing::warn!(
+                    service_id = %service_id,
+                    endpoint = %endpoint,
+                    "MCP health probe timed out"
+                );
+                apply_probe_failure(
+                    mcp_pool,
+                    health_map,
+                    ProbeFailure {
+                        service_id: &service_id,
+                        previous_model,
+                        previous_last_seen,
+                        endpoint: Some(endpoint.clone()),
+                        tool_count: previous_tool_count,
+                        error: "probe timed out".to_string(),
+                        auth_refusal: None,
+                        registry_defect: None,
+                    },
+                    now,
+                    options,
+                )
+                .await;
+            }
+        }
+    }
+
+    if cancel.is_some_and(CancellationToken::is_cancelled) {
+        return Ok(());
+    }
+    health_map
+        .retain_services(&online_service_ids, now, options)
+        .await;
+
+    #[cfg(feature = "embedded-node")]
+    if let Some(persistence) = persistence {
+        let snapshot = health_map.snapshot_full(options.failure_threshold_k).await;
+        persist_health_snapshot(&persistence, health_map, &snapshot, now).await;
+        if cancel.is_some_and(CancellationToken::is_cancelled) {
+            return Ok(());
+        }
+        match load_persisted_service_ids(&persistence).await {
+            Ok(persisted_ids) => {
+                for service_id in persisted_ids
+                    .difference(&online_service_ids)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                {
+                    if cancel.is_some_and(CancellationToken::is_cancelled) {
+                        break;
+                    }
+                    delete_persisted_health_state(&persistence, &service_id).await;
+                }
+            }
+            Err(error) => {
+                tracing::warn!(
+                    error = %error,
+                    "failed to load persisted ToolServiceHealthState rows for stale-row reconciliation",
+                );
+            }
+        }
+    }
+
+    Ok(())
+}
+
+struct ProbeFailure<'a> {
+    service_id: &'a str,
+    previous_model: ServiceModelInternal,
+    previous_last_seen: DateTime<Utc>,
+    endpoint: Option<String>,
+    tool_count: Option<i64>,
+    error: String,
+    auth_refusal: Option<McpAuthRefusal>,
+    registry_defect: Option<McpEndpointDefect>,
+}
+
+async fn apply_probe_failure(
+    mcp_pool: &McpPool,
+    health_map: &ServiceHealthMap,
+    failure: ProbeFailure<'_>,
+    now: DateTime<Utc>,
+    options: &HealthCheckerOptions,
+) {
+    let ProbeFailure {
+        service_id,
+        previous_model,
+        previous_last_seen,
+        endpoint,
+        tool_count,
+        error,
+        auth_refusal,
+        registry_defect,
+    } = failure;
+    let next_model = step_service(previous_model, ProbeEvent::ProbeFail, now, options)
+        .expect("probeFail must preserve the service model");
+    if next_model.state == HealthStateInternal::Evicted {
+        mcp_pool.remove(service_id).await;
+    }
+    health_map
+        .set_entry(
+            service_id.to_string(),
+            ServiceHealthEntry::from_model(
+                next_model,
+                previous_last_seen,
+                Some(ProbeError {
+                    message: error,
+                    auth_refusal,
+                    registry_defect,
+                }),
+                endpoint,
+                tool_count,
+                now,
+            ),
+        )
+        .await;
+}
+
+fn step_service(
+    prev: ServiceModelInternal,
+    event: ProbeEvent,
+    now: DateTime<Utc>,
+    options: &HealthCheckerOptions,
+) -> Option<ServiceModelInternal> {
+    match event {
+        ProbeEvent::RegistryAbsent => None,
+        ProbeEvent::BackoffExpiry => {
+            let mut next = prev;
+            if next.state == HealthStateInternal::Evicted {
+                next.state = HealthStateInternal::Reconnecting;
+                next.backoff_until = None;
+            }
+            Some(next)
+        }
+        ProbeEvent::ProbeSuccess { stale } => Some(ServiceModelInternal {
+            state: if stale {
+                HealthStateInternal::Degraded
+            } else {
+                HealthStateInternal::Healthy
+            },
+            failure_count: 0,
+            backoff_until: None,
+        }),
+        ProbeEvent::ProbeFail => {
+            let failure_count = prev.failure_count.saturating_add(1);
+            let threshold = failure_threshold_k(options);
+            let state = if failure_count >= threshold {
+                HealthStateInternal::Evicted
+            } else {
+                HealthStateInternal::Degraded
+            };
+            let backoff_until = (state == HealthStateInternal::Evicted).then(|| {
+                let attempts = failure_count.saturating_sub(threshold);
+                now_plus_duration(now, backoff_duration(attempts, options))
+            });
+            Some(ServiceModelInternal {
+                state,
+                failure_count,
+                backoff_until,
+            })
+        }
+    }
+}
+
+fn backoff_is_active(
+    model: &ServiceModelInternal,
+    now: DateTime<Utc>,
+    options: &HealthCheckerOptions,
+) -> bool {
+    model.failure_count >= failure_threshold_k(options)
+        && model
+            .backoff_until
+            .map(|backoff_until| now < backoff_until)
+            .unwrap_or(false)
+}
+
+fn backoff_duration(attempts: u32, options: &HealthCheckerOptions) -> Duration {
+    let multiplier = 1u32.checked_shl(attempts).unwrap_or(u32::MAX);
+    options
+        .backoff_initial
+        .saturating_mul(multiplier)
+        .min(options.backoff_max)
+}
+
+fn failure_threshold_k(options: &HealthCheckerOptions) -> u32 {
+    options.failure_threshold_k.max(1)
+}
+
+fn now_plus_duration(now: DateTime<Utc>, duration: Duration) -> DateTime<Utc> {
+    chrono::Duration::from_std(duration)
+        .ok()
+        .and_then(|duration| now.checked_add_signed(duration))
+        .unwrap_or(now)
+}
+
+/// External premise: an MCP health probe fails with transport and OS errors
+/// (net::http, std::io) recorded as text in the health row; their kind
+/// survives only in that wording.
+fn classify_last_error(error: &str) -> &'static str {
+    let lower = error.to_lowercase();
+    if lower.contains("timed out") || lower.contains("timeout") {
+        "timeout"
+    } else if lower.contains("refused") {
+        "connection_refused"
+    } else if lower.contains("no route") || lower.contains("unreachable") {
+        "network_unreachable"
+    } else if lower.contains("stream closed") || lower.contains("eof") {
+        "stream_closed"
+    } else {
+        "other"
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+async fn persist_health_snapshot(
+    persistence: &HealthPersistenceContext<'_>,
+    health_map: &ServiceHealthMap,
+    snapshot: &[MCPServiceHealthSnapshot],
+    now: DateTime<Utc>,
+) {
+    let mut persisted = health_map.persisted.lock().await;
+    let service_ids: RapidHashSet<_> = snapshot.iter().map(|row| row.service_id.as_str()).collect();
+    persisted.retain(|(node_did, service_id), _| {
+        node_did != persistence.node_did || service_ids.contains(service_id.as_str())
+    });
+    for entry in snapshot {
+        let key = (persistence.node_did.to_owned(), entry.service_id.clone());
+        if persisted.get(&key) == Some(entry) {
+            continue;
+        }
+        let previous = persisted.remove(&key);
+        if let Err(error) =
+            upsert_persisted_health_state(persistence, previous.as_ref(), entry, now).await
+        {
+            tracing::warn!(
+                service_id = %entry.service_id,
+                error = %error,
+                "failed to persist ToolServiceHealthState",
+            );
+        } else {
+            persisted.insert(key, entry.clone());
+        }
+    }
+}
+
+fn persisted_health_fields(
+    entry: &MCPServiceHealthSnapshot,
+) -> serde_json::Map<String, serde_json::Value> {
+    serde_json::json!({
+        "endpoint": entry.endpoint.as_deref().unwrap_or(""),
+        "status": entry.status,
+        "tool_count": entry.tool_count,
+        "failure_count": entry.failure_count,
+        "k_max": entry.k_max,
+        "backoff_until": entry.backoff_until,
+        "last_probe_at": entry.last_probe_at,
+        "last_seen": entry.last_seen,
+        "last_error_class": entry
+            .auth_refusal
+            .as_ref()
+            .map(McpAuthRefusal::class)
+            .or_else(|| entry.registry_defect.map(|_| "registry_invalid"))
+            .or_else(|| entry.last_error.as_deref().map(classify_last_error)),
+        "last_error_message": entry.last_error,
+    })
+    .as_object()
+    .expect("health fields are an object")
+    .clone()
+}
+
+#[cfg(feature = "embedded-node")]
+async fn upsert_persisted_health_state(
+    persistence: &HealthPersistenceContext<'_>,
+    previous: Option<&MCPServiceHealthSnapshot>,
+    entry: &MCPServiceHealthSnapshot,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let actor = identity::Did::new(persistence.node_did)?;
+    let service_id = escape_graphql_string(&entry.service_id);
+    let node_did = escape_graphql_string(persistence.node_did);
+    let mut fields = persisted_health_fields(entry);
+    // `updated_at` moves on every write, so an unchanged row is skipped here;
+    // DefraDB writes no block for the other fields an update leaves unchanged.
+    if previous.map(persisted_health_fields).as_ref() == Some(&fields) {
+        return Ok(());
+    }
+    fields.insert("updated_at".into(), serde_json::json!(now));
+    let update =
+        gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Object(fields.clone()))?;
+    fields.insert("service_id".into(), serde_json::json!(entry.service_id));
+    fields.insert("node_did".into(), serde_json::json!(persistence.node_did));
+    let add = gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Object(fields))?;
+    let mutation = format!(
+        r#"mutation {{
+            upsert_ToolServiceHealthState(
+                filter: {{ service_id: {{ _eq: "{service_id}" }}, node_did: {{ _eq: "{node_did}" }} }},
+                add: {add},
+                update: {update}
+            ) {{ _docID }}
+        }}"#,
+    );
+    let access = persistence.runtime_access()?;
+    access.transact_write("health_checker.upsert_service_state", |txn| {
+        let mutation = &mutation;
+        let service_id = &service_id;
+        let node_did = &node_did;
+        let actor = &actor;
+        Box::pin(async move {
+            let response = txn.execute(&format!(
+                r#"{{ ToolServiceHealthState(filter: {{service_id: {{_eq: "{service_id}"}}, node_did: {{_eq: "{node_did}"}}}}, limit: 2) {{_docID}} }}"#
+            )).await?;
+            let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "ToolServiceHealthState");
+            anyhow::ensure!(rows.len() <= 1, "ToolServiceHealthState is ambiguous");
+            if let Some(row) = rows.first() {
+                let doc = row["_docID"].as_str().context("ToolServiceHealthState has no document ID")?.to_owned();
+                let owners = txn.document_owners("ToolServiceHealthState", &[doc]).await?;
+                anyhow::ensure!(owners.len() == 1 && owners[0].visible && owners[0].owner.as_ref() == Some(actor),
+                    "ToolServiceHealthState has no matching native runtime owner");
+            }
+            let response = txn.execute(mutation).await?;
+            let doc = gents_protocol::graphql::extract_mutation_doc_id(&response, "ToolServiceHealthState")?;
+            if rows.is_empty() {
+                gents_documents::publish_node_child_in_txn(
+                    txn, "ToolServiceHealthState", &doc, actor.as_str(),
+                ).await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+    }).await
+}
+
+#[cfg(feature = "embedded-node")]
+async fn delete_persisted_health_state(
+    persistence: &HealthPersistenceContext<'_>,
+    service_id: &str,
+) {
+    let escaped_service = escape_graphql_string(service_id);
+    let escaped_agent = escape_graphql_string(persistence.node_did);
+    let mutation = format!(
+        r#"mutation {{
+            delete_ToolServiceHealthState(
+                filter: {{ _and: [
+                    {{ service_id: {{ _eq: "{escaped_service}" }} }},
+                    {{ node_did: {{ _eq: "{escaped_agent}" }} }}
+                ] }}
+            ) {{ _docID }}
+        }}"#
+    );
+    let resp = match persistence.runtime_access() {
+        Ok(access) => access
+            .write("health_checker.delete_stale_service_state", &mutation)
+            .await
+            .map_err(anyhow::Error::from),
+        Err(error) => Err(error),
+    };
+    if let Err(error) = resp {
+        tracing::warn!(
+            service_id = %service_id,
+            error = %error,
+            "failed to delete stale ToolServiceHealthState row",
+        );
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+async fn load_persisted_service_ids(
+    persistence: &HealthPersistenceContext<'_>,
+) -> Result<RapidHashSet<String>> {
+    let node_did = escape_graphql_string(persistence.node_did);
+    let query = format!(
+        r#"{{
+            ToolServiceHealthState(
+                filter: {{ node_did: {{ _eq: "{node_did}" }} }}
+            ) {{
+                service_id
+            }}
+        }}"#
+    );
+    let resp = persistence.runtime_access()?.execute(&query).await?;
+    let raw = resp
+        .get("data")
+        .and_then(|data| data.get("ToolServiceHealthState"))
+        .and_then(|value| value.as_array())
+        .cloned()
+        .unwrap_or_default();
+    Ok(raw
+        .into_iter()
+        .filter_map(|value| {
+            value
+                .get("service_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod registry_parsing_tests {
+    use super::McpHealthCheckService;
+    use serde_json::json;
+
+    #[test]
+    fn tolerates_null_address_fields() {
+        let raw = json!({
+            "service_id": "observability-mcp",
+            "hostname": null,
+            "tailscale_ip": null,
+            "lan_ip": null,
+            "mcp_port": 9201,
+            "mcp_path": null,
+            "send_node_did": null,
+        });
+
+        let entry: McpHealthCheckService =
+            serde_json::from_value(raw).expect("null address fields must parse");
+
+        assert_eq!(entry.service_id, "observability-mcp");
+        assert_eq!(entry.hostname, "");
+        assert_eq!(entry.tailscale_ip, "");
+        assert_eq!(entry.lan_ip, "");
+        assert_eq!(entry.mcp_port, Some(9201));
+        assert!(!entry.send_node_did);
+    }
+
+    #[test]
+    fn tolerates_null_array_from_health_query() {
+        let raw = json!([
+            {
+                "service_id": "s1",
+                "hostname": "studio-1",
+                "tailscale_ip": "100.69.4.79",
+                "lan_ip": null,
+                "mcp_port": 9201,
+                "mcp_path": "/mcp"
+            }
+        ]);
+
+        let entries: Vec<McpHealthCheckService> =
+            serde_json::from_value(raw).expect("null lan_ip must not fail the batch parse");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].lan_ip, "");
+        assert_eq!(entries[0].tailscale_ip, "100.69.4.79");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Duration as ChronoDuration;
+    #[cfg(feature = "embedded-node")]
+    use defra_node::Node as EmbeddedNode;
+    use gents_protocol::mcp::ListToolsResult;
+    use gents_store::node_scope::ContextCalls as _;
+    use serde_json::Value;
+    use std::sync::Arc;
+
+    use super::{
+        run_health_check, run_health_check_cycle, step_service, HealthCheckerOptions,
+        HealthCycleScope, HealthPersistenceContext, HealthStateInternal, LocalNetwork,
+        McpAuthRefusal, McpHealthCheckService, ProbeEvent, ServiceHealth, ServiceHealthMap,
+        ServiceModelInternal,
+    };
+    use crate::mcp::pool::McpPool;
+    use gents_store::config_client::ConfigAccess;
+    use gents_store::identity::NodeIdentity;
+
+    async fn mcp_test_node() -> (
+        gents_store::test_support::TestStore,
+        gents_store::identity::KeyIdentity,
+    ) {
+        let db = gents_store::test_support::TestStore::start(
+            "mcp-node",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let node = db.node.clone();
+        let runtime = gents_store::test_support::held_runtime_identity(db.node_identity.did());
+        let access =
+            ConfigAccess::local_as(node.clone(), identity::Did::new(runtime.did()).unwrap());
+        let did = gents_store::graphql::escape_graphql_string(runtime.did());
+        access
+            .write(
+                "test.mcp.node",
+                &format!(r#"mutation {{ create_Node(input: {{node_did: "{did}"}}) {{_docID}} }}"#),
+            )
+            .await
+            .unwrap();
+        (db, runtime)
+    }
+
+    async fn mcp_seed_registry_service(
+        node: &Arc<defra_node::Node>,
+        service_id: &str,
+        hostname: &str,
+        port: u16,
+    ) {
+        use gents_documents::{
+            apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan,
+        };
+        let did = node.node_identity_did().unwrap();
+        let access = ConfigAccess::local_as(node.clone(), identity::Did::new(did).unwrap());
+        let value = serde_json::json!({"node_did":did,"service_id":service_id,"display_name":service_id,"description":format!("test service {service_id}"),"hostname":hostname,"mcp_port":port,"mcp_path":"/mcp","enabled":true});
+        let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::ToolServiceRegistry,
+            add: value.clone(),
+            update: value,
+        }])
+        .unwrap();
+        access
+            .transact_write("test.mcp.service", |txn| {
+                let plan = &plan;
+                Box::pin(async move {
+                    apply_desired_state_plan(
+                        txn,
+                        plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+    }
+
+    #[nuclei::test]
+    async fn service_health_publication_preserves_native_ownership_and_revocation(
+    ) -> anyhow::Result<()> {
+        use anyhow::Context;
+        use gents_store::config_client::{GraphqlEndpoint, NodePermission};
+        use gents_store::identity::NodeIdentity;
+
+        let dir = tempfile::tempdir()?;
+        let user =
+            gents_store::identity::KeyIdentity::load_or_create(dir.path().join("user"), None)?;
+        let runtime =
+            gents_store::identity::KeyIdentity::load_or_create(dir.path().join("runtime"), None)?;
+        let agent =
+            gents_store::identity::KeyIdentity::load_or_create(dir.path().join("agent"), None)?;
+        let sibling =
+            gents_store::identity::KeyIdentity::load_or_create(dir.path().join("sibling"), None)?;
+        let outsider =
+            gents_store::identity::KeyIdentity::load_or_create(dir.path().join("outsider"), None)?;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let address = listener.local_addr()?;
+        let node = Arc::new(
+            EmbeddedNode::builder()
+                .with_node_identity_did(runtime.did())
+                .with_node_acp_enabled()
+                .with_http(defra_node::HttpConfig::with_listener(listener)?)
+                .with_storage_backend(defra_node::StorageBackend::Regolith)
+                .data_path(dir.path().join("node"))
+                .build()
+                .await?,
+        );
+        node.add_dac_policy_with_counter_as(
+            &defra_core::RequestContext::default().with_identity(Some(runtime.did().to_owned())),
+            gents_protocol::schemas::AGENT_OWNERSHIP_POLICY,
+            0,
+        )
+        .await?;
+        node.add_collection(
+            &gents_protocol::schemas::HomePolicyIds::node_store()
+                .render(gents_protocol::schemas::NODE),
+        )
+        .await?;
+        node.add_collection(
+            &gents_protocol::schemas::HomePolicyIds::node_store()
+                .render(gents_protocol::schemas::TOOL_SERVICE_HEALTH_STATE),
+        )
+        .await?;
+        let access = |actor: &gents_store::identity::KeyIdentity| -> anyhow::Result<ConfigAccess> {
+            Ok(ConfigAccess::Graphql(
+                GraphqlEndpoint::as_principal(
+                    format!("http://{address}/api/v0/graphql"),
+                    actor.did(),
+                )
+                .with_client_signing_capability(actor.client_signing_capability()?)?,
+            ))
+        };
+        let user_access = access(&user)?;
+        let runtime_access =
+            ConfigAccess::local_as(node.clone(), identity::Did::new(runtime.did())?);
+        for actor in [&user, &agent, &sibling, &outsider] {
+            for permission in [
+                NodePermission::CollectionGet,
+                NodePermission::DocumentRead,
+                NodePermission::DocumentUpdate,
+                NodePermission::DacRelationAdd,
+            ] {
+                runtime_access
+                    .grant_node_permission(&identity::Did::new(actor.did())?, permission)
+                    .await?;
+            }
+        }
+        // Public relationship routes require `get-collection`, which production
+        // Users hold (`GrantSets.operatorUser`).
+        runtime_access
+            .grant_node_permission(
+                &identity::Did::new(user.did())?,
+                NodePermission::CollectionGet,
+            )
+            .await?;
+        let parent = user_access
+            .write(
+                "test.health.node",
+                &format!(
+                    r#"mutation {{ create_Node(input: {{node_did: "{}"}}) {{_docID}} }}"#,
+                    gents_store::graphql::escape_graphql_string(runtime.did()),
+                ),
+            )
+            .await?;
+        let parent = gents_protocol::graphql::extract_mutation_doc_id(&parent, "Node")?;
+        user_access
+            .add_actor_relationship(
+                "Node",
+                &parent,
+                "runtime_reader",
+                &identity::Did::new(runtime.did())?,
+            )
+            .await?;
+        let context = HealthPersistenceContext {
+            node: &node,
+            node_did: runtime.did(),
+        };
+        let now = chrono::Utc::now();
+        let entry = super::MCPServiceHealthSnapshot {
+            service_id: "service".into(),
+            endpoint: Some("http://localhost/mcp".into()),
+            status: "healthy".into(),
+            tool_count: Some(2),
+            failure_count: 0,
+            k_max: 3,
+            backoff_until: None,
+            last_probe_at: now,
+            last_seen: now,
+            last_error: None,
+            auth_refusal: None,
+            registry_defect: None,
+        };
+        super::upsert_persisted_health_state(&context, None, &entry, now).await?;
+        let visible = |response: &serde_json::Value| {
+            !gents_protocol::graphql::graphql_rows_from_response(response, "ToolServiceHealthState")
+                .is_empty()
+        };
+        let query = "{ ToolServiceHealthState { _docID status } }";
+        let user_view = user_access.execute(query).await?;
+        let doc = user_view["data"]["ToolServiceHealthState"][0]["_docID"]
+            .as_str()
+            .context("health not visible to Node owner")?;
+        let update = format!(
+            r#"mutation {{ update_ToolServiceHealthState(docID: "{}", input: {{status: "unreachable"}}) {{_docID}} }}"#,
+            gents_store::graphql::escape_graphql_string(doc)
+        );
+        let affected = |result: anyhow::Result<serde_json::Value>| {
+            result.is_ok_and(|response| {
+                gents_protocol::graphql::extract_mutation_doc_id(
+                    &response,
+                    "ToolServiceHealthState",
+                )
+                .is_ok()
+            })
+        };
+        let mut observed = std::collections::BTreeMap::<String, bool>::new();
+        observed.insert("user/read/true".to_owned(), visible(&user_view));
+        observed.insert(
+            "user/update/true".to_owned(),
+            affected(
+                user_access
+                    .write("test.health.denied", &update)
+                    .await
+                    .map_err(Into::into),
+            ),
+        );
+        observed.insert(
+            "runtime/update/true".to_owned(),
+            affected(
+                runtime_access
+                    .write("test.health.update", &update)
+                    .await
+                    .map_err(Into::into),
+            ),
+        );
+        observed.insert(
+            "agent/read/true".to_owned(),
+            visible(&access(&agent)?.execute(query).await?),
+        );
+        observed.insert(
+            "sibling/read/true".to_owned(),
+            visible(&access(&sibling)?.execute(query).await?),
+        );
+        observed.insert(
+            "outsider/update/true".to_owned(),
+            affected(
+                access(&outsider)?
+                    .write("test.health.outsider", &update)
+                    .await
+                    .map_err(Into::into),
+            ),
+        );
+        runtime_access
+            .delete_resource_relationship("ToolServiceHealthState", doc, "parent", "nodes", &parent)
+            .await?;
+        let republished = super::upsert_persisted_health_state(&context, None, &entry, now).await;
+        observed.insert("runtime/update/false".to_owned(), republished.is_ok());
+        republished?;
+        observed.insert(
+            "user/read/false".to_owned(),
+            visible(&user_access.execute(query).await?),
+        );
+        for case in gents_lean_vocab::families::household_operations_health_access::cases() {
+            let key = format!(
+                "{}/{}/{}",
+                case.input.role, case.input.permission, case.input.parented
+            );
+            let actual = *observed
+                .get(&key)
+                .with_context(|| format!("scenario never observed {:?}", case.input))?;
+            case.check(actual);
+        }
+        assert!(super::load_persisted_service_ids(&context)
+            .await?
+            .contains("service"));
+        drop(user_access);
+        drop(runtime_access);
+        node.shutdown().await?;
+        drop(node);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let address = listener.local_addr()?;
+        let restarted = Arc::new(
+            EmbeddedNode::builder()
+                .with_node_identity_did(runtime.did())
+                .with_node_acp_enabled()
+                .with_http(defra_node::HttpConfig::with_listener(listener)?)
+                .with_storage_backend(defra_node::StorageBackend::Regolith)
+                .data_path(dir.path().join("node"))
+                .build()
+                .await?,
+        );
+        let user_access = ConfigAccess::Graphql(
+            GraphqlEndpoint::as_principal(format!("http://{address}/api/v0/graphql"), user.did())
+                .with_client_signing_capability(user.client_signing_capability()?)?,
+        );
+        let context = HealthPersistenceContext {
+            node: &restarted,
+            node_did: runtime.did(),
+        };
+        assert!(super::load_persisted_service_ids(&context)
+            .await?
+            .contains("service"));
+        super::upsert_persisted_health_state(&context, None, &entry, now).await?;
+        assert!(!visible(&user_access.execute(query).await?));
+        restarted.shutdown().await?;
+        Ok(())
+    }
+
+    #[nuclei::test]
+    async fn health_persistence_skips_unchanged_rows_and_only_commits_changed_fields() {
+        fn runtime_reader(node: &Arc<EmbeddedNode>) -> ConfigAccess {
+            ConfigAccess::local_as(
+                node.clone(),
+                identity::Did::new(node.node_identity_did().unwrap()).unwrap(),
+            )
+        }
+        async fn field_commits(
+            node: &Arc<EmbeddedNode>,
+        ) -> std::collections::BTreeMap<String, usize> {
+            let access = runtime_reader(node);
+            let rows = access
+                .execute("{ ToolServiceHealthState { _docID } }")
+                .await
+                .unwrap();
+            let doc_id = rows["data"]["ToolServiceHealthState"][0]["_docID"]
+                .as_str()
+                .unwrap();
+            let doc_id = gents_store::graphql::escape_graphql_string(doc_id);
+            let response = access
+                .execute(&format!(
+                    r#"{{ _commits(docID: "{doc_id}") {{ fieldName }} }}"#
+                ))
+                .await
+                .unwrap();
+            let mut counts = std::collections::BTreeMap::new();
+            for commit in response["data"]["_commits"].as_array().unwrap() {
+                if let Some(field) = commit["fieldName"].as_str() {
+                    *counts.entry(field.to_owned()).or_default() += 1;
+                }
+            }
+            counts
+        }
+
+        let (db, runtime) = mcp_test_node().await;
+        let node = db.node.clone();
+        let map = ServiceHealthMap::new();
+        let context = HealthPersistenceContext {
+            node: &node,
+            node_did: runtime.did(),
+        };
+        let now = chrono::Utc::now();
+        let mut entry = super::MCPServiceHealthSnapshot {
+            service_id: "service".into(),
+            endpoint: Some("http://localhost/mcp".into()),
+            status: "healthy".into(),
+            tool_count: Some(2),
+            failure_count: 0,
+            k_max: 3,
+            backoff_until: None,
+            last_probe_at: now,
+            last_seen: now,
+            last_error: None,
+            auth_refusal: None,
+            registry_defect: None,
+        };
+        super::persist_health_snapshot(&context, &map, &[entry.clone()], now).await;
+        let initial = field_commits(&node).await;
+        assert_eq!(initial.get("status"), Some(&1));
+
+        let later = now + ChronoDuration::seconds(30);
+        super::persist_health_snapshot(&context, &map, &[entry.clone()], later).await;
+        assert_eq!(
+            field_commits(&node).await,
+            initial,
+            "unchanged backoff observation must not write"
+        );
+
+        entry.last_probe_at = later;
+        entry.last_seen = later;
+        super::persist_health_snapshot(&context, &map, &[entry.clone()], later).await;
+        let probed = field_commits(&node).await;
+        for field in ["status", "endpoint", "tool_count", "failure_count", "k_max"] {
+            assert_eq!(
+                probed.get(field),
+                initial.get(field),
+                "unchanged {field} was rewritten"
+            );
+        }
+        for field in ["last_probe_at", "last_seen", "updated_at"] {
+            assert_eq!(
+                probed.get(field),
+                Some(&(initial[field] + 1)),
+                "fresh {field} was not published"
+            );
+        }
+
+        let unavailable = Arc::new(EmbeddedNode::builder().build().await.unwrap());
+        let failed_context = HealthPersistenceContext {
+            node: &unavailable,
+            node_did: context.node_did,
+        };
+        entry.status = "stale".into();
+        entry.last_error = Some("connection refused".into());
+        super::persist_health_snapshot(&failed_context, &map, &[entry.clone()], later).await;
+        assert!(map.persisted.lock().await.is_empty());
+        unavailable.shutdown().await.expect("shut down test node");
+        gents_store::config_client::ConfigAccess::write_local(
+            &node,
+            "test.health_repair",
+            r#"mutation { update_ToolServiceHealthState(input: {endpoint: "http://stale.invalid/mcp"}) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+        let unconfirmed = field_commits(&node).await;
+        super::persist_health_snapshot(&context, &map, &[entry.clone()], later).await;
+        let repaired = field_commits(&node).await;
+        assert_eq!(
+            repaired["endpoint"],
+            unconfirmed["endpoint"] + 1,
+            "unconfirmed publish must repair every field"
+        );
+        let row = runtime_reader(&node)
+            .execute("{ ToolServiceHealthState { endpoint status last_error_class } }")
+            .await
+            .unwrap();
+        assert_eq!(
+            row["data"]["ToolServiceHealthState"][0]["endpoint"],
+            "http://localhost/mcp"
+        );
+        assert_eq!(row["data"]["ToolServiceHealthState"][0]["status"], "stale");
+        assert_eq!(
+            row["data"]["ToolServiceHealthState"][0]["last_error_class"],
+            "connection_refused"
+        );
+        node.shutdown().await.expect("shut down test node");
+    }
+
+    fn probe_event_from_lean(name: &str, event: &str) -> ProbeEvent {
+        match event {
+            "probeSuccessFresh" => ProbeEvent::ProbeSuccess { stale: false },
+            "probeSuccessStale" => ProbeEvent::ProbeSuccess { stale: true },
+            "probeFail" => ProbeEvent::ProbeFail,
+            "backoffExpiry" => ProbeEvent::BackoffExpiry,
+            "registryAbsent" => ProbeEvent::RegistryAbsent,
+            other => panic!("Lean MCP health case {name} produced unknown event {other:?}"),
+        }
+    }
+
+    fn registry_entry(service_id: &str) -> McpHealthCheckService {
+        McpHealthCheckService {
+            service_id: service_id.to_string(),
+            hostname: "remote-host".to_string(),
+            tailscale_ip: "100.64.0.1".to_string(),
+            lan_ip: String::new(),
+            mcp_port: Some(9201),
+            mcp_path: "/mcp".to_string(),
+            endpoint_url: String::new(),
+            send_node_did: false,
+        }
+    }
+
+    #[test]
+    fn generated_mcp_health_cases_match_health_checker_transitions() {
+        use gents_lean_vocab::families::contracts_mcp_health_transition as transition;
+        assert_eq!(
+            crate::mcp::health::HealthCheckerOptions::default().failure_threshold_k,
+            3,
+            "health checker default threshold drifted; the model's K=3 rows cover it"
+        );
+        let starts = std::cell::RefCell::new(std::collections::BTreeSet::new());
+        gents_lean_vocab::families::contracts_mcp_health_transition::replay::<String, String>(
+            |case| {
+                starts.borrow_mut().insert(case.start_state.clone());
+                let options = HealthCheckerOptions {
+                    failure_threshold_k: case.threshold_k.try_into().unwrap(),
+                    ..Default::default()
+                };
+                let start_model = ServiceModelInternal {
+                    state: HealthStateInternal::parse(&case.start_state).unwrap_or_else(|_| {
+                        panic!(
+                            "Lean MCP health case {} produced unknown state {:?}",
+                            case.name, case.start_state
+                        )
+                    }),
+                    failure_count: case.start_count.try_into().unwrap(),
+                    backoff_until: None,
+                };
+                let actual = step_service(
+                    start_model,
+                    probe_event_from_lean(&case.name, &case.event),
+                    chrono::Utc::now(),
+                    &options,
+                );
+                if let Some(model) = actual.as_ref() {
+                    let owner = gents_protocol::tool_service_health::ToolServiceHealthState::parse(
+                        model.state.as_str(),
+                    )
+                    .unwrap_or_else(|error| {
+                        panic!(
+                            "case {}: state outside the ToolServiceHealthState vocabulary: {error}",
+                            case.name
+                        )
+                    });
+                    assert_eq!(
+                        owner.project().as_str(),
+                        model.state.project().to_string(),
+                        "case {}: the owner's operator projection drifted",
+                        case.name
+                    );
+                }
+                transition::McpHealthOutput {
+                    next_state: actual
+                        .as_ref()
+                        .map(|model| model.state.as_str().to_string()),
+                    next_count: actual.as_ref().map(|model| model.failure_count as u64),
+                    rust_projection: actual
+                        .as_ref()
+                        .map(|model| model.state.project().to_string()),
+                }
+            },
+        );
+        let starts = starts.into_inner();
+        for state in gents_protocol::tool_service_health::ToolServiceHealthState::ALL {
+            assert!(
+                starts.contains(state.as_str()),
+                "missing persisted state {state:?}"
+            );
+        }
+    }
+
+    /// External premise: no writer refreshes `ToolServiceRegistry.updated_at`
+    /// after the create stamp, and readers that query the field see that stamp.
+    #[nuclei::test]
+    async fn successful_probe_of_an_old_registry_row_is_healthy() {
+        let now = chrono::Utc::now();
+        let created_at = now - ChronoDuration::minutes(10);
+        let service: McpHealthCheckService = serde_json::from_value(serde_json::json!({
+            "service_id": "unheartbeaten",
+            "hostname": "remote-host",
+            "tailscale_ip": "100.64.0.1",
+            "lan_ip": null,
+            "mcp_port": 9201,
+            "mcp_path": "/mcp",
+            "send_node_did": false,
+            "updated_at": created_at.to_rfc3339(),
+        }))
+        .expect("registry row must parse");
+        let pool = McpPool::new_with_list_tools_handler(|_service_id, _endpoint| async move {
+            Ok(ListToolsResult::default())
+        });
+        let health_map = ServiceHealthMap::new();
+
+        run_health_check_cycle(
+            vec![service],
+            now,
+            HealthCycleScope {
+                mcp_pool: &pool,
+                health_map: &health_map,
+                local: LocalNetwork {
+                    hostname: "local-host",
+                    subnet: None,
+                },
+                options: &HealthCheckerOptions::default(),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+
+        let entry = health_map.get_entry("unheartbeaten").await.unwrap();
+        assert_eq!(entry.health.status, super::HealthStatus::Healthy);
+        assert_eq!(entry.health.last_error, None);
+    }
+
+    #[nuclei::test]
+    async fn mcp_health_cycle_drops_registry_absent_services() {
+        let now = chrono::Utc::now();
+        let health_map = ServiceHealthMap::new();
+        health_map
+            .set_for_test(
+                "removed-service",
+                ServiceHealth {
+                    status: super::HealthStatus::Healthy,
+                    last_seen: now,
+                    last_error: None,
+                },
+            )
+            .await;
+
+        run_health_check_cycle(
+            Vec::new(),
+            now,
+            HealthCycleScope {
+                mcp_pool: &McpPool::new(),
+                health_map: &health_map,
+                local: LocalNetwork {
+                    hostname: "local-host",
+                    subnet: None,
+                },
+                options: &HealthCheckerOptions::default(),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(health_map.get("removed-service").await.is_none());
+    }
+
+    #[nuclei::test]
+    async fn persisted_health_rows_are_node_scoped_and_stale_rows_sweep_within_the_agent() {
+        let (db_a, _root_a) = mcp_test_node().await;
+        let (db_b, _root_b) = mcp_test_node().await;
+        let node_a = db_a.node.clone();
+        let node_b = db_b.node.clone();
+        for node in [&node_a, &node_b] {
+            mcp_seed_registry_service(node, "observability-mcp", "local-host", 9213).await;
+        }
+        let pool =
+            McpPool::new_with_list_tools_handler(|_, _| async { Ok(ListToolsResult::default()) });
+        async fn rows(node: &Arc<EmbeddedNode>) -> Vec<Value> {
+            let actor = identity::Did::new(node.node_identity_did().unwrap()).unwrap();
+            let access = gents_store::config_client::ConfigAccess::local_as(node.clone(), actor);
+            access.execute("{ ToolServiceHealthState { _docID service_id node_did status tool_count failure_count k_max endpoint last_error_class last_error_message } }")
+                .await.unwrap()["data"]["ToolServiceHealthState"].as_array().unwrap().clone()
+        }
+        let mut original_a = None;
+        for node in [&node_a, &node_b, &node_a] {
+            let did = node.node_identity_did().unwrap();
+            run_health_check(
+                node,
+                HealthCycleScope {
+                    mcp_pool: &pool,
+                    health_map: &ServiceHealthMap::new(),
+                    local: LocalNetwork {
+                        hostname: "local-host",
+                        subnet: None,
+                    },
+                    options: &HealthCheckerOptions::default(),
+                },
+                Some(HealthPersistenceContext {
+                    node,
+                    node_did: did,
+                }),
+            )
+            .await
+            .unwrap();
+            let current = rows(node).await;
+            assert_eq!(current.len(), 1);
+            assert_eq!(current[0]["node_did"], did);
+            assert_eq!(current[0]["service_id"], "observability-mcp");
+            assert_eq!(current[0]["status"], "healthy");
+            assert_eq!(current[0]["tool_count"], 0);
+            assert_eq!(current[0]["failure_count"], 0);
+            assert_eq!(
+                current[0]["k_max"],
+                HealthCheckerOptions::default().failure_threshold_k
+            );
+            assert_eq!(current[0]["last_error_class"], Value::Null);
+            assert_eq!(current[0]["last_error_message"], Value::Null);
+            if Arc::ptr_eq(node, &node_a) {
+                if let Some(original) = &original_a {
+                    assert_eq!(&current[0]["_docID"], original);
+                } else {
+                    original_a = Some(current[0]["_docID"].clone());
+                }
+            }
+        }
+        let did = node_a.node_identity_did().unwrap();
+        let access = gents_store::config_client::ConfigAccess::local_as(
+            node_a.clone(),
+            identity::Did::new(did).unwrap(),
+        );
+        access.write("test.health.disable", r#"mutation { update_ToolServiceRegistry(filter: {service_id:{_eq:"observability-mcp"}}, input: {enabled:false}) {_docID} }"#).await.unwrap();
+        run_health_check(
+            &node_a,
+            HealthCycleScope {
+                mcp_pool: &pool,
+                health_map: &ServiceHealthMap::new(),
+                local: LocalNetwork {
+                    hostname: "local-host",
+                    subnet: None,
+                },
+                options: &HealthCheckerOptions::default(),
+            },
+            Some(HealthPersistenceContext {
+                node: &node_a,
+                node_did: did,
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(rows(&node_a).await.is_empty());
+        assert_eq!(rows(&node_b).await.len(), 1);
+        node_a.shutdown().await.unwrap();
+        node_b.shutdown().await.unwrap();
+    }
+
+    #[nuclei::test]
+    async fn queued_health_probe_rechecks_service_visibility_and_route() {
+        for revoke in [false, true] {
+            let (db, _runtime) = mcp_test_node().await;
+            let node = db.node.clone();
+            mcp_seed_registry_service(&node, "a", "first", 9001).await;
+            mcp_seed_registry_service(&node, "b", "old", 9002).await;
+            let did = node.node_identity_did().unwrap();
+            let access = gents_store::config_client::ConfigAccess::local_as(
+                node.clone(),
+                identity::Did::new(did).unwrap(),
+            );
+            let mut services = crate::mcp::registry::configured_mcp_services_on(&access, did)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(McpHealthCheckService::from)
+                .collect::<Vec<_>>();
+            services.sort_by(|a, b| a.service_id.cmp(&b.service_id));
+            let observations = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let observed = observations.clone();
+            let writer = access.clone();
+            let pool = McpPool::new_with_list_tools_handler(move |service, endpoint| {
+                let (writer, observed) = (writer.clone(), observed.clone());
+                async move {
+                    observed.lock().unwrap().push((service.clone(), endpoint));
+                    if service == "a" {
+                        let mutation = if revoke {
+                            r#"mutation { update_ToolServiceRegistry(filter:{service_id:{_eq:"b"}}, input:{enabled:false}) {_docID} }"#
+                        } else {
+                            r#"mutation { update_ToolServiceRegistry(filter:{service_id:{_eq:"b"}}, input:{hostname:"new"}) {_docID} }"#
+                        };
+                        writer.write("test.health.rebind", mutation).await?;
+                    }
+                    Ok(ListToolsResult::default())
+                }
+            });
+            super::run_health_check_cycle_with_cancel(
+                services,
+                chrono::Utc::now(),
+                HealthCycleScope {
+                    mcp_pool: &pool,
+                    health_map: &ServiceHealthMap::new(),
+                    local: LocalNetwork {
+                        hostname: "local",
+                        subnet: None,
+                    },
+                    options: &HealthCheckerOptions::default(),
+                },
+                Some(HealthPersistenceContext {
+                    node: &node,
+                    node_did: did,
+                }),
+                Some(did),
+                None,
+            )
+            .await
+            .unwrap();
+            {
+                let seen = observations.lock().unwrap();
+                assert_eq!(seen[0].0, "a");
+                if revoke {
+                    assert_eq!(seen.len(), 1);
+                } else {
+                    assert_eq!(seen.len(), 2);
+                    assert_eq!(seen[1].0, "b");
+                    assert_eq!(seen[1].1, "http://new:9002/mcp");
+                }
+            }
+            node.shutdown().await.unwrap();
+        }
+    }
+
+    #[nuclei::test]
+    async fn client_probe_sends_the_actual_actor_only_when_enabled() {
+        use gents_store::identity::NodeIdentity;
+        let directory = tempfile::tempdir().unwrap();
+        let client = gents_store::identity::KeyIdentity::load_or_create(
+            directory.path().join("client"),
+            None,
+        )
+        .unwrap();
+        let (endpoint, requests) = crate::mcp::pool::tests::spawn_header_capture_mcp_server().await;
+        let endpoint = url::Url::parse(&endpoint).unwrap();
+        let service = McpHealthCheckService {
+            service_id: "client-service".into(),
+            hostname: endpoint.host_str().unwrap().into(),
+            tailscale_ip: String::new(),
+            lan_ip: String::new(),
+            mcp_port: endpoint.port(),
+            mcp_path: endpoint.path().into(),
+            endpoint_url: String::new(),
+            send_node_did: true,
+        };
+        let options = HealthCheckerOptions::default();
+        super::run_health_check_cycle_for_actor(
+            vec![service.clone()],
+            chrono::Utc::now(),
+            HealthCycleScope {
+                mcp_pool: &McpPool::new(),
+                health_map: &ServiceHealthMap::new(),
+                local: LocalNetwork {
+                    hostname: "local",
+                    subnet: None,
+                },
+                options: &options,
+            },
+            client.did(),
+        )
+        .await
+        .unwrap();
+        {
+            let captured = requests.lock().unwrap();
+            assert!(captured
+                .iter()
+                .any(|request| request.method == "tools/list"));
+            assert!(captured
+                .iter()
+                .all(|request| request.node_did_header.as_deref() == Some(client.did())));
+        }
+        let before = requests.lock().unwrap().len();
+        assert!(super::run_health_check_cycle(
+            vec![service.clone()],
+            chrono::Utc::now(),
+            HealthCycleScope {
+                mcp_pool: &McpPool::new(),
+                health_map: &ServiceHealthMap::new(),
+                local: LocalNetwork {
+                    hostname: "local",
+                    subnet: None
+                },
+                options: &options
+            },
+            None
+        )
+        .await
+        .is_err());
+        assert_eq!(requests.lock().unwrap().len(), before);
+        let mut opt_out = service;
+        opt_out.send_node_did = false;
+        super::run_health_check_cycle_for_actor(
+            vec![opt_out],
+            chrono::Utc::now(),
+            HealthCycleScope {
+                mcp_pool: &McpPool::new(),
+                health_map: &ServiceHealthMap::new(),
+                local: LocalNetwork {
+                    hostname: "local",
+                    subnet: None,
+                },
+                options: &options,
+            },
+            client.did(),
+        )
+        .await
+        .unwrap();
+        let captured = requests.lock().unwrap();
+        assert!(captured.len() > before);
+        assert!(captured[before..]
+            .iter()
+            .all(|request| request.node_did_header.is_none()));
+    }
+
+    /// The distinct services probed. A probe that did not fail is the one in
+    /// flight at shutdown, so it is started at most once.
+    fn started_once(calls: &[String], failing: &[String]) -> u64 {
+        let mut services = Vec::<&String>::new();
+        for call in calls {
+            if services.contains(&call) {
+                assert!(failing.contains(call), "{call} probed again: {calls:?}");
+            } else {
+                services.push(call);
+            }
+        }
+        services.len() as u64
+    }
+
+    #[nuclei::test]
+    async fn probe_shutdown_follows_the_lean_shutdown_model() {
+        for case in gents_lean_vocab::families::mcp_health_shutdown_observation::cases::<String>() {
+            let input = &case.input;
+            let probed = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+            let started = Arc::new(nuclei::sync::Notify::new());
+            let failing = input
+                .registry
+                .iter()
+                .take(usize::try_from(input.failing).unwrap())
+                .cloned()
+                .collect::<Vec<_>>();
+            let pool = McpPool::new_with_list_tools_handler({
+                let probed = probed.clone();
+                let started = started.clone();
+                move |service_id: String, _| {
+                    probed.lock().unwrap().push(service_id.clone());
+                    let fails = failing.contains(&service_id);
+                    let started = started.clone();
+                    async move {
+                        if fails {
+                            anyhow::bail!("probe failed");
+                        }
+                        started.notify_one();
+                        std::future::pending::<anyhow::Result<ListToolsResult>>().await
+                    }
+                }
+            });
+            let health = ServiceHealthMap::new();
+            let now = chrono::Utc::now();
+            for id in &input.known {
+                health
+                    .set_entry(
+                        id.clone(),
+                        super::ServiceHealthEntry::from_public(ServiceHealth {
+                            status: super::HealthStatus::Healthy,
+                            last_seen: now,
+                            last_error: None,
+                        }),
+                    )
+                    .await;
+            }
+            let options = HealthCheckerOptions {
+                failure_threshold_k: input.threshold.try_into().unwrap(),
+                probe_timeout: std::time::Duration::from_secs(60),
+                ..Default::default()
+            };
+            let k_max = options.failure_threshold_k;
+            let sorted = |mut snapshot: Vec<super::MCPServiceHealthSnapshot>| {
+                snapshot.sort_by(|a, b| a.service_id.cmp(&b.service_id));
+                snapshot
+            };
+            let before = sorted(health.snapshot_full(k_max).await);
+            let cancel = nuclei::sync::CancellationToken::new();
+            match input.shutdown.as_str() {
+                "before_cycle" => {
+                    cancel.cancel();
+                    let node = gents_inference::auth::credential::test_support::test_node().await;
+                    let handle = super::spawn_health_checker(
+                        super::HealthCheckerRuntime {
+                            node: node.clone(),
+                            node_did: "did:key:owner".into(),
+                            mcp_pool: pool,
+                            health_map: health.clone(),
+                            local_hostname: "local-host".into(),
+                            local_subnet: None,
+                            options,
+                        },
+                        cancel,
+                    );
+                    nuclei::time::timeout(std::time::Duration::from_secs(1), handle)
+                        .await
+                        .expect("an already-cancelled health worker must not start a cycle");
+                    node.shutdown().await.expect("shut down test node");
+                }
+                "during_probe" => {
+                    let run_cancel = cancel.clone();
+                    let run_health = health.clone();
+                    let registry = input
+                        .registry
+                        .iter()
+                        .map(|id| registry_entry(id))
+                        .collect::<Vec<_>>();
+                    let handle = nuclei::spawn(async move {
+                        super::run_health_check_cycle_with_cancel(
+                            registry,
+                            now,
+                            HealthCycleScope {
+                                mcp_pool: &pool,
+                                health_map: &run_health,
+                                local: LocalNetwork {
+                                    hostname: "local-host",
+                                    subnet: None,
+                                },
+                                options: &options,
+                            },
+                            None,
+                            None,
+                            Some(&run_cancel),
+                        )
+                        .await
+                    });
+                    nuclei::time::timeout(std::time::Duration::from_secs(2), started.notified())
+                        .await
+                        .unwrap();
+                    cancel.cancel();
+                    nuclei::time::timeout(std::time::Duration::from_secs(1), handle)
+                        .await
+                        .expect("pending MCP observation must stop on shutdown")
+                        .unwrap();
+                }
+                other => panic!("unknown shutdown {other}"),
+            }
+            let after = sorted(health.snapshot_full(k_max).await);
+            case.check(
+                gents_lean_vocab::families::mcp_health_shutdown_observation::Output {
+                    probes_started: started_once(
+                        &probed.lock().unwrap(),
+                        &input.registry[..usize::try_from(input.failing)
+                            .unwrap()
+                            .min(input.registry.len())],
+                    ),
+                    unchanged: after == before,
+                    entries: after
+                        .iter()
+                        .map(|entry| {
+                            gents_lean_vocab::families::mcp_health_shutdown_observation::Entry {
+                                service: entry.service_id.clone(),
+                                state: entry.status.clone(),
+                                failure_count: entry.failure_count.into(),
+                            }
+                        })
+                        .collect(),
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn persisted_error_class_comes_from_the_typed_registry_defect() {
+        for (service, defect) in [
+            (
+                McpHealthCheckService {
+                    service_id: "svc".into(),
+                    hostname: String::new(),
+                    tailscale_ip: String::new(),
+                    lan_ip: String::new(),
+                    mcp_port: None,
+                    mcp_path: String::new(),
+                    endpoint_url: "ftp://mcp.example.com".into(),
+                    send_node_did: false,
+                },
+                super::McpEndpointDefect::InvalidEndpointUrl,
+            ),
+            (
+                McpHealthCheckService {
+                    service_id: "svc".into(),
+                    hostname: "host".into(),
+                    tailscale_ip: String::new(),
+                    lan_ip: String::new(),
+                    mcp_port: None,
+                    mcp_path: String::new(),
+                    endpoint_url: String::new(),
+                    send_node_did: false,
+                },
+                super::McpEndpointDefect::MissingMcpPort,
+            ),
+            (
+                McpHealthCheckService {
+                    service_id: "svc".into(),
+                    hostname: String::new(),
+                    tailscale_ip: String::new(),
+                    lan_ip: String::new(),
+                    mcp_port: Some(8080),
+                    mcp_path: String::new(),
+                    endpoint_url: String::new(),
+                    send_node_did: false,
+                },
+                super::McpEndpointDefect::MissingAddressFields,
+            ),
+        ] {
+            assert_eq!(service.endpoint("local", None), Err(defect));
+            let now = chrono::Utc::now();
+            let entry = super::MCPServiceHealthSnapshot {
+                service_id: "svc".into(),
+                endpoint: None,
+                status: "degraded".into(),
+                tool_count: None,
+                failure_count: 1,
+                k_max: 3,
+                backoff_until: None,
+                last_probe_at: now,
+                last_seen: now,
+                last_error: Some(defect.to_string()),
+                auth_refusal: None,
+                registry_defect: Some(defect),
+            };
+            assert_eq!(
+                super::persisted_health_fields(&entry)["last_error_class"],
+                "registry_invalid"
+            );
+        }
+    }
+
+    #[test]
+    fn persisted_error_class_comes_from_the_typed_auth_refusal() {
+        for refusal in [
+            McpAuthRefusal::Required {
+                resource_metadata: Some("https://mcp.example.com/.well-known/x".into()),
+                scope: None,
+            },
+            McpAuthRefusal::InsufficientScope {
+                scope: Some("read".into()),
+            },
+        ] {
+            let now = chrono::Utc::now();
+            let entry = super::MCPServiceHealthSnapshot {
+                service_id: "svc".into(),
+                endpoint: Some("https://mcp.example.com/mcp".into()),
+                status: "degraded".into(),
+                tool_count: None,
+                failure_count: 1,
+                k_max: 3,
+                backoff_until: None,
+                last_probe_at: now,
+                last_seen: now,
+                last_error: Some("server refused".into()),
+                auth_refusal: Some(refusal.clone()),
+                registry_defect: None,
+            };
+            assert_eq!(
+                super::persisted_health_fields(&entry)["last_error_class"],
+                refusal.class()
+            );
+        }
+    }
+
+    #[nuclei::test]
+    async fn health_cycle_records_an_auth_refusal_from_an_https_style_endpoint() {
+        use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        nuclei::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                nuclei::spawn(async move {
+                    let mut buffer = [0_u8; 4096];
+                    let _ = stream.read(&mut buffer).await;
+                    let _ = stream
+                        .write_all(
+                            b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer scope=\"read\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        )
+                        .await;
+                })
+                .detach();
+            }
+        })
+        .detach();
+        let service = McpHealthCheckService {
+            service_id: "remote".into(),
+            hostname: String::new(),
+            tailscale_ip: String::new(),
+            lan_ip: String::new(),
+            mcp_port: None,
+            mcp_path: String::new(),
+            endpoint_url: format!("http://{addr}/mcp"),
+            send_node_did: false,
+        };
+        let health_map = ServiceHealthMap::new();
+        run_health_check_cycle(
+            vec![service],
+            chrono::Utc::now(),
+            HealthCycleScope {
+                mcp_pool: &crate::mcp::pool::McpPool::new(),
+                health_map: &health_map,
+                local: LocalNetwork {
+                    hostname: "local",
+                    subnet: None,
+                },
+                options: &HealthCheckerOptions::default(),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        let entry = health_map.get_entry("remote").await.expect("health entry");
+        assert!(entry.health.last_error.is_some(), "probe failure recorded");
+        assert_eq!(
+            entry.auth_refusal,
+            Some(McpAuthRefusal::Required {
+                resource_metadata: None,
+                scope: Some("read".into()),
+            })
+        );
+        assert_eq!(
+            entry.endpoint.as_deref(),
+            Some(format!("http://{addr}/mcp").as_str())
+        );
+        let snapshot = health_map.snapshot_full(3).await;
+        assert_eq!(
+            super::persisted_health_fields(&snapshot[0])["last_error_class"],
+            "auth_required"
+        );
+    }
+}

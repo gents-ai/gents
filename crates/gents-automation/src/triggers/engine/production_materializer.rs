@@ -346,11 +346,14 @@ impl MaterializerHandle for ProductionMaterializer {
                     .transact_readonly("trigger.task_goal_assignment", |txn| {
                         let (node_did, session_id) = (&node_did, &session_id);
                         Box::pin(async move {
-                            crate::goal::load_canonical_goal_in_txn(txn, node_did, session_id).await
+                            gents_observe::goal::load_canonical_goal_in_txn(
+                                txn, node_did, session_id,
+                            )
+                            .await
                         })
                     })
                     .await?;
-                    prepared.receipt.goal_id = Some(crate::goal::task_assignment_goal_id(
+                    prepared.receipt.goal_id = Some(gents_observe::goal::task_assignment_goal_id(
                         current.as_ref().map(|goal| goal.goal_id.as_str()),
                         &node_did,
                         &prepared.receipt.session_id,
@@ -402,23 +405,27 @@ impl MaterializerHandle for ProductionMaterializer {
                     }
                 });
                 let create = gents_session::request::lifecycle::materialize::build_request(spec)?;
-                let admission = match crate::triggers::engine::durable::admit_trigger_delivery(
-                    &node,
-                    agent_actor,
-                    &prepared,
-                    &create,
-                    Some(agent_identity.as_ref()),
-                )
-                .await?
-                {
-                    Ok(admission) => admission,
-                    Err(stop) => return Ok(Err(stop.into())),
-                };
+                let admission =
+                    match gents_observe::triggers::engine::durable::admit_trigger_delivery(
+                        &node,
+                        agent_actor,
+                        &prepared,
+                        &create,
+                        Some(agent_identity.as_ref()),
+                    )
+                    .await?
+                    {
+                        Ok(admission) => admission,
+                        Err(stop) => return Ok(Err(stop.into())),
+                    };
                 duplicate = admission.duplicate;
                 (admission.request, title)
             } else if let Some(objective) = rendered_goal_objective.as_deref() {
-                let identity =
-                    crate::goal::task_goal_fire_identity(&node_did, &task_id, &durable_fire_key);
+                let identity = gents_observe::goal::task_goal_fire_identity(
+                    &node_did,
+                    &task_id,
+                    &durable_fire_key,
+                );
                 let conversation_title = task_label;
                 let mut spec =
                     gents_session::request::lifecycle::materialize::pending_agent_request_spec(
@@ -452,10 +459,10 @@ impl MaterializerHandle for ProductionMaterializer {
                     ),
                 )
                 .await?;
-                let enqueued = crate::goal::submit_goal_backed_request_with_identity(
+                let enqueued = gents_observe::goal::submit_goal_backed_request_with_identity(
                     &node,
                     agent_actor,
-                    crate::operations::goal::GoalStart {
+                    gents_observe::operations::goal::GoalStart {
                         node_did: &node_did,
                         session_id: &identity.session_id,
                         objective,
@@ -643,7 +650,7 @@ impl MaterializerHandle for ProductionMaterializer {
                     let trigger_id = &logical_trigger_id;
                     let excluded = excluded.as_deref();
                     Box::pin(async move {
-                        crate::triggers::engine::durable::supersede_trigger_requests_in_txn(
+                        gents_observe::triggers::engine::durable::supersede_trigger_requests_in_txn(
                             txn, owner, trigger_id, excluded,
                         )
                         .await
@@ -661,7 +668,7 @@ impl MaterializerHandle for ProductionMaterializer {
         let identity = identity.clone();
         let access = Self::agent_access(&self.node, &self.snapshot_rx.borrow(), &task.agent_did);
         Box::pin(async move {
-            let key = crate::triggers::engine::durable::fire_key(&identity);
+            let key = gents_observe::triggers::engine::durable::fire_key(&identity);
             access?
                 .transact_readonly("trigger.recover_admitted_fire", |txn| {
                     let key = key.clone();
@@ -724,9 +731,12 @@ impl MaterializerHandle for ProductionMaterializer {
         let durable_fire_key = durable_fire_key.to_string();
         Box::pin(async move {
             let (agent_did, node_did, _, _, agent_identity) = resolved?;
-            let identity =
-                crate::goal::task_goal_fire_identity(&node_did, &task_id, &durable_fire_key);
-            let expected = crate::goal::TaskGoalRequestBinding {
+            let identity = gents_observe::goal::task_goal_fire_identity(
+                &node_did,
+                &task_id,
+                &durable_fire_key,
+            );
+            let expected = gents_observe::goal::TaskGoalRequestBinding {
                 node_did: node_did.clone(),
                 agent_did: agent_did.clone(),
                 session_id: identity.session_id,
@@ -766,17 +776,17 @@ impl MaterializerHandle for ProductionMaterializer {
             let observed = requests
                 .first()
                 .cloned()
-                .map(serde_json::from_value::<crate::goal::TaskGoalRequestBinding>)
+                .map(serde_json::from_value::<gents_observe::goal::TaskGoalRequestBinding>)
                 .transpose()
                 .context("decoding deterministic goal Task request binding")?;
             let decision =
-                crate::goal::decide_task_goal_fire_recovery(&expected, observed.as_ref());
+                gents_observe::goal::decide_task_goal_fire_recovery(&expected, observed.as_ref());
             match decision.disposition {
-                crate::goal::TaskGoalFireRecoveryDisposition::Absent => Ok(None),
-                crate::goal::TaskGoalFireRecoveryDisposition::Recovered => {
+                gents_observe::goal::TaskGoalFireRecoveryDisposition::Absent => Ok(None),
+                gents_observe::goal::TaskGoalFireRecoveryDisposition::Recovered => {
                     Ok(decision.recovered_request_id)
                 }
-                crate::goal::TaskGoalFireRecoveryDisposition::Conflict => {
+                gents_observe::goal::TaskGoalFireRecoveryDisposition::Conflict => {
                     anyhow::bail!(
                         "deterministic goal Task request identity conflicts with another binding"
                     )

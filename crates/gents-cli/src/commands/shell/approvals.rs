@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gents_tools::plugin::approval;
+use gents_session::plugin_approval as approval;
 use nuclei::sync::{mpsc, watch};
 use nuclei::task::{spawn_blocking, Task};
 
@@ -65,7 +65,7 @@ impl Approvals {
 mod queue {
     use std::path::Path;
 
-    use gents_tools::plugin::approval;
+    use gents_session::plugin_approval as approval;
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub(super) struct Waiting {
@@ -483,11 +483,11 @@ mod tests {
         let target = folder.canonicalize().unwrap().join("notes.txt");
         let request = approval::Request::new(
             "team/notes",
-            &gents_pack::plugin::allowed::Resolved {
+            &gents_documents::plugin_allowed::Resolved {
                 target,
                 is_dir: false,
             },
-            gents_pack::pack::BindAccess::ReadWrite,
+            gents_protocol::operations::pack::BindAccess::ReadWrite,
             session.map(str::to_owned),
         );
         let mut value = serde_json::to_value(&request).unwrap();
@@ -512,11 +512,11 @@ mod tests {
         let target = folder.canonicalize().unwrap().join("notes.txt");
         let request = approval::Request::new(
             "team/notes",
-            &gents_pack::plugin::allowed::Resolved {
+            &gents_documents::plugin_allowed::Resolved {
                 target,
                 is_dir: false,
             },
-            gents_pack::pack::BindAccess::ReadWrite,
+            gents_protocol::operations::pack::BindAccess::ReadWrite,
             Some("session-1".into()),
         );
         let mut value = serde_json::to_value(&request).unwrap();

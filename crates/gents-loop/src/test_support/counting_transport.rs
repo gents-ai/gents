@@ -11,6 +11,7 @@ use crate::provider_call::ProviderCall;
 pub struct CountingInner {
     pub sends: Arc<AtomicUsize>,
     pub bodies: Arc<Mutex<Vec<serde_json::Value>>>,
+    pub status: http::StatusCode,
 }
 
 impl CountingInner {
@@ -31,6 +32,7 @@ impl Transport for CountingInner {
     ) -> impl Future<Output = http_client::Result<StreamingResponse>> + Send {
         let sends = Arc::clone(&self.sends);
         let bodies = Arc::clone(&self.bodies);
+        let status = self.status;
         let body = req.into_body();
         async move {
             sends.fetch_add(1, Ordering::SeqCst);
@@ -39,7 +41,7 @@ impl Transport for CountingInner {
             }
             let stream: http_client::BoxedStream =
                 Box::pin(futures::stream::empty::<http_client::Result<Bytes>>());
-            Ok(Response::builder().status(200).body(stream)?)
+            Ok(Response::builder().status(status).body(stream)?)
         }
     }
 }

@@ -70,7 +70,7 @@ pub(super) async fn load(
     access
         .transact_readonly("request.wake_input", |txn| {
             Box::pin(async move {
-                let mut assignments = gents_automation::goal::load_request_assignment_scopes(
+                let mut assignments = gents_observe::goal::load_request_assignment_scopes(
                     txn,
                     &request.node_did,
                     &request.session_id,
@@ -153,7 +153,7 @@ pub(super) async fn load(
                 if claimed.is_empty() {
                     return Ok(Vec::new());
                 }
-                let mut acknowledged = std::collections::BTreeMap::<String, u64>::new();
+                let mut acknowledged = rapidhash::RapidHashMap::<String, u64>::default();
                 for receipt in rows(&response, "acknowledged")? {
                     let keys = receipt_keys(receipt)?;
                     if !keys.iter().any(|key| claimed.contains(key)) {
@@ -225,12 +225,29 @@ pub(super) async fn load(
                         .all(|pair| pair[0].message.sequence < pair[1].message.sequence),
                     "current wake notifications have ambiguous sequence order"
                 );
+                let interactive_max_seq =
+                    gents_session::request::lifecycle::wake_eligibility::load_completed_interactive_max_user_sequence_in_txn(
+                        txn,
+                        &request.node_did,
+                        &request.session_id,
+                        request.requester_did.as_deref(),
+                        Some(&request.doc_id),
+                        Some(&request.created_at),
+                        Some(cutoff),
+                    )
+                    .await?;
+                let ack =
+                    gents_session::request::lifecycle::wake_eligibility::AcknowledgedNotifications::from_maps(
+                        acknowledged,
+                        interactive_max_seq,
+                    );
                 let settled = headers
                     .iter()
                     .filter(|header| {
-                        acknowledged
-                            .get(&header.message.message_key)
-                            .is_some_and(|cutoff| u64::from(header.message.sequence) <= *cutoff)
+                        ack.is_consumed(
+                            &header.message.message_key,
+                            u64::from(header.message.sequence),
+                        )
                     })
                     .map(|header| header.message.message_key.clone())
                     .collect::<Vec<_>>();

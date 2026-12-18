@@ -1,25 +1,33 @@
 //! Final, fresh `AgentRequest` authority check. Watcher delivery, replication,
 //! queue residence, and caller-authored lineage are not authority.
 
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use chrono::Utc;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
+#[cfg(feature = "embedded-node")]
+use gents_protocol::request_admission::RequestPurpose;
 use gents_protocol::request_admission::{
     project_agent_request_admission_disposition, validate_signing_fields,
     AgentRequestAdmissionDisposition, AgentRequestAdmissionKind, AgentRequestAdmissionObservation,
-    AgentRequestAdmissionRecord, RequestPurpose, RuntimeInternalSourceKind, SIGNED_REQUEST_FIELDS,
+    AgentRequestAdmissionRecord, RuntimeInternalSourceKind, SIGNED_REQUEST_FIELDS,
 };
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::{AgentRequest, AgentRequestRow};
+#[cfg(feature = "embedded-node")]
 use serde::Deserialize;
 
 use gents_store::graphql::escape_graphql_string;
-use gents_store::identity::request_receipt::{
-    row_admission, row_signing_fields, verify_auxiliary_request_shape,
-};
-use gents_store::identity::{EnrollmentAuthorizationLookup, NodeIdentity};
+#[cfg(feature = "embedded-node")]
+use gents_store::identity::request_receipt::verify_auxiliary_request_shape;
+use gents_store::identity::request_receipt::{row_admission, row_signing_fields};
+#[cfg(feature = "embedded-node")]
+use gents_store::identity::EnrollmentAuthorizationLookup;
+use gents_store::identity::NodeIdentity;
 
 #[derive(Debug)]
 pub enum AgentRequestAdmissionError {
@@ -135,6 +143,7 @@ fn deny_if(condition: bool, message: &'static str) -> AdmissionResult<()> {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn verify_fresh_local_self_request(
     node: &Arc<EmbeddedNode>,
     identity: &dyn NodeIdentity,
@@ -196,6 +205,7 @@ pub async fn verify_fresh_local_self_request(
     row_into_agent_request(row, &request.doc_id).map_err(AgentRequestAdmissionError::denied)
 }
 
+#[cfg(feature = "embedded-node")]
 async fn client_requester_scope_matches(
     node: &Arc<EmbeddedNode>,
     row: &AgentRequestRow,
@@ -246,9 +256,28 @@ pub async fn sign_agent_request_create(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    test,
+    derive(serde::Deserialize, serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
 pub enum PendingRejectionOutcome {
     Terminalized,
     NotMatched,
+}
+
+impl PendingRejectionOutcome {
+    pub(super) fn confirmed(updated: bool) -> Self {
+        if updated {
+            Self::Terminalized
+        } else {
+            Self::NotMatched
+        }
+    }
+
+    pub(super) fn report(self) -> bool {
+        matches!(self, Self::Terminalized)
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -261,6 +290,7 @@ pub enum PendingRejectionError {
     Transition(#[from] gents_protocol::request_lifecycle::RequestTransitionError),
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn terminalize_pending_request_rejection(
     node: &Arc<EmbeddedNode>,
     doc_id: &str,
@@ -374,11 +404,7 @@ pub async fn terminalize_pending_request_rejection(
                         }
                     }
                 }
-                Ok::<_, anyhow::Error>(if rows.is_empty() {
-                    PendingRejectionOutcome::NotMatched
-                } else {
-                    PendingRejectionOutcome::Terminalized
-                })
+                Ok::<_, anyhow::Error>(PendingRejectionOutcome::confirmed(!rows.is_empty()))
             })
         },
     )
@@ -399,6 +425,7 @@ pub async fn sign_agent_request_create_as_registered_target(
 
 /// Immutable signed admission retained until the native claim transaction.
 #[derive(Debug, Clone)]
+#[cfg(feature = "embedded-node")]
 pub struct ClientClaimAdmission {
     row: AgentRequestRow,
 }
@@ -419,6 +446,7 @@ pub(crate) enum ClientClaimAuthorization {
     Unavailable,
 }
 
+#[cfg(feature = "embedded-node")]
 impl ClientClaimAdmission {
     pub(crate) fn claimed_provenance(
         &self,
@@ -630,6 +658,7 @@ impl ClientClaimAdmission {
 }
 
 #[derive(Clone)]
+#[cfg(feature = "embedded-node")]
 pub struct AgentRequestAdmissionVerifier {
     node: Arc<EmbeddedNode>,
     identity: Arc<dyn NodeIdentity>,
@@ -637,6 +666,7 @@ pub struct AgentRequestAdmissionVerifier {
     operator_tool_root: Option<std::path::PathBuf>,
 }
 
+#[cfg(feature = "embedded-node")]
 impl AgentRequestAdmissionVerifier {
     pub fn new(
         node: Arc<EmbeddedNode>,
@@ -1047,6 +1077,7 @@ pub fn unrestricted_run_admitted(
     !requested || (is_direct_client && targets_default_agent && has_admin_standing)
 }
 
+#[cfg(feature = "embedded-node")]
 async fn verify_request_input(
     node: &Arc<EmbeddedNode>,
     row: &AgentRequestRow,
@@ -1210,6 +1241,7 @@ pub(crate) fn validate_authored_skills(
     )
 }
 
+#[cfg(feature = "embedded-node")]
 async fn request_hop_admitted(node: &EmbeddedNode, row: &AgentRequestRow) -> AdmissionResult<bool> {
     let hop = row.request_hop.unwrap_or(0);
     let Ok(hop) = u32::try_from(hop) else {
@@ -1225,6 +1257,7 @@ async fn request_hop_admitted(node: &EmbeddedNode, row: &AgentRequestRow) -> Adm
     Ok(max_request_hop.admit(hop).unwrap_or(false))
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn max_request_hop(
     node: &EmbeddedNode,
     node_did: &str,
@@ -1247,6 +1280,7 @@ fn request_workspace(row: &AgentRequestRow) -> crate::request::lifecycle::Worksp
     }
 }
 
+#[cfg(feature = "embedded-node")]
 async fn verify_runtime_source_binding(
     node: Arc<EmbeddedNode>,
     row: &AgentRequestRow,
@@ -1318,6 +1352,7 @@ async fn verify_runtime_source_binding(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn load_exact_parent_request(
     node: &Arc<EmbeddedNode>,
     source_doc_id: &str,
@@ -1331,6 +1366,7 @@ pub(crate) async fn load_exact_parent_request(
     Ok(row)
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_request_context(
     node: &Arc<EmbeddedNode>,
     node_did: &str,
@@ -1425,6 +1461,7 @@ pub async fn load_request_context_in_txn(
     Ok((Some(context), tools, targets))
 }
 
+#[cfg(feature = "embedded-node")]
 async fn verify_automated_trigger_source(
     node: &EmbeddedNode,
     kind: &str,
@@ -1538,6 +1575,7 @@ pub(crate) fn required_row_string<'a>(
     })
 }
 
+#[cfg(feature = "embedded-node")]
 async fn load_signed_request_as(
     node: &Arc<EmbeddedNode>,
     doc_id: &str,
@@ -1573,7 +1611,7 @@ async fn load_signed_request_as(
     serde_json::from_value(row).map_err(AgentRequestAdmissionError::denied)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 async fn load_signed_request(
     node: &EmbeddedNode,
     doc_id: &str,
@@ -1628,12 +1666,15 @@ pub async fn verify_resumed_claim_version(
     };
     let doc_gql = escape_graphql_string(doc);
     let wait = access
-        .execute(&format!(r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc_gql}" }} }}, limit: 1) {{ node_did claim_cid }} }}"#))
+        .execute(&format!(r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc_gql}" }} }}, limit: 1) {{ node_did claim_cid wait_kind }} }}"#))
         .await
         .map_err(AgentRequestAdmissionError::unavailable)?;
     let Some(wait) = wait.pointer("/data/AgentRequestBackendWait/0") else {
         return Ok(false);
     };
+    let wait_kind = crate::request::lifecycle::WaitKind::from_persisted(
+        wait.get("wait_kind").and_then(serde_json::Value::as_str),
+    );
     if wait.get("node_did").and_then(serde_json::Value::as_str) != current.node_did.as_deref() {
         return Ok(false);
     }
@@ -1695,7 +1736,10 @@ pub async fn verify_resumed_claim_version(
             .backend_id
             .as_deref()
             .is_some_and(|backend| !backend.trim().is_empty())
-            && current.backend_id == claimed.backend_id,
+            && crate::request::lifecycle::wake_backend_allowed(
+                wait_kind,
+                current.backend_id == claimed.backend_id,
+            ),
     };
     Ok(resume_claim_valid(&facts))
 }

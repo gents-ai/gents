@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use crate::pack::archive::{pack_dir, PackArchive};
+use crate::pack::installation::PackSourceExt as _;
 use crate::pack::{
     install_prepared_document_graph, installed_catalog, load_pack_config,
     prepare_document_pack_install, DriftPolicy, InstalledVia, PackInstallOptions, PackSource,

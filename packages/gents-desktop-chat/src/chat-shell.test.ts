@@ -767,7 +767,7 @@ test("inference activity has distinct shared presentation", () => {
   expect(inferenceActivityStatus("retrying")?.label).toBe("Retrying provider…");
   expect(inferenceActivityStatus("credits_required")).toMatchObject({
     kind: "blocked",
-    label: "This model needs usage credits",
+    label: "Usage credits required",
     animated: false,
   });
   expect(inferenceActivityStatus("unavailable")?.label).toBe(

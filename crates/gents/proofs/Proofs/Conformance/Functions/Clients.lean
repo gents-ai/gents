@@ -74,18 +74,22 @@ namespace ServiceLifecycle
 
 deriving instance Lean.ToJson for Action, CallerObservation, Decision, StartDisposition
 
-attribute [conformance_function] Action.disrupts Action.contendsWithUpdate
+attribute [conformance_function] Action.disrupts Action.contendsWithUpdate Action.requiresCompatibleHome Action.checkLaunch unloadRefused
   CallerObservation.callerRunsOnTarget admission startDisposition discardStoreDiagnostic
 
 end ServiceLifecycle
 
 attribute [conformance_function] ClientAuthoredOutbox.acknowledge
+deriving instance Lean.ToJson for ClientAuthoredOutbox.Reservation
+attribute [conformance_function] ClientAuthoredOutbox.reserve
 attribute [conformance_function] ClientAuthoredOutbox.requiresRetainedChatBinding
+deriving instance Lean.ToJson for ClientAuthoredOutbox.Withdrawal
+attribute [conformance_function] ClientAuthoredOutbox.withdraw
 
 namespace ClientRuntimeAccess
 
 deriving instance Lean.ToJson for RequestAdmission
 
-attribute [conformance_function] admitRequest
+attribute [conformance_function] admitRequest useRecorded
 
 end ClientRuntimeAccess

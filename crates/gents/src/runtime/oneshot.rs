@@ -304,10 +304,10 @@ where
             .with_output_obligation_gate(output_obligation_gate.clone())
             .with_background_tool_registry(background_tool_registry)
             .with_session_goals(std::sync::Arc::new(
-                gents_automation::goal::session_message::SessionGoals,
+                gents_observe::goal::session_message::SessionGoals,
             ))
             .with_goal_tools(std::sync::Arc::new(
-                gents_automation::goal::goal_tools::GoalToolAnswers,
+                gents_observe::goal::goal_tools::GoalToolAnswers,
             ))
             .with_goal_tool_authority(
                 tool_config.goal_tools_requested(),
@@ -447,7 +447,7 @@ where
                     std::slice::from_ref(&agent.agent_identity),
                 )
                 .await?;
-                gents_automation::triggers::engine::durable::recover_outcomes_with_access(
+                gents_observe::triggers::engine::durable::recover_outcomes_with_access(
                     &gents_store::config_client::ConfigAccess::local_managed_agent(
                         node.clone(),
                         identity::Did::new(&request.agent_did)?,

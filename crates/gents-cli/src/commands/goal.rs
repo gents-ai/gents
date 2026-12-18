@@ -39,10 +39,10 @@ async fn goal_show_value(
     session_id: &str,
     now: chrono::DateTime<Utc>,
 ) -> Result<serde_json::Value> {
-    let goal = gents_automation::views::canonical_goal(access, node_did, session_id)
+    let goal = gents_observe::views::canonical_goal(access, node_did, session_id)
         .await?
         .with_context(|| format!("no durable goal for session {session_id}"))?;
-    let mut value = serde_json::to_value(gents_automation::goal::snapshot(&goal, now))?;
+    let mut value = serde_json::to_value(gents_observe::goal::snapshot(&goal, now))?;
     value["auto_resume_at_reset"] = goal.auto_resume_at_reset.unwrap_or(false).into();
     if let Some(status) = goal
         .parsed_status()
@@ -50,7 +50,7 @@ async fn goal_show_value(
     {
         value["resume"] = gents_protocol::operations::goal::resume_path(status).into();
     }
-    let blocked = gents_automation::goal::blocked_turn::blocked_goal_turn(
+    let blocked = gents_observe::goal::blocked_turn::blocked_goal_turn(
         access, node_did, session_id,
     )
     .await
@@ -75,15 +75,14 @@ async fn goal_set_value(
     args: &GoalSetArgs,
 ) -> Result<serde_json::Value> {
     let session_id = args.scope.session.as_str();
-    let observed =
-        gents_automation::operations::goal::observe_revision(access, node_did, session_id)
-            .await?
-            .ok_or_else(|| {
-                failure(
-                    GoalOperationError::NoGoal(session_id.to_owned()),
-                    session_id,
-                )
-            })?;
+    let observed = gents_observe::operations::goal::observe_revision(access, node_did, session_id)
+        .await?
+        .ok_or_else(|| {
+            failure(
+                GoalOperationError::NoGoal(session_id.to_owned()),
+                session_id,
+            )
+        })?;
     let input = GoalSetInput {
         objective: args.objective.clone(),
         token_budget: if args.clear_token_budget {
@@ -96,11 +95,10 @@ async fn goal_set_value(
         expected: Some(GoalExpected::Revision(observed)),
         ..Default::default()
     };
-    let goal =
-        gents_automation::operations::goal::set(access, node_did, &args.scope.session, &input)
-            .await
-            .map_err(|error| failure(error, &args.scope.session))?;
-    Ok(serde_json::to_value(gents_automation::goal::snapshot(
+    let goal = gents_observe::operations::goal::set(access, node_did, &args.scope.session, &input)
+        .await
+        .map_err(|error| failure(error, &args.scope.session))?;
+    Ok(serde_json::to_value(gents_observe::goal::snapshot(
         &goal,
         Utc::now(),
     ))?)
@@ -118,7 +116,7 @@ async fn goal_policy(args: GoalPolicyArgs) -> Result<()> {
         turn_ceiling: ceiling(args.turn_ceiling, args.clear_turn_ceiling),
         lifted: args.lifted,
     };
-    let policy = gents_automation::operations::goal::set_stop_policy(
+    let policy = gents_observe::operations::goal::set_stop_policy(
         &access,
         &node_did,
         &args.scope.session,
@@ -165,18 +163,17 @@ async fn goal_start(args: GoalStartArgs) -> Result<()> {
         objective: args.objective.clone(),
         token_budget: args.token_budget,
     };
-    let disposition =
-        gents_automation::operations::goal::start(&access, &node_did, &input, &request)
-            .await
-            .map_err(|error| failure(error, session_id))?;
-    let goal = gents_automation::views::canonical_goal(&access, &node_did, session_id)
+    let disposition = gents_observe::operations::goal::start(&access, &node_did, &input, &request)
+        .await
+        .map_err(|error| failure(error, session_id))?;
+    let goal = gents_observe::views::canonical_goal(&access, &node_did, session_id)
         .await?
         .with_context(|| format!("no durable goal for session {session_id}"))?;
-    let mut value = serde_json::to_value(gents_automation::goal::snapshot(&goal, Utc::now()))?;
+    let mut value = serde_json::to_value(gents_observe::goal::snapshot(&goal, Utc::now()))?;
     value["request_id"] = request.request_id.clone().into();
     value["disposition"] = match disposition {
-        gents_automation::goal::GoalBackedRequestDisposition::Created => "created",
-        gents_automation::goal::GoalBackedRequestDisposition::Idempotent => "idempotent",
+        gents_observe::goal::GoalBackedRequestDisposition::Created => "created",
+        gents_observe::goal::GoalBackedRequestDisposition::Idempotent => "idempotent",
     }
     .into();
     print_json(&value)
@@ -194,7 +191,7 @@ async fn goal_resume(args: GoalResumeArgs) -> Result<()> {
         .ensure_supported("automation goal resume-request", &[OutputFormat::Json])?;
     let (access, node_did) = access_and_did(&args.scope).await?;
     let identity = access.client_signer()?;
-    let receipt = gents_automation::goal::resume_goal_request(
+    let receipt = gents_observe::goal::resume_goal_request(
         &access,
         &identity,
         &node_did,
@@ -218,13 +215,13 @@ async fn goal_resume_on(args: GoalResumeOnArgs) -> Result<()> {
     )
     .await?;
     let (home, graphql) = (args.scope.home.as_deref(), args.scope.graphql.as_deref());
-    let receipt = gents_automation::goal::resume_goal_on_account(
+    let receipt = gents_observe::goal::resume_goal_on_account(
         &access,
         &identity,
         &node_did,
         &args.scope.session,
         &args.from,
-        gents_automation::goal::AccountMove {
+        gents_observe::goal::AccountMove {
             target_backend_id: &backend_id,
             move_companions: args.with_compaction,
         },
@@ -238,10 +235,10 @@ async fn goal_clear(args: GoalShowArgs) -> Result<()> {
     args.output
         .ensure_supported("automation goal clear", &[OutputFormat::Json])?;
     let (access, node_did) = access_and_did(&args.scope).await?;
-    let goal = gents_automation::views::canonical_goal(&access, &node_did, &args.scope.session)
+    let goal = gents_observe::views::canonical_goal(&access, &node_did, &args.scope.session)
         .await?
         .with_context(|| format!("no durable goal for session {}", args.scope.session))?;
-    let deleted = gents_automation::goal::delete_goals_for_session_from_access(
+    let deleted = gents_observe::goal::delete_goals_for_session_from_access(
         &access,
         &node_did,
         &args.scope.session,

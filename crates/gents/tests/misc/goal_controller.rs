@@ -3,11 +3,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gents::defra_node::Node as EmbeddedNode;
-use gents_automation::goal::{seed_goal_from_access, session_token_usage};
 use gents_automation::{
     triggers::engine::goal_source::GoalSource, triggers::engine::TriggerSource,
     triggers::runtime_snapshot::ActiveRuntimeSnapshot,
 };
+use gents_observe::goal::{seed_goal_from_access, session_token_usage};
 use gents_protocol::goal_status::GoalStatus;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::subscription_source::UpdateSubscriptionSource;
@@ -58,10 +58,10 @@ async fn goal_creation_actors(
 async fn load_goal_as(
     access: &ConfigAccess,
     node_did: &str,
-) -> Option<gents_automation::goal::GoalDocument> {
+) -> Option<gents_observe::goal::GoalDocument> {
     access
         .transact_readonly("test.load_client_goal", |txn| {
-            Box::pin(gents_automation::goal::load_canonical_goal_in_txn(
+            Box::pin(gents_observe::goal::load_canonical_goal_in_txn(
                 txn, node_did, SESSION,
             ))
         })
@@ -167,6 +167,7 @@ async fn source_for_agent(
         generation: 1,
         node: Some(node),
         local_did: db.node_identity.did().to_owned(),
+        workspace_root_revision: None,
         default_agent_did: agent_identity.did().to_owned(),
         tool_configs: Default::default(),
         agents,
@@ -510,8 +511,8 @@ async fn assert_exhausted_budget_after_terminal_request_materializes_wrapup_not_
         let requests = data["AgentRequest"].as_array().unwrap();
         assert_eq!(
             requests.len(),
-            3,
-            "expected the parent, the Goal wrapup and one completion wake; observed={data}"
+            2,
+            "expected the failed/dead parent and the Goal wrapup with no completion wake; observed={data}"
         );
         let goal_requests = requests
             .iter()
@@ -528,10 +529,9 @@ async fn assert_exhausted_budget_after_terminal_request_materializes_wrapup_not_
                 row["request_id"] != parent && row["_docID"] != goal_requests[0]["_docID"]
             })
             .collect::<Vec<_>>();
-        assert_eq!(
-            wakes.len(),
-            1,
-            "besides the parent and the Goal wrapup, only the completion wake exists: {requests:?}"
+        assert!(
+            wakes.is_empty(),
+            "a failed or dead parent must settle background completion without a wake: {requests:?}"
         );
         let wrapup = goal_requests[0];
         assert_eq!(
@@ -555,7 +555,7 @@ async fn assert_exhausted_budget_after_terminal_request_materializes_wrapup_not_
             }
         }
         assert_eq!(completions.len(), 1);
-        assert_eq!(completions[0].0["request_doc_id"], wakes[0]["_docID"]);
+        assert_eq!(completions[0].0["request_doc_id"], parent_doc);
         let background_rows = data["AgentToolCall"]
             .as_array()
             .unwrap()
@@ -579,7 +579,7 @@ async fn assert_exhausted_budget_after_terminal_request_materializes_wrapup_not_
             Some(GoalStatus::BudgetLimited),
             "the runtime's sole GoalSource owns the budget decision after {terminal}"
         );
-        runtime.shutdown().await;
+        runtime.crash().await;
         assert_eq!(goal.tokens_used, Some(expected_usage), "{terminal}");
         assert_eq!(goal.wrapup_requested, Some(true), "{terminal}");
         assert!(!goal.wrapup_completed.unwrap_or(false), "{terminal}");
@@ -938,9 +938,9 @@ async fn wait_for_goal_transition_as<F>(
     source: &mut GoalSource,
     description: &str,
     reached: F,
-) -> gents_automation::goal::GoalDocument
+) -> gents_observe::goal::GoalDocument
 where
-    F: Fn(&gents_automation::goal::GoalDocument) -> bool,
+    F: Fn(&gents_observe::goal::GoalDocument) -> bool,
 {
     let mut updates = node.subscribe_updates();
     nuclei::time::timeout(STALL_CEILING, async {

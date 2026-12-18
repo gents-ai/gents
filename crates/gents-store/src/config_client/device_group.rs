@@ -1,9 +1,14 @@
-use gents_protocol::schemas::{BuiltInPolicy, ACCOUNT_DEVICE_GROUP, ACCOUNT_DEVICE_GROUP_NAME};
+#[cfg(feature = "embedded-node")]
+use gents_protocol::schemas::BuiltInPolicy;
+use gents_protocol::schemas::{ACCOUNT_DEVICE_GROUP, ACCOUNT_DEVICE_GROUP_NAME};
 use identity::Did;
 
-use super::{assignments::AssignmentReadError, ConfigAccess, ConfigClientError};
+#[cfg(feature = "embedded-node")]
+use super::assignments::AssignmentReadError;
+use super::{ConfigAccess, ConfigClientError};
 use crate::acp_telemetry::AcpOpTimer;
 
+#[cfg(feature = "embedded-node")]
 #[derive(Debug, thiserror::Error)]
 pub enum DeviceGroupReadError {
     #[error(transparent)]
@@ -50,6 +55,7 @@ pub fn verified_publisher_node(
 impl ConfigAccess {
     /// Discover the device's group from a certified membership grant by the
     /// configured account. An empty assignment set means the device is unadmitted.
+    #[cfg(feature = "embedded-node")]
     pub async fn assigned_device_group(
         &self,
         account: &Did,
@@ -301,6 +307,7 @@ mod tests {
         assert!(matches!(error, ConfigClientError::SharedDeviceAdmission));
     }
 
+    #[cfg(feature = "embedded-node")]
     #[test]
     fn publisher_registration_binds_the_device_and_the_account() {
         let signer = crate::test_support::config_signer();

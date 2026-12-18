@@ -1,6 +1,6 @@
 ---- MODULE OfflineAccessRouting ----
-\* lean: none
-\* crates: gents-cli, gents-host, gents-store
+\* lean: ClientRuntimeAccess.useRecorded
+\* crates: gents-client-ops, gents-cli, gents-host, gents-store
 \* models: StoreHandoff.decide
 (***************************************************************************)
 (* A CLI command run against a home another process holds, such as         *)
@@ -16,7 +16,9 @@
 (*    `runtime.json` and, when it names an endpoint that answers, routes   *)
 (*    to that runtime, which answers the command itself. Otherwise it      *)
 (*    tries the store lock; a holder that has not declared its release is  *)
-(*    refused at once naming the holder and the `--graphql` escape (Lean   *)
+(*    refused by the lock. It re-reads the endpoint even on a missed       *)
+(*    readiness probe. Only an unpublished holder needs the --graphql      *)
+(*    escape. The lock and the client agree on refusal through Lean         *)
 (*    `StoreHandoff.decide`: `held false` is `refuse`, `free` is           *)
 (*    `acquire`). The read and the try are separate steps: the holder may  *)
 (*    move between them.                                                    *)
@@ -31,7 +33,10 @@
 (* start-up window between the bind and the publication, so the refusal   *)
 (* the test expected and the server's own answer are both reachable.      *)
 (***************************************************************************)
-EXTENDS Naturals
+EXTENDS Naturals, LeanDecision_ClientRuntimeAccess
+
+RecheckHeld == TRUE
+SkipRecheck == FALSE
 
 CONSTANTS
   Serves,   \* the holder is a server that listens and publishes
@@ -42,14 +47,14 @@ VARIABLES
   claimed,    \* the holder has the store lock
   listening,  \* the holder's HTTP port accepts connections
   published,  \* `runtime.json` names the holder's endpoint
-  command,    \* "idle" | "read" | "try" | "done"
+  command,    \* "idle" | "read" | "try" | "recheck" | "done"
   outcome     \* "none" | "answered" | "refused" | "opened"
 
 vars == <<claimed, listening, published, command, outcome>>
 
 TypeOK ==
   /\ claimed \in BOOLEAN /\ listening \in BOOLEAN /\ published \in BOOLEAN
-  /\ command \in {"idle", "read", "try", "done"}
+  /\ command \in {"idle", "read", "try", "recheck", "done"}
   /\ outcome \in {"none", "answered", "refused", "opened"}
 
 Init ==
@@ -84,7 +89,8 @@ StartCommand ==
 (* `read_runtime_state` and `graphql_endpoint_available`.                  *)
 ReadRuntimeState ==
   /\ command = "read"
-  /\ IF published /\ listening
+  /\ \E ready \in BOOLEAN :
+       IF useRecorded(published, listening /\ ready, FALSE)
        THEN /\ command' = "done" /\ outcome' = "answered"
        ELSE /\ command' = "try" /\ UNCHANGED outcome
   /\ UNCHANGED <<claimed, listening, published>>
@@ -93,13 +99,20 @@ ReadRuntimeState ==
 (* its release.                                                             *)
 TryStore ==
   /\ command = "try"
+  /\ IF claimed /\ RecheckHeld
+       THEN /\ command' = "recheck" /\ UNCHANGED outcome
+       ELSE /\ command' = "done" /\ outcome' = IF claimed THEN "refused" ELSE "opened"
+  /\ UNCHANGED <<claimed, listening, published>>
+
+Recheck ==
+  /\ command = "recheck"
   /\ command' = "done"
-  /\ outcome' = IF claimed THEN "refused" ELSE "opened"
+  /\ outcome' = IF useRecorded(published, FALSE, claimed) THEN "answered" ELSE "refused"
   /\ UNCHANGED <<claimed, listening, published>>
 
 Next ==
   \/ Claim \/ Listen \/ Publish
-  \/ StartCommand \/ ReadRuntimeState \/ TryStore
+  \/ StartCommand \/ ReadRuntimeState \/ TryStore \/ Recheck
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 

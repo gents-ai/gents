@@ -46,11 +46,10 @@ pub(super) async fn log_recovery(
         {
             tracing::warn!(%agent_did, %error, "session relationship recovery failed");
         }
-        if let Err(error) =
-            gents_automation::triggers::engine::durable::recover_outcomes_with_access(
-                &access, node_did, agent_did,
-            )
-            .await
+        if let Err(error) = gents_observe::triggers::engine::durable::recover_outcomes_with_access(
+            &access, node_did, agent_did,
+        )
+        .await
         {
             tracing::warn!(%agent_did, %error, "agent trigger outcome recovery failed");
         }

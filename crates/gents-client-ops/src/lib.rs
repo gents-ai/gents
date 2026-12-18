@@ -5,6 +5,7 @@ pub mod access;
 pub mod accounts;
 pub mod afterburner_build;
 pub mod args;
+pub mod desktop_op;
 pub mod init;
 pub mod jobs;
 pub mod next_call;

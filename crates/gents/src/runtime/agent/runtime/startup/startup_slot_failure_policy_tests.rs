@@ -13,7 +13,7 @@ async fn generated_startup_demotions_release_only_durable_current_obligations() 
     for case in family::cases() {
         let db = gents_store::test_support::TestStore::start(
             "startup-demote-family",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let (status_owner, runtime_status) = RuntimeStatusHandle::start_with_readiness_writer(
@@ -33,7 +33,7 @@ async fn generated_startup_demotions_release_only_durable_current_obligations() 
                 .await
                 .unwrap();
         }
-        let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
+        let (dispatcher, _requests) = gents_observe::triggers::request_queue::request_queue();
         runtime_status
             .readiness()
             .publish_snapshot(&ActiveRuntimeSnapshot {
@@ -42,6 +42,7 @@ async fn generated_startup_demotions_release_only_durable_current_obligations() 
                 generation: 1,
                 node: None,
                 local_did: String::new(),
+                workspace_root_revision: None,
                 default_agent_did: "general".into(),
                 tool_configs: Default::default(),
                 agents: RapidHashMap::new(),
@@ -119,7 +120,7 @@ async fn startup_generation_trace_matches_the_lean_model() {
     for (index, case) in cases.into_iter().enumerate() {
         let node_db = gents_store::test_support::TestStore::start(
             &format!("startup-generation-trace-{index}"),
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let node = node_db.node.clone();

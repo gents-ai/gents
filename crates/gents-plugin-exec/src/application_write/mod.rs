@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 
 use gents_loop::tool::{Tool, ToolDefinition};
 use gents_protocol::tool_names::DB_TOOL_NAME;
+use gents_session::defra_tools::defra_query::{CollectionScope, DefraQueryParams};
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
-use gents_tools::builtin::defra_query::{CollectionScope, DefraQueryParams};
 
 mod plugin_writes;
 pub use plugin_writes::{apply_plugin_writes_in_txn, apply_signed_plugin_writes_in_txn};
@@ -622,7 +622,7 @@ impl WriteTool {
             Value::Null
         } else {
             if let Some(filter) = filter.as_ref() {
-                gents_tools::builtin::defra_query::validate_filter(
+                gents_session::defra_tools::defra_query::validate_filter(
                     txn,
                     collection,
                     filter,
@@ -636,7 +636,7 @@ impl WriteTool {
                 filter: filter.clone(),
                 limit: Some((limit + 1) as u32),
             };
-            let query = gents_tools::builtin::defra_query::build_paged_query(
+            let query = gents_session::defra_tools::defra_query::build_paged_query(
                 &params,
                 &CollectionScope::restricted(vec![collection.into()]),
                 None,

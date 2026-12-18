@@ -104,7 +104,7 @@ fn padded_receipt(call_id: &str, session_id: &str, request_id: &str, bytes: usiz
 
 fn id_stub(call_id: &str, session_id: &str, request_id: &str, bytes: usize) -> String {
     format!(
-        r#"[tool: agent, call_id: {call_id}, session_id: {session_id}, request_id: {request_id}, {bytes} bytes — full output: sessions {{"argv":["output"],"options":{{"call_id":"{call_id}"}}}}]"#
+        r#"[tool: agent, call_id: {call_id}, session_id: {session_id}, request_id: {request_id}, {bytes} bytes, pruned for context — full output: sessions {{"argv":["output"],"options":{{"call_id":"{call_id}"}}}}]"#
     )
 }
 
@@ -133,9 +133,9 @@ fn stub_ids_after_call_id_conforms_to_lean() {
 }
 
 // Measured production receipts and strict floor: with a 30-byte call id and
-// 36-byte IDs the stub is 266 bytes, `agent new` is 268 bytes (+2), and
-// `agent message` is 287 bytes (+21). A wording change that moves either
-// receipt across the floor fails here.
+// 36-byte IDs the stub is 286 bytes, `agent new` is 268 bytes (verbatim, below
+// the no-expansion floor), and `agent message` is 287 bytes (+1, stubbed). A
+// wording change that moves either receipt across the floor fails here.
 #[test]
 fn measured_receipts_strict_floor_and_provider_view_stability() {
     let new_receipt = agent_new_receipt(CALL_NEW, SID, RID);
@@ -144,21 +144,39 @@ fn measured_receipts_strict_floor_and_provider_view_stability() {
         tool_result_stub_sizes(&one_call(CALL_NEW, "agent", &new_receipt)),
         vec![StubSizes {
             original_bytes: 268,
-            stub_bytes: 266,
+            stub_bytes: 286,
             stub_shaped: false
         }]
     );
     let history = one_call(CALL_NEW, "agent", &new_receipt);
     let (once, _, first_receipts) = strip_tool_results(history.clone());
     let (twice, _, second_receipts) = strip_tool_results(once.clone());
-    assert_eq!(texts(&once)[0], id_stub(CALL_NEW, SID, RID, 268));
-    assert_eq!(texts(&once)[0].len(), 266);
+    assert_eq!(texts(&once)[0], new_receipt);
+    assert_eq!(texts(&once), texts(&twice));
+    assert!(first_receipts.is_empty());
+    assert!(second_receipts.is_empty());
+
+    let message_receipt = agent_message_receipt(CALL_MESSAGE, SID, RID);
+    assert_eq!(message_receipt.len(), 287);
+    assert_eq!(
+        tool_result_stub_sizes(&one_call(CALL_MESSAGE, "agent", &message_receipt)),
+        vec![StubSizes {
+            original_bytes: 287,
+            stub_bytes: 286,
+            stub_shaped: false
+        }]
+    );
+    let msg_history = one_call(CALL_MESSAGE, "agent", &message_receipt);
+    let (once, _, first_receipts) = strip_tool_results(msg_history.clone());
+    let (twice, _, second_receipts) = strip_tool_results(once.clone());
+    assert_eq!(texts(&once)[0], id_stub(CALL_MESSAGE, SID, RID, 287));
+    assert_eq!(texts(&once)[0].len(), 286);
     assert_eq!(texts(&once), texts(&twice));
     assert_eq!(first_receipts.len(), 1);
     assert!(second_receipts.is_empty());
 
     use crate::loop_stream::{provider_view_tagged, TaggedMessage};
-    let rows = history
+    let rows = msg_history
         .into_iter()
         .map(TaggedMessage::unassociated)
         .collect();
@@ -166,22 +184,15 @@ fn measured_receipts_strict_floor_and_provider_view_stability() {
     let second = provider_view_tagged(first.clone()).unwrap();
     assert_eq!(first, second);
 
-    let message_receipt = agent_message_receipt(CALL_MESSAGE, SID, RID);
-    assert_eq!(message_receipt.len(), 287);
-    assert_eq!(
-        stripped_texts(one_call(CALL_MESSAGE, "agent", &message_receipt))[0],
-        id_stub(CALL_MESSAGE, SID, RID, 287)
-    );
-
-    let equal = padded_receipt(CALL_NEW, SID, RID, 266);
+    let equal = padded_receipt(CALL_NEW, SID, RID, 286);
     assert_eq!(
         stripped_texts(one_call(CALL_NEW, "agent", &equal))[0],
         equal
     );
-    let over = padded_receipt(CALL_NEW, SID, RID, 267);
+    let over = padded_receipt(CALL_NEW, SID, RID, 287);
     assert_eq!(
         stripped_texts(one_call(CALL_NEW, "agent", &over))[0],
-        id_stub(CALL_NEW, SID, RID, 267)
+        id_stub(CALL_NEW, SID, RID, 287)
     );
 }
 
@@ -190,7 +201,7 @@ fn non_receipts_parallel_calls_unknown_names_and_old_stubs_keep_their_wire_text(
     // Plain tool result keeps its exact stub text.
     assert_eq!(
         stripped_texts(one_call("call-1", "bash", &"o".repeat(5000)))[0],
-        r#"[tool: bash, call_id: call-1, 5000 bytes — full output: sessions {"argv":["output"],"options":{"call_id":"call-1"}}]"#
+        r#"[tool: bash, call_id: call-1, 5000 bytes, pruned for context — full output: sessions {"argv":["output"],"options":{"call_id":"call-1"}}]"#
     );
 
     // Parallel calls keep their own IDs; unknown tool name still keeps its IDs.

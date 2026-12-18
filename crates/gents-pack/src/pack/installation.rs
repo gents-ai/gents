@@ -29,8 +29,9 @@ pub(crate) use documents::{
     policy_paths, prepare_document_pack_archive_with_provisioner, sdl_paths, StageRecord,
 };
 pub use pin_migration::{
-    move_pin, pin_handoff, plan_archive_pins, plan_pins, publication, publish_pin, FoundPin, Pin,
-    PinMigrationError, PinObservation, PinOutcome, PinPlan, PinRefusal, PinsToMove, Publication,
+    dangling_pin_tools, move_pin, pin_handoff, plan_archive_pins, plan_pins,
+    prepare_archive_for_home, publication, publish_pin, FoundPin, Pin, PinMigrationError,
+    PinObservation, PinOutcome, PinPlan, PinRefusal, PinsToMove, Publication,
 };
 pub use publication_fence::PublicationFence;
 mod refusal;
@@ -65,46 +66,19 @@ pub use removal::{
 const RECORD: &str = "PackInstallation";
 const HISTORY_LIMIT: usize = 32;
 
-/// Portable description of how an operator obtained a pack archive.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum PackSource {
-    Local {
-        file_name: Option<String>,
-    },
-    Installed,
-    Store,
-    Registry {
-        namespace: String,
-        name: String,
-        version: String,
-        artifact_digest: String,
-    },
-    /// A build of a source workspace, published by the install attempt its
-    /// Node's install receipt names. The attempt is named before the
-    /// publication and committed with it, so the receipt is written from this
-    /// record (Lean `SourceInstall.Target`).
-    Workspace {
-        workspace: String,
-        build_receipt: String,
-        attempt: String,
-    },
+pub(crate) use gents_protocol::operations::pack::{InstalledPack, PackSource};
+
+pub(crate) trait PackSourceExt: Sized {
+    fn of_local_name(name: &crate::pack::local::LocalName<'_>) -> Self;
+    fn of_resolution(resolved: &crate::pack::resolve::ResolvedNamedPack) -> Self;
+    fn validate(&self) -> Result<()>;
+    fn validate_for(&self, coordinate: &str, installed_version: &str) -> Result<()>;
 }
 
-impl PackSource {
-    /// Retain only the final path component, which is portable between nodes.
-    pub fn local(path: &Path) -> Self {
-        Self::Local {
-            file_name: path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned()),
-        }
-    }
-
+impl PackSourceExt for PackSource {
     /// A pack named by store digest came from the store; one named by path
     /// is local.
-    pub fn of_local_name(name: &crate::pack::local::LocalName<'_>) -> Self {
+    fn of_local_name(name: &crate::pack::local::LocalName<'_>) -> Self {
         match name {
             crate::pack::local::LocalName::Digest(_) => Self::Store,
             crate::pack::local::LocalName::Path(path) => Self::local(path),
@@ -112,7 +86,7 @@ impl PackSource {
     }
 
     /// Where the resolver found a named pack.
-    pub fn of_resolution(resolved: &crate::pack::resolve::ResolvedNamedPack) -> Self {
+    fn of_resolution(resolved: &crate::pack::resolve::ResolvedNamedPack) -> Self {
         match &resolved.from {
             crate::pack::resolve::ResolvedFrom::Installed => Self::Installed,
             crate::pack::resolve::ResolvedFrom::Store => Self::Store,
@@ -131,19 +105,7 @@ impl PackSource {
         }
     }
 
-    /// The serialized `kind` tag, which the model-facing installer reports
-    /// as a pack's source.
-    pub fn kind(&self) -> &'static str {
-        match self {
-            Self::Local { .. } => "local",
-            Self::Installed => "installed",
-            Self::Store => "store",
-            Self::Registry { .. } => "registry",
-            Self::Workspace { .. } => "workspace",
-        }
-    }
-
-    pub fn validate(&self) -> Result<()> {
+    fn validate(&self) -> Result<()> {
         if let Self::Local {
             file_name: Some(name),
         } = self
@@ -196,7 +158,7 @@ impl PackSource {
         Ok(())
     }
 
-    pub(crate) fn validate_for(&self, coordinate: &str, installed_version: &str) -> Result<()> {
+    fn validate_for(&self, coordinate: &str, installed_version: &str) -> Result<()> {
         self.validate()?;
         if let Self::Registry {
             namespace,
@@ -657,11 +619,16 @@ where
     }
 }
 
-async fn live_digests<'a>(
+struct LiveDocument {
+    digest: String,
+    origin: Option<String>,
+}
+
+async fn live_documents<'a>(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
     docs: impl IntoIterator<Item = (Collection, &'a str)>,
-) -> Result<BTreeMap<(Collection, String), String>> {
+) -> Result<BTreeMap<(Collection, String), LiveDocument>> {
     let mut grouped: BTreeMap<Collection, BTreeSet<&str>> = BTreeMap::new();
     for (collection, id) in docs {
         grouped.entry(collection).or_default().insert(id);
@@ -673,13 +640,36 @@ async fn live_digests<'a>(
             gents_documents::read_desired_state_records_in_txn(txn, collection, owner, &ids)
                 .await?;
         for (id, (_, live)) in records {
+            let tags: Vec<String> = live
+                .get("tags")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|tag| tag.as_str().map(str::to_owned))
+                .collect();
+            let origin = super::provenance::pack_origin_from_tags(&tags)?.map(str::to_owned);
             out.insert(
                 (collection, id),
-                super::pack_artifact_document_digest(&live)?,
+                LiveDocument {
+                    digest: super::pack_artifact_document_digest(&live)?,
+                    origin,
+                },
             );
         }
     }
     Ok(out)
+}
+
+async fn live_digests<'a>(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    docs: impl IntoIterator<Item = (Collection, &'a str)>,
+) -> Result<BTreeMap<(Collection, String), String>> {
+    Ok(live_documents(txn, owner, docs)
+        .await?
+        .into_iter()
+        .map(|(key, doc)| (key, doc.digest))
+        .collect())
 }
 
 async fn ensure_removal_origin(
@@ -992,7 +982,7 @@ pub(crate) async fn install_in_txn(
             Ok((document.collection, id))
         })
         .collect::<Result<_>>()?;
-    let live_before = live_digests(txn, owner, document_ids).await?;
+    let live_before = live_documents(txn, owner, document_ids).await?;
 
     for document in &documents {
         let collection = document.collection.graphql_type();
@@ -1001,15 +991,13 @@ pub(crate) async fn install_in_txn(
             .context("pack document is missing its logical ID")?;
         let name = key(collection, id);
         let previous = prior.documents.get(&name);
-        let live = live_before
-            .get(&(document.collection, id.to_owned()))
-            .cloned();
-        let created = match (&live, previous) {
+        let live = live_before.get(&(document.collection, id.to_owned()));
+        let created = match (live, previous) {
             (None, _) => {
                 report.created.push(name.clone());
                 true
             }
-            (Some(live), Some(previous)) if *live != previous.digest => {
+            (Some(live), Some(previous)) if live.digest != previous.digest => {
                 match policy {
                     DriftPolicy::Refuse => edited.push(name.clone()),
                     DriftPolicy::Overwrite => report.replaced.push(name.clone()),
@@ -1028,11 +1016,13 @@ pub(crate) async fn install_in_txn(
             }
             (Some(live), None) => {
                 // A document the pack did not install is taken over only as
-                // the pack ships it; any other content is the node's own.
-                if *live != super::pack_artifact_document_digest(&document.add)? {
+                // the pack ships it, unless its tags already record this pack
+                // as its origin (e.g. an imported config before pack install).
+                let owned_by_pack = live.origin.as_deref() == Some(pack.coordinate.as_str());
+                if live.digest != super::pack_artifact_document_digest(&document.add)? {
                     match policy {
-                        DriftPolicy::Refuse => differing.push(name.clone()),
-                        DriftPolicy::Overwrite => {}
+                        DriftPolicy::Refuse if !owned_by_pack => differing.push(name.clone()),
+                        DriftPolicy::Refuse | DriftPolicy::Overwrite => {}
                         DriftPolicy::Keep => {
                             report.kept.push(name.clone());
                             keep.push(name.clone());
@@ -2016,43 +2006,7 @@ pub async fn remove_pack(
         .await
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct InstalledPack {
-    pub coordinate: String,
-    pub version: String,
-    pub digest: String,
-    pub source: Option<PackSource>,
-}
-
-fn installed_pack_row(row: crate::views::InstalledPackRow) -> Result<InstalledPack> {
-    let required = |value: Option<String>, field: &str| {
-        value.with_context(|| {
-            format!(
-                "installation record {} has a missing or malformed {field} field",
-                row.doc_id
-            )
-        })
-    };
-    Ok(InstalledPack {
-        coordinate: required(row.coordinate, "coordinate")?,
-        version: required(row.version, "version")?,
-        digest: required(row.digest, "digest")?,
-        source: row.source,
-    })
-}
-
-pub async fn list_installed_packs(
-    access: &ConfigAccess,
-    owner: &str,
-) -> Result<Vec<InstalledPack>> {
-    access
-        .read_view(&crate::views::InstalledPacks::new(owner))
-        .await?
-        .into_iter()
-        .filter(|row| row.plugin_store != Some(true))
-        .map(installed_pack_row)
-        .collect()
-}
+pub(crate) use gents_documents::views::packs::{installed_pack_row, list_installed_packs};
 
 pub async fn read_installed_pack(
     access: &ConfigAccess,
@@ -2060,7 +2014,9 @@ pub async fn read_installed_pack(
     coordinate: &str,
 ) -> Result<Option<InstalledPack>> {
     let rows = access
-        .read_view(&crate::views::InstalledPacks::new(owner).coordinate(coordinate))
+        .read_view(
+            &gents_documents::views::packs::InstalledPacks::new(owner).coordinate(coordinate),
+        )
         .await?;
     anyhow::ensure!(
         rows.len() <= 1,

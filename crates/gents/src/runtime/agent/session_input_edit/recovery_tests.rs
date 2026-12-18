@@ -85,6 +85,7 @@ async fn active_agents(
         repeated_tool_failure_limit: gents_loop::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
         max_request_retries: gents_documents::inference_defaults::DEFAULT_REQUEST_MAX_RETRIES,
         request_workers: None,
+        wait_cap: None,
         stream_batch_ms: 0,
         stream_liveness_timeout: std::time::Duration::from_secs(5),
         title_timeout: std::time::Duration::from_secs(
@@ -396,7 +397,7 @@ async fn duplicate_command_id_after_apply_preserves_receipt_and_effects() {
         .unwrap();
     let access = client_access(&home, home.node_identity.as_ref());
     assert!(
-        gents_session::request::lifecycle::queue::publish_edit_command(&access, &twin)
+        gents_session::request::lifecycle::queue::publish_edit_command(&access, &twin, &[])
             .await
             .is_err()
     );

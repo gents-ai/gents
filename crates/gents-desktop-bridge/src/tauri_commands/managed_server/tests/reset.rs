@@ -96,7 +96,7 @@ fn archive_moves_the_home_and_client_state_to_a_sibling_backup_and_spares_other_
         assert!(backup.join("home").join(moved).exists(), "{moved} archived");
         assert!(!home.join(moved).exists(), "{moved} left the home");
     }
-    for moved in ["node/MANIFEST", MANAGED_SERVER_CONFIG] {
+    for moved in ["node/journal.enc", MANAGED_SERVER_CONFIG] {
         assert!(
             backup.join("desktop").join(moved).exists(),
             "{moved} archived"
@@ -265,7 +265,6 @@ fn orphaned_client_state_is_archived_without_touching_any_home() {
     let temp = tempfile::tempdir().unwrap();
     let temp = std::fs::canonicalize(temp.path()).unwrap();
     let (home, desktop) = dirty_home(&temp);
-    std::fs::write(desktop.node_data_dir().join("MANIFEST"), "REGOMAN").unwrap();
 
     assert!(
         plan_home_reset(
@@ -301,7 +300,7 @@ fn orphaned_client_state_is_archived_without_touching_any_home() {
         )
         .unwrap();
     let backup = PathBuf::from(reset.backup_path.unwrap());
-    assert!(backup.join("desktop/node/MANIFEST").is_file());
+    assert!(backup.join("desktop/node/journal.enc").is_file());
     assert!(backup.join("desktop").join(MANAGED_SERVER_CONFIG).is_file());
     assert!(!desktop.node_data_dir().exists());
     assert!(home.join("data/MANIFEST").is_file());
@@ -549,7 +548,7 @@ fn a_refused_client_store_alone_retires_only_client_state() {
 
     let backup = PathBuf::from(reset.backup_path.unwrap());
     assert_eq!(backup, temp.join("desktop-backup-20260924T000000.000Z"));
-    assert!(backup.join("desktop/node/MANIFEST").is_file());
+    assert!(backup.join("desktop/node/journal.enc").is_file());
     assert!(
         home.join("data/MANIFEST").is_file(),
         "the runtime home is not in scope"

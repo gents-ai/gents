@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use gents::DocumentRuntimeOptions;
 use gents_documents::{BashMode, BashTools, HostTools, Tools};
+use gents_observe::job_view::view::{load_job_view, JobKey};
 use gents_protocol::job::{
     JobChildState, JobControlKind, JobControlRequest, JobReadError, JobState, JobView,
 };
@@ -10,7 +11,6 @@ use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
-use gents_toolcalls::background::job::view::{load_job_view, JobKey};
 use gents_toolcalls::call::control::{
     cancel_background_tool_call, CancelBackgroundToolCallOutcome,
 };
@@ -119,7 +119,7 @@ impl LiveJobs {
                 tools, Vec::new(),
             ).await;
         }
-        gents_tools::surface::set_workspace_root_with_readers(
+        gents_session::surface_root::root_publication::set_workspace_root_with_readers(
             &live.access,
             &live.node_did,
             root.to_str().unwrap(),
@@ -489,7 +489,7 @@ async fn operator_cancel_and_non_job_stop_each_end_the_row_cancelled() {
             let outcome = cancel_background_tool_call(
                 &access,
                 &BackgroundExecutionRegistry::default(),
-                &gents_automation::goal::session_message::SessionGoals,
+                &gents_observe::goal::session_message::SessionGoals,
                 name,
                 row["tool_call_id"].as_str().unwrap(),
             )

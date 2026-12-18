@@ -111,6 +111,27 @@ pub async fn provision_admin_engineer(
     Ok(())
 }
 
+/// Provisions a Node's default AdminEngineer with both its DAC authority
+/// (`provision_admin_engineer`) and its NAC policy delegation
+/// (`GrantSet::for_recipient(Recipient::DefaultAgent)`).
+pub async fn provision_default_admin_engineer(
+    dac_access: &gents_store::config_client::ConfigAccess,
+    nac_access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    agent_did: &str,
+) -> Result<()> {
+    dac_access
+        .transact_signed_conflict_rebuild("documents.provision_default_engineer", |txn| {
+            Box::pin(async move { provision_admin_engineer(txn, node_did, agent_did).await })
+        })
+        .await?;
+    let target = identity::Did::new(agent_did)?;
+    gents_store::identity::GrantSet::for_recipient(gents_store::identity::Recipient::DefaultAgent)
+        .grant_direct(nac_access, &target)
+        .await?;
+    Ok(())
+}
+
 /// Pure-DB `TenantEngineer` provisioning (`Identity.TenantEnrollment` &
 /// `SelfConfig.TenantToolsCeiling`): grants selected self-configuration AND
 /// `tenants#administrator` ONLY on `tenant_id` — ZERO `nodes#*`, ZERO

@@ -34,15 +34,17 @@ async fn background_request_observation_uses_selected_agent_authority() {
     hook = hook.with_managed_identity(&signer).unwrap();
 
     assert_eq!(hook.foreground_background_request(doc).await.unwrap(), None);
-    assert!(crate::background::status::request_foreground_backgrounding(
-        &access,
-        &admission.node_did,
-        &parent.request().session_id,
-        &parent.request().request_id,
-        admission.tool.tool_call_id(),
-    )
-    .await
-    .unwrap());
+    assert!(
+        gents_session::tool_control::background_status::request_foreground_backgrounding(
+            &access,
+            &admission.node_did,
+            &parent.request().session_id,
+            &parent.request().request_id,
+            admission.tool.tool_call_id(),
+        )
+        .await
+        .unwrap()
+    );
     let expected = hook.foreground_background_request(doc).await.unwrap();
     assert!(expected.is_some());
 
@@ -154,15 +156,17 @@ async fn foreground_handoff_after_parent_completion(
         .parse()
         .unwrap();
     let access = hook.actor_access().unwrap();
-    assert!(crate::background::status::request_foreground_backgrounding(
-        &access,
-        &hook.node_did,
-        &session,
-        "handoff-parent",
-        "handoff-command",
-    )
-    .await
-    .unwrap());
+    assert!(
+        gents_session::tool_control::background_status::request_foreground_backgrounding(
+            &access,
+            &hook.node_did,
+            &session,
+            "handoff-parent",
+            "handoff-command",
+        )
+        .await
+        .unwrap()
+    );
     let result = nuclei::time::timeout(STALL_CEILING, running).await.unwrap();
     let ForegroundResult::Backgrounded(receipt) = result else {
         panic!("expected background receipt");
@@ -381,15 +385,17 @@ async fn cancellation_winning_handoff_clears_the_request_and_cancels_the_same_ex
     let execution_token = observed.await.unwrap();
     let guard = hook.in_flight_lifecycles.lock().await;
     let access = hook.actor_access().unwrap();
-    assert!(crate::background::status::request_foreground_backgrounding(
-        &access,
-        &hook.node_did,
-        &session,
-        "handoff-cancel-parent",
-        "handoff-cancel-command"
-    )
-    .await
-    .unwrap());
+    assert!(
+        gents_session::tool_control::background_status::request_foreground_backgrounding(
+            &access,
+            &hook.node_did,
+            &session,
+            "handoff-cancel-parent",
+            "handoff-cancel-command"
+        )
+        .await
+        .unwrap()
+    );
     token.cancel();
     drop(guard);
     let outcome = nuclei::time::timeout(STALL_CEILING, running).await.unwrap();
@@ -463,15 +469,17 @@ async fn refused_foreground_handoff_can_be_retried() {
         .await
         .remove("retry-command");
     let access = hook.actor_access().unwrap();
-    assert!(crate::background::status::request_foreground_backgrounding(
-        &access,
-        &hook.node_did,
-        &session,
-        "retry-parent",
-        "retry-command"
-    )
-    .await
-    .unwrap());
+    assert!(
+        gents_session::tool_control::background_status::request_foreground_backgrounding(
+            &access,
+            &hook.node_did,
+            &session,
+            "retry-parent",
+            "retry-command"
+        )
+        .await
+        .unwrap()
+    );
     gents_store::test_support::read_when_changed(
         &node,
         "AgentToolCall",
@@ -490,15 +498,17 @@ async fn refused_foreground_handoff_can_be_retried() {
         .lock()
         .await
         .insert("retry-command".into(), lifecycle);
-    assert!(crate::background::status::request_foreground_backgrounding(
-        &access,
-        &hook.node_did,
-        &session,
-        "retry-parent",
-        "retry-command"
-    )
-    .await
-    .unwrap());
+    assert!(
+        gents_session::tool_control::background_status::request_foreground_backgrounding(
+            &access,
+            &hook.node_did,
+            &session,
+            "retry-parent",
+            "retry-command"
+        )
+        .await
+        .unwrap()
+    );
     assert!(matches!(
         nuclei::time::timeout(STALL_CEILING, running).await.unwrap(),
         ForegroundResult::Backgrounded(_)

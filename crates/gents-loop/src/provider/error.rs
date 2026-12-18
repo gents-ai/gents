@@ -44,11 +44,32 @@ pub fn loop_failure_cause(error: &StreamingError) -> LoopFailureCause {
     match error {
         StreamingError::Completion(completion) => LoopFailureCause::Completion {
             failure: match completion {
-                CompletionError::HttpError(error) => CompletionFailure::Http {
-                    status: error.status().map(|status| status.as_u16()),
-                },
+                CompletionError::HttpError(error) => {
+                    if let Some(kind) =
+                        crate::rendered_request::transport::TransportError::capture_failure_kind_in(
+                            error,
+                        )
+                    {
+                        CompletionFailure::Capture(kind)
+                    } else {
+                        CompletionFailure::Http {
+                            status: error.status().map(|status| status.as_u16()),
+                        }
+                    }
+                }
                 CompletionError::ProviderError(message) => {
                     CompletionFailure::Provider(message.clone())
+                }
+                CompletionError::RequestError(source)
+                    if crate::loop_stream::ProviderConfigurationGuardError::in_chain(
+                        source.as_ref(),
+                    )
+                    .is_some() =>
+                {
+                    CompletionFailure::Loop {
+                        verdict: LoopVerdict::ConfigurationUnavailable,
+                        message: completion.to_string(),
+                    }
                 }
                 CompletionError::JsonError(_) | CompletionError::RequestError(_) => {
                     CompletionFailure::Request
@@ -119,5 +140,20 @@ mod tests {
             gents_protocol::error_chain::ErrorChain(&native).to_string(),
             expected
         );
+    }
+
+    #[test]
+    fn configuration_guard_unavailable_classifies_as_configuration_unavailable_verdict() {
+        let guard_error =
+            crate::loop_stream::ProviderConfigurationGuardError::Unavailable(Box::new(
+                std::io::Error::other("selected configuration is unavailable"),
+            ));
+        let native = loop_stream_error(StreamingError::Completion(CompletionError::RequestError(
+            Box::new(guard_error),
+        )));
+        assert!(matches!(
+            native.loop_verdict(),
+            Some((LoopVerdict::ConfigurationUnavailable, _))
+        ));
     }
 }

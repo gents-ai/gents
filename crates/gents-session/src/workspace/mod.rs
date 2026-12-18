@@ -7,11 +7,14 @@ mod documents;
 pub mod executor;
 mod instructions;
 pub mod journal;
+#[cfg(feature = "embedded-node")]
 pub mod overlay;
 mod path_capability;
 mod publication;
+#[cfg(feature = "embedded-node")]
 mod quickstart;
 pub mod root_resolution;
+#[cfg(feature = "embedded-node")]
 pub mod runtime;
 pub mod sandbox;
 mod transition;
@@ -58,8 +61,11 @@ pub use journal::{
 };
 pub use path_capability::WorkspacePathCapability;
 pub use publication::flush_workspace_docs;
+#[cfg(feature = "embedded-node")]
 pub use quickstart::{provision_read_only_workspace, WorkspaceProvisioningSelection};
+#[cfg(feature = "embedded-node")]
 pub use runtime::cleanup_workspace;
+#[cfg(feature = "embedded-node")]
 pub use runtime::{
     integrate_on_integrator_success, materialize_workspace_binding, release_writer_binding,
     seal_on_writer_success, stamp_workspace_lineage, writer_request_already_sealed_with_identity,
@@ -69,15 +75,17 @@ pub use transition::{
     WorkspaceTransitionError,
 };
 
+#[cfg(feature = "embedded-node")]
 pub use overlay::{
     frozen_instruction_manifest_from_overlay, request_workspace_cwd, require_under_ceiling,
     resolve_request_workspace_overlay_with_identity, workspace_authority_file_mode,
 };
+#[cfg(feature = "embedded-node")]
 pub(crate) use overlay::{
     validate_request_workspace_input_with_identity, validate_unbound_request_workspace_input,
 };
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 pub(crate) use overlay::{
     bind_workspace_overlay, IsolatedWorkspaceRecord, WorkspaceBindInput, WorkspacePlacementRecord,
 };

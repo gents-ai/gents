@@ -65,8 +65,9 @@ where
             });
         }
     };
-    let rows =
-        serde_json::from_value(value).map_err(|source| ViewError::Decode { collection, source })?;
+    let rows = view
+        .decode_rows(value)
+        .map_err(|source| ViewError::Decode { collection, source })?;
     Ok(view.finish(rows))
 }
 

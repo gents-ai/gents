@@ -8,7 +8,7 @@ use gents_session::request::lifecycle::ExecutionOrigin;
 use gents_session::test_support::AgentHome;
 use gents_store::identity::NodeIdentity;
 
-use gents_automation::goal::continuation::{goal_continuation_identity, prepare_goal_continuation};
+use gents_observe::goal::continuation::{goal_continuation_identity, prepare_goal_continuation};
 use gents_session::request::lifecycle::RequestTerminalOutcome;
 use gents_session::session;
 use gents_toolcalls::test_support::background_completion::{

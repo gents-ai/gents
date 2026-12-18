@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use crate::test_support::runtime::ObservedTicks;
 use futures::FutureExt;
-use gents_automation::goal::operator_resume::support::{Fixture, SESSION};
-use gents_automation::goal::*;
+use gents_observe::goal::operator_resume::support::{Fixture, SESSION};
+use gents_observe::goal::*;
 use gents_protocol::goal_control::GoalRevision;
 use gents_store::identity::NodeIdentity;
 use nuclei::sync::CancellationToken;
@@ -42,6 +42,7 @@ async fn generated_goal_rescans_recover_lost_notifications() {
                     generation: 1,
                     node: None,
                     local_did: f.identity.did().into(),
+                    workspace_root_revision: None,
                     default_agent_did: f.agent.did().into(),
                     agents: Default::default(),
                     tool_surfaces: Default::default(),

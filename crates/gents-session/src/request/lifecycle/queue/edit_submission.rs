@@ -1,6 +1,7 @@
 use super::*;
 use crate::session::client_requester_scope;
 use gents_protocol::request_admission::AgentRequestAdmissionRecord;
+use gents_protocol::request_input::{AttachmentFile, RequestAttachment};
 use gents_protocol::schemas::{AGENT_REQUEST_NAME, AGENT_SESSION_INPUT_EDIT_NAME};
 use gents_protocol::session_input_edit::{
     PendingQueueEdit, SessionInputEdit, SessionInputEditOutcome, SessionInputEditReceipt,
@@ -8,6 +9,7 @@ use gents_protocol::session_input_edit::{
 };
 use gents_store::config_client::{ConfigAccess, ConfigClientError, GraphqlSubscription};
 use gents_store::identity::NodeIdentity;
+#[cfg(feature = "embedded-node")]
 use gents_store::subscription_source::{subscribe_collections, ChangeSubscription};
 
 const COMMAND_LIFETIME: chrono::Duration = chrono::Duration::minutes(5);
@@ -21,8 +23,9 @@ pub async fn submit_pending_user_edit(
     admission: AgentRequestAdmissionRecord,
     node_did: &str,
     session_id: &str,
-    edit: PendingQueueEdit,
+    edit: PendingQueueEdit<RequestAttachment>,
 ) -> Result<SessionInputEditReceipt> {
+    let (edit, files) = edit.freeze()?;
     let requester_did = client_requester_scope(access, node_did, session_id, signer.did()).await?;
     let replacements = super::prepare_pending_user_edit(
         access,
@@ -34,7 +37,16 @@ pub async fn submit_pending_user_edit(
         &edit,
     )
     .await?;
-    submit_prepared_edit(access, signer, node_did, session_id, edit, replacements).await
+    submit_prepared_edit(
+        access,
+        signer,
+        node_did,
+        session_id,
+        edit,
+        replacements,
+        &files,
+    )
+    .await
 }
 
 /// The queued message a steer delivers first, and the request id its
@@ -50,9 +62,10 @@ pub async fn submit_pending_user_steer(
     admission: AgentRequestAdmissionRecord,
     node_did: &str,
     session_id: &str,
-    edit: PendingQueueEdit,
+    edit: PendingQueueEdit<RequestAttachment>,
     steered: SteeredMessage<'_>,
 ) -> Result<SessionInputEditReceipt> {
+    let (edit, files) = edit.freeze()?;
     let SteeredMessage {
         request_doc_id,
         request_id,
@@ -89,7 +102,16 @@ pub async fn submit_pending_user_steer(
         request_id,
     )
     .await?;
-    submit_prepared_edit(access, signer, node_did, session_id, edit, replacements).await
+    submit_prepared_edit(
+        access,
+        signer,
+        node_did,
+        session_id,
+        edit,
+        replacements,
+        &files,
+    )
+    .await
 }
 
 async fn submit_prepared_edit(
@@ -99,6 +121,7 @@ async fn submit_prepared_edit(
     session_id: &str,
     edit: PendingQueueEdit,
     replacements: Vec<gents_protocol::request_admission::AgentRequestCreate>,
+    files: &[AttachmentFile],
 ) -> Result<SessionInputEditReceipt> {
     let requester_did = signer.did();
     anyhow::ensure!(
@@ -171,7 +194,7 @@ async fn submit_prepared_edit(
     };
     command.signature = signer.sign(&command.signing_payload()).await?;
     command.validate_shape()?;
-    let doc_id = publish_edit_command(access, &command).await?;
+    let doc_id = publish_edit_command(access, &command, files).await?;
     match nuclei::time::timeout(RECEIPT_WAIT, answered(access, &doc_id, &command)).await {
         Ok(receipt) => receipt,
         Err(_) => anyhow::bail!(
@@ -181,10 +204,12 @@ async fn submit_prepared_edit(
     }
 }
 
-/// Publish the exact signed edit and its native session and Agent relationships atomically.
+/// Publish the exact signed edit, its native session and Agent relationships
+/// and the files its replacements name atomically.
 pub async fn publish_edit_command(
     access: &ConfigAccess,
     command: &SessionInputEdit,
+    files: &[AttachmentFile],
 ) -> Result<String> {
     command.validate_shape()?;
     anyhow::ensure!(
@@ -194,10 +219,23 @@ pub async fn publish_edit_command(
     let input = serde_json::json!({"command_id":command.command_id, "requester_did":command.requester_did,
         "requester_peer_id":command.requester_peer_id, "node_did":command.node_did,
         "session_id":command.session_id, "intent_json":serde_json::to_string(&command)?});
-    access.transact_write_with_finality("queue.submit_pending_edit", |txn| {
+    let references = command
+        .replacements
+        .iter()
+        .flat_map(|create| create.input.attachments.iter().cloned())
+        .collect::<Vec<_>>();
+    access.transact_signed_conflict_rebuild_with_finality("queue.submit_pending_edit", |txn| {
         let input = &input;
         let command = &command;
+        let references = &references;
         Box::pin(async move {
+            crate::session::attachments::stage_attachments_in_txn(
+                txn,
+                &command.session_doc_id,
+                references,
+                files,
+            )
+            .await?;
             let response = txn.execute_client_signed_create(
                 "mutation($input: AgentSessionInputEditMutationInputArg!) { create_AgentSessionInputEdit(input: $input) { _docID } }",
                 &serde_json::json!({"input":input}), gents_protocol::schemas::AGENT_SESSION_INPUT_EDIT,
@@ -219,6 +257,7 @@ struct AnsweredWake<'a> {
     doc_id: &'a str,
     node_did: &'a str,
     session_id: &'a str,
+    #[cfg(feature = "embedded-node")]
     local_sub: Option<ChangeSubscription>,
     edit_sub: Option<GraphqlSubscription>,
     request_sub: Option<GraphqlSubscription>,
@@ -232,6 +271,7 @@ impl<'a> AnsweredWake<'a> {
             doc_id,
             node_did: &command.node_did,
             session_id: &command.session_id,
+            #[cfg(feature = "embedded-node")]
             local_sub: None,
             edit_sub: None,
             request_sub: None,
@@ -243,6 +283,7 @@ impl<'a> AnsweredWake<'a> {
         if self.unsupported {
             return;
         }
+        #[cfg(feature = "embedded-node")]
         if let Some(node) = self.access.local_node() {
             if self.local_sub.is_none() {
                 match subscribe_collections(
@@ -279,7 +320,11 @@ impl<'a> AnsweredWake<'a> {
     /// Returns `true` if a new `AgentRequest` remote stream was just armed and
     /// the caller should re-check `effect_visible` before sleeping.
     async fn arm_for_effect(&mut self) -> bool {
-        if self.unsupported || self.access.local_node().is_some() || self.request_sub.is_some() {
+        #[cfg(feature = "embedded-node")]
+        if self.access.local_node().is_some() {
+            return false;
+        }
+        if self.unsupported || self.request_sub.is_some() {
             return false;
         }
         let escaped_node = escape_graphql_string(self.node_did);
@@ -306,6 +351,7 @@ impl<'a> AnsweredWake<'a> {
     }
 
     async fn wait_for_change(&mut self) {
+        #[cfg(feature = "embedded-node")]
         if let Some(sub) = self.local_sub.as_mut() {
             nuclei::select! {
                 _ = nuclei::time::sleep(SUBSCRIBED_RECEIPT_FALLBACK) => {}

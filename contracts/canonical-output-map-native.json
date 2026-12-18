@@ -180,7 +180,7 @@
       "fixture_status": "not_exported",
       "native_owner_paths": [
         "crates/gents-store/src/config_client/txn.rs",
-        "crates/gents-tools/src/builtin/defra_write/mod.rs",
+        "crates/gents-session/src/defra_tools/defra_write/mod.rs",
         "crates/gents-session/src/request/lifecycle/execution_lease.rs",
         "crates/gents-session/src/request/lifecycle/canonical_recovery.rs",
         "crates/gents-session/src/request/lifecycle/terminal_tools.rs",
@@ -188,7 +188,7 @@
       ],
       "consumer_paths": [
         "crates/gents-store/src/config_client/txn_owner_tests.rs",
-        "crates/gents-tools/src/builtin/defra_write/tests.rs",
+        "crates/gents-session/src/defra_tools/defra_write/tests.rs",
         "crates/gents-session/src/request/streaming/canonical_tests.rs",
         "crates/gents-toolcalls/src/call/lifecycle/pushdown_tests_toolcalls_19.rs",
         "crates/gents-toolcalls/src/call/lifecycle/recovery_atomicity_tests.rs",
@@ -249,7 +249,7 @@
       "fixture_status": "not_exported",
       "native_owner_paths": [
         "crates/gents-store/src/config_client/txn.rs",
-        "crates/gents-tools/src/builtin/defra_write/mod.rs"
+        "crates/gents-session/src/defra_tools/defra_write/mod.rs"
       ],
       "consumer_paths": [
         "crates/gents-store/src/identity/tests.rs",

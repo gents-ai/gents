@@ -159,6 +159,7 @@ fn config(
             .then(StructuredOutputConfig::for_type::<TypedReply>),
         tool_choice: None,
         configuration_guard: None,
+        turn_selection_refresh: None,
         tool_rebinding: None,
         on_rendered_request: Some(Arc::new(move |call, turn, attempt, request, trace| {
             let captures = captures.clone();
@@ -382,6 +383,7 @@ async fn observe(
                         "compacted prompt",
                     ))],
                     reduction_key: "reduction-1".into(),
+                    adopted_reduction_keys: Vec::new(),
                     commit: TurnReductionCommit::new(|| async { Ok(()) }),
                 })
             })
@@ -397,6 +399,7 @@ async fn observe(
                         "compacted prompt",
                     ))],
                     reduction_key: format!("overflow-reduction-{key}"),
+                    adopted_reduction_keys: Vec::new(),
                     commit: TurnReductionCommit::new(|| async { Ok(()) }),
                 })
             })

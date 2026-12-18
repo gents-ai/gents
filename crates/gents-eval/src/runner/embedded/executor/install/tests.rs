@@ -12,7 +12,7 @@ use gents::DocumentRuntimeOptions;
 #[nuclei::test]
 async fn trigger_checkpoint_uses_selected_agent_visibility_and_advances_serial_arrivals() {
     use gents_automation::test_support::checkpoint_prefix;
-    use gents_automation::triggers::task_fire_key;
+    use gents_observe::triggers::engine::durable::task_fire_key;
     use gents_protocol::event_delivery::EventConsumer;
     use gents_protocol::trigger_delivery::{FireIdentity, TriggerFire};
     use gents_session::request::lifecycle::{
@@ -1463,7 +1463,7 @@ async fn a_plugin_model_slot_the_definition_names_is_bound_to_the_trial_profile(
         .await;
     assert_eq!(
         binding(&home),
-        Some(gents_pack::plugin::model_binding::ModelBinding {
+        Some(gents_protocol::operations::pack::ModelBinding {
             node_did: home.did().to_owned(),
             profile_id: "frozen-profile".to_owned(),
         })

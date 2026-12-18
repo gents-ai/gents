@@ -6,9 +6,9 @@ use tracing::Instrument;
 
 use super::{auxiliary_task_join_result, AgentDaemon};
 use crate::runtime::agent::worker_capacity::{RequestGuard, WorkerCapacity};
-use gents_automation::triggers::request_queue::RequestReceiver;
 use gents_loop::provider::ProviderModel;
 use gents_observe::observe::runtime_trace::RequestTraceAttrs;
+use gents_observe::triggers::request_queue::RequestReceiver;
 use gents_protocol::row::AgentRequest;
 
 impl<M> AgentDaemon<M>
@@ -82,6 +82,11 @@ where
                 }
                 continue;
             }
+
+            // The daemon owns this request until the iteration ends, whether it
+            // works or only waits, so the level is one daemon busier; the worker
+            // permit is separate and taken below.
+            let _slot = capacity.begin_request();
 
             let trace_attrs = RequestTraceAttrs::from_request(&request);
             let agent_did = self.agent_config.agent_did.clone();

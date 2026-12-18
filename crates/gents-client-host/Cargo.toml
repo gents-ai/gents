@@ -24,18 +24,10 @@ async-trait = "0.1"
 bytes.workspace = true
 blake3 = "1"
 clap.workspace = true
-futures = "0.3"
-gents = { path = "../gents" }
+gents = { path = "../gents", default-features = false, features = ["runtime-core"] }
 gents-store = { workspace = true }
-gents-documents = { workspace = true }
-gents-inference = { workspace = true }
-gents-session = { workspace = true }
-gents-tools = { workspace = true }
-gents-automation = { workspace = true }
-gents-observe = { workspace = true }
-gents-loop = { workspace = true }
-gents-client-ops.workspace = true
-gents-host.workspace = true
+gents-client-ops = { path = "../gents-client-ops", default-features = false }
+gents-host = { path = "../gents-host", default-features = false }
 gents-desktop-core.workspace = true
 gents-protocol.workspace = true
 gents-desktop-bridge = { path = "../gents-desktop-bridge", default-features = false }
@@ -61,6 +53,11 @@ gents-service = { workspace = true, features = ["test-home-guard"] }
 gents-desktop-core = { workspace = true, features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }
 gents = { path = "../gents", features = ["test-fixtures", "typescript"] }
+gents-documents.workspace = true
+gents-inference = { workspace = true, features = ["test-fixtures"] }
+gents-loop.workspace = true
+gents-observe.workspace = true
+gents-session.workspace = true
 gents-lean-vocab.workspace = true
 defra-node.workspace = true
 chrono.workspace = true
@@ -71,6 +68,7 @@ uuid.workspace = true
 rapidhash.workspace = true
 bs58 = "0.5"
 axum.workspace = true
+futures = "0.3"
 futures-util = "0.3"
 tempfile = "3"
 base64.workspace = true

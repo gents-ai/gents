@@ -363,7 +363,7 @@ pub async fn test_node_builder(name: &str) -> gents_store::test_support::TestSto
     gents_store::test_support::TestStore::start_as(
         name,
         gents_store::test_support::fixture_root().did(),
-        crate::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await
 }
@@ -384,6 +384,7 @@ pub(crate) fn test_snapshot(
         generation: 1,
         node: None,
         local_did: gents_store::test_support::PIN_FIXED_DID.into(),
+        workspace_root_revision: None,
         default_agent_did: agent.did().to_owned(),
         agents: Default::default(),
         tool_surfaces: Default::default(),

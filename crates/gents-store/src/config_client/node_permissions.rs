@@ -1,5 +1,8 @@
+use futures::future::BoxFuture;
+
 use super::{graphql, graphql_api_base, ConfigAccess, ConfigClientError, NodePermission};
 use crate::config_client::WriteRoute;
+#[cfg(feature = "embedded-node")]
 use crate::node_scope::ContextCalls as _;
 
 const ADMIN_RELATION: &str = "admin";
@@ -72,6 +75,7 @@ impl ConfigAccess {
             status: String,
         }
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => {
                 local
                     .run_owned(move |node| async move {
@@ -110,41 +114,53 @@ impl ConfigAccess {
         &self,
         subject: &identity::Did,
     ) -> Result<Vec<acp::nac::PermissionProvenance>, ConfigClientError> {
-        match self {
-            Self::Local(local) => {
-                local.require_actor_signer()?;
-                local
-                    .identity()
-                    .ok_or(ConfigClientError::NodePermissionActorRequired)?;
-                let context = local.request_context();
-                let subject = subject.clone();
-                local
-                    .run_owned(move |node| async move {
-                        Ok::<_, ConfigClientError>(
-                            node.explain_nac_subject_as(&context, subject.as_str())
-                                .await?,
-                        )
-                    })
-                    .await
-            }
-            Self::Graphql(endpoint) => {
-                let url = format!("{}/acp/node/explain", graphql_api_base(endpoint.url())?);
-                let client = graphql::http_client().await?;
-                let response = endpoint
-                    .send_resolving(|endpoint| {
-                        endpoint.authorize(client.get(&url).query(&[("subject", subject.as_str())]))
-                    })
-                    .await??;
-                let status = response.status();
-                if !status.is_success() {
-                    return Err(ConfigClientError::HttpOperationStatus {
-                        operation: "explain node subject",
-                        status,
-                    });
+        self.explain_node_subject_boxed(subject).await
+    }
+
+    #[inline(never)]
+    fn explain_node_subject_boxed<'a>(
+        &'a self,
+        subject: &'a identity::Did,
+    ) -> BoxFuture<'a, Result<Vec<acp::nac::PermissionProvenance>, ConfigClientError>> {
+        Box::pin(async move {
+            match self {
+                #[cfg(feature = "embedded-node")]
+                Self::Local(local) => {
+                    local.require_actor_signer()?;
+                    local
+                        .identity()
+                        .ok_or(ConfigClientError::NodePermissionActorRequired)?;
+                    let context = local.request_context();
+                    let subject = subject.clone();
+                    local
+                        .run_owned(move |node| async move {
+                            Ok::<_, ConfigClientError>(
+                                node.explain_nac_subject_as(&context, subject.as_str())
+                                    .await?,
+                            )
+                        })
+                        .await
                 }
-                Ok(response.json().await?)
+                Self::Graphql(endpoint) => {
+                    let url = format!("{}/acp/node/explain", graphql_api_base(endpoint.url())?);
+                    let client = graphql::http_client().await?;
+                    let response = endpoint
+                        .send_resolving(|endpoint| {
+                            endpoint
+                                .authorize(client.get(&url).query(&[("subject", subject.as_str())]))
+                        })
+                        .await??;
+                    let status = response.status();
+                    if !status.is_success() {
+                        return Err(ConfigClientError::HttpOperationStatus {
+                            operation: "explain node subject",
+                            status,
+                        });
+                    }
+                    Ok(response.json().await?)
+                }
             }
-        }
+        })
     }
 
     pub async fn observe_actor_relationship(
@@ -154,58 +170,73 @@ impl ConfigAccess {
         relation: &str,
         target: &identity::Did,
     ) -> Result<bool, ConfigClientError> {
-        crate::graphql::validate_collection_identifier(collection)?;
-        match self {
-            Self::Local(local) => {
-                local.require_actor_signer()?;
-                let context = local.request_context();
-                let (collection, doc_id, relation, target) = (
-                    collection.to_owned(),
-                    doc_id.to_owned(),
-                    relation.to_owned(),
-                    target.to_string(),
-                );
-                local
-                    .run_owned(move |node| async move {
-                        Ok::<_, ConfigClientError>(
-                            node.observe_dac_actor_relationship_as(
-                                &context,
-                                &collection,
-                                &doc_id,
-                                &relation,
-                                &target,
+        self.observe_actor_relationship_boxed(collection, doc_id, relation, target)
+            .await
+    }
+
+    #[inline(never)]
+    fn observe_actor_relationship_boxed<'a>(
+        &'a self,
+        collection: &'a str,
+        doc_id: &'a str,
+        relation: &'a str,
+        target: &'a identity::Did,
+    ) -> BoxFuture<'a, Result<bool, ConfigClientError>> {
+        Box::pin(async move {
+            crate::graphql::validate_collection_identifier(collection)?;
+            match self {
+                #[cfg(feature = "embedded-node")]
+                Self::Local(local) => {
+                    local.require_actor_signer()?;
+                    let context = local.request_context();
+                    let (collection, doc_id, relation, target) = (
+                        collection.to_owned(),
+                        doc_id.to_owned(),
+                        relation.to_owned(),
+                        target.to_string(),
+                    );
+                    local
+                        .run_owned(move |node| async move {
+                            Ok::<_, ConfigClientError>(
+                                node.observe_dac_actor_relationship_as(
+                                    &context,
+                                    &collection,
+                                    &doc_id,
+                                    &relation,
+                                    &target,
+                                )
+                                .await?,
                             )
-                            .await?,
-                        )
-                    })
-                    .await
-            }
-            Self::Graphql(endpoint) => {
-                let url = format!(
-                    "{}/acp/document/relationship",
-                    graphql_api_base(endpoint.url())?
-                );
-                let client = graphql::http_client().await?;
-                let response = endpoint
-                    .send_resolving(|endpoint| {
-                        endpoint.authorize(client.get(&url).query(&[
-                            ("collection", collection),
-                            ("docID", doc_id),
-                            ("relation", relation),
-                            ("targetActor", target.as_str()),
-                        ]))
-                    })
-                    .await??;
-                let status = response.status();
-                if !status.is_success() {
-                    return Err(ConfigClientError::HttpOperationStatus {
-                        operation: "observe document actor relationship",
-                        status,
-                    });
+                        })
+                        .await
                 }
-                Ok(response.json().await?)
+                Self::Graphql(endpoint) => {
+                    let url = format!(
+                        "{}/acp/document/relationship",
+                        graphql_api_base(endpoint.url())?
+                    );
+                    let client = graphql::http_client().await?;
+                    let response = endpoint
+                        .send_resolving(|endpoint| {
+                            endpoint.authorize(client.get(&url).query(&[
+                                ("collection", collection),
+                                ("docID", doc_id),
+                                ("relation", relation),
+                                ("targetActor", target.as_str()),
+                            ]))
+                        })
+                        .await??;
+                    let status = response.status();
+                    if !status.is_success() {
+                        return Err(ConfigClientError::HttpOperationStatus {
+                            operation: "observe document actor relationship",
+                            status,
+                        });
+                    }
+                    Ok(response.json().await?)
+                }
             }
-        }
+        })
     }
 
     /// Every relationship on a document, for an actor that owns it or holds a
@@ -215,49 +246,62 @@ impl ConfigAccess {
         collection: &str,
         doc_id: &str,
     ) -> Result<Vec<acp::DocumentRelationship>, ConfigClientError> {
-        crate::graphql::validate_collection_identifier(collection)?;
-        match self {
-            Self::Local(local) => {
-                local.require_actor_signer()?;
-                local
-                    .identity()
-                    .ok_or(ConfigClientError::NodePermissionActorRequired)?;
-                let context = local.request_context();
-                let (collection, doc_id) = (collection.to_owned(), doc_id.to_owned());
-                local
-                    .run_owned(move |node| async move {
-                        Ok::<_, ConfigClientError>(
-                            node.list_dac_relationships_as(&context, &collection, &doc_id)
-                                .await?,
-                        )
-                    })
-                    .await
-            }
-            Self::Graphql(endpoint) => {
-                let url = format!(
-                    "{}/acp/document/relationships",
-                    graphql_api_base(endpoint.url())?
-                );
-                let client = graphql::http_client().await?;
-                let response = endpoint
-                    .send_resolving(|endpoint| {
-                        endpoint.authorize(
-                            client
-                                .get(&url)
-                                .query(&[("collection", collection), ("docID", doc_id)]),
-                        )
-                    })
-                    .await??;
-                let status = response.status();
-                if !status.is_success() {
-                    return Err(ConfigClientError::HttpOperationStatus {
-                        operation: "list document relationships",
-                        status,
-                    });
+        self.list_document_relationships_boxed(collection, doc_id)
+            .await
+    }
+
+    #[inline(never)]
+    fn list_document_relationships_boxed<'a>(
+        &'a self,
+        collection: &'a str,
+        doc_id: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<acp::DocumentRelationship>, ConfigClientError>> {
+        Box::pin(async move {
+            crate::graphql::validate_collection_identifier(collection)?;
+            match self {
+                #[cfg(feature = "embedded-node")]
+                Self::Local(local) => {
+                    local.require_actor_signer()?;
+                    local
+                        .identity()
+                        .ok_or(ConfigClientError::NodePermissionActorRequired)?;
+                    let context = local.request_context();
+                    let (collection, doc_id) = (collection.to_owned(), doc_id.to_owned());
+                    local
+                        .run_owned(move |node| async move {
+                            Ok::<_, ConfigClientError>(
+                                node.list_dac_relationships_as(&context, &collection, &doc_id)
+                                    .await?,
+                            )
+                        })
+                        .await
                 }
-                Ok(response.json().await?)
+                Self::Graphql(endpoint) => {
+                    let url = format!(
+                        "{}/acp/document/relationships",
+                        graphql_api_base(endpoint.url())?
+                    );
+                    let client = graphql::http_client().await?;
+                    let response = endpoint
+                        .send_resolving(|endpoint| {
+                            endpoint.authorize(
+                                client
+                                    .get(&url)
+                                    .query(&[("collection", collection), ("docID", doc_id)]),
+                            )
+                        })
+                        .await??;
+                    let status = response.status();
+                    if !status.is_success() {
+                        return Err(ConfigClientError::HttpOperationStatus {
+                            operation: "list document relationships",
+                            status,
+                        });
+                    }
+                    Ok(response.json().await?)
+                }
             }
-        }
+        })
     }
 
     /// The relationships on a document, read without an Agent signature, for
@@ -278,10 +322,12 @@ impl ConfigAccess {
         doc_id: &str,
     ) -> Result<Vec<acp::DocumentRelationship>, ConfigClientError> {
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) if local.agent_signer().is_some() => {
                 self.list_document_relationships(collection, doc_id).await
             }
             // The client signing key proves the operator; nothing else does.
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) if local.client_endpoint().is_some() => {
                 self.list_document_relationships_unproved(collection, doc_id)
                     .await
@@ -292,6 +338,7 @@ impl ConfigAccess {
 
     /// [`Self::list_document_relationships`] without the signer gate, reachable
     /// only through [`Self::list_document_relationships_as_node`]'s proof.
+    #[cfg(feature = "embedded-node")]
     async fn list_document_relationships_unproved(
         &self,
         collection: &str,
@@ -327,91 +374,100 @@ impl ConfigAccess {
     /// a NAC change with no node exception, so the runtime names the owner in
     /// process and keeps the NAC authority it had as owner without its read
     /// bypass.
-    async fn change_node_relation(
-        &self,
+    #[inline(never)]
+    fn change_node_relation<'a>(
+        &'a self,
         relation: &'static str,
-        target: &identity::Did,
+        target: &'a identity::Did,
         delete: bool,
-    ) -> Result<(), ConfigClientError> {
-        match self.write_route() {
-            WriteRoute::Local(local) => {
-                local.require_mutation_signer()?;
-                let actor = local
-                    .identity()
-                    .ok_or(ConfigClientError::NodePermissionActorRequired)?
-                    .clone();
-                let context = local.request_context();
-                let target = target.clone();
-                local
-                    .run_owned(move |node| async move {
-                        let _guard = if delete {
-                            None
-                        } else {
-                            Some(admit_permission_grant(&node, &target).await?)
-                        };
-                        let context = match node.node_identity_did() == Some(actor.as_str()) {
-                            true => {
-                                let nac = std::sync::Arc::clone(node.nac_manager());
-                                defra_core::RequestContext::default().with_identity(Some(
-                                    crate::node_scope::on_pool(&node, move || async move {
-                                        nac.owner().await
-                                    })
-                                    .await?
-                                    .ok_or(ConfigClientError::NodeAcpOwnerUnknown)?
-                                    .to_string(),
-                                ))
-                            }
-                            false => context,
-                        };
-                        if delete {
-                            node.delete_nac_actor_relationship_as(
-                                &context,
-                                relation,
-                                target.as_str(),
-                            )
-                            .await?;
-                        } else {
-                            node.add_nac_actor_relationship_as(&context, relation, target.as_str())
+    ) -> BoxFuture<'a, Result<(), ConfigClientError>> {
+        Box::pin(async move {
+            match self.write_route() {
+                #[cfg(feature = "embedded-node")]
+                WriteRoute::Local(local) => {
+                    local.require_mutation_signer()?;
+                    let actor = local
+                        .identity()
+                        .ok_or(ConfigClientError::NodePermissionActorRequired)?
+                        .clone();
+                    let context = local.request_context();
+                    let target = target.clone();
+                    local
+                        .run_owned(move |node| async move {
+                            let _guard = if delete {
+                                None
+                            } else {
+                                Some(admit_permission_grant(&node, &target).await?)
+                            };
+                            let context = match node.node_identity_did() == Some(actor.as_str()) {
+                                true => {
+                                    let nac = std::sync::Arc::clone(node.nac_manager());
+                                    defra_core::RequestContext::default().with_identity(Some(
+                                        crate::node_scope::on_pool(&node, move || async move {
+                                            nac.owner().await
+                                        })
+                                        .await?
+                                        .ok_or(ConfigClientError::NodeAcpOwnerUnknown)?
+                                        .to_string(),
+                                    ))
+                                }
+                                false => context,
+                            };
+                            if delete {
+                                node.delete_nac_actor_relationship_as(
+                                    &context,
+                                    relation,
+                                    target.as_str(),
+                                )
                                 .await?;
-                        }
-                        Ok::<_, ConfigClientError>(())
-                    })
-                    .await
-            }
-            WriteRoute::Http(endpoint) => {
-                let path = if delete {
-                    "/acp/node/relationship"
-                } else {
-                    super::owner_staged_route::PERMISSION_GRANT_PATH
-                };
-                let url = format!("{}{path}", graphql_api_base(endpoint.url())?);
-                let client = graphql::http_client().await?;
-                let body = serde_json::json!({
-                    "Relation": relation, "TargetActor": target.as_str(),
-                });
-                let response = endpoint
-                    .send_resolving(|endpoint| {
-                        let request = if delete {
-                            client.delete(&url)
-                        } else {
-                            client.post(&url)
-                        };
-                        endpoint.authorize(request.json(&body))
-                    })
-                    .await??;
-                let status = response.status();
-                if !status.is_success() {
-                    return Err(ConfigClientError::NodePermissionStatus {
-                        status,
-                        body: response.text().await?,
-                    });
+                            } else {
+                                node.add_nac_actor_relationship_as(
+                                    &context,
+                                    relation,
+                                    target.as_str(),
+                                )
+                                .await?;
+                            }
+                            Ok::<_, ConfigClientError>(())
+                        })
+                        .await
                 }
-                Ok(())
+                WriteRoute::Http(endpoint) => {
+                    let path = if delete {
+                        "/acp/node/relationship"
+                    } else {
+                        super::owner_staged_route::PERMISSION_GRANT_PATH
+                    };
+                    let url = format!("{}{path}", graphql_api_base(endpoint.url())?);
+                    let client = graphql::http_client().await?;
+                    let body = serde_json::json!({
+                        "Relation": relation, "TargetActor": target.as_str(),
+                    });
+                    let response = endpoint
+                        .send_resolving(|endpoint| {
+                            let request = if delete {
+                                client.delete(&url)
+                            } else {
+                                client.post(&url)
+                            };
+                            endpoint.authorize(request.json(&body))
+                        })
+                        .await??;
+                    let status = response.status();
+                    if !status.is_success() {
+                        return Err(ConfigClientError::NodePermissionStatus {
+                            status,
+                            body: response.text().await?,
+                        });
+                    }
+                    Ok(())
+                }
             }
-        }
+        })
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) async fn admit_permission_grant(
     node: &std::sync::Arc<defra_node::Node>,
     target: &identity::Did,
@@ -433,6 +489,7 @@ pub(super) async fn admit_permission_grant(
 /// A node with NAC disabled grants it to every caller, as the handshake does.
 /// A DID that does not parse holds nothing. A check that fails is an error,
 /// which the caller reads as unreadable (Lean `SubscriptionStream.gate`).
+#[cfg(feature = "embedded-node")]
 pub async fn holds_node_read(
     node: &defra_node::Node,
     did: &str,

@@ -21,7 +21,7 @@ struct ProvenanceView<'a> {
 }
 
 pub(super) struct ObservedProvenance<'source, 'request> {
-    confirmed: gents_automation::goal::OpeningGoalProvenance,
+    confirmed: gents_observe::goal::OpeningGoalProvenance,
     candidates: Vec<&'request AgentRequestRow>,
     copied: Vec<(
         &'source str,
@@ -107,7 +107,7 @@ async fn observe<'source, 'request>(
         .iter()
         .map(|(_, message)| *message)
         .collect::<Vec<_>>();
-    let confirmed = match gents_automation::goal::load_applied_opening_goal_provenance(
+    let confirmed = match gents_observe::goal::load_applied_opening_goal_provenance(
         access,
         &candidates,
         &origins,

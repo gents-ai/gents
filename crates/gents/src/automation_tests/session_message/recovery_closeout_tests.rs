@@ -1,5 +1,5 @@
-use gents_automation::goal::session_message::SessionGoals;
-use gents_automation::goal::test_helpers::update_goal_fields;
+use gents_observe::goal::session_message::SessionGoals;
+use gents_observe::goal::test_helpers::update_goal_fields;
 use gents_protocol::tool_call::AwaitMode;
 use gents_toolcalls::call::lifecycle::admission_fixture::{
     complete_child_managed_verified, completion_obligations, published_admission,
@@ -24,7 +24,7 @@ async fn generated_session_message_recovery_cases_use_accepted_call() {
                         await_mode: AwaitMode::Background,
                         tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.to_owned()),
                         start_running: true,
-                        composition: gents_automation::lifecycle_hooks::composition(),
+                        composition: gents_observe::lifecycle_hooks::composition(),
                         ..Default::default()
                     })
                     .await
@@ -76,7 +76,7 @@ async fn generated_session_message_recovery_cases_use_accepted_call() {
                     name: format!("recovery-closeout-{name}"),
                     real_identity: true,
                     await_mode: AwaitMode::Background,
-                    composition: gents_automation::lifecycle_hooks::composition(),
+                    composition: gents_observe::lifecycle_hooks::composition(),
                     ..Default::default()
                 })
                 .await
@@ -123,7 +123,7 @@ async fn generated_session_message_recovery_cases_use_accepted_call() {
                             let caller: gents_protocol::row::AgentRequestRow =
                                 serde_json::from_value(response["data"]["AgentRequest"][0].clone())
                                     .unwrap();
-                            let created = gents_automation::goal::create_goal_for_request_from_access(
+                            let created = gents_observe::goal::create_goal_for_request_from_access(
                                 &admission.node,
                                 Some(&access),
                                 &caller,
@@ -170,7 +170,7 @@ async fn generated_session_message_recovery_cases_use_accepted_call() {
                             // actually-complete assignment, not by a missing Goal:
                             // those are different production paths.
                             "complete" => {
-                                gents_automation::goal::seed_goal_from_access(
+                                gents_observe::goal::seed_goal_from_access(
                                     &admission.tool.access().unwrap(),
                                     &admission.node_did,
                                     &caused_session_id,
@@ -188,7 +188,7 @@ async fn generated_session_message_recovery_cases_use_accepted_call() {
                             // the canonical read resolves the document but cannot
                             // parse its status into the vocabulary.
                             "unknown" => {
-                                let goal = gents_automation::goal::seed_goal_from_access(
+                                let goal = gents_observe::goal::seed_goal_from_access(
                                     &admission.tool.access().unwrap(),
                                     &admission.node_did,
                                     &caused_session_id,
@@ -207,7 +207,7 @@ async fn generated_session_message_recovery_cases_use_accepted_call() {
                                 .await;
                             }
                             "active" => {
-                                gents_automation::goal::seed_goal_from_access(
+                                gents_observe::goal::seed_goal_from_access(
                                     &admission.tool.access().unwrap(),
                                     &admission.node_did,
                                     &caused_session_id,
@@ -220,7 +220,7 @@ async fn generated_session_message_recovery_cases_use_accepted_call() {
                                 .expect("persist an active Goal in the caused session");
                             }
                             "blocked" | "stopped" => {
-                                gents_automation::goal::seed_goal_from_access(
+                                gents_observe::goal::seed_goal_from_access(
                                     &admission.tool.access().unwrap(),
                                     &admission.node_did,
                                     &caused_session_id,

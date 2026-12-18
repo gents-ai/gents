@@ -105,7 +105,7 @@ impl OutputObligationGate {
                     .cloned()
                     .context("output obligation ancestry query omitted requests")?,
             )?;
-            let members = gents_automation::goal::authenticated_goal_request_members(
+            let members = gents_observe::goal::authenticated_goal_request_members(
                 &request.node_did,
                 &request.session_id,
                 &request.doc_id,

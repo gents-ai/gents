@@ -49,6 +49,38 @@ without touching your own node.
 `AGENTS.md` holds the working rules for changes; the
 [proof map](crates/gents/proofs/AGENTS.md) identifies the modeled surfaces.
 
+## Faster dev builds with Cranelift
+
+`cranelift.toml` at the repo root is an opt-in Cargo config. It adds a separate `cranelift-dev` profile that inherits from `fast-dev` and compiles with the Cranelift codegen backend on nightly Rust, for faster local builds. It only applies when passed with `--config`. CI, release, `dev` and `test` builds are not changed.
+
+One-time setup:
+
+```bash
+rustup toolchain install nightly
+rustup component add rustc-codegen-cranelift-preview --toolchain nightly
+```
+
+Build:
+
+```bash
+cargo +nightly --config ./cranelift.toml build --locked --profile cranelift-dev
+```
+
+`--locked` makes cargo stop with an error instead of rewriting `Cargo.lock`, so a nightly build cannot slip lock-file changes into a commit.
+
+Output goes to `target/cranelift-dev`, separate from `fast-dev`. On machines with little RAM, lower the job count with `-j` (for example `-j 2`).
+
+To run tests with Cranelift, add the WASI target first, because a test fixture compiles to wasm:
+
+```bash
+rustup target add wasm32-wasip1 --toolchain nightly
+cargo +nightly --config ./cranelift.toml test --locked --profile cranelift-dev
+```
+
+`oxc_ecmascript` stays on LLVM in this config because it cannot be compiled with Cranelift.
+
+Cranelift builds print many `mixing target features may cause an ABI mismatch` warnings (for example `fp-armv8`). They are expected with this config.
+
 ## Start a Vera home with device enrollment
 
 Build the CLI with `cargo build -p gents-cli --features vera`; release builds

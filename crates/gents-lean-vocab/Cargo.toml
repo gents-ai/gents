@@ -7,7 +7,6 @@ repository.workspace = true
 description = "Test helper decoding the conformance snapshot the Gents Lean models emit"
 
 [dependencies]
-anyhow.workspace = true
 chrono.workspace = true
 gents-lean-contract.workspace = true
 gents-protocol.workspace = true
@@ -22,6 +21,7 @@ serde_json.workspace = true
 
 [dev-dependencies]
 acp.workspace = true
+anyhow.workspace = true
 identity.workspace = true
 prettyplease = "0.2"
 proc-macro2 = { version = "1", features = ["span-locations"] }

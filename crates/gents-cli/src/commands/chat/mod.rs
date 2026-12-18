@@ -9,8 +9,8 @@ use gents_protocol::operations::request::{
 };
 use gents_protocol::request_input::RequestInput;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use gents_session::plugin_approval::Answer;
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
-use gents_tools::plugin::approval::Answer;
 
 use crate::operation_failure::OperationFailure;
 use crate::request_helpers::{client_signer, request_output_envelope, request_ref};

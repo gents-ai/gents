@@ -682,3 +682,149 @@ fn goal_single_doc_patch_uses_named_reach_and_preserves_other_sessions_chat_patc
     assert_eq!(store.snapshot().goals.len(), 1);
     assert_eq!(store.snapshot().goals[0].session_id, "session-2");
 }
+
+#[test]
+fn full_reload_and_refusal_publish_rows_metrics_and_status_in_one_notice() {
+    let (stores, store) = node_store(ClientStore::default());
+    stores.observe_runtime_connection(NODE, RuntimeConnectionEvent::SourceStarted);
+    let metrics = ObserverMetrics::default();
+
+    let stale = store.capture_read();
+    let _ = store.replace_snapshot(requests(&["newer"]));
+    let before_superseded = stores.version();
+    assert!(!stores.replace_reloaded_snapshot_with_connection(
+        &store,
+        &stale,
+        requests(&["stale"]),
+        RuntimeConnectionEvent::SnapshotSucceeded,
+        || {
+            metrics.scope_reloads.fetch_add(1, Ordering::Release);
+        },
+    ));
+    assert_eq!(stores.version(), before_superseded);
+    assert_eq!(
+        stores.runtime_connection(NODE),
+        Some(RuntimeConnectionStatus::Connecting)
+    );
+    assert_eq!(metrics.snapshot().scope_reloads, 0);
+
+    let captured = store.capture_read();
+    let before_publish = stores.version();
+    assert!(stores.replace_reloaded_snapshot_with_connection(
+        &store,
+        &captured,
+        requests(&["fresh"]),
+        RuntimeConnectionEvent::SnapshotSucceeded,
+        || {
+            metrics.scope_reloads.fetch_add(1, Ordering::Release);
+        },
+    ));
+    assert_eq!(stores.version(), before_publish + 1);
+    assert_eq!(store.snapshot().requests.len(), 1);
+    assert_eq!(store.snapshot().requests[0].request_id, "fresh");
+    assert_eq!(
+        stores.runtime_connection(NODE),
+        Some(RuntimeConnectionStatus::Connected)
+    );
+    assert_eq!(metrics.snapshot().scope_reloads, 1);
+
+    let before_refuse = stores.version();
+    stores.clear_node_with_connection(NODE, RuntimeConnectionEvent::Refused);
+    assert_eq!(stores.version(), before_refuse + 1);
+    assert!(store.snapshot().requests.is_empty());
+    assert_eq!(
+        stores.runtime_connection(NODE),
+        Some(RuntimeConnectionStatus::Refused)
+    );
+}
+
+#[test]
+fn concurrent_readers_never_observe_torn_settlement_state() {
+    use std::sync::Barrier;
+
+    for _ in 0..200 {
+        let (stores, store) = node_store(ClientStore::default());
+        stores.observe_runtime_connection(NODE, RuntimeConnectionEvent::SourceStarted);
+        let metrics = Arc::new(ObserverMetrics::default());
+        let captured = store.capture_read();
+        let publish_start = Arc::new(Barrier::new(4));
+        let refuse_start = Arc::new(Barrier::new(4));
+
+        std::thread::scope(|scope| {
+            let s1 = Arc::clone(&stores);
+            let st1 = Arc::clone(&store);
+            let m1 = Arc::clone(&metrics);
+            let p1 = Arc::clone(&publish_start);
+            let r1 = Arc::clone(&refuse_start);
+            scope.spawn(move || {
+                p1.wait();
+                while st1.snapshot().requests.is_empty() {
+                    std::hint::spin_loop();
+                }
+                assert_eq!(
+                    s1.runtime_connection(NODE),
+                    Some(RuntimeConnectionStatus::Connected)
+                );
+                assert_eq!(m1.snapshot().scope_reloads, 1);
+                r1.wait();
+                while !st1.snapshot().requests.is_empty() {
+                    std::hint::spin_loop();
+                }
+                assert_eq!(
+                    s1.runtime_connection(NODE),
+                    Some(RuntimeConnectionStatus::Refused)
+                );
+            });
+
+            let s2 = Arc::clone(&stores);
+            let st2 = Arc::clone(&store);
+            let m2 = Arc::clone(&metrics);
+            let p2 = Arc::clone(&publish_start);
+            let r2 = Arc::clone(&refuse_start);
+            scope.spawn(move || {
+                p2.wait();
+                while s2.runtime_connection(NODE) != Some(RuntimeConnectionStatus::Connected) {
+                    std::hint::spin_loop();
+                }
+                assert_eq!(st2.snapshot().requests.len(), 1);
+                assert_eq!(m2.snapshot().scope_reloads, 1);
+                r2.wait();
+                while s2.runtime_connection(NODE) != Some(RuntimeConnectionStatus::Refused) {
+                    std::hint::spin_loop();
+                }
+                assert!(st2.snapshot().requests.is_empty());
+            });
+
+            let s3 = Arc::clone(&stores);
+            let st3 = Arc::clone(&store);
+            let m3 = Arc::clone(&metrics);
+            let p3 = Arc::clone(&publish_start);
+            let r3 = Arc::clone(&refuse_start);
+            scope.spawn(move || {
+                p3.wait();
+                while m3.snapshot().scope_reloads < 1 {
+                    std::hint::spin_loop();
+                }
+                assert_eq!(st3.snapshot().requests.len(), 1);
+                assert_eq!(
+                    s3.runtime_connection(NODE),
+                    Some(RuntimeConnectionStatus::Connected)
+                );
+                r3.wait();
+            });
+
+            publish_start.wait();
+            assert!(stores.replace_reloaded_snapshot_with_connection(
+                &store,
+                &captured,
+                requests(&["fresh"]),
+                RuntimeConnectionEvent::SnapshotSucceeded,
+                || {
+                    metrics.scope_reloads.fetch_add(1, Ordering::Release);
+                },
+            ));
+            refuse_start.wait();
+            stores.clear_node_with_connection(NODE, RuntimeConnectionEvent::Refused);
+        });
+    }
+}

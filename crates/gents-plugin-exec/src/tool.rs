@@ -439,7 +439,7 @@ fn fill_inputs(
         .ok_or_else(|| anyhow::anyhow!("plugin input must be an object"))?;
     let mut resolved = Vec::new();
     for field in fields {
-        gents_tools::builtin::defra_write::validate_field_input(
+        gents_session::defra_tools::defra_write::validate_field_input(
             "String",
             false,
             true,

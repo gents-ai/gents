@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::client_runtime::ClientRuntime;
-use gents_tools::plugin::approval;
+use gents_session::plugin_approval as approval;
 use nuclei::sync::watch;
 use nuclei::Task;
 
@@ -237,7 +237,7 @@ pub(super) async fn peer(
 
 async fn local_home(core: &ClientRuntime, node_did: &str) -> Result<PathBuf, BridgeError> {
     let record = peer(core, node_did).await?;
-    gents::client_runtime::hosted_runtime_home(&record)
+    gents_observe::client_runtime::hosted_runtime_home(&record)
         .and_then(|home| home.canonicalize().map_err(Into::into))
         .map_err(|_| {
             BridgeError::new(

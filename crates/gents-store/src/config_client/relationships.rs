@@ -1,9 +1,11 @@
 use super::relationship_fence::{
-    decide_grant, CompletionDecision, GrantOrigin, RelationshipRevocationFence, RelationshipTuple,
-    DETACHED_GRANT_EPOCH_HEADER,
+    decide_grant, CompletionDecision, GrantOrigin, DETACHED_GRANT_EPOCH_HEADER,
 };
+#[cfg(feature = "embedded-node")]
+use super::relationship_fence::{RelationshipRevocationFence, RelationshipTuple};
 use super::{graphql, graphql_api_base, ConfigAccess, ConfigClientError};
 use crate::config_client::WriteRoute;
+#[cfg(feature = "embedded-node")]
 use crate::node_scope::ContextCalls as _;
 
 /// A detached ACP1 grant for a document committed by the authenticated creator.
@@ -123,6 +125,7 @@ impl ConfigAccess {
             WriteRoute::Http(endpoint) => {
                 super::owner_staged_route::request_detached(endpoint, change, baseline_epoch).await
             }
+            #[cfg(feature = "embedded-node")]
             WriteRoute::Local(local) => {
                 let staged = super::txn::StagedRelation::of(change)?;
                 let fence = RelationshipRevocationFence::for_node(local.node());
@@ -156,6 +159,7 @@ impl ConfigAccess {
             WriteRoute::Http(endpoint) => {
                 super::owner_staged_route::request(endpoint, change, grant).await
             }
+            #[cfg(feature = "embedded-node")]
             WriteRoute::Local(_) => {
                 self.transact_write("config.request_owner_staged", |txn| {
                     Box::pin(async move { txn.request_owner_staged(change, grant).await })
@@ -250,6 +254,7 @@ impl ConfigAccess {
             && relation == crate::identity::NODE_ADMINISTRATOR_RELATION
             && identity::Did::new(target).is_ok();
         match self.write_route() {
+            #[cfg(feature = "embedded-node")]
             WriteRoute::Local(local) => {
                 local.require_actor_signer()?;
                 local
@@ -446,6 +451,7 @@ pub(super) fn entity_set_target(
 mod tests {
     use super::*;
 
+    #[cfg(feature = "http-server")]
     #[nuclei::test]
     async fn incomplete_grants_retain_creator_and_only_retry_the_remaining_suffix() {
         use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
@@ -531,6 +537,7 @@ mod tests {
         server.abort();
     }
 
+    #[cfg(feature = "http-server")]
     #[nuclei::test]
     async fn http_relationships_preserve_actor_and_target_without_transaction() {
         use axum::{
@@ -590,6 +597,7 @@ mod tests {
         server.abort();
     }
 
+    #[cfg(feature = "embedded-node")]
     #[nuclei::test]
     async fn local_relationships_use_the_explicit_actor_and_are_idempotent() {
         let node = std::sync::Arc::new(crate::test_support::node_builder().build().await.unwrap());
@@ -650,6 +658,7 @@ mod tests {
     /// The access the offline operator CLI builds: a Local client whose endpoint
     /// holds the client signing key of the identity that owns the node -- one key
     /// in the home, proven by its DID, managing what it published.
+    #[cfg(feature = "embedded-node")]
     fn operator_access(
         node: &std::sync::Arc<defra_node::Node>,
         identity: &crate::identity::KeyIdentity,
@@ -680,6 +689,7 @@ mod tests {
     /// side built must be refused, and only the access the offline CLI builds --
     /// a Local one holding the endpoint with the client signing key -- may read
     /// relationships without one.
+    #[cfg(feature = "embedded-node")]
     #[nuclei::test]
     async fn only_a_client_signed_local_access_reads_relationships_unsigned() {
         let (builder, node_key) = crate::test_support::keyed_node_builder();

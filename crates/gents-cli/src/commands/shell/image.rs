@@ -87,7 +87,7 @@ async fn run(program: &str, args: &[&str]) -> Result<Option<Vec<u8>>, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let output = gents_session::exec::native_spawn::output_nuclei(&mut command);
+    let output = gents_store::native_spawn::output_nuclei(&mut command);
     let output = nuclei::time::timeout(CLIPBOARD_TIMEOUT, output)
         .await
         .map_err(|_| format!("{program} timed out"))?

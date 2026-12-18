@@ -10,9 +10,9 @@ use crate::runtime::agent::retry::RetryPolicy;
 use crate::runtime::agent::worker_capacity::WorkerCapacity;
 use crate::runtime::agent::PendingAgent;
 use crate::runtime::status::{RuntimeStatusHandle, RuntimeStatusOwner};
-use gents_automation::triggers::request_queue::RequestReceiver;
 use gents_inference::admission::BackendAdmissionConfig;
 use gents_inference::resolved::ResolvedAgent;
+use gents_observe::triggers::request_queue::RequestReceiver;
 use gents_protocol::row::AgentRequest;
 use gents_store::identity::RuntimeNode;
 use gents_store::schema::ensure_runtime_schemas;
@@ -1278,11 +1278,13 @@ fn worker_layout_follows_the_lean_model() {
             case.input
                 .requested
                 .map(|workers| usize::try_from(workers).unwrap()),
+            case.input.wait_cap.map(|cap| usize::try_from(cap).unwrap()),
         );
         case.check(
             gents_lean_vocab::families::agent_workers_level_workers::LevelWorkersObservation {
                 level_workers: u64::try_from(layout.level_workers).unwrap(),
                 workers: u64::try_from(layout.workers()).unwrap(),
+                wait_cap: u64::try_from(layout.wait_cap).unwrap(),
             },
         );
     }

@@ -337,7 +337,6 @@ mod job_calls {
     use crate::background::job::driver::{settle_plugin_job, Settlement};
     use crate::background::job::input::tests::open;
     use crate::background::job::job_calls::JobCaller;
-    use crate::background::status::ProcessControlScope;
     use crate::call::lifecycle::admission_fixture::{
         fixture_job_pin, published_admission, PublishedAdmission, PublishedAdmissionOptions,
     };
@@ -346,6 +345,7 @@ mod job_calls {
     use gents_plugin_exec::executor::PluginCall;
     use gents_protocol::job::keys::{job_session_id, job_spawn_key};
     use gents_protocol::tool_call::AwaitMode;
+    use gents_session::tool_control::background_status::ProcessControlScope;
 
     fn tool_output() -> StampContext {
         StampContext::ToolOutput {

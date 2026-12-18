@@ -93,6 +93,8 @@ pub struct AgentEdit {
     pub tags: Option<Vec<String>>,
     /// Operator only; `Some(None)` clears. An Agent's own edit never carries it.
     pub request_workers: Option<Option<i64>>,
+    /// Operator only; `Some(None)` clears. An Agent's own edit never carries it.
+    pub wait_cap: Option<Option<i64>>,
 }
 
 /// Lean `SelfConfig.agentOutcome` for a preview. A refused preview is a
@@ -122,6 +124,10 @@ pub struct AgentReceipt<A> {
     /// Agent's host tools wait on a WorkspaceRoot reader grant.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host_root_access: Option<serde_json::Value>,
+    /// Published WorkspaceRoot paths on which the new Agent was granted reader
+    /// access in the same operation.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub granted_workspace_roots: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_copied: Vec<AgentOmittedCapability>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -312,6 +318,14 @@ pub enum AgentOperationError {
     CandidateIdentityMissing,
     #[error("candidate agent does not resolve; inspect its context, profile and backend")]
     CandidateDoesNotResolve,
+    #[error("agent {agent_did:?} was not created because reader access on workspace root {root:?} could not be granted; {remedy}")]
+    WorkspaceRootGrantRefused {
+        agent_did: String,
+        root: String,
+        remedy: String,
+        #[source]
+        source: Option<Box<dyn Error + Send + Sync>>,
+    },
     /// Another owner's failure (root policy, the account and compaction
     /// fences, plan validation, the store), unchanged.
     #[error(transparent)]
@@ -370,6 +384,9 @@ impl AgentOperationError {
             Self::ProfileNotPublished => NextCall::List {
                 resource: "profile",
             },
+            Self::WorkspaceRootGrantRefused { .. } => NextCall::List {
+                resource: "workspace-root",
+            },
             Self::MissingDocument { .. } => operation.declaration().help,
             Self::CatalogNotHeld | Self::AgentNotHeld(_) | Self::SelfDisable => {
                 NextCall::Inspect { resource: "agent" }
@@ -398,6 +415,9 @@ impl AgentOperationError {
             },
             Self::ProfileNotPublished => NextCall::List {
                 resource: "profile",
+            },
+            Self::WorkspaceRootGrantRefused { .. } => NextCall::List {
+                resource: "workspace-root",
             },
             _ => NextCall::VerbHelp {
                 resource: "agent",
@@ -636,6 +656,7 @@ mod tests {
             operation: AgentOperationKind::Clone,
             agent_did: "did:key:new".to_owned(),
             host_root_access: None,
+            granted_workspace_roots: Vec::new(),
             not_copied: Vec::new(),
             overridden_on_request: Vec::new(),
             prompt_warning: None,

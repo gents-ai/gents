@@ -272,6 +272,7 @@ async fn physical_call_updates_preserve_identity_and_state_predicates() {
         None,
         CachedInputTokensObservation::NotAvailable,
         None,
+        None,
     )
     .await
     .is_err());
@@ -289,6 +290,7 @@ async fn physical_call_updates_preserve_identity_and_state_predicates() {
         None,
         CachedInputTokensObservation::NotAvailable,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -301,6 +303,7 @@ async fn physical_call_updates_preserve_identity_and_state_predicates() {
         None,
         None,
         CachedInputTokensObservation::NotAvailable,
+        None,
         None,
     )
     .await

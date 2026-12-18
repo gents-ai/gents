@@ -122,21 +122,64 @@ export function profileLabel(deployment: NodeView, profileId: string) {
   return name.includes(p.model_name) ? name : `${name} · ${p.model_name}`;
 }
 
+type BashSettings = NonNullable<NonNullable<Tools["host"]>["bash"]>;
+
+export function supportsLoopback(
+  mode: BashSettings["mode"],
+  execution: BashSettings["execution_mode"],
+) {
+  return (
+    mode === "Unrestricted" &&
+    (execution === "workspace_write" || execution === "artifact_write")
+  );
+}
+
 export function toolsInWords(tools: Tools | null | undefined): string {
   if (!tools) return "no tools";
   const files = tools.host?.files?.mode;
   const bash = tools.host?.bash;
   const parts = [
     files === "ReadWrite" ? "files rw" : files === "ReadOnly" ? "files ro" : "no files",
-    !bash || bash.mode === "Off"
+    !bash ||
+    bash.mode === "Off" ||
+    (bash.network_mode === "loopback" &&
+      !supportsLoopback(bash.mode, bash.execution_mode))
       ? "no bash"
       : bash.mode === "Unrestricted"
         ? "any command"
         : "read-only commands",
   ];
-  if (bash && bash.mode !== "Off")
-    parts.push(bash.network_mode === "enabled" ? "network" : "no network");
+  if (
+    bash &&
+    bash.mode !== "Off" &&
+    (bash.network_mode !== "loopback" ||
+      supportsLoopback(bash.mode, bash.execution_mode))
+  )
+    parts.push(
+      bash.network_mode === "loopback"
+        ? "localhost only"
+        : bash.network_mode === "enabled"
+          ? "network"
+          : "no network",
+    );
   if (tools.remote) parts.push("remote");
   if (tools.agents) parts.push("agents");
   return parts.join(" · ");
+}
+
+export function toolsLabel(deployment: NodeView, tools: Tools): string {
+  const named = tools.display_name?.trim();
+  if (named) return named;
+  if (tools.tools_id.endsWith(":tools")) {
+    const ownerDid = tools.tools_id.slice(0, -":tools".length);
+    const ownerName = deployment.agents
+      .find((agent) => agent.agentDid === ownerDid)
+      ?.displayName.trim();
+    if (ownerName && ownerName !== ownerDid) return ownerName;
+    const configuredName = deployment.agentConfigs
+      .find((agent) => agent.agent_did === ownerDid)
+      ?.display_name?.trim();
+    if (configuredName && configuredName !== ownerDid) return configuredName;
+  }
+  return "Unnamed tools";
 }

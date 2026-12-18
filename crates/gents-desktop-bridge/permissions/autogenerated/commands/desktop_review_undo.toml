@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-desktop-review-undo"
+description = "Enables the desktop_review_undo command without any pre-configured scope."
+commands.allow = ["desktop_review_undo"]
+
+[[permission]]
+identifier = "deny-desktop-review-undo"
+description = "Denies the desktop_review_undo command without any pre-configured scope."
+commands.deny = ["desktop_review_undo"]

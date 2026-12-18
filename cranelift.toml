@@ -1,0 +1,32 @@
+# Opt-in Cranelift codegen backend for faster local dev builds.
+# It adds a separate `cranelift-dev` profile and only applies when passed with
+# --config. CI, release, `dev` and `test` builds are not changed.
+#
+# One-time setup:
+#   rustup toolchain install nightly
+#   rustup component add rustc-codegen-cranelift-preview --toolchain nightly
+#
+# Build:
+#   cargo +nightly --config ./cranelift.toml build --locked --profile cranelift-dev
+#
+# Tests with Cranelift (a test fixture builds to wasm, so add the WASI target):
+#   rustup target add wasm32-wasip1 --toolchain nightly
+#   cargo +nightly --config ./cranelift.toml test --locked --profile cranelift-dev
+#
+# Output goes to target/cranelift-dev, separate from fast-dev.
+# On machines with little RAM, lower the job count with -j (for example -j 2).
+#
+# oxc_ecmascript stays on LLVM because it cannot be compiled with Cranelift.
+#
+# Cranelift builds print many "mixing target features may cause an ABI
+# mismatch" warnings (e.g. fp-armv8). They are expected with this config.
+
+[unstable]
+codegen-backend = true
+
+[profile.cranelift-dev]
+inherits = "fast-dev"
+codegen-backend = "cranelift"
+
+[profile.cranelift-dev.package.oxc_ecmascript]
+codegen-backend = "llvm"

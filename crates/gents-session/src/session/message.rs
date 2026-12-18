@@ -9,36 +9,51 @@ mod agent_tools_tests;
 mod delivery_conformance;
 
 mod body;
+#[cfg(feature = "embedded-node")]
 pub mod command;
 pub mod commit;
+#[cfg(feature = "embedded-node")]
 mod discovery;
 mod goals;
+#[cfg(feature = "embedded-node")]
 pub mod inspection;
+#[cfg(feature = "embedded-node")]
 mod interrupt;
 pub mod plan;
+#[cfg(feature = "embedded-node")]
 pub mod target;
 
-pub use body::{load_configured_task, render_body, render_task_body};
+#[cfg(feature = "embedded-node")]
+pub use body::render_body;
+pub use body::{load_configured_task, render_task_body};
+#[cfg(feature = "embedded-node")]
 pub use command::{
     agent_advertised_verbs, parse_agent_command_str, parse_agent_command_str_for, AgentCommand,
     AgentCommandError, AgentToolParams,
 };
+#[cfg(feature = "embedded-node")]
+pub use commit::{commit, load_receipt, SessionMessageCall};
 pub use commit::{
-    commit, load_receipt, stage_planned_write_in_txn, CommitError, SessionMessageCall,
-    SessionMessageReceipt, ToolCallTerminal,
+    stage_planned_write_in_txn, CommitError, SessionMessageReceipt, ToolCallTerminal,
 };
+#[cfg(feature = "embedded-node")]
 pub use discovery::{agent_session_list, is_starter, AgentSessionListArgs};
 pub use goals::{NoSessionMessageGoals, RequestGoalAssignment, SessionGoal, SessionMessageGoals};
+#[cfg(feature = "embedded-node")]
 pub use inspection::{
     agent_session_read, read_session, AgentSessionReadArgs, ReadSession, REQUEST_AMBIGUOUS,
     REQUEST_NOT_READABLE,
 };
+#[cfg(feature = "embedded-node")]
 pub use interrupt::{
     agent_interrupt_allowed, interrupt_refusal, interrupt_session, interrupt_session_with_access,
 };
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use plan::plan;
-pub use plan::{plan_with_delivery, MessageContent, Plan};
+#[cfg(feature = "embedded-node")]
+pub use plan::plan_with_delivery;
+pub use plan::{MessageContent, Plan};
+#[cfg(feature = "embedded-node")]
 pub use target::{
     agent_list, load_caller_session_tools, resolve_send_target, target_agent_exists, target_scope,
 };

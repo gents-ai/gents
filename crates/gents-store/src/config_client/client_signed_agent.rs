@@ -752,11 +752,11 @@ async fn connect_client_sign_socket(
     url: &str,
     authorization: &str,
 ) -> Result<crate::ws::ClientWebSocket> {
-    let request = defra_http::client_signed::websocket_request(url, authorization)
+    let request = super::client_signed_socket::websocket_request(url, authorization)
         .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
     let (socket, _) = crate::ws::connect_with_config(
         request,
-        Some(defra_http::client_signed::websocket_config()),
+        Some(super::client_signed_socket::websocket_config()),
     )
     .await
     .map_err(|error| ConfigClientError::ClientAgentConnection(Box::new(error)))?;
@@ -824,9 +824,14 @@ pub(super) async fn execute_batch(
         let query = query::QueryRequest::new(single_mutation)
             .with_variables(serde_json::json!({ "input": input }));
         let exec_fut = nuclei::time::timeout(Duration::from_secs(90), async {
-            defra_http::client_signed::execute_with_socket(socket, query, Some(txn_id), &mut graph)
-                .await
-                .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
+            super::client_signed_socket::execute_with_socket(
+                socket,
+                query,
+                Some(txn_id),
+                &mut graph,
+            )
+            .await
+            .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
         });
 
         let response = if idx + 1 < total {
@@ -934,17 +939,17 @@ async fn execute_graph(
         .runtime_authorization()
         .await?
         .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
-    let request = defra_http::client_signed::websocket_request(url.as_str(), &authorization)
+    let request = super::client_signed_socket::websocket_request(url.as_str(), &authorization)
         .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
     let query = query::QueryRequest::new(mutation).with_variables(variables.clone());
     let response = nuclei::time::timeout(Duration::from_secs(90), async {
         let (socket, _) = crate::ws::connect_with_config(
             request,
-            Some(defra_http::client_signed::websocket_config()),
+            Some(super::client_signed_socket::websocket_config()),
         )
         .await
         .map_err(|error| ConfigClientError::ClientAgentConnection(Box::new(error)))?;
-        defra_http::client_signed::execute_with_socket(socket, query, Some(txn_id), &mut graph)
+        super::client_signed_socket::execute_with_socket(socket, query, Some(txn_id), &mut graph)
             .await
             .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
     })
@@ -1013,17 +1018,17 @@ pub(super) async fn execute_update(
         .runtime_authorization()
         .await?
         .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
-    let request = defra_http::client_signed::websocket_request(url.as_str(), &authorization)
+    let request = super::client_signed_socket::websocket_request(url.as_str(), &authorization)
         .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
     let query = query::QueryRequest::new(mutation).with_variables(variables.clone());
     let response = nuclei::time::timeout(Duration::from_secs(90), async {
         let (socket, _) = crate::ws::connect_with_config(
             request,
-            Some(defra_http::client_signed::websocket_config()),
+            Some(super::client_signed_socket::websocket_config()),
         )
         .await
         .map_err(|error| ConfigClientError::ClientAgentConnection(Box::new(error)))?;
-        defra_http::client_signed::execute_with_socket(socket, query, Some(txn_id), &mut graph)
+        super::client_signed_socket::execute_with_socket(socket, query, Some(txn_id), &mut graph)
             .await
             .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
     })
@@ -1072,17 +1077,17 @@ pub(super) async fn execute_delete(
         .runtime_authorization()
         .await?
         .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
-    let request = defra_http::client_signed::websocket_request(url.as_str(), &authorization)
+    let request = super::client_signed_socket::websocket_request(url.as_str(), &authorization)
         .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
     let query = query::QueryRequest::new(mutation);
     let response = nuclei::time::timeout(Duration::from_secs(90), async {
         let (socket, _) = crate::ws::connect_with_config(
             request,
-            Some(defra_http::client_signed::websocket_config()),
+            Some(super::client_signed_socket::websocket_config()),
         )
         .await
         .map_err(|error| ConfigClientError::ClientAgentConnection(Box::new(error)))?;
-        defra_http::client_signed::execute_with_socket(socket, query, Some(txn_id), &mut graph)
+        super::client_signed_socket::execute_with_socket(socket, query, Some(txn_id), &mut graph)
             .await
             .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
     })

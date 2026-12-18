@@ -26,6 +26,7 @@ pub enum PackIdentityError {
     },
     #[error("pack key derivation requested an invalid output length")]
     DerivationLength,
+    #[cfg(feature = "embedded-node")]
     #[error("constructing validated pack block signer")]
     BlockSigner(#[source] Box<defra_node::Error>),
     #[error("pack identity binding for {coordinate:?} is malformed or mismatched")]
@@ -72,10 +73,12 @@ pub struct PackIdentityBinding {
 /// bypass DAC denial.
 #[derive(Clone)]
 pub struct ManagedPackSigner {
+    #[cfg(feature = "embedded-node")]
     did: identity::Did,
     did_str: String,
     node_did: String,
     coordinate: String,
+    #[cfg(feature = "embedded-node")]
     signer: defra_node::EmbeddedSigner,
     raw: Arc<RawIdentity>,
 }
@@ -95,6 +98,7 @@ impl ManagedPackSigner {
 
     /// Replaces any incoming request context with a fresh host-owned context
     /// bound to this pack's DID, forces block signing, and denies DAC bypass.
+    #[cfg(feature = "embedded-node")]
     pub fn attach(&self, request: query::QueryRequest) -> query::QueryRequest {
         let context = defra_core::RequestContext::default()
             .with_identity(Some(self.did_str.clone()))
@@ -276,33 +280,39 @@ pub fn resolve_pack_identity(
             derived_did,
         });
     }
-    let public = raw.public_key_bytes();
-    let private = Zeroizing::new(raw.private_key_bytes());
-    let config = defra_core::signing::SigningConfig {
-        key_type: defra_core::signing::SigningKeyType::Ed25519,
-        private_key_bytes: defra_core::signing::SigningConfig::private_key_bytes_from_vec(
-            private.to_vec(),
-        ),
-        public_key_hex: super::lowercase_hex(&public),
-        public_key_bytes: public,
-        remote_signer: None,
-        signing_authorization: None,
+    #[cfg(feature = "embedded-node")]
+    let (did, signer) = {
+        let public = raw.public_key_bytes();
+        let private = Zeroizing::new(raw.private_key_bytes());
+        let config = defra_core::signing::SigningConfig {
+            key_type: defra_core::signing::SigningKeyType::Ed25519,
+            private_key_bytes: defra_core::signing::SigningConfig::private_key_bytes_from_vec(
+                private.to_vec(),
+            ),
+            public_key_hex: super::lowercase_hex(&public),
+            public_key_bytes: public,
+            remote_signer: None,
+            signing_authorization: None,
+        };
+        let signer = defra_node::EmbeddedSigner::from_config(config)
+            .map_err(|error| PackIdentityError::BlockSigner(Box::new(error)))?;
+        if signer.did() != derived_did {
+            return Err(PackIdentityError::IdentityMismatch {
+                coordinate: binding.coordinate.clone(),
+                pack_did: binding.pack_did.clone(),
+                derived_did: signer.did().to_owned(),
+            });
+        }
+        let did = identity::Did::new(&derived_did).map_err(IdentityError::from)?;
+        (did, signer)
     };
-    let signer = defra_node::EmbeddedSigner::from_config(config)
-        .map_err(|error| PackIdentityError::BlockSigner(Box::new(error)))?;
-    if signer.did() != derived_did {
-        return Err(PackIdentityError::IdentityMismatch {
-            coordinate: binding.coordinate.clone(),
-            pack_did: binding.pack_did.clone(),
-            derived_did: signer.did().to_owned(),
-        });
-    }
-    let did = identity::Did::new(&derived_did).map_err(IdentityError::from)?;
     Ok(ManagedPackSigner {
+        #[cfg(feature = "embedded-node")]
         did,
         did_str: derived_did,
         node_did: node.did().to_owned(),
         coordinate: binding.coordinate.clone(),
+        #[cfg(feature = "embedded-node")]
         signer,
         raw: Arc::new(raw),
     })

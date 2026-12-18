@@ -21,6 +21,7 @@ export type Draft = {
   skillIds: string[];
   inferenceProfileId: string;
   requestWorkers: string;
+  waitCap: string;
 };
 
 export type SaveIntent = { copy?: boolean };
@@ -53,6 +54,10 @@ function validRequestWorkers(text: string) {
   );
 }
 
+function validWaitCap(text: string) {
+  return /^\d{1,9}$/.test(text) && Number(text) <= MAX_REQUEST_WORKERS;
+}
+
 export function freshName(deployment: NodeView, base: string) {
   const taken = new Set(deployment.contexts.map((c) => c.display_name));
   if (!taken.has(base)) return base;
@@ -80,6 +85,8 @@ export function problems(deployment: NodeView, next: Draft, draft = false) {
     out.inferenceProfileId = "That profile no longer exists. Choose another.";
   if (next.requestWorkers.trim() && !validRequestWorkers(next.requestWorkers.trim()))
     out.requestWorkers = "Enter a whole number from 1 to 256.";
+  if (next.waitCap.trim() && !validWaitCap(next.waitCap.trim()))
+    out.waitCap = "Enter a whole number from 0 to 256.";
   if (next.contextChoice && !out.contextChoice) {
     if (next.toolsId && !deployment.tools.some((t) => t.tools_id === next.toolsId))
       out.toolsId = "That Tools document no longer exists.";
@@ -106,6 +113,7 @@ export const FIELD_ORDER: [keyof Draft, string][] = [
   ["compactionId", "compact"],
   ["inferenceProfileId", "profile"],
   ["requestWorkers", "workers"],
+  ["waitCap", "wait-cap"],
 ];
 
 export function newAgentView(deployment: NodeView): AgentView {
@@ -124,6 +132,7 @@ export function newAgentView(deployment: NodeView): AgentView {
     isDefault: false,
     tags: [],
     requestWorkers: null,
+    waitCap: null,
     createdAt: null,
   };
 }

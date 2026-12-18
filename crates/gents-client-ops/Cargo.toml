@@ -7,6 +7,8 @@ repository.workspace = true
 description = "Shared operator commands for Desktop, client host, and CLI: packs, home provisioning, accounts, jobs, and local runtime CLI"
 
 [features]
+default = ["memory-embed"]
+memory-embed = ["gents/memory-embed", "gents-host/memory-embed", "gents-tools/memory-embed"]
 vera = ["gents-host/vera", "gents-shared-home/vera"]
 test-fixtures = ["gents-store/test-fixtures"]
 
@@ -14,22 +16,19 @@ test-fixtures = ["gents-store/test-fixtures"]
 anyhow.workspace = true
 async-trait = "0.1"
 axum.workspace = true
-base64.workspace = true
 chrono.workspace = true
 clap.workspace = true
 defra-node = { workspace = true, features = ["http", "p2p"] }
 edge.workspace = true
 futures-util = "0.3"
-gents = { path = "../gents" }
-gents-automation = { workspace = true }
+gents = { path = "../gents", default-features = false, features = ["runtime-core"] }
 gents-core-packs.workspace = true
 gents-documents = { workspace = true }
 gents-fs-runner = { path = "../gents-fs-runner" }
-gents-host.workspace = true
+gents-host = { path = "../gents-host", default-features = false }
 gents-inference = { workspace = true }
 gents-loop = { workspace = true }
 gents-observe = { workspace = true }
-gents-p2p = { workspace = true }
 gents-pack = { workspace = true }
 gents-plugin-exec = { workspace = true }
 gents-protocol.workspace = true
@@ -42,7 +41,6 @@ gents-tools = { workspace = true }
 identity.workspace = true
 net.workspace = true
 nuclei.workspace = true
-rapidhash = { workspace = true }
 semver = "1"
 serde.workspace = true
 serde_json.workspace = true
@@ -52,17 +50,18 @@ tempfile = "3"
 thiserror.workspace = true
 tracing.workspace = true
 url.workspace = true
-uuid.workspace = true
 
 # `pack build` compiles a tool's source through Afterburner's own compiler rather
 # than growing a second one: `dispatch_compile` covers Ruby via wasi-vfs, Python
 # to an emscripten-pyodide bundle, Rust/Go/C/C++ via their native toolchains, and
 # non-sealed JS/TS; sealed JS/TS plugins bundle in-process for Afterburner's
-# embedded QuickJS. `cli::compile` sits behind the `bin` feature. Pinned to the
-# same rev as the afterburner-* crates in crates/gents/Cargo.toml so all of them
-# agree on the `.afb`/`Manifold` wire shapes.
-afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1", default-features = false, features = [
-    "bin",
+# embedded QuickJS. `compile` exposes `afterburner::compile` without the CLI,
+# registry client, or Node host shims, and `ts` enables TypeScript transpilation.
+# Pinned to the same rev as the afterburner-* crates in crates/gents-pack/Cargo.toml
+# so all of them agree on the `.afb`/`Manifold` wire shapes.
+afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e", default-features = false, features = [
+    "compile",
+    "ts",
 ] }
 # The package loader `dispatch_compile` expects (`pkg::LocalPackage`):
 # `burn compile` loads a tool's source the same way, so this reuses that
@@ -71,7 +70,7 @@ afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev =
 # Pinned to the same rev as `afterburner` above: `dispatch_compile` takes a
 # `pkg::LocalPackage` from this crate, and two instances of it at different
 # revs are different types to the compiler.
-afterburner-cloud = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
+afterburner-cloud = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e", default-features = false }
 
 # `pack build` points stdout at stderr while the plugin compiler runs, so
 # stdout carries only the JSON report.

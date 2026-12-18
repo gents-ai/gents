@@ -146,10 +146,10 @@ fn unique_handle_keeps_a_free_handle_and_suffixes_the_least_free_n() {
 #[test]
 fn split_address_splits_at_the_last_colon() {
     assert_eq!(
-        split_address("job-session:a:b:call1"),
+        gents_observe::job_view::split_address("job-session:a:b:call1"),
         Some(("job-session:a:b".to_owned(), "call1".to_owned()))
     );
-    assert_eq!(split_address("nocolon"), None);
+    assert_eq!(gents_observe::job_view::split_address("nocolon"), None);
 }
 
 /// A step that spawns without a target, on a job whose targets the caller's

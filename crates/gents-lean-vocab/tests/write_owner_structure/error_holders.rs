@@ -29,10 +29,7 @@ const OWNERS_ASKED_FOR_WHAT_THEY_HOLD: &[(&str, &str)] = &[
 /// Each crate's `AccessClassification` family enumerating its variants that
 /// hold an access error or the store's `ViewError`.
 const ACCESS_HOLDER_FAMILIES: &[(&str, &str)] = &[
-    (
-        "gents-automation",
-        "access_classification_automation_wrapped",
-    ),
+    ("gents-observe", "access_classification_observe_wrapped"),
     (
         "gents-desktop-bridge",
         "access_classification_desktop_bridge_wrapped",
@@ -50,10 +47,6 @@ const ACCESS_HOLDER_FAMILIES: &[(&str, &str)] = &[
         "access_classification_plugin_exec_wrapped",
     ),
     ("gents-toolcalls", "access_classification_toolcalls_wrapped"),
-    (
-        "gents-desktop-core",
-        "access_classification_desktop_core_wrapped",
-    ),
 ];
 
 /// Each crate's family enumerating its variants, other than the GraphQL

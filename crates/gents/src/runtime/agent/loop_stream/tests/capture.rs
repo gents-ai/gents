@@ -25,7 +25,7 @@ async fn rendered_capture_follows_the_lean_model() {
         let input = &case.input;
         let db = gents_store::test_support::TestStore::start(
             "capture-case",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let root = db.node_identity.clone();
@@ -327,6 +327,7 @@ async fn codex_affinity_survives_retry_tool_continuation_and_nested_compaction()
                         "compacted prompt",
                     ))],
                     reduction_key: "affinity-compaction".into(),
+                    adopted_reduction_keys: Vec::new(),
                     commit: TurnReductionCommit::new(|| async { Ok(()) }),
                 })
             })

@@ -12,7 +12,7 @@ async fn generated_startup_admission_opens_only_after_a_durable_ready() {
     for case in family::cases() {
         let db = gents_store::test_support::TestStore::start(
             "startup-ready-family",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let writer = Arc::new(PendingReadyWriter {
@@ -91,7 +91,7 @@ async fn the_durable_process_state_and_the_observer_tell_the_same_story() {
     use gents_protocol::node_readiness::NodeReadinessProcessState as Durable;
     let db = gents_store::test_support::TestStore::start(
         "process-lifecycle-runs",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     for run in [
@@ -175,7 +175,7 @@ async fn the_durable_process_state_and_the_observer_tell_the_same_story() {
 async fn a_router_restart_never_reopens_admission_once_shutdown_has_begun() {
     let db = gents_store::test_support::TestStore::start(
         "router-restart-admission",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let (status_owner, status) = RuntimeStatusHandle::start_with_readiness_writer(

@@ -233,6 +233,20 @@ impl StoreKey {
         Self(self.0.clone(), self.1.clone())
     }
 
+    pub(crate) fn copy_bytes(&self) -> Zeroizing<[u8; STORE_KEY_LEN]> {
+        self.0.clone()
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn generate_for_test() -> Self {
+        Self::generate()
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn clone_for_test(&self) -> Self {
+        Self(self.0.clone(), self.1.clone())
+    }
+
     /// A trusted host supplies keys only over its private startup channel.
     /// The key must remain bound to the store's durable custody record.
     pub fn from_host(bytes: &[u8]) -> Result<Self> {
@@ -246,6 +260,7 @@ impl StoreKey {
     }
 
     /// Opens `builder`'s persistent store encrypted with this key.
+    #[cfg(feature = "embedded-node")]
     pub fn encrypt(&self, builder: defra_node::NodeBuilder) -> defra_node::NodeBuilder {
         builder.with_at_rest_encryption_key(*self.0)
     }
@@ -298,7 +313,7 @@ impl StoreEncryption {
             Err(StoreKeyError::Incompatible(store))
                 if store.kind == IncompatibleStoreKind::MissingStoreKey =>
             {
-                if data_path.join("MANIFEST").exists() {
+                if has_existing_store(data_path) {
                     return Err(StoreKeyError::Incompatible(store));
                 }
             }
@@ -364,8 +379,15 @@ impl StoreEncryption {
     }
 }
 
+fn has_existing_store(data_path: &Path) -> bool {
+    data_path.join("MANIFEST").exists()
+        || data_path
+            .join(crate::client_journal::store::CLIENT_JOURNAL_FILE_NAME)
+            .exists()
+}
+
 pub fn reject_unrecorded_store(data_path: &Path) -> Result<()> {
-    if data_path.join("MANIFEST").exists() {
+    if has_existing_store(data_path) {
         return Err(unencrypted(data_path));
     }
     Ok(())
@@ -448,6 +470,7 @@ pub async fn open_home_store_key_with_custody(
 /// compatibility check reads and the node the command serves register the same
 /// types (Lean `CustomCrdts.registers_exactly_the_carried_names`). Test
 /// nodes that serve no home build their own.
+#[cfg(feature = "embedded-node")]
 pub fn persistent_builder(
     data_path: &Path,
     key: &StoreKey,
@@ -592,5 +615,5 @@ mod keychain {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests;

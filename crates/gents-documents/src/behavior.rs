@@ -1,12 +1,14 @@
 use anyhow::Result;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use serde::{Deserialize, Serialize};
 
 use super::references::ConfigReferences;
 use super::serde_helpers::{
-    default_enabled, deserialize_default_on_null, deserialize_enabled, first_row_with_doc_id,
-    is_enabled, rows_with_doc_id,
+    default_enabled, deserialize_default_on_null, deserialize_enabled, is_enabled,
 };
+#[cfg(feature = "embedded-node")]
+use super::serde_helpers::{first_row_with_doc_id, rows_with_doc_id};
 
 mod persistence;
 
@@ -49,6 +51,11 @@ pub struct Agent {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub request_workers: Option<i64>,
+    /// Requests of one level that may wait with their worker given back; unset
+    /// takes the level's workers (Lean `WorkerLevels.resolveWaitCap`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub wait_cap: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub created_at: Option<String>,
@@ -60,6 +67,21 @@ pub const MAX_LEVEL_WORKERS: i64 = 256;
 /// Lean `WorkerLevels.requestWorkersValid`.
 pub fn request_workers_valid(workers: i64) -> bool {
     (1..=MAX_LEVEL_WORKERS).contains(&workers)
+}
+
+/// Lean `WorkerLevels.waitCapValid`: an Agent may cap its workerless waits at
+/// up to its level's workers; zero lets none wait.
+pub fn wait_cap_valid(cap: i64) -> bool {
+    (0..=MAX_LEVEL_WORKERS).contains(&cap)
+}
+
+/// Lean `WorkerLevels.resolveWaitCap`: an Agent's cap on the requests of a level
+/// that wait with their worker given back, its own count when valid and the
+/// level's workers otherwise.
+pub fn resolve_wait_cap(level_workers: usize, requested: Option<usize>) -> usize {
+    requested
+        .filter(|cap| i64::try_from(*cap).is_ok_and(|cap| (0..=MAX_LEVEL_WORKERS).contains(&cap)))
+        .unwrap_or(level_workers)
 }
 
 impl Agent {
@@ -74,6 +96,11 @@ impl Agent {
         anyhow::ensure!(
             self.request_workers.is_none_or(request_workers_valid),
             "Agent {} request_workers must be between 1 and {MAX_LEVEL_WORKERS}",
+            self.agent_did
+        );
+        anyhow::ensure!(
+            self.wait_cap.is_none_or(wait_cap_valid),
+            "Agent {} wait_cap must be between 0 and {MAX_LEVEL_WORKERS}",
             self.agent_did
         );
         Ok(())
@@ -95,6 +122,7 @@ impl Agent {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_agent(
     node: &EmbeddedNode,
     node_did: &str,
@@ -105,6 +133,7 @@ pub async fn load_agent(
         .map(|(_, behavior)| behavior))
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_agent_record(
     node: &EmbeddedNode,
     node_did: &str,
@@ -123,6 +152,7 @@ pub async fn load_agent_record(
             .field(fields::ENABLED)
             .field(fields::TAGS)
             .field(fields::REQUEST_WORKERS)
+            .field(fields::WAIT_CAP)
             .field(fields::CREATED_AT),
     )
     .filter(Filter::eq(fields::AGENT_DID, agent_did).and(Filter::eq(fields::NODE_DID, node_did)))
@@ -134,6 +164,7 @@ pub async fn load_agent_record(
     Ok(first_row_with_doc_id(resp.data.as_ref(), "Agent"))
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn list_agents(node: &EmbeddedNode, node_did: &str) -> Result<Vec<Agent>> {
     Ok(list_agent_records(node, node_did)
         .await?
@@ -142,6 +173,7 @@ pub async fn list_agents(node: &EmbeddedNode, node_did: &str) -> Result<Vec<Agen
         .collect())
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn list_agent_records(
     node: &EmbeddedNode,
     node_did: &str,
@@ -161,6 +193,7 @@ pub(crate) async fn list_agent_records(
             .field(fields::ENABLED)
             .field(fields::TAGS)
             .field(fields::REQUEST_WORKERS)
+            .field(fields::WAIT_CAP)
             .field(fields::CREATED_AT),
     )
     .filter(Filter::eq(fields::NODE_DID, node_did))
@@ -180,6 +213,13 @@ mod request_workers_tests {
     fn request_workers_validity_matches_lean() {
         gents_lean_vocab::families::agent_workers_request_workers_valid::replay(|input| {
             request_workers_valid(i64::try_from(input.requested).unwrap_or(i64::MAX))
+        });
+    }
+
+    #[test]
+    fn wait_cap_validity_matches_lean() {
+        gents_lean_vocab::families::agent_workers_wait_cap_valid::replay(|input| {
+            wait_cap_valid(i64::try_from(input.requested).unwrap_or(i64::MAX))
         });
     }
 }

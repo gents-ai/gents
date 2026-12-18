@@ -7,8 +7,8 @@ use gents_protocol::mcp::{
     CallToolRequestParams, CallToolResult, Content, JsonRpcError, ListToolsResult,
     ServerCapabilities, ServerInfo, Tool,
 };
+use gents_session::defra_tools::defra_query::{CollectionScope, QueryParams};
 use gents_store::config_client::{ConfigClientError, GraphqlEndpoint};
-use gents_tools::builtin::defra_query::{CollectionScope, QueryParams};
 use gents_tools::mcp::server::{mcp_router, McpServerHandler};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -90,7 +90,7 @@ impl DefraQueryMcp {
         };
         let access = gents_store::config_client::ConfigAccess::Graphql(self.caller(headers)?);
         let value =
-            gents_tools::builtin::defra_query::execute_command(&access, &params, &self.options.scope)
+            gents_session::defra_tools::defra_query::execute_command(&access, &params, &self.options.scope)
                 .await
                 .map_err(|error| {
                     JsonRpcError::internal_error(
@@ -99,7 +99,7 @@ impl DefraQueryMcp {
                         None,
                     )
                 })?;
-        gents_tools::builtin::defra_query::render_result(value)
+        gents_session::defra_tools::defra_query::render_result(value)
             .map_err(|error| JsonRpcError::internal_error(error.to_string(), None))
     }
 

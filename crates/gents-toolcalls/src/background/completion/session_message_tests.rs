@@ -144,7 +144,7 @@ async fn folded_session_message_waits_for_exact_head_and_replays_once() {
             .write("test.fold", &fold_to(named, &actual_doc))
             .await
             .unwrap();
-        let accepted = crate::background::status::load_session_message_terminal(
+        let accepted = gents_observe::job_view::final_output::load_session_message_terminal(
             &owner,
             &caused_request_doc_id,
         )

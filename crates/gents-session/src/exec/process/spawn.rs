@@ -9,15 +9,17 @@ use std::process::Stdio;
 
 use nuclei::process::{Child, Command};
 
-use super::super::native_spawn::spawn_nuclei;
+use super::native_pipe::OutputWriters;
 use crate::workspace::sandbox::LinuxSandboxConfig;
+use gents_store::native_spawn::spawn_nuclei;
 
 #[cfg(test)]
 mod tests;
 
 /// Rust's supplied-PATH fallback forks on macOS, retaining unrelated writers
 /// until exec. Resolve each native spawn attempt without that fallback, retaining
-/// Darwin's execvP search errors and ENOEXEC shell handling.
+/// Darwin's execvP search errors and ENOEXEC shell handling. Without `output`,
+/// stdout and stderr are the driver's pipes on the returned child.
 pub(super) fn spawn_child(
     program: &str,
     args: &[String],
@@ -25,6 +27,7 @@ pub(super) fn spawn_child(
     environment: Option<&RapidHashMap<String, String>>,
     piped_stdin: bool,
     linux_sandbox: Option<&LinuxSandboxConfig>,
+    output: Option<OutputWriters>,
 ) -> io::Result<Child> {
     #[cfg(target_os = "linux")]
     let prepared_sandbox = linux_sandbox
@@ -35,6 +38,13 @@ pub(super) fn spawn_child(
     let _ = linux_sandbox;
 
     let spawn = |executable: &OsStr, script: Option<&OsStr>| {
+        let (stdout, stderr) = match &output {
+            Some(writers) => (
+                Stdio::from(writers.stdout.try_clone()?),
+                Stdio::from(writers.stderr.try_clone()?),
+            ),
+            None => (Stdio::piped(), Stdio::piped()),
+        };
         let mut command = Command::new(executable);
         if let Some(script) = script {
             command.arg(script);
@@ -47,8 +57,8 @@ pub(super) fn spawn_child(
             } else {
                 Stdio::null()
             })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stdout(stdout)
+            .stderr(stderr)
             .kill_on_drop(true);
         command.as_std_mut().process_group(0);
         command.as_std_mut().arg0(program);
@@ -58,14 +68,29 @@ pub(super) fn spawn_child(
         #[cfg(target_os = "linux")]
         if let Some(sandbox) = prepared_sandbox.clone() {
             // SAFETY: apply_in_child performs only async-signal-safe raw
-            // prctl/landlock/close syscalls over pre-opened descriptors.
+            // syscalls with buffers prepared before fork.
             unsafe {
                 command
                     .as_std_mut()
                     .pre_exec(move || sandbox.apply_in_child());
             }
         }
-        spawn_nuclei(&mut command)
+        let result = spawn_nuclei(&mut command);
+        #[cfg(target_os = "linux")]
+        if linux_sandbox.is_some_and(|config| {
+            config.network == gents_loop::tool_policy::CommandNetworkMode::Loopback
+        }) {
+            return result.map_err(|error| {
+                if error.raw_os_error() != Some(crate::workspace::sandbox::linux::LOOPBACK_DENIED) {
+                    return error;
+                }
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "loopback sandbox denied. Linux must permit user and network namespaces and loopback setup",
+                )
+            });
+        }
+        result
     };
     #[cfg(target_os = "macos")]
     if let Some(result) = spawn_supplied_path(program, cwd, environment, &spawn) {

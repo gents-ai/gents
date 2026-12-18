@@ -26,7 +26,7 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
     for case in gents_lean_vocab::families::session_input_edit_claim::cases() {
         let db = gents_store::test_support::TestStore::start(
             "verified-graph",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let root = db.node_identity.clone();
@@ -208,9 +208,12 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
         )
         .await
         .is_ok();
-        let command_doc =
-            gents_session::request::lifecycle::queue::publish_edit_command(&edit_access, &command)
-                .await?;
+        let command_doc = gents_session::request::lifecycle::queue::publish_edit_command(
+            &edit_access,
+            &command,
+            &[],
+        )
+        .await?;
         let command_row = access.execute(&format!(r#"{{ AgentSessionInputEdit(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ _version {{ cid height fieldName }} }} }}"#, escape_graphql_string(&command_doc))).await?;
         let command_version = gents_store::graphql::document_composite_version(
             &command_row["data"]["AgentSessionInputEdit"][0],
@@ -430,7 +433,7 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
         };
         removal.signature = user.sign(&removal.signing_payload()).await?;
         let removal_doc =
-            gents_session::request::lifecycle::queue::publish_edit_command(&access, &removal)
+            gents_session::request::lifecycle::queue::publish_edit_command(&access, &removal, &[])
                 .await?;
         process_command(&node, &root, &removal_doc, agent.as_ref()).await?;
         let removed = access
@@ -446,6 +449,13 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
         agent_access.write("test.edit.lost_removal_receipt", &format!(r#"mutation {{ update_AgentSessionInputEdit(docID: "{}", input: {{ receipt_json: "{{}}" }}) {{ _docID }} }}"#, escape_graphql_string(&removal_doc))).await?;
         process_command(&node, &root, &removal_doc, agent.as_ref()).await?;
         let uncertain = access.execute(&format!(r#"{{ AgentSessionInputEdit(docID: "{}") {{ receipt_json }} AgentRequest(docID: "{}") {{ lifecycle_state failure_reason }} }}"#, escape_graphql_string(&removal_doc), escape_graphql_string(&removed_doc))).await?;
+        let reissued: SessionInputEditReceipt = serde_json::from_str(
+            uncertain["data"]["AgentSessionInputEdit"][0]["receipt_json"]
+                .as_str()
+                .context("reissued removal receipt missing")?,
+        )?;
+        reissued.validate_for(&removal)?;
+        assert_eq!(reissued.outcome, SessionInputEditOutcome::Applied);
         let unproven_removal_pending =
             uncertain["data"]["AgentSessionInputEdit"][0]["receipt_json"] == "{}"
                 && uncertain["data"]["AgentRequest"][0] == removed["data"]["AgentRequest"][0];

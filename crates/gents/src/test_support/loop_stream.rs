@@ -302,6 +302,7 @@ pub fn config(max_turns: usize) -> LoopConfig {
         structured_output: None,
         tool_choice: None,
         configuration_guard: None,
+        turn_selection_refresh: None,
         tool_rebinding: None,
         on_rendered_request: None,
         turn_compactor: None,
@@ -640,7 +641,7 @@ async fn owned_test_hook_with_identity_policy(
     // and its loop writes are all signed actors.
     let db = gents_store::test_support::TestStore::start(
         "owned-loop",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let root = db.node_identity.clone();

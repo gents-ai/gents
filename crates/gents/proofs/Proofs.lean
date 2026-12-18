@@ -54,6 +54,7 @@ import Proofs.Session.SessionRecovery
 import Proofs.Observe.FileInventory
 import Proofs.Observe.RetrySummary
 import Proofs.Observe.DatasetExport
+import Proofs.Observe.ReviewUndo
 import Proofs.Session.SessionQueue.Properties
 import Proofs.Session.SessionQueue.Interrupt
 import Proofs.Session.SessionQueue.NaturalFinish

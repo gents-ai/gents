@@ -3,9 +3,8 @@ use std::sync::Arc;
 
 use super::*;
 use gents_documents::{AgentToolConfig, ConcurrencyMode, FileToolMode, ScheduleCadence};
-use gents_tools::surface::{
-    AgentToolSurfaceConfig, ResolvedToolSelection, RuntimeToolAvailability, ToolCeiling,
-};
+use gents_session::surface_root::selection::ResolvedToolSelection;
+use gents_tools::surface::{AgentToolSurfaceConfig, RuntimeToolAvailability, ToolCeiling};
 
 fn fingerprint_tool_surface(lsp_config: Option<String>) -> Arc<ToolSurface> {
     let enable_lsp = lsp_config.is_some();
@@ -42,6 +41,7 @@ fn readiness_source_validation_rejects_noncanonical_or_unassigned_defaults() {
         placement_bodies: Default::default(),
         node: None,
         local_did: String::new(),
+        workspace_root_revision: None,
         default_agent_did: "missing".to_string(),
         agents: RapidHashMap::new(),
         tool_surfaces: RapidHashMap::new(),
@@ -76,6 +76,7 @@ fn configuration_fingerprint_reflects_schedule_set() {
         placement_bodies: Default::default(),
         node: None,
         local_did: String::new(),
+        workspace_root_revision: None,
         default_agent_did: "general".to_string(),
         agents: RapidHashMap::new(),
         tool_surfaces: RapidHashMap::new(),
@@ -136,6 +137,7 @@ fn configuration_fingerprint_reflects_lsp_configuration() {
         placement_bodies: Default::default(),
         node: None,
         local_did: String::new(),
+        workspace_root_revision: None,
         default_agent_did: "general".to_string(),
         agents: RapidHashMap::new(),
         tool_configs: RapidHashMap::new(),

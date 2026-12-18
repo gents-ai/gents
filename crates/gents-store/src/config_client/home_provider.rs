@@ -5,10 +5,13 @@ use gents_protocol::client_authentication::ClientAuthentication;
 use gents_protocol::schemas::HomePolicyIds;
 
 use super::{ConfigAccess, ConfigClientError, GraphqlEndpoint, Result};
-use crate::local::document_acp::{home_policy_ids, provider_of, DocumentAcp};
+#[cfg(feature = "embedded-node")]
+use crate::local::document_acp::provider_of;
+use crate::local::document_acp::{home_policy_ids, DocumentAcp};
 
 impl GraphqlEndpoint {
     /// Bind the setup endpoint to the schema selected by its local node.
+    #[cfg(feature = "embedded-node")]
     pub fn with_local_home_schema(
         self,
         node: &defra_node::Node,
@@ -72,6 +75,7 @@ impl ConfigAccess {
     /// The serving runtime's registered Node for publisher-bound transport creates.
     pub async fn transport_publisher_node(&self) -> Result<Option<String>> {
         match self {
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => {
                 crate::local::document_acp::transport_publisher_node(local.node())
                     .map_err(|_| ConfigClientError::SharedDeviceAdmission)
@@ -90,6 +94,7 @@ impl ConfigAccess {
     pub async fn home_provider(&self) -> Result<DocumentAcp> {
         match self {
             Self::Graphql(endpoint) => endpoint.home_provider().await,
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => Ok(provider_of(local.node())),
         }
     }
@@ -99,6 +104,7 @@ impl ConfigAccess {
     pub async fn home_policy_ids(&self) -> Result<&'static HomePolicyIds> {
         match self {
             Self::Graphql(endpoint) => endpoint.home_policy_ids().await,
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => Ok(crate::local::document_acp::node_policy_ids(local.node())),
         }
     }

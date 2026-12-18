@@ -96,7 +96,7 @@ async fn generated_direct_inventory_uses_native_reader_and_agent_owner() {
         let (fixture, _) = published_admission_with_owner(PublishedAdmissionOptions {
             name: format!("inventory-direct-{name}"),
             real_identity: true,
-            composition: gents_automation::lifecycle_hooks::composition(),
+            composition: gents_observe::lifecycle_hooks::composition(),
             ..Default::default()
         })
         .await
@@ -356,7 +356,7 @@ async fn plugin_file_effect_entries_are_ordered() -> bool {
         real_identity: true,
         paired_client: true,
         tool_name: Some("plugin".into()),
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await
@@ -531,7 +531,7 @@ async fn native_images_commit_with_their_physical_terminal_and_stay_out_of_tool_
         real_identity: true,
         tool_name: Some("write".into()),
         paired_client: true,
-        composition: gents_automation::lifecycle_hooks::composition(),
+        composition: gents_observe::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await
@@ -772,10 +772,10 @@ async fn native_images_commit_with_their_physical_terminal_and_stay_out_of_tool_
         Some(call.actor().as_str())
     );
     let reader = requester_did.as_ref().unwrap().parse().unwrap();
-    let denied = ConfigAccess::transact_local_readonly(
+    let granted = ConfigAccess::transact_local_readonly(
         &admission.node,
         Some(reader),
-        "test.file_inventory.no_implicit_read",
+        "test.file_inventory.requester_reads",
         |txn| {
             let id = projection["_docID"].as_str().unwrap().to_owned();
             Box::pin(async move {
@@ -789,10 +789,10 @@ async fn native_images_commit_with_their_physical_terminal_and_stay_out_of_tool_
     )
     .await
     .unwrap();
-    assert!(denied["data"]["ToolFileInventory"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert_eq!(
+        granted["data"]["ToolFileInventory"][0]["_docID"],
+        projection["_docID"]
+    );
     let mut inherited = inventory.entries()[0].clone();
     inherited.scope.session_id = "fork-file-images".into();
     let copied = access.transact_write("test.file_inventory.inherited_images", |txn| {
@@ -814,7 +814,23 @@ async fn native_images_commit_with_their_physical_terminal_and_stay_out_of_tool_
         })
     }).await.unwrap();
     inherited.projection_doc_id = copied;
-    let copy_reader: identity::Did = requester_did.as_ref().unwrap().parse().unwrap();
+    let key_dir = tempfile::tempdir().unwrap();
+    let key_path = key_dir.path().join("copy-reader.key");
+    let copy_reader =
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(key_path, None))
+            .await
+            .unwrap();
+    let copy_reader: identity::Did = copy_reader.did().parse().unwrap();
+    let admin = ConfigAccess::local_as(admission.node.clone(), admission.node_did.parse().unwrap());
+    for permission in [
+        gents_store::config_client::NodePermission::DocumentRead,
+        gents_store::config_client::NodePermission::CollectionGet,
+    ] {
+        admin
+            .grant_node_permission(&copy_reader, permission)
+            .await
+            .unwrap();
+    }
     access
         .transact_write("test.file_inventory.copy_reader", |txn| {
             let doc = inherited.projection_doc_id.clone();
@@ -865,10 +881,10 @@ async fn native_images_commit_with_their_physical_terminal_and_stay_out_of_tool_
         .unwrap()
         .to_owned();
     let reader = requester_did.as_ref().unwrap().parse().unwrap();
-    let denied = ConfigAccess::transact_local_readonly(
+    let granted = ConfigAccess::transact_local_readonly(
         &admission.node,
         Some(reader),
-        "test.file_content.no_implicit_read",
+        "test.file_content.requester_reads",
         |txn| {
             let id = content_doc_id.clone();
             Box::pin(async move {
@@ -882,12 +898,9 @@ async fn native_images_commit_with_their_physical_terminal_and_stay_out_of_tool_
     )
     .await
     .unwrap();
-    assert!(
-        denied["data"]["ToolFileContent"]
-            .as_array()
-            .unwrap()
-            .is_empty(),
-        "file content is readable without a receipt grant"
+    assert_eq!(
+        granted["data"]["ToolFileContent"][0]["_docID"],
+        content_doc_id.as_str()
     );
 
     assert_eq!(std::fs::read(&path).unwrap(), b"replacement bytes");

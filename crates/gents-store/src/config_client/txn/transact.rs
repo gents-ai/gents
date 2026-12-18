@@ -142,13 +142,119 @@ impl AttemptFailure {
         }
     }
 
-    fn of_callback<E>(error: &E) -> Self
+    fn from_error(error: &dyn TransactionFailure) -> CallbackFailureInfo {
+        let access = error.config_client_error();
+        CallbackFailureInfo {
+            failure: access.map_or(Self::Rejection, Self::of_access),
+            conflict_source: access.and_then(ConfigClientError::transaction_conflict),
+            rerun_requested: error.rerun_requested().cloned(),
+            credential_answer: access.and_then(ConfigClientError::credential_answer),
+        }
+    }
+}
+
+pub(super) struct CallbackFailureInfo {
+    failure: AttemptFailure,
+    conflict_source: Option<ConflictSource>,
+    rerun_requested: Option<RerunNote>,
+    credential_answer: Option<gents_protocol::delegation_audience::CredentialAnswer>,
+}
+
+impl CallbackFailureInfo {
+    pub(super) fn from_error(error: &dyn TransactionFailure) -> Self {
+        AttemptFailure::from_error(error)
+    }
+}
+
+pub(super) enum ErasedTransactionError {
+    Access(ConfigClientError),
+    Callback,
+}
+
+impl From<ConfigClientError> for ErasedTransactionError {
+    fn from(error: ConfigClientError) -> Self {
+        Self::Access(error)
+    }
+}
+
+enum CallbackStageError {
+    Callback(CallbackFailureInfo),
+    Access(ConfigClientError),
+}
+
+pub(super) type BeginTxnFn<'a, 'b> = dyn FnMut(WriteOperation, Arc<AtomicBool>) -> BoxFuture<'a, Result<ConfigApplyTxn<'a>>>
+    + Send
+    + 'b;
+
+pub(super) trait ErasedTxnCallback<'a>: Send {
+    fn call<'txn>(
+        &'txn mut self,
+        txn: &'txn ConfigApplyTxn<'a>,
+    ) -> BoxFuture<'txn, Result<(), CallbackFailureInfo>>;
+}
+
+pub(super) struct CallbackAdapter<T, E, F> {
+    callback: F,
+    committed: Option<T>,
+    failed: Option<E>,
+}
+
+impl<T, E, F> CallbackAdapter<T, E, F> {
+    pub(super) fn new(callback: F) -> Self {
+        Self {
+            callback,
+            committed: None,
+            failed: None,
+        }
+    }
+
+    pub(super) fn finish(
+        self,
+        result: Result<TransactionOutcome<()>, ErasedTransactionError>,
+    ) -> Result<TransactionOutcome<T>, E>
     where
-        E: TransactionFailure + ?Sized,
+        E: From<ConfigClientError>,
     {
-        error
-            .config_client_error()
-            .map_or(Self::Rejection, Self::of_access)
+        match result {
+            Ok(TransactionOutcome::Committed(())) => Ok(TransactionOutcome::Committed(
+                self.committed
+                    .expect("committed transaction stores callback output"),
+            )),
+            Ok(TransactionOutcome::ConflictObserved) => Ok(TransactionOutcome::ConflictObserved),
+            Err(ErasedTransactionError::Access(error)) => Err(E::from(error)),
+            Err(ErasedTransactionError::Callback) => Err(self
+                .failed
+                .expect("callback transaction failure stores callback error")),
+        }
+    }
+}
+
+impl<'a, T, E, F> ErasedTxnCallback<'a> for CallbackAdapter<T, E, F>
+where
+    T: Send + 'a,
+    E: TransactionFailure + From<ConfigClientError> + Send + 'a,
+    F: for<'txn> Fn(&'txn ConfigApplyTxn<'a>) -> BoxFuture<'txn, Result<T, E>> + Send + 'a,
+{
+    fn call<'txn>(
+        &'txn mut self,
+        txn: &'txn ConfigApplyTxn<'a>,
+    ) -> BoxFuture<'txn, Result<(), CallbackFailureInfo>> {
+        let future = (self.callback)(txn);
+        Box::pin(async move {
+            self.committed = None;
+            self.failed = None;
+            match future.await {
+                Ok(value) => {
+                    self.committed = Some(value);
+                    Ok(())
+                }
+                Err(error) => {
+                    let info = CallbackFailureInfo::from_error(&error);
+                    self.failed = Some(error);
+                    Err(info)
+                }
+            }
+        })
     }
 }
 
@@ -260,15 +366,12 @@ fn resend_unit(
 async fn refused_unit_runs_again(
     txn: &ConfigApplyTxn<'_>,
     presented: &gents_protocol::delegation_audience::HeldRecord,
-    error: Option<&ConfigClientError>,
+    answer: Option<gents_protocol::delegation_audience::CredentialAnswer>,
     stage: UnitStage,
     mode: TransactionMode,
     resent: bool,
 ) -> std::result::Result<bool, gents_protocol::home_attestation::HomeStatusRefusal> {
-    let (Some(endpoint), Some(answer)) = (
-        txn.http_endpoint(),
-        error.and_then(ConfigClientError::credential_answer),
-    ) else {
+    let (Some(endpoint), Some(answer)) = (txn.http_endpoint(), answer) else {
         return Ok(false);
     };
     let Some((refusal, record)) = endpoint.reread_after_refusal(answer, presented).await else {
@@ -284,11 +387,12 @@ async fn refused_unit_runs_again(
     ))
 }
 
+#[cfg(test)]
 pub(super) fn transact_owned<'a, T, E, F, B>(
     operation: &'static str,
     backend: WriteBackend,
     mode: TransactionMode,
-    begin: B,
+    mut begin: B,
     callback: F,
 ) -> BoxFuture<'a, Result<TransactionOutcome<T>, E>>
 where
@@ -299,24 +403,70 @@ where
         + Send
         + 'a,
 {
-    transact_owned_with_finality(operation, backend, mode, begin, callback, None)
+    Box::pin(async move {
+        let mut callback = CallbackAdapter::new(callback);
+        let result =
+            transact_owned_erased(operation, backend, mode, &mut begin, &mut callback, None).await;
+        callback.finish(result)
+    })
 }
 
-pub(super) fn transact_owned_with_finality<'a, T, E, F, B>(
+#[cfg(feature = "http-server")]
+pub(super) async fn transact_with_starter<'a, T, E, F>(
     operation: &'static str,
     backend: WriteBackend,
     mode: TransactionMode,
-    mut begin: B,
+    starter: &mut super::transact_entry::TransactionStarter<'a>,
     callback: F,
     unconfirmed: Option<Arc<AtomicBool>>,
-) -> BoxFuture<'a, Result<TransactionOutcome<T>, E>>
+) -> Result<TransactionOutcome<T>, E>
 where
     T: Send + 'a,
     E: TransactionFailure + From<ConfigClientError> + Send + 'a,
     F: for<'txn> Fn(&'txn ConfigApplyTxn<'a>) -> BoxFuture<'txn, Result<T, E>> + Send + 'a,
-    B: FnMut(WriteOperation, Arc<AtomicBool>) -> BoxFuture<'a, Result<ConfigApplyTxn<'a>>>
-        + Send
-        + 'a,
+{
+    let mut callback = CallbackAdapter::new(callback);
+    let result = transact_starter_erased(
+        operation,
+        backend,
+        mode,
+        starter,
+        &mut callback,
+        unconfirmed,
+    )
+    .await;
+    callback.finish(result)
+}
+
+#[inline(never)]
+pub(super) fn transact_starter_erased<'a, 'b>(
+    operation: &'static str,
+    backend: WriteBackend,
+    mode: TransactionMode,
+    starter: &'b mut super::transact_entry::TransactionStarter<'a>,
+    callback: &'b mut (dyn ErasedTxnCallback<'a> + 'a),
+    unconfirmed: Option<Arc<AtomicBool>>,
+) -> BoxFuture<'b, Result<TransactionOutcome<()>, ErasedTransactionError>>
+where
+    'a: 'b,
+{
+    Box::pin(async move {
+        let mut begin = |operation, rollback| starter.begin(operation, rollback);
+        transact_owned_erased(operation, backend, mode, &mut begin, callback, unconfirmed).await
+    })
+}
+
+#[inline(never)]
+pub(super) fn transact_owned_erased<'a, 'b>(
+    operation: &'static str,
+    backend: WriteBackend,
+    mode: TransactionMode,
+    begin: &'b mut BeginTxnFn<'a, 'b>,
+    callback: &'b mut (dyn ErasedTxnCallback<'a> + 'a),
+    unconfirmed: Option<Arc<AtomicBool>>,
+) -> BoxFuture<'b, Result<TransactionOutcome<()>, ErasedTransactionError>>
+where
+    'a: 'b,
 {
     Box::pin(async move {
         let operation = WriteOperation::new(operation).map_err(ConfigClientError::from)?;
@@ -392,28 +542,31 @@ where
                 WriteBackend::Embedded => RollbackStatus::NotNeeded,
                 WriteBackend::Http => RollbackStatus::Scheduled,
             };
-            let callback_result = match backend {
+            let callback_result: Result<(), CallbackStageError> = match backend {
                 WriteBackend::Embedded => ACTIVE_EMBEDDED_TRANSACTION
                     .scope(
                         operation.as_str(),
                         nuclei::time::timeout(
                             EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT,
-                            callback(&txn),
+                            callback.call(&txn),
                         ),
                     )
                     .await
                     .map_err(|_| {
-                        E::from(embedded_phase_timeout(
+                        CallbackStageError::Access(embedded_phase_timeout(
                             "callback",
                             EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT,
                         ))
                     })
-                    .and_then(|result| result),
-                WriteBackend::Http => callback(&txn).await,
+                    .and_then(|result| result.map_err(CallbackStageError::Callback)),
+                WriteBackend::Http => callback
+                    .call(&txn)
+                    .await
+                    .map_err(CallbackStageError::Callback),
             };
             let callback_result = match callback_result {
-                Ok(value) => match txn.owner_staged_checkpoint() {
-                    Ok(OwnerStagedCheckpoint::Commit) => Ok(value),
+                Ok(()) => match txn.owner_staged_checkpoint() {
+                    Ok(OwnerStagedCheckpoint::Commit) => Ok(()),
                     Ok(OwnerStagedCheckpoint::Revoke(planned)) => {
                         // PLAN read what the revocations change; discard it
                         // before they are sent so no open transaction has read
@@ -449,162 +602,217 @@ where
                             },
                         });
                         if !discarded {
-                            return Err(E::from(ConfigClientError::OwnerStagedPlanUnconfirmed));
+                            return Err(ConfigClientError::OwnerStagedPlanUnconfirmed.into());
                         }
                         if !client_signed_write_may_retry(dispatched, discarded, replay_authorized)
                         {
-                            return Err(E::from(
-                                ConfigClientError::OwnerStagedPlanReplayUnauthorized,
-                            ));
+                            return Err(ConfigClientError::OwnerStagedPlanReplayUnauthorized.into());
                         }
                         ConfigApplyTxn::send_planned_revocations(&endpoint, &planned).await?;
                         owner_staged_plan = Some(planned);
                         attempt -= 1;
                         continue;
                     }
-                    Err(error) => Err(E::from(error)),
+                    Err(error) => Err(CallbackStageError::Access(error)),
                 },
                 Err(error) => Err(error),
             };
-            let attempt_result: Result<(), TransactionAttemptFailure<E>> = match callback_result {
-                Ok(value) => {
-                    let affected_documents = txn.affected_documents();
-                    if let Err(error) = txn.observe_before_commit().await {
-                        let _ = txn.rollback_inner().await;
-                        return Err(E::from(error));
-                    }
-                    let revocation_commit = txn.begin_revocation_commit().await;
-                    match txn.commit_inner().await {
-                        Ok(()) => {
-                            if let Some(guard) = revocation_commit {
-                                guard.committed().await;
-                            }
-                            txn.disarm_rollback();
-                            if let Err(error) = txn.observe_committed().await {
-                                return Err(E::from(
-                                    ConfigClientError::ClientAgentPublicationUnconfirmed(Box::new(
-                                        error,
-                                    )),
-                                ));
-                            }
-                            telemetry.record(AttemptReport {
-                                outcome: WriteOutcome::Committed,
-                                conflict_source: ConflictSource::None,
-                                backoff: None,
-                                affected_documents: Some(affected_documents),
-                                rollback: RollbackStatus::NotNeeded,
-                            });
-                            txn.publish_owed_deliveries().await;
-                            txn.complete_relationship_grants().await.map_err(E::from)?;
-                            return Ok(TransactionOutcome::Committed(value));
+            let attempt_result: Result<(), TransactionAttemptFailure<ErasedTransactionError>> =
+                match callback_result {
+                    Ok(()) => {
+                        let affected_documents = txn.affected_documents();
+                        if let Err(error) = txn.observe_before_commit().await {
+                            let _ = txn.rollback_inner().await;
+                            return Err(error.into());
                         }
-                        Err(CommitFailure {
-                            error,
-                            cleanup,
-                            definitely_not_committed,
-                        }) => {
-                            let rollback = match cleanup {
-                                CommitCleanup::NotNeeded => {
-                                    txn.disarm_rollback();
-                                    RollbackStatus::NotNeeded
+                        let revocation_commit = txn.begin_revocation_commit().await;
+                        match txn.commit_inner().await {
+                            Ok(()) => {
+                                if let Some(guard) = revocation_commit {
+                                    guard.committed().await;
                                 }
-                                CommitCleanup::Required if txn.rollback_inner().await.is_ok() => {
-                                    RollbackStatus::Succeeded
+                                txn.disarm_rollback();
+                                if let Err(error) = txn.observe_committed().await {
+                                    return Err(
+                                        ConfigClientError::ClientAgentPublicationUnconfirmed(
+                                            Box::new(error),
+                                        )
+                                        .into(),
+                                    );
                                 }
-                                CommitCleanup::Required => RollbackStatus::Scheduled,
-                            };
-                            // Embedded finish consumes the transaction before commit starts;
-                            // a successful discard proves commit did not take it. HTTP discard
-                            // cannot establish that a commit response was not lost.
-                            let discarded_before_commit = matches!(
-                                (backend, cleanup, rollback),
-                                (
-                                    WriteBackend::Embedded,
-                                    CommitCleanup::Required,
-                                    RollbackStatus::Succeeded
-                                )
-                            );
-                            if let Err(journal_error) = txn
-                                .observe_commit_failed(
-                                    definitely_not_committed || discarded_before_commit,
-                                )
-                                .await
-                            {
-                                return Err(E::from(
-                                    ConfigClientError::ClientAgentPublicationUnconfirmed(Box::new(
-                                        journal_error,
-                                    )),
-                                ));
-                            }
-                            if let (false, false, Some(unconfirmed)) = (
-                                definitely_not_committed,
-                                discarded_before_commit,
-                                &unconfirmed,
-                            ) {
-                                unconfirmed.store(true, Ordering::Release);
-                            }
-                            if !definitely_not_committed
-                                && !discarded_before_commit
-                                && txn.has_relationship_grants()
-                            {
                                 telemetry.record(AttemptReport {
-                                    outcome: WriteOutcome::Failed,
+                                    outcome: WriteOutcome::Committed,
                                     conflict_source: ConflictSource::None,
                                     backoff: None,
                                     affected_documents: Some(affected_documents),
-                                    rollback,
+                                    rollback: RollbackStatus::NotNeeded,
                                 });
-                                return Err(E::from(txn.unconfirmed_relationships(error)));
+                                txn.publish_owed_deliveries().await;
+                                txn.complete_relationship_grants().await?;
+                                return Ok(TransactionOutcome::Committed(()));
                             }
-                            let _ = refused_unit_runs_again(
-                                &txn,
-                                &presented,
-                                Some(&error),
-                                UnitStage::Commit,
-                                mode,
-                                resent_unit,
-                            )
-                            .await;
-                            let confirmed_abort =
-                                definitely_not_committed || discarded_before_commit;
-                            let failure = AttemptFailure::of_access(&error);
-                            let mut error = error;
-                            if !client_may_repeat(AttemptStage::Commit, failure, confirmed_abort) {
-                                error.mark_unconfirmed_commit();
+                            Err(CommitFailure {
+                                error,
+                                cleanup,
+                                definitely_not_committed,
+                            }) => {
+                                let rollback = match cleanup {
+                                    CommitCleanup::NotNeeded => {
+                                        txn.disarm_rollback();
+                                        RollbackStatus::NotNeeded
+                                    }
+                                    CommitCleanup::Required
+                                        if txn.rollback_inner().await.is_ok() =>
+                                    {
+                                        RollbackStatus::Succeeded
+                                    }
+                                    CommitCleanup::Required => RollbackStatus::Scheduled,
+                                };
+                                // Embedded finish consumes the transaction before commit starts;
+                                // a successful discard proves commit did not take it. HTTP discard
+                                // cannot establish that a commit response was not lost.
+                                let discarded_before_commit = matches!(
+                                    (backend, cleanup, rollback),
+                                    (
+                                        WriteBackend::Embedded,
+                                        CommitCleanup::Required,
+                                        RollbackStatus::Succeeded
+                                    )
+                                );
+                                if let Err(journal_error) = txn
+                                    .observe_commit_failed(
+                                        definitely_not_committed || discarded_before_commit,
+                                    )
+                                    .await
+                                {
+                                    return Err(
+                                        ConfigClientError::ClientAgentPublicationUnconfirmed(
+                                            Box::new(journal_error),
+                                        )
+                                        .into(),
+                                    );
+                                }
+                                if let (false, false, Some(unconfirmed)) = (
+                                    definitely_not_committed,
+                                    discarded_before_commit,
+                                    &unconfirmed,
+                                ) {
+                                    unconfirmed.store(true, Ordering::Release);
+                                }
+                                if !definitely_not_committed
+                                    && !discarded_before_commit
+                                    && txn.has_relationship_grants()
+                                {
+                                    telemetry.record(AttemptReport {
+                                        outcome: WriteOutcome::Failed,
+                                        conflict_source: ConflictSource::None,
+                                        backoff: None,
+                                        affected_documents: Some(affected_documents),
+                                        rollback,
+                                    });
+                                    return Err(txn.unconfirmed_relationships(error).into());
+                                }
+                                let _ = refused_unit_runs_again(
+                                    &txn,
+                                    &presented,
+                                    error.credential_answer(),
+                                    UnitStage::Commit,
+                                    mode,
+                                    resent_unit,
+                                )
+                                .await;
+                                let confirmed_abort =
+                                    definitely_not_committed || discarded_before_commit;
+                                let failure = AttemptFailure::of_access(&error);
+                                let mut error = error;
+                                if !client_may_repeat(
+                                    AttemptStage::Commit,
+                                    failure,
+                                    confirmed_abort,
+                                ) {
+                                    error.mark_unconfirmed_commit();
+                                }
+                                Err(TransactionAttemptFailure {
+                                    stage: AttemptStage::Commit,
+                                    failure,
+                                    conflict_source: retry::classified_transaction_conflict(&error),
+                                    error: ErasedTransactionError::Access(error),
+                                    rollback,
+                                    confirmed_abort,
+                                })
                             }
-                            Err(TransactionAttemptFailure {
-                                stage: AttemptStage::Commit,
-                                failure,
-                                conflict_source: retry::classified_transaction_conflict(&error),
-                                error: E::from(error),
-                                rollback,
-                                confirmed_abort,
-                            })
                         }
                     }
-                }
-                Err(error) => {
-                    let rollback = if txn.rollback_inner().await.is_ok() {
-                        RollbackStatus::Succeeded
-                    } else {
-                        RollbackStatus::Scheduled
-                    };
-                    let rerun = error
-                        .rerun_requested()
-                        .filter(|note| !rerun_notes.contains(note))
-                        .cloned();
-                    if let Some(note) = rerun {
-                        let discarded = matches!(rollback, RollbackStatus::Succeeded);
-                        // A rerun runs the whole callback again: it needs the
-                        // attempt discarded, and a client-signed write already
-                        // sent may be signed again only where conflict
-                        // rebuilds are authorized.
-                        if rerun_honoured(
+                    Err(stage_error) => {
+                        let rollback = if txn.rollback_inner().await.is_ok() {
+                            RollbackStatus::Succeeded
+                        } else {
+                            RollbackStatus::Scheduled
+                        };
+                        let (error, info) = match stage_error {
+                            CallbackStageError::Callback(info) => {
+                                (ErasedTransactionError::Callback, info)
+                            }
+                            CallbackStageError::Access(access_error) => {
+                                let info = CallbackFailureInfo::from_error(&access_error);
+                                (ErasedTransactionError::Access(access_error), info)
+                            }
+                        };
+                        let rerun = info
+                            .rerun_requested
+                            .filter(|note| !rerun_notes.contains(note));
+                        if let Some(note) = rerun {
+                            let discarded = matches!(rollback, RollbackStatus::Succeeded);
+                            // A rerun runs the whole callback again: it needs the
+                            // attempt discarded, and a client-signed write already
+                            // sent may be signed again only where conflict
+                            // rebuilds are authorized.
+                            if rerun_honoured(
+                                mode,
+                                discarded,
+                                txn.embedded_poisoned(),
+                                txn.client_signed_write_dispatched.load(Ordering::Acquire),
+                            ) {
+                                telemetry.record(AttemptReport {
+                                    outcome: WriteOutcome::Retrying,
+                                    conflict_source: ConflictSource::None,
+                                    backoff: None,
+                                    affected_documents: Some(0),
+                                    rollback,
+                                });
+                                rerun_notes.push(note);
+                                max_attempts += 1;
+                                drop(txn);
+                                continue;
+                            }
+                        }
+                        let runs_again = refused_unit_runs_again(
+                            &txn,
+                            &presented,
+                            info.credential_answer,
+                            UnitStage::BeforeCommit,
                             mode,
-                            discarded,
-                            txn.embedded_poisoned(),
-                            txn.client_signed_write_dispatched.load(Ordering::Acquire),
-                        ) {
+                            resent_unit,
+                        )
+                        .await;
+                        let (runs_again, error, failure, conflict_source) = match runs_again {
+                            Ok(runs_again) => {
+                                (runs_again, error, info.failure, info.conflict_source)
+                            }
+                            Err(refusal) => {
+                                let access_error =
+                                    ConfigClientError::HomeStatusUnauthenticated(refusal);
+                                let failure = AttemptFailure::of_access(&access_error);
+                                let conflict_source = access_error.transaction_conflict();
+                                (
+                                    false,
+                                    ErasedTransactionError::Access(access_error),
+                                    failure,
+                                    conflict_source,
+                                )
+                            }
+                        };
+                        if runs_again {
                             telemetry.record(AttemptReport {
                                 outcome: WriteOutcome::Retrying,
                                 conflict_source: ConflictSource::None,
@@ -612,51 +820,21 @@ where
                                 affected_documents: Some(0),
                                 rollback,
                             });
-                            rerun_notes.push(note);
+                            resent_unit = true;
                             max_attempts += 1;
                             drop(txn);
                             continue;
                         }
-                    }
-                    let runs_again = refused_unit_runs_again(
-                        &txn,
-                        &presented,
-                        error.config_client_error(),
-                        UnitStage::BeforeCommit,
-                        mode,
-                        resent_unit,
-                    )
-                    .await;
-                    let (runs_again, error) = match runs_again {
-                        Ok(runs_again) => (runs_again, error),
-                        Err(refusal) => (
-                            false,
-                            E::from(ConfigClientError::HomeStatusUnauthenticated(refusal)),
-                        ),
-                    };
-                    if runs_again {
-                        telemetry.record(AttemptReport {
-                            outcome: WriteOutcome::Retrying,
-                            conflict_source: ConflictSource::None,
-                            backoff: None,
-                            affected_documents: Some(0),
+                        Err(TransactionAttemptFailure {
+                            stage: AttemptStage::Callback,
+                            failure,
+                            conflict_source,
+                            error,
                             rollback,
-                        });
-                        resent_unit = true;
-                        max_attempts += 1;
-                        drop(txn);
-                        continue;
+                            confirmed_abort: matches!(rollback, RollbackStatus::Succeeded),
+                        })
                     }
-                    Err(TransactionAttemptFailure {
-                        stage: AttemptStage::Callback,
-                        failure: AttemptFailure::of_callback(&error),
-                        conflict_source: retry::classified_transaction_conflict(&error),
-                        error,
-                        rollback,
-                        confirmed_abort: matches!(rollback, RollbackStatus::Succeeded),
-                    })
-                }
-            };
+                };
             let failure = match attempt_result {
                 Err(failure) => failure,
                 Ok(_) => unreachable!("successful attempt returns after commit"),

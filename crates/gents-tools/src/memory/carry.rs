@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use gents_memory_embed::{DIMENSIONS, MODEL_ID};
+use super::embedder::{DIMENSIONS, MODEL_ID};
 use gents_protocol::document_query::{
     fields::{agent_memory, agent_memory_attempt, agent_memory_outcome, agent_memory_problem},
     Create, Field, Filter, Input, Query, Selection,

@@ -104,6 +104,7 @@ const agentView = (d: PackReviewDocument, nodeDid: string): AgentView => {
     isDefault: false,
     tags: strings(f.tags),
     requestWorkers: typeof f.request_workers === "number" ? f.request_workers : null,
+    waitCap: typeof f.wait_cap === "number" ? f.wait_cap : null,
     createdAt: null,
   };
 };

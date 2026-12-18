@@ -17,7 +17,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
     let dir = tempfile::tempdir().unwrap();
     let db = gents_store::test_support::TestStore::start(
         "workspace-recovery-successor",
-        gents_automation::lifecycle_hooks::composition(),
+        gents_observe::lifecycle_hooks::composition(),
     )
     .await;
     let node = db.node.clone();
@@ -284,7 +284,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         std::fs::read_to_string(parent_overlay.cwd.join("unfinished.txt")).unwrap(),
         "existing durable work\n"
     );
-    gents_automation::goal::seed_goal_from_access(
+    gents_observe::goal::seed_goal_from_access(
         &access,
         did,
         &parent.session_id,
@@ -350,6 +350,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         repeated_tool_failure_limit: gents_loop::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
         max_request_retries: gents_documents::inference_defaults::DEFAULT_REQUEST_MAX_RETRIES,
         request_workers: None,
+        wait_cap: None,
         stream_batch_ms: 0,
         stream_liveness_timeout: Duration::from_secs(60),
         title_timeout: Duration::from_secs(gents_inference::resolved::DEFAULT_TITLE_TIMEOUT_SECS),
@@ -360,13 +361,14 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         skills: Vec::new(),
         oauth_pool: Vec::new(),
     });
-    let (dispatcher, _executor) = gents_automation::triggers::request_queue::request_queue();
+    let (dispatcher, _executor) = gents_observe::triggers::request_queue::request_queue();
     let snapshot = Arc::new(ActiveRuntimeSnapshot {
         placement_basis: Default::default(),
         placement_bodies: Default::default(),
         generation: 1,
         node: Some(runtime_node),
         local_did: did.into(),
+        workspace_root_revision: None,
         default_agent_did: agent_did.into(),
         agents: std::iter::once((agent_did.to_owned(), resolved_agent)).collect(),
         tool_configs: std::iter::once((

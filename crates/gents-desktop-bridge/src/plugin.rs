@@ -139,6 +139,8 @@ where
             tauri_commands::chat::desktop_session_live_delta,
             tauri_commands::chat::desktop_session_rows,
             tauri_commands::chat::desktop_tool_file_changes,
+            tauri_commands::chat::desktop_session_review,
+            tauri_commands::chat::desktop_review_undo,
             tauri_commands::chat::desktop_request_timeline,
             tauri_commands::chat::desktop_chat_send,
             tauri_commands::attachments::desktop_attachment_read,
@@ -150,6 +152,7 @@ where
             tauri_commands::chat::desktop_goal_submission_recover,
             tauri_commands::chat::desktop_goal_submission_resume,
             tauri_commands::chat::desktop_goal_submission_acknowledge,
+            tauri_commands::chat::desktop_submission_withdraw,
             tauri_commands::chat::desktop_session_fork_before_message,
             tauri_commands::chat::desktop_session_rename,
             tauri_commands::chat::desktop_session_archive,
@@ -165,6 +168,7 @@ where
             tauri_commands::config::desktop_agent_identity_provision,
             tauri_commands::config::desktop_skill_save,
             tauri_commands::config::desktop_skill_delete,
+            tauri_commands::config::desktop_skill_file_read,
             tauri_commands::config::desktop_task_delete,
             tauri_commands::config::desktop_schedule_delete,
             tauri_commands::config::desktop_trigger_delete,
@@ -317,7 +321,13 @@ mod tests {
                     cmd: "desktop_set_selected_node".into(),
                     callback: tauri::ipc::CallbackFn(0),
                     error: tauri::ipc::CallbackFn(1),
-                    url: "http://tauri.localhost".parse().unwrap(),
+                    url: if cfg!(any(windows, target_os = "android")) {
+                        "http://tauri.localhost"
+                    } else {
+                        "tauri://localhost"
+                    }
+                    .parse()
+                    .unwrap(),
                     body: InvokeBody::Json(serde_json::json!({"nodeDid": "did:stale"})),
                     headers: Default::default(),
                     invoke_key: tauri::test::INVOKE_KEY.to_string(),

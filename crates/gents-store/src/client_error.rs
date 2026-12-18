@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum BridgeErrorCode {
     ClientNotRunning,
@@ -83,7 +83,8 @@ impl BridgeErrorCode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum BridgeNextCallKind {
     Verb,
@@ -95,7 +96,8 @@ pub enum BridgeNextCallKind {
 }
 
 /// The call an operation's refusal names, for the UI to offer as an action.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct BridgeNextCall {
     pub kind: BridgeNextCallKind,
@@ -128,7 +130,8 @@ impl From<gents_protocol::operations::NextCall> for BridgeNextCall {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct BridgeError {
     pub code: BridgeErrorCode,
@@ -138,7 +141,7 @@ pub struct BridgeError {
     pub operation_code: Option<String>,
     pub next_call: Option<Box<BridgeNextCall>>,
     #[serde(skip)]
-    #[ts(skip)]
+    #[cfg_attr(feature = "typescript", ts(skip))]
     transport_source: Option<std::sync::Arc<net::Error>>,
 }
 

@@ -7,7 +7,7 @@ pub async fn background_tool(
     core: &ClientRuntime,
     request: DesktopBackgroundToolRequest,
 ) -> Result<bool> {
-    gents_toolcalls::background::status::request_foreground_backgrounding(
+    gents_session::tool_control::background_status::request_foreground_backgrounding(
         &core.operator_access(&request.node_did)?,
         &request.node_did,
         &request.session_id,

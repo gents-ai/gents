@@ -7,6 +7,7 @@ use crate::request::hooks::stage::HookError;
 use crate::request::lifecycle::queue::UserMessageInputError;
 use crate::request::lifecycle::BackgroundWakeRetryReadError;
 use crate::request::watcher::WatcherScanError;
+use crate::session::attachments::AttachmentStorageError;
 use crate::session::message::commit::CommitError;
 use crate::session::SessionControlError;
 
@@ -42,6 +43,9 @@ fn every_session_owner_variant_preserves_the_access_classification() {
                 erasure,
                 crate::request::lifecycle::RenewalError::Access(access),
             ),
+            "attachment_storage_error_store" => {
+                classify_erased(erasure, AttachmentStorageError::Store(access))
+            }
             "watcher_scan_error_query" => classify_erased(
                 erasure,
                 WatcherScanError::Query {
@@ -49,6 +53,19 @@ fn every_session_owner_variant_preserves_the_access_classification() {
                     source: access,
                 },
             ),
+            "query_command_error_access" => classify_erased(
+                erasure,
+                crate::defra_tools::defra_query::QueryCommandError::Access(access),
+            ),
+            "registry_read_error_view" => classify_erased(
+                erasure,
+                crate::mcp::registry::RegistryReadError::View(
+                    gents_store::views::ViewError::Execute(access),
+                ),
+            ),
+            "title_usage_error_read" => {
+                classify_erased(erasure, crate::usage::TitleUsageError::Read(access))
+            }
             other => panic!(
                 "session owner variant {other} has no constructor here; add it with its \
                  `AccessClassification.SessionWrapper` constructor"

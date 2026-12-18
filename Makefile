@@ -51,6 +51,7 @@ help:
 	@echo "  make fmt-check             Check Rust and desktop UI formatting"
 	@echo "  make lint                  Check the product build, then clippy all targets (-D warnings)"
 	@echo "  make proofs                Build Lean proofs"
+	@echo "  make lean-packages         Provision Lean proofs/.lake/packages from cache or Mathlib"
 	@echo "  make gate [BASE=origin/main]  Run the pull request gate for this change (what CI runs)"
 	@echo "  make gate-plan             Show the jobs the gate selects for this change"
 	@echo "  make gate-run JOB=<job>    Run one gate job (fmt, lint, lint-variants, contract, test:<group>, ...)"
@@ -162,6 +163,8 @@ STARTER_BUNDLE_SOURCES_DIR ?= $(CARGO_TARGET_DIR)/starter-bundle-sources
 CLI_PROFILE_DIR := $(if $(filter-out dev,$(PROFILE)),$(PROFILE),debug)
 CORE_PACK_TOOL ?=
 CORE_PACK_TESTS ?=
+CORE_PACK_BUILD_JOBS ?= 1
+CORE_PACK_TEST_JOBS ?= 1
 
 # Prints one tab-separated "<name> <plugins> <repo> <rev> <path>" line per
 # pack of the manifest named by its argument (<plugins> is the declared plugin
@@ -265,6 +268,123 @@ packs=""; resolved=" "; \
 	done; packs="$${packs%$$'\n'}"
 endef
 
+# Runs `core-packs` build+verify or `core-packs-test` across resolved starter
+# packs with bounded worker concurrency while keeping total Cargo jobs within
+# CARGO_BUILD_JOBS, serializing test suites whose dependency closures overlap,
+# and flushing each pack's output atomically.
+define RUN_CORE_PACKS
+import concurrent.futures, json, os, subprocess, sys
+
+mode, jobs_raw, tool, extra = sys.argv[1:5]
+jobs = max(1, int(jobs_raw))
+all_entries = [tuple(line.split("\t", 1)) for line in sys.stdin.read().splitlines() if line.strip()]
+entries = list(all_entries)
+if mode == "test":
+    wanted = set(extra.split())
+    if wanted:
+        entries = [(pack, source) for pack, source in entries if pack in wanted]
+workers = min(jobs, max(1, len(entries)))
+env = os.environ.copy()
+cargo_jobs = env.get("CARGO_BUILD_JOBS", "")
+if cargo_jobs.isdigit() and int(cargo_jobs) > 0:
+    budget = int(cargo_jobs)
+    workers = min(workers, budget)
+    if workers > 1:
+        env["CARGO_BUILD_JOBS"] = str(budget // workers)
+
+direct_deps = {}
+if mode == "test":
+    for pack, source in all_entries:
+        manifest_path = os.path.join(source, "manifest.json")
+        deps = []
+        if os.path.isfile(manifest_path):
+            with open(manifest_path) as fh:
+                deps = [dep.split("/")[-1] for dep in (json.load(fh).get("dependencies") or [])]
+        direct_deps[pack] = deps
+
+def resource_closure(pack):
+    seen = {pack}
+    stack = list(direct_deps.get(pack, ()))
+    while stack:
+        dep = stack.pop()
+        if dep not in seen:
+            seen.add(dep)
+            stack.extend(direct_deps.get(dep, ()))
+    return frozenset(seen)
+
+resources = {pack: resource_closure(pack) if mode == "test" else frozenset((pack,)) for pack, _ in entries}
+
+def run_one(entry):
+    pack, source = entry
+    capture = workers > 1
+    out_kwargs = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True} if capture else {}
+    if mode == "build":
+        archive = os.path.join(extra, f"gents.{pack}.pack")
+        build = subprocess.run(
+            [tool, "config", "pack", "build", pack, "--out", archive],
+            cwd=os.path.dirname(source), stdin=subprocess.DEVNULL, env=env, **out_kwargs)
+        output = build.stdout or ""
+        if build.returncode != 0:
+            return pack, build.returncode, output
+        verify = subprocess.run(
+            [tool, "config", "pack", "verify", archive],
+            stdin=subprocess.DEVNULL, env=env, **out_kwargs)
+        output += verify.stdout or ""
+        return pack, verify.returncode, output
+    repo_root = subprocess.check_output(
+        ["git", "-C", source, "rev-parse", "--show-toplevel"], text=True).strip()
+    test_env = env.copy()
+    test_env["GENTS"] = tool
+    result = subprocess.run(
+        [os.path.join(repo_root, "scripts", "test-pack.sh"), source],
+        cwd=repo_root, stdin=subprocess.DEVNULL, env=test_env, **out_kwargs)
+    return pack, result.returncode, result.stdout or ""
+
+failed = []
+if workers <= 1:
+    for entry in entries:
+        pack, rc, _ = run_one(entry)
+        if rc != 0:
+            failed.append(pack)
+            if mode == "build":
+                sys.exit(rc)
+else:
+    pending = list(entries)
+    active_resources = set()
+    running = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        while pending or running:
+            submitted = False
+            for idx, entry in enumerate(pending):
+                if len(running) >= workers:
+                    break
+                pack_resources = resources[entry[0]]
+                if pack_resources.isdisjoint(active_resources):
+                    pending.pop(idx)
+                    active_resources.update(pack_resources)
+                    running[pool.submit(run_one, entry)] = (entry, pack_resources)
+                    submitted = True
+                    break
+            if submitted:
+                continue
+            done, _ = concurrent.futures.wait(
+                running, return_when=concurrent.futures.FIRST_COMPLETED)
+            for future in done:
+                _, pack_resources = running.pop(future)
+                active_resources.difference_update(pack_resources)
+                pack, rc, output = future.result()
+                if output:
+                    sys.stdout.write(output)
+                    sys.stdout.flush()
+                if rc != 0:
+                    failed.append(pack)
+if failed:
+    ordered = [pack for pack, _ in entries if pack in failed]
+    sys.stderr.write(f"failed: {' '.join(ordered)}\n")
+    sys.exit(1)
+endef
+export RUN_CORE_PACKS
+
 .PHONY: core-packs core-packs-test
 core-packs core-packs-test: SHELL := /bin/bash
 
@@ -275,10 +395,10 @@ core-packs:
 	tool="$(CORE_PACK_TOOL)"; \
 	if [ -z "$$tool" ]; then $(MAKE) build-cli; tool="$(CARGO_TARGET_DIR)/$(CLI_PROFILE_DIR)/gents"; fi; \
 	tool="$$(cd "$$(dirname "$$tool")" && pwd)/$$(basename "$$tool")"; \
-	mkdir -p "$(CORE_PACKS_DIR)"; out="$$(cd "$(CORE_PACKS_DIR)" && pwd)"; archives=(); \
-	while IFS=$$'\t' read -r pack source; do \
-		(cd "$$(dirname "$$source")" && "$$tool" config pack build "$$pack" --out "$$out/gents.$$pack.pack") </dev/null; \
-		"$$tool" config pack verify "$$out/gents.$$pack.pack" </dev/null; \
+	mkdir -p "$(CORE_PACKS_DIR)"; out="$$(cd "$(CORE_PACKS_DIR)" && pwd)"; \
+	python3 -c "$$RUN_CORE_PACKS" build "$(CORE_PACK_BUILD_JOBS)" "$$tool" "$$out" <<< "$$packs"; \
+	archives=(); \
+	while IFS=$$'\t' read -r pack _; do \
 		archives+=("gents.$$pack.pack"); \
 	done <<< "$$packs"; \
 	bash scripts/starter-bundle-stamp.sh "$(GENTS_STARTER_BUNDLE_MANIFEST)" > "$$out/SOURCE"; \
@@ -298,13 +418,7 @@ core-packs-test:
 		grep -q "^$$pack"$$'\t' <<< "$$listed" || { echo "$$pack is not a pack of $(GENTS_STARTER_BUNDLE_MANIFEST)" >&2; exit 2; }; \
 	done; \
 	$(RESOLVE_STARTER_BUNDLE); \
-	failed=""; \
-	while IFS=$$'\t' read -r pack source; do \
-		case " $(CORE_PACK_TESTS) " in "  "|*" $$pack "*) ;; *) continue ;; esac; \
-		repo_root="$$(git -C "$$source" rev-parse --show-toplevel)"; \
-		(cd "$$repo_root" && GENTS="$(abspath $(CORE_PACK_TOOL))" "$$repo_root/scripts/test-pack.sh" "$$source") </dev/null || failed="$$failed $$pack"; \
-	done <<< "$$packs"; \
-	test -z "$$failed" || { echo "failed:$$failed" >&2; exit 1; }
+	python3 -c "$$RUN_CORE_PACKS" test "$(CORE_PACK_TEST_JOBS)" "$(abspath $(CORE_PACK_TOOL))" "$(strip $(CORE_PACK_TESTS))" <<< "$$packs"
 
 .PHONY: release-cli fast-dev-cli dist-cli dist-docs measure-build-graph measure-release-cli measure-build-attribution
 release-cli:
@@ -346,7 +460,7 @@ dist-docs:
 	@rm -rf "$(DIST_DIR)/$(DOCS_ARTIFACT)"
 	@ls -lh "$(DIST_DIR)/$(DOCS_ARTIFACT).tar.gz" "$(DIST_DIR)/SHA256SUMS-docs.txt"
 
-.PHONY: fmt fmt-check lint proofs lean-regen
+.PHONY: fmt fmt-check lint proofs lean-packages lean-regen
 fmt:
 	$(GENTS_CARGO) fmt --all
 	$(NPM) --prefix $(DESKTOP_DIR) run format
@@ -361,6 +475,9 @@ lint:
 
 proofs:
 	cd $(PROOFS_DIR) && $(LAKE) build
+
+lean-packages:
+	@LAKE="$(LAKE)" scripts/provision-lean-packages.sh
 
 # ---- Pull request gate ----
 # scripts/ci/gate.py owns the selection (changed crates and their reverse
@@ -383,6 +500,7 @@ gate-run:
 gate-selftest:
 	python3 scripts/ci/test_gate.py
 	bash scripts/tests/macos-linker-cache.test.sh
+	bash scripts/tests/provision-lean-packages.test.sh
 	python3 scripts/test-check-ios-provisioning.py
 
 .PHONY: tla-traces

@@ -39,9 +39,10 @@ async fn operator_access(graphql: &str) -> Result<ConfigAccess> {
 
 pub(super) async fn workspace_root_list(args: ConfigListArgs) -> Result<()> {
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    let roots = gents_tools::surface::list_workspace_roots_with_readers(&access)
-        .await
-        .map_err(refused(WorkspaceRootVerb::Show))?;
+    let roots =
+        gents_session::surface_root::root_publication::list_workspace_roots_with_readers(&access)
+            .await
+            .map_err(refused(WorkspaceRootVerb::Show))?;
     let rows = roots
         .iter()
         .map(serde_json::to_value)
@@ -93,9 +94,11 @@ pub(super) async fn workspace_root_show(args: ConfigShowArgs) -> Result<()> {
     args.output
         .ensure_supported("config workspace-root show", &[OutputFormat::Json])?;
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    let root = gents_tools::surface::show_workspace_root_with_readers(&access, &id)
-        .await
-        .map_err(refused(WorkspaceRootVerb::Show))?;
+    let root = gents_session::surface_root::root_publication::show_workspace_root_with_readers(
+        &access, &id,
+    )
+    .await
+    .map_err(refused(WorkspaceRootVerb::Show))?;
     print_json(&root)
 }
 
@@ -111,7 +114,7 @@ pub(super) async fn workspace_root_set(args: WorkspaceRootUpsertArgs) -> Result<
         },
         reader_agents: args.reader_agents,
     };
-    let receipt = gents_tools::surface::publish_workspace_root(
+    let receipt = gents_session::surface_root::root_publication::publish_workspace_root(
         &operator_access(&args.graphql).await?,
         &input,
     )
@@ -131,7 +134,7 @@ async fn change_reader(args: WorkspaceRootReaderArgs, change: ReaderChange) -> R
         ReaderChange::Revoke => WorkspaceRootVerb::RevokeReader,
     };
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    let receipt = gents_tools::surface::change_workspace_root_reader(
+    let receipt = gents_session::surface_root::root_publication::change_workspace_root_reader(
         &access,
         &WorkspaceRootReaderInput {
             root_path: path_text(&args.path)?.to_owned(),
@@ -166,8 +169,9 @@ pub(super) async fn workspace_root_rm(args: ConfigShowArgs) -> Result<()> {
     args.output
         .ensure_supported("config workspace-root rm", &[OutputFormat::Json])?;
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    let removed = gents_tools::surface::remove_workspace_root(&access, &root_path)
-        .await
-        .map_err(refused(WorkspaceRootVerb::Remove))?;
+    let removed =
+        gents_session::surface_root::root_publication::remove_workspace_root(&access, &root_path)
+            .await
+            .map_err(refused(WorkspaceRootVerb::Remove))?;
     print_json(&json!({ "deleted": 1, "root_path": removed.root_path }))
 }

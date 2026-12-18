@@ -187,7 +187,7 @@ fn request_input_rejects_legacy_controls_and_incomplete_goal_facts() {
             "{value}"
         );
     }
-    let compact = serde_json::to_value(RequestInput::default()).unwrap();
+    let compact = serde_json::to_value(<RequestInput>::default()).unwrap();
     assert_eq!(compact, json!({}));
 }
 
@@ -286,4 +286,34 @@ fn generated_queue_sources_parse_and_key_through_the_protocol_owner() {
                 .map(|source| source.queue_key(&i.session_key)),
         }
     });
+}
+
+#[test]
+fn attachment_limits_hold_to_the_byte() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let accepted = |sizes: &[usize]| {
+        RequestInput {
+            attachments: sizes
+                .iter()
+                .map(|size| RequestAttachment {
+                    name: "notes.txt".into(),
+                    media_type: "text/plain".into(),
+                    data: STANDARD.encode("a".repeat(*size)),
+                })
+                .collect(),
+            ..Default::default()
+        }
+        .freeze()
+        .is_ok_and(|(input, _)| input.validate_attachments().is_ok())
+    };
+    let largest = 4_194_306;
+    assert!(accepted(&[largest]));
+    assert!(!accepted(&[largest + 1]));
+    assert!(accepted(&[largest, largest]), "11,184,816 encoded bytes");
+    assert!(
+        !accepted(&[largest, largest, 1]),
+        "11,184,820 encoded bytes"
+    );
+    assert!(accepted(&[1; 4]));
+    assert!(!accepted(&[1; 5]));
 }

@@ -211,7 +211,7 @@ fn agent_surface_config<'a>(
         )?,
         None => AgentToolSurfaceConfig::from_selection(
             &agent.agent_did,
-            gents_tools::surface::ResolvedToolSelection::default(),
+            gents_session::surface_root::selection::ResolvedToolSelection::default(),
             tool_ceiling,
             Vec::new(),
         )?,

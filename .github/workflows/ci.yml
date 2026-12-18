@@ -72,6 +72,11 @@ env:
   CARGO_BUILD_JOBS: ${{ vars.CARGO_BUILD_JOBS || '12' }}
   CARGO_INCREMENTAL: "0"
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  # Pin git metadata for cacheable CI builds so new commits that do not change
+  # gents-cli or gents-client-ops Rust inputs reuse cached units across runs.
+  GENTS_BUILD_GIT_SHA: "ci"
+  GENTS_BUILD_GIT_REF: "ci"
+  GENTS_BUILD_GIT_DIRTY: "false"
   # A runner keeps its Cargo target tree between jobs only for main (a push,
   # its merge queue or its scheduled run) and pull requests from this
   # repository's own branches: all build this repository's code. Fork pull requests and
@@ -79,7 +84,8 @@ env:
   # build-script outputs included, never cross into another trust domain's job.
   # test-rust-build-space.py evaluates this condition per event.
   GENTS_CI_KEEP_TARGET_TREE: >-
-    ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+    ${{ (github.event_name == 'push' &&
+    (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
     (github.event_name == 'merge_group' && startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/')) ||
     (github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
     (github.event_name == 'pull_request' &&
@@ -312,6 +318,8 @@ jobs:
       - name: Check the runner-local Lean cache link
         run: |
           shellcheck .github/scripts/setup-lean-build-cache.sh
+          shellcheck -s sh scripts/clone-tree.sh scripts/provision-lean-packages.sh scripts/worktree-bootstrap.sh
+          shellcheck scripts/tests/provision-lean-packages.test.sh
           python3 .github/scripts/test-setup-lean-build-cache.py
 
       # A merge once dropped gate.py's `import shutil`; only the cache path,
@@ -516,7 +524,7 @@ jobs:
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository) &&
       contains(fromJSON(needs.plan.outputs.jobs), 'lint-variants')
-    runs-on: ${{ fromJSON(needs.plan.outputs.plan).runs_on.portable }}
+    runs-on: ${{ matrix.runs_on }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -667,6 +675,7 @@ jobs:
       - uses: ./.github/actions/rust-runner
         with:
           lean: "true"
+          lean-contract: ${{ matrix.group == 'native' && 'deferred' || 'true' }}
           afterburner: ${{ matrix.go }}
           role: ${{ matrix.role }}
 

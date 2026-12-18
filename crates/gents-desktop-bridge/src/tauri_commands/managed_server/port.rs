@@ -1,8 +1,8 @@
 use super::authority::suggested_tool_root;
 use crate::state::DesktopAppState;
 use crate::types::{ManagedServerState, ManagedServerStatus};
-use gents::client_runtime::HostedRuntimeStatusError;
 use gents_desktop_core::preference::parse_tool_ceiling;
+use gents_observe::client_runtime::HostedRuntimeStatusError;
 use gents_protocol::operations::install_repair::Blocker;
 use gents_protocol::serve_lifecycle::ObservedServeLifecycle;
 use gents_service::repair::port::{
@@ -37,7 +37,7 @@ pub(super) async fn user_status_signer(state: &DesktopAppState) -> Option<Client
     use gents_store::identity::NodeIdentity as _;
     let running = crate::state::current_core(state)
         .and_then(|core| core.node_identity().client_signing_capability().ok());
-    gents::client_runtime::hosted_status_signer(&state.policy.desktop_paths, running).await
+    gents_observe::client_runtime::hosted_status_signer(&state.policy.desktop_paths, running).await
 }
 
 pub(super) fn status_unreadable_error(cause: &HostedRuntimeStatusError) -> BridgeError {
@@ -142,7 +142,7 @@ pub(super) async fn observe_port_readiness_at(
         access_state: None,
     };
     Ok(
-        match gents::client_runtime::fetch_hosted_runtime_status(&record, user).await {
+        match gents_observe::client_runtime::fetch_hosted_runtime_status(&record, user).await {
             Ok(Some(payload)) => {
                 classify_port_payload(config.http_port, initialized_did.as_deref(), payload)
             }
@@ -190,14 +190,56 @@ fn classify_identified_payload(
     }
 }
 
+pub(super) async fn pairing_status_from_denied(
+    node_home: &Path,
+    mut public: ManagedServerStatus,
+) -> Result<ManagedServerStatus, BridgeError> {
+    let discovered = gents_observe::client_runtime::discover_standard_runtime(node_home)
+        .await
+        .map_err(|error| BridgeError::untyped(error.to_string()))?;
+    if public
+        .node_did
+        .as_deref()
+        .is_none_or(|did| did.trim().is_empty())
+    {
+        public.node_did = Some(discovered.node_did);
+    }
+    if public
+        .graphql
+        .as_deref()
+        .is_none_or(|url| url.trim().is_empty())
+    {
+        public.graphql = Some(discovered.graphql);
+    }
+    if public
+        .node_name
+        .as_deref()
+        .is_none_or(|name| name.trim().is_empty())
+    {
+        let node_name = if !discovered.node_name.trim().is_empty() {
+            discovered.node_name
+        } else {
+            "Local node".to_owned()
+        };
+        public.node_name = Some(node_name);
+    }
+    Ok(public)
+}
+
 /// A ready runtime whose private status the User cannot read is an error with
-/// its cause: callers must not treat it as absent and launch over it.
+/// its cause, except when the local home's own node denies this client's old
+/// identity: callers need the home's live identity to pair or avoid launching
+/// a second server over it.
 pub(super) async fn matching_external_server(
     node_home: &std::path::Path,
     user: Option<&ClientSigningCapability>,
 ) -> Result<Option<ManagedServerStatus>, BridgeError> {
     Ok(match observe_port_readiness(node_home, user).await? {
         PortReadiness::Ready(status) => Some(status),
+        PortReadiness::StatusUnreadable {
+            public,
+            cause: HostedRuntimeStatusError::Denied { .. },
+        } => Some(pairing_status_from_denied(node_home, public).await?),
         PortReadiness::StatusUnreadable { cause, .. } => {
             return Err(status_unreadable_error(&cause))
         }

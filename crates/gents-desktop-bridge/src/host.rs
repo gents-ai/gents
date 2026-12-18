@@ -305,7 +305,7 @@ impl ClientHost {
                             "Connect this local runtime before managing its accounts.",
                         )
                     })?;
-                gents_client_ops::accounts::remove_account(
+                gents_inference::accounts::remove_account(
                     &access,
                     &request.node_did,
                     &request.credential_id,
@@ -313,7 +313,7 @@ impl ClientHost {
                     true,
                 )
                 .await
-                .map_err(backend_error)?;
+                .map_err(|error| backend_error(error.into()))?;
                 if self.core.refresh_node(&request.node_did).await.is_err() {
                     tracing::warn!("Account removed; its client observation is unavailable");
                 }
@@ -517,7 +517,9 @@ impl ClientHost {
             ClientCommand::ConnectLocal { node_home } => {
                 let home = match node_home {
                     Some(path) if !path.trim().is_empty() => std::path::PathBuf::from(path.trim()),
-                    _ => gents::client_runtime::default_node_home().map_err(backend_error)?,
+                    _ => {
+                        gents_observe::client_runtime::default_node_home().map_err(backend_error)?
+                    }
                 };
                 if !home.is_absolute() {
                     return Err(BridgeError::new(
@@ -535,7 +537,9 @@ impl ClientHost {
             ClientCommand::EnrollLocal { node_home } => {
                 let home = match node_home {
                     Some(path) if !path.trim().is_empty() => std::path::PathBuf::from(path.trim()),
-                    _ => gents::client_runtime::default_node_home().map_err(backend_error)?,
+                    _ => {
+                        gents_observe::client_runtime::default_node_home().map_err(backend_error)?
+                    }
                 };
                 if !home.is_absolute() {
                     return Err(BridgeError::new(
@@ -700,6 +704,11 @@ impl ClientHost {
             ),
             ClientCommand::AcknowledgeGoalSubmission { receipt } => encode(
                 crate::commands::acknowledge_goal_submission(&self.core, receipt)
+                    .await
+                    .map_err(backend_error)?,
+            ),
+            ClientCommand::WithdrawSubmission { request } => encode(
+                crate::commands::withdraw_submission(&self.core, request)
                     .await
                     .map_err(backend_error)?,
             ),

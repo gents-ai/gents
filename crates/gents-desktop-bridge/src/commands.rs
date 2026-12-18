@@ -16,6 +16,7 @@ pub use goal::{control_goal, session_goal};
 mod goal_submission;
 pub use goal_submission::{
     acknowledge_goal_submission, recover_goal_submission, resume_goal_submission,
+    withdraw_submission,
 };
 #[path = "commands/config.rs"]
 mod config;
@@ -46,9 +47,9 @@ pub use config::{
     apply_config_components, delete_agent_config, delete_backend_config, delete_context_config,
     delete_inference_profile_config, delete_schedule_config, delete_skill_config,
     delete_task_config, delete_tool_service_config, delete_tools_config, delete_trigger_config,
-    patch_config_components, save_agent_config, save_backend_config, save_inference_profile_config,
-    save_node_config, save_skill_config, save_tools_config, set_backend_rotation_config,
-    set_default_agent,
+    patch_config_components, read_skill_file, save_agent_config, save_backend_config,
+    save_inference_profile_config, save_node_config, save_skill_config, save_tools_config,
+    set_backend_rotation_config, set_default_agent,
 };
 pub use mailbox::{dismiss_mailbox, observe_mailbox_item, start_mailbox_request};
 pub use peer::{forget_runtime, rename_runtime, request_runtime_access};

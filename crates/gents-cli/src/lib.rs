@@ -14,7 +14,6 @@ use gents_service::keychain_wait;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use clap::Parser;
 #[cfg(test)]
 use gents::defra_node::NodeBuilder;
 
@@ -226,7 +225,7 @@ AgentToolCall rows without mutating runtime state.
 Examples:
   gents utils debug trace export --home /path/to/home
   gents utils debug trace export --graphql http://127.0.0.1:9191/api/v0/graphql
-  gents utils debug trace export --graphql http://192.0.2.10:9191/api/v0/graphql --run-id RUN_ID --limit 200 > tool-calls.jsonl
+  gents utils debug trace export --graphql http://192.0.2.10:9191/api/v0/graphql --request-id REQUEST_ID --stamp-run-id RUN_ID --limit 200 > tool-calls.jsonl
   gents utils debug trace timeline --request-id REQUEST_ID --home /path/to/home
   gents utils debug trace project --projection atif --request-id REQUEST_ID --format native-json --output-file /logs/agent/trajectory.json --home /path/to/home
   gents utils debug trace project --projection openai-codex --request-id REQUEST_ID --redaction public --home /path/to/home
@@ -322,7 +321,7 @@ pub fn run_cli(crdts: gents_store::local::crdt_extension::CrdtExtensions) -> Cli
             result: Err(anyhow::Error::from(error)),
         };
     }
-    let cli = Cli::parse();
+    let cli = parse_cli(std::env::args_os()).unwrap_or_else(|error| error.exit());
     let stderr = gents_session::native_logging::Stderr::new(system_log(cli.command.as_ref()));
     stderr.install_panic_hook();
     let result = std::thread::Builder::new()
@@ -392,6 +391,34 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             return gents_client_ops::packs::plugin_build(args.dir, args.test).await;
         }
         Some(Command::DocsBundle(args)) => return commands::docs_bundle::docs_bundle(args),
+        Some(Command::DesktopOp) => {
+            let input = nuclei::task::spawn_blocking(|| {
+                use std::io::Read;
+                let mut buf = String::new();
+                std::io::stdin().read_to_string(&mut buf)?;
+                Ok::<_, anyhow::Error>(buf)
+            })
+            .join()
+            .await
+            .map_err(|error| anyhow::anyhow!("reading __desktop-op request: {error}"))??;
+            let request: gents_protocol::desktop_op::DesktopOpRequest =
+                serde_json::from_str(&input)
+                    .map_err(|error| anyhow::anyhow!("decoding __desktop-op request: {error}"))?;
+            let response = gents_client_ops::desktop_op::execute(&runtime, request).await;
+            let encoded = serde_json::to_string(&response)
+                .map_err(|error| anyhow::anyhow!("encoding __desktop-op response: {error}"))?;
+            nuclei::task::spawn_blocking(move || {
+                use std::io::Write;
+                let mut stdout = std::io::stdout().lock();
+                stdout.write_all(encoded.as_bytes())?;
+                stdout.write_all(b"\n")?;
+                stdout.flush()
+            })
+            .join()
+            .await
+            .map_err(|error| anyhow::anyhow!("writing __desktop-op response: {error}"))??;
+            return Ok(());
+        }
         Some(Command::Shell(args)) => return commands::start::shell(args, runtime).await,
         Some(command) => command,
     };
@@ -525,7 +552,8 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
         Command::Shell(_)
         | Command::NativeFsRunner(_)
         | Command::PluginBuild(_)
-        | Command::DocsBundle(_) => {
+        | Command::DocsBundle(_)
+        | Command::DesktopOp => {
             unreachable!("handled before telemetry initialization")
         }
     };
@@ -551,14 +579,25 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
     use gents_service::lifecycle::ServiceLifecycleReceipt;
     use gents_service::native_service::{NativeServiceConfig, NativeServiceManager};
 
-    nuclei::task::spawn_blocking(move || -> Result<()> {
-        let (home, executable, action) = command.into_parts();
-        let home = absolutize(resolve_home_dir(home.as_deref()))?;
-        let executable = match executable {
-            Some(path) => absolutize(path)?,
-            None => std::env::current_exe().context("resolving the gents executable")?,
-        };
+    let (home, executable, action) = command.into_parts();
+    let home = absolutize(resolve_home_dir(home.as_deref()))?;
+    let current = std::env::current_exe().context("resolving the gents executable")?;
+    let executable = executable
+        .map(absolutize)
+        .transpose()?
+        .unwrap_or_else(|| current.clone());
+    let lifecycle = action.lifecycle();
+    let (manager, check) = nuclei::task::spawn_blocking(move || -> Result<_> {
         let manager = NativeServiceManager::new(NativeServiceConfig::new(home, executable)?)?;
+        gents_service::lifecycle::admit(&manager, lifecycle)?;
+        let check = gents_service::lifecycle::check_command_launch(&manager, lifecycle, &current)?;
+        Ok((manager, check))
+    })
+    .await?;
+    if check {
+        gents_service::lifecycle::check_launch(manager.home(), lifecycle).await?;
+    }
+    nuclei::task::spawn_blocking(move || -> Result<()> {
         let clears_keychain_wait = matches!(
             action,
             gents_service::args::ServiceAction::Stop { .. }
@@ -631,6 +670,7 @@ pub(crate) fn require_non_empty<'a>(field: &str, value: &'a str) -> Result<&'a s
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
     use gents_service::args::ToolCeilingArg;
     use gents_service::home_state::default_key_path;
     use gents_service::home_state::write_init_config;

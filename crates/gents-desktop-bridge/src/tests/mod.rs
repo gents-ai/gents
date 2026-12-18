@@ -1,3 +1,4 @@
+mod attachment_paths;
 mod cause_derivation;
 mod chat_resend;
 mod config_denial;
@@ -9,4 +10,5 @@ mod operations_job_control;
 mod session_goal_observation;
 mod session_live_tail;
 mod session_provenance;
+mod session_review;
 pub mod support;

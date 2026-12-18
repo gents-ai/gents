@@ -6,7 +6,11 @@ import { nodeOf } from "../../../hooks/fleetStore";
 import { Notice } from "../../components/Notice";
 import { ProviderLogo } from "../ProviderLogo";
 
-export function useAgentInference(nodeDid: string | null, agentDid: string | null) {
+function useRefusedInference(
+  nodeDid: string | null,
+  agentDid: string | null,
+  refusedModel: string | null,
+) {
   const node = useFleet((state) => (nodeDid ? nodeOf(state, nodeDid) : null));
   const agent =
     node?.agents.find((entry) => entry.agentDid === agentDid) ??
@@ -14,27 +18,40 @@ export function useAgentInference(nodeDid: string | null, agentDid: string | nul
   const profile = node?.inferenceProfiles.find(
     (entry) => entry.profile_id === agent?.inferenceProfileId,
   );
-  const backend = node?.inferenceBackends.find(
+  const current = node?.inferenceBackends.find(
     (entry) => entry.backendId === profile?.backend_id,
   );
-  return { profile, backend };
+  const advertised = (entry: typeof current) =>
+    entry?.advertisedModels?.find((model) => model.model_name === refusedModel);
+  const backend =
+    [current, ...(node?.inferenceBackends ?? [])].find(advertised) ??
+    (profile?.model_name === refusedModel ? current : undefined);
+  return {
+    profile,
+    backend,
+    model: advertised(backend)?.display_name ?? refusedModel,
+  };
 }
 
 /** In place of the run's line while the provider refuses the model until the
     account buys usage credits: the runtime keeps retrying, so the person is
-    shown why and where to change the agent's model. */
+    shown why and where to change the agent's model. The request keeps the model
+    it started with, so the notice names that one whatever the agent uses now. */
 export function CreditsRequiredNotice({
   nodeDid,
   agentDid,
+  refusedModel,
 }: {
   nodeDid: string | null;
   agentDid: string | null;
+  refusedModel: string | null;
 }) {
   const status = inferenceActivityStatus("credits_required")!;
-  const { profile, backend } = useAgentInference(nodeDid, agentDid);
-  const model =
-    backend?.advertisedModels?.find((entry) => entry.model_name === profile?.model_name)
-      ?.display_name ?? profile?.model_name;
+  const { profile, backend, model } = useRefusedInference(
+    nodeDid,
+    agentDid,
+    refusedModel,
+  );
   const profilePage = nodeDid
     ? href({
         name: "agent",

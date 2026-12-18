@@ -30,7 +30,13 @@ async fn local_request_refresh_preserves_projection_boundaries_and_database_trut
     ))
     .await;
     runtime.publish_node(serde_json::json!({})).await;
-    gents_desktop_bridge::client_test_support::connect_runtime(&runtime, &core).await;
+    gents_desktop_bridge::client_test_support::connect_runtime_endpoint(
+        runtime.node_did(),
+        runtime.graphql(),
+        runtime.home_path(),
+        &core,
+    )
+    .await;
     let node_did = runtime.node_did().to_owned();
     core.save_backend(&serde_json::from_value(serde_json::json!({
         "node_did": node_did, "backend_id": "backend", "name": "Backend",
@@ -352,12 +358,7 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
     .await
     .context("scoped resync must recover operator configuration after stale publication")?;
 
-    assert!(!core
-        .node()
-        .get_all_collection_versions()
-        .await?
-        .iter()
-        .any(|collection| collection.name == "Node"));
+    assert!(core.journal_store().path().is_file());
 
     server_task.abort();
     Arc::new(core).shutdown().await?;
@@ -541,7 +542,13 @@ async fn served_core() -> Result<(tempfile::TempDir, ClientRuntime, ServedRuntim
     let runtime =
         ServedRuntimeHome::start_unpublished_for(Arc::new(core.node_identity().clone())).await;
     runtime.publish_node(serde_json::json!({})).await;
-    gents_desktop_bridge::client_test_support::connect_runtime(&runtime, &core).await;
+    gents_desktop_bridge::client_test_support::connect_runtime_endpoint(
+        runtime.node_did(),
+        runtime.graphql(),
+        runtime.home_path(),
+        &core,
+    )
+    .await;
     Ok((tempdir, core, runtime))
 }
 
@@ -831,6 +838,7 @@ fn default_agent_did_does_not_require_a_gossiped_node() {
             enabled: true,
             tags: Vec::new(),
             request_workers: None,
+            wait_cap: None,
             created_at: None,
         }],
         ..ClientStoreRows::default()
@@ -857,6 +865,7 @@ fn default_agent_selection_wins_over_the_single_enabled_agent() {
         enabled: true,
         tags: Vec::new(),
         request_workers: None,
+        wait_cap: None,
         created_at: None,
     };
     let store = ClientStore::from_rows(ClientStoreRows {

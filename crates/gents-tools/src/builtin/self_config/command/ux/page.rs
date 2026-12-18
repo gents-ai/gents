@@ -6,8 +6,8 @@
 use super::*;
 use gents_session::session::output_render::ordered;
 
+use gents_documents::ux_page::UxListing;
 use gents_documents::PageDocument;
-use ux::{page as ux_page, UxListing};
 
 impl ConfigCommandTool {
     pub(in crate::builtin::self_config::command) async fn page(
@@ -84,7 +84,7 @@ impl ConfigCommandTool {
         &self,
         name: &str,
     ) -> Result<Option<PageDocument>> {
-        match ux_page::page_id(name) {
+        match gents_documents::ux_page::page_id(name) {
             Some(id) => self.page_document(id).await.map(Some),
             None if gents_documents::is_snake_case_name(name) => {
                 self.page_document_if_any(name).await
@@ -97,19 +97,19 @@ impl ConfigCommandTool {
     pub(in crate::builtin::self_config::command) async fn page_listings(
         &self,
     ) -> Result<Vec<UxListing>> {
-        ux_page::list(&self.core.access()?, &self.node_did).await
+        gents_documents::ux_page::list(&self.core.access()?, &self.node_did).await
     }
 
     pub(in crate::builtin::self_config::command) async fn page_lint(
         &self,
         id: &str,
     ) -> Result<String> {
-        let id = ux_page::page_id(id).unwrap_or(id);
+        let id = gents_documents::ux_page::page_id(id).unwrap_or(id);
         let page = self.page_document(id).await?;
-        let findings = ux_page::lint(&page);
+        let findings = ux::page::lint(&page);
         let invalid = page.validate().err().map(|error| format!("{error:#}"));
         let admitted = findings.is_empty() && invalid.is_none();
-        let listing = ux_page::listing_id(&page.page_id);
+        let listing = gents_documents::ux_page::listing_id(&page.page_id);
         let renders = super::super::ux_preview::renders(self.ux_preview_assets.as_deref());
         ordered! {
             "page": page.page_id,

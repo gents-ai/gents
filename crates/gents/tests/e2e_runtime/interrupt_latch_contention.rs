@@ -53,7 +53,7 @@ fn operator(access: ConfigAccess) -> ConfigAccess {
     let ConfigAccess::Graphql(endpoint) = access else {
         panic!("HTTP operator access")
     };
-    ConfigAccess::Graphql(gents_automation::lifecycle_hooks::compose_endpoint(endpoint).unwrap())
+    ConfigAccess::Graphql(gents_observe::lifecycle_hooks::compose_endpoint(endpoint).unwrap())
 }
 
 async fn request_row(home: &AgentHome, doc: &str) -> serde_json::Value {
@@ -106,7 +106,7 @@ async fn replay(trace: &Trace, stage: Stage) {
     let home = Arc::new(
         AgentHome::start_with(
             "interrupt-trace",
-            gents_automation::lifecycle_hooks::composition(),
+            gents_observe::lifecycle_hooks::composition(),
         )
         .await,
     );

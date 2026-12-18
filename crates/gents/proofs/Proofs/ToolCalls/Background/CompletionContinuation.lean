@@ -365,8 +365,14 @@ structure FailedWake where
   source : SessionQueue.QueueSource
   policy : SessionQueue.QueuePolicy
   queueKey : Option SessionId
+  sessionExists : Bool := true
+  sessionOpen : Bool := true
+  isSessionHead : Bool := true
+  hasUnacknowledgedNotifications : Bool := true
+  parentFailed : Bool := false
+  explicitlyResumed : Bool := false
 
-/-- Local lifecycle/budget/queue eligibility only. Publication additionally
+/-- Local lifecycle/budget/queue/session eligibility. Publication additionally
 requires the authoritative transaction gate in redriveWakeFromRows?. -/
 def CanRedriveWake (wake : FailedWake) : Prop :=
   wake.ctx.state = .failed ∧
@@ -375,7 +381,12 @@ def CanRedriveWake (wake : FailedWake) : Prop :=
     wake.ctx.retryCount < wake.ctx.maxRetries ∧
     wake.source = .backgroundCompletion ∧
     wake.policy = .coalesce ∧
-    wake.queueKey.isSome
+    wake.queueKey.isSome ∧
+    wake.sessionExists = true ∧
+    wake.sessionOpen = true ∧
+    wake.isSessionHead = true ∧
+    wake.hasUnacknowledgedNotifications = true ∧
+    (wake.parentFailed = false ∨ wake.explicitlyResumed = true)
 
 instance (wake : FailedWake) : Decidable (CanRedriveWake wake) := by
   unfold CanRedriveWake
@@ -469,7 +480,7 @@ theorem redriveWake?_bounded
       post.parentRequestId = some wake.requestId ∧ post.deadline = none := by
   simp [redriveWake?] at h_redrive
   rcases h_redrive with ⟨h_can, rfl⟩
-  rcases h_can with ⟨_, _, _, h_budget, _, _, _⟩
+  rcases h_can with ⟨_, _, _, h_budget, _, _, _, _, _, _, _, _⟩
   simp [redrivenWakeContext, Nat.succ_le_of_lt h_budget]
 
 def failedWakeFixture
@@ -806,6 +817,160 @@ theorem acknowledgement_projection_has_no_partial_crash_state :
     deliveryCrashRecoveryAccepted .duringAcknowledgement = true := by
   native_decide
 
+/-! ## Completion wake eligibility & claim disposition
+
+A terminal background tool does not unconditionally enqueue or execute a wake
+turn. If its session no longer exists or is closed/archived, if the completion
+was already consumed, or if its parent request ended in `failed`, `dead`, or
+`interrupted` without a later explicit resume (and, for failed wakes, without
+remaining retry budget), the completion settles durably without waking the
+session. A wake queued while the parent was still processing undergoes the same
+check at claim time so a later parent failure or notification consumption
+retires the pending wake instead of starting an inference turn.
+-/
+
+inductive WakeSkipReason where
+  | parentFailed
+  | parentInterrupted
+  | alreadyConsumed
+  | sessionMissing
+  | sessionClosedOrArchived
+  deriving DecidableEq, Repr
+
+inductive CompletionWakeDisposition where
+  | wake
+  | settleWithoutWake (reason : WakeSkipReason)
+  deriving DecidableEq, Repr
+
+def CompletionWakeDisposition.skipReason : CompletionWakeDisposition → Option WakeSkipReason
+  | .wake => none
+  | .settleWithoutWake reason => some reason
+
+/-- Authoritative wake eligibility decision when a background completion is
+delivered inside the atomic notification transaction. A failed wake parent that
+still holds retry budget (`parentRedrivable`) stays eligible so pending or
+newly arriving completions are not dropped before redrive. -/
+def completionWakeDisposition
+    (parentState : RequestState)
+    (sessionExists : Bool)
+    (sessionOpen : Bool)
+    (parentHasLaterActiveOrCompletedTurn : Bool)
+    (parentRedrivable : Bool)
+    (completionAlreadyConsumed : Bool) : CompletionWakeDisposition :=
+  if !sessionExists then
+    .settleWithoutWake .sessionMissing
+  else if !sessionOpen then
+    .settleWithoutWake .sessionClosedOrArchived
+  else if completionAlreadyConsumed then
+    .settleWithoutWake .alreadyConsumed
+  else if parentState == .interrupted && !parentHasLaterActiveOrCompletedTurn then
+    .settleWithoutWake .parentInterrupted
+  else if (parentState == .failed || parentState == .dead) &&
+      !parentHasLaterActiveOrCompletedTurn && !parentRedrivable then
+    .settleWithoutWake .parentFailed
+  else
+    .wake
+
+def completionWakeSkipReason
+    (parentState : RequestState)
+    (sessionExists : Bool)
+    (sessionOpen : Bool)
+    (parentHasLaterActiveOrCompletedTurn : Bool)
+    (parentRedrivable : Bool)
+    (completionAlreadyConsumed : Bool) : Option WakeSkipReason :=
+  (completionWakeDisposition parentState sessionExists sessionOpen
+    parentHasLaterActiveOrCompletedTurn parentRedrivable completionAlreadyConsumed).skipReason
+
+/-- Authoritative wake eligibility decision at claim time for a pending
+background-completion wake (including wakes queued while the parent was still
+processing before failing/interrupting, or whose notifications were already
+consumed by a completed turn before claim). -/
+def claimWakeDisposition
+    (parentState : RequestState)
+    (sessionExists : Bool)
+    (sessionOpen : Bool)
+    (parentHasLaterActiveOrCompletedTurn : Bool)
+    (parentRedrivable : Bool)
+    (hasUnacknowledgedNotifications : Bool) : CompletionWakeDisposition :=
+  completionWakeDisposition parentState sessionExists sessionOpen
+    parentHasLaterActiveOrCompletedTurn parentRedrivable (!hasUnacknowledgedNotifications)
+
+def claimWakeSkipReason
+    (parentState : RequestState)
+    (sessionExists : Bool)
+    (sessionOpen : Bool)
+    (parentHasLaterActiveOrCompletedTurn : Bool)
+    (parentRedrivable : Bool)
+    (hasUnacknowledgedNotifications : Bool) : Option WakeSkipReason :=
+  (claimWakeDisposition parentState sessionExists sessionOpen
+    parentHasLaterActiveOrCompletedTurn parentRedrivable hasUnacknowledgedNotifications).skipReason
+
+theorem failed_parent_settles_without_wake
+    (parentState : RequestState)
+    (h_failed : parentState = .failed ∨ parentState = .dead) :
+    completionWakeDisposition parentState true true false false false =
+      .settleWithoutWake .parentFailed := by
+  rcases h_failed with rfl | rfl <;> rfl
+
+theorem redrivable_failed_parent_still_wakes :
+    completionWakeDisposition .failed true true false true false = .wake := by
+  rfl
+
+theorem claim_redrivable_failed_parent_still_wakes :
+    claimWakeDisposition .failed true true false true true = .wake := by
+  rfl
+
+theorem interrupted_parent_settles_without_wake
+    (parentRedrivable : Bool) :
+    completionWakeDisposition .interrupted true true false parentRedrivable false =
+      .settleWithoutWake .parentInterrupted := by
+  cases parentRedrivable <;> rfl
+
+theorem explicit_resume_re_enables_wake
+    (parentState : RequestState) (parentRedrivable : Bool) :
+    completionWakeDisposition parentState true true true parentRedrivable false =
+      .wake := by
+  cases parentState <;> cases parentRedrivable <;> rfl
+
+theorem missing_session_never_wakes
+    (parentState : RequestState)
+    (sessionOpen parentHasLaterActiveOrCompletedTurn parentRedrivable completionAlreadyConsumed : Bool) :
+    completionWakeDisposition parentState false sessionOpen
+      parentHasLaterActiveOrCompletedTurn parentRedrivable completionAlreadyConsumed =
+      .settleWithoutWake .sessionMissing := by
+  rfl
+
+theorem closed_session_never_wakes
+    (parentState : RequestState)
+    (parentHasLaterActiveOrCompletedTurn parentRedrivable completionAlreadyConsumed : Bool) :
+    completionWakeDisposition parentState true false
+      parentHasLaterActiveOrCompletedTurn parentRedrivable completionAlreadyConsumed =
+      .settleWithoutWake .sessionClosedOrArchived := by
+  rfl
+
+theorem consumed_completion_never_wakes
+    (parentState : RequestState)
+    (parentHasLaterActiveOrCompletedTurn parentRedrivable : Bool) :
+    completionWakeDisposition parentState true true
+      parentHasLaterActiveOrCompletedTurn parentRedrivable true =
+      .settleWithoutWake .alreadyConsumed := by
+  rfl
+
+theorem claim_failed_parent_settles_without_wake
+    (parentState : RequestState)
+    (h_failed : parentState = .failed ∨ parentState = .dead) :
+    claimWakeDisposition parentState true true false false true =
+      .settleWithoutWake .parentFailed := by
+  rcases h_failed with rfl | rfl <;> rfl
+
+theorem claim_consumed_completion_settles_without_wake
+    (parentState : RequestState)
+    (parentHasLaterActiveOrCompletedTurn parentRedrivable : Bool) :
+    claimWakeDisposition parentState true true
+      parentHasLaterActiveOrCompletedTurn parentRedrivable false =
+      .settleWithoutWake .alreadyConsumed := by
+  rfl
+
 inductive RedriveDecision where
   | ineligible
   | coalesced
@@ -813,35 +978,157 @@ inductive RedriveDecision where
   | redriven
   deriving DecidableEq, Repr
 
-/-- A failed wake as the redrive sweep reads it: its retry budget, the seconds
-since its persisted terminal time, and whether a pending wake with the same
-queue key already stands in for it. -/
+/-- A failed wake as the redrive sweep reads it: its session, retry budget,
+the seconds since its persisted terminal time, whether a pending wake with the
+same queue key already stands in for it, and its session/notification/parent
+eligibility facts. -/
 structure WakeSweepRow where
+  sessionId : SessionId := 1
   retryCount : Nat
   maxRetries : Nat
   elapsedSeconds : Nat
   pendingSibling : Bool
-  deriving Repr
+  sessionExists : Bool := true
+  sessionOpen : Bool := true
+  isSessionHead : Bool := true
+  hasUnacknowledgedNotifications : Bool := true
+  parentFailed : Bool := false
+  explicitlyResumed : Bool := false
+  deriving DecidableEq, Repr
 
 def WakeSweepRow.failedWake (row : WakeSweepRow) : FailedWake :=
   { requestId := 1
     ctx := { state := .failed, origin := .scheduled, admission := .released
              retryCount := row.retryCount, maxRetries := row.maxRetries, depth := 0
              parentRequestId := none, deadline := none }
-    source := .backgroundCompletion, policy := .coalesce, queueKey := some 1 }
+    source := .backgroundCompletion, policy := .coalesce, queueKey := some row.sessionId
+    sessionExists := row.sessionExists
+    sessionOpen := row.sessionOpen
+    isSessionHead := row.isSessionHead
+    hasUnacknowledgedNotifications := row.hasUnacknowledgedNotifications
+    parentFailed := row.parentFailed
+    explicitlyResumed := row.explicitlyResumed }
 
-/-- The sweep checks eligibility, then a standing same-key wake, then the
-persisted backoff measured from the terminal time; only a due wake is redriven. -/
+/-- Finite-domain redrive decision table shared with TLA+ and Rust. -/
+def redriveCandidateEligible
+    (budgetOpen : Bool)
+    (sessionExists : Bool)
+    (sessionOpen : Bool)
+    (isSessionHead : Bool)
+    (hasUnacknowledgedNotifications : Bool)
+    (parentFailed : Bool)
+    (explicitlyResumed : Bool)
+    (pendingSibling : Bool)
+    (backoffDue : Bool) : RedriveDecision :=
+  if !budgetOpen || !sessionExists || !sessionOpen || !isSessionHead ||
+      !hasUnacknowledgedNotifications || (parentFailed && !explicitlyResumed) then
+    .ineligible
+  else if pendingSibling then
+    .coalesced
+  else if !backoffDue then
+    .deferred
+  else
+    .redriven
+
+/-- The sweep checks full eligibility (budget, open existing session, session
+head, unacknowledged notifications, parent not failed unless resumed), then a
+standing same-key wake, then the persisted backoff measured from the terminal
+time; only a due eligible wake is redriven. -/
 def redriveSweepDecision (row : WakeSweepRow) : RedriveDecision :=
   if ¬ CanRedriveWake row.failedWake then .ineligible
   else if row.pendingSibling then .coalesced
   else if row.elapsedSeconds < wakeRetryDelaySeconds row.retryCount then .deferred
   else .redriven
 
+theorem redriveSweepDecision_eq_candidate_eligible (row : WakeSweepRow) :
+    redriveSweepDecision row =
+      redriveCandidateEligible
+        (decide (row.retryCount < row.maxRetries))
+        row.sessionExists
+        row.sessionOpen
+        row.isSessionHead
+        row.hasUnacknowledgedNotifications
+        row.parentFailed
+        row.explicitlyResumed
+        row.pendingSibling
+        (decide (wakeRetryDelaySeconds row.retryCount ≤ row.elapsedSeconds)) := by
+  rcases row with ⟨sid, rc, mr, es, ps, se, so, ih, hu, pf, er⟩
+  unfold redriveSweepDecision redriveCandidateEligible CanRedriveWake WakeSweepRow.failedWake
+  by_cases hrc : rc < mr <;>
+    cases se <;> cases so <;> cases ih <;> cases hu <;> cases pf <;> cases er <;> cases ps <;>
+    by_cases hdue : es < wakeRetryDelaySeconds rc <;>
+    simp_all [Nat.not_lt, Nat.not_le]
+
+def dedupBySession (seen : List SessionId) : List WakeSweepRow → List WakeSweepRow
+  | [] => []
+  | row :: rest =>
+      if row.sessionId ∈ seen then
+        dedupBySession seen rest
+      else
+        row :: dedupBySession (row.sessionId :: seen) rest
+
+/-- Filters ineligible/coalesced/deferred rows and deduplicates per session
+BEFORE applying the batch limit, so an arbitrary prefix of stale ineligible
+failed wakes can never starve a newer due wake. -/
+def selectRedriveBatch (limit : Nat) (rows : List WakeSweepRow) : List WakeSweepRow :=
+  (dedupBySession [] (rows.filter fun row => redriveSweepDecision row == .redriven)).take limit
+
+theorem redrive_refuses_missing_session
+    (row : WakeSweepRow) (h : row.sessionExists = false) :
+    redriveSweepDecision row = .ineligible := by
+  simp [redriveSweepDecision, CanRedriveWake, WakeSweepRow.failedWake, h]
+
+theorem redrive_refuses_closed_session
+    (row : WakeSweepRow) (h : row.sessionOpen = false) :
+    redriveSweepDecision row = .ineligible := by
+  simp [redriveSweepDecision, CanRedriveWake, WakeSweepRow.failedWake, h]
+
+theorem redrive_refuses_consumed_completions
+    (row : WakeSweepRow) (h : row.hasUnacknowledgedNotifications = false) :
+    redriveSweepDecision row = .ineligible := by
+  simp [redriveSweepDecision, CanRedriveWake, WakeSweepRow.failedWake, h]
+
+theorem redrive_refuses_non_head_or_failed_parent
+    (row : WakeSweepRow)
+    (h : row.isSessionHead = false ∨ (row.parentFailed = true ∧ row.explicitlyResumed = false)) :
+    redriveSweepDecision row = .ineligible := by
+  rcases h with h | ⟨hf, hr⟩
+  · simp [redriveSweepDecision, CanRedriveWake, WakeSweepRow.failedWake, h]
+  · simp [redriveSweepDecision, CanRedriveWake, WakeSweepRow.failedWake, hf, hr]
+
+theorem ineligible_prefix_never_starves_due_wake
+    (limit : Nat) (h_limit : 0 < limit)
+    (prefixRows : List WakeSweepRow) (due : WakeSweepRow)
+    (h_prefix : ∀ r ∈ prefixRows, redriveSweepDecision r ≠ .redriven)
+    (h_due : redriveSweepDecision due = .redriven) :
+    selectRedriveBatch limit (prefixRows ++ [due]) = [due] := by
+  have hfilter_prefix :
+      (prefixRows.filter fun row => redriveSweepDecision row == .redriven) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro r hr
+    simp [h_prefix r hr]
+  cases limit with
+  | zero => exact absurd h_limit (by decide)
+  | succ k =>
+      simp [selectRedriveBatch, List.filter_append, hfilter_prefix, h_due, dedupBySession]
+
+theorem selectRedriveBatch_dedups_same_session
+    (limit : Nat) (h_limit : 0 < limit) (first second : WakeSweepRow)
+    (h_same : second.sessionId = first.sessionId)
+    (h_first : redriveSweepDecision first = .redriven)
+    (h_second : redriveSweepDecision second = .redriven) :
+    selectRedriveBatch limit [first, second] = [first] := by
+  cases limit with
+  | zero => exact absurd h_limit (by decide)
+  | succ k =>
+      simp [selectRedriveBatch, h_first, h_second, dedupBySession, h_same]
+
 theorem failed_background_wake_without_pending_sibling_obeys_persisted_backoff :
-    redriveSweepDecision ⟨4, 6, 0, false⟩ = .deferred := by decide
+    redriveSweepDecision { retryCount := 4, maxRetries := 6, elapsedSeconds := 0, pendingSibling := false } = .deferred := by
+  decide
 
 theorem a_due_wake_is_redriven :
-    redriveSweepDecision ⟨4, 6, wakeRetryDelaySeconds 4, false⟩ = .redriven := by decide
+    redriveSweepDecision { retryCount := 4, maxRetries := 6, elapsedSeconds := wakeRetryDelaySeconds 4, pendingSibling := false } = .redriven := by
+  decide
 
 end BackgroundCompletion

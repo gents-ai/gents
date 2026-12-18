@@ -60,13 +60,13 @@ pub(super) async fn tools_set(args: ToolsSetArgs) -> Result<()> {
         let (namespace, name) = gents_documents::plugin_coordinate::parse_coordinate(plugin)?;
         gents_pack::plugin::store::read_record(&home, namespace, name).map(|_| ())
     };
-    let receipt = gents::operations::tools::save(
+    let receipt = gents_session::operations::tools::save(
         &access,
         &owner,
         &input,
         args.graphql
             .is_none()
-            .then_some(&installed as gents::operations::tools::InstalledPlugins<'_>),
+            .then_some(&installed as gents_session::operations::tools::InstalledPlugins<'_>),
     )
     .await
     .map_err(|error| {
@@ -109,7 +109,7 @@ pub(super) async fn tools_rm(args: ConfigShowArgs) -> Result<()> {
         Some(&access),
     )
     .await?;
-    let receipt = gents::operations::tools::delete(&access, &owner, &id)
+    let receipt = gents_session::operations::tools::delete(&access, &owner, &id)
         .await
         .map_err(|error| {
             let next = error.recovery();

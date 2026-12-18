@@ -1,8 +1,10 @@
-use crate::triggers::engine::durable::{write_trigger_delivery_with_identity, PreparedFire};
 use anyhow::Result;
 use gents_documents::event_consumer::exclude_arrival;
 use gents_documents::test_support::event_cursor::{
     create_source, cursor, document, fixture, publish, source, trigger, trigger_consumer,
+};
+use gents_observe::triggers::engine::durable::{
+    write_trigger_delivery_with_identity, PreparedFire,
 };
 use gents_store::collection::Collection;
 use gents_store::test_support::PIN_FIXED_DID;
@@ -24,7 +26,7 @@ async fn trigger_cursor_traces_match_the_durable_model() -> Result<()> {
             source_collection: "WorkA".into(),
             source_doc_id: doc_id.clone(),
         };
-        let key = crate::triggers::task_fire_key(&identity);
+        let key = gents_observe::triggers::task_fire_key(&identity);
         let fire = gents_protocol::trigger_delivery::TriggerFire {
             fire_key: key.clone(),
             identity,

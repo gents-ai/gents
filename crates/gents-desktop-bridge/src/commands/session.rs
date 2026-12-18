@@ -334,7 +334,7 @@ pub async fn message_attachments(
     session_id: &str,
     node_did: &str,
     message_key: &str,
-) -> Result<Vec<gents_protocol::request_input::RequestAttachment>, BridgeError> {
+) -> Result<Vec<gents_protocol::request_input::AttachmentReference>, BridgeError> {
     if let Some(reason) = core.session_unreadable_reason(node_did) {
         return Err(BridgeError::untyped(reason));
     }
@@ -377,7 +377,7 @@ pub async fn message_attachments(
             "The attachment message belongs to another session",
         ));
     }
-    Ok(gents_protocol::request_input::RequestAttachment::from_message(&message))
+    Ok(gents_protocol::request_input::AttachmentReference::from_message(&message))
 }
 
 /// A stretch of a session's display rows by message number, read without
@@ -542,7 +542,7 @@ pub async fn session_rows(
 pub async fn session_context_details(
     core: &std::sync::Arc<crate::client_runtime::ClientRuntime>,
     request: crate::types::SessionContextDetailsRequest,
-) -> Result<Option<gents_tools::native::SessionContextDetails>, BridgeError> {
+) -> Result<Option<gents_session::usage::SessionContextDetails>, BridgeError> {
     if core.session_unreadable_reason(&request.node_did).is_some() {
         return Ok(None);
     }
@@ -608,7 +608,7 @@ mod snapshot_goal_tests {
     #[test]
     fn a_completed_goal_read_is_carried() {
         let state = crate::types::SessionGoalState::NoReadableSession {
-            next: gents_automation::goal::SessionGoalNextAction::Send,
+            next: gents_observe::goal::SessionGoalNextAction::Send,
         };
         assert!(matches!(
             snapshot_goal("chat", Ok(state)),

@@ -454,15 +454,18 @@ impl App {
 
     fn apply_update(&mut self, update: Update) {
         match update {
-            Update::DraftReturned { tab, draft } => {
+            Update::DraftReturned { tab, draft, images } => {
                 self.start_failed(tab, NOT_SENT.into());
                 self.stop_working(tab);
                 if let Some(tab) = self.tabs.iter_mut().find(|shown| shown.id == tab) {
-                    if tab.input.is_empty() {
-                        tab.input.set(&draft);
-                    } else {
-                        tab.input.set(&format!("{}\n{draft}", tab.input.sent()));
+                    let input = &mut tab.input;
+                    if !input.is_empty() {
+                        while input.step(true) {}
+                        input.edit(Action::End);
+                        input.edit(Action::NewLine);
                     }
+                    let numbers = input.paste_sent(&draft);
+                    input.fill(&numbers, images);
                 } else {
                     self.notice = Some(format!("Submission was not sent: {draft}"));
                 }
@@ -589,6 +592,11 @@ impl App {
             Update::Node(node) => self.switch_to(node),
             Update::Notice(notice) => self.notice = Some(notice),
             Update::ImageRead { tab, image } => self.image_read(tab, image),
+            Update::SentImages {
+                tab,
+                request,
+                images,
+            } => self.sent_images(tab, &request, images),
             Update::Prompts { session, prompts } => {
                 if let Some(tab) = self.showing(&session) {
                     tab.prompts = prompts;
@@ -1733,8 +1741,14 @@ impl App {
             return;
         }
         let id = self.tabs[self.active].id;
-        if self.reading.as_ref().is_some_and(|(tab, _)| *tab == id) {
+        if self.reading.as_ref().is_some_and(|(tab, _)| *tab == id) || self.reads_recalled() {
             self.notice = Some(READING_IMAGE.to_string());
+            return;
+        }
+        if let Some(n) = self.tabs[self.active].input.missing_image() {
+            self.notice = Some(format!(
+                "Image #{n} is no longer held: paste it again or delete it."
+            ));
             return;
         }
         let images = self.tabs[self.active].input.images();

@@ -805,7 +805,7 @@ async fn wiring_holds_store_lock_through_pin_commit() {
             },
             gents_pack::pack::plugin_lifecycle::PluginInstallOrigin {
                 installed_via: gents_pack::pack::InstalledVia::Operator,
-                source: gents_pack::pack::PackSource::Local { file_name: None },
+                source: gents_protocol::operations::pack::PackSource::Local { file_name: None },
                 lease_wait: std::time::Duration::from_millis(200),
                 held: None,
             },

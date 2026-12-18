@@ -343,6 +343,7 @@ def networkProtocolResource : String → Option String
   | "AgentSessionInputEdit" => some "goal_controls"
   | "AgentSessionGoalReceipt" => some "goal_receipts"
   | "AgentMessage" => some "children"
+  | "Attachment" => some "children"
   | "AgentOutputSegment" => some "children"
   | "SessionSearchChunk" => some "children"
   | "AgentToolCall" => some "children"

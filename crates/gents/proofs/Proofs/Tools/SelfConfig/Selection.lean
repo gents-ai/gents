@@ -33,7 +33,7 @@ def selectedNetworkMode
 def networkSelectionAllowed : Option CommandPolicy.NetworkMode → Bool
   | none => true
   | some .disabled => true
-  | some .inherit | some .enabled => false
+  | some .inherit | some .loopback | some .enabled => false
 
 theorem omitted_network_selection_preserves (existing : CommandPolicy.NetworkMode) :
     selectedNetworkMode none existing = existing := rfl

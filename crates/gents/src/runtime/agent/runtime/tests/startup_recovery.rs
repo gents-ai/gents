@@ -1318,6 +1318,292 @@ async fn an_agent_with_host_tools_under_an_unread_root_is_rejected_with_the_gran
 }
 
 #[nuclei::test]
+async fn agent_create_with_root_grants_reader_and_first_request_runs_host_tool() {
+    use gents_inference::test_support::scripted_backend::{
+        ScriptedBackend, StreamPlan, StreamResponse,
+    };
+    use gents_protocol::operations::agent::{AgentCreateInput, AgentCreateOperation};
+    use gents_protocol::operations::StringUpdate;
+
+    let root_dir = tempfile::tempdir().expect("workspace root dir");
+    let root_text =
+        gents_session::workspace::root_resolution::resolve_configured_tool_root(root_dir.path())
+            .expect("canonical root")
+            .to_string_lossy()
+            .into_owned();
+
+    let marker = "create-root-first-turn";
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        vec![StreamPlan::new(
+            marker,
+            vec![
+                StreamResponse::tool_call(
+                    "call-write-1",
+                    gents_protocol::tool_names::WRITE_FILE_TOOL_NAME,
+                    r#"{"path":"created.txt","content":"hello from first turn"}"#,
+                ),
+                StreamResponse::text("wrote created.txt"),
+            ],
+        )],
+    )
+    .expect("start scripted backend");
+
+    let fixture = AgentRuntimeHome::start(
+        "agent-create-root-e2e",
+        None,
+        backend.endpoint(),
+        2,
+        "healthy",
+    )
+    .await;
+    let node = fixture.home.store.node.clone();
+    let identity = fixture.home.store.node_identity.clone();
+    let node_did = fixture.home.node_did().to_owned();
+    let default_agent_did = fixture.agent.did().to_owned();
+    let profile_id = format!("{default_agent_did}:inference");
+    gents_session::surface_root::root_publication::set_workspace_root(
+        &fixture.home.user_access,
+        &node_did,
+        &root_text,
+        Some("Test workspace"),
+        true,
+    )
+    .await
+    .expect("publish workspace root");
+
+    let (agent, _plugin_home) =
+        documents_agent_with_ceiling(&fixture, ToolCeiling::readwrite(root_dir.path())).await;
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let handle = nuclei::spawn(agent.run(shutdown_rx));
+    wait_for_runtime_process_state(node.as_ref(), &node_did, "ready").await;
+
+    let new_binding = fixture.home.provision_agent().await;
+    let new_agent_did = new_binding.agent_did.clone();
+    let receipt = gents_session::operations::agent::create(
+        &fixture.home.user_access,
+        &node_did,
+        new_binding.clone(),
+        &AgentCreateInput {
+            operation: AgentCreateOperation::Create,
+            clone_from: None,
+            context_id: None,
+            display_name: "Writer".to_owned(),
+            description: StringUpdate::Omitted,
+            system_prompt: StringUpdate::Set("Write files under the workspace.".to_owned()),
+            profile_id,
+            preset: Some("write".to_owned()),
+            root: StringUpdate::Set(root_text.clone()),
+            make_default: false,
+        },
+        &Default::default(),
+    )
+    .await
+    .expect("agent create with --root succeeds");
+    assert!(receipt.host_root_access.is_none(), "{receipt:?}");
+    assert_eq!(receipt.granted_workspace_roots, vec![root_text]);
+
+    let new_agent_identity =
+        gents_store::identity::resolve_agent_identity(identity.as_ref(), &new_binding)
+            .expect("resolve new agent identity");
+    let agent_access = fixture.access_for_agent(new_agent_identity.as_ref());
+    let spec = gents_session::request::lifecycle::RequestSpec::new(
+        gents_protocol::request_admission::RequestPurpose::Normal,
+        gents_session::request::lifecycle::RequestIdentity {
+            request_id: "req-create-first-turn".into(),
+            node_did: node_did.clone(),
+            requester_did: Some(fixture.home.user.did().to_owned()),
+            agent_did: new_agent_did.clone(),
+            session_id: "session-create-first-turn".into(),
+            content: marker.into(),
+            execution_origin: gents_session::request::lifecycle::ExecutionOrigin::Interactive,
+            created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        },
+        gents_protocol::request_admission::AgentRequestAdmissionRecord::client(
+            fixture.home.user.did(),
+        ),
+    );
+    let create_req = gents_session::request::lifecycle::build_signed_client_request(
+        &fixture.home.user_access,
+        spec,
+        gents_session::request::lifecycle::RequestSigner::Identity(&fixture.home.user),
+    )
+    .await
+    .expect("build signed client request");
+    gents_session::request::lifecycle::submit_client_request(
+        &fixture.home.user_access,
+        &create_req,
+    )
+    .await
+    .expect("submit first request to newly created agent");
+    let request_doc_id = agent_access
+        .execute(r#"{ AgentRequest(filter: {request_id: {_eq: "req-create-first-turn"}}, limit: 1) { _docID } }"#)
+        .await
+        .unwrap()["data"]["AgentRequest"][0]["_docID"]
+        .as_str()
+        .expect("submitted request doc id")
+        .to_owned();
+
+    wait_for_held_request_state(&agent_access, &request_doc_id, "completed").await;
+    assert_eq!(
+        std::fs::read_to_string(root_dir.path().join("created.txt")).expect("written file"),
+        "hello from first turn"
+    );
+
+    let _ = shutdown_tx.send(true);
+    nuclei::time::timeout(STARTUP_DEADLOCK_GUARD, handle)
+        .await
+        .expect("agent task should join")
+        .expect("agent run should return ok");
+}
+
+#[nuclei::test]
+async fn workspace_root_grant_reader_takes_effect_on_immediately_next_request() {
+    use gents_inference::test_support::scripted_backend::{
+        ScriptedBackend, StreamPlan, StreamResponse,
+    };
+
+    let root_dir = tempfile::tempdir().expect("workspace root dir");
+    std::fs::write(root_dir.path().join("note.txt"), "granted root content").expect("seed file");
+    let root_text =
+        gents_session::workspace::root_resolution::resolve_configured_tool_root(root_dir.path())
+            .expect("canonical root")
+            .to_string_lossy()
+            .into_owned();
+
+    let marker = "immediate-after-grant";
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        vec![StreamPlan::new(
+            marker,
+            vec![
+                StreamResponse::tool_call(
+                    "call-read-1",
+                    gents_protocol::tool_names::READ_FILE_TOOL_NAME,
+                    r#"{"path":"note.txt"}"#,
+                ),
+                StreamResponse::text("read note.txt"),
+            ],
+        )],
+    )
+    .expect("start scripted backend");
+
+    let fixture = AgentRuntimeHome::start(
+        "grant-reader-immediate",
+        None,
+        backend.endpoint(),
+        2,
+        "healthy",
+    )
+    .await;
+    let node = fixture.home.store.node.clone();
+    let identity = fixture.home.store.node_identity.clone();
+    let node_did = fixture.home.node_did().to_owned();
+    let default_agent_did = fixture.agent.did().to_owned();
+    let binding = fixture.home.provision_agent().await;
+    let agent_did = binding.agent_did.clone();
+    write_runtime_documents(
+        &fixture.home.user_access,
+        vec![
+            agent_document(&node_did, &binding, &default_agent_did),
+            context_document(&node_did, &agent_did),
+            tools_with_host_root(&node_did, &format!("{agent_did}:tools"), &root_text),
+        ],
+    )
+    .await;
+    gents_session::surface_root::root_publication::set_workspace_root(
+        &fixture.home.user_access,
+        &node_did,
+        &root_text,
+        Some("Test workspace"),
+        true,
+    )
+    .await
+    .expect("publish workspace root");
+
+    let (agent, _plugin_home) =
+        documents_agent_with_ceiling(&fixture, ToolCeiling::readonly_at(root_dir.path())).await;
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let handle = nuclei::spawn(agent.run(shutdown_rx));
+
+    wait_for_runtime_process_state(node.as_ref(), &node_did, "ready").await;
+    let readiness = fetch_node_readiness(node.as_ref(), &node_did).await;
+    let entry = readiness
+        .agents
+        .iter()
+        .find(|entry| entry.agent_did == agent_did)
+        .expect("ungranted agent in readiness");
+    assert_eq!(
+        entry.reason,
+        Some(AgentReadinessUnavailableReason::WorkspaceRootReaderMissing),
+        "agent starts demoted before grant: {entry:?}"
+    );
+
+    let agent_identity =
+        gents_store::identity::resolve_agent_identity(identity.as_ref(), &binding).unwrap();
+    let agent_access = fixture.access_for_agent(agent_identity.as_ref());
+
+    gents_session::surface_root::root_publication::grant_workspace_root_reader(
+        &fixture.home.user_access,
+        &root_text,
+        &agent_did,
+    )
+    .await
+    .expect("grant workspace root reader");
+    let spec = gents_session::request::lifecycle::RequestSpec::new(
+        gents_protocol::request_admission::RequestPurpose::Normal,
+        gents_session::request::lifecycle::RequestIdentity {
+            request_id: "req-immediate-after-grant".into(),
+            node_did: node_did.clone(),
+            requester_did: Some(fixture.home.user.did().to_owned()),
+            agent_did: agent_did.clone(),
+            session_id: "session-immediate-after-grant".into(),
+            content: marker.into(),
+            execution_origin: gents_session::request::lifecycle::ExecutionOrigin::Interactive,
+            created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        },
+        gents_protocol::request_admission::AgentRequestAdmissionRecord::client(
+            fixture.home.user.did(),
+        ),
+    );
+    let create_req = gents_session::request::lifecycle::build_signed_client_request(
+        &fixture.home.user_access,
+        spec,
+        gents_session::request::lifecycle::RequestSigner::Identity(&fixture.home.user),
+    )
+    .await
+    .expect("build signed client request");
+    gents_session::request::lifecycle::submit_client_request(
+        &fixture.home.user_access,
+        &create_req,
+    )
+    .await
+    .expect("submit immediate request after grant");
+    let request_doc_id = agent_access
+        .execute(r#"{ AgentRequest(filter: {request_id: {_eq: "req-immediate-after-grant"}}, limit: 1) { _docID } }"#)
+        .await
+        .unwrap()["data"]["AgentRequest"][0]["_docID"]
+        .as_str()
+        .expect("submitted request doc id")
+        .to_owned();
+
+    wait_for_held_request_state(&agent_access, &request_doc_id, "completed").await;
+    let bodies = backend.observed_turn_completion_bodies();
+    assert!(
+        bodies
+            .iter()
+            .any(|body| body.to_string().contains("granted root content")),
+        "the immediately next request must execute read_file and observe the file content: {bodies:?}"
+    );
+
+    let _ = shutdown_tx.send(true);
+    nuclei::time::timeout(STARTUP_DEADLOCK_GUARD, handle)
+        .await
+        .expect("agent task should join")
+        .expect("agent run should return ok");
+}
+
+#[nuclei::test]
 async fn run_agent_fails_when_every_agent_names_a_missing_plugin() {
     let (fixture, node_did, _endpoint) = missing_plugin_node("all-missing-plugin").await;
     let tools_id = format!("{}:tools", fixture.agent.did());
@@ -1420,7 +1706,7 @@ async fn startup_tool_admission_cascade_follows_the_lean_model() {
         let tool_runtime = gents_tools::surface::ToolRuntimeContext::new_with_node_did(
             agent.node.clone(),
             agent.mcp_pool.clone(),
-            gents_tools::mcp::health::ServiceHealthMap::new(),
+            gents_session::mcp::health::ServiceHealthMap::new(),
             agent.local_hostname.clone(),
             agent.local_subnet.clone(),
             node_did.clone(),

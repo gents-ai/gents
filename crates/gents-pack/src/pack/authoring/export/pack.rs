@@ -276,7 +276,7 @@ pub async fn export_pack(
     for collection in &closure.collections {
         schemas.insert(
             collection.clone(),
-            super::schema::collection_sdl(access, collection).await?,
+            gents_store::schema::export::collection_sdl(access, collection).await?,
         );
     }
     let plan = Plan {

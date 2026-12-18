@@ -132,8 +132,6 @@ async fn request_show_expanded_view_surfaces_background_tools_and_child_lineage(
             "debug",
             "request",
             "show",
-            "--graphql",
-            &graphql,
             "--output",
             "json",
             &parent_request_id,

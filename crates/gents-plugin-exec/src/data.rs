@@ -647,7 +647,7 @@ impl Session {
         query: &DataQuery,
         max_output_bytes: usize,
     ) -> Result<Vec<Map<String, Value>>> {
-        use gents_tools::builtin::defra_query::{
+        use gents_session::defra_tools::defra_query::{
             build_paged_query, CollectionScope, DefraQueryParams,
         };
         let data = &self.declaration;
@@ -704,7 +704,7 @@ impl Session {
                     |txn| {
                         let (filter, text) = (&filter, &text);
                         Box::pin(async move {
-                            gents_tools::builtin::defra_query::validate_filter(
+                            gents_session::defra_tools::defra_query::validate_filter(
                                 txn,
                                 collection,
                                 filter,
@@ -722,7 +722,7 @@ impl Session {
                     .transact_readonly("plugin_data_calls.query", |txn| {
                         let (filter, text) = (&filter, &text);
                         Box::pin(async move {
-                            gents_tools::builtin::defra_query::validate_filter(
+                            gents_session::defra_tools::defra_query::validate_filter(
                                 txn,
                                 collection,
                                 filter,

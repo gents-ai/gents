@@ -6,4 +6,4 @@ export type DesktopClientSnapshot = { bootstrap: DesktopBootstrapSummary, client
 /**
  * What this client start set aside before opening, for the repair banner.
  */
-repairNote?: string | null, };
+repairNote?: string | null, warnings?: Array<string>, };

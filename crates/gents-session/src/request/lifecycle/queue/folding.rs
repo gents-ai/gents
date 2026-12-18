@@ -77,6 +77,7 @@ pub(crate) fn folded_request_doc_id(key: &str) -> Option<&str> {
 }
 
 #[derive(Debug, Clone)]
+#[cfg(feature = "embedded-node")]
 pub struct FoldedConsumption {
     pub(crate) folded_request_doc_id: String,
     pub(crate) head_request_id: String,
@@ -92,6 +93,7 @@ pub struct FoldedConsumption {
     verified: bool,
 }
 
+#[cfg(feature = "embedded-node")]
 impl FoldedConsumption {
     pub(crate) fn for_key(
         head: &AgentRequest,
@@ -177,6 +179,7 @@ fn folds_into(
         && input.has_authored_input(row.content.as_deref().unwrap_or_default())
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn fold_candidates(
     node: &std::sync::Arc<EmbeddedNode>,
     head: &AgentRequest,
@@ -203,6 +206,7 @@ pub async fn fold_candidates(
         .collect()
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn select_fold_in_claim_txn(
     txn: &ConfigApplyTxn<'_>,
     head: &AgentRequest,
@@ -212,12 +216,12 @@ pub(crate) async fn select_fold_in_claim_txn(
     if admitted.is_empty() || !heads_user_turn(head) {
         return Ok(Vec::new());
     }
-    let rows: Vec<AgentRequestRow> =
-        super::intake::pending_rows_in_txn(txn, &head.node_did, &head.session_id)
-            .await?
-            .into_iter()
-            .filter(|row| row.doc_id.as_deref() != Some(head.doc_id.as_str()))
-            .collect();
+    let (rows, unreadable) =
+        super::intake::pending_queue_in_txn(txn, &head.node_did, &head.session_id).await?;
+    let rows: Vec<AgentRequestRow> = rows
+        .into_iter()
+        .filter(|row| row.doc_id.as_deref() != Some(head.doc_id.as_str()))
+        .collect();
     let mut doc_ids = vec![head.doc_id.clone()];
     for row in &rows {
         doc_ids.push(
@@ -226,6 +230,7 @@ pub(crate) async fn select_fold_in_claim_txn(
                 .context("pending AgentRequest row is missing _docID")?,
         );
     }
+    doc_ids.extend(unreadable);
     let order =
         crate::request::lifecycle::arrival_order::request_arrival_order(txn, &doc_ids).await?;
     let Some(head_position) = order.iter().position(|doc| doc == &head.doc_id) else {
@@ -260,13 +265,14 @@ pub(crate) async fn select_fold_in_claim_txn(
     Ok(selected)
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn consume_folded_in_txn(
     txn: &ConfigApplyTxn<'_>,
     consumption: &FoldedConsumption,
     published_at: &str,
     expected: &gents_protocol::message::Message,
 ) -> Result<()> {
-    let rows = super::intake::pending_rows_in_txn(
+    let (rows, unreadable) = super::intake::pending_queue_in_txn(
         txn,
         &consumption.head.node_did,
         &consumption.head.session_id,
@@ -280,6 +286,7 @@ pub(crate) async fn consume_folded_in_txn(
                 .context("pending input lacks physical identity")
         })
         .collect::<Result<Vec<_>>>()?;
+    ids.extend(unreadable);
     if consumption.selected_at_claim {
         ids.push(consumption.head_doc_id.clone());
     }
@@ -301,10 +308,11 @@ pub(crate) async fn consume_folded_in_txn(
     } else {
         let ordered = order
             .iter()
-            .filter_map(|id| {
+            .map(|id| {
                 rows.iter()
                     .find(|row| row.doc_id.as_ref() == Some(id))
                     .cloned()
+                    .unwrap_or_else(|| super::intake::unreadable_marker(id.clone()))
             })
             .collect::<Vec<_>>();
         super::intake::boundary_candidate(&ordered)
@@ -408,6 +416,7 @@ pub(crate) async fn consume_folded_in_txn(
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn ensure_folded_consumed_in_txn(
     txn: &ConfigApplyTxn<'_>,
     consumption: &FoldedConsumption,

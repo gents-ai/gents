@@ -1,15 +1,18 @@
 use super::*;
-use crate::call::lifecycle::completion_delivery::{owes_completion_delivery, CompletionDelivery};
 use gents_protocol::background_completion::{
-    background_completion_notification_message_key, BACKGROUND_COMPLETION_WAKE_PROMPT,
+    background_completion_notification_message_key, owes_completion_delivery, CompletionDelivery,
+    BACKGROUND_COMPLETION_WAKE_PROMPT,
+};
+use gents_protocol::rendering::{
+    replay_tool_completion_presentation, tool_completion_presentation,
 };
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::request::lifecycle::queue::BackgroundCompletionNotification;
-use gents_tools::rendering::{replay_tool_completion_presentation, tool_completion_presentation};
 
 pub(super) struct SideEffects {
     pub(super) wake_request_id: Option<String>,
     pub(super) created_wake: bool,
+    pub(super) settled_without_wake_reason: Option<String>,
 }
 
 /// A background tool call's completion as its parent request is told: the
@@ -113,7 +116,7 @@ async fn append_with_parent(
                 tool_name,
             )
             .await
-            .min(gents_tools::rendering::NOTIFICATION_SUMMARY_BYTES);
+            .min(gents_protocol::rendering::NOTIFICATION_SUMMARY_BYTES);
             tool_completion_presentation(&tool_call_id, tool_name, status, result, reason, budget)
         }
     };
@@ -140,11 +143,17 @@ async fn append_with_parent(
         tool_call_doc_id,
     )
     .await?;
-    mark_background_tool_completion_side_effects_done(access, tool_call_doc_id).await?;
+    mark_background_tool_completion_side_effects_done(
+        access,
+        tool_call_doc_id,
+        effects.settled_without_wake_reason.as_deref(),
+    )
+    .await?;
     tracing::debug!(
         parent_session_id, parent_request_id, tool_call_doc_id,
         wake_request_id = ?effects.wake_request_id,
         created_wake = effects.created_wake,
+        settled_without_wake_reason = ?effects.settled_without_wake_reason,
         "persisted background completion side effects"
     );
     Ok(())
@@ -238,6 +247,7 @@ async fn ensure_notification_delivery(
     Ok(SideEffects {
         wake_request_id: enqueued.request.map(|request| request.request_id),
         created_wake: enqueued.created_request,
+        settled_without_wake_reason: enqueued.settled_without_wake_reason,
     })
 }
 
@@ -270,6 +280,7 @@ async fn mark_background_tool_notification_delivered(
 async fn mark_background_tool_completion_side_effects_done(
     access: &gents_store::config_client::ConfigAccess,
     tool_call_doc_id: &str,
+    settled_without_wake_reason: Option<&str>,
 ) -> Result<()> {
     use gents_protocol::document_query::{
         fields::agent_tool_call as fields, Filter, Query, Selection,
@@ -299,7 +310,7 @@ async fn mark_background_tool_completion_side_effects_done(
         .unwrap_or_default();
     if matches!(
         CompletionDelivery::parse(status),
-        Some(CompletionDelivery::Delivered)
+        Some(CompletionDelivery::Delivered | CompletionDelivery::SettledWithoutWake { .. })
     ) {
         return Ok(());
     }
@@ -316,7 +327,11 @@ async fn mark_background_tool_completion_side_effects_done(
     }
     let escaped_doc_id = escape_graphql_string(doc_id);
     let escaped_status = escape_graphql_string(status);
-    let delivered = CompletionDelivery::Delivered.render();
+    let target_status = match settled_without_wake_reason {
+        Some(reason) => CompletionDelivery::SettledWithoutWake { reason }.render(),
+        None => CompletionDelivery::Delivered.render(),
+    };
+    let escaped_target = escape_graphql_string(&target_status);
     let datetime_fields = agent_tool_call_datetime_update_fragment(access, doc_id, &[]).await?;
     let mutation = format!(
         r#"mutation {{
@@ -325,7 +340,7 @@ async fn mark_background_tool_completion_side_effects_done(
                     _docID: {{ _eq: "{escaped_doc_id}" }},
                     status: {{ _eq: "{escaped_status}" }}
                 }},
-                input: {{ status: "{delivered}"{datetime_fields} }}
+                input: {{ status: "{escaped_target}"{datetime_fields} }}
             ) {{ _docID }}
         }}"#
     );

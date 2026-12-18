@@ -22,7 +22,13 @@ async fn canonical_manage_document_saves_refresh_store() -> Result<()> {
     ))
     .await;
     runtime.publish_node(serde_json::json!({})).await;
-    gents_desktop_bridge::client_test_support::connect_runtime(&runtime, &core).await;
+    gents_desktop_bridge::client_test_support::connect_runtime_endpoint(
+        runtime.node_did(),
+        runtime.graphql(),
+        runtime.home_path(),
+        &core,
+    )
+    .await;
     let node_did = runtime.node_did();
 
     let node: Node = serde_json::from_value(json!({

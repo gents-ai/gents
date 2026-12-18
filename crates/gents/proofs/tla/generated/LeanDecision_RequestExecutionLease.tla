@@ -10,6 +10,20 @@ providerEofIsFailure_table ==
 providerEofIsFailure(saw_explicit_final) ==
   providerEofIsFailure_table[<<saw_explicit_final>>]
 
+\* Lean `RequestExecutionLease.renewalAttemptDisposition`.
+renewalAttemptDisposition_table ==
+  (((<<"committed", FALSE>> :> "wait_until_due"
+     @@ <<"committed", TRUE>> :> "wait_until_due")
+    @@ (<<"skipped", FALSE>> :> "revoke_owner"
+        @@ <<"skipped", TRUE>> :> "wait_until_due"))
+   @@ ((<<"transient_error", FALSE>> :> "revoke_owner"
+        @@ <<"transient_error", TRUE>> :> "retry_soon")
+       @@ (<<"lost", FALSE>> :> "revoke_owner"
+           @@ <<"lost", TRUE>> :> "revoke_owner")))
+
+renewalAttemptDisposition(result, before_deadline) ==
+  renewalAttemptDisposition_table[<<result, before_deadline>>]
+
 \* Lean `RequestExecutionLease.retryWakeDispatches`.
 retryWakeDispatches_table ==
   (((<<FALSE, FALSE, FALSE>> :> FALSE

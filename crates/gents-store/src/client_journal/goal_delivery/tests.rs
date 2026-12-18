@@ -116,9 +116,12 @@ impl Facts {
                 "workspaceUri":"file:///workspace", "version":7, "unsaved":true,
                 "range":null, "content":"captured before the lost reply\n"
             }))?];
-            request.input.attachments = vec![serde_json::from_value(json!({
-                "name": "capture.png", "mediaType": "image/png", "data": "aW1hZ2U="
-            }))?];
+            let image = gents_protocol::request_input::RequestAttachment {
+                name: "capture.png".into(),
+                media_type: "image/png".into(),
+                data: "aW1hZ2U=".into(),
+            };
+            request.input.attachments = vec![image.freeze()?.reference().clone()];
             request.admission.signature = self.nodes[&node_id]
                 .sign(&request.signing_payload())
                 .await?;
@@ -178,8 +181,10 @@ impl Facts {
             .map(|(hash, _)| hash.clone())
             .unwrap_or_else(|| {
                 format!(
-                    "sha256:{:x}",
-                    Sha256::digest(format!("foreign-{abstract_digest}").as_bytes())
+                    "sha256:{}",
+                    hex::encode(Sha256::digest(
+                        format!("foreign-{abstract_digest}").as_bytes()
+                    ))
                 )
             });
         self.digests.insert(hash.clone(), abstract_digest);

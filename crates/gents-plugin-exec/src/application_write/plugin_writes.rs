@@ -69,7 +69,7 @@ async fn apply_one(
     let collection = write.collection.as_str();
     // Admission requires a doc_id for update and delete.
     let filter = || {
-        gents_tools::builtin::defra_query::render::render_filter(
+        gents_session::defra_tools::defra_query::render::render_filter(
             &json!({"_docID": {"_eq": write.doc_id}}),
         )
     };
@@ -194,9 +194,11 @@ async fn input(txn: &ConfigApplyTxn<'_>, write: &DataWrite) -> Result<String> {
             .iter()
             .find(|f| &f.name == name)
             .with_context(|| format!("unknown field {name:?} in {collection}"))?;
-        let literal =
-            gents_tools::builtin::defra_write::field_literal(field.kind.graphql_type_name(), value)
-                .with_context(|| format!("invalid field `{name}`"))?;
+        let literal = gents_session::defra_tools::defra_write::field_literal(
+            field.kind.graphql_type_name(),
+            value,
+        )
+        .with_context(|| format!("invalid field `{name}`"))?;
         parts.push(format!("{name}: {literal}"));
     }
     Ok(parts.join(", "))
@@ -258,7 +260,7 @@ async fn resolve_conflict(
     let response = txn
         .execute(&format!(
             "{{ {collection}(filter: {}) {{ {} }} }}",
-            gents_tools::builtin::defra_query::render::render_filter(&Value::Object(filter))?,
+            gents_session::defra_tools::defra_query::render::render_filter(&Value::Object(filter))?,
             selection.into_iter().collect::<Vec<_>>().join(" ")
         ))
         .await?;

@@ -117,7 +117,7 @@
   },
   {
     "read": {
-      "path": "crates/gents-automation/src/goal/blocked_turn.rs",
+      "path": "crates/gents-observe/src/goal/blocked_turn.rs",
       "collection": "InferenceCall",
       "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, request_id: { _eq: \"$GENTS_request_id$\" }, call_state: { _eq: \"failed\" } }, order: [{ ended_at: DESC }, { attempt: DESC }], limit: 1"
     },
@@ -206,26 +206,34 @@
     "read": {
       "path": "crates/gents-session/src/request/lifecycle/claim.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: { $GENTS_scope$, request_doc_id: { _ne: null }, message_key: { _ge: \"background-completion-notification:\", _lt: \"background-completion-notification;\" }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+      "arguments": "filter: { $GENTS_scope$, request_doc_id: { _ne: null }, message_key: { _ge: \"$GENTS_key_ge$\", _lt: \"$GENTS_key_lt$\" }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
     },
     "bindings": [
       {
         "scope": "@session",
+        "key_ge": "background-completion-notification:",
+        "key_lt": "background-completion-notification;",
         "seek": "",
         "limit": "65"
       },
       {
         "scope": "@session",
+        "key_ge": "background-completion-notification:",
+        "key_lt": "background-completion-notification;",
         "seek": ", _docID: { _nin: [\"probe\"] }",
         "limit": "65"
       },
       {
         "scope": "@session-absent",
+        "key_ge": "background-completion-notification:",
+        "key_lt": "background-completion-notification;",
         "seek": "",
         "limit": "65"
       },
       {
         "scope": "@session-absent",
+        "key_ge": "background-completion-notification:",
+        "key_lt": "background-completion-notification;",
         "seek": ", _docID: { _nin: [\"probe\"] }",
         "limit": "65"
       }
@@ -816,7 +824,7 @@
   },
   {
     "read": {
-      "path": "crates/gents-automation/src/triggers/engine/durable.rs",
+      "path": "crates/gents-observe/src/triggers/engine/durable.rs",
       "collection": "TriggerFire",
       "arguments": "filter: { owner_did: { _eq: \"$GENTS_owner$\" }, trigger_id: { _eq: \"$GENTS_trigger$\" }, actor_did: { _eq: \"$GENTS_actor$\" } }, order: { fire_sequence: DESC }, limit: 1"
     },
@@ -1126,7 +1134,7 @@
   },
   {
     "read": {
-      "path": "crates/gents-toolcalls/src/background/job/view.rs",
+      "path": "crates/gents-observe/src/job_view/view.rs",
       "collection": "AgentToolCall",
       "arguments": "filter: { has_job_pin: { _eq: true }$GENTS_scope_filter$$GENTS_lifecycle_filter$$GENTS_seek_filter$ }, order: [{ started_at: DESC }, { _docID: DESC }], limit: $GENTS_query_limit$"
     },
@@ -1192,7 +1200,7 @@
   },
   {
     "read": {
-      "path": "crates/gents-automation/src/triggers/engine/durable/recovery.rs",
+      "path": "crates/gents-observe/src/triggers/engine/durable/recovery.rs",
       "collection": "TriggerFire",
       "arguments": "filter: { owner_did: { _eq: \"$GENTS_escaped_owner$\" }, emit_outcome: { _eq: true }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
     },

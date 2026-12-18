@@ -251,21 +251,6 @@ pub(super) async fn install_with_runtime_workspace(
                 .iter()
                 .any(|tag| tag == gents_tools::builtin::self_config::ENGINEER_AGENT_TAG)
     });
-    access
-        .transact_write("eval.trial.provision_selected_agent", |txn| {
-            let node_did = &node_did;
-            let agent_did = &agent_did;
-            Box::pin(async move {
-                if engineer {
-                    gents_documents::provision_admin_engineer(txn, node_did, agent_did).await
-                } else {
-                    gents_documents::grant_selected_self_configuration(txn, node_did, agent_did)
-                        .await
-                }
-            })
-        })
-        .await
-        .context("provisioning the selected trial Agent")?;
     apply(
         &access,
         "eval.trial.select_agent",
@@ -277,13 +262,34 @@ pub(super) async fn install_with_runtime_workspace(
         )])?,
     )
     .await?;
-    // The selected Agent is the trial node's default Agent
-    // (`Recipient.defaultAgent`), which holds the relationship-management set
-    // that projects a new Agent's baseline when it creates one.
-    gents_store::identity::GrantSet::for_recipient(gents_store::identity::Recipient::DefaultAgent)
+    if engineer {
+        gents_documents::provision_default_admin_engineer(
+            &access,
+            &schema_access,
+            &node_did,
+            &agent_did,
+        )
+        .await
+        .context("provisioning the selected trial Engineer")?;
+    } else {
+        access
+            .transact_write("eval.trial.provision_selected_agent", |txn| {
+                let node_did = &node_did;
+                let agent_did = &agent_did;
+                Box::pin(async move {
+                    gents_documents::grant_selected_self_configuration(txn, node_did, agent_did)
+                        .await
+                })
+            })
+            .await
+            .context("provisioning the selected trial Agent")?;
+        gents_store::identity::GrantSet::for_recipient(
+            gents_store::identity::Recipient::DefaultAgent,
+        )
         .grant_direct(&schema_access, &::identity::Did::new(&agent_did)?)
         .await
         .context("granting the selected trial Agent policy delegation")?;
+    }
     let root_readers = config
         .agents
         .iter()
@@ -640,7 +646,7 @@ async fn install_workspace_root(
     let root = workspace
         .to_str()
         .with_context(|| format!("{} is not UTF-8", workspace.display()))?;
-    gents_tools::surface::set_workspace_root_with_readers(
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
         access,
         node_did,
         root,
