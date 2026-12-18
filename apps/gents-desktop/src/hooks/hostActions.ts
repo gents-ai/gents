@@ -2,6 +2,16 @@ import type {
   AllowedFolderAccess,
   DefaultPackApproval,
   DesktopApiAdapter,
+  EvalBatchLaunchBridgeRequest,
+  EvalCancelBridgeRequest,
+  EvalCaseDetailBridgeRequest,
+  EvalCatalogBridgeRequest,
+  EvalLaunchBridgeRequest,
+  EvalRunDetailBridgeRequest,
+  EvalRunWatchBridgeRequest,
+  EvalRunWatchEvent,
+  EvalRunsListBridgeRequest,
+  EvalTrialDetailBridgeRequest,
   PackEditedChoice,
   PackInstallRequest,
   PackWireRequest,
@@ -64,6 +74,54 @@ export function createHostActions({ api }: { api: DesktopApiAdapter }) {
     },
     listUxDataSurfaces: (request: UxDataSurfacesRequest) =>
       api.listUxDataSurfaces(request),
+    evalCatalog: (request: EvalCatalogBridgeRequest) => {
+      if (!api.evalCatalog)
+        return Promise.reject(new Error("Eval operations are unavailable."));
+      return api.evalCatalog(request);
+    },
+    evalCaseDetail: (request: EvalCaseDetailBridgeRequest) => {
+      if (!api.evalCaseDetail)
+        return Promise.reject(new Error("Eval operations are unavailable."));
+      return api.evalCaseDetail(request);
+    },
+    evalLaunch: (request: EvalLaunchBridgeRequest) => {
+      if (!api.evalLaunch)
+        return Promise.reject(new Error("Eval operations are unavailable."));
+      return api.evalLaunch(request);
+    },
+    evalLaunchBatch: (request: EvalBatchLaunchBridgeRequest) => {
+      if (!api.evalLaunchBatch)
+        return Promise.reject(new Error("Eval operations are unavailable."));
+      return api.evalLaunchBatch(request);
+    },
+    evalCancel: (request: EvalCancelBridgeRequest) => {
+      if (!api.evalCancel)
+        return Promise.reject(new Error("Eval operations are unavailable."));
+      return api.evalCancel(request);
+    },
+    evalListRuns: (request: EvalRunsListBridgeRequest) => {
+      if (!api.evalListRuns)
+        return Promise.reject(new Error("Eval operations are unavailable."));
+      return api.evalListRuns(request);
+    },
+    evalRunDetail: (request: EvalRunDetailBridgeRequest) => {
+      if (!api.evalRunDetail)
+        return Promise.reject(new Error("Eval operations are unavailable."));
+      return api.evalRunDetail(request);
+    },
+    evalTrialDetail: (request: EvalTrialDetailBridgeRequest) => {
+      if (!api.evalTrialDetail)
+        return Promise.reject(new Error("Eval operations are unavailable."));
+      return api.evalTrialDetail(request);
+    },
+    watchEvalRun: (
+      request: EvalRunWatchBridgeRequest,
+      listener: (event: EvalRunWatchEvent) => void,
+    ) => {
+      if (!api.watchEvalRun)
+        return Promise.reject(new Error("Eval stream updates are unavailable."));
+      return api.watchEvalRun(request, listener);
+    },
     async openExternalUrl(url: string) {
       if (inNativeShell() && api.openExternalUrl) {
         try {

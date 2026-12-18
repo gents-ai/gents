@@ -208,6 +208,7 @@ export interface SandboxHostOptions {
   css?: string | null;
   listing?: string;
   dataNodeDid?: string | null;
+  capabilities?: readonly string[];
   declared?: UxDeclaredContributions;
   /** what the shell keeps its storage under; its id when absent */
   scope?: string;
@@ -246,6 +247,10 @@ export class SandboxHost {
   private readonly watches = new Map<
     string,
     { node: string; cancelled: boolean; stop?: () => void }
+  >();
+  private readonly evalWatches = new Map<
+    string,
+    { node: string; cancelled: boolean; completed: boolean; stop?: () => void }
   >();
   private dataNodeAvailable: boolean | null = null;
   private loadedMeta: LoadedPlugin | null = null;
@@ -286,6 +291,24 @@ export class SandboxHost {
     );
   }
 
+  private closeEvalWatch(id: string, reason?: string): void {
+    const watch = this.evalWatches.get(id);
+    if (!watch) return;
+    this.evalWatches.delete(id);
+    watch.cancelled = true;
+    try {
+      watch.stop?.();
+    } catch (error) {
+      console.error(
+        `[ux-plugins] ${this.options.pluginId}: eval watch cleanup failed`,
+        error,
+      );
+    }
+    this.post(
+      reason ? { t: "eval-watch-closed", id, reason } : { t: "eval-watch-closed", id },
+    );
+  }
+
   /** A fixed data source outlives a selection change. A temporarily empty
       selection also keeps watches on nodes the desktop still knows. */
   selectionChanged(
@@ -303,6 +326,20 @@ export class SandboxHost {
           id,
           this.options.dataNodeDid !== undefined
             ? "this app’s data node is unavailable"
+            : undefined,
+        );
+      }
+    }
+    for (const [id, watch] of this.evalWatches) {
+      const gone =
+        this.options.dataNodeDid === undefined && node
+          ? watch.node !== node
+          : knownNodes !== null && !knownNodes.includes(watch.node);
+      if (gone) {
+        this.closeEvalWatch(
+          id,
+          this.options.dataNodeDid !== undefined
+            ? "this app’s node is unavailable"
             : undefined,
         );
       }
@@ -380,6 +417,9 @@ export class SandboxHost {
         ),
         shell: snapshot(host),
         dataNodeDid: this.options.dataNodeDid,
+        capabilities: this.options.capabilities
+          ? [...this.options.capabilities]
+          : undefined,
         appearance: currentAppearance(),
       });
     });
@@ -419,6 +459,7 @@ export class SandboxHost {
 
   dispose(): void {
     for (const id of this.watches.keys()) this.closeWatch(id);
+    for (const id of this.evalWatches.keys()) this.closeEvalWatch(id);
     for (const off of this.offEvents.splice(0)) off();
     for (const dispose of this.disposersByHandle.values()) {
       try {
@@ -740,6 +781,124 @@ export class SandboxHost {
         }
         case "data.unwatch":
           this.closeWatch(String(args[0]));
+          return reply(undefined);
+        case "eval.catalog":
+          if (!ctx.eval)
+            throw new Error('this page does not declare the "eval" capability');
+          return reply(await ctx.eval.catalog());
+        case "eval.caseDetail":
+          if (!ctx.eval)
+            throw new Error('this page does not declare the "eval" capability');
+          return reply(await ctx.eval.caseDetail(String(args[0]), String(args[1])));
+        case "eval.launch":
+          if (!ctx.eval)
+            throw new Error('this page does not declare the "eval" capability');
+          return reply(
+            await ctx.eval.launch(
+              args[0] as Parameters<NonNullable<UxContext["eval"]>["launch"]>[0],
+            ),
+          );
+        case "eval.launchBatch":
+          if (!ctx.eval)
+            throw new Error('this page does not declare the "eval" capability');
+          return reply(
+            await ctx.eval.launchBatch(
+              args[0] as Parameters<NonNullable<UxContext["eval"]>["launchBatch"]>[0],
+            ),
+          );
+        case "eval.cancel":
+          if (!ctx.eval)
+            throw new Error('this page does not declare the "eval" capability');
+          return reply(await ctx.eval.cancel(String(args[0])));
+        case "eval.listRuns":
+          if (!ctx.eval)
+            throw new Error('this page does not declare the "eval" capability');
+          return reply(await ctx.eval.listRuns());
+        case "eval.runDetail":
+          if (!ctx.eval)
+            throw new Error('this page does not declare the "eval" capability');
+          return reply(await ctx.eval.runDetail(String(args[0])));
+        case "eval.streamRun": {
+          if (!ctx.eval)
+            throw new Error('this page does not declare the "eval" capability');
+          const watchId = args[0];
+          if (
+            typeof watchId !== "string" ||
+            !watchId ||
+            watchId.length > 128 ||
+            this.evalWatches.has(watchId)
+          ) {
+            throw new Error("invalid eval watch id");
+          }
+          const node = ctx.eval.nodeDid;
+          if (!node) throw new Error("no node is selected for eval operations");
+          const watch = {
+            node,
+            cancelled: false,
+            completed: false,
+            stop: undefined as (() => void) | undefined,
+          };
+          this.evalWatches.set(watchId, watch);
+          try {
+            const stop = await ctx.eval.streamRun(String(args[1]), (event) => {
+              if (
+                !watch.cancelled &&
+                !watch.completed &&
+                this.evalWatches.get(watchId) === watch
+              ) {
+                this.post({ t: "eval-watch", id: watchId, value: event });
+                if (event.kind === "complete" || event.kind === "error") {
+                  watch.completed = true;
+                  this.evalWatches.delete(watchId);
+                  try {
+                    watch.stop?.();
+                  } catch (error) {
+                    console.error(
+                      `[ux-plugins] ${this.options.pluginId}: eval watch cleanup failed`,
+                      error,
+                    );
+                  }
+                  this.post({ t: "eval-watch-closed", id: watchId });
+                }
+              }
+            });
+            if (watch.completed) {
+              stop();
+              return reply(undefined);
+            }
+            if (watch.cancelled) {
+              stop();
+              throw new Error("eval watch closed");
+            }
+            watch.stop = stop;
+          } catch (error) {
+            this.closeEvalWatch(watchId);
+            throw error;
+          }
+          return reply(undefined);
+        }
+        case "eval.unstreamRun":
+          this.closeEvalWatch(String(args[0]));
+          return reply(undefined);
+        case "eval.trialDetail":
+          if (!ctx.eval)
+            throw new Error('this page does not declare the "eval" capability');
+          return reply(await ctx.eval.trialDetail(String(args[0]), String(args[1])));
+        case "eval.openTrialTab":
+          if (!ctx.eval)
+            throw new Error('this page does not declare the "eval" capability');
+          await ctx.eval.openTrialTab(
+            args[0] as Parameters<NonNullable<UxContext["eval"]>["openTrialTab"]>[0],
+          );
+          return reply(undefined);
+        case "eval.openTrialTabs":
+          if (!ctx.eval)
+            throw new Error('this page does not declare the "eval" capability');
+          await ctx.eval.openTrialTabs(
+            (Array.isArray(args[0]) ? args[0] : []) as Parameters<
+              NonNullable<UxContext["eval"]>["openTrialTabs"]
+            >[0],
+          );
           return reply(undefined);
       }
     } catch (error) {

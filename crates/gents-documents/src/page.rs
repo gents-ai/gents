@@ -21,6 +21,28 @@ pub const PAGE_CAPABILITY_EVAL: &str = "eval";
 
 pub const PAGE_CAPABILITIES: &[&str] = &[PAGE_CAPABILITY_EVAL];
 
+/// Lean `PluginJob.pageCapabilityAllowed`: a page may access a host capability
+/// port (such as `"eval"`) only when it declares that capability and is enabled.
+pub fn page_capability_allowed(declared: bool, enabled: bool) -> bool {
+    declared && enabled
+}
+
+/// Lean `PluginJob.pageEvalMutationAllowed`: a page may perform an eval
+/// mutation only when it declares `"eval"`, is enabled, the action originates
+/// from a user gesture, and when targeting a `node_oauth` backend the trusted
+/// shell obtained explicit operator confirmation.
+pub fn page_eval_mutation_allowed(
+    declared: bool,
+    enabled: bool,
+    user_gesture: bool,
+    confirmed_oauth: bool,
+    uses_node_oauth: bool,
+) -> bool {
+    page_capability_allowed(declared, enabled)
+        && user_gesture
+        && (!uses_node_oauth || confirmed_oauth)
+}
+
 pub fn validate_page_capabilities(what: &str, name: &str, capabilities: &[String]) -> Result<()> {
     let mut seen = BTreeSet::new();
     for capability in capabilities {

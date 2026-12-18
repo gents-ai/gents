@@ -52,6 +52,8 @@ attribute [conformance_function]
   Recovery.CausedTerminal.settledState
   PluginJob.pageLoadable
   PluginJob.pageDataCallAllowed
+  PluginJob.pageCapabilityAllowed
+  PluginJob.pageEvalMutationAllowed
 
 namespace Background.ProcessControl
 deriving instance Lean.ToJson for StopAction

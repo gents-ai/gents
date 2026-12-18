@@ -21,6 +21,8 @@ export interface ActivateOptions {
   /** the runtime listing id (`page/<page_id>`), for data calls */
   listing?: string;
   dataNodeDid?: string | null;
+  /** host capabilities declared on the page document (e.g. `["eval"]`) */
+  capabilities?: readonly string[];
   declared?: UxDeclaredContributions;
   /** a root-level cap: false ships the plugin opt-in whatever it says */
   defaultEnabled?: boolean;
@@ -111,6 +113,7 @@ export function activateUxPlugin(
           declared: options.declared,
           listing: options.listing,
           dataNodeDid: options.dataNodeDid,
+          capabilities: options.capabilities,
           name: record.name,
           notifier: notifierKey(record),
           notifications: plugin.notifications,

@@ -499,6 +499,18 @@ export const SDK_ENTRIES: Readonly<Record<string, SdkEntry>> = {
     example:
       "const add = useWrite(ctx, 'board', 'add_task'); await add.write({ title })",
   },
+  useEvalCatalog: {
+    section: SECTIONS.hooks,
+    signature:
+      "useEvalCatalog(ctx, opts?). Requires capabilities: ['eval']. Returns { data, error, loading, updatedAt, refresh }; opts: { enabled, intervalMs }.",
+    example: "const catalog = useEvalCatalog(ctx)",
+  },
+  useEvalRun: {
+    section: SECTIONS.hooks,
+    signature:
+      "useEvalRun(ctx, runId, opts?). Requires capabilities: ['eval']. Returns { data, error, loading, stream, streamError, updatedAt, refresh }; opts: { enabled, live }.",
+    example: "const run = useEvalRun(ctx, activeRunId)",
+  },
   cn: {
     section: SECTIONS.helpers,
     signature: "cn(...classNames) -> string",

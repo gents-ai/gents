@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-desktop-eval-run-watch"
+description = "Enables the desktop_eval_run_watch command without any pre-configured scope."
+commands.allow = ["desktop_eval_run_watch"]
+
+[[permission]]
+identifier = "deny-desktop-eval-run-watch"
+description = "Denies the desktop_eval_run_watch command without any pre-configured scope."
+commands.deny = ["desktop_eval_run_watch"]

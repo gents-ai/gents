@@ -19,6 +19,10 @@ export type Surface = {
   routes?: readonly string[];
   render: ComponentType<SurfaceContext>;
   badge?: (fleet: FleetState, sessionId: string | null) => SurfaceBadge | null;
+  /** dynamic per-item tabs (e.g. eval trial watches): omitted from the "+"
+      panel picker and cleaned up when closed */
+  ephemeral?: boolean;
+  onClose?: () => void;
 };
 
 /** A count by a tab's title. `label` says what it counts, for its hint and

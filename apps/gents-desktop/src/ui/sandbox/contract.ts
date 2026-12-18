@@ -6,6 +6,20 @@
    (a nav row, a header action, a directive chip) are data the shell draws;
    a page or a section is a render function that draws inside the frame. */
 import type { ReactNode } from "react";
+import type {
+  EvalBatchLaunchReceipt,
+  EvalCancelReceipt,
+  EvalCaseDetailResponse,
+  EvalCatalogResponse,
+  EvalLaunchCellRequest,
+  EvalLaunchReceipt,
+  EvalLaunchScope,
+  EvalRunDetailResponse,
+  EvalRunWatchEvent,
+  EvalRunsListResponse,
+  EvalSplitParam,
+  EvalTrialDetailResponse,
+} from "@source-inc/gents-desktop-client";
 import type { Route } from "@/lib/router";
 import type { Contribution } from "@/contrib/types";
 
@@ -142,6 +156,62 @@ export interface UxNotifyRequest {
 export type UxNotifyOutcome =
   { status: "sent"; via: "system" | "app" } | { status: "blocked" };
 
+/** Request to launch a single eval run on the active connected node. */
+export interface UxEvalLaunchInput {
+  run_id?: string | null;
+  definition_id: string;
+  split: EvalSplitParam;
+  case_ids?: string[] | null;
+  cells: EvalLaunchCellRequest[];
+  scope?: EvalLaunchScope;
+  trials_per_case?: number;
+  concurrency?: number;
+  seed_base?: number;
+}
+
+/** Request to launch a multi-suite eval batch on the active connected node. */
+export interface UxEvalLaunchBatchInput {
+  batch_id: string;
+  runs: UxEvalLaunchInput[];
+}
+
+/** Descriptor for opening a trial in a native Desktop tab backed by Session View. */
+export interface UxEvalOpenTrialTabRequest {
+  runId: string;
+  trialId: string;
+  caseId?: string;
+  definitionId?: string;
+  cellId?: string;
+  title?: string;
+}
+
+/** Capability-gated eval port (`Page.capabilities: ["eval"]`) targeting the
+    active connected node. Absent on pages that do not declare `"eval"`. */
+export interface UxEval {
+  /** The node this page's eval calls target. */
+  readonly nodeDid: string | null;
+  catalog: () => Promise<EvalCatalogResponse>;
+  caseDetail: (definitionId: string, caseId: string) => Promise<EvalCaseDetailResponse>;
+  /** Requires an explicit user gesture; prompts natively when targeting node_oauth. */
+  launch: (request: UxEvalLaunchInput) => Promise<EvalLaunchReceipt>;
+  /** Requires an explicit user gesture; prompts natively when targeting node_oauth. */
+  launchBatch: (request: UxEvalLaunchBatchInput) => Promise<EvalBatchLaunchReceipt>;
+  /** Requires an explicit user gesture. */
+  cancel: (runId: string) => Promise<EvalCancelReceipt>;
+  listRuns: () => Promise<EvalRunsListResponse>;
+  runDetail: (runId: string) => Promise<EvalRunDetailResponse>;
+  /** Subscribe to live SSE snapshots for `runId`; returns a disposer. */
+  streamRun: (
+    runId: string,
+    listener: (event: EvalRunWatchEvent) => void,
+  ) => Promise<() => void>;
+  trialDetail: (runId: string, trialId: string) => Promise<EvalTrialDetailResponse>;
+  /** Open one trial in a native Desktop tab backed by Session View (requires a user gesture). */
+  openTrialTab: (trial: UxEvalOpenTrialTabRequest) => Promise<void>;
+  /** Fan out trials into native Desktop tabs (requires a user gesture; capped at 8 total open tabs). */
+  openTrialTabs: (trials: UxEvalOpenTrialTabRequest[]) => Promise<void>;
+}
+
 export interface UxContext {
   /** the resolved source tag, `'plugin:<id>'` */
   readonly source: string;
@@ -171,6 +241,8 @@ export interface UxContext {
   storage: UxStorage;
   os: UxOs;
   data: UxData;
+  /** Present only when the Page declares `"eval"` in `capabilities` and is enabled. */
+  eval?: UxEval;
 }
 
 export interface GentsUxPlugin {

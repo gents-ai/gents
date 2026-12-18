@@ -110,6 +110,8 @@ Contribution areas:
 Data hooks:
 - `useQuery(ctx, surface, tool, options?) -> { data, error, loading, updatedAt, refresh }`
 - `useWrite(ctx, surface, tool) -> { write(args), pending, error }`
+- `useEvalCatalog(ctx, opts?)`
+- `useEvalRun(ctx, runId, opts?)`
 
 Helpers:
 - `cn(...classNames) -> string`
@@ -527,6 +529,18 @@ useQuery(ctx, surface, tool, options?) -> { data, error, loading, updatedAt, ref
 useWrite(ctx, surface, tool) -> { write(args), pending, error }
 
 `const add = useWrite(ctx, 'board', 'add_task'); await add.write({ title })`
+
+### useEvalCatalog
+
+useEvalCatalog(ctx, opts?). Requires capabilities: ['eval']. Returns { data, error, loading, updatedAt, refresh }; opts: { enabled, intervalMs }.
+
+`const catalog = useEvalCatalog(ctx)`
+
+### useEvalRun
+
+useEvalRun(ctx, runId, opts?). Requires capabilities: ['eval']. Returns { data, error, loading, stream, streamError, updatedAt, refresh }; opts: { enabled, live }.
+
+`const run = useEvalRun(ctx, activeRunId)`
 
 ### cn
 

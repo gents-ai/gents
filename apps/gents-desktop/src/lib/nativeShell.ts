@@ -207,6 +207,51 @@ export async function confirmPluginMessage(
   });
 }
 
+export interface EvalOAuthConfirmProfile {
+  profileId: string;
+  displayName?: string | null;
+  providerKind?: string | null;
+  modelName: string;
+  authKind?: string | null;
+  oauthAccountsReady: number;
+}
+
+export interface EvalOAuthConfirmDetail {
+  plugin: string;
+  nodeLabel: string;
+  profiles: readonly EvalOAuthConfirmProfile[];
+  runCount: number;
+  magnitude: string;
+}
+
+export async function confirmEvalOAuthLaunch(
+  detail: EvalOAuthConfirmDetail,
+): Promise<boolean> {
+  const lines = detail.profiles.map((profile) => {
+    const label = profile.displayName || profile.profileId;
+    const provider = profile.providerKind ? `${profile.providerKind} · ` : "";
+    const accounts =
+      profile.oauthAccountsReady === 1
+        ? "1 OAuth account"
+        : `${profile.oauthAccountsReady} OAuth accounts`;
+    return `• ${label} (${provider}${profile.modelName}, ${accounts})`;
+  });
+  const runPhrase =
+    detail.runCount === 1 ? "an evaluation run" : `${detail.runCount} evaluation runs`;
+  const message =
+    `${detail.plugin} wants to launch ${runPhrase} on ${detail.nodeLabel} using subscription OAuth credentials:\n\n` +
+    `Scope: ${detail.magnitude}\n\n` +
+    `${lines.join("\n")}\n\n` +
+    `This will spend usage from those signed-in provider accounts. Continue?`;
+  if (!inNativeShell()) return window.confirm(message);
+  const { confirm } = await import("@tauri-apps/plugin-dialog");
+  return confirm(message, {
+    title: "Confirm OAuth eval launch",
+    okLabel: "Launch eval",
+    cancelLabel: "Cancel",
+  });
+}
+
 export async function pickDirectory(options: {
   defaultPath?: string | null;
   title?: string;

@@ -19,7 +19,7 @@ export function dockView(
     .filter((s): s is Surface => s !== undefined && inScope(s, routeName));
   const active = tabs.find((s) => s.id === dock.active) ?? tabs[0] ?? null;
   const available = placed.filter(
-    (s) => inScope(s, routeName) && !dock.tabs.includes(s.id),
+    (s) => !s.ephemeral && inScope(s, routeName) && !dock.tabs.includes(s.id),
   );
   const shown = dock.open && (active !== null || available.length > 0);
   return { tabs, active, shown, available };
