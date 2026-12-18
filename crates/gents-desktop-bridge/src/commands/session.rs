@@ -3,6 +3,7 @@ use crate::snapshot::{
     load_session_live_reads, SessionReadInputs,
 };
 use crate::types::{DesktopSessionSnapshot, SessionRowsView, SessionRowsWindow};
+use gents_observe::client_projection::observe::RuntimeConnectionStatus;
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
 
@@ -14,7 +15,7 @@ pub async fn session_snapshot(
     timeline_limit: Option<usize>,
 ) -> Result<Option<DesktopSessionSnapshot>, BridgeError> {
     let started = std::time::Instant::now();
-    let node_did = Some(resolve_session_node(&session_id, node_did)?);
+    let node_did = Some(resolve_session_node(core.as_ref(), &session_id, node_did)?);
     let mut request_id = request_id;
 
     let transcript_started = std::time::Instant::now();
@@ -269,17 +270,125 @@ pub async fn session_snapshot(
     Ok(snapshot)
 }
 
-/// The node a session read names. A session is read only through its own
-/// node's connection, so a read that names no node is refused rather than
-/// looked up across nodes.
+/// The node that lists a session, from the caller or the stores this client
+/// already observes. A session is read only through that node's connection;
+/// the lookup only names its owner.
 pub(crate) fn resolve_session_node(
+    core: &crate::client_runtime::ClientRuntime,
     session_id: &str,
     node_did: Option<String>,
 ) -> Result<String, BridgeError> {
-    node_did
+    if let Some(node_did) = node_did
         .map(|node_did| node_did.trim().to_owned())
         .filter(|node_did| !node_did.is_empty())
-        .ok_or_else(|| BridgeError::untyped(format!("session {session_id} names no node")))
+    {
+        return Ok(node_did);
+    }
+
+    let mut owners = known_session_owners(core.stores(), session_id);
+
+    let mut known = core
+        .runtime_connections()
+        .into_iter()
+        .map(|connection| KnownSessionNode {
+            status: core.stores().runtime_connection(&connection.node_did),
+            node_did: connection.node_did,
+        })
+        .collect::<Vec<_>>();
+    for node_did in core.stores().node_dids() {
+        if !known.iter().any(|node| node.node_did == node_did) {
+            known.push(KnownSessionNode {
+                status: core.stores().runtime_connection(&node_did),
+                node_did,
+            });
+        }
+    }
+    known.sort_by(|left, right| left.node_did.cmp(&right.node_did));
+    resolve_known_session_node(session_id, &mut owners, &known)
+}
+
+fn known_session_owners(
+    stores: &gents_observe::client_projection::observe::ObservedStores,
+    session_id: &str,
+) -> Vec<String> {
+    stores
+        .node_dids()
+        .into_iter()
+        .filter(|node_did| {
+            stores
+                .snapshot(node_did)
+                .sessions
+                .iter()
+                .any(|session| session.session_id == session_id)
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct KnownSessionNode {
+    node_did: String,
+    status: Option<RuntimeConnectionStatus>,
+}
+
+fn resolve_known_session_node(
+    session_id: &str,
+    owners: &mut Vec<String>,
+    known: &[KnownSessionNode],
+) -> Result<String, BridgeError> {
+    owners.sort();
+    owners.dedup();
+    if owners.len() > 1 {
+        return Err(BridgeError::new(
+            BridgeErrorCode::InvalidArgument,
+            format!(
+                "session {session_id} is listed on multiple known nodes ({}); name the node",
+                owners.join(", ")
+            ),
+        ));
+    }
+    if let Some(owner) = owners.first() {
+        return Ok(owner.clone());
+    }
+
+    let refused = known
+        .iter()
+        .filter(|node| node.status == Some(RuntimeConnectionStatus::Refused))
+        .map(|node| node.node_did.as_str())
+        .collect::<Vec<_>>();
+    if !refused.is_empty() {
+        return Err(BridgeError::new(
+            BridgeErrorCode::PermissionDenied,
+            format!(
+                "session {session_id} may be on {}, but access from this client was denied",
+                refused.join(", ")
+            ),
+        ));
+    }
+
+    let pending = known
+        .iter()
+        .filter(|node| {
+            !matches!(
+                node.status,
+                Some(RuntimeConnectionStatus::Connected | RuntimeConnectionStatus::Refused)
+            )
+        })
+        .map(|node| node.node_did.as_str())
+        .collect::<Vec<_>>();
+    if !pending.is_empty() {
+        return Err(BridgeError::new(
+            BridgeErrorCode::ProjectionPending,
+            format!(
+                "session {session_id} is not loaded yet; waiting for {}",
+                pending.join(", ")
+            ),
+        ));
+    }
+
+    Err(BridgeError::new(
+        BridgeErrorCode::NotFound,
+        format!("session {session_id} was not found on any known node"),
+    ))
 }
 
 struct TranscriptReadScope {
@@ -392,7 +501,7 @@ pub async fn session_rows(
     limit: Option<usize>,
 ) -> Result<SessionRowsView, BridgeError> {
     use gents_observe::client_projection::query::TranscriptWindow;
-    let node_did = resolve_session_node(&session_id, node_did)?;
+    let node_did = resolve_session_node(core.as_ref(), &session_id, node_did)?;
     let empty = |unreadable: Option<String>| SessionRowsView {
         session_id: session_id.clone(),
         node_did: Some(node_did.clone()),
@@ -616,5 +725,95 @@ mod snapshot_goal_tests {
                 crate::types::SessionGoalState::NoReadableSession { .. }
             ))
         ));
+    }
+}
+
+#[cfg(test)]
+mod session_node_lookup_tests {
+    use super::*;
+
+    fn session(node_did: &str, session_id: &str) -> gents_protocol::session::AgentSession {
+        gents_protocol::session::AgentSession {
+            session_id: session_id.into(),
+            node_did: node_did.into(),
+            requester_did: Some("did:key:person".into()),
+            agent_did: "did:key:agent".into(),
+            created_at: "2026-12-18T00:00:00Z".into(),
+            closed_at: None,
+            archived_at: None,
+            archive_revision: 0,
+            stopped_at: None,
+            title: None,
+            tags: Vec::new(),
+            provenance: None,
+            observation: None,
+        }
+    }
+
+    fn node(node_did: &str, status: RuntimeConnectionStatus) -> KnownSessionNode {
+        KnownSessionNode {
+            node_did: node_did.into(),
+            status: Some(status),
+        }
+    }
+
+    #[test]
+    fn a_listed_session_names_its_owning_node() {
+        let stores = gents_observe::client_projection::observe::ObservedStores::new();
+        let mut rows = gents_observe::client_projection::store::ClientStore::default();
+        rows.sessions.push(session("did:key:node-b", "chat"));
+        stores.insert_for_test("did:key:node-b", rows);
+
+        assert_eq!(
+            known_session_owners(stores.as_ref(), "chat"),
+            vec!["did:key:node-b"]
+        );
+    }
+
+    #[test]
+    fn owners_are_returned_without_cross_node_reads() {
+        let mut owners = vec!["did:key:node-b".into()];
+        let known = [
+            node("did:key:node-a", RuntimeConnectionStatus::Connected),
+            node("did:key:node-b", RuntimeConnectionStatus::Connected),
+        ];
+        assert_eq!(
+            resolve_known_session_node("chat", &mut owners, &known).unwrap(),
+            "did:key:node-b"
+        );
+    }
+
+    #[test]
+    fn missing_and_unauthorized_are_distinct() {
+        let known = [node("did:key:node", RuntimeConnectionStatus::Connected)];
+        let missing = resolve_known_session_node("chat", &mut Vec::new(), &known)
+            .expect_err("no known node lists the session");
+        assert_eq!(missing.code, BridgeErrorCode::NotFound);
+
+        let refused = [node("did:key:node", RuntimeConnectionStatus::Refused)];
+        let denied = resolve_known_session_node("chat", &mut Vec::new(), &refused)
+            .expect_err("the node refused the lookup");
+        assert_eq!(denied.code, BridgeErrorCode::PermissionDenied);
+    }
+
+    #[test]
+    fn a_node_still_connecting_is_not_reported_missing() {
+        let known = [node("did:key:node", RuntimeConnectionStatus::Connecting)];
+        let pending = resolve_known_session_node("chat", &mut Vec::new(), &known)
+            .expect_err("the node has not loaded its sessions");
+        assert_eq!(pending.code, BridgeErrorCode::ProjectionPending);
+    }
+
+    #[test]
+    fn a_session_listed_twice_requires_an_explicit_node() {
+        let mut owners = vec!["did:key:node-b".into(), "did:key:node-a".into()];
+        let known = [
+            node("did:key:node-a", RuntimeConnectionStatus::Connected),
+            node("did:key:node-b", RuntimeConnectionStatus::Connected),
+        ];
+        let ambiguous = resolve_known_session_node("chat", &mut owners, &known)
+            .expect_err("two node owners are ambiguous");
+        assert_eq!(ambiguous.code, BridgeErrorCode::InvalidArgument);
+        assert!(ambiguous.message.contains("did:key:node-a, did:key:node-b"));
     }
 }
