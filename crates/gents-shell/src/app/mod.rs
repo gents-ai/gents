@@ -1,3 +1,4 @@
+pub mod bang;
 pub mod changes;
 pub mod fields;
 pub mod form;
@@ -255,6 +256,8 @@ pub struct App {
     /// The request of each send answered `Accepted` whose turn has not started.
     accepted: Vec<String>,
     next_tab: u64,
+    /// The id the next `!` command runs as, unique for the process.
+    next_run: u64,
     quit: bool,
 }
 
@@ -397,6 +400,7 @@ impl App {
             unanswered: Vec::new(),
             accepted: Vec::new(),
             next_tab: 0,
+            next_run: 0,
             quit: false,
         };
         app.push_tab(Tab::new_session());
@@ -473,7 +477,7 @@ impl App {
                 self.start_failed(tab, NOT_SENT.into());
                 self.stop_working(tab);
                 if let Some(tab) = self.tabs.iter_mut().find(|shown| shown.id == tab) {
-                    let input = &mut tab.input;
+                    let input = tab.draft();
                     if !input.is_empty() {
                         while input.step(true) {}
                         input.edit(Action::End);
@@ -625,6 +629,13 @@ impl App {
             Update::WorkingTree(tree) => self.set_working_tree(tree),
             Update::Menu { menu, rows } => self.set_menu(menu, rows),
             Update::Ask { title, rows } => self.ask(title, rows),
+            Update::ShellOutput { id, bytes } => self.shell_output(id, &bytes),
+            Update::ShellEnded {
+                id,
+                cwd,
+                end,
+                duration_ms,
+            } => self.shell_ended(id, cwd, end, duration_ms),
             update @ (Update::Setup(_)
             | Update::SignInUrl { .. }
             | Update::SignedIn(_)
@@ -756,6 +767,7 @@ impl App {
         );
         next.stashed.insert(old.did.clone(), left);
         next.next_tab = self.next_tab;
+        next.next_run = self.next_run;
         next.tabs.clear();
         match next.stashed.remove(&node.did) {
             Some((tabs, active, sent)) => {
@@ -835,6 +847,7 @@ impl App {
         let untouched = active.session.as_deref() == Some(session)
             && self.mode == Mode::Input
             && active.input.is_empty()
+            && active.shell.is_none()
             && self.search.is_none()
             && self.slash.is_none()
             && self.layers.is_empty();
@@ -1212,7 +1225,7 @@ impl App {
                 }
                 let tab = &mut self.tabs[self.active];
                 tab.input.paste_message(text);
-                let starts_with_slash = tab.input.text().starts_with('/');
+                let starts_with_slash = tab.shell.is_none() && tab.input.text().starts_with('/');
                 let agent = tab.agent_id.clone();
                 if !starts_with_slash {
                     self.slash = None;
@@ -1291,6 +1304,7 @@ impl App {
         self.keymap.set() == KeySet::Regular
             && self.ctx() == KeyCtx::Input
             && self.tabs[self.active].input.is_empty()
+            && !self.in_shell()
     }
 
     fn act(&mut self, action: Action) {
@@ -1324,6 +1338,8 @@ impl App {
                 self.start_answer();
                 self.edit(action);
             }
+            Action::Insert('!') if self.enters_shell() => self.enter_shell(),
+            Action::Backspace if self.leaves_shell() => self.leave_shell(),
             Action::Insert(_)
             | Action::Backspace
             | Action::Delete
@@ -1339,6 +1355,7 @@ impl App {
             Action::Submit if self.ctx() == KeyCtx::SearchLine => self.submit_search(),
             Action::Submit if self.in_running() => self.activate_running(),
             Action::Submit if self.saves_edit() => self.save_edit(),
+            Action::Submit if self.runs_shell() => self.run_shell(),
             Action::Next if self.in_running() => self.step_running(true),
             Action::Prev if self.in_running() => self.step_running(false),
             Action::Next if self.can_step_line(true) => {
@@ -1458,7 +1475,9 @@ impl App {
         let tab = &mut self.tabs[self.active];
         tab.input.edit(action);
         let input = &tab.input;
-        if matches!(action, Action::Insert(_)) && input.text() == "/" {
+        if tab.shell.is_some() {
+            self.slash = None;
+        } else if matches!(action, Action::Insert(_)) && input.text() == "/" {
             let agent = tab.agent_id.clone();
             self.open_slash(agent);
         } else if !input.text().starts_with('/') {
@@ -1569,7 +1588,7 @@ impl App {
     /// Tab on the welcome's empty box.
     pub(crate) fn switches_agent(&self) -> bool {
         let input = self.focus == Pane::Agent && self.ctx() == KeyCtx::Input;
-        input && self.on_welcome() && self.tabs[self.active].input.is_empty()
+        input && self.on_welcome() && self.tabs[self.active].input.is_empty() && !self.in_shell()
     }
 
     /// The tab's agent becomes the next one that can run.
@@ -1614,6 +1633,8 @@ impl App {
                 if tab.starting {
                     self.notice = Some(STARTING.to_string());
                 } else {
+                    self.drop_runs(tab.id);
+                    let tab = &self.tabs[self.active];
                     self.tabs[self.active] = Tab {
                         id: tab.id,
                         agent: tab.agent.clone(),
@@ -1723,6 +1744,8 @@ impl App {
             self.close_subagent();
         } else if self.listed_entry().is_some() {
             self.focus_pane(Pane::Agent);
+        } else if self.leaves_shell() {
+            self.leave_shell();
         } else if self.focus == Pane::Agent && self.note_held() {
             self.focus_pane(Pane::Panel);
         } else if self.keymap.set() == KeySet::Vim && self.mode == Mode::Input {
@@ -1755,6 +1778,7 @@ impl App {
             || (self.focus == Pane::Sidebar && sidebar)
             || self.listed_entry().is_some()
             || (self.focus == Pane::Agent && agent)
+            || self.leaves_shell()
             || (self.keymap.set() == KeySet::Vim && self.mode == Mode::Input);
         !open && self.turn_runs()
     }
@@ -1880,6 +1904,10 @@ impl App {
 
     fn interrupt(&mut self) {
         let searching = self.ctx() == KeyCtx::SearchLine;
+        // A running `!` command stops before the box clears: the box may hold another's badge.
+        if self.layers.is_empty() && !searching && self.stop_shells() {
+            return;
+        }
         let was_empty = match (self.layers.last_mut(), self.search.as_mut()) {
             (Some(top), _) => std::mem::take(&mut top.filter).is_empty(),
             (None, Some(search)) if searching => std::mem::take(&mut search.query).is_empty(),

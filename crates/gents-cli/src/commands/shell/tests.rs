@@ -993,6 +993,7 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         work,
         home,
         tree: launch.tree,
+        groups: Default::default(),
     };
     let source = nuclei::spawn(async move {
         let mut intended = intended;

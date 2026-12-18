@@ -38,7 +38,10 @@ impl App {
     /// Up and Down on the box's first or last line walk your sent messages, never the
     /// conversation.
     pub(super) fn walks(&self) -> bool {
-        self.ctx() == KeyCtx::Input && self.focus == Pane::Agent && self.slash.is_none()
+        self.ctx() == KeyCtx::Input
+            && self.focus == Pane::Agent
+            && self.slash.is_none()
+            && !self.in_shell()
     }
 
     /// To the next older or newer message while the box holds the recalled one as it was, and
