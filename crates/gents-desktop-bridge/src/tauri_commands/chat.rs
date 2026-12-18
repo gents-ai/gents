@@ -207,7 +207,8 @@ pub async fn desktop_session_reload(
     let Some(core) = current_core(&state) else {
         return Err(BridgeError::untyped("desktop client is not running"));
     };
-    let node_did = crate::commands::session::resolve_session_node(&session_id, node_did)?;
+    let node_did =
+        crate::commands::session::resolve_session_node(core.as_ref(), &session_id, node_did)?;
     run_bridge_on_edge(async move {
         core.reload_session(&session_id, &node_did)
             .await
@@ -225,6 +226,7 @@ pub async fn desktop_session_live_delta(
         return Ok(None);
     };
     let node_did = crate::commands::session::resolve_session_node(
+        core.as_ref(),
         &request.session_id,
         request.node_did.clone(),
     )?;
