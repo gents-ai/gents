@@ -49,7 +49,7 @@ async fn list_tools_after_transport_failure(
                             Ok(ListToolsResult::default())
                         })
                     }),
-                    call_tool_fn: Box::new(|_params| {
+                    call_tool_fn: Box::new(|_params, _headers| {
                         Box::pin(async {
                             Err(McpCallFailure::new(
                                 McpCallFailureClass::ProtocolOrToolError,
@@ -107,7 +107,7 @@ async fn call_tool_after_transport_failure(
                 last_used: super::fresh_last_used(),
                 resume_policy: SessionResumePolicy::detached(&service_id),
                 list_tools_fn: Box::new(|| Box::pin(async { Ok(ListToolsResult::default()) })),
-                call_tool_fn: Box::new(move |_params| {
+                call_tool_fn: Box::new(move |_params, _headers| {
                     let calls = Arc::clone(&calls_for_fn);
                     Box::pin(async move {
                         calls.fetch_add(1, Ordering::SeqCst);
@@ -193,6 +193,179 @@ async fn streamable_http_opt_in_sends_node_did_header() {
             .all(|request| request.node_did_header.as_deref() == Some(node_did)),
         "opt-in MCP calls must send {NODE_DID_HEADER}: {requests:?}"
     );
+}
+
+#[nuclei::test]
+async fn streamable_http_signed_call_identity_headers_verify_with_the_node_key() {
+    use crate::mcp::identity_headers::{
+        call_signing_payload, McpCallIdentity, MCP_AGENT_DID_HEADER, MCP_IDENTITY_SIGNATURE_HEADER,
+        MCP_IDENTITY_SIGNATURE_VERSION, MCP_IDENTITY_SIGNATURE_VERSION_HEADER, MCP_NODE_DID_HEADER,
+        MCP_REQUEST_ID_HEADER,
+    };
+
+    let (endpoint, requests) = spawn_header_capture_mcp_server().await;
+    let node: Arc<dyn gents_store::identity::NodeIdentity> =
+        Arc::new(gents_store::identity::KeyIdentity::generate().unwrap());
+    let pool = McpPool::new().with_node_identity(Arc::clone(&node));
+    let identity = McpCallIdentity {
+        request_id: "request-42".to_string(),
+        agent_did: "did:key:z6MkSignedAgent".to_string(),
+    };
+
+    pool.call_tool_with_options(
+        "identity-service",
+        &endpoint,
+        "echo",
+        serde_json::json!({}),
+        McpCallOptions {
+            node_did: None,
+            connect_timeout: MCP_CONNECT_TIMEOUT,
+            retry_policy: McpCallRetryPolicy::default(),
+            identity: Some(identity.clone()),
+        },
+    )
+    .await
+    .expect("mock MCP call should succeed");
+
+    let signature = {
+        let requests = requests.lock().expect("captures lock");
+        let call = requests
+            .iter()
+            .find(|request| request.method == "tools/call")
+            .unwrap_or_else(|| panic!("expected a tools/call request, got {requests:?}"));
+        assert_eq!(
+            call.headers.get(MCP_REQUEST_ID_HEADER).map(String::as_str),
+            Some(identity.request_id.as_str())
+        );
+        assert_eq!(
+            call.headers.get(MCP_AGENT_DID_HEADER).map(String::as_str),
+            Some(identity.agent_did.as_str())
+        );
+        assert_eq!(
+            call.headers.get(MCP_NODE_DID_HEADER).map(String::as_str),
+            Some(node.did())
+        );
+        assert_eq!(
+            call.headers
+                .get(MCP_IDENTITY_SIGNATURE_VERSION_HEADER)
+                .map(String::as_str),
+            Some(MCP_IDENTITY_SIGNATURE_VERSION)
+        );
+        decode_hex(
+            call.headers
+                .get(MCP_IDENTITY_SIGNATURE_HEADER)
+                .expect("signed call identity header"),
+        )
+    };
+    let payload = call_signing_payload(node.did(), &identity.request_id, &identity.agent_did)
+        .expect("signing payload");
+    assert!(
+        node.verify(node.did(), &payload, &signature)
+            .await
+            .expect("verify signature"),
+        "the node key must verify the call identity the proxy receives"
+    );
+}
+
+#[nuclei::test]
+async fn streamable_http_signed_call_identity_reuses_connection_across_list_and_calls() {
+    use crate::mcp::identity_headers::{
+        call_signing_payload, McpCallIdentity, MCP_AGENT_DID_HEADER, MCP_IDENTITY_SIGNATURE_HEADER,
+        MCP_NODE_DID_HEADER, MCP_REQUEST_ID_HEADER,
+    };
+
+    let (endpoint, requests) = spawn_header_capture_mcp_server().await;
+    let node: Arc<dyn gents_store::identity::NodeIdentity> =
+        Arc::new(gents_store::identity::KeyIdentity::generate().unwrap());
+    let pool = McpPool::new().with_node_identity(Arc::clone(&node));
+
+    pool.list_tools("reuse-service", &endpoint)
+        .await
+        .expect("list_tools should succeed");
+
+    let first_identity = McpCallIdentity {
+        request_id: "request-1".to_string(),
+        agent_did: "did:key:z6MkAgentOne".to_string(),
+    };
+    let second_identity = McpCallIdentity {
+        request_id: "request-2".to_string(),
+        agent_did: "did:key:z6MkAgentTwo".to_string(),
+    };
+    for identity in [&first_identity, &second_identity] {
+        pool.call_tool_with_options(
+            "reuse-service",
+            &endpoint,
+            "echo",
+            serde_json::json!({}),
+            McpCallOptions {
+                node_did: None,
+                connect_timeout: MCP_CONNECT_TIMEOUT,
+                retry_policy: McpCallRetryPolicy::default(),
+                identity: Some(identity.clone()),
+            },
+        )
+        .await
+        .expect("signed call should succeed");
+    }
+
+    let (initialize_count, list_has_identity, captured_calls) = {
+        let requests = requests.lock().expect("captures lock");
+        let initialize_count = requests
+            .iter()
+            .filter(|request| request.method == "initialize")
+            .count();
+        let list_has_identity = requests
+            .iter()
+            .filter(|request| request.method == "tools/list")
+            .any(|request| request.headers.contains_key(MCP_IDENTITY_SIGNATURE_HEADER));
+        let captured_calls: Vec<_> = requests
+            .iter()
+            .filter(|request| request.method == "tools/call")
+            .map(|request| request.headers.clone())
+            .collect();
+        (initialize_count, list_has_identity, captured_calls)
+    };
+
+    assert_eq!(
+        initialize_count, 1,
+        "list_tools and signed calls with different identities must reuse one MCP connection"
+    );
+    assert!(
+        !list_has_identity,
+        "tools/list must not carry per-call identity headers"
+    );
+    assert_eq!(captured_calls.len(), 2);
+
+    for (headers, identity) in captured_calls
+        .iter()
+        .zip([&first_identity, &second_identity])
+    {
+        assert_eq!(
+            headers.get(MCP_REQUEST_ID_HEADER).map(String::as_str),
+            Some(identity.request_id.as_str())
+        );
+        assert_eq!(
+            headers.get(MCP_AGENT_DID_HEADER).map(String::as_str),
+            Some(identity.agent_did.as_str())
+        );
+        assert_eq!(
+            headers.get(MCP_NODE_DID_HEADER).map(String::as_str),
+            Some(node.did())
+        );
+        let signature = decode_hex(
+            headers
+                .get(MCP_IDENTITY_SIGNATURE_HEADER)
+                .expect("signed call identity header"),
+        );
+        let payload = call_signing_payload(node.did(), &identity.request_id, &identity.agent_did)
+            .expect("signing payload");
+        assert!(
+            node.verify(node.did(), &payload, &signature)
+                .await
+                .expect("verify signature"),
+            "each reused-connection call must carry its own valid signature"
+        );
+    }
 }
 
 #[nuclei::test]
@@ -350,6 +523,7 @@ pub(crate) struct CapturedMcpHttpRequest {
     pub(crate) method: String,
     pub(crate) node_did_header: Option<String>,
     traceparent_header: Option<String>,
+    headers: RapidHashMap<String, String>,
 }
 
 pub(crate) async fn spawn_header_capture_mcp_server(
@@ -385,6 +559,7 @@ async fn spawn_http_server(
                         method: request.method,
                         node_did_header: request.node_did_header,
                         traceparent_header: request.traceparent_header,
+                        headers: request.headers,
                     });
                 let _ = stream.write_all(response.as_bytes()).await;
             })
@@ -536,6 +711,7 @@ struct ParsedMcpHttpRequest {
     traceparent_header: Option<String>,
     http_method: String,
     session_id_header: Option<String>,
+    headers: RapidHashMap<String, String>,
 }
 
 async fn read_mcp_http_request(stream: &mut TcpStream) -> std::io::Result<ParsedMcpHttpRequest> {
@@ -553,6 +729,14 @@ async fn read_mcp_http_request(stream: &mut TcpStream) -> std::io::Result<Parsed
     };
 
     let headers = String::from_utf8_lossy(&buf[..header_end]);
+    let request_headers = headers
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            Some((name.trim().to_ascii_lowercase(), value.trim().to_string()))
+        })
+        .collect();
     let http_method = headers
         .lines()
         .next()
@@ -609,7 +793,27 @@ async fn read_mcp_http_request(stream: &mut TcpStream) -> std::io::Result<Parsed
         traceparent_header,
         http_method,
         session_id_header,
+        headers: request_headers,
     })
+}
+
+fn decode_hex(value: &str) -> Vec<u8> {
+    fn digit(byte: u8) -> u8 {
+        match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            _ => panic!("not a lowercase hex digit: {byte}"),
+        }
+    }
+    let (chunks, remainder) = value.as_bytes().as_chunks::<2>();
+    assert!(
+        remainder.is_empty(),
+        "hex string must have even length: {value}"
+    );
+    chunks
+        .iter()
+        .map(|[high, low]| digit(*high) * 16 + digit(*low))
+        .collect()
 }
 
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -726,7 +930,7 @@ async fn hung_connect_does_not_wedge_other_services() {
                 node_did_header: node_did,
                 trace_context_headers: trace_headers,
                 list_tools_fn: Box::new(|| Box::pin(async { Ok(ListToolsResult::default()) })),
-                call_tool_fn: Box::new(|_params| {
+                call_tool_fn: Box::new(|_params, _headers| {
                     Box::pin(async {
                         Err(McpCallFailure::new(
                             McpCallFailureClass::ProtocolOrToolError,
@@ -792,7 +996,7 @@ fn counting_pool(
                 last_used: super::fresh_last_used(),
                 resume_policy,
                 list_tools_fn: Box::new(|| Box::pin(async { Ok(ListToolsResult::default()) })),
-                call_tool_fn: Box::new(|_params| {
+                call_tool_fn: Box::new(|_params, _headers| {
                     Box::pin(async {
                         Err(McpCallFailure::new(
                             McpCallFailureClass::ProtocolOrToolError,
@@ -992,7 +1196,7 @@ async fn healthy_service_concurrent_cold_connects_stay_benign() {
                 last_used: super::fresh_last_used(),
                 resume_policy: SessionResumePolicy::detached(&service_id),
                 list_tools_fn: Box::new(|| Box::pin(async { Ok(ListToolsResult::default()) })),
-                call_tool_fn: Box::new(|_params| {
+                call_tool_fn: Box::new(|_params, _headers| {
                     Box::pin(async {
                         Err(McpCallFailure::new(
                             McpCallFailureClass::ProtocolOrToolError,
@@ -1058,7 +1262,7 @@ async fn poison_recovery_preserves_list_tools_safe_read_retry() {
                         Ok(ListToolsResult::default())
                     })
                 }),
-                call_tool_fn: Box::new(|_params| {
+                call_tool_fn: Box::new(|_params, _headers| {
                     Box::pin(async {
                         Err(McpCallFailure::new(
                             McpCallFailureClass::ProtocolOrToolError,
@@ -1300,7 +1504,7 @@ async fn pinned_connection_cannot_be_rebound_between_admission_and_dispatch() {
             last_used: fresh_last_used(),
             resume_policy: SessionResumePolicy::detached(&service),
             list_tools_fn: Box::new(|| Box::pin(async { Ok(ListToolsResult::default()) })),
-            call_tool_fn: Box::new(move |_| {
+            call_tool_fn: Box::new(move |_, _| {
                 let result = result.clone();
                 Box::pin(async move {
                     Ok(CallToolResult::success(vec![
@@ -1330,7 +1534,11 @@ async fn pinned_connection_cannot_be_rebound_between_admission_and_dispatch() {
     .await
     .unwrap();
     let result = pool
-        .call_tool_once(&first, build_call_tool_params("run", serde_json::json!({})))
+        .call_tool_once(
+            &first,
+            build_call_tool_params("run", serde_json::json!({})),
+            RapidHashMap::new(),
+        )
         .await
         .unwrap();
     assert_eq!(result.content[0].as_text().unwrap(), "did:test:first");
@@ -1487,7 +1695,7 @@ async fn mcp_call_tool_retry_matches_lean_contract() {
                         list_tools_fn: Box::new(|| {
                             Box::pin(async { Ok(ListToolsResult::default()) })
                         }),
-                        call_tool_fn: Box::new(move |params| {
+                        call_tool_fn: Box::new(move |params, _headers| {
                             let call_attempts = Arc::clone(&call_attempts);
                             let seen_params = Arc::clone(&seen_params);
                             Box::pin(async move {
@@ -1519,6 +1727,7 @@ async fn mcp_call_tool_retry_matches_lean_contract() {
                     node_did: None,
                     connect_timeout: MCP_CONNECT_TIMEOUT,
                     retry_policy: policy,
+                    identity: None,
                 },
             )
             .await
@@ -1698,6 +1907,7 @@ async fn streamable_http_idempotent_call_recovers_after_dropped_connection_while
                 node_did: None,
                 connect_timeout: MCP_CONNECT_TIMEOUT,
                 retry_policy: McpCallRetryPolicy::for_metadata(McpToolRetryMetadata::Idempotent),
+                identity: None,
             },
         )
         .await

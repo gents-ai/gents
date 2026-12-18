@@ -335,7 +335,9 @@ impl Gents {
                 .then_with(|| left.agent.agent_did.cmp(&right.agent.agent_did))
         });
 
-        let mcp_pool = options.mcp_pool.unwrap_or_else(|| McpPool::for_node(&node));
+        let mcp_pool = options
+            .mcp_pool
+            .unwrap_or_else(|| McpPool::for_node(&node).with_node_identity(identity.clone()));
 
         Ok(Self {
             backend_admission,

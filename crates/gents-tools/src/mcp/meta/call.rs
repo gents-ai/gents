@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use crate::mcp::health::HealthStatus;
 use crate::mcp::pool::{McpCallOptions, McpCallRetryPolicy, McpToolRetryMetadata};
 use gents_loop::truncation::{truncate_text, TruncationLimits, TruncationMode};
+use gents_session::mcp::identity_headers::McpCallIdentity;
 
 use super::shared::{
     enforce_health_gate, extract_text, lookup_service, MetaToolContext, MetaToolError,
@@ -45,6 +46,16 @@ pub fn selected_tool_identity(tool_name: &str, args: &str) -> Option<(String, St
         return None;
     }
     Some((args.service_id, args.tool_name))
+}
+
+fn call_identity(context: &gents_loop::tool::ToolCallEnvelope) -> Option<McpCallIdentity> {
+    let runtime = context.runtime()?;
+    let request_id = runtime.request_id?.trim().to_owned();
+    let agent_did = runtime.agent_did?.trim().to_owned();
+    (!request_id.is_empty() && !agent_did.is_empty()).then_some(McpCallIdentity {
+        request_id,
+        agent_did,
+    })
 }
 
 impl Tool for CallToolTool {
@@ -168,6 +179,7 @@ impl Tool for CallToolTool {
                     node_did: outbound_node_did,
                     connect_timeout,
                     retry_policy: McpCallRetryPolicy::for_metadata(retry_metadata),
+                    identity: call_identity(context),
                 },
             ),
         )
@@ -398,6 +410,44 @@ mod tests {
     use crate::mcp::health::{HealthStatus, ServiceHealth, ServiceHealthMap};
     use crate::mcp::pool::McpPool;
     use gents_lean_vocab::families::contracts_tool_preflight as preflight;
+
+    #[test]
+    fn runtime_call_identity_comes_from_the_tool_envelope() {
+        fn context(
+            request_id: Option<&str>,
+            agent_did: Option<&str>,
+        ) -> gents_loop::tool::ToolCallEnvelope {
+            gents_loop::tool::ToolCallEnvelope::new(Some(
+                gents_loop::tool_call_lifecycle::runtime::CurrentToolRuntimeContext {
+                    deadline_at: None,
+                    cancellation_token: nuclei::sync::CancellationToken::new(),
+                    workspace_cwd: None,
+                    session_id: None,
+                    live_output: None,
+                    background: false,
+                    correlation: None,
+                    source_fields: Default::default(),
+                    requester_did: None,
+                    node_did: None,
+                    agent_did: agent_did.map(str::to_owned),
+                    request_id: request_id.map(str::to_owned),
+                },
+            ))
+        }
+
+        assert_eq!(
+            call_identity(&context(Some(" request-1 "), Some(" did:key:agent "))),
+            Some(McpCallIdentity {
+                request_id: "request-1".to_string(),
+                agent_did: "did:key:agent".to_string(),
+            })
+        );
+        assert_eq!(call_identity(&context(Some("request-1"), None)), None);
+        assert_eq!(
+            call_identity(&context(Some(" "), Some("did:key:agent"))),
+            None
+        );
+    }
 
     fn search_schema() -> Map<String, Value> {
         json!({

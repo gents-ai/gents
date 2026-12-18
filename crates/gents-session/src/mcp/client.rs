@@ -290,9 +290,19 @@ impl StreamableHttpClient {
         &self,
         params: CallToolRequestParams,
     ) -> Result<CallToolResult, McpClientError> {
+        self.call_tool_with_headers(params, &RapidHashMap::default())
+            .await
+    }
+
+    pub async fn call_tool_with_headers(
+        &self,
+        params: CallToolRequestParams,
+        extra_headers: &RapidHashMap<HeaderName, HeaderValue>,
+    ) -> Result<CallToolResult, McpClientError> {
         let params = serde_json::to_value(params)
             .map_err(|error| McpClientError::Protocol(error.to_string()))?;
-        self.rpc_call("tools/call", Some(params)).await
+        self.rpc_call_with_headers("tools/call", Some(params), extra_headers)
+            .await
     }
 
     /// Terminates the MCP session cleanly and stops any background SSE reader.
@@ -317,17 +327,32 @@ impl StreamableHttpClient {
     where
         T: DeserializeOwned,
     {
+        self.rpc_call_with_headers(method, params, &RapidHashMap::default())
+            .await
+    }
+
+    async fn rpc_call_with_headers<T>(
+        &self,
+        method: &str,
+        params: Option<serde_json::Value>,
+        extra_headers: &RapidHashMap<HeaderName, HeaderValue>,
+    ) -> Result<T, McpClientError>
+    where
+        T: DeserializeOwned,
+    {
         let id = RequestId::Number(self.shared.next_id.fetch_add(1, Ordering::Relaxed));
         let request = JsonRpcRequest::new(id.clone(), method, params);
-        let response = self
-            .shared
-            .apply_common_headers(
-                self.shared
-                    .http
-                    .post(&self.shared.uri)
-                    .header(header::ACCEPT, MCP_ACCEPT_HEADER)
-                    .json(&request),
-            )
+        let mut http_request = self.shared.apply_common_headers(
+            self.shared
+                .http
+                .post(&self.shared.uri)
+                .header(header::ACCEPT, MCP_ACCEPT_HEADER)
+                .json(&request),
+        );
+        for (name, value) in extra_headers {
+            http_request = http_request.header(name.clone(), value.clone());
+        }
+        let response = http_request
             .send()
             .await
             .map_err(McpClientError::from_net)?;

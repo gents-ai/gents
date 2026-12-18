@@ -1,6 +1,7 @@
 mod catalog;
 pub mod client;
 pub mod health;
+pub mod identity_headers;
 pub mod pool;
 pub mod probe;
 pub mod registry;

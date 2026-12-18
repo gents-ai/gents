@@ -261,9 +261,9 @@ impl GentsBuilder {
         });
 
         let plugin_node = node.clone();
-        let mcp_pool = self
-            .mcp_pool
-            .unwrap_or_else(|| McpPool::for_node(&plugin_node));
+        let mcp_pool = self.mcp_pool.unwrap_or_else(|| {
+            McpPool::for_node(&plugin_node).with_node_identity(identity.clone())
+        });
 
         Ok(Gents {
             backend_admission,
