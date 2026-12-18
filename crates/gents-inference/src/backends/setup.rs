@@ -453,11 +453,7 @@ pub fn provider_selection_for_backend(
         BackendProviderKind::OpenRouter => {
             (InferenceProviderId::OpenRouter, InferenceAuthMethod::ApiKey)
         }
-        BackendProviderKind::OpenAiCompatible
-            if endpoint
-                .trim_end_matches('/')
-                .eq_ignore_ascii_case(OPENAI_ENDPOINT) =>
-        {
+        BackendProviderKind::OpenAiCompatible if is_openai_api_endpoint(endpoint) => {
             (InferenceProviderId::OpenAi, InferenceAuthMethod::ApiKey)
         }
         BackendProviderKind::OpenAiCompatible if is_xai_api_endpoint(endpoint) => {
@@ -468,6 +464,11 @@ pub fn provider_selection_for_backend(
             InferenceAuthMethod::OptionalApiKey,
         ),
     }
+}
+
+pub fn is_openai_api_endpoint(endpoint: &str) -> bool {
+    gents_loop::openai_chat_wire::ChatDestination::for_base_url(endpoint)
+        == gents_loop::openai_chat_wire::ChatDestination::HostedOpenAi
 }
 
 pub fn is_xai_api_endpoint(endpoint: &str) -> bool {

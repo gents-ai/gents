@@ -16,16 +16,45 @@ def project (responses : Bool) (identity : Identity) : Identity :=
 
 /-- An OpenAI function-call item ID is an optional provider-issued handle,
 distinct from the call/result correlation ID. Foreign native tool-use IDs
-must not be presented as those handles. The Responses input contract permits
-omitting the item ID while requiring the call ID. -/
-def openAiItemId (id : String) : Option String :=
-  if id.startsWith "fc_" then some id else none
+must not be presented as those handles, and a provider-issued `fc_` handle
+must be omitted unless a reasoning item accompanies it in the same assistant
+message. External premise: OpenAI's Responses API rejects a provider-issued
+`fc_` function_call item without its required `rs_` reasoning item with HTTP
+400 while accepting the item without `id` (correlated by `call_id`). -/
+def openAiItemId (hasReasoning : Bool) (id : String) : Option String :=
+  if hasReasoning && id.startsWith "fc_" then some id else none
 
-theorem foreign_item_id_omitted (id : String) (foreign : id.startsWith "fc_" = false) :
-    openAiItemId id = none := by simp [openAiItemId, foreign]
+/-- An OpenAI assistant message item ID must be omitted unless a reasoning
+item accompanies it in the same assistant message (and empty IDs are omitted).
+External premise: OpenAI's Responses API rejects a provider-issued `msg_` item
+without its required `rs_` reasoning item with HTTP 400; omitting the stored ID
+lets the OpenAI dialect assign a synthetic `msg_gents_*` handle (and Codex omit
+`id`). -/
+def openAiAssistantMessageId (hasReasoning : Bool) (id : Option String) : Option String :=
+  if hasReasoning then id.filter (fun value => !value.isEmpty) else none
 
-theorem provider_item_id_preserved (id : String) (native : id.startsWith "fc_" = true) :
-    openAiItemId id = some id := by simp [openAiItemId, native]
+theorem foreign_item_id_omitted (hasReasoning : Bool) (id : String)
+    (foreign : id.startsWith "fc_" = false) :
+    openAiItemId hasReasoning id = none := by simp [openAiItemId, foreign]
+
+theorem item_id_without_reasoning_omitted (id : String) :
+    openAiItemId false id = none := by simp [openAiItemId]
+
+theorem provider_item_id_preserved_with_reasoning (id : String)
+    (native : id.startsWith "fc_" = true) :
+    openAiItemId true id = some id := by simp [openAiItemId, native]
+
+theorem assistant_message_id_without_reasoning_omitted (id : Option String) :
+    openAiAssistantMessageId false id = none := rfl
+
+theorem assistant_message_id_empty_omitted (hasReasoning : Bool) :
+    openAiAssistantMessageId hasReasoning (some "") = none := by
+  cases hasReasoning <;> rfl
+
+theorem assistant_message_id_preserved_with_reasoning (id : String)
+    (nonEmpty : id.isEmpty = false) :
+    openAiAssistantMessageId true (some id) = some id := by
+  simp [openAiAssistantMessageId, Option.filter, nonEmpty]
 
 theorem responses_call_id_present (identity : Identity) :
     (project true identity).callId.isSome = true := rfl

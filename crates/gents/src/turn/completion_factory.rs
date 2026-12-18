@@ -675,9 +675,11 @@ pub(crate) fn params_disable_reasoning(params: Option<&serde_json::Value>) -> bo
         })
 }
 
-/// xAI retains Responses requests by default, so an API-key backend at its
-/// endpoint asks for `store: false` plus encrypted reasoning to keep reasoning
-/// replayable without server state (`PromptAssembly.ResponsesStorage.storage`).
+/// xAI and OpenAI retain Responses requests by default, so API-key backends at
+/// those endpoints ask for `store: false` (`PromptAssembly.ResponsesStorage.storage`).
+/// xAI also requests encrypted reasoning unconditionally; OpenAI rejects that
+/// include on non-reasoning models, so the Responses codec adds it only when
+/// `reasoning` is set.
 fn provider_additional_params(
     kind: BackendProviderKind,
     wire: gents_loop::openai_wire::OpenAiWireApi,
@@ -691,6 +693,14 @@ fn provider_additional_params(
             Some(serde_json::json!({
                 "store": false,
                 "include": [gents_loop::provider_patches::ENCRYPTED_REASONING_INCLUDE],
+            }))
+        }
+        BackendProviderKind::OpenAiCompatible
+            if wire == gents_loop::openai_wire::OpenAiWireApi::Responses
+                && gents_inference::backends::setup::is_openai_api_endpoint(endpoint) =>
+        {
+            Some(serde_json::json!({
+                "store": false,
             }))
         }
         BackendProviderKind::OpenAiCompatible | BackendProviderKind::Vllm => None,

@@ -23,9 +23,11 @@ pub enum ResponsesDialect {
 }
 
 /// The OpenAI function-call item ID a stored tool-call ID may be presented as:
-/// only provider-issued `fc_` handles; a foreign native ID is omitted.
-pub fn openai_function_call_item_id(id: &str) -> Option<&str> {
-    id.starts_with("fc_").then_some(id)
+/// only provider-issued `fc_` handles paired with reasoning in the same
+/// assistant message; a foreign native ID or a handle without reasoning is
+/// omitted (`PromptAssembly.ToolCallIdentity.openAiItemId`).
+pub fn openai_function_call_item_id(id: &str, has_reasoning: bool) -> Option<&str> {
+    (has_reasoning && id.starts_with("fc_")).then_some(id)
 }
 
 /// The body of `request` for `model`, asking for an event stream.
@@ -65,7 +67,12 @@ pub fn request_body(
     if !tools.is_empty() {
         body.insert("tools".into(), Value::Array(tools));
     }
-    params::write(&mut body, extra.params, request.output_schema.as_ref());
+    params::write(
+        &mut body,
+        extra.params,
+        request.output_schema.as_ref(),
+        dialect,
+    );
     Ok(Value::Object(body))
 }
 
@@ -115,6 +122,9 @@ fn message_items(message: &Message, dialect: ResponsesDialect) -> Result<Vec<Val
             Ok(items)
         }
         Message::Assistant { id, content, .. } => {
+            let has_reasoning = content
+                .iter()
+                .any(|part| matches!(part, AssistantContent::Reasoning(_)));
             let mut reasoning = Vec::new();
             let mut items = Vec::new();
             let mut text = Vec::new();
@@ -127,7 +137,9 @@ fn message_items(message: &Message, dialect: ResponsesDialect) -> Result<Vec<Val
                         }
                         text.push(output_text(&part.text, dialect));
                     }
-                    AssistantContent::ToolCall(call) => items.push(function_call(call, dialect)),
+                    AssistantContent::ToolCall(call) => {
+                        items.push(function_call(call, dialect, has_reasoning))
+                    }
                     AssistantContent::Reasoning(part) => reasoning.push(reasoning_item(part)?),
                     AssistantContent::Image(_) => {
                         return Err(WireError::Unsupported(
@@ -137,7 +149,13 @@ fn message_items(message: &Message, dialect: ResponsesDialect) -> Result<Vec<Val
                 }
             }
             if !text.is_empty() {
-                items.insert(text_at, assistant_message(id.as_deref(), text));
+                items.insert(
+                    text_at,
+                    assistant_message(
+                        assistant_message_id(id.as_deref(), dialect, has_reasoning),
+                        text,
+                    ),
+                );
             }
             reasoning.append(&mut items);
             Ok(reasoning)
@@ -216,6 +234,27 @@ fn output_text(text: &str, dialect: ResponsesDialect) -> Value {
     Value::Object(part)
 }
 
+/// The assistant message item ID emitted on the wire
+/// (`PromptAssembly.ToolCallIdentity.openAiAssistantMessageId`).
+pub fn openai_assistant_message_id(id: Option<&str>, has_reasoning: bool) -> Option<&str> {
+    has_reasoning
+        .then_some(id.filter(|value| !value.is_empty()))
+        .flatten()
+}
+
+fn assistant_message_id(
+    id: Option<&str>,
+    dialect: ResponsesDialect,
+    has_reasoning: bool,
+) -> Option<&str> {
+    match dialect {
+        ResponsesDialect::Xai => id.filter(|value| !value.is_empty()),
+        ResponsesDialect::OpenAi | ResponsesDialect::ChatGptCodex => {
+            openai_assistant_message_id(id, has_reasoning)
+        }
+    }
+}
+
 /// An assistant message's text parts as one item under its id.
 fn assistant_message(id: Option<&str>, parts: Vec<Value>) -> Value {
     let mut item = Map::new();
@@ -231,11 +270,11 @@ fn assistant_message(id: Option<&str>, parts: Vec<Value>) -> Value {
 
 /// A call the provider did not issue has no item id of its own: its call id
 /// is the id it was stored under.
-fn function_call(call: &ToolCall, dialect: ResponsesDialect) -> Value {
+fn function_call(call: &ToolCall, dialect: ResponsesDialect, has_reasoning: bool) -> Value {
     let id = match dialect {
         ResponsesDialect::Xai => Some(call.id.as_str()),
         ResponsesDialect::OpenAi | ResponsesDialect::ChatGptCodex => {
-            openai_function_call_item_id(&call.id)
+            openai_function_call_item_id(&call.id, has_reasoning)
         }
     };
     let mut item = Map::new();
