@@ -122,9 +122,10 @@ end SessionSearchIndex
 
 namespace Session.SourceFieldFill
 
-deriving instance Lean.ToJson for TargetSchema, CapturedText
+deriving instance Lean.ToJson for TargetSchema, CapturedText, FilterRole, FilterPresence,
+  FilterDisposition
 
-attribute [conformance_function] decodeAdmitted
+attribute [conformance_function] decodeAdmitted queryFilterDisposition
 
 end Session.SourceFieldFill
 

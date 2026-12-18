@@ -241,8 +241,13 @@ impl BoundedWriteTool {
                     let Some(value) = fill.resolve_optional(call, &field.name)? else {
                         continue;
                     };
-                    filled = input::filled_value(&types[&field.name], value)
-                        .with_context(|| format!("invalid field `{}`", field.name))?;
+                    filled = match fill {
+                        gents_documents::WriteToolFieldFill::Correlation => Value::String(value),
+                        gents_documents::WriteToolFieldFill::SourceField(_) => {
+                            input::filled_value(&types[&field.name], value)
+                                .with_context(|| format!("invalid field `{}`", field.name))?
+                        }
+                    };
                     &filled
                 }
             };
@@ -284,7 +289,14 @@ impl BoundedWriteTool {
                 None => args.get(key).filter(|value| !value.is_null()).cloned(),
                 Some(fill) => fill
                     .resolve_optional(call, key)?
-                    .map(|value| input::filled_value(&types[key], value))
+                    .map(|value| match fill {
+                        gents_documents::WriteToolFieldFill::Correlation => {
+                            Ok(Value::String(value))
+                        }
+                        gents_documents::WriteToolFieldFill::SourceField(_) => {
+                            input::filled_value(&types[key], value)
+                        }
+                    })
                     .transpose()
                     .with_context(|| format!("invalid key field `{key}`"))?,
             }

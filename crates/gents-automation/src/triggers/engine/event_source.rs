@@ -2619,85 +2619,29 @@ mod source_field_capture_tests {
         assert!(serde_json::Number::from_f64(f64::NAN).is_none());
         assert!(serde_json::Number::from_f64(f64::INFINITY).is_none());
         assert!(serde_json::Number::from_f64(f64::NEG_INFINITY).is_none());
-        let doc = serde_json::json!({
-            "packet_id": "pkt-1",
-            "ambient": 12.5,
-            "delta": -4.25,
-            "zero_float": 0.0,
-            "neg_zero_float": -0.0,
-            "large_float": 1e16,
-            "small_float": 1e-7,
-            "count": 42,
-            "negative_int": -7,
-            "zero_int": 0,
-            "max_u64": u64::MAX,
-            "calibrated": true,
-            "archived": false,
-        });
-        assert_eq!(
-            captured_source_field(&doc, "packet_id").unwrap().as_deref(),
-            Some("pkt-1")
-        );
-        assert_eq!(
-            captured_source_field(&doc, "ambient").unwrap().as_deref(),
-            Some("12.5")
-        );
-        assert_eq!(
-            captured_source_field(&doc, "delta").unwrap().as_deref(),
-            Some("-4.25")
-        );
-        assert_eq!(
-            captured_source_field(&doc, "zero_float")
-                .unwrap()
-                .as_deref(),
-            Some("0.0")
-        );
-        assert_eq!(
-            captured_source_field(&doc, "neg_zero_float")
-                .unwrap()
-                .as_deref(),
-            Some("-0.0")
-        );
-        assert_eq!(
-            captured_source_field(&doc, "large_float")
-                .unwrap()
-                .as_deref(),
-            Some("1e+16")
-        );
-        assert_eq!(
-            captured_source_field(&doc, "small_float")
-                .unwrap()
-                .as_deref(),
-            Some("1e-7")
-        );
-        assert_eq!(
-            captured_source_field(&doc, "count").unwrap().as_deref(),
-            Some("42")
-        );
-        assert_eq!(
-            captured_source_field(&doc, "negative_int")
-                .unwrap()
-                .as_deref(),
-            Some("-7")
-        );
-        assert_eq!(
-            captured_source_field(&doc, "zero_int").unwrap().as_deref(),
-            Some("0")
-        );
-        assert_eq!(
-            captured_source_field(&doc, "max_u64").unwrap().as_deref(),
-            Some(u64::MAX.to_string().as_str())
-        );
-        assert_eq!(
-            captured_source_field(&doc, "calibrated")
-                .unwrap()
-                .as_deref(),
-            Some("true")
-        );
-        assert_eq!(
-            captured_source_field(&doc, "archived").unwrap().as_deref(),
-            Some("false")
-        );
+        let max_u64 = u64::MAX.to_string();
+        let cases: &[(&str, serde_json::Value, &str)] = &[
+            ("packet_id", serde_json::json!("pkt-1"), "pkt-1"),
+            ("ambient", serde_json::json!(12.5), "12.5"),
+            ("delta", serde_json::json!(-4.25), "-4.25"),
+            ("zero_float", serde_json::json!(0.0), "0.0"),
+            ("neg_zero_float", serde_json::json!(-0.0), "-0.0"),
+            ("small_float", serde_json::json!(1e-7), "1e-7"),
+            ("count", serde_json::json!(42), "42"),
+            ("negative_int", serde_json::json!(-7), "-7"),
+            ("zero_int", serde_json::json!(0), "0"),
+            ("max_u64", serde_json::json!(u64::MAX), max_u64.as_str()),
+            ("calibrated", serde_json::json!(true), "true"),
+            ("archived", serde_json::json!(false), "false"),
+        ];
+        for (field, value, expected) in cases {
+            let doc = serde_json::json!({ *field: value });
+            assert_eq!(
+                captured_source_field(&doc, field).unwrap().as_deref(),
+                Some(*expected),
+                "field {field} ({value})"
+            );
+        }
     }
 }
 

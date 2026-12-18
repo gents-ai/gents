@@ -1,4 +1,4 @@
-use anyhow::{anyhow, bail, ensure, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::{json, Map, Value};
 
 use gents_documents::{QueryToolDecl, SIGNER_FIELD};
@@ -134,6 +134,19 @@ impl BoundedQueryTool {
         Ok(serde_json::from_value(version)?)
     }
 
+    fn schema_field_type<'a>(
+        &self,
+        schema: &'a ::schema::CollectionVersion,
+        name: &str,
+    ) -> Result<&'a str> {
+        schema
+            .fields
+            .iter()
+            .find(|field| field.name == name)
+            .map(|field| field.kind.graphql_type_name())
+            .ok_or_else(|| anyhow!("field `{name}` is absent from `{}`", self.decl.collection))
+    }
+
     async fn filter_parameters(&self) -> Result<Map<String, Value>> {
         let schema = self.collection_schema().await?;
         self.model_filter_fields()
@@ -144,20 +157,10 @@ impl BoundedQueryTool {
                         json!("Keep only documents this DID signed every version of.");
                     return Ok((field.name.clone(), shape));
                 }
-                let native = schema
-                    .fields
-                    .iter()
-                    .find(|native| native.name == field.name)
-                    .ok_or_else(|| {
-                        anyhow!(
-                            "field `{}` is absent from `{}`",
-                            field.name,
-                            self.decl.collection
-                        )
-                    })?;
+                let graphql_type = self.schema_field_type(&schema, &field.name)?;
                 let parameter_type = format!(
                     "{}{}",
-                    native.kind.graphql_type_name().trim_end_matches('!'),
+                    graphql_type.trim_end_matches('!'),
                     if field.required { "!" } else { "" }
                 );
                 let mut shape =
@@ -318,11 +321,13 @@ impl BoundedQueryTool {
         &self,
     ) -> Result<std::collections::BTreeMap<String, String>> {
         let filled_names: Vec<&str> = self
-            .decl
-            .filter_fields
-            .iter()
+            .filled_filter_fields()
             .filter(|field| {
-                field.fill.is_some() && field.name != SIGNER_FIELD && field.name != "_docID"
+                matches!(
+                    field.fill,
+                    Some(gents_documents::WriteToolFieldFill::SourceField(_))
+                ) && field.name != SIGNER_FIELD
+                    && field.name != "_docID"
             })
             .map(|field| field.name.as_str())
             .collect();
@@ -333,14 +338,10 @@ impl BoundedQueryTool {
         filled_names
             .into_iter()
             .map(|name| {
-                let native = schema
-                    .fields
-                    .iter()
-                    .find(|field| field.name == name)
-                    .ok_or_else(|| {
-                        anyhow!("field `{name}` is absent from `{}`", self.decl.collection)
-                    })?;
-                Ok((name.to_owned(), native.kind.graphql_type_name().to_owned()))
+                Ok((
+                    name.to_owned(),
+                    self.schema_field_type(&schema, name)?.to_owned(),
+                ))
             })
             .collect()
     }
@@ -395,9 +396,22 @@ impl BoundedQueryTool {
         for field in &self.decl.filter_fields {
             let value = if let Some(fill) = &field.fill {
                 let text = fill.resolve(call, &field.name)?;
-                let typed = match filled_types.get(&field.name) {
-                    Some(schema) => crate::defra_tools::defra_write::filled_value(schema, text)?,
-                    None => Value::String(text),
+                let typed = match fill {
+                    gents_documents::WriteToolFieldFill::Correlation => Value::String(text),
+                    gents_documents::WriteToolFieldFill::SourceField(_) => {
+                        match filled_types.get(&field.name) {
+                            Some(schema) => {
+                                crate::defra_tools::defra_write::filled_value(schema, text)
+                                    .with_context(|| {
+                                        format!(
+                                            "invalid filter `{}` for tool `{}`",
+                                            field.name, self.decl.tool_name
+                                        )
+                                    })?
+                            }
+                            None => Value::String(text),
+                        }
+                    }
                 };
                 Some(typed)
             } else {
@@ -414,7 +428,14 @@ impl BoundedQueryTool {
                     }
                 }
                 Some(Value::String(text)) if text.trim().is_empty() => {
-                    if field.required || field.fill.is_some() {
+                    if field.fill.is_some() {
+                        bail!(
+                            "runtime-filled filter `{}` for tool `{}` must be non-empty",
+                            field.name,
+                            self.decl.tool_name
+                        );
+                    }
+                    if field.required {
                         bail!(
                             "required filter `{}` missing for tool `{}`",
                             field.name,

@@ -1013,39 +1013,176 @@ async fn upserts_follow_the_datastore_upsert_model() {
 fn filled_scalar_decoding_follows_the_session_source_field_fill_model() {
     use gents_lean_vocab::families::session_source_field_fill_decode_admitted as wire;
 
+    let normalized = super::filled_value("Float32", "1.234567890123456".into()).unwrap();
+    assert_eq!(
+        normalized.as_f64(),
+        Some(document::encoding::widen_f32(1.234567890123456_f64 as f32))
+    );
+
     wire::replay(|input: &wire::Input<String, String>| {
-        let schema = match input.schema.as_str() {
-            "string_like" => "String",
-            "int" => "Int",
-            "float" => "Float",
-            "boolean" => "Boolean",
-            "unsupported" => "JSON",
+        let schemas: &[&str] = match input.schema.as_str() {
+            "string_like" => &["String", "ID", "DateTime", "Blob", "String!"],
+            "int" => &["Int", "Int!"],
+            "float32" => &["Float32", "Float32!"],
+            "float64" => &["Float", "Float64", "Float!"],
+            "boolean" => &["Boolean", "Boolean!"],
+            "unsupported" => &["JSON", "[Float]"],
             other => panic!("unknown target schema {other}"),
         };
-        let captured = match input.captured.as_str() {
-            "text" => "pkt-1",
-            "integer" => "42",
-            "decimal_float" => "12.5",
-            "scientific_float" => "1e-7",
-            "non_finite_float" => "NaN",
-            "boolean" => "true",
+        let samples: &[&str] = match input.captured.as_str() {
+            "text" => &["pkt-1"],
+            "non_json_number" => &[" 42 ", "+42", "0042", ".5", "12.", "00.5"],
+            "integer_exact_float32" => &["42", "-7", "0", "16777216"],
+            "integer_only_exact_float64" => &["16777217", "9007199254740991"],
+            "integer_lossy_float64" => &["9007199254740993"],
+            "integer_out_of_i64" => &["18446744073709551615"],
+            "zero_float" => &["0.0", "-0.0"],
+            "decimal_float32" => &["12.5", "-4.25", "0.1", "1e-7"],
+            "float64_only_overflow_float32" => &["1e39"],
+            "float64_only_underflow_float32" => &["1e-60"],
+            "underflow_float64" => &["1e-400"],
+            "non_finite_float" => &["NaN", "inf", "-inf"],
+            "boolean" => &["true", "false"],
             other => panic!("unknown captured text {other}"),
         };
-        super::filled_value(schema, captured.to_owned()).is_ok()
+        let first = super::filled_value(schemas[0], samples[0].to_owned()).is_ok();
+        for &schema in schemas {
+            for &sample in samples {
+                let actual = super::filled_value(schema, sample.to_owned()).is_ok();
+                assert_eq!(
+                    actual, first,
+                    "schema {schema:?} / sample {sample:?} disagreed with representative {:?} / {:?}",
+                    schemas[0], samples[0]
+                );
+            }
+        }
+        first
     });
 }
 
 #[nuclei::test]
-async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() {
+async fn query_filter_disposition_follows_the_session_source_field_fill_model() {
+    use gents_lean_vocab::families::session_source_field_fill_query_filter_disposition as wire;
+
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
-    node.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(
-        "type AxleAssessment { packet_id: String ambient: Float delta: Float count: Int calibrated: Boolean status: String }",
-    ))
+    node.add_collection(
+        &gents_protocol::schemas::HomePolicyIds::node_store()
+            .render("type ScopedPacket { packet_id: String }"),
+    )
+    .await
+    .unwrap();
+    gents_store::config_client::ConfigAccess::write_local(
+        &node,
+        "test.scoped_packet.seed",
+        r#"mutation {
+            a: add_ScopedPacket(input: { packet_id: "pkt-1" }) { _docID }
+            b: add_ScopedPacket(input: { packet_id: "pkt-2" }) { _docID }
+        }"#,
+    )
     .await
     .unwrap();
 
+    for case in wire::cases::<String, String, String>() {
+        let filter_field = match case.input.role.as_str() {
+            "optional_caller" => WriteToolField {
+                name: "packet_id".into(),
+                required: false,
+                fill: None,
+            },
+            "required_caller" => WriteToolField {
+                name: "packet_id".into(),
+                required: true,
+                fill: None,
+            },
+            "runtime_filled" => WriteToolField {
+                name: "packet_id".into(),
+                required: false,
+                fill: Some(WriteToolFieldFill::SourceField("packet_id".into())),
+            },
+            other => panic!("unknown filter role {other}"),
+        };
+        let tool = crate::defra_tools::defra_query::BoundedQueryTool::new(
+            ConfigAccess::local(node.clone()),
+            gents_documents::QueryToolDecl {
+                tool_name: "query_scoped_packets".into(),
+                collection: "ScopedPacket".into(),
+                description: "Query scoped packets".into(),
+                fields: vec!["packet_id".into()],
+                filter_fields: vec![filter_field],
+            },
+        );
+        let mut args = serde_json::Map::from_iter([("fields".into(), json!(["packet_id"]))]);
+        let mut source_fields = std::collections::BTreeMap::new();
+        match (case.input.role.as_str(), case.input.value.as_str()) {
+            ("runtime_filled", "missing") => {}
+            ("runtime_filled", "blank") => {
+                source_fields.insert("packet_id".into(), "   ".into());
+            }
+            ("runtime_filled", "non_blank") => {
+                source_fields.insert("packet_id".into(), "pkt-1".into());
+            }
+            (_, "missing") => {}
+            (_, "blank") => {
+                args.insert("packet_id".into(), json!("   "));
+            }
+            (_, "non_blank") => {
+                args.insert("packet_id".into(), json!("pkt-1"));
+            }
+            other => panic!("unexpected filter case {other:?}"),
+        }
+        let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
+            source_fields,
+            ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+                None,
+                nuclei::sync::CancellationToken::new(),
+            )
+        }
+        .call();
+        let observed = match Tool::call(
+            &tool,
+            crate::defra_tools::defra_query::bounded::BoundedQueryParams(args),
+            &scope_call,
+        )
+        .await
+        {
+            Ok(output) => {
+                let parsed: serde_json::Value = serde_json::from_str(&output).unwrap();
+                match parsed["count"].as_u64().unwrap() {
+                    1 => "apply",
+                    2 => "omit",
+                    other => panic!("unexpected row count {other}: {parsed}"),
+                }
+            }
+            Err(error) => {
+                let text = error.to_string();
+                if text.contains("runtime-filled filter `packet_id`")
+                    && text.contains("must be non-empty")
+                {
+                    "refuse_blank_filled"
+                } else if text.contains("required filter `packet_id` missing")
+                    || text.contains("requires source field `packet_id`")
+                {
+                    "refuse_missing"
+                } else {
+                    panic!("unexpected filter refusal: {text}")
+                }
+            }
+        };
+        case.check(observed.to_owned());
+    }
+}
+
+#[nuclei::test]
+async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() {
+    let mut store = crate::test_support::MixedSigningStore::new(
+        "type AxleAssessment { packet_id: String ambient: Float sensor: Float32 delta: Float count: Int calibrated: Boolean run_id: String status: String }",
+    )
+    .await;
+    store.reopen(true).await;
+    let access = store.agent_access(0);
+
     let write_tool = BoundedWriteTool::new(
-        ConfigAccess::local(node.clone()),
+        access.clone(),
         WriteToolDecl {
             notification: None,
             tool_name: "record_assessment".into(),
@@ -1063,6 +1200,11 @@ async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() 
                     fill: Some(WriteToolFieldFill::SourceField("ambient".into())),
                 },
                 WriteToolField {
+                    name: "sensor".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::SourceField("sensor".into())),
+                },
+                WriteToolField {
                     name: "delta".into(),
                     required: false,
                     fill: Some(WriteToolFieldFill::SourceField("delta".into())),
@@ -1078,17 +1220,22 @@ async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() 
                     fill: Some(WriteToolFieldFill::SourceField("calibrated".into())),
                 },
                 WriteToolField {
+                    name: "run_id".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::Correlation),
+                },
+                WriteToolField {
                     name: "status".into(),
                     required: true,
                     fill: None,
                 },
             ],
             output_obligation: None,
-            key_fields: Some(vec!["packet_id".into(), "ambient".into()]),
+            key_fields: Some(vec!["packet_id".into(), "ambient".into(), "sensor".into()]),
         },
     );
     let query_tool = crate::defra_tools::defra_query::BoundedQueryTool::new(
-        ConfigAccess::local(node.clone()),
+        access,
         gents_documents::QueryToolDecl {
             tool_name: "query_assessments".into(),
             collection: "AxleAssessment".into(),
@@ -1096,9 +1243,11 @@ async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() 
             fields: vec![
                 "packet_id".into(),
                 "ambient".into(),
+                "sensor".into(),
                 "delta".into(),
                 "count".into(),
                 "calibrated".into(),
+                "run_id".into(),
                 "status".into(),
             ],
             filter_fields: vec![
@@ -1106,6 +1255,11 @@ async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() 
                     name: "ambient".into(),
                     required: false,
                     fill: Some(WriteToolFieldFill::SourceField("ambient".into())),
+                },
+                WriteToolField {
+                    name: "sensor".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::SourceField("sensor".into())),
                 },
                 WriteToolField {
                     name: "count".into(),
@@ -1117,14 +1271,21 @@ async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() 
                     required: false,
                     fill: Some(WriteToolFieldFill::SourceField("calibrated".into())),
                 },
+                WriteToolField {
+                    name: "run_id".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::Correlation),
+                },
             ],
         },
     );
 
     let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
+        correlation: Some("001".into()),
         source_fields: [
             ("packet_id".into(), "pkt-1".into()),
             ("ambient".into(), "12.5".into()),
+            ("sensor".into(), "1.234567890123456".into()),
             ("delta".into(), "-4.25".into()),
             ("count".into(), "42".into()),
             ("calibrated".into(), "true".into()),
@@ -1147,18 +1308,38 @@ async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() 
         .unwrap(),
     )
     .unwrap();
+    assert_eq!(created["written"], json!("created"));
     assert_eq!(created["document"]["packet_id"], json!("pkt-1"));
     assert_eq!(created["document"]["ambient"], json!(12.5));
+    assert_eq!(
+        created["document"]["sensor"].as_f64(),
+        Some(document::encoding::widen_f32(1.234567890123456_f64 as f32))
+    );
     assert_eq!(created["document"]["delta"], json!(-4.25));
     assert_eq!(created["document"]["count"], json!(42));
     assert_eq!(created["document"]["calibrated"], json!(true));
+    assert_eq!(created["document"]["run_id"], json!("001"));
     assert_eq!(created["document"]["status"], json!("nominal"));
+
+    let updated: serde_json::Value = serde_json::from_str(
+        &Tool::call(
+            &write_tool,
+            super::BoundedWriteParams(json!({"status": "updated"}).as_object().unwrap().clone()),
+            &scope_call,
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(updated["written"], json!("updated"));
+    assert_eq!(updated["document_id"], created["document_id"]);
+    assert_eq!(updated["document"]["status"], json!("updated"));
 
     let queried: serde_json::Value = serde_json::from_str(
         &Tool::call(
             &query_tool,
             crate::defra_tools::defra_query::bounded::BoundedQueryParams(
-                json!({"fields": ["packet_id", "ambient", "delta", "count", "calibrated", "status"]})
+                json!({"fields": ["packet_id", "ambient", "sensor", "delta", "count", "calibrated", "run_id", "status"]})
                     .as_object()
                     .unwrap()
                     .clone(),
@@ -1172,14 +1353,22 @@ async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() 
     assert_eq!(queried["count"], json!(1), "{queried}");
     assert_eq!(queried["results"][0]["packet_id"], json!("pkt-1"));
     assert_eq!(queried["results"][0]["ambient"], json!(12.5));
+    assert_eq!(
+        queried["results"][0]["sensor"].as_f64(),
+        Some(document::encoding::widen_f32(1.234567890123456_f64 as f32))
+    );
     assert_eq!(queried["results"][0]["delta"], json!(-4.25));
     assert_eq!(queried["results"][0]["count"], json!(42));
     assert_eq!(queried["results"][0]["calibrated"], json!(true));
+    assert_eq!(queried["results"][0]["run_id"], json!("001"));
+    assert_eq!(queried["results"][0]["status"], json!("updated"));
 
     let mismatched_scope = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
+        correlation: Some("001".into()),
         source_fields: [
             ("packet_id".into(), "pkt-2".into()),
             ("ambient".into(), "12.5".into()),
+            ("sensor".into(), "1.234567890123456".into()),
             ("delta".into(), "-4.25".into()),
             ("count".into(), "12.5".into()),
             ("calibrated".into(), "true".into()),
@@ -1191,7 +1380,7 @@ async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() 
         )
     }
     .call();
-    let err = Tool::call(
+    let write_err = Tool::call(
         &write_tool,
         super::BoundedWriteParams(json!({"status": "nominal"}).as_object().unwrap().clone()),
         &mismatched_scope,
@@ -1200,7 +1389,29 @@ async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() 
     .unwrap_err()
     .to_string();
     assert!(
-        err.contains("invalid field `count`") && err.contains("does not match `Int`"),
-        "{err}"
+        write_err.contains("invalid field `count`") && write_err.contains("does not match `Int`"),
+        "{write_err}"
     );
+    let query_err = Tool::call(
+        &query_tool,
+        crate::defra_tools::defra_query::bounded::BoundedQueryParams(
+            json!({"fields": ["packet_id"]})
+                .as_object()
+                .unwrap()
+                .clone(),
+        ),
+        &mismatched_scope,
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        query_err.contains("invalid filter `count` for tool `query_assessments`")
+            && query_err.contains("does not match `Int`"),
+        "{query_err}"
+    );
+
+    drop(query_tool);
+    drop(write_tool);
+    store.shutdown().await;
 }

@@ -2219,30 +2219,30 @@ async fn event_source_captures_float_and_scalar_fields_into_trigger_context() {
     source.reconcile_subscriptions(snapshot.as_ref()).await;
 
     let writer_node = node.clone();
-    nuclei::spawn(async move {
+    let writer = nuclei::spawn(async move {
         listen_rx.wait_for(|&c| c >= 1).await.unwrap();
-        let response = writer_node
-            .execute(
-                r#"mutation {
-                    create_DetectorPacket(input: {
-                        packet_id: "pkt-1",
-                        ambient: 12.5,
-                        delta: -4.25,
-                        zero: 0.0,
-                        count: 42,
-                        calibrated: true
-                    }) { _docID }
-                }"#,
-            )
-            .await;
-        assert!(!response.has_errors(), "{:?}", response.errors);
-    })
-    .detach();
+        gents_store::config_client::ConfigAccess::write_local(
+            &writer_node,
+            "test.detector_packet.create",
+            r#"mutation {
+                create_DetectorPacket(input: {
+                    packet_id: "pkt-1",
+                    ambient: 12.5,
+                    delta: -4.25,
+                    zero: 0.0,
+                    count: 42,
+                    calibrated: true
+                }) { _docID }
+            }"#,
+        )
+        .await
+    });
 
     let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
+    writer.await.unwrap();
     assert_eq!(intent.trigger_id.as_deref(), Some("score-new-packets"));
     let context = gents_session::request::lifecycle::TriggerExecutionContext::parse(
         intent.trigger_context.as_deref(),
