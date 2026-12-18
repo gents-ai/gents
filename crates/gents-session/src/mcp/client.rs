@@ -7,15 +7,22 @@ use std::time::Duration;
 use eventsource_stream::Eventsource;
 use futures::StreamExt;
 use gents_protocol::mcp::{
-    parse_www_authenticate_all, CallToolRequestParams, CallToolResult, Implementation,
-    InitializeParams, JsonRpcError, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse,
-    ListToolsResult, McpAuthRefusal, RequestId, ServerInfo, MCP_ACCEPT_HEADER,
-    MCP_PROTOCOL_VERSION_HEADER, MCP_SESSION_ID_HEADER, PROTOCOL_VERSION,
+    encode_mcp_header_value, extract_mcp_param_headers, is_recognized_modern_error_code,
+    parse_www_authenticate_all, supports_any_legacy_protocol_version,
+    supports_modern_protocol_version, validate_tool_mcp_headers, CallToolRequestParams,
+    CallToolResponse, ClientCapabilities, DiscoverResult, Implementation, InitializeParams,
+    JsonRpcError, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, ListToolsResult,
+    McpAuthRefusal, RequestId, ServerInfo, LEGACY_PROTOCOL_VERSION_2025_11_25, MCP_ACCEPT_HEADER,
+    MCP_METHOD_HEADER, MCP_NAME_HEADER, MCP_PROTOCOL_VERSION_HEADER, MCP_SESSION_ID_HEADER,
+    META_CLIENT_CAPABILITIES_KEY, META_CLIENT_INFO_KEY, META_PROTOCOL_VERSION_KEY,
+    PROTOCOL_VERSION,
 };
 use net::http::{header, HeaderName, HeaderValue};
 use nuclei::sync::Notify;
 use rapidhash::RapidHashMap;
 use serde::de::DeserializeOwned;
+
+use super::protocol::{decide_client_era, ClientEraDecision, ModernProbeOutcome};
 
 /// Retry policy for reconnecting a server-initiated Streamable HTTP SSE stream.
 pub trait SseRetryPolicy: Send + Sync + std::fmt::Debug {
@@ -86,7 +93,12 @@ pub enum McpClientError {
 impl McpClientError {
     fn from_net(error: net::Error) -> Self {
         let message = redact_net_error(&error);
-        if error.is_timeout() {
+        if matches!(
+            error.http(),
+            Some(net::http::Error::Builder(_) | net::http::Error::Form(_))
+        ) {
+            Self::Protocol(message)
+        } else if error.is_timeout() {
             Self::Timeout(message)
         } else {
             Self::Transport(message)
@@ -124,6 +136,7 @@ struct SharedState {
     custom_headers: RapidHashMap<HeaderName, HeaderValue>,
     session_id: Option<String>,
     protocol_version: String,
+    is_modern: bool,
     next_id: AtomicI64,
     closed: AtomicBool,
     stop: Notify,
@@ -138,8 +151,10 @@ impl SharedState {
         if let Some(token) = &self.auth_bearer {
             request = request.bearer_auth(token);
         }
-        if let Some(session_id) = &self.session_id {
-            request = request.header(MCP_SESSION_ID_HEADER, session_id.as_str());
+        if !self.is_modern {
+            if let Some(session_id) = &self.session_id {
+                request = request.header(MCP_SESSION_ID_HEADER, session_id.as_str());
+            }
         }
         for (name, value) in &self.custom_headers {
             request = request.header(name.clone(), value.clone());
@@ -147,8 +162,28 @@ impl SharedState {
         request
     }
 
+    fn apply_request_headers(
+        &self,
+        mut request: net::http::RequestBuilder,
+        method: &str,
+        tool_name: Option<&str>,
+        param_headers: &[(String, String)],
+    ) -> net::http::RequestBuilder {
+        request = self.apply_common_headers(request);
+        if self.is_modern {
+            request = request.header(MCP_METHOD_HEADER, method);
+            if let Some(name) = tool_name {
+                request = request.header(MCP_NAME_HEADER, encode_mcp_header_value(name));
+            }
+            for (name, value) in param_headers {
+                request = request.header(name.as_str(), value.as_str());
+            }
+        }
+        request
+    }
+
     async fn send_delete(&self) {
-        if self.session_id.is_none() {
+        if self.is_modern || self.session_id.is_none() {
             return;
         }
         let request = self
@@ -158,15 +193,115 @@ impl SharedState {
     }
 }
 
-/// Streamable HTTP MCP client owning one initialized MCP session.
 pub struct StreamableHttpClient {
     shared: Arc<SharedState>,
     server_info: ServerInfo,
     sse_task: Mutex<Option<edge::Task<()>>>,
 }
 
+enum ProbeEvaluation {
+    Modern(DiscoverResult),
+    Outcome {
+        outcome: ModernProbeOutcome,
+        error: McpClientError,
+    },
+}
+
+async fn probe_modern_discover(
+    http: &net::http::Client,
+    config: &StreamableHttpClientConfig,
+    catalog: &super::catalog::Catalog,
+) -> ProbeEvaluation {
+    let discover_id = RequestId::Number(1);
+    let discover_params =
+        attach_2026_request_meta(None, PROTOCOL_VERSION, &ClientCapabilities::default());
+    let discover_request = JsonRpcRequest::new(
+        discover_id.clone(),
+        "server/discover",
+        Some(discover_params),
+    );
+    let response = match apply_bootstrap_headers(
+        http.post(&config.uri)
+            .header(header::ACCEPT, MCP_ACCEPT_HEADER)
+            .header(MCP_PROTOCOL_VERSION_HEADER, PROTOCOL_VERSION)
+            .header(MCP_METHOD_HEADER, "server/discover")
+            .json(&discover_request),
+        config.auth_bearer.as_deref(),
+        &config.custom_headers,
+    )
+    .send()
+    .await
+    {
+        Ok(response) => response,
+        Err(error) => {
+            return ProbeEvaluation::Outcome {
+                outcome: ModernProbeOutcome::TransportOrServerFailure,
+                error: McpClientError::from_net(error),
+            };
+        }
+    };
+
+    let status = response.status();
+    match decode_rpc_response::<DiscoverResult>(response, &discover_id, catalog).await {
+        Ok(discover) => {
+            if supports_modern_protocol_version(&discover.supported_versions) {
+                ProbeEvaluation::Modern(discover)
+            } else if supports_any_legacy_protocol_version(&discover.supported_versions) {
+                ProbeEvaluation::Outcome {
+                    outcome: ModernProbeOutcome::DiscoveredLegacyOnly,
+                    error: McpClientError::Protocol(format!(
+                        "MCP server advertises only legacy protocol versions: {:?}",
+                        discover.supported_versions
+                    )),
+                }
+            } else {
+                ProbeEvaluation::Outcome {
+                    outcome: ModernProbeOutcome::DiscoveredIncompatible,
+                    error: McpClientError::Protocol(format!(
+                        "MCP server supports no compatible protocol version: {:?}",
+                        discover.supported_versions
+                    )),
+                }
+            }
+        }
+        Err(error @ McpClientError::AuthRefused(_)) => ProbeEvaluation::Outcome {
+            outcome: ModernProbeOutcome::AuthRefused,
+            error,
+        },
+        Err(McpClientError::Rpc(rpc)) => {
+            let outcome = if is_recognized_modern_error_code(rpc.code) {
+                ModernProbeOutcome::ModernProtocolError
+            } else {
+                ModernProbeOutcome::NonModernRejection
+            };
+            ProbeEvaluation::Outcome {
+                outcome,
+                error: McpClientError::Rpc(rpc),
+            }
+        }
+        Err(
+            error @ McpClientError::UnexpectedStatus {
+                status: 400 | 404 | 405,
+                ..
+            },
+        ) => ProbeEvaluation::Outcome {
+            outcome: ModernProbeOutcome::NonModernRejection,
+            error,
+        },
+        Err(error @ McpClientError::Protocol(_)) if status.is_success() => {
+            ProbeEvaluation::Outcome {
+                outcome: ModernProbeOutcome::NonModernRejection,
+                error,
+            }
+        }
+        Err(error) => ProbeEvaluation::Outcome {
+            outcome: ModernProbeOutcome::TransportOrServerFailure,
+            error,
+        },
+    }
+}
+
 impl StreamableHttpClient {
-    /// Connects to an MCP Streamable HTTP endpoint on the given network `edge`.
     pub async fn connect_on(
         edge: edge::Edge,
         config: StreamableHttpClientConfig,
@@ -174,46 +309,63 @@ impl StreamableHttpClient {
         let http = net::http::Client::builder(edge.clone())
             .build()
             .map_err(McpClientError::from_net)?;
-
-        let init_id = RequestId::Number(1);
-        let init_params = InitializeParams {
-            protocol_version: PROTOCOL_VERSION.to_owned(),
-            capabilities: serde_json::json!({}),
-            client_info: Implementation {
-                name: "gents".to_owned(),
-                version: env!("CARGO_PKG_VERSION").to_owned(),
-            },
-        };
-        let init_request = JsonRpcRequest::new(
-            init_id.clone(),
-            "initialize",
-            Some(
-                serde_json::to_value(&init_params)
-                    .map_err(|error| McpClientError::Protocol(error.to_string()))?,
-            ),
-        );
-
-        let mut req = http
-            .post(&config.uri)
-            .header(header::ACCEPT, MCP_ACCEPT_HEADER)
-            .json(&init_request);
-        if let Some(token) = &config.auth_bearer {
-            req = req.bearer_auth(token);
-        }
-        for (name, value) in &config.custom_headers {
-            req = req.header(name.clone(), value.clone());
-        }
-
-        let response = req.send().await.map_err(McpClientError::from_net)?;
-        let session_id = response
-            .headers()
-            .get(MCP_SESSION_ID_HEADER)
-            .and_then(|value| value.to_str().ok())
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(ToOwned::to_owned);
         let catalog = Arc::new(super::catalog::Catalog::default());
-        let server_info: ServerInfo = decode_rpc_response(response, &init_id, &catalog).await?;
+
+        let (server_info, session_id, is_modern, next_id) =
+            match probe_modern_discover(&http, &config, &catalog).await {
+                ProbeEvaluation::Modern(discover) => {
+                    debug_assert_eq!(
+                        decide_client_era(ModernProbeOutcome::DiscoveredModern),
+                        ClientEraDecision::UseModern
+                    );
+                    (discover.into_server_info(PROTOCOL_VERSION), None, true, 2)
+                }
+                ProbeEvaluation::Outcome { outcome, error } => match decide_client_era(outcome) {
+                    ClientEraDecision::UseModern => {
+                        unreachable!("only ProbeEvaluation::Modern produces DiscoveredModern")
+                    }
+                    ClientEraDecision::FailAuthRefused
+                    | ClientEraDecision::FailProtocol
+                    | ClientEraDecision::FailTransport => return Err(error),
+                    ClientEraDecision::FallbackToLegacyInitialize => {
+                        let init_id = RequestId::Number(2);
+                        let init_params = InitializeParams {
+                            protocol_version: LEGACY_PROTOCOL_VERSION_2025_11_25.to_owned(),
+                            capabilities: ClientCapabilities::default(),
+                            client_info: client_implementation(),
+                        };
+                        let init_request = JsonRpcRequest::new(
+                            init_id.clone(),
+                            "initialize",
+                            Some(
+                                serde_json::to_value(&init_params)
+                                    .map_err(|err| McpClientError::Protocol(err.to_string()))?,
+                            ),
+                        );
+                        let response = apply_bootstrap_headers(
+                            http.post(&config.uri)
+                                .header(header::ACCEPT, MCP_ACCEPT_HEADER)
+                                .json(&init_request),
+                            config.auth_bearer.as_deref(),
+                            &config.custom_headers,
+                        )
+                        .send()
+                        .await
+                        .map_err(McpClientError::from_net)?;
+                        let init_session_id = response
+                            .headers()
+                            .get(MCP_SESSION_ID_HEADER)
+                            .and_then(|value| value.to_str().ok())
+                            .map(str::trim)
+                            .filter(|value| !value.is_empty())
+                            .map(ToOwned::to_owned);
+                        let server_info: ServerInfo =
+                            decode_rpc_response(response, &init_id, &catalog).await?;
+                        (server_info, init_session_id, false, 3)
+                    }
+                },
+            };
+
         let protocol_version = server_info.protocol_version.trim();
         if protocol_version.is_empty() {
             return Err(McpClientError::Protocol(
@@ -230,34 +382,37 @@ impl StreamableHttpClient {
             custom_headers: config.custom_headers,
             session_id,
             protocol_version: protocol_version.to_owned(),
-            next_id: AtomicI64::new(2),
+            is_modern,
+            next_id: AtomicI64::new(next_id),
             closed: AtomicBool::new(false),
             stop: Notify::new(),
         });
 
-        let initialized = JsonRpcNotification::new("notifications/initialized", None);
-        let notify_result = async {
-            let notify_response = shared
-                .apply_common_headers(
-                    shared
-                        .http
-                        .post(&shared.uri)
-                        .header(header::ACCEPT, MCP_ACCEPT_HEADER)
-                        .json(&initialized),
-                )
-                .send()
-                .await
-                .map_err(McpClientError::from_net)?;
-            check_http_status(notify_response).await?;
-            Ok::<(), McpClientError>(())
-        }
-        .await;
-        if let Err(error) = notify_result {
-            shared.send_delete().await;
-            return Err(error);
+        if !is_modern {
+            let initialized = JsonRpcNotification::new("notifications/initialized", None);
+            let notify_result = async {
+                let notify_response = shared
+                    .apply_common_headers(
+                        shared
+                            .http
+                            .post(&shared.uri)
+                            .header(header::ACCEPT, MCP_ACCEPT_HEADER)
+                            .json(&initialized),
+                    )
+                    .send()
+                    .await
+                    .map_err(McpClientError::from_net)?;
+                check_http_status(notify_response).await?;
+                Ok::<(), McpClientError>(())
+            }
+            .await;
+            if let Err(error) = notify_result {
+                shared.send_delete().await;
+                return Err(error);
+            }
         }
 
-        let sse_task = if shared.session_id.is_some() {
+        let sse_task = if !is_modern && shared.session_id.is_some() {
             let shared_for_sse = Arc::clone(&shared);
             let retry_policy = config.retry_policy;
             Some(edge.spawn(async move {
@@ -278,24 +433,80 @@ impl StreamableHttpClient {
         Arc::clone(&self.shared.catalog)
     }
 
+    pub(super) fn is_modern(&self) -> bool {
+        self.shared.is_modern
+    }
+
     pub fn server_info(&self) -> &ServerInfo {
         &self.server_info
     }
 
+    pub fn protocol_version(&self) -> &str {
+        self.shared.protocol_version.as_str()
+    }
+
     pub async fn list_tools(&self) -> Result<ListToolsResult, McpClientError> {
-        self.rpc_call("tools/list", None).await
+        let mut result: ListToolsResult = self.rpc_call("tools/list", None, None, &[]).await?;
+        if self.shared.is_modern {
+            result
+                .tools
+                .retain(|tool| match validate_tool_mcp_headers(&tool.input_schema) {
+                    Ok(()) => true,
+                    Err(reason) => {
+                        tracing::warn!(
+                            tool_name = %tool.name,
+                            reason = %reason,
+                            "rejecting MCP tool definition with invalid x-mcp-header annotation"
+                        );
+                        false
+                    }
+                });
+        }
+        self.shared.catalog.record_tools(&result.tools).await;
+        Ok(result)
     }
 
     pub async fn call_tool(
         &self,
         params: CallToolRequestParams,
-    ) -> Result<CallToolResult, McpClientError> {
-        let params = serde_json::to_value(params)
-            .map_err(|error| McpClientError::Protocol(error.to_string()))?;
-        self.rpc_call("tools/call", Some(params)).await
+    ) -> Result<CallToolResponse, McpClientError> {
+        self.call_tool_with_param_headers(params, None).await
     }
 
-    /// Terminates the MCP session cleanly and stops any background SSE reader.
+    pub(super) async fn call_tool_with_param_headers(
+        &self,
+        params: CallToolRequestParams,
+        precomputed_param_headers: Option<&[(String, String)]>,
+    ) -> Result<CallToolResponse, McpClientError> {
+        let tool_name = params.name.clone();
+        let extracted_headers;
+        let param_headers: &[(String, String)] = if self.shared.is_modern {
+            if let Some(headers) = precomputed_param_headers {
+                headers
+            } else {
+                extracted_headers = match self.shared.catalog.latest_tool(&tool_name).await {
+                    Some(tool) => {
+                        extract_mcp_param_headers(&tool.input_schema, params.arguments.as_ref())
+                            .map_err(|err| McpClientError::Protocol(err.to_string()))?
+                    }
+                    None => Vec::new(),
+                };
+                &extracted_headers
+            }
+        } else {
+            &[]
+        };
+        let params = serde_json::to_value(params)
+            .map_err(|error| McpClientError::Protocol(error.to_string()))?;
+        self.rpc_call(
+            "tools/call",
+            Some(params),
+            Some(tool_name.as_str()),
+            param_headers,
+        )
+        .await
+    }
+
     pub async fn close(&self) {
         let was_closed = self.shared.closed.swap(true, Ordering::AcqRel);
         self.shared.stop.notify_waiters();
@@ -313,26 +524,93 @@ impl StreamableHttpClient {
         &self,
         method: &str,
         params: Option<serde_json::Value>,
+        tool_name: Option<&str>,
+        param_headers: &[(String, String)],
     ) -> Result<T, McpClientError>
     where
         T: DeserializeOwned,
     {
+        let params = if self.shared.is_modern {
+            Some(attach_2026_request_meta(
+                params,
+                self.shared.protocol_version.as_str(),
+                &ClientCapabilities::default(),
+            ))
+        } else {
+            params
+        };
         let id = RequestId::Number(self.shared.next_id.fetch_add(1, Ordering::Relaxed));
         let request = JsonRpcRequest::new(id.clone(), method, params);
         let response = self
             .shared
-            .apply_common_headers(
+            .apply_request_headers(
                 self.shared
                     .http
                     .post(&self.shared.uri)
                     .header(header::ACCEPT, MCP_ACCEPT_HEADER)
                     .json(&request),
+                method,
+                tool_name,
+                param_headers,
             )
             .send()
             .await
             .map_err(McpClientError::from_net)?;
         decode_rpc_response(response, &id, &self.shared.catalog).await
     }
+}
+
+fn client_implementation() -> Implementation {
+    Implementation {
+        name: "gents".to_owned(),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+    }
+}
+
+fn apply_bootstrap_headers(
+    mut request: net::http::RequestBuilder,
+    auth_bearer: Option<&str>,
+    custom_headers: &RapidHashMap<HeaderName, HeaderValue>,
+) -> net::http::RequestBuilder {
+    if let Some(token) = auth_bearer {
+        request = request.bearer_auth(token);
+    }
+    for (name, value) in custom_headers {
+        request = request.header(name.clone(), value.clone());
+    }
+    request
+}
+
+fn attach_2026_request_meta(
+    params: Option<serde_json::Value>,
+    protocol_version: &str,
+    capabilities: &ClientCapabilities,
+) -> serde_json::Value {
+    let mut object = match params {
+        Some(serde_json::Value::Object(map)) => map,
+        _ => serde_json::Map::new(),
+    };
+    let meta_entry = object
+        .entry("_meta".to_owned())
+        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    if !meta_entry.is_object() {
+        *meta_entry = serde_json::Value::Object(serde_json::Map::new());
+    }
+    if let Some(meta) = meta_entry.as_object_mut() {
+        meta.insert(
+            META_PROTOCOL_VERSION_KEY.to_owned(),
+            serde_json::Value::String(protocol_version.to_owned()),
+        );
+        meta.insert(
+            META_CLIENT_CAPABILITIES_KEY.to_owned(),
+            serde_json::to_value(capabilities).expect("ClientCapabilities serialization"),
+        );
+        meta.insert(
+            META_CLIENT_INFO_KEY.to_owned(),
+            serde_json::to_value(client_implementation()).expect("Implementation serialization"),
+        );
+    }
+    serde_json::Value::Object(object)
 }
 
 impl Drop for StreamableHttpClient {
@@ -344,7 +622,7 @@ impl Drop for StreamableHttpClient {
                 task.abort();
             }
         }
-        if !was_closed && self.shared.session_id.is_some() {
+        if !was_closed && !self.shared.is_modern && self.shared.session_id.is_some() {
             let shared = Arc::clone(&self.shared);
             // Dropping an `edge::Task` detaches it to run to completion on the edge executor.
             drop(self.shared.edge.spawn(async move {
@@ -374,6 +652,13 @@ async fn check_http_status(
         return Err(McpClientError::AuthRefused(refusal));
     }
     let body = response.text().await.unwrap_or_default();
+    if matches!(status.as_u16(), 400 | 404) {
+        if let Ok(rpc) = serde_json::from_str::<JsonRpcResponse>(&body) {
+            if let Some(error) = rpc.error {
+                return Err(McpClientError::Rpc(error));
+            }
+        }
+    }
     Err(McpClientError::UnexpectedStatus {
         status: status.as_u16(),
         body,

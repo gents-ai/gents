@@ -174,6 +174,8 @@ async fn the_product_mcp_client_lists_and_calls_the_fixture_tools() {
             json!({"order_id": "A-17"}),
         )
         .await
+        .unwrap()
+        .into_complete()
         .unwrap();
     assert_eq!(
         shipped.structured_content,
@@ -187,6 +189,8 @@ async fn the_product_mcp_client_lists_and_calls_the_fixture_tools() {
             json!({"order_id": "A-17"}),
         )
         .await
+        .unwrap()
+        .into_complete()
         .unwrap();
     assert_eq!(refused.is_error, Some(true));
 
@@ -199,6 +203,8 @@ async fn the_product_mcp_client_lists_and_calls_the_fixture_tools() {
             json!({"order_id": "A-17"}),
         )
         .await
+        .unwrap()
+        .into_complete()
         .unwrap();
     assert_eq!(
         delivered.structured_content,
