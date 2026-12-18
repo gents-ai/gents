@@ -444,6 +444,23 @@ impl Lines {
         self.put_badge(badge, Pasted::Text(text.to_string()));
     }
 
+    /// A finished command's badge at the cursor, standing for `text`, with a line break after it
+    /// so what is typed next starts its own line. A badge the box already shows takes a number.
+    pub fn share(&mut self, badge: &str, text: String) {
+        let mut shown = badge.to_string();
+        let mut n = 2;
+        while self.badges().any(|other| other == shown) {
+            shown = format!("{} #{n}]", badge.trim_end_matches(']'));
+            n += 1;
+        }
+        let line = &mut self.lines[self.row];
+        if line.text[..line.cursor].ends_with(|c: char| !c.is_whitespace()) {
+            line.insert(' ');
+        }
+        self.put_badge(shown, Pasted::Text(text));
+        self.break_line();
+    }
+
     /// `[Image #N]` at the cursor, with the first number no image badge takes.
     pub fn attach(&mut self, image: Image) {
         let n = self.free(|n| format!("[Image #{n}]"));

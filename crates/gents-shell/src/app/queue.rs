@@ -13,6 +13,7 @@ impl App {
             return;
         };
         let text = entry.text.clone();
+        tab.leave_shell();
         let draft = std::mem::take(&mut tab.input);
         tab.editing = Some((request_doc_id, draft));
         tab.input.set(&text);
@@ -65,11 +66,12 @@ impl App {
     pub(super) fn queue_change_failed(&mut self, tab: u64, change: QueueChange, message: String) {
         let back = self.tabs.iter_mut().find(|shown| shown.id == tab);
         if let (QueueChange::Rewrite(text), Some(tab)) = (change, back) {
-            let text = match tab.input.is_empty() {
+            let draft = tab.draft();
+            let text = match draft.is_empty() {
                 true => text,
-                false => format!("{}\n{text}", tab.input.sent()),
+                false => format!("{}\n{text}", draft.sent()),
             };
-            tab.input.set(&text);
+            draft.set(&text);
         }
         self.notice = Some(message);
     }

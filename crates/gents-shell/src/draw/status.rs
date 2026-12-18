@@ -195,6 +195,9 @@ fn hints(app: &App) -> Vec<Hint> {
         hints.push(("esc", "back"));
         return hints;
     }
+    if app.in_shell() && app.ctx() == KeyCtx::Input {
+        return shell_hints(app);
+    }
     let (mut hints, stop) = match (set, app.mode) {
         (KeySet::Regular, _) if app.switches_agent() => {
             let mut hints = vec![
@@ -256,6 +259,26 @@ fn hints(app: &App) -> Vec<Hint> {
     };
     if let Some(stop) = stop.filter(|_| stops) {
         hints.insert(0, (stop, "stop"));
+    }
+    if app.ctx() == KeyCtx::Input && app.enters_shell() && app.focus == Pane::Agent {
+        hints.push(("!", "shell"));
+    }
+    hints
+}
+
+/// The box runs a command: enter runs it, and esc on an empty one leaves, after ctrl-c, which
+/// stops the commands still running.
+fn shell_hints(app: &App) -> Vec<Hint> {
+    let tab = &app.tabs[app.active];
+    let empty = tab.input.is_empty();
+    let mut hints = vec![("enter", "run")];
+    match (empty, app.keymap.set()) {
+        (true, _) => hints.push(("esc", "leave")),
+        (false, KeySet::Vim) => hints.push(("esc", "normal")),
+        (false, _) => {}
+    }
+    if empty && tab.shell_running() {
+        hints.insert(0, ("ctrl-c", "stop"));
     }
     hints
 }
