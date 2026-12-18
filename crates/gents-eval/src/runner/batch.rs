@@ -110,6 +110,7 @@ struct BatchRunState<'a> {
     round: Mutex<RunRoundState>,
     stop: AtomicBool,
     admission_stopped: Mutex<CancellationToken>,
+    on_run_finished: Option<crate::runner::RunFinishedHook>,
     terminal: Option<Result<RunOutcome>>,
 }
 
@@ -164,6 +165,7 @@ impl<'a> BatchRunState<'a> {
             }),
             stop: AtomicBool::new(false),
             admission_stopped: Mutex::new(CancellationToken::new()),
+            on_run_finished: options.on_run_finished.clone(),
             terminal: None,
         }
     }
@@ -225,6 +227,9 @@ impl<'a> BatchRunState<'a> {
                 cancelled = outcome.cancelled,
                 "eval run pass finished"
             );
+        }
+        if let Some(hook) = &self.on_run_finished {
+            hook.notify(&self.frozen.record.run_id, &result);
         }
         self.terminal = Some(result);
     }

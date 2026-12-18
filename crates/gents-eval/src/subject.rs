@@ -14,7 +14,7 @@ use crate::verify_suites::suite_file::{
     SubjectFixture, SuiteFile, ENGINEER_CONTEXT_ID as CONTEXT_ID, ENGINEER_SLOT as SLOT,
     ENGINEER_TOOLS_ID as TOOLS_ID, SUITE_FILE,
 };
-use gents_documents::EvalDefinition;
+use gents_documents::{EvalDefinition, SUBJECT_FIXTURE_DOCUMENT_IDS};
 use gents_tools::builtin::self_config::engineer_defaults::{
     default_engineer_documents, wide_open_tools_document, DefaultEngineerDocuments,
 };
@@ -25,15 +25,6 @@ pub const CONFIG: &str = "pack_config.json";
 pub const MANIFEST: &str = "manifest.json";
 const README: &str = "README.md";
 pub const PROVENANCE: &str = "eval_subject.json";
-
-const DOCUMENT_IDS: [(&str, &str); 6] = [
-    ("agents", "agent_slot"),
-    ("contexts", "context_id"),
-    ("tools", "tools_id"),
-    ("skills", "skill_id"),
-    ("datastore_tool_surfaces", "surface_id"),
-    ("agent_targets", "target_id"),
-];
 
 /// A suite's `vectors/` hold the expected answers and `.git/` its history,
 /// so no subject, which a trial reads, carries a file of either.
@@ -143,16 +134,7 @@ pub fn build_subject_for_definition(
 }
 
 pub fn write_subject_files(dir: &Path, files: &SubjectFiles) -> Result<()> {
-    for (path, bytes) in files {
-        let destination = dir.join(path);
-        if let Some(parent) = destination.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating {}", parent.display()))?;
-        }
-        std::fs::write(&destination, bytes)
-            .with_context(|| format!("writing {}", destination.display()))?;
-    }
-    Ok(())
+    crate::runner::freeze::pack::write_pack_files(dir, files)
 }
 
 pub fn layered(
@@ -340,14 +322,17 @@ pub fn apply_fixture(
     let mut config = read_json(&layered, CONFIG)?;
     let mut manifest = read_json(&layered, MANIFEST)?;
     for (key, rows) in &fixture.documents {
-        let id = DOCUMENT_IDS
+        let id = SUBJECT_FIXTURE_DOCUMENT_IDS
             .iter()
             .find(|(document, _)| document == key)
             .map(|(_, id)| *id)
             .with_context(|| {
                 format!(
                     "fixture {name}: {key} is not one of {:?}",
-                    DOCUMENT_IDS.map(|(document, _)| document)
+                    SUBJECT_FIXTURE_DOCUMENT_IDS
+                        .iter()
+                        .map(|(document, _)| *document)
+                        .collect::<Vec<_>>()
                 )
             })?;
         let present = object(&mut config)?

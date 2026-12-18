@@ -22,16 +22,6 @@ pub enum EvalSplitParam {
     HeldOut,
 }
 
-impl EvalSplitParam {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Train => "train",
-            Self::Validation => "validation",
-            Self::HeldOut => "held_out",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -40,16 +30,6 @@ pub enum EvalLaunchScope {
     Auto,
     Pooled,
     Isolated,
-}
-
-impl EvalLaunchScope {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Pooled => "pooled",
-            Self::Isolated => "isolated",
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +152,14 @@ pub struct EvalCaseCheckDetail {
     pub params: serde_json::Value,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub struct EvalCaseContinuationDetail {
+    pub prompt: String,
+    pub max: u32,
+    pub until: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct EvalCaseStageDetail {
@@ -187,6 +175,9 @@ pub struct EvalCaseStageDetail {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub deadline_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub continuation: Option<EvalCaseContinuationDetail>,
     pub review_previous: bool,
     pub checks: Vec<EvalCaseCheckDetail>,
     #[cfg_attr(feature = "typescript", ts(type = "Array<unknown>"))]
@@ -208,6 +199,12 @@ pub struct EvalCaseDetailResponse {
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub execution_class_reason: Option<String>,
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(type = "unknown", optional = nullable))]
+    pub definition_fixtures: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(type = "unknown", optional = nullable))]
+    pub case_fixtures: Option<serde_json::Value>,
     pub goal: BTreeMap<String, u64>,
     pub stages: Vec<EvalCaseStageDetail>,
 }
@@ -336,9 +333,6 @@ pub struct EvalRunCellSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub output_tokens: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
-    pub cached_input_tokens: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -437,8 +431,12 @@ pub struct EvalTrialDetailResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(type = "unknown", optional = nullable))]
     pub evidence: Option<serde_json::Value>,
-    #[cfg_attr(feature = "typescript", ts(type = "Array<unknown>"))]
-    pub transcript: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(type = "unknown", optional = nullable))]
+    pub transcript: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub transcript_unavailable_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub trial_home: Option<String>,

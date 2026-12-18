@@ -5,6 +5,17 @@ use serde::{Deserialize, Serialize};
 
 pub const LLM_JUDGE_CHECK: &str = "llm_judge";
 
+/// Allowed `EvalSubjectFixture.documents` collection keys and each collection's
+/// identity field name.
+pub const SUBJECT_FIXTURE_DOCUMENT_IDS: &[(&str, &str)] = &[
+    ("agents", "agent_slot"),
+    ("contexts", "context_id"),
+    ("tools", "tools_id"),
+    ("skills", "skill_id"),
+    ("datastore_tool_surfaces", "surface_id"),
+    ("agent_targets", "target_id"),
+];
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -41,6 +52,34 @@ pub enum EvalSubjectKind {
     Agent,
 }
 
+#[cfg(feature = "typescript")]
+struct TsUnknown;
+
+#[cfg(feature = "typescript")]
+impl ts_rs::TS for TsUnknown {
+    type WithoutGenerics = Self;
+
+    fn name() -> String {
+        "unknown".to_owned()
+    }
+
+    fn inline() -> String {
+        "unknown".to_owned()
+    }
+
+    fn inline_flattened() -> String {
+        "unknown".to_owned()
+    }
+
+    fn decl() -> String {
+        "unknown".to_owned()
+    }
+
+    fn decl_concrete() -> String {
+        "unknown".to_owned()
+    }
+}
+
 /// What a suite layers on the Engineer `gents init --engineer` makes; it only adds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -49,10 +88,16 @@ pub struct EvalSubjectFixture {
     pub name: String,
     pub why: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[cfg_attr(feature = "typescript", ts(type = "Record<string, Array<unknown>>"))]
+    #[cfg_attr(
+        feature = "typescript",
+        ts(as = "Option<BTreeMap<String, Vec<TsUnknown>>>", optional = nullable)
+    )]
     pub documents: BTreeMap<String, Vec<serde_json::Value>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[cfg_attr(feature = "typescript", ts(type = "Record<string, unknown>"))]
+    #[cfg_attr(
+        feature = "typescript",
+        ts(as = "Option<BTreeMap<String, TsUnknown>>", optional = nullable)
+    )]
     pub engineer: BTreeMap<String, serde_json::Value>,
     #[serde(
         default,
@@ -484,14 +529,6 @@ impl EvalDefinition {
                 "eval definition {id} subject enabled_core_packs must name distinct packs of its core_packs; {pack:?} is not one or is repeated"
             );
         }
-        const SUBJECT_FIXTURE_DOCUMENT_KEYS: &[&str] = &[
-            "agents",
-            "contexts",
-            "tools",
-            "skills",
-            "datastore_tool_surfaces",
-            "agent_targets",
-        ];
         let mut fixture_names = BTreeSet::new();
         for fixture in &self.subject.subject_fixtures {
             ensure!(
@@ -506,10 +543,15 @@ impl EvalDefinition {
             );
             for key in fixture.documents.keys() {
                 ensure!(
-                    SUBJECT_FIXTURE_DOCUMENT_KEYS.contains(&key.as_str()),
+                    SUBJECT_FIXTURE_DOCUMENT_IDS
+                        .iter()
+                        .any(|(allowed, _)| *allowed == key.as_str()),
                     "eval definition {id} subject fixture {:?} has unsupported documents key {key:?}; expected one of {:?}",
                     fixture.name,
-                    SUBJECT_FIXTURE_DOCUMENT_KEYS
+                    SUBJECT_FIXTURE_DOCUMENT_IDS
+                        .iter()
+                        .map(|(allowed, _)| *allowed)
+                        .collect::<Vec<_>>()
                 );
             }
             for part in fixture.engineer.keys() {

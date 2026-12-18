@@ -56,44 +56,6 @@ theorem disabled_page_document_has_no_data (declared : Bool) :
     pageDataCallAllowed declared false = false := by
   simp [pageDataCallAllowed]
 
-/-- A page may access a host capability port (such as `"eval"`) only when the
-page explicitly declares that capability and the page is enabled. -/
-def pageCapabilityAllowed (declared enabled : Bool) : Bool :=
-  declared && enabled
-
-theorem undeclared_page_capability_is_refused (enabled : Bool) :
-    pageCapabilityAllowed false enabled = false := by
-  simp [pageCapabilityAllowed]
-
-theorem disabled_page_capability_is_refused (declared : Bool) :
-    pageCapabilityAllowed declared false = false := by
-  simp [pageCapabilityAllowed]
-
-/-- A page may perform an eval mutation (launch, batch launch, cancel) only when
-it declares the `"eval"` capability, is enabled, the action originates from an
-explicit user gesture, and when targeting a `node_oauth` backend the trusted
-shell has obtained explicit operator confirmation (`confirmedOauth`). -/
-def pageEvalMutationAllowed
-    (declared enabled userGesture confirmedOauth usesNodeOauth : Bool) : Bool :=
-  pageCapabilityAllowed declared enabled && userGesture && (!usesNodeOauth || confirmedOauth)
-
-theorem page_eval_mutation_requires_capability_and_enabled
-    (declared enabled userGesture confirmedOauth usesNodeOauth : Bool)
-    (h : pageEvalMutationAllowed declared enabled userGesture confirmedOauth usesNodeOauth = true) :
-    declared = true ∧ enabled = true := by
-  cases declared <;> cases enabled <;> simp [pageEvalMutationAllowed, pageCapabilityAllowed] at h
-  exact ⟨rfl, rfl⟩
-
-theorem page_eval_mutation_requires_user_gesture
-    (declared enabled confirmedOauth usesNodeOauth : Bool) :
-    pageEvalMutationAllowed declared enabled false confirmedOauth usesNodeOauth = false := by
-  simp [pageEvalMutationAllowed]
-
-theorem page_eval_mutation_with_node_oauth_requires_shell_confirmation
-    (declared enabled userGesture : Bool) :
-    pageEvalMutationAllowed declared enabled userGesture false true = false := by
-  simp [pageEvalMutationAllowed]
-
 /-- A written record reads as written; a missing record fails closed to
 `selfConfig`. -/
 def provenanceOf : Record → InstallProvenance

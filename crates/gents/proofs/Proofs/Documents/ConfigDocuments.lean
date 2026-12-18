@@ -76,7 +76,7 @@ def documentSpec : Collection → DocumentSpec
   | .callbackModule => ⟨"CallbackModule", "module_id", "automation", ["module_id", "node_did", "abi_version", "artifact_bytes", "canonical_args", "signer_did", "provenance", "enabled", "fuel_limit", "memory_pages", "max_input_bytes", "max_output_bytes", "tags"]⟩
   | .repositoryPlacement => ⟨"RepositoryPlacement", "repository_id", "automation", ["repository_id", "node_did", "host_path", "enabled", "tags"]⟩
   | .evalDefinition => ⟨"EvalDefinition", "definition_id", "automation", ["definition_id", "node_did", "comparability_version", "title", "subject", "fixtures", "cases", "updated_at", "tags"]⟩
-  | .page => ⟨"Page", "page_id", "tools", ["page_id", "node_did", "display_name", "description", "module", "css", "data", "enabled", "created_at", "tags"]⟩
+  | .page => ⟨"Page", "page_id", "tools", ["page_id", "node_did", "display_name", "description", "module", "css", "data", "capabilities", "enabled", "created_at", "tags"]⟩
   | .voiceProfile => ⟨"VoiceProfile", "voice_profile_id", "tools", ["voice_profile_id", "node_did", "display_name", "description", "agent_did", "language", "transcription", "speech", "turn", "dictionary_ids", "created_at", "tags"]⟩
   | .voiceDictionary => ⟨"VoiceDictionary", "dictionary_id", "tools", ["dictionary_id", "node_did", "display_name", "description", "say", "yes", "no", "fillers", "rest", "phantoms", "trailing", "sounds", "corrections", "rewrites", "glossary", "numbers", "created_at", "tags"]⟩
 

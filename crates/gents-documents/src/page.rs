@@ -37,24 +37,6 @@ pub fn validate_page_capabilities(what: &str, name: &str, capabilities: &[String
     Ok(())
 }
 
-/// Lean `PluginJob.pageCapabilityAllowed`.
-pub fn page_capability_allowed(declared: bool, enabled: bool) -> bool {
-    declared && enabled
-}
-
-/// Lean `PluginJob.pageEvalMutationAllowed`.
-pub fn page_eval_mutation_allowed(
-    declared: bool,
-    enabled: bool,
-    user_gesture: bool,
-    confirmed_oauth: bool,
-    uses_node_oauth: bool,
-) -> bool {
-    page_capability_allowed(declared, enabled)
-        && user_gesture
-        && (!uses_node_oauth || confirmed_oauth)
-}
-
 /// `[a-z][a-z0-9_]*`: the shape of a pack, plugin, page and datastore tool
 /// name, each of which lands in a path or an identifier.
 pub fn is_snake_case_name(name: &str) -> bool {
@@ -418,21 +400,5 @@ mod tests {
         duplicate["capabilities"] = json!(["eval", "eval"]);
         let err = format!("{:#}", page(duplicate).validate().unwrap_err());
         assert!(err.contains("twice"), "{err}");
-    }
-
-    #[test]
-    fn page_capability_and_eval_mutation_match_lean() {
-        gents_lean_vocab::families::plugin_job_page_capability_allowed::replay(|input| {
-            page_capability_allowed(input.declared, input.enabled)
-        });
-        gents_lean_vocab::families::plugin_job_page_eval_mutation_allowed::replay(|input| {
-            page_eval_mutation_allowed(
-                input.declared,
-                input.enabled,
-                input.user_gesture,
-                input.confirmed_oauth,
-                input.uses_node_oauth,
-            )
-        });
     }
 }

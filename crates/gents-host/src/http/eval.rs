@@ -15,53 +15,71 @@ use axum::{
 };
 use defra_http::ExtractIdentity;
 use futures_util::{stream, StreamExt};
-use gents::eval::{load_run, load_trials, load_verdicts, OutcomeKind, ProviderReason, RunRecord};
+use gents::eval::{load_run, load_trials, load_verdicts, ProviderReason, RunRecord};
 use gents_documents::{EvalCase, EvalDefinition, EvalReducer, EvalSplit, EvalTier};
 use gents_eval::checks::verdict_detail;
-use gents_eval::report::{load_report, load_report_among, load_runs, run_header, EvalReport};
+use gents_eval::report::{
+    load_report, load_report_among, load_runs, run_header, EvalReport, SlotClass, SlotReport,
+};
 use gents_eval::runner::divergence::{read_divergences, Divergence, Severity};
-use gents_eval::runner::embedded::inspect_retained_requests;
+use gents_eval::runner::embedded::{
+    export_retained_transcript, TranscriptCalls, TranscriptOptions, POOLED_TRANSCRIPT_FILE,
+};
 use gents_eval::runner::{
     classify_case, read_evidence_record, read_progress, read_run_view, run_dir, run_view,
-    EligibilityContext, EligibilityDecision, TrialLocator, CANCEL_MARKER,
+    running_elsewhere, slots_owed, validate_directory_name, EligibilityContext,
+    EligibilityDecision, TrialLocator, CANCEL_MARKER,
 };
+use gents_eval::subject::{build_subject_for_definition, SubjectCommandExecution};
 use gents_inference::auth::credential::{list_stored_accounts, StoredAccount};
 use gents_observe::client_inference::{load_inference_setup_state, InferenceBackendView};
+use gents_observe::observe::adapter_projection::ProjectionRedactionMode;
 use gents_protocol::operations::eval::{
-    EvalBatchLaunchRequest, EvalCancelRequest, EvalCaseCheckDetail, EvalCaseDetailResponse,
-    EvalCaseSeedDetail, EvalCaseStageDetail, EvalCatalogCasePreview, EvalCatalogDefinitionSummary,
-    EvalCatalogResponse, EvalDivergenceWire, EvalExecutionClass, EvalLaunchRequest,
-    EvalOperationError, EvalProfileOption, EvalRunCellSummary, EvalRunDetailResponse,
-    EvalRunListItem, EvalRunStatus, EvalRunsListResponse, EvalSlotCountsWire, EvalSplitCount,
-    EvalStagePreview, EvalTrialDetailResponse, EvalTrialVerdictWire,
+    EvalBatchLaunchRequest, EvalCancelRequest, EvalCaseCheckDetail, EvalCaseContinuationDetail,
+    EvalCaseDetailResponse, EvalCaseSeedDetail, EvalCaseStageDetail, EvalCatalogCasePreview,
+    EvalCatalogDefinitionSummary, EvalCatalogResponse, EvalDivergenceWire, EvalErrorBody,
+    EvalExecutionClass, EvalLaunchRequest, EvalOperationError, EvalProfileOption,
+    EvalRunCellSummary, EvalRunDetailResponse, EvalRunListItem, EvalRunStatus,
+    EvalRunsListResponse, EvalSlotCountsWire, EvalSplitCount, EvalStagePreview,
+    EvalTrialDetailResponse, EvalTrialVerdictWire,
 };
 use gents_store::collection::Collection;
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
 
 use crate::eval_supervisor::{
-    definition_cluster_nodes, eval_host_action_decision, EvalHostActionDecision,
+    definition_cluster_nodes, eval_host_action_decision, load_definition, EvalHostActionDecision,
+    EvalRunSupervisor, RunRuntimeState,
 };
 use crate::http::private_reader::{authorize_private_reader, private};
 use crate::http::router::RuntimeHttpState;
+use crate::http::shutdown_streams::bearer_remaining_ttl;
 
 const EVAL_STREAM_LIFETIME: Duration = Duration::from_secs(300);
 const EVAL_STREAM_POLL_INTERVAL: Duration = Duration::from_millis(500);
+const EVAL_STREAM_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 const STAGE_PREVIEW_MAX_CHARS: usize = 160;
 
-struct AuthorizedEvalContext {
+struct AuthorizedAction {
     runtime: gents::Gents,
-    reader_access: ConfigAccess,
+    caller_did: String,
+    reader_endpoint: GraphqlEndpoint,
 }
 
-async fn authorize_eval_request(
+struct AuthorizedReader {
+    reader_access: ConfigAccess,
+    caller_did: String,
+    reader_endpoint: GraphqlEndpoint,
+}
+
+async fn authorize_eval_action(
     state: &RuntimeHttpState,
     identity: &ExtractIdentity,
     headers: &HeaderMap,
     requested_node_did: Option<&str>,
     allow_host_bash: bool,
-) -> Result<AuthorizedEvalContext, Box<Response>> {
+) -> Result<AuthorizedAction, Box<Response>> {
     let reader_auth = authorize_private_reader(state, identity, headers).await;
     let caller_is_owner_or_admin = reader_auth.is_ok();
     let node_matches = requested_node_did.is_none_or(|did| did == state.node_did);
@@ -74,11 +92,11 @@ async fn authorize_eval_request(
     ) {
         EvalHostActionDecision::Allow => {}
         EvalHostActionDecision::RefuseUnauthorized => {
-            return Err(reader_auth.err().unwrap_or_else(|| {
-                Box::new(error_response(EvalOperationError::Unauthorized(
-                    "Runtime operator authorization is required.".to_owned(),
-                )))
-            }));
+            let status = reader_auth
+                .err()
+                .map(|response| response.status())
+                .unwrap_or(StatusCode::FORBIDDEN);
+            return Err(Box::new(unauthorized_response(status)));
         }
         EvalHostActionDecision::RefuseNodeMismatch => {
             return Err(Box::new(error_response(EvalOperationError::NodeMismatch {
@@ -98,31 +116,66 @@ async fn authorize_eval_request(
         }
     }
     let runtime = runtime.expect("runtime_ready was verified by eval_host_action_decision");
-    let member = identity.did().ok_or_else(|| {
-        Box::new(error_response(EvalOperationError::Unauthorized(
-            "Runtime operator authorization is required.".to_owned(),
-        )))
-    })?;
+    let reader_endpoint =
+        reader_auth.expect("caller_is_owner_or_admin was verified by eval_host_action_decision");
+    let caller_did = identity
+        .did()
+        .map(|did| did.as_ref().to_owned())
+        .ok_or_else(|| Box::new(unauthorized_response(StatusCode::UNAUTHORIZED)))?;
+    Ok(AuthorizedAction {
+        runtime,
+        caller_did,
+        reader_endpoint,
+    })
+}
+
+async fn authorize_eval_reader(
+    state: &RuntimeHttpState,
+    identity: &ExtractIdentity,
+    headers: &HeaderMap,
+    requested_node_did: Option<&str>,
+) -> Result<AuthorizedReader, Box<Response>> {
+    let action = authorize_eval_action(state, identity, headers, requested_node_did, false).await?;
+    let member = identity
+        .did()
+        .ok_or_else(|| Box::new(unauthorized_response(StatusCode::UNAUTHORIZED)))?;
     let authorization =
         gents_store::config_client::client_authentication::ClientAuthorization::from_http(
             identity, headers,
         )
-        .map_err(|_| {
-            Box::new(error_response(EvalOperationError::Unauthorized(
-                "The client authorization is unavailable.".to_owned(),
-            )))
-        })?;
-    let reader_access = ConfigAccess::local_as(runtime.observation_node().clone(), member.clone())
-        .with_client_authorization(authorization)
-        .map_err(|_| {
-            Box::new(error_response(EvalOperationError::Unauthorized(
-                "The client authorization does not match this request.".to_owned(),
-            )))
-        })?;
-    Ok(AuthorizedEvalContext {
-        runtime,
+        .map_err(|_| Box::new(unauthorized_response(StatusCode::FORBIDDEN)))?;
+    let reader_access =
+        ConfigAccess::local_as(action.runtime.observation_node().clone(), member.clone())
+            .with_client_authorization(authorization)
+            .map_err(|_| Box::new(unauthorized_response(StatusCode::FORBIDDEN)))?;
+    Ok(AuthorizedReader {
         reader_access,
+        caller_did: action.caller_did,
+        reader_endpoint: action.reader_endpoint,
     })
+}
+
+fn unauthorized_response(status: StatusCode) -> Response {
+    let status = if status == StatusCode::UNAUTHORIZED {
+        StatusCode::UNAUTHORIZED
+    } else {
+        StatusCode::FORBIDDEN
+    };
+    let error = if status == StatusCode::UNAUTHORIZED {
+        "Runtime operator authorization is required."
+    } else {
+        "This identity does not own the runtime."
+    };
+    private(
+        (
+            status,
+            Json(EvalErrorBody {
+                code: "unauthorized".to_owned(),
+                error: error.to_owned(),
+            }),
+        )
+            .into_response(),
+    )
 }
 
 fn node_local_access(
@@ -166,7 +219,7 @@ pub async fn catalog_handler(
     identity: ExtractIdentity,
     headers: HeaderMap,
 ) -> Response {
-    let ctx = match authorize_eval_request(&state, &identity, &headers, None, false).await {
+    let ctx = match authorize_eval_reader(&state, &identity, &headers, None).await {
         Ok(ctx) => ctx,
         Err(refused) => return *refused,
     };
@@ -182,7 +235,7 @@ pub async fn case_detail_handler(
     headers: HeaderMap,
     AxumPath((definition_id, case_id)): AxumPath<(String, String)>,
 ) -> Response {
-    let ctx = match authorize_eval_request(&state, &identity, &headers, None, false).await {
+    let ctx = match authorize_eval_reader(&state, &identity, &headers, None).await {
         Ok(ctx) => ctx,
         Err(refused) => return *refused,
     };
@@ -205,7 +258,7 @@ pub async fn launch_handler(
     headers: HeaderMap,
     Json(request): Json<EvalLaunchRequest>,
 ) -> Response {
-    let ctx = match authorize_eval_request(
+    let action = match authorize_eval_action(
         &state,
         &identity,
         &headers,
@@ -214,10 +267,10 @@ pub async fn launch_handler(
     )
     .await
     {
-        Ok(ctx) => ctx,
+        Ok(action) => action,
         Err(refused) => return *refused,
     };
-    let (node_access, node_identity) = match node_local_access(&state, &ctx.runtime) {
+    let (node_access, node_identity) = match node_local_access(&state, &action.runtime) {
         Ok(pair) => pair,
         Err(error) => return error_response(error),
     };
@@ -243,14 +296,14 @@ pub async fn launch_batch_handler(
         .iter()
         .find(|run| run.node_did != state.node_did)
         .map(|run| run.node_did.as_str());
-    let ctx =
-        match authorize_eval_request(&state, &identity, &headers, mismatched_node, any_host_bash)
+    let action =
+        match authorize_eval_action(&state, &identity, &headers, mismatched_node, any_host_bash)
             .await
         {
-            Ok(ctx) => ctx,
+            Ok(action) => action,
             Err(refused) => return *refused,
         };
-    let (node_access, node_identity) = match node_local_access(&state, &ctx.runtime) {
+    let (node_access, node_identity) = match node_local_access(&state, &action.runtime) {
         Ok(pair) => pair,
         Err(error) => return error_response(error),
     };
@@ -270,18 +323,13 @@ pub async fn cancel_handler(
     headers: HeaderMap,
     Json(request): Json<EvalCancelRequest>,
 ) -> Response {
-    let ctx = match authorize_eval_request(
-        &state,
-        &identity,
-        &headers,
-        Some(request.node_did.as_str()),
-        false,
-    )
-    .await
-    {
-        Ok(ctx) => ctx,
-        Err(refused) => return *refused,
-    };
+    let ctx =
+        match authorize_eval_reader(&state, &identity, &headers, Some(request.node_did.as_str()))
+            .await
+        {
+            Ok(ctx) => ctx,
+            Err(refused) => return *refused,
+        };
     match state
         .eval_supervisor
         .cancel_run(&ctx.reader_access, &state.node_did, &request)
@@ -297,7 +345,7 @@ pub async fn runs_list_handler(
     identity: ExtractIdentity,
     headers: HeaderMap,
 ) -> Response {
-    let ctx = match authorize_eval_request(&state, &identity, &headers, None, false).await {
+    let ctx = match authorize_eval_reader(&state, &identity, &headers, None).await {
         Ok(ctx) => ctx,
         Err(refused) => return *refused,
     };
@@ -324,7 +372,7 @@ pub async fn run_detail_handler(
     headers: HeaderMap,
     AxumPath(run_id): AxumPath<String>,
 ) -> Response {
-    let ctx = match authorize_eval_request(&state, &identity, &headers, None, false).await {
+    let ctx = match authorize_eval_reader(&state, &identity, &headers, None).await {
         Ok(ctx) => ctx,
         Err(refused) => return *refused,
     };
@@ -346,13 +394,31 @@ pub async fn run_detail_handler(
     }
 }
 
+struct StreamState {
+    reader_access: ConfigAccess,
+    reader_endpoint: GraphqlEndpoint,
+    caller_did: String,
+    node_did: String,
+    runs_dir: PathBuf,
+    supervisor: Arc<EvalRunSupervisor>,
+    run_id: String,
+    subscriber: Option<nuclei::sync::watch::Receiver<u64>>,
+    _permit: nuclei::sync::OwnedSemaphorePermit,
+    last_dedup_key: String,
+    completed_once: bool,
+    finished: bool,
+    deadline: std::time::Instant,
+    last_emit: std::time::Instant,
+    bearer_bounded: bool,
+}
+
 pub async fn run_stream_handler(
     State(state): State<RuntimeHttpState>,
     identity: ExtractIdentity,
     headers: HeaderMap,
     AxumPath(run_id): AxumPath<String>,
 ) -> Response {
-    let ctx = match authorize_eval_request(&state, &identity, &headers, None, false).await {
+    let ctx = match authorize_eval_reader(&state, &identity, &headers, None).await {
         Ok(ctx) => ctx,
         Err(refused) => return *refused,
     };
@@ -378,6 +444,7 @@ pub async fn run_stream_handler(
     };
 
     let initial_active = initial.active;
+    let initial_dedup_key = snapshot_dedup_key(&initial);
     let initial_json = match serde_json::to_string(&initial) {
         Ok(json) => json,
         Err(error) => {
@@ -387,169 +454,127 @@ pub async fn run_stream_handler(
             ));
         }
     };
-    let deadline = std::time::Instant::now() + EVAL_STREAM_LIFETIME;
-    let subscriber = state.eval_supervisor.subscribe(&run_id);
-    let supervisor = Arc::clone(&state.eval_supervisor);
-    let reader_access = ctx.reader_access;
-    let node_did = state.node_did.clone();
-    let initial_sent = initial_json.clone();
+    let bearer_ttl = bearer_remaining_ttl(&headers);
+    let (lifetime, bearer_bounded) = match bearer_ttl {
+        Some(ttl) if ttl < EVAL_STREAM_LIFETIME => (ttl, true),
+        _ => (EVAL_STREAM_LIFETIME, false),
+    };
+    let stream_state = StreamState {
+        reader_access: ctx.reader_access,
+        reader_endpoint: ctx.reader_endpoint,
+        caller_did: ctx.caller_did,
+        node_did: state.node_did.clone(),
+        runs_dir,
+        supervisor: Arc::clone(&state.eval_supervisor),
+        run_id: run_id.clone(),
+        subscriber: state.eval_supervisor.subscribe(&run_id),
+        _permit: permit,
+        last_dedup_key: initial_dedup_key,
+        completed_once: !initial_active,
+        finished: false,
+        deadline: std::time::Instant::now() + lifetime,
+        last_emit: std::time::Instant::now(),
+        bearer_bounded,
+    };
 
-    let updates = stream::unfold(
-        (
-            reader_access,
-            node_did,
-            runs_dir,
-            supervisor,
-            run_id,
-            subscriber,
-            permit,
-            initial_sent,
-            !initial_active,
-            false,
-            deadline,
-        ),
-        |(
-            reader_access,
-            node_did,
-            runs_dir,
-            supervisor,
-            run_id,
-            mut subscriber,
-            permit,
-            mut last_sent,
-            mut completed_once,
-            finished,
-            deadline,
-        )| async move {
-            if finished {
-                return None;
-            }
-            if completed_once {
-                let complete = Event::default().event("complete").data("{}");
+    let updates = stream::unfold(stream_state, |mut st| async move {
+        if st.finished {
+            return None;
+        }
+        if st.completed_once {
+            st.finished = true;
+            return Some((
+                Ok::<_, Infallible>(Event::default().event("complete").data("{}")),
+                st,
+            ));
+        }
+        loop {
+            let now = std::time::Instant::now();
+            if now >= st.deadline {
+                st.finished = true;
+                let (event_name, reason) = if st.bearer_bounded {
+                    ("expired", r#"{"reason":"bearer_expired"}"#)
+                } else {
+                    ("timeout", r#"{"reason":"stream_lifetime_expired"}"#)
+                };
                 return Some((
-                    Ok::<_, Infallible>(complete),
-                    (
-                        reader_access,
-                        node_did,
-                        runs_dir,
-                        supervisor,
-                        run_id,
-                        subscriber,
-                        permit,
-                        last_sent,
-                        true,
-                        true,
-                        deadline,
-                    ),
+                    Ok::<_, Infallible>(Event::default().event(event_name).data(reason)),
+                    st,
                 ));
             }
-            loop {
-                let now = std::time::Instant::now();
-                if now >= deadline {
-                    let timeout_event = Event::default()
-                        .event("timeout")
-                        .data(r#"{"reason":"stream_lifetime_expired"}"#);
-                    return Some((
-                        Ok::<_, Infallible>(timeout_event),
-                        (
-                            reader_access,
-                            node_did,
-                            runs_dir,
-                            supervisor,
-                            run_id,
-                            subscriber,
-                            permit,
-                            last_sent,
-                            true,
-                            true,
-                            deadline,
-                        ),
-                    ));
+            let wait = EVAL_STREAM_POLL_INTERVAL.min(st.deadline.saturating_duration_since(now));
+            match &mut st.subscriber {
+                Some(rx) => {
+                    let _ = nuclei::time::timeout(wait, rx.changed()).await;
                 }
-                let wait = EVAL_STREAM_POLL_INTERVAL.min(deadline.saturating_duration_since(now));
-                match &mut subscriber {
-                    Some(rx) => {
-                        let _ = nuclei::time::timeout(wait, rx.changed()).await;
-                    }
-                    None => {
-                        nuclei::time::sleep(wait).await;
-                    }
+                None => {
+                    nuclei::time::sleep(wait).await;
                 }
-                match load_run_detail(&reader_access, &node_did, &runs_dir, &supervisor, &run_id)
+            }
+            if let Some(auth_end) =
+                recheck_stream_operator(&st.caller_did, &st.node_did, &st.reader_endpoint).await
+            {
+                st.finished = true;
+                return Some((Ok::<_, Infallible>(auth_end), st));
+            }
+
+            let runtime_state = st.supervisor.run_state(&st.run_id);
+            let snapshot = if runtime_state.active {
+                load_active_stream_snapshot(&st.node_did, &st.runs_dir, &st.run_id, &runtime_state)
                     .await
-                {
-                    Ok(detail) => {
-                        let still_active = detail.active;
-                        let payload =
-                            serde_json::to_string(&detail).unwrap_or_else(|_| "{}".into());
-                        if !still_active {
-                            completed_once = true;
-                            last_sent = payload.clone();
-                            return Some((
-                                Ok::<_, Infallible>(
-                                    Event::default().event("snapshot").data(payload),
-                                ),
-                                (
-                                    reader_access,
-                                    node_did,
-                                    runs_dir,
-                                    supervisor,
-                                    run_id,
-                                    subscriber,
-                                    permit,
-                                    last_sent,
-                                    completed_once,
-                                    false,
-                                    deadline,
-                                ),
-                            ));
-                        }
-                        if payload != last_sent {
-                            last_sent = payload.clone();
-                            return Some((
-                                Ok::<_, Infallible>(
-                                    Event::default().event("snapshot").data(payload),
-                                ),
-                                (
-                                    reader_access,
-                                    node_did,
-                                    runs_dir,
-                                    supervisor,
-                                    run_id,
-                                    subscriber,
-                                    permit,
-                                    last_sent,
-                                    false,
-                                    false,
-                                    deadline,
-                                ),
-                            ));
-                        }
-                    }
-                    Err(error) => {
-                        let payload =
-                            serde_json::to_string(&error.body()).unwrap_or_else(|_| "{}".into());
+            } else {
+                load_run_detail(
+                    &st.reader_access,
+                    &st.node_did,
+                    &st.runs_dir,
+                    &st.supervisor,
+                    &st.run_id,
+                )
+                .await
+            };
+            match snapshot {
+                Ok(detail) => {
+                    let still_active = detail.active;
+                    let dedup_key = snapshot_dedup_key(&detail);
+                    let payload = serde_json::to_string(&detail).unwrap_or_else(|_| "{}".into());
+                    if !still_active {
+                        st.completed_once = true;
+                        st.last_dedup_key = dedup_key;
                         return Some((
-                            Ok::<_, Infallible>(Event::default().event("error").data(payload)),
-                            (
-                                reader_access,
-                                node_did,
-                                runs_dir,
-                                supervisor,
-                                run_id,
-                                subscriber,
-                                permit,
-                                last_sent,
-                                true,
-                                true,
-                                deadline,
-                            ),
+                            Ok::<_, Infallible>(Event::default().event("snapshot").data(payload)),
+                            st,
+                        ));
+                    }
+                    if dedup_key != st.last_dedup_key {
+                        st.last_dedup_key = dedup_key;
+                        st.last_emit = std::time::Instant::now();
+                        return Some((
+                            Ok::<_, Infallible>(Event::default().event("snapshot").data(payload)),
+                            st,
+                        ));
+                    }
+                    if std::time::Instant::now().saturating_duration_since(st.last_emit)
+                        >= EVAL_STREAM_KEEPALIVE_INTERVAL
+                    {
+                        st.last_emit = std::time::Instant::now();
+                        return Some((
+                            Ok::<_, Infallible>(Event::default().comment("keep-alive")),
+                            st,
                         ));
                     }
                 }
+                Err(error) => {
+                    st.finished = true;
+                    let payload =
+                        serde_json::to_string(&error.body()).unwrap_or_else(|_| "{}".into());
+                    return Some((
+                        Ok::<_, Infallible>(Event::default().event("error").data(payload)),
+                        st,
+                    ));
+                }
             }
-        },
-    );
+        }
+    });
 
     let stream = stream::once(async move {
         Ok::<_, Infallible>(Event::default().event("snapshot").data(initial_json))
@@ -559,13 +584,103 @@ pub async fn run_stream_handler(
     private(Sse::new(stream).into_response())
 }
 
+async fn recheck_stream_operator(
+    caller_did: &str,
+    node_did: &str,
+    reader_endpoint: &GraphqlEndpoint,
+) -> Option<Event> {
+    if caller_did == node_did {
+        return None;
+    }
+    match ConfigAccess::Graphql(reader_endpoint.clone())
+        .actor_is_native_admin()
+        .await
+    {
+        Ok(true) => None,
+        Ok(false) => Some(
+            Event::default()
+                .event("revoked")
+                .data(r#"{"reason":"operator_authority_revoked"}"#),
+        ),
+        Err(_) => Some(
+            Event::default()
+                .event("expired")
+                .data(r#"{"reason":"operator_authority_unreadable"}"#),
+        ),
+    }
+}
+
+async fn load_active_stream_snapshot(
+    node_did: &str,
+    runs_dir: &Path,
+    run_id: &str,
+    runtime_state: &RunRuntimeState,
+) -> Result<EvalRunDetailResponse, EvalOperationError> {
+    let dir = run_dir(runs_dir, run_id)
+        .map_err(|error| EvalOperationError::InvalidRequest(format!("{error:#}")))?;
+    let (progress, view) = nuclei::task::spawn_blocking(move || {
+        let progress = read_progress(&dir);
+        let view = read_run_view(&dir);
+        (progress, view)
+    })
+    .await;
+    let view_json = view
+        .as_ref()
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|error| {
+            tracing::warn!(%error, run_id, "encoding RunView failed");
+            EvalOperationError::Internal("failed to encode eval run view".to_owned())
+        })?;
+    let progress_json = progress
+        .as_ref()
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|error| {
+            tracing::warn!(%error, run_id, "encoding Progress failed");
+            EvalOperationError::Internal("failed to encode eval progress".to_owned())
+        })?;
+    Ok(EvalRunDetailResponse {
+        run_id: run_id.to_owned(),
+        node_did: node_did.to_owned(),
+        status: EvalRunStatus::Running,
+        active: true,
+        view: view_json,
+        progress: progress_json,
+        error: runtime_state.error.clone(),
+    })
+}
+
+fn snapshot_dedup_key(detail: &EvalRunDetailResponse) -> String {
+    let mut normalized = serde_json::to_value(detail).unwrap_or(serde_json::Value::Null);
+    strip_volatile_timestamps(&mut normalized);
+    normalized.to_string()
+}
+
+fn strip_volatile_timestamps(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.remove("written_at");
+            for child in map.values_mut() {
+                strip_volatile_timestamps(child);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for child in items {
+                strip_volatile_timestamps(child);
+            }
+        }
+        _ => {}
+    }
+}
+
 pub async fn trial_detail_handler(
     State(state): State<RuntimeHttpState>,
     identity: ExtractIdentity,
     headers: HeaderMap,
     AxumPath((run_id, trial_id)): AxumPath<(String, String)>,
 ) -> Response {
-    let ctx = match authorize_eval_request(&state, &identity, &headers, None, false).await {
+    let ctx = match authorize_eval_reader(&state, &identity, &headers, None).await {
         Ok(ctx) => ctx,
         Err(refused) => return *refused,
     };
@@ -638,39 +753,6 @@ async fn list_definitions(
     }
     definitions.sort_by(|left, right| left.definition_id.cmp(&right.definition_id));
     Ok(definitions)
-}
-
-async fn load_definition(
-    access: &ConfigAccess,
-    node_did: &str,
-    definition_id: &str,
-) -> Result<EvalDefinition, EvalOperationError> {
-    let found = access
-        .transact_readonly("eval.http.load_definition", |txn| {
-            Box::pin(async move {
-                gents_documents::read_desired_state_document_in_txn(
-                    txn,
-                    Collection::EvalDefinition,
-                    node_did,
-                    definition_id,
-                )
-                .await
-            })
-        })
-        .await
-        .map_err(|error| {
-            tracing::warn!(error = %format!("{error:#}"), "loading eval definition failed");
-            EvalOperationError::Internal("failed to load eval definition".to_owned())
-        })?;
-    let Some(value) = found else {
-        return Err(EvalOperationError::NotFound(format!(
-            "no eval definition {definition_id:?} on {node_did}"
-        )));
-    };
-    serde_json::from_value(value).map_err(|error| {
-        tracing::warn!(%error, definition_id, "decoding eval definition failed");
-        EvalOperationError::Internal("stored eval definition is invalid".to_owned())
-    })
 }
 
 async fn build_catalog(
@@ -747,16 +829,30 @@ fn count_ready_oauth_accounts(
             .ok()
             .and_then(BackendProviderKind::oauth_provider)
     });
+    let single_account = backend.auth_kind.as_deref() == Some("node_oauth");
     accounts
         .iter()
         .filter(|account| {
             account.enabled
                 && provider_filter.is_some_and(|provider| account.provider == provider)
-                && (backend.auth_kind.as_deref() != Some("node_oauth")
-                    || backend.account_ref.is_none()
-                    || account.account_ref == backend.account_ref)
+                && (!single_account || account.account_ref == backend.account_ref)
         })
         .count() as u32
+}
+
+fn definition_eligibility_context(definition: &EvalDefinition) -> EligibilityContext {
+    match build_subject_for_definition(definition, SubjectCommandExecution::Off) {
+        Ok(files) => EligibilityContext::from_subject_files(&files, definition.subject.host_bash),
+        Err(error) => {
+            let mut ctx = EligibilityContext {
+                tools_unrestricted_bash: definition.subject.host_bash,
+                ..EligibilityContext::default()
+            };
+            ctx.subject_tenant_ceiling_blockers
+                .push(format!("subject build failed: {error:#}"));
+            ctx
+        }
+    }
 }
 
 fn summarize_definition(definition: &EvalDefinition) -> EvalCatalogDefinitionSummary {
@@ -764,6 +860,7 @@ fn summarize_definition(definition: &EvalDefinition) -> EvalCatalogDefinitionSum
     let mut visible_cases = Vec::new();
     let mut held_out_case_count = 0u32;
     let mut any_isolated = false;
+    let eligibility_ctx = definition_eligibility_context(definition);
 
     for case in &definition.cases {
         let split_name = split_name(case.split);
@@ -772,7 +869,8 @@ fn summarize_definition(definition: &EvalDefinition) -> EvalCatalogDefinitionSum
             held_out_case_count += 1;
             continue;
         }
-        let (execution_class, execution_class_reason) = classify_case_execution(definition, case);
+        let (execution_class, execution_class_reason) =
+            classify_case_execution(definition, case, &eligibility_ctx);
         if matches!(execution_class, EvalExecutionClass::Isolated) {
             any_isolated = true;
         }
@@ -863,7 +961,9 @@ async fn load_case_detail(
             case_id: case_id.to_owned(),
         });
     }
-    let (execution_class, execution_class_reason) = classify_case_execution(&definition, case);
+    let eligibility_ctx = definition_eligibility_context(&definition);
+    let (execution_class, execution_class_reason) =
+        classify_case_execution(&definition, case, &eligibility_ctx);
     let stages = case
         .stages
         .iter()
@@ -877,6 +977,14 @@ async fn load_case_detail(
             expect_fire: stage.expect_fire,
             settle: stage.settle,
             deadline_secs: stage.deadline_secs,
+            continuation: stage
+                .continuation
+                .as_ref()
+                .map(|cont| EvalCaseContinuationDetail {
+                    prompt: cont.prompt.clone(),
+                    max: cont.max,
+                    until: cont.until.clone(),
+                }),
             review_previous: stage.review_previous,
             checks: stage
                 .checks
@@ -896,6 +1004,15 @@ async fn load_case_detail(
         })
         .collect();
 
+    let definition_fixtures = definition
+        .fixtures
+        .as_ref()
+        .and_then(|fixtures| serde_json::to_value(fixtures).ok());
+    let case_fixtures = case
+        .fixtures
+        .as_ref()
+        .and_then(|fixtures| serde_json::to_value(fixtures).ok());
+
     Ok(EvalCaseDetailResponse {
         definition_id: definition.definition_id,
         definition_title: definition.title,
@@ -905,6 +1022,8 @@ async fn load_case_detail(
         execution_class,
         execution_class_reason,
         tags: definition.tags,
+        definition_fixtures,
+        case_fixtures,
         goal: case.goal.clone(),
         stages,
     })
@@ -914,7 +1033,7 @@ async fn build_runs_list(
     access: &ConfigAccess,
     node_did: &str,
     runs_dir: &Path,
-    supervisor: &crate::eval_supervisor::EvalRunSupervisor,
+    supervisor: &EvalRunSupervisor,
 ) -> Result<EvalRunsListResponse, EvalOperationError> {
     let records = load_runs(access, node_did).await.map_err(|error| {
         tracing::warn!(error = %format!("{error:#}"), "loading eval runs failed");
@@ -940,21 +1059,30 @@ async fn build_runs_list(
 
     let mut items = Vec::with_capacity(records.len());
     for record in &records {
+        if record.origin.split == EvalSplit::HeldOut {
+            continue;
+        }
         let runtime_state = supervisor.run_state(&record.run_id);
         let report = load_report_among(access, node_did, runs_dir, record, &peers)
             .await
             .ok();
+        let need_disk_divergences = report.as_ref().is_none_or(|r| r.divergences.is_none());
         let disk_dir = run_dir(runs_dir, &record.run_id).ok();
-        let (disk_divergences, cancel_marker_present) = match disk_dir {
+        let (disk_divergences, cancel_marker_present, externally_active) = match disk_dir {
             Some(dir) => {
                 nuclei::task::spawn_blocking(move || {
-                    let div = read_divergences(&dir);
+                    let div = if need_disk_divergences {
+                        read_divergences(&dir)
+                    } else {
+                        None
+                    };
                     let cancelled = dir.join(CANCEL_MARKER).exists();
-                    (div, cancelled)
+                    let active = running_elsewhere(&dir);
+                    (div, cancelled, active)
                 })
                 .await
             }
-            None => (None, false),
+            None => (None, false, false),
         };
         let divergences = report
             .as_ref()
@@ -968,11 +1096,22 @@ async fn build_runs_list(
             Some(report) => summarize_report_cells(record, report, &profile_models),
             None => fallback_run_cells(record, &profile_models),
         };
+        let owed_slots =
+            if runtime_state.active || externally_active || record.invalidated.is_some() {
+                None
+            } else {
+                load_trials(access, node_did, &record.run_id)
+                    .await
+                    .ok()
+                    .map(|trials| slots_owed(record, &trials))
+            };
         let status = derive_run_status(
             record,
             report.as_ref(),
             &runtime_state,
             cancel_marker_present,
+            externally_active,
+            owed_slots,
         );
         items.push(EvalRunListItem {
             run_id: record.run_id.clone(),
@@ -984,7 +1123,7 @@ async fn build_runs_list(
             split: split_name(record.origin.split).to_owned(),
             created_at: record.created_at.clone(),
             status,
-            active: runtime_state.active,
+            active: runtime_state.active || externally_active,
             slots,
             headline_bp,
             cells,
@@ -1005,57 +1144,57 @@ async fn load_run_detail(
     access: &ConfigAccess,
     node_did: &str,
     runs_dir: &Path,
-    supervisor: &crate::eval_supervisor::EvalRunSupervisor,
+    supervisor: &EvalRunSupervisor,
     run_id: &str,
 ) -> Result<EvalRunDetailResponse, EvalOperationError> {
     let dir = run_dir(runs_dir, run_id)
         .map_err(|error| EvalOperationError::InvalidRequest(format!("{error:#}")))?;
     let runtime_state = supervisor.run_state(run_id);
-    let record = load_run(access, node_did, run_id).await.map_err(|error| {
+    let Some(record) = load_run(access, node_did, run_id).await.map_err(|error| {
         tracing::warn!(error = %format!("{error:#}"), run_id, "loading eval run failed");
         EvalOperationError::Internal("failed to load eval run".to_owned())
-    })?;
-    if let Some(ref rec) = record {
-        if rec.origin.split == EvalSplit::HeldOut {
-            return Err(EvalOperationError::HeldOutRefused {
-                definition_id: rec.origin.definition.definition_id.clone(),
-                case_id: "*".to_owned(),
-            });
-        }
-    }
-    let report = match &record {
-        Some(_) => load_report(access, node_did, runs_dir, run_id).await.ok(),
-        None => None,
-    };
-    let dir_for_fs = dir.clone();
-    let report_for_view = report.clone();
-    let (progress, view, cancel_marker_present) = nuclei::task::spawn_blocking(move || {
-        let progress = read_progress(&dir_for_fs);
-        let view = match report_for_view {
-            Some(report) => Some(run_view(report, &dir_for_fs)),
-            None => read_run_view(&dir_for_fs),
-        };
-        let cancel_marker = dir_for_fs.join(CANCEL_MARKER).exists();
-        (progress, view, cancel_marker)
-    })
-    .await;
-
-    if record.is_none() && view.is_none() && progress.is_none() && !runtime_state.active {
+    })?
+    else {
         return Err(EvalOperationError::NotFound(format!(
             "no eval run {run_id:?} on {node_did}"
         )));
+    };
+    if record.origin.split == EvalSplit::HeldOut {
+        return Err(EvalOperationError::HeldOutRefused {
+            definition_id: record.origin.definition.definition_id,
+            case_id: "*".to_owned(),
+        });
     }
 
-    let status = match &record {
-        Some(record) => derive_run_status(
-            record,
-            report.as_ref(),
-            &runtime_state,
-            cancel_marker_present,
-        ),
-        None if runtime_state.active => EvalRunStatus::Running,
-        None => runtime_state.status.unwrap_or(EvalRunStatus::Failed),
-    };
+    let report = load_report(access, node_did, runs_dir, run_id).await.ok();
+    let trials = load_trials(access, node_did, run_id).await.ok();
+    let owed_slots = trials
+        .as_deref()
+        .map(|existing| slots_owed(&record, existing));
+
+    let dir_for_fs = dir.clone();
+    let report_for_view = report.clone();
+    let (progress, view, cancel_marker_present, externally_active) =
+        nuclei::task::spawn_blocking(move || {
+            let progress = read_progress(&dir_for_fs);
+            let view = match report_for_view {
+                Some(report) => Some(run_view(report, &dir_for_fs)),
+                None => read_run_view(&dir_for_fs),
+            };
+            let cancel_marker = dir_for_fs.join(CANCEL_MARKER).exists();
+            let externally_active = running_elsewhere(&dir_for_fs);
+            (progress, view, cancel_marker, externally_active)
+        })
+        .await;
+
+    let status = derive_run_status(
+        &record,
+        report.as_ref(),
+        &runtime_state,
+        cancel_marker_present,
+        externally_active,
+        owed_slots,
+    );
     let view_json = view
         .as_ref()
         .map(serde_json::to_value)
@@ -1077,7 +1216,7 @@ async fn load_run_detail(
         run_id: run_id.to_owned(),
         node_did: node_did.to_owned(),
         status,
-        active: runtime_state.active,
+        active: runtime_state.active || externally_active,
         view: view_json,
         progress: progress_json,
         error: runtime_state.error,
@@ -1095,17 +1234,25 @@ async fn load_trial_detail(
 ) -> Result<EvalTrialDetailResponse, EvalOperationError> {
     let dir = run_dir(runs_dir, run_id)
         .map_err(|error| EvalOperationError::InvalidRequest(format!("{error:#}")))?;
-    if let Some(record) = load_run(access, node_did, run_id).await.map_err(|error| {
+    validate_directory_name("trial_id", trial_id)
+        .map_err(|error| EvalOperationError::InvalidRequest(format!("{error:#}")))?;
+
+    let Some(record) = load_run(access, node_did, run_id).await.map_err(|error| {
         tracing::warn!(error = %format!("{error:#}"), run_id, "loading eval run for trial detail failed");
         EvalOperationError::Internal("failed to load eval run".to_owned())
-    })? {
-        if record.origin.split == EvalSplit::HeldOut {
-            return Err(EvalOperationError::HeldOutRefused {
-                definition_id: record.origin.definition.definition_id,
-                case_id: "*".to_owned(),
-            });
-        }
+    })?
+    else {
+        return Err(EvalOperationError::NotFound(format!(
+            "no eval run {run_id:?} on {node_did}"
+        )));
+    };
+    if record.origin.split == EvalSplit::HeldOut {
+        return Err(EvalOperationError::HeldOutRefused {
+            definition_id: record.origin.definition.definition_id,
+            case_id: "*".to_owned(),
+        });
     }
+
     let trials = load_trials(access, node_did, run_id)
         .await
         .map_err(|error| {
@@ -1117,36 +1264,59 @@ async fn load_trial_detail(
             "trial {trial_id:?} not found in eval run {run_id:?}"
         )));
     };
-    let all_verdicts = load_verdicts(access, node_did, run_id)
-        .await
-        .map_err(|error| {
-            tracing::warn!(error = %format!("{error:#}"), run_id, "loading eval verdicts failed");
-            EvalOperationError::Internal("failed to load eval verdicts".to_owned())
-        })?;
-    let trial_verdicts: Vec<_> = all_verdicts
-        .into_iter()
-        .filter(|verdict| verdict.trial_id == trial_id)
-        .collect();
 
-    let mut outcome_kind = None;
-    let mut score_sum = 0u64;
-    let mut weight_sum = 0u64;
-    let verdicts: Vec<EvalTrialVerdictWire> = trial_verdicts
-        .iter()
-        .map(|verdict| {
-            if verdict.tier == EvalTier::Acceptance {
-                if let Some(score) = verdict.score_bp {
-                    score_sum += score as u64 * verdict.weight as u64;
-                    weight_sum += verdict.weight as u64;
-                }
-                if outcome_kind.is_none() || verdict.kind != OutcomeKind::Passed {
-                    outcome_kind = Some(verdict.kind.as_str().to_owned());
-                }
-            }
-            EvalTrialVerdictWire {
+    let report = load_report(access, node_did, runs_dir, run_id).await.ok();
+    let canonical_slot: Option<&SlotReport> = report.as_ref().and_then(|report| {
+        report
+            .cells
+            .iter()
+            .find(|cell| cell.cell_id == trial.identity.cell_id)
+            .and_then(|cell| {
+                cell.slots.iter().find(|slot| {
+                    slot.latest
+                        .as_ref()
+                        .is_some_and(|latest| latest.trial_id == trial_id)
+                })
+            })
+    });
+
+    let (outcome_kind, score_bp, verdicts) = if let Some(slot) = canonical_slot {
+        let verdicts = slot
+            .verdicts
+            .iter()
+            .map(|verdict| EvalTrialVerdictWire {
                 verdict_id: verdict.verdict_id.clone(),
                 stage_id: verdict.stage_id.clone(),
                 check: verdict.check.clone(),
+                tier: tier_name(verdict.tier).to_owned(),
+                weight: verdict.weight,
+                kind: verdict.kind.as_str().to_owned(),
+                score_bp: verdict.score_bp,
+                detail: verdict.detail.clone(),
+                provider_reason: verdict
+                    .provider_reason
+                    .map(|reason: ProviderReason| reason.as_str().to_owned()),
+            })
+            .collect();
+        (
+            Some(slot_class_name(slot.class).to_owned()),
+            slot.score_bp,
+            verdicts,
+        )
+    } else {
+        let all_verdicts = load_verdicts(access, node_did, run_id)
+            .await
+            .map_err(|error| {
+                tracing::warn!(error = %format!("{error:#}"), run_id, "loading eval verdicts failed");
+                EvalOperationError::Internal("failed to load eval verdicts".to_owned())
+            })?;
+        let mut verdicts: Vec<EvalTrialVerdictWire> = all_verdicts
+            .into_iter()
+            .filter(|verdict| verdict.trial_id == trial_id)
+            .map(|verdict| EvalTrialVerdictWire {
+                verdict_id: verdict.verdict_id,
+                stage_id: verdict.stage_id,
+                check: verdict.check,
                 tier: tier_name(verdict.tier).to_owned(),
                 weight: verdict.weight,
                 kind: verdict.kind.as_str().to_owned(),
@@ -1155,14 +1325,26 @@ async fn load_trial_detail(
                 provider_reason: verdict
                     .provider_reason
                     .map(|reason: ProviderReason| reason.as_str().to_owned()),
-            }
-        })
-        .collect();
+            })
+            .collect();
+        verdicts.sort_by(|left, right| {
+            (&left.stage_id, &left.check, &left.verdict_id).cmp(&(
+                &right.stage_id,
+                &right.check,
+                &right.verdict_id,
+            ))
+        });
+        (None, None, verdicts)
+    };
 
-    let score_bp = (weight_sum > 0).then(|| (score_sum / weight_sum) as u32);
     let trial_dir: PathBuf = dir.join("trials").join(trial_id);
-    let evidence_record =
-        nuclei::task::spawn_blocking(move || read_evidence_record(&trial_dir)).await;
+    let trial_dir_for_pooled = trial_dir.clone();
+    let (evidence_record, pooled_transcript_exists) = nuclei::task::spawn_blocking(move || {
+        let evidence = read_evidence_record(&trial_dir);
+        let pooled = trial_dir_for_pooled.join(POOLED_TRANSCRIPT_FILE).exists();
+        (evidence, pooled)
+    })
+    .await;
     let evidence = evidence_record
         .map(|record| serde_json::to_value(&record))
         .transpose()
@@ -1182,25 +1364,17 @@ async fn load_trial_detail(
         .home_hint
         .as_deref()
         .map(|hint| runs_dir.join(hint).display().to_string());
-    let transcript = if locator.home_hint.is_some() {
-        match inspect_retained_requests(edge, runs_dir, &locator, evaluator).await {
-            Ok(requests) => requests
-                .into_iter()
-                .filter_map(|req| serde_json::to_value(req).ok())
-                .collect(),
-            Err(error) => {
-                tracing::debug!(
-                    run_id,
-                    trial_id,
-                    error = %format!("{error:#}"),
-                    "retained trial transcript unavailable"
-                );
-                Vec::new()
-            }
-        }
-    } else {
-        Vec::new()
-    };
+
+    let (transcript, transcript_unavailable_reason) = load_trial_transcript(
+        edge,
+        runs_dir,
+        evaluator,
+        &record.evaluator_did,
+        &trial,
+        &locator,
+        pooled_transcript_exists,
+    )
+    .await;
 
     Ok(EvalTrialDetailResponse {
         run_id: run_id.to_owned(),
@@ -1214,13 +1388,85 @@ async fn load_trial_detail(
         verdicts,
         evidence,
         transcript,
+        transcript_unavailable_reason,
         trial_home,
     })
+}
+
+async fn load_trial_transcript(
+    edge: &edge::Edge,
+    runs_dir: &Path,
+    evaluator: &dyn NodeIdentity,
+    run_evaluator_did: &str,
+    trial: &gents::eval::TrialRecord,
+    locator: &TrialLocator,
+    pooled_transcript_exists: bool,
+) -> (Option<serde_json::Value>, Option<String>) {
+    let Some(completion) = &trial.completion else {
+        return (
+            None,
+            Some("trial is still active; transcript is available after completion".to_owned()),
+        );
+    };
+    if locator.home_hint.is_none() {
+        return (
+            None,
+            Some("trial did not retain a transcript home".to_owned()),
+        );
+    }
+    if !pooled_transcript_exists && run_evaluator_did != evaluator.did() {
+        return (
+            None,
+            Some(
+                "retained trial home was created by a different evaluator identity; inspect it from that home or CLI"
+                    .to_owned(),
+            ),
+        );
+    }
+    let stage_request_ids: Vec<String> = completion
+        .stages
+        .iter()
+        .filter_map(|stage| stage.request_id.clone())
+        .collect();
+    let options = TranscriptOptions {
+        calls: TranscriptCalls::Final,
+        redaction: ProjectionRedactionMode::Full,
+    };
+    match export_retained_transcript(
+        edge,
+        runs_dir,
+        locator,
+        evaluator,
+        stage_request_ids,
+        options,
+    )
+    .await
+    {
+        Ok(transcript) => match serde_json::to_value(transcript) {
+            Ok(value) => (Some(value), None),
+            Err(error) => {
+                tracing::warn!(%error, "encoding TrialTranscript failed");
+                (None, Some("failed to encode trial transcript".to_owned()))
+            }
+        },
+        Err(error) => {
+            tracing::debug!(
+                trial_id = %trial.identity.trial_id,
+                error = %format!("{error:#}"),
+                "retained trial transcript unavailable"
+            );
+            (
+                None,
+                Some("retained trial transcript is unavailable".to_owned()),
+            )
+        }
+    }
 }
 
 fn classify_case_execution(
     definition: &EvalDefinition,
     case: &EvalCase,
+    ctx: &EligibilityContext,
 ) -> (EvalExecutionClass, Option<String>) {
     if let Some(nodes) = definition_cluster_nodes(definition) {
         return (
@@ -1228,7 +1474,7 @@ fn classify_case_execution(
             Some(format!("multi-node cluster ({nodes} nodes)")),
         );
     }
-    match classify_case(definition, case, &EligibilityContext::default()) {
+    match classify_case(definition, case, ctx) {
         EligibilityDecision::Pooled { workload, .. } => (
             EvalExecutionClass::Pooled,
             Some(workload.as_str().to_owned()),
@@ -1254,8 +1500,6 @@ fn summarize_report_cells(
 ) -> (EvalSlotCountsWire, Option<u32>, Vec<EvalRunCellSummary>) {
     let mut totals = EvalSlotCountsWire::default();
     let mut cells = Vec::with_capacity(report.cells.len());
-    let mut headline_sum = 0u64;
-    let mut headline_count = 0u64;
     let profiles_by_cell: BTreeMap<&str, &str> = record
         .origin
         .cells
@@ -1280,10 +1524,6 @@ fn summarize_report_cells(
         totals.open += counts.planned;
         totals.abandoned += counts.abandoned;
         totals.unknown += counts.unknown;
-        if let Some(bp) = cell.headline_bp {
-            headline_sum += bp as u64;
-            headline_count += 1;
-        }
         let inference_profile_id = profiles_by_cell
             .get(cell.cell_id.as_str())
             .copied()
@@ -1300,11 +1540,10 @@ fn summarize_report_cells(
             headline_bp: cell.headline_bp,
             input_tokens: cell.usage.input_tokens,
             output_tokens: cell.usage.output_tokens,
-            cached_input_tokens: None,
         });
     }
 
-    let headline_bp = (headline_count > 0).then(|| (headline_sum / headline_count) as u32);
+    let headline_bp = (cells.len() == 1).then(|| cells[0].headline_bp).flatten();
     (totals, headline_bp, cells)
 }
 
@@ -1334,7 +1573,6 @@ fn fallback_run_cells(
             headline_bp: None,
             input_tokens: None,
             output_tokens: None,
-            cached_input_tokens: None,
         })
         .collect();
     (slots, None, cells)
@@ -1343,23 +1581,29 @@ fn fallback_run_cells(
 fn derive_run_status(
     record: &RunRecord,
     report: Option<&EvalReport>,
-    runtime_state: &crate::eval_supervisor::RunRuntimeState,
+    runtime_state: &RunRuntimeState,
     cancel_marker_present: bool,
+    externally_active: bool,
+    owed_slots: Option<usize>,
 ) -> EvalRunStatus {
     if record.invalidated.is_some() {
         return EvalRunStatus::Invalidated;
     }
-    if runtime_state.active {
+    if runtime_state.active || externally_active {
         return EvalRunStatus::Running;
     }
     if let Some(status) = runtime_state.status {
         return status;
     }
-    if let Some(report) = report {
+    if let Some(owed) = owed_slots {
+        if owed == 0 {
+            return EvalRunStatus::Completed;
+        }
+    } else if let Some(report) = report {
         let open: u32 = report
             .cells
             .iter()
-            .map(|c| c.counts.planned + c.counts.abandoned)
+            .map(|c| c.counts.planned + c.counts.abandoned + c.counts.not_evidence)
             .sum();
         if open == 0 {
             return EvalRunStatus::Completed;
@@ -1381,6 +1625,17 @@ fn divergence_wire(divergence: Divergence) -> EvalDivergenceWire {
         code: divergence.kind,
         cell_id: divergence.cell,
         detail: divergence.detail,
+    }
+}
+
+fn slot_class_name(class: SlotClass) -> &'static str {
+    match class {
+        SlotClass::Pass => "pass",
+        SlotClass::Fail => "fail",
+        SlotClass::Unknown => "unknown",
+        SlotClass::NotEvidence => "not_evidence",
+        SlotClass::Abandoned => "abandoned",
+        SlotClass::Planned => "planned",
     }
 }
 
@@ -1407,9 +1662,9 @@ fn reducer_name(reducer: EvalReducer) -> &'static str {
     }
 }
 
-fn truncate_preview(prompt: &str) -> String {
-    let collapsed = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut chars = collapsed.chars();
+fn truncate_preview(text: &str) -> String {
+    let single_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = single_line.chars();
     let preview: String = chars.by_ref().take(STAGE_PREVIEW_MAX_CHARS).collect();
     if chars.next().is_some() {
         format!("{preview}…")

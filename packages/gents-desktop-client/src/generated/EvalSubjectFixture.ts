@@ -3,4 +3,4 @@
 /**
  * What a suite layers on the Engineer `gents init --engineer` makes; it only adds.
  */
-export type EvalSubjectFixture = { name: string, why: string, documents: Record<string, Array<unknown>>, engineer: Record<string, unknown>, slot_agents?: Array<string> | null, assets?: Array<string> | null, };
+export type EvalSubjectFixture = { name: string, why: string, documents?: { [key in string]?: Array<unknown> } | null, engineer?: { [key in string]?: unknown } | null, slot_agents?: Array<string> | null, assets?: Array<string> | null, };

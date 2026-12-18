@@ -239,11 +239,12 @@ pub(super) async fn execute_trial(
         Admission::ProviderDown => return Ok(Slot::ProviderDown),
     }
     let _permit = if let Some(budget) = trial_budget {
+        let permits_needed = executor.nodes_per_trial();
         let permit = nuclei::select! {
             biased;
             _ = cancel.cancelled() => return Ok(Slot::Skipped),
             _ = admission_stopped.cancelled() => return Ok(Slot::Skipped),
-            permit = budget.0.acquire() => permit.context("trial budget closed")?,
+            permit = budget.acquire_many(permits_needed) => permit?,
         };
         Some(permit)
     } else {

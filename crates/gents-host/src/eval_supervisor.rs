@@ -4,15 +4,15 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use gents::eval::documents::default_breaker_threshold;
-use gents::eval::invalidate_run;
-use gents_documents::{EvalDefinition, EvalSplit, InferenceBackend, InferenceProfile};
+use gents::eval::{invalidate_run, load_run, load_trials};
+use gents_documents::{BackendAuth, EvalDefinition, EvalSplit, InferenceBackend, InferenceProfile};
 use gents_eval::checks::CheckRegistry;
-use gents_eval::runner::divergence::definition_divergences;
 use gents_eval::runner::embedded::executor::HostDrivenExecutor;
 use gents_eval::runner::{
-    execute_frozen_batch, freeze, freeze_refused, request_cancel, run_dir, trial_ceiling,
-    CellRequest, CellSource, DocumentRecorder, FrozenRun, Isolation, Placement, RunOptions,
-    RunRequest, ScopeSelection, TrialBudget, CANCEL_MARKER, EMBEDDED_TRIAL_CEILING,
+    clear_cancel, execute_frozen_batch, freeze_refused, freeze_with_definition, refuse_if_held,
+    request_cancel, run_dir, run_finished, running_elsewhere, trial_ceiling, CellRequest,
+    CellSource, DocumentRecorder, FrozenRun, Isolation, Placement, RunFinishedHook, RunOptions,
+    RunOutcome, RunRequest, ScopeSelection, TrialBudget, EMBEDDED_TRIAL_CEILING,
 };
 use gents_eval::subject::{
     build_subject_for_definition, subject_divergences, write_subject_files, SubjectCommandExecution,
@@ -33,6 +33,8 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_MAX_ACTIVE_RUNS: usize = 8;
 pub const DEFAULT_MAX_EVAL_STREAMS: usize = 16;
 const MAX_TERMINAL_CACHE: usize = 128;
+const MAX_PLANNED_SLOTS_PER_RUN: usize = 1024;
+const MAX_PLANNED_SLOTS_PER_BATCH: usize = 4096;
 const SHUTDOWN_JOIN_BUDGET: Duration = Duration::from_secs(30);
 
 /// Lean `Eval.EvalHostActionDecision`.
@@ -133,6 +135,7 @@ struct ActiveRunEntry {
     batch_token: CancellationToken,
     batch_peers: Vec<String>,
     cancel_requested: bool,
+    frozen_ready: bool,
     notifier: watch::Sender<u64>,
 }
 
@@ -149,16 +152,23 @@ struct SupervisorState {
     terminal_order: Vec<String>,
     tasks: RapidHashMap<u64, edge::Task<()>>,
     next_task_id: u64,
+    shutting_down: bool,
+    preparing_batches: usize,
+    prep_idle: watch::Sender<usize>,
 }
 
 impl SupervisorState {
     fn new() -> Self {
+        let (prep_idle, _) = watch::channel(0usize);
         Self {
             active: RapidHashMap::new(),
             terminal: RapidHashMap::new(),
             terminal_order: Vec::new(),
             tasks: RapidHashMap::new(),
             next_task_id: 1,
+            shutting_down: false,
+            preparing_batches: 0,
+            prep_idle,
         }
     }
 
@@ -184,6 +194,55 @@ impl SupervisorState {
             let evicted = self.terminal_order.remove(0);
             self.terminal.remove(&evicted);
         }
+    }
+
+    fn finish_preparation(&mut self) {
+        self.preparing_batches = self.preparing_batches.saturating_sub(1);
+        let _ = self.prep_idle.send(self.preparing_batches);
+    }
+}
+
+/// RAII guard for slots reserved during preparation/freeze. Dropping an HTTP
+/// launch future before worker registration automatically releases active slots
+/// and decrements `preparing_batches` so capacity never leaks and `shutdown()`
+/// never stalls.
+struct SlotReservationGuard {
+    state: Arc<Mutex<SupervisorState>>,
+    run_ids: Vec<String>,
+    committed: bool,
+}
+
+impl SlotReservationGuard {
+    fn run_ids(&self) -> &[String] {
+        &self.run_ids
+    }
+
+    fn commit(mut self, task_id: u64, task: edge::Task<()>) {
+        let mut guard = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.run_ids.iter().any(|id| guard.active.contains_key(id)) {
+            guard.tasks.insert(task_id, task);
+        }
+        guard.finish_preparation();
+        self.committed = true;
+    }
+}
+
+impl Drop for SlotReservationGuard {
+    fn drop(&mut self) {
+        if self.committed {
+            return;
+        }
+        let mut guard = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for run_id in &self.run_ids {
+            guard.active.remove(run_id);
+        }
+        guard.finish_preparation();
     }
 }
 
@@ -229,14 +288,17 @@ impl Drop for ActiveRunCleanupGuard {
 
 struct PreparedRunRequest {
     run_request: RunRequest,
+    definition: EvalDefinition,
     scope: EvalLaunchScope,
-    _subject_dir: tempfile::TempDir,
+    planned_slots: u32,
+    subject_dir: tempfile::TempDir,
 }
 
 pub struct EvalRunSupervisor {
     runs_dir: Option<PathBuf>,
     edge: OnceLock<edge::Edge>,
     trial_budget: TrialBudget,
+    wave_budget: TrialBudget,
     max_active_runs: usize,
     stream_slots: Arc<Semaphore>,
     max_streams: usize,
@@ -255,6 +317,7 @@ impl EvalRunSupervisor {
             edge: OnceLock::new(),
             trial_budget: TrialBudget::new(EMBEDDED_TRIAL_CEILING)
                 .expect("EMBEDDED_TRIAL_CEILING is a valid TrialBudget"),
+            wave_budget: TrialBudget::new(1).expect("1 is a valid pooled wave budget"),
             max_active_runs,
             stream_slots: Arc::new(Semaphore::new(DEFAULT_MAX_EVAL_STREAMS)),
             max_streams: DEFAULT_MAX_EVAL_STREAMS,
@@ -291,20 +354,47 @@ impl EvalRunSupervisor {
     }
 
     pub fn cancel_all(&self) {
-        self.shutdown.cancel();
-        let guard = self
+        let mut guard = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for entry in guard.active.values() {
+        guard.shutting_down = true;
+        self.shutdown.cancel();
+        for entry in guard.active.values_mut() {
+            entry.cancel_requested = true;
             entry.batch_token.cancel();
         }
     }
 
-    /// Cancels every active eval run and awaits all spawned eval tasks so no
-    /// background recorder writes outlive runtime shutdown.
+    /// Closes admission atomically, cancels every active eval run, waits for
+    /// in-flight preparations to settle, and awaits all spawned eval tasks
+    /// within a shutdown-relative grace period.
     pub async fn shutdown(&self) {
-        self.cancel_all();
+        let deadline = std::time::Instant::now() + SHUTDOWN_JOIN_BUDGET;
+        let mut prep_rx = {
+            let mut guard = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.shutting_down = true;
+            self.shutdown.cancel();
+            for entry in guard.active.values_mut() {
+                entry.cancel_requested = true;
+                entry.batch_token.cancel();
+            }
+            guard.prep_idle.subscribe()
+        };
+
+        let prep_budget = deadline.saturating_duration_since(std::time::Instant::now());
+        if nuclei::time::timeout(prep_budget, prep_rx.wait_for(|count| *count == 0))
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                "in-flight eval launch preparation did not finish before shutdown budget"
+            );
+        }
+
         let tasks: Vec<edge::Task<()>> = {
             let mut guard = self
                 .state
@@ -313,8 +403,21 @@ impl EvalRunSupervisor {
             guard.tasks.drain().map(|(_, task)| task).collect()
         };
         for task in tasks {
-            if let Err(error) = task.within(SHUTDOWN_JOIN_BUDGET).await {
-                tracing::warn!(%error, "eval supervisor task did not finish cleanly before shutdown");
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                tracing::warn!("eval supervisor shutdown join budget exhausted");
+                break;
+            }
+            match nuclei::time::timeout(remaining, task.within(Duration::MAX)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "eval supervisor task ended with error during shutdown");
+                }
+                Err(_) => {
+                    tracing::warn!(
+                        "eval supervisor task did not finish cleanly before shutdown budget"
+                    );
+                }
             }
         }
     }
@@ -378,13 +481,14 @@ impl EvalRunSupervisor {
         let target_dir = run_dir(&runs_dir, &request.run_id)
             .map_err(|error| EvalOperationError::InvalidRequest(format!("{error:#}")))?;
 
-        let (was_active, cancel_batch_token) = {
+        let active_cancel = {
             let mut guard = self
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(entry) = guard.active.get_mut(&request.run_id) {
                 entry.cancel_requested = true;
+                let frozen_ready = entry.frozen_ready;
                 let batch_token = entry.batch_token.clone();
                 let peers = entry.batch_peers.clone();
                 let all_peers_cancelled = peers.iter().all(|peer_id| {
@@ -393,44 +497,87 @@ impl EvalRunSupervisor {
                         .get(peer_id)
                         .is_none_or(|peer| peer.cancel_requested)
                 });
-                (true, all_peers_cancelled.then_some(batch_token))
+                Some((frozen_ready, all_peers_cancelled.then_some(batch_token)))
             } else {
-                (false, None)
+                None
             }
         };
 
-        if !was_active {
-            let record = gents::eval::load_run(access, node_did, &request.run_id)
+        if let Some((frozen_ready, cancel_batch_token)) = active_cancel {
+            if frozen_ready {
+                let runs_dir_for_marker = runs_dir.clone();
+                let run_id_for_marker = request.run_id.clone();
+                let dir_for_check = target_dir.clone();
+                nuclei::task::spawn_blocking(move || -> anyhow::Result<()> {
+                    if dir_for_check.is_dir() {
+                        let _ = request_cancel(&runs_dir_for_marker, &run_id_for_marker)?;
+                    }
+                    Ok(())
+                })
                 .await
                 .map_err(|error| {
-                    tracing::warn!(error = %format!("{error:#}"), "loading eval run for cancel failed");
-                    EvalOperationError::Internal("failed to inspect eval run state".to_owned())
+                    tracing::warn!(error = %format!("{error:#}"), "writing eval cancel marker failed");
+                    EvalOperationError::Internal("failed to record cancel request".to_owned())
                 })?;
-            let dir_for_check = target_dir.clone();
-            let dir_exists = nuclei::task::spawn_blocking(move || dir_for_check.exists()).await;
-            if record.is_none() && !dir_exists {
-                return Err(EvalOperationError::NotFound(format!(
-                    "no eval run {:?} on {node_did}",
-                    request.run_id
-                )));
             }
-            let terminal = self.run_state(&request.run_id);
-            if matches!(
-                terminal.status,
-                Some(
-                    EvalRunStatus::Completed
-                        | EvalRunStatus::Cancelled
-                        | EvalRunStatus::Failed
-                        | EvalRunStatus::Invalidated
-                )
-            ) {
-                return Ok(EvalCancelReceipt {
-                    run_id: request.run_id.clone(),
-                    node_did: node_did.to_owned(),
-                    cancelled: false,
-                    was_active: false,
-                });
+            if let Some(token) = cancel_batch_token {
+                token.cancel();
             }
+            return Ok(EvalCancelReceipt {
+                run_id: request.run_id.clone(),
+                node_did: node_did.to_owned(),
+                cancelled: true,
+                was_active: true,
+            });
+        }
+
+        let Some(record) = load_run(access, node_did, &request.run_id)
+            .await
+            .map_err(|error| {
+                tracing::warn!(error = %format!("{error:#}"), "loading eval run for cancel failed");
+                EvalOperationError::Internal("failed to inspect eval run state".to_owned())
+            })?
+        else {
+            return Err(EvalOperationError::NotFound(format!(
+                "no eval run {:?} on {node_did}",
+                request.run_id
+            )));
+        };
+        if record.origin.split == EvalSplit::HeldOut {
+            return Err(EvalOperationError::HeldOutRefused {
+                definition_id: record.origin.definition.definition_id,
+                case_id: "*".to_owned(),
+            });
+        }
+        if record.invalidated.is_some() {
+            return Ok(EvalCancelReceipt {
+                run_id: request.run_id.clone(),
+                node_did: node_did.to_owned(),
+                cancelled: false,
+                was_active: false,
+            });
+        }
+
+        let trials = load_trials(access, node_did, &request.run_id)
+            .await
+            .map_err(|error| {
+                tracing::warn!(error = %format!("{error:#}"), "loading eval trials for cancel failed");
+                EvalOperationError::Internal("failed to inspect eval run state".to_owned())
+            })?;
+        let dir_for_liveness = target_dir.clone();
+        let (finished, externally_active) = nuclei::task::spawn_blocking(move || {
+            let finished = run_finished(&record, &trials, &dir_for_liveness);
+            let active = running_elsewhere(&dir_for_liveness);
+            (finished, active)
+        })
+        .await;
+        if finished || !externally_active {
+            return Ok(EvalCancelReceipt {
+                run_id: request.run_id.clone(),
+                node_did: node_did.to_owned(),
+                cancelled: false,
+                was_active: false,
+            });
         }
 
         let runs_dir_for_marker = runs_dir.clone();
@@ -448,15 +595,11 @@ impl EvalRunSupervisor {
             }
         })?;
 
-        if let Some(token) = cancel_batch_token {
-            token.cancel();
-        }
-
         Ok(EvalCancelReceipt {
             run_id: request.run_id.clone(),
             node_did: node_did.to_owned(),
             cancelled: true,
-            was_active,
+            was_active: true,
         })
     }
 
@@ -512,11 +655,6 @@ impl EvalRunSupervisor {
         batch_id: Option<String>,
         requests: Vec<EvalLaunchRequest>,
     ) -> Result<EvalBatchLaunchReceipt, EvalOperationError> {
-        if self.shutdown.is_cancelled() {
-            return Err(EvalOperationError::RuntimeNotReady(
-                "Runtime is shutting down.".to_owned(),
-            ));
-        }
         let runs_dir = self.runs_dir()?.to_path_buf();
         let edge = self.edge()?;
         let client_signing = evaluator.client_signing_capability().map_err(|error| {
@@ -528,32 +666,14 @@ impl EvalRunSupervisor {
         let mut resolved_requests = Vec::with_capacity(requests.len());
         let mut seen_run_ids = BTreeSet::new();
         for mut req in requests {
-            match eval_host_action_decision(
-                true,
-                req.node_did == node_did,
-                !self.shutdown.is_cancelled(),
-                req.allow_host_bash,
-            ) {
-                EvalHostActionDecision::Allow => {}
-                EvalHostActionDecision::RefuseUnauthorized => {
-                    return Err(EvalOperationError::Unauthorized(
-                        "Runtime operator authorization is required.".to_owned(),
-                    ));
-                }
-                EvalHostActionDecision::RefuseNodeMismatch => {
-                    return Err(EvalOperationError::NodeMismatch {
-                        expected: node_did.to_owned(),
-                        actual: req.node_did,
-                    });
-                }
-                EvalHostActionDecision::RefuseRuntimeNotReady => {
-                    return Err(EvalOperationError::RuntimeNotReady(
-                        "Runtime is not ready.".to_owned(),
-                    ));
-                }
-                EvalHostActionDecision::RefuseHostBash => {
-                    return Err(EvalOperationError::HostBashRefused);
-                }
+            if req.node_did != node_did {
+                return Err(EvalOperationError::NodeMismatch {
+                    expected: node_did.to_owned(),
+                    actual: req.node_did,
+                });
+            }
+            if req.allow_host_bash {
+                return Err(EvalOperationError::HostBashRefused);
             }
             if req.split == EvalSplitParam::HeldOut {
                 return Err(EvalOperationError::HeldOutRefused {
@@ -599,9 +719,10 @@ impl EvalRunSupervisor {
         }
 
         let batch_cancel = self.shutdown.child_token();
-        let reserved_ids = self.reserve_slots(&resolved_requests, &batch_cancel)?;
+        let reservation = self.reserve_slots(&resolved_requests, &batch_cancel)?;
+        let reserved_ids = reservation.run_ids().to_vec();
 
-        let prepare_result = self
+        let (frozen_runs, receipts, scope, placement, max_concurrency) = self
             .prepare_and_freeze(
                 &access,
                 node_did,
@@ -609,14 +730,7 @@ impl EvalRunSupervisor {
                 &runs_dir,
                 &resolved_requests,
             )
-            .await;
-        let (frozen_runs, receipts, scope, placement, max_concurrency) = match prepare_result {
-            Ok(prepared) => prepared,
-            Err(error) => {
-                self.release_reserved(&reserved_ids);
-                return Err(error);
-            }
-        };
+            .await?;
 
         // Freeze succeeded: clear any superseded terminal cache entries for these run_ids.
         {
@@ -636,16 +750,24 @@ impl EvalRunSupervisor {
             edge.clone(),
         )
         .map_err(|error| {
-            self.release_reserved(&reserved_ids);
             tracing::warn!(error = %format!("{error:#}"), "creating in-process eval executor failed");
             EvalOperationError::Internal("failed to initialize eval executor".to_owned())
         })?
         .with_evaluator_identity(evaluator, client_signing);
 
         let effective_concurrency = trial_ceiling(max_concurrency, Isolation::Embedded);
+        let state_for_hook = Arc::clone(&self.state);
+        let on_run_finished = RunFinishedHook::new(move |run_id, outcome| {
+            let mut locked = state_for_hook
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            record_outcome(&mut locked, run_id, outcome);
+        });
         let options = RunOptions {
             scope,
             trial_budget: Some(self.trial_budget.clone()),
+            wave_budget: Some(self.wave_budget.clone()),
+            on_run_finished: Some(on_run_finished),
             ..RunOptions::default()
         };
 
@@ -688,22 +810,8 @@ impl EvalRunSupervisor {
             match result {
                 Ok(outcomes) => {
                     for item in outcomes {
-                        match item.outcome {
-                            Ok(outcome) => {
-                                let status = if outcome.cancelled {
-                                    EvalRunStatus::Cancelled
-                                } else {
-                                    EvalRunStatus::Completed
-                                };
-                                locked.record_terminal(&item.run_id, status, None);
-                            }
-                            Err(error) => {
-                                locked.record_terminal(
-                                    &item.run_id,
-                                    EvalRunStatus::Failed,
-                                    Some(format!("{error:#}")),
-                                );
-                            }
+                        if locked.active.contains_key(&item.run_id) {
+                            record_outcome(&mut locked, &item.run_id, &item.outcome);
                         }
                     }
                     for run_id in &run_ids_for_task {
@@ -719,11 +827,13 @@ impl EvalRunSupervisor {
                 Err(error) => {
                     let message = format!("{error:#}");
                     for run_id in &run_ids_for_task {
-                        locked.record_terminal(
-                            run_id,
-                            EvalRunStatus::Failed,
-                            Some(message.clone()),
-                        );
+                        if locked.active.contains_key(run_id) {
+                            locked.record_terminal(
+                                run_id,
+                                EvalRunStatus::Failed,
+                                Some(message.clone()),
+                            );
+                        }
                     }
                 }
             }
@@ -731,16 +841,7 @@ impl EvalRunSupervisor {
             guard.disarm();
         });
 
-        {
-            let mut guard = self
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            // Only track the task if it has not already finished and disarmed.
-            if reserved_ids.iter().any(|id| guard.active.contains_key(id)) {
-                guard.tasks.insert(task_id, task);
-            }
-        }
+        reservation.commit(task_id, task);
 
         Ok(EvalBatchLaunchReceipt {
             batch_id: batch_id.unwrap_or_else(|| {
@@ -757,11 +858,16 @@ impl EvalRunSupervisor {
         &self,
         requests: &[EvalLaunchRequest],
         batch_token: &CancellationToken,
-    ) -> Result<Vec<String>, EvalOperationError> {
+    ) -> Result<SlotReservationGuard, EvalOperationError> {
         let mut guard = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.shutting_down || self.shutdown.is_cancelled() {
+            return Err(EvalOperationError::RuntimeNotReady(
+                "Runtime is shutting down.".to_owned(),
+            ));
+        }
         let mut reserved = Vec::with_capacity(requests.len());
         let peers: Vec<String> = requests
             .iter()
@@ -802,22 +908,19 @@ impl EvalRunSupervisor {
                     batch_token: batch_token.clone(),
                     batch_peers: peers.clone(),
                     cancel_requested: false,
+                    frozen_ready: false,
                     notifier,
                 },
             );
             reserved.push(run_id.clone());
         }
-        Ok(reserved)
-    }
-
-    fn release_reserved(&self, run_ids: &[String]) {
-        let mut guard = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for run_id in run_ids {
-            guard.active.remove(run_id);
-        }
+        guard.preparing_batches += 1;
+        let _ = guard.prep_idle.send(guard.preparing_batches);
+        Ok(SlotReservationGuard {
+            state: Arc::clone(&self.state),
+            run_ids: reserved,
+            committed: false,
+        })
     }
 
     async fn prepare_and_freeze(
@@ -841,14 +944,46 @@ impl EvalRunSupervisor {
         let mut max_concurrency = 1usize;
         let mut batch_scope: Option<EvalLaunchScope> = None;
         let mut batch_placement: Option<Placement> = None;
+        let mut batch_planned_slots = 0usize;
+        let build = crate::http::version::version_response().build;
+        let source_commit = build.git_sha.unwrap_or("unknown").to_owned();
+        let source_dirty = build.git_dirty.unwrap_or(false);
 
-        // Phase 1: Validate every run in the batch and build staged subjects in temp dirs
-        // before creating any EvalRun document or touching any run directory.
+        // Phase 1: Validate every run in the batch, reject existing run_ids,
+        // and materialize staged subjects before creating any EvalRun record.
         for req in requests {
             let run_id = req
                 .run_id
                 .as_deref()
                 .expect("resolved run_id before prepare_and_freeze");
+            if load_run(access, node_did, run_id)
+                .await
+                .map_err(|error| {
+                    tracing::warn!(error = %format!("{error:#}"), run_id, "checking existing eval run failed");
+                    EvalOperationError::Internal("failed to check existing eval run".to_owned())
+                })?
+                .is_some()
+            {
+                return Err(EvalOperationError::DuplicateRunId {
+                    run_id: run_id.to_owned(),
+                });
+            }
+            let target_dir = run_dir(runs_dir, run_id)
+                .map_err(|error| EvalOperationError::InvalidRequest(format!("{error:#}")))?;
+            nuclei::task::spawn_blocking(move || refuse_if_held(&target_dir))
+                .await
+                .map_err(|error| {
+                    if let Some(refused) = freeze_refused(&error) {
+                        EvalOperationError::DuplicateRunId {
+                            run_id: refused.to_string(),
+                        }
+                    } else {
+                        EvalOperationError::Internal(
+                            "failed to verify eval run directory ownership".to_owned(),
+                        )
+                    }
+                })?;
+
             if let Some(expected_scope) = batch_scope {
                 if req.scope != expected_scope {
                     return Err(EvalOperationError::InvalidRequest(format!(
@@ -865,10 +1000,28 @@ impl EvalRunSupervisor {
             if definition.subject.host_bash {
                 return Err(EvalOperationError::HostBashRefused);
             }
-            let run_placement = match definition_cluster_nodes(&definition) {
+            let split = split_from_param(req.split);
+            let selected_case_count = validate_requested_cases(&definition, split, &req.case_ids)?;
+
+            let cluster_nodes = definition_cluster_nodes(&definition);
+            let run_placement = match cluster_nodes {
                 Some(nodes) => Placement::dedicated_cluster(nodes as usize),
                 None => Placement::dedicated_single(),
             };
+            run_placement
+                .validate()
+                .map_err(|error| EvalOperationError::InvalidRequest(error.to_string()))?;
+            if run_placement.node_count() > EMBEDDED_TRIAL_CEILING {
+                return Err(EvalOperationError::InvalidRequest(format!(
+                    "multi-node cluster of {} nodes exceeds embedded ceiling ({EMBEDDED_TRIAL_CEILING})",
+                    run_placement.node_count()
+                )));
+            }
+            if cluster_nodes.is_some() && req.scope == EvalLaunchScope::Pooled {
+                return Err(EvalOperationError::InvalidRequest(
+                    "pooled scope is not supported for multi-node cluster evaluations".to_owned(),
+                ));
+            }
             if let Some(expected_placement) = batch_placement {
                 if run_placement != expected_placement {
                     return Err(EvalOperationError::InvalidRequest(
@@ -878,6 +1031,31 @@ impl EvalRunSupervisor {
             } else {
                 batch_placement = Some(run_placement);
             }
+
+            let planned_slots_usize = selected_case_count
+                .checked_mul(req.cells.len())
+                .and_then(|value| value.checked_mul(req.trials_per_case as usize))
+                .ok_or_else(|| {
+                    EvalOperationError::InvalidRequest(
+                        "planned trial slot count overflows bounds".to_owned(),
+                    )
+                })?;
+            if planned_slots_usize == 0 || planned_slots_usize > MAX_PLANNED_SLOTS_PER_RUN {
+                return Err(EvalOperationError::InvalidRequest(format!(
+                    "planned trial slots ({planned_slots_usize}) must be between 1 and {MAX_PLANNED_SLOTS_PER_RUN}"
+                )));
+            }
+            batch_planned_slots = batch_planned_slots
+                .checked_add(planned_slots_usize)
+                .filter(|&total| total <= MAX_PLANNED_SLOTS_PER_BATCH)
+                .ok_or_else(|| {
+                    EvalOperationError::InvalidRequest(format!(
+                        "batch planned trial slots exceed limit ({MAX_PLANNED_SLOTS_PER_BATCH})"
+                    ))
+                })?;
+            let planned_slots = u32::try_from(planned_slots_usize).map_err(|_| {
+                EvalOperationError::InvalidRequest("planned trial slots exceed u32".to_owned())
+            })?;
 
             let mut seen_cells = BTreeSet::new();
             for cell in &req.cells {
@@ -892,22 +1070,13 @@ impl EvalRunSupervisor {
                         cell.cell_id
                     )));
                 }
-                let uses_oauth =
-                    profile_uses_node_oauth(access, node_did, &cell.inference_profile_id).await?;
-                if uses_oauth {
-                    let message = if !req.allow_node_oauth {
-                        format!(
-                            "inference profile {:?} authenticates with node_oauth and requires explicit operator confirmation (allow_node_oauth: true)",
-                            cell.inference_profile_id
-                        )
-                    } else {
-                        format!(
-                            "inference profile {:?} authenticates with node_oauth; subscription OAuth eval execution is not enabled in this runtime build",
-                            cell.inference_profile_id
-                        )
-                    };
-                    return Err(EvalOperationError::NodeOAuthRefused(message));
-                }
+                validate_profile_backend_for_eval(
+                    access,
+                    node_did,
+                    &cell.inference_profile_id,
+                    req.allow_node_oauth,
+                )
+                .await?;
             }
 
             let subject_files =
@@ -920,20 +1089,25 @@ impl EvalRunSupervisor {
                     },
                 )?;
             let base_divergences = subject_divergences(&subject_files);
-            let staged_subject = nuclei::task::spawn_blocking(move || -> anyhow::Result<tempfile::TempDir> {
-                let dir = tempfile::Builder::new()
-                    .prefix("gents-eval-subject-")
-                    .tempdir()?;
-                write_subject_files(dir.path(), &subject_files)?;
-                Ok(dir)
-            })
-            .await
-            .map_err(|error| {
-                tracing::warn!(error = %format!("{error:#}"), "materializing staged eval subject failed");
-                EvalOperationError::Internal("failed to materialize eval subject pack".to_owned())
-            })?;
+            let staged_subject =
+                nuclei::task::spawn_blocking(move || -> anyhow::Result<tempfile::TempDir> {
+                    let dir = tempfile::Builder::new()
+                        .prefix("gents-eval-subject-")
+                        .tempdir()?;
+                    write_subject_files(dir.path(), &subject_files)?;
+                    Ok(dir)
+                })
+                .await
+                .map_err(|error| {
+                    tracing::warn!(error = %format!("{error:#}"), "materializing staged eval subject failed");
+                    EvalOperationError::Internal(
+                        "failed to materialize eval subject pack".to_owned(),
+                    )
+                })?;
 
-            let mut divergences = definition_divergences(&definition);
+            // `freeze::run_divergences` appends `definition_divergences` and
+            // `build_divergence`, so pass only per-cell subject divergences.
+            let mut divergences = Vec::new();
             let mut cells = Vec::with_capacity(req.cells.len());
             for cell in &req.cells {
                 divergences.extend(
@@ -959,7 +1133,7 @@ impl EvalRunSupervisor {
                 owner: node_did.to_owned(),
                 evaluator_did: evaluator_did.to_owned(),
                 definition_id: req.definition_id.clone(),
-                split: split_from_param(req.split),
+                split,
                 case_ids: req.case_ids.clone(),
                 cells,
                 trials_per_case: req.trials_per_case,
@@ -969,68 +1143,127 @@ impl EvalRunSupervisor {
                 max_infra_retries: 2,
                 breaker_threshold: default_breaker_threshold(),
                 purpose: "eval".to_owned(),
-                source_commit: option_env!("GENTS_GIT_SHA").unwrap_or("unknown").to_owned(),
-                source_dirty: false,
+                source_commit: source_commit.clone(),
+                source_dirty,
                 captures: Vec::new(),
                 runs_dir: runs_dir.to_path_buf(),
                 divergences: Some(divergences),
             };
             prepared.push(PreparedRunRequest {
                 run_request,
+                definition,
                 scope: req.scope,
-                _subject_dir: staged_subject,
+                planned_slots,
+                subject_dir: staged_subject,
             });
         }
 
-        // Phase 2: Freeze all runs; if any later freeze fails, invalidate earlier frozen runs
-        // so no orphaned runs remain in `/eval/runs`.
+        // Phase 2: Freeze every run from its single validated definition
+        // snapshot. If a later freeze fails, invalidate ONLY runs created by
+        // this launch and clean up staged temp directories off the async pool.
         let mut frozen_runs: Vec<FrozenRun> = Vec::with_capacity(prepared.len());
+        let mut created_run_ids: Vec<String> = Vec::with_capacity(prepared.len());
         let mut receipts = Vec::with_capacity(prepared.len());
-        for item in &prepared {
-            match freeze(access, &item.run_request, Isolation::Embedded).await {
+        let mut temp_dirs: Vec<tempfile::TempDir> = Vec::with_capacity(prepared.len());
+        let mut freeze_error: Option<EvalOperationError> = None;
+
+        for item in prepared {
+            let PreparedRunRequest {
+                run_request,
+                definition,
+                scope,
+                planned_slots,
+                subject_dir,
+            } = item;
+            let frozen_res =
+                freeze_with_definition(access, &run_request, definition, Isolation::Embedded).await;
+            temp_dirs.push(subject_dir);
+            match frozen_res {
                 Ok(frozen) => {
-                    let marker = frozen.run_dir.join(CANCEL_MARKER);
+                    let run_id = frozen.record.run_id.clone();
+                    created_run_ids.push(run_id.clone());
+
+                    let cancel_during_prep = {
+                        let guard = self
+                            .state
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        guard
+                            .active
+                            .get(&run_id)
+                            .is_some_and(|entry| entry.cancel_requested)
+                    };
+                    let dir_for_marker = frozen.run_dir.clone();
+                    let runs_dir_for_marker = runs_dir.to_path_buf();
+                    let run_id_for_marker = run_id.clone();
                     let _ = nuclei::task::spawn_blocking(move || {
-                        if marker.exists() {
-                            let _ = std::fs::remove_file(marker);
+                        if cancel_during_prep {
+                            let _ = request_cancel(&runs_dir_for_marker, &run_id_for_marker);
+                        } else {
+                            let _ = clear_cancel(&dir_for_marker);
                         }
                     })
                     .await;
-                    let planned_slots = (frozen.record.origin.case_ids.len()
-                        * frozen.record.origin.cells.len()
-                        * frozen.record.origin.trials_per_case as usize)
-                        as u32;
+
+                    let needs_post_clear_cancel = {
+                        let mut guard = self
+                            .state
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if let Some(entry) = guard.active.get_mut(&run_id) {
+                            entry.frozen_ready = true;
+                            !cancel_during_prep && entry.cancel_requested
+                        } else {
+                            false
+                        }
+                    };
+                    if needs_post_clear_cancel {
+                        let runs_dir_for_marker = runs_dir.to_path_buf();
+                        let run_id_for_marker = run_id.clone();
+                        let _ = nuclei::task::spawn_blocking(move || {
+                            request_cancel(&runs_dir_for_marker, &run_id_for_marker)
+                        })
+                        .await;
+                    }
+
                     receipts.push(EvalLaunchReceipt {
-                        run_id: frozen.record.run_id.clone(),
+                        run_id,
                         node_did: node_did.to_owned(),
-                        definition_id: item.run_request.definition_id.clone(),
+                        definition_id: run_request.definition_id.clone(),
                         status: EvalRunStatus::Running,
                         planned_slots,
-                        scope: item.scope,
+                        scope,
                     });
                     frozen_runs.push(frozen);
                 }
                 Err(error) => {
-                    for prior in &frozen_runs {
-                        if let Err(inv_err) = invalidate_run(
-                            access,
-                            node_did,
-                            &prior.record.run_id,
-                            evaluator_did,
-                            "aborted batch launch",
-                        )
-                        .await
-                        {
-                            tracing::warn!(
-                                run_id = %prior.record.run_id,
-                                error = %format!("{inv_err:#}"),
-                                "failed to invalidate partially frozen batch run"
-                            );
-                        }
-                    }
-                    return Err(classify_freeze_error(error));
+                    freeze_error = Some(classify_freeze_error(error));
+                    break;
                 }
             }
+        }
+
+        nuclei::task::spawn_blocking(move || drop(temp_dirs)).await;
+
+        if let Some(error) = freeze_error {
+            for run_id in &created_run_ids {
+                if let Err(inv_err) = invalidate_run(
+                    access,
+                    node_did,
+                    run_id,
+                    evaluator_did,
+                    "aborted batch launch",
+                )
+                .await
+                {
+                    tracing::warn!(
+                        run_id,
+                        error = %format!("{inv_err:#}"),
+                        "failed to invalidate partially frozen batch run"
+                    );
+                }
+            }
+            return Err(error);
         }
 
         let requested_scope = scope_from_param(batch_scope.unwrap_or_default());
@@ -1042,6 +1275,81 @@ impl EvalRunSupervisor {
             placement,
             max_concurrency,
         ))
+    }
+}
+
+fn record_outcome(
+    locked: &mut SupervisorState,
+    run_id: &str,
+    outcome: &anyhow::Result<RunOutcome>,
+) {
+    match outcome {
+        Ok(outcome) => {
+            let status = if outcome.cancelled {
+                EvalRunStatus::Cancelled
+            } else {
+                EvalRunStatus::Completed
+            };
+            locked.record_terminal(run_id, status, None);
+        }
+        Err(error) => {
+            locked.record_terminal(run_id, EvalRunStatus::Failed, Some(format!("{error:#}")));
+        }
+    }
+}
+
+fn validate_requested_cases(
+    definition: &EvalDefinition,
+    split: EvalSplit,
+    case_ids: &Option<Vec<String>>,
+) -> Result<usize, EvalOperationError> {
+    if let Some(requested) = case_ids {
+        let mut seen = BTreeSet::new();
+        for case_id in requested {
+            if let Some(case) = definition.cases.iter().find(|c| &c.case_id == case_id) {
+                if case.split == EvalSplit::HeldOut {
+                    return Err(EvalOperationError::HeldOutRefused {
+                        definition_id: definition.definition_id.clone(),
+                        case_id: case_id.clone(),
+                    });
+                }
+                if case.split != split {
+                    return Err(EvalOperationError::FreezeRefused(format!(
+                        "case {case_id:?} in eval definition {:?} is in split {:?}, not {:?}",
+                        definition.definition_id, case.split, split
+                    )));
+                }
+            } else {
+                return Err(EvalOperationError::FreezeRefused(format!(
+                    "eval definition {:?} has no case {case_id:?}",
+                    definition.definition_id
+                )));
+            }
+            if !seen.insert(case_id.as_str()) {
+                return Err(EvalOperationError::InvalidRequest(format!(
+                    "duplicate case_id {case_id:?}"
+                )));
+            }
+        }
+        if seen.is_empty() {
+            return Err(EvalOperationError::InvalidRequest(
+                "case_ids must be non-empty when specified".to_owned(),
+            ));
+        }
+        Ok(seen.len())
+    } else {
+        let count = definition
+            .cases
+            .iter()
+            .filter(|case| case.split == split)
+            .count();
+        if count == 0 {
+            return Err(EvalOperationError::FreezeRefused(format!(
+                "eval definition {:?} has no cases in split {:?}",
+                definition.definition_id, split
+            )));
+        }
+        Ok(count)
     }
 }
 
@@ -1063,13 +1371,13 @@ fn classify_freeze_error(error: anyhow::Error) -> EvalOperationError {
     EvalOperationError::Internal("failed to freeze eval run".to_owned())
 }
 
-async fn load_definition(
+pub(crate) async fn load_definition(
     access: &ConfigAccess,
     owner: &str,
     definition_id: &str,
 ) -> Result<EvalDefinition, EvalOperationError> {
     let found = access
-        .transact_readonly("eval.supervisor.load_definition", |txn| {
+        .transact_readonly("eval.load_definition", |txn| {
             Box::pin(async move {
                 gents_documents::read_desired_state_document_in_txn(
                     txn,
@@ -1087,7 +1395,7 @@ async fn load_definition(
         })?;
     let Some(value) = found else {
         return Err(EvalOperationError::NotFound(format!(
-            "no eval definition {definition_id:?} for {owner}"
+            "no eval definition {definition_id:?} on {owner}"
         )));
     };
     let definition: EvalDefinition = serde_json::from_value(value).map_err(|error| {
@@ -1101,11 +1409,12 @@ async fn load_definition(
     Ok(definition)
 }
 
-async fn profile_uses_node_oauth(
+async fn validate_profile_backend_for_eval(
     access: &ConfigAccess,
     owner: &str,
     profile_id: &str,
-) -> Result<bool, EvalOperationError> {
+    allow_node_oauth: bool,
+) -> Result<(), EvalOperationError> {
     let profile_value = access
         .transact_readonly("eval.supervisor.load_profile", |txn| {
             Box::pin(async move {
@@ -1159,7 +1468,24 @@ async fn profile_uses_node_oauth(
     let backend: InferenceBackend = serde_json::from_value(backend_value).map_err(|error| {
         EvalOperationError::InvalidRequest(format!("decoding inference backend: {error}"))
     })?;
-    Ok(backend.auth.uses_node_oauth())
+    if backend.auth.uses_node_oauth() {
+        let message = if !allow_node_oauth {
+            format!(
+                "inference profile {profile_id:?} authenticates with node_oauth and requires explicit operator confirmation (allow_node_oauth: true)"
+            )
+        } else {
+            format!(
+                "inference profile {profile_id:?} authenticates with node_oauth; subscription OAuth eval execution is not enabled in this runtime build"
+            )
+        };
+        return Err(EvalOperationError::NodeOAuthRefused(message));
+    }
+    if matches!(backend.auth, BackendAuth::Credential { .. }) {
+        return Err(EvalOperationError::FreezeRefused(format!(
+            "inference profile {profile_id:?} references a host BackendCredential secret which isolated eval trials cannot read"
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
