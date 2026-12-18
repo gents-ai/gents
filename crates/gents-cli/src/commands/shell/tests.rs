@@ -3091,8 +3091,8 @@ async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
     node._node.shutdown().await.expect("node shutdown");
 }
 
-/// Drives the app's image paste through the source and returns the request the attachment went as.
-async fn a_dropped_image_path_is_attached(pasted: String, name: &str) {
+/// Drives an image drop, pasted or typed, through the source and checks the attachment sent.
+async fn a_dropped_image_path_is_attached(pasted: &str, typed: bool, name: &str) {
     use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
     let node = ChatNode::new().await;
     let shell = open_shell(node.work());
@@ -3103,7 +3103,19 @@ async fn a_dropped_image_path_is_attached(pasted: String, name: &str) {
     let png = [
         0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', 0, 0, 0, 13,
     ];
-    app.handle(Event::Paste(pasted));
+    match typed {
+        true => {
+            for c in pasted.chars() {
+                let modifiers = if c.is_uppercase() {
+                    KeyModifiers::SHIFT
+                } else {
+                    KeyModifiers::NONE
+                };
+                app.handle(Event::Key(KeyEvent::new(KeyCode::Char(c), modifiers)));
+            }
+        }
+        false => app.handle(Event::Paste(pasted.to_string())),
+    }
     let read = loop {
         let intent = intended.recv_timeout(WAIT).expect("the app's intent");
         if matches!(intent, Intent::ReadImage { .. }) {
@@ -3163,7 +3175,7 @@ async fn a_herdr_dropped_image_path_is_sent_as_the_requests_attachment() {
     ];
     std::fs::write(&path, png).unwrap();
     let pasted = format!("'{}' ", path.display());
-    a_dropped_image_path_is_attached(pasted, name).await;
+    a_dropped_image_path_is_attached(&pasted, false, name).await;
 }
 
 #[nuclei::test]
@@ -3178,7 +3190,22 @@ async fn a_backslash_escaped_dropped_image_path_is_sent_as_the_requests_attachme
     ];
     std::fs::write(&path, png).unwrap();
     let pasted = format!("{} ", path.display().to_string().replace(' ', "\\ "));
-    a_dropped_image_path_is_attached(pasted, name).await;
+    a_dropped_image_path_is_attached(&pasted, false, name).await;
+}
+
+#[nuclei::test]
+async fn a_typed_dropped_image_path_is_sent_as_the_requests_attachment() {
+    let folder = tempfile::tempdir().unwrap();
+    let drops = folder.path().join("herdr-drops");
+    std::fs::create_dir_all(&drops).unwrap();
+    let name = "1797563781057-Screenshot 2026-12-17 at 10.16.19 PM.png";
+    let path = drops.join(name);
+    let png = [
+        0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', 0, 0, 0, 13,
+    ];
+    std::fs::write(&path, png).unwrap();
+    let pasted = format!("'{}' ", path.display());
+    a_dropped_image_path_is_attached(&pasted, true, name).await;
 }
 
 #[nuclei::test]

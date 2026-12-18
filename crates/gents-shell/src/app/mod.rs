@@ -147,6 +147,13 @@ pub fn session_rows(sessions: &[Session], open: Option<&str>, waiting: &[&str]) 
     rows
 }
 
+/// An image read asked for `tab`, with the paste its box takes if the read fails.
+struct PendingImage {
+    tab: u64,
+    pasted: String,
+    path: Option<String>,
+}
+
 pub struct App {
     pub size: (u16, u16),
     pub keymap: Keymap,
@@ -246,8 +253,10 @@ pub struct App {
     pub(crate) epoch: Instant,
     /// Text the terminal copies after this input.
     clipboard: Option<String>,
-    /// The tab whose image read is out, and the paste its box takes if the read fails.
-    reading: Option<(u64, String)>,
+    /// The image read that is out.
+    reading: Option<PendingImage>,
+    /// Image reads asked for while another was out, in order.
+    queued_images: Vec<PendingImage>,
     /// The messages this shell sent whose own line shows, while they may still fail.
     pub(crate) sent: Vec<sent::Sent>,
     /// The request of each send the source has not answered, once per send (Lean `State.wire`).
@@ -393,6 +402,7 @@ impl App {
             epoch: Instant::now(),
             clipboard: None,
             reading: None,
+            queued_images: Vec::new(),
             sent: Vec::new(),
             unanswered: Vec::new(),
             accepted: Vec::new(),
@@ -1227,36 +1237,54 @@ impl App {
     }
 
     /// An empty paste, which terminals send for a clipboard holding only an image, reads the
-    /// clipboard's image; a pasted image path reads that file. One read is out at a time.
+    /// clipboard's image; a pasted or typed image path reads that file. One read is out at a
+    /// time, and paths wait their turn.
     fn read_image(&mut self, pasted: &str, path: Option<String>) {
-        let tab = &mut self.tabs[self.active];
         self.notice = Some(READING_IMAGE.to_string());
-        if self.reading.is_some() {
-            return tab.input.paste_message(pasted);
+        let request = PendingImage {
+            tab: self.tabs[self.active].id,
+            pasted: pasted.to_string(),
+            path,
+        };
+        if self.reading.is_none() {
+            return self.start_image_read(request);
         }
-        let tab = tab.id;
-        self.reading = Some((tab, pasted.to_string()));
+        if request.path.is_some() {
+            self.queued_images.push(request);
+        } else {
+            let tab = &mut self.tabs[self.active];
+            tab.input.paste_message(&request.pasted);
+        }
+    }
+
+    fn start_image_read(&mut self, request: PendingImage) {
+        let (tab, path) = (request.tab, request.path.clone());
+        self.notice = Some(READING_IMAGE.to_string());
+        self.reading = Some(request);
         self.emit(Intent::ReadImage { tab, path });
     }
 
     /// A failed read types in the paste that asked for it, so no text is lost. Only the read
     /// out is answered: one a node switch left behind is not.
     fn image_read(&mut self, id: u64, image: Result<Image, String>) {
-        let Some((_, pasted)) = self.reading.take_if(|(tab, _)| *tab == id) else {
+        let Some(read) = self.reading.take_if(|read| read.tab == id) else {
             return;
         };
-        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) else {
-            return;
-        };
-        match image {
-            Ok(image) => {
-                tab.input.attach(image);
-                self.notice = None;
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+            match image {
+                Ok(image) => {
+                    tab.input.attach(image);
+                    self.notice = None;
+                }
+                Err(why) => {
+                    tab.input.paste_message(&read.pasted);
+                    self.notice = Some(why);
+                }
             }
-            Err(why) => {
-                tab.input.paste_message(&pasted);
-                self.notice = Some(why);
-            }
+        }
+        if !self.queued_images.is_empty() {
+            let next = self.queued_images.remove(0);
+            self.start_image_read(next);
         }
     }
 
@@ -1474,7 +1502,7 @@ impl App {
         ) {
             self.slash = self.slash.map(|_| 0);
         }
-        if matches!(action, Action::Insert(_)) {
+        if matches!(action, Action::Insert(c) if c.is_whitespace()) {
             let before = self.tabs[self.active].input.before_cursor();
             if let Some((pasted, path)) = typed_image_suffix(before) {
                 self.tabs[self.active]
@@ -1792,7 +1820,9 @@ impl App {
             return;
         }
         let id = self.tabs[self.active].id;
-        if self.reading.as_ref().is_some_and(|(tab, _)| *tab == id) || self.reads_recalled() {
+        let reading = self.reading.as_ref().is_some_and(|read| read.tab == id)
+            || self.queued_images.iter().any(|read| read.tab == id);
+        if reading || self.reads_recalled() {
             self.notice = Some(READING_IMAGE.to_string());
             return;
         }
@@ -2455,9 +2485,12 @@ impl App {
     }
 }
 
-/// The file a paste names when it is one existing absolute path to an image, as terminals paste
-/// a dropped or copied file: quoted, or bare with backslash escapes. The bytes still decide the
-/// type.
+/// How far back from the cursor a typed shell word is looked for.
+const TYPED_IMAGE_SCAN: usize = 4096;
+
+/// The file a paste names when it is one absolute path to an image, as terminals paste a
+/// dropped or copied file: quoted, or bare with backslash escapes. The read still decides the
+/// type and existence.
 fn image_path(pasted: &str) -> Option<String> {
     let pasted = pasted.trim();
     match shell_word(pasted) {
@@ -2467,40 +2500,78 @@ fn image_path(pasted: &str) -> Option<String> {
     }
 }
 
-/// A typed shell word ending at the cursor that names a file to attach, with the word as typed.
+/// A typed shell word that ends with the separator at the cursor, and the image path it names.
 fn typed_image_suffix(before: &str) -> Option<(String, String)> {
-    for (at, c) in before.char_indices().rev() {
-        if !matches!(c, '/' | '\'' | '"') {
-            continue;
-        }
-        if !before[..at]
-            .chars()
-            .next_back()
-            .is_none_or(char::is_whitespace)
+    let last = before.chars().next_back()?;
+    if !last.is_whitespace() {
+        return None;
+    }
+    let word_end = before.len() - last.len_utf8();
+    let word = &before[..word_end];
+    let mut limit = word.len().saturating_sub(TYPED_IMAGE_SCAN);
+    while !word.is_char_boundary(limit) {
+        limit += 1;
+    }
+    for (offset, _) in word[limit..].char_indices().rev() {
+        let at = limit + offset;
+        if at > 0
+            && !word[..at]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace)
         {
             continue;
         }
+        if !candidate_start(&word[at..]) {
+            continue;
+        }
         let pasted = &before[at..];
-        if let Some(path) = image_path(pasted) {
+        if let Some(path) = image_path(&word[at..]) {
             return Some((pasted.to_string(), path));
         }
     }
     None
 }
 
+fn candidate_start(word: &str) -> bool {
+    word.starts_with('/') || word.starts_with('\'') || word.starts_with('"') || windows_path(word)
+}
+
 fn image_file(path: String) -> Option<String> {
-    let file = std::path::Path::new(&path);
-    let image = file.extension().is_some_and(|extension| {
-        ["png", "jpg", "jpeg", "gif", "webp"]
-            .iter()
-            .any(|kind| extension.eq_ignore_ascii_case(kind))
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(&path);
+    let image = name.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty()
+            && ["png", "jpg", "jpeg", "gif", "webp"]
+                .iter()
+                .any(|kind| extension.eq_ignore_ascii_case(kind))
     });
-    (image && file.is_absolute() && !path.contains('\n') && file.is_file()).then_some(path)
+    (image && absolute_path(&path) && !path.contains('\n')).then_some(path)
+}
+
+fn absolute_path(path: &str) -> bool {
+    if path.starts_with('/') || path.starts_with(r"\\") {
+        return true;
+    }
+    let bytes = path.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
+}
+
+fn windows_path(text: &str) -> bool {
+    let text = text.trim_start();
+    let text = text
+        .strip_prefix('\'')
+        .or_else(|| text.strip_prefix('"'))
+        .unwrap_or(text);
+    absolute_path(text) && !text.starts_with('/')
 }
 
 /// The one shell word `text` holds, with its quotes and escapes resolved: none for several words,
 /// an empty word, or an unterminated quote.
 fn shell_word(text: &str) -> Option<String> {
+    let windows = windows_path(text);
     let mut path = String::new();
     let mut chars = text.chars().peekable();
     let mut quote: Option<char> = None;
@@ -2513,7 +2584,7 @@ fn shell_word(text: &str) -> Option<String> {
             },
             Some('"') => match c {
                 '"' => quote = None,
-                '\\' => match chars.peek().copied() {
+                '\\' if !windows => match chars.peek().copied() {
                     Some(next @ ('"' | '\\' | '$' | '`')) => {
                         chars.next();
                         path.push(next);
@@ -2535,6 +2606,20 @@ fn shell_word(text: &str) -> Option<String> {
                 '\'' | '"' => {
                     quote = Some(c);
                     word = true;
+                }
+                '\\' if windows => {
+                    word = true;
+                    match chars.peek().copied() {
+                        Some(next @ ('\'' | '"')) => {
+                            chars.next();
+                            path.push(next);
+                        }
+                        Some(next) if next.is_whitespace() => {
+                            chars.next();
+                            path.push(next);
+                        }
+                        _ => path.push('\\'),
+                    }
                 }
                 '\\' => {
                     word = true;

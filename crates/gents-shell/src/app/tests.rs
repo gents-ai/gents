@@ -412,13 +412,11 @@ fn a_pasted_image_path_reads_that_file_and_types_the_paste_in_when_it_fails() {
         );
         assert_eq!(app.notice.as_deref(), Some("No such file"));
     }
-    let missing = files.0.join("missing.png").display().to_string();
     let notes = files.file("notes.txt");
     for typed in [
         "shot.png",
         "/tmp/notes.txt",
         "/tmp/a.png\n/tmp/b.png",
-        &missing,
         &notes,
     ] {
         let (mut app, intents) = ready(Regular);
@@ -452,7 +450,7 @@ fn dropped_image_paths_attach_in_the_forms_terminal_emulators_send() {
             tab: app.tabs[0].id,
             image: Ok(png(name)),
         });
-        assert_eq!(app.tabs[0].input.text().trim(), "[Image #1]", "{typed}");
+        assert_eq!(app.tabs[0].input.text(), "[Image #1]", "{typed}");
     }
     let apostrophe = files.file("it's shot.png");
     let pasted = format!("'{}' ", apostrophe.replace('\'', "'\\''"));
@@ -462,6 +460,162 @@ fn dropped_image_paths_attach_in_the_forms_terminal_emulators_send() {
         sent(&intents),
         [read_image(&app, Some(&apostrophe))],
         "{pasted}"
+    );
+}
+
+#[test]
+fn a_typed_drop_consumes_its_trailing_space_and_sends_the_badge() {
+    let files = TempImages::new();
+    let name = "1797563781057-Screenshot 2026-12-17 at 10.16.19 PM.png";
+    let path = files.file(name);
+    for typed in [
+        format!("'{path}' "),
+        format!("\"{path}\" "),
+        format!("{} ", path.replace(' ', "\\ ")),
+    ] {
+        let (mut app, intents) = ready(Regular);
+        type_text(&mut app, "what is ");
+        type_text(&mut app, &typed);
+        assert_eq!(sent(&intents), [read_image(&app, Some(&path))], "{typed}");
+        assert_eq!(app.tabs[0].input.text(), "what is ", "{typed}");
+        app.apply(Update::ImageRead {
+            tab: app.tabs[0].id,
+            image: Ok(png(name)),
+        });
+        assert_eq!(app.tabs[0].input.text(), "what is [Image #1]", "{typed}");
+        press(&mut app, "enter");
+        sends(&intents, "what is [Image #1]", &[png(name)]);
+    }
+}
+
+#[test]
+fn a_typed_apostrophe_drop_attaches_and_sends_exact_text() {
+    let files = TempImages::new();
+    let name = "it's shot.png";
+    let path = files.file(name);
+    let typed = format!("'{}' ", path.replace('\'', "'\\''"));
+    let (mut app, intents) = ready(Regular);
+    type_text(&mut app, "what is ");
+    type_text(&mut app, &typed);
+    assert_eq!(sent(&intents), [read_image(&app, Some(&path))], "{typed}");
+    assert_eq!(app.tabs[0].input.text(), "what is ");
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Ok(png(name)),
+    });
+    assert_eq!(app.tabs[0].input.text(), "what is [Image #1]");
+    press(&mut app, "enter");
+    sends(&intents, "what is [Image #1]", &[png(name)]);
+}
+
+#[test]
+fn image_detection_is_syntactic_and_a_failed_read_restores_the_paste() {
+    let files = TempImages::new();
+    let missing = files.0.join("missing shot.png").display().to_string();
+    let quoted = format!("'{missing}' ");
+    let (mut app, intents) = ready(Regular);
+    app.handle(Event::Paste(quoted.clone()));
+    assert_eq!(sent(&intents), [read_image(&app, Some(&missing))]);
+    assert!(app.tabs[0].input.is_empty());
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Err("No such file".to_string()),
+    });
+    assert_eq!(app.tabs[0].input.text(), quoted);
+    assert_eq!(app.notice.as_deref(), Some("No such file"));
+
+    let (mut app, intents) = ready(Regular);
+    type_text(&mut app, "what is ");
+    type_text(&mut app, &quoted);
+    assert_eq!(sent(&intents), [read_image(&app, Some(&missing))]);
+    assert_eq!(app.tabs[0].input.text(), "what is ");
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Err("No such file".to_string()),
+    });
+    assert_eq!(app.tabs[0].input.text(), format!("what is {quoted}"));
+    assert_eq!(app.notice.as_deref(), Some("No such file"));
+}
+
+#[test]
+fn shell_words_resolve_posix_and_windows_image_paths() {
+    let words: [(&str, &str); 8] = [
+        (r"'/tmp/my shot.png' ", "/tmp/my shot.png"),
+        (r#""/tmp/my shot.png" "#, "/tmp/my shot.png"),
+        (r"/tmp/my\ shot.png ", "/tmp/my shot.png"),
+        (r"C:\Users\me\shot.png ", r"C:\Users\me\shot.png"),
+        (
+            r"\\server\share\me\shot.png ",
+            r"\\server\share\me\shot.png",
+        ),
+        (r"'C:\Users\me\my shot.png' ", r"C:\Users\me\my shot.png"),
+        (r#""C:\Users\me\my shot.png" "#, r"C:\Users\me\my shot.png"),
+        (r"C:\Users\me\my\ shot.png ", r"C:\Users\me\my shot.png"),
+    ];
+    for (word, path) in words {
+        assert_eq!(shell_word(word), Some(path.to_string()), "{word}");
+        assert_eq!(image_path(word), Some(path.to_string()), "{word}");
+    }
+    assert_eq!(image_path(r"C:\Users\me\notes.txt "), None);
+    let windows = r"'C:\Users\me\my shot.png' ";
+    assert_eq!(
+        typed_image_suffix(windows),
+        Some((windows.to_string(), r"C:\Users\me\my shot.png".to_string()))
+    );
+}
+
+#[test]
+fn typed_windows_image_paths_are_recognized_by_syntax() {
+    for (typed, path) in [
+        (r"C:\Users\me\shot.png ", r"C:\Users\me\shot.png"),
+        (
+            r"\\server\share\me\shot.png ",
+            r"\\server\share\me\shot.png",
+        ),
+    ] {
+        let (mut app, intents) = ready(Regular);
+        type_text(&mut app, "what is ");
+        type_text(&mut app, typed);
+        assert_eq!(sent(&intents), [read_image(&app, Some(path))], "{typed}");
+        assert_eq!(app.tabs[0].input.text(), "what is ", "{typed}");
+        app.apply(Update::ImageRead {
+            tab: app.tabs[0].id,
+            image: Ok(png("shot.png")),
+        });
+        assert_eq!(app.tabs[0].input.text(), "what is [Image #1]", "{typed}");
+    }
+}
+
+#[test]
+fn typed_drops_while_a_read_is_out_queue_in_order() {
+    let files = TempImages::new();
+    let first = files.file("one.png");
+    let second = files.file("two.png");
+    let (mut app, intents) = ready(Regular);
+    type_text(&mut app, "what is ");
+    type_text(&mut app, &format!("'{first}' "));
+    assert_eq!(sent(&intents), [read_image(&app, Some(&first))]);
+    assert_eq!(app.tabs[0].input.text(), "what is ");
+    type_text(&mut app, &format!("'{second}' "));
+    assert!(sent(&intents).is_empty(), "one read is out at a time");
+    assert_eq!(app.tabs[0].input.text(), "what is ");
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Ok(png("one.png")),
+    });
+    assert_eq!(sent(&intents), [read_image(&app, Some(&second))]);
+    assert_eq!(app.tabs[0].input.text(), "what is [Image #1]");
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Ok(png("two.png")),
+    });
+    assert_eq!(app.tabs[0].input.text(), "what is [Image #1][Image #2]");
+    assert_eq!(app.tabs[0].input.images(), [png("one.png"), png("two.png")]);
+    press(&mut app, "enter");
+    sends(
+        &intents,
+        "what is [Image #1][Image #2]",
+        &[png("one.png"), png("two.png")],
     );
 }
 
