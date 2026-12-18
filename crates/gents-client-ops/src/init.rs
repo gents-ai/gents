@@ -504,55 +504,14 @@ pub async fn init_home_with_core_packs(
             .await?;
     }
     stage("store_key_initialized");
-    let mut node_builder = gents_store::local::store_key::persistent_builder(
+    let (node_arc, graphql_url, owner_staged) = start_init_node(
         &data_dir,
         &store_key,
-        gents_store::local::storage_backend::StoreMemory::SERVER,
-    )?;
-    let ceiling = gents_host::tool_ceiling::host_tool_ceiling(
-        stored.tool_ceiling,
-        stored.tool_root.as_deref().map(Path::new),
-    )?;
-    node_builder = node_builder
-        .with_document_projector(gents_store::local::document_projector(
-            initialized_identity.identity.clone(),
-            std::sync::Arc::new(ceiling),
-            gents_store::local::document_acp::recorded_policy_ids(&data_dir)?,
-        )?)
-        .with_node_identity_did(initialized_identity.node_identity_did.clone())
-        .with_node_acp_enabled();
-    let shared_home = gents_shared_home::lifecycle();
-    node_builder = gents_store::local::document_acp::configure_with_hooks(
-        node_builder,
-        &data_dir,
-        &store_key,
+        &stored,
+        &initialized_identity,
         document_acp,
-        &initialized_identity.identity,
-        Some(shared_home.as_ref()),
     )
-    .await
-    .map_err(gents_store::local::backend_protection::BackendProtectionError::from)?;
-    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-    let graphql_url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
-    // Init publishes through this loopback endpoint as the client, so its
-    // owner-staged changes are decided by the node's own route.
-    let owner_staged = gents_store::config_client::OwnerStagedRoute::new();
-    let fence_route = owner_staged.clone();
-    node_builder = node_builder.with_http(
-        gents::defra_node::HttpConfig::with_listener(listener)?
-            .with_extra_routes(owner_staged.router())
-            .with_router_transform(Arc::new(move |router| {
-                fence_route.wrap_relationship_fence(router)
-            })),
-    );
-    let node_arc = gents_store::local::backend_protection::build_configured_with_hooks(
-        node_builder,
-        &data_dir,
-        document_acp,
-        Some(shared_home.as_ref()),
-    )
-    .await
-    .context("building embedded DefraDB node for init")?;
+    .await?;
     stage("embedded_node_built");
     let held_store_access = ConfigAccess::claimed_local_as(
         node_arc,
@@ -1067,6 +1026,89 @@ impl InitClientIdentity {
             recorded: Some(paths.root().to_string_lossy().into_owned()),
             paths,
         })
+    }
+}
+
+/// The node init publishes through, its loopback GraphQL URL, and the route
+/// that decides its owner-staged changes. A start refused the shared home's
+/// kept port starts once more on a port the system picks
+/// (`HomeReach.restartsFresh`).
+async fn start_init_node(
+    data_dir: &Path,
+    store_key: &gents_store::local::store_key::StoreKey,
+    stored: &StoredInitConfig,
+    initialized_identity: &HomeIdentity,
+    document_acp: gents_store::local::document_acp::DocumentAcp,
+) -> Result<(
+    Arc<gents::defra_node::Node>,
+    String,
+    gents_store::config_client::OwnerStagedRoute,
+)> {
+    use gents_store::local::backend_protection::{
+        build_configured_with_hooks, restarts_fresh, BackendProtectionError,
+    };
+    use gents_store::local::document_acp::ListenAsk;
+    let shared_home = gents_shared_home::lifecycle();
+    let mut listen = ListenAsk::Kept;
+    loop {
+        let ceiling = gents_host::tool_ceiling::host_tool_ceiling(
+            stored.tool_ceiling,
+            stored.tool_root.as_deref().map(Path::new),
+        )?;
+        let node_builder = gents_store::local::store_key::persistent_builder(
+            data_dir,
+            store_key,
+            gents_store::local::storage_backend::StoreMemory::SERVER,
+        )?
+        .with_document_projector(gents_store::local::document_projector(
+            initialized_identity.identity.clone(),
+            Arc::new(ceiling),
+            gents_store::local::document_acp::recorded_policy_ids(data_dir)?,
+        )?)
+        .with_node_identity_did(initialized_identity.node_identity_did.clone())
+        .with_node_acp_enabled();
+        let node_builder = gents_store::local::document_acp::configure_with_hooks(
+            node_builder,
+            data_dir,
+            store_key,
+            document_acp,
+            &initialized_identity.identity,
+            Some(shared_home.as_ref()),
+            listen,
+        )
+        .await
+        .map_err(BackendProtectionError::from)?;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let graphql_url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
+        // Init publishes through this loopback endpoint as the client, so its
+        // owner-staged changes are decided by the node's own route.
+        let owner_staged = gents_store::config_client::OwnerStagedRoute::new();
+        let fence_route = owner_staged.clone();
+        let node_builder = node_builder.with_http(
+            gents::defra_node::HttpConfig::with_listener(listener)?
+                .with_extra_routes(owner_staged.router())
+                .with_router_transform(Arc::new(move |router| {
+                    fence_route.wrap_relationship_fence(router)
+                })),
+        );
+        match build_configured_with_hooks(
+            node_builder,
+            data_dir,
+            document_acp,
+            Some(shared_home.as_ref()),
+        )
+        .await
+        {
+            Ok(node) => return Ok((node, graphql_url, owner_staged)),
+            Err(error) => {
+                let own = initialized_identity.node_identity_did.as_str();
+                if !restarts_fresh(&error, Some(shared_home.as_ref()), data_dir, own, listen)? {
+                    return Err(anyhow::Error::from(error)
+                        .context("building embedded DefraDB node for init"));
+                }
+                listen = ListenAsk::Fresh;
+            }
+        }
     }
 }
 
