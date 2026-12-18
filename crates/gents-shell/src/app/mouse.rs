@@ -1,4 +1,4 @@
-use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use ratatui::text::Span;
 
@@ -23,10 +23,29 @@ impl App {
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.selection = None;
-                self.click(at);
+                if !self.grab_side(at) {
+                    self.click(at);
+                }
             }
-            MouseEventKind::Drag(MouseButton::Left) => self.drag(at),
-            MouseEventKind::Up(MouseButton::Left) => self.release(),
+            MouseEventKind::Drag(MouseButton::Left) => {
+                if !self.drag_side(at) {
+                    self.drag(at);
+                }
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                if !self.release_side() {
+                    self.release();
+                }
+            }
+            MouseEventKind::ScrollLeft => {
+                self.wheel_sideways(at, false);
+            }
+            MouseEventKind::ScrollRight => {
+                self.wheel_sideways(at, true);
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+                if mouse.modifiers.contains(KeyModifiers::SHIFT)
+                    && self.wheel_sideways(at, mouse.kind == MouseEventKind::ScrollDown) => {}
             MouseEventKind::ScrollUp => self.wheel(at, false),
             MouseEventKind::ScrollDown => self.wheel(at, true),
             _ => {}

@@ -14,6 +14,7 @@ pub mod search;
 pub(crate) mod selection;
 pub(crate) mod sent;
 pub mod setup;
+mod side;
 pub(crate) mod strip;
 mod table;
 pub mod transcript;
@@ -172,6 +173,15 @@ pub struct App {
     before_subagent: (bool, View),
     pub diff: Option<usize>,
     pub diff_scroll: usize,
+    /// Columns the open diff's rows are scrolled sideways, past their pinned sign.
+    pub diff_x: usize,
+    /// The docked right panel's share of the window in thousandths, once resized.
+    pub side: Option<u16>,
+    /// Whether the right pane's layer takes the whole window, as `z` opens it.
+    pub expanded: bool,
+    /// While a drag on the gap before the docked right panel resizes it: the columns from the
+    /// pointer to the panel.
+    pub(super) resizing: Option<u16>,
     pub layers: Vec<Layer>,
     /// The selected row of the open slash list, as a position in `slash_matches`.
     pub slash: Option<usize>,
@@ -340,6 +350,10 @@ impl App {
             before_subagent: (false, View::Diff),
             diff: None,
             diff_scroll: 0,
+            diff_x: 0,
+            side: None,
+            expanded: false,
+            resizing: None,
             layers: Vec::new(),
             slash: None,
             search: None,
@@ -733,6 +747,7 @@ impl App {
         let mut next = App::connected(self.keymap.set(), self.size.0, self.size.1, intents);
         next.theme = self.theme;
         next.motion = self.motion;
+        next.side = self.side;
         next.stashed = std::mem::take(&mut self.stashed);
         let left = (
             std::mem::take(&mut self.tabs),
@@ -878,6 +893,7 @@ impl App {
             sessions: self.sessions_wanted
                 && !(self.sessions.is_empty() && self.mailbox.is_empty()),
             sidebar: self.tabs[self.active].sidebar,
+            side: self.side,
         }
     }
 
@@ -924,7 +940,7 @@ impl App {
                     let before = self.layers.len();
                     self.layers.retain(|layer| match layer.kind {
                         LayerKind::Sessions => !sessions_can_dock(width),
-                        LayerKind::Sidebar => !sidebar_can_dock(width),
+                        LayerKind::Sidebar => !sidebar_can_dock(width) || self.expanded,
                         _ => true,
                     });
                     // A held chord was meant for that layer; its next key must not reach the tab.
@@ -1035,6 +1051,7 @@ impl App {
         self.run_effect(Effect::ShowDiff(Scope::Session));
         self.diff = Some(file);
         self.diff_scroll = 0;
+        self.diff_x = 0;
         let rows = self.view_rows(View::Diff);
         if let Some(row) = rows
             .iter()
@@ -1277,7 +1294,19 @@ impl App {
     }
 
     fn act(&mut self, action: Action) {
+        if let Some(own) = self.panel_keys(action) {
+            return self.act(own);
+        }
         match action {
+            Action::Sideways(right) if self.sidebar_has_keys() => {
+                self.shift_diff(side::Shift::Step(right));
+            }
+            Action::SidewaysEdge(end) if self.sidebar_has_keys() => {
+                self.shift_diff(side::Shift::Edge(end));
+            }
+            Action::Expand if self.sidebar_has_keys() => self.toggle_expand(),
+            Action::Widen(wider) => self.widen(wider),
+            Action::ResetWidth => self.reset_width(),
             Action::Insert('?') if self.question_opens_keys() => self.push_layer(LayerKind::Keys),
             Action::Insert(c @ ('[' | ']')) if self.item_has_keys() && self.mailbox.len() > 1 => {
                 self.step_item(c == ']');
@@ -1647,6 +1676,7 @@ impl App {
             keys: self.keymap.set(),
             theme: self.theme,
             motion: self.motion,
+            side: self.side,
         }
     }
 
@@ -2404,6 +2434,7 @@ impl App {
             Some(RowAction::OpenDiff(file)) => {
                 self.diff = Some(file);
                 self.diff_scroll = 0;
+                self.diff_x = 0;
                 self.search = None;
             }
             Some(RowAction::OpenJob(job)) => self.toggle_job(job),
