@@ -35,12 +35,25 @@ pub struct NodeProjection {
     pub composition: Extensions,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct HomeServing {
     pub routes: Option<HomeRoutes>,
     pub configure: Option<NodeConfigure>,
     pub durability: storage::backends::DurabilityMode,
     pub edge: Option<edge::Edge>,
+    pub release_wait: Duration,
+}
+
+impl Default for HomeServing {
+    fn default() -> Self {
+        Self {
+            routes: None,
+            configure: None,
+            durability: storage::backends::DurabilityMode::default(),
+            edge: None,
+            release_wait: STORE_RELEASE_WAIT,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -96,7 +109,6 @@ pub struct ServedHome {
     store_lock: Option<StoreLock>,
     backend_admission: BackendAdmission,
     serving: HomeServing,
-    tempdir: Option<tempfile::TempDir>,
 }
 
 impl std::fmt::Debug for ServedHome {
@@ -158,7 +170,7 @@ impl ServedHome {
             }
             nuclei::fs::create_dir_all(&data_path).await?;
         }
-        let store_lock = acquire_store(&path, &data_path, STORE_RELEASE_WAIT).await?;
+        let store_lock = acquire_store(&path, &data_path, serving.release_wait).await?;
         let fresh = nuclei::fs::read_dir(&data_path)
             .await?
             .next_entry()
@@ -184,6 +196,7 @@ impl ServedHome {
                     .map_err(|error| ServedHomeError::Join(error.to_string()))??;
             fresh_store
                 .with_durability(serving.durability)
+                .with_release_wait(serving.release_wait)
                 .initialize(
                     &store_key,
                     &identity,
@@ -212,13 +225,18 @@ impl ServedHome {
             store_lock: Some(store_lock),
             backend_admission,
             serving,
-            tempdir: None,
         })
     }
 
-    /// Keeps `tempdir` until the home and its node are released.
-    pub fn hold_tempdir(&mut self, tempdir: tempfile::TempDir) {
-        self.tempdir = Some(tempdir);
+    /// Keeps `guard` alive until the home, its node, and its store lock
+    /// (including any directory lock release wait) have finished releasing.
+    pub fn hold_until_released<G>(&mut self, guard: G)
+    where
+        G: std::any::Any + Send + Sync + 'static,
+    {
+        if let Some(lock) = self.store_lock.as_mut() {
+            lock.hold_until_released(guard);
+        }
     }
 
     pub fn did(&self) -> &str {
@@ -292,7 +310,7 @@ impl Drop for ServedHome {
             return;
         }
         let node = self.node.clone();
-        let held = (self.store_lock.take(), self.tempdir.take());
+        let held = self.store_lock.take();
         let release = std::thread::Builder::new()
             .name("gents-home-release".to_owned())
             .spawn(move || release_unstopped_node(node, held));
@@ -339,6 +357,7 @@ async fn start(
     let mut protected = ProtectedBackendStore::open(data_path, key, lock)
         .await?
         .with_durability(serving.durability)
+        .with_release_wait(serving.release_wait)
         .preflight(key, &identity, DocumentAcp::Local)
         .await?;
     if let Some(edge) = &serving.edge {
