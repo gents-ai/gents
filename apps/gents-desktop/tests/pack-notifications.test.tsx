@@ -28,9 +28,12 @@ import {
 } from "@/lib/notify/plugins";
 import { pluginWindowLabel } from "../src/lib/nativeShell";
 import {
+  CALL_HOLDS_ID,
   clickRouter,
+  macNotices,
   notifyPlatform,
   systemBlocked,
+  Unanswered,
   type Notice,
   type NotifyPermission,
   type NotifyPlatform,
@@ -609,8 +612,8 @@ describe("a click on a notification", () => {
     const second = vi.fn();
     const a = await router.expect(first, "finished");
     const b = await router.expect(second, "finished");
-    expect(b).toBe(a);
-    heard({ id: b });
+    expect(b.id).toBe(a.id);
+    heard({ id: b.id });
     expect(second).toHaveBeenCalledTimes(1);
     expect(first).not.toHaveBeenCalled();
   });
@@ -622,8 +625,8 @@ describe("a click on a notification", () => {
     });
     const first = vi.fn();
     const second = vi.fn();
-    const a = await router.expect(first);
-    const b = await router.expect(second);
+    const { id: a } = await router.expect(first);
+    const { id: b } = await router.expect(second);
     expect(a).not.toBe(b);
     heard({ id: b });
     heard({ id: b });
@@ -633,6 +636,264 @@ describe("a click on a notification", () => {
     router.forget(a);
     heard({ id: a });
     expect(first).not.toHaveBeenCalled();
+  });
+
+  /* the macOS shell, its calls recorded; a withdrawal settles when the test
+     says */
+  const macShell = () => {
+    const calls: string[] = [];
+    const settling: (() => void)[] = [];
+    const shell = {
+      post: async ({ title, id }: { title: string; id: string }) => {
+        calls.push(`post ${title} as ${id}`);
+        return { reportsClick: true };
+      },
+      withdraw: (ids: string[]) => {
+        calls.push(`withdraw ${ids.join(", ")}`);
+        return new Promise<void>((settle) => settling.push(settle));
+      },
+    };
+    return { shell, calls, release: () => settling.forEach((settle) => settle()) };
+  };
+
+  it("posts in a notice's place only once its withdrawal reached the shell", async () => {
+    const { shell, calls, release } = macShell();
+    const show = macNotices(
+      shell,
+      clickRouter(async () => {}),
+    );
+    const first = await show({ title: "first", replaces: "finished" });
+    const withdrawing = first!.withdraw!();
+    const second = show({ title: "second", replaces: "finished" });
+    await settle();
+    expect(calls).toEqual(["post first as finished", "withdraw finished"]);
+    release();
+    await withdrawing;
+    await second;
+    expect(calls).toEqual([
+      "post first as finished",
+      "withdraw finished",
+      "post second as finished",
+    ]);
+  });
+
+  /* the macOS shell, whose calls named in `stuck` wait until the test
+     releases them */
+  const stallingShell = (stuck: (call: string) => boolean) => {
+    const calls: string[] = [];
+    const held: (() => void)[] = [];
+    const call = <T,>(name: string, value: T) => {
+      calls.push(name);
+      return stuck(name)
+        ? new Promise<T>((answer) => held.push(() => answer(value)))
+        : Promise.resolve(value);
+    };
+    return {
+      calls,
+      release: () => held.splice(0).forEach((answer) => answer()),
+      shell: {
+        post: ({ title, id }: { title: string; id: string }) =>
+          call(`post ${title} as ${id}`, { reportsClick: true }),
+        withdraw: (ids: string[]) => call(`withdraw ${ids.join(", ")}`, undefined),
+      },
+    };
+  };
+
+  it("never lets a call under an id go before the shell answered the one before, and moves the place on once one goes unanswered", async () => {
+    vi.useFakeTimers();
+    try {
+      const { shell, calls, release } = stallingShell((c) =>
+        c.startsWith("post stuck"),
+      );
+      const show = macNotices(
+        shell,
+        clickRouter(async () => {}),
+      );
+      const stuck = show({ title: "stuck", replaces: "finished" });
+      const queued = show({ title: "queued", replaces: "finished" });
+      const failed = Promise.all([
+        expect(stuck).rejects.toBeInstanceOf(Unanswered),
+        expect(queued).rejects.toBeInstanceOf(Unanswered),
+      ]);
+      await vi.advanceTimersByTimeAsync(CALL_HOLDS_ID);
+      await failed;
+      expect(calls).toEqual(["post stuck as finished"]);
+      await show({ title: "next", replaces: "finished" });
+      expect(calls).toEqual(["post stuck as finished", "post next as finished-1"]);
+      /* the stuck post is answered at last; what waited behind it goes, under
+         the id it was made under */
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toEqual([
+        "post stuck as finished",
+        "post next as finished-1",
+        "post queued as finished",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never posts in a place behind a withdrawal the shell left unanswered", async () => {
+    vi.useFakeTimers();
+    try {
+      const { shell, calls, release } = stallingShell((c) => c.startsWith("withdraw"));
+      const show = macNotices(
+        shell,
+        clickRouter(async () => {}),
+      );
+      const first = await show({ title: "first", replaces: "finished" });
+      const withdrawing = expect(first!.withdraw!()).rejects.toBeInstanceOf(Unanswered);
+      await vi.advanceTimersByTimeAsync(CALL_HOLDS_ID);
+      await withdrawing;
+      await show({ title: "second", replaces: "finished" });
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toEqual([
+        "post first as finished",
+        "withdraw finished",
+        "post second as finished-1",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the click of the notice a refused post was to take the place of", async () => {
+    let heard: (click: { id: string; window?: string }) => void = () => {};
+    const kept = vi.fn();
+    const lost = vi.fn();
+    let refusing = false;
+    const show = macNotices(
+      {
+        post: async () => {
+          if (refusing) throw new Error("refused");
+          return { reportsClick: true };
+        },
+        withdraw: async () => {},
+      },
+      clickRouter(async (h) => {
+        heard = h;
+      }),
+    );
+    await show({ title: "shown", onClick: kept, replaces: "finished" });
+    refusing = true;
+    await expect(
+      show({ title: "refused", onClick: lost, replaces: "finished" }),
+    ).rejects.toThrow("refused");
+    heard({ id: "finished" });
+    expect(kept).toHaveBeenCalledTimes(1);
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it("keeps the click of a later post in the place when an earlier one is refused", async () => {
+    let heard: (click: { id: string; window?: string }) => void = () => {};
+    const [first, refused, latest] = [vi.fn(), vi.fn(), vi.fn()];
+    const show = macNotices(
+      {
+        post: async ({ title }) => {
+          if (title === "refused") throw new Error("refused");
+          return { reportsClick: true };
+        },
+        withdraw: async () => {},
+      },
+      clickRouter(async (h) => {
+        heard = h;
+      }),
+    );
+    await show({ title: "first", onClick: first, replaces: "finished" });
+    const both = [
+      show({ title: "refused", onClick: refused, replaces: "finished" }),
+      show({ title: "latest", onClick: latest, replaces: "finished" }),
+    ];
+    await expect(both[0]).rejects.toThrow("refused");
+    await both[1];
+    heard({ id: "finished" });
+    expect({ first: first.mock.calls, refused: refused.mock.calls }).toEqual({
+      first: [],
+      refused: [],
+    });
+    expect(latest).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the click back to the notice still shown when two posts in its place are refused", async () => {
+    let heard: (click: { id: string; window?: string }) => void = () => {};
+    const [shownClick, second, third] = [vi.fn(), vi.fn(), vi.fn()];
+    const show = macNotices(
+      {
+        post: async ({ title }) => {
+          if (title !== "shown") throw new Error("refused");
+          return { reportsClick: true };
+        },
+        withdraw: async () => {},
+      },
+      clickRouter(async (h) => {
+        heard = h;
+      }),
+    );
+    await show({ title: "shown", onClick: shownClick, replaces: "finished" });
+    const both = [
+      show({ title: "second", onClick: second, replaces: "finished" }),
+      show({ title: "third", onClick: third, replaces: "finished" }),
+    ];
+    await expect(both[0]).rejects.toThrow("refused");
+    await expect(both[1]).rejects.toThrow("refused");
+    heard({ id: "finished" });
+    expect({ second: second.mock.calls, third: third.mock.calls }).toEqual({
+      second: [],
+      third: [],
+    });
+    expect(shownClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a later post's click when an earlier post in the place reports none", async () => {
+    let heard: (click: { id: string; window?: string }) => void = () => {};
+    const [silent, latest] = [vi.fn(), vi.fn()];
+    let answer: (posted: { reportsClick: boolean }) => void = () => {};
+    const show = macNotices(
+      {
+        post: ({ title }) =>
+          title === "silent"
+            ? new Promise((resolve) => (answer = resolve))
+            : Promise.resolve({ reportsClick: true }),
+        withdraw: async () => {},
+      },
+      clickRouter(async (h) => {
+        heard = h;
+      }),
+    );
+    const first = show({ title: "silent", onClick: silent, replaces: "finished" });
+    const second = show({ title: "latest", onClick: latest, replaces: "finished" });
+    await settle();
+    answer({ reportsClick: false });
+    await first;
+    await second;
+    heard({ id: "finished" });
+    expect(silent).not.toHaveBeenCalled();
+    expect(latest).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets the click of a notice it withdrew", async () => {
+    let heard: (click: { id: string; window?: string }) => void = () => {};
+    const { shell, release } = macShell();
+    const clicked = vi.fn();
+    const show = macNotices(
+      shell,
+      clickRouter(async (h) => {
+        heard = h;
+      }),
+    );
+    const shown = await show({
+      title: "Board: x",
+      onClick: clicked,
+      replaces: "board",
+    });
+    const withdrawing = shown!.withdraw!();
+    await settle();
+    release();
+    await withdrawing;
+    heard({ id: "board" });
+    expect(clicked).not.toHaveBeenCalled();
   });
 });
 

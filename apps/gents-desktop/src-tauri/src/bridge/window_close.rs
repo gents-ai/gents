@@ -34,12 +34,12 @@ pub(super) fn close_action(
     }
 }
 
-/// Whether the Dock icon brings the main view back: when no window shows,
-/// and when the person closed it while another window stays open, since
-/// with the menu bar icon hidden the Dock is the only way back to it.
-/// `main_closed`: hidden by a close, not a native tab that is not selected.
+/// Whether the Dock icon brings a view of the app forward, as
+/// `ClientShell.ViewForward.reopenActs` decides. Which view comes is
+/// `focus::launch_view`'s choice. `main_closed`: hidden by a close, not a
+/// native tab that is not selected.
 #[cfg(any(target_os = "macos", test))]
-pub(super) fn reopen_shows_main(any_visible: bool, main_closed: bool) -> bool {
+pub(super) fn reopen_brings_a_view(any_visible: bool, main_closed: bool) -> bool {
     !any_visible || main_closed
 }
 
@@ -63,12 +63,15 @@ mod tests {
     }
 
     #[test]
-    fn the_dock_icon_brings_a_closed_main_view_back_beside_other_windows() {
-        assert!(reopen_shows_main(false, false));
-        assert!(reopen_shows_main(false, true));
-        assert!(reopen_shows_main(true, true));
-        /* a main view in sight, or a tab beside one, keeps its focus */
-        assert!(!reopen_shows_main(true, false));
+    fn the_dock_icon_brings_a_view_forward_as_the_model_decides() {
+        let cases = gents_lean_vocab::families::client_shell_view_forward_reopen_acts::cases();
+        assert_eq!(cases.len(), 4);
+        for case in cases {
+            case.check(reopen_brings_a_view(
+                case.input.any_visible,
+                case.input.main_closed,
+            ));
+        }
     }
 
     #[test]

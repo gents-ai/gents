@@ -182,6 +182,7 @@ pub fn run() {
         notifications::desktop_notification_permission,
         notifications::desktop_request_notifications,
         notifications::desktop_post_notification,
+        notifications::desktop_withdraw_notifications,
         tray::desktop_set_menu_bar_status,
         menu_bar::desktop_menu_bar_shown,
         menu_bar::desktop_set_menu_bar_shown,
@@ -299,11 +300,9 @@ pub fn run() {
                 ..
             } = event
             {
-                let main_closed = app
-                    .get_webview_window("main")
-                    .is_some_and(|main| main_closed_out_of_sight(app, &main));
-                if window_close::reopen_shows_main(has_visible_windows, main_closed) {
-                    show_main_window(app);
+                let main_closed = main_closed(app);
+                if window_close::reopen_brings_a_view(has_visible_windows, main_closed) {
+                    bring_last_view(app, main_closed);
                 }
             }
             #[cfg(not(target_os = "macos"))]
@@ -365,7 +364,7 @@ where
     tauri_plugin_single_instance::init(|app, args, _cwd| {
         // The login entry starting an app already open asks for no window.
         if !run_on_startup::launched_at_login(args) {
-            show_main_window(app);
+            show_last_view(app);
         }
     })
 }
@@ -580,6 +579,7 @@ where
         // bring back.
         #[cfg(target_os = "macos")]
         let _ = app.show();
+        let _ = window.unminimize();
         if window.show().is_ok() {
             if let Some(state) = app.try_state::<TrayRuntimeState>() {
                 state.main_hidden_by_close.store(false, Ordering::SeqCst);
@@ -587,6 +587,62 @@ where
         }
         let _ = window.set_focus();
     }
+}
+
+/// Brings the view labelled `label` forward: the main view as every way back
+/// to it does, any other view unminimised.
+#[cfg(target_os = "macos")]
+fn show_view<R>(app: &tauri::AppHandle<R>, label: &str)
+where
+    R: tauri::Runtime,
+{
+    if label == "main" {
+        show_main_window(app);
+    } else if let Some(window) = app.get_webview_window(label) {
+        let _ = app.show();
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    } else {
+        tracing::debug!(label, "no window left to bring forward");
+    }
+}
+
+/// Whether the person closed the main view out of sight.
+#[cfg(target_os = "macos")]
+fn main_closed<R>(app: &tauri::AppHandle<R>) -> bool
+where
+    R: tauri::Runtime,
+{
+    app.get_webview_window("main")
+        .is_some_and(|main| main_closed_out_of_sight(app, &main))
+}
+
+/// Brings forward the view `focus::launch_view` names, given whether the
+/// person closed the main view.
+#[cfg(target_os = "macos")]
+fn bring_last_view<R>(app: &tauri::AppHandle<R>, main_closed: bool)
+where
+    R: tauri::Runtime,
+{
+    let windows = app.webview_windows();
+    let open: Vec<&str> = windows.keys().map(String::as_str).collect();
+    let last = focus::last_view(app);
+    show_view(app, focus::launch_view(last.as_deref(), &open, main_closed));
+}
+
+/// Brings the app forward where the person left it, for the ways that ask
+/// for the app itself: a repeat launch, the Dock icon and Open Gents. Only
+/// macOS remembers the view used last; elsewhere the main view comes.
+#[cfg(desktop)]
+fn show_last_view<R>(app: &tauri::AppHandle<R>)
+where
+    R: tauri::Runtime,
+{
+    #[cfg(target_os = "macos")]
+    bring_last_view(app, main_closed(app));
+    #[cfg(not(target_os = "macos"))]
+    show_main_window(app);
 }
 
 /// Brings the main view forward for the view itself, as the shell's own ways

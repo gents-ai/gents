@@ -12,7 +12,14 @@ import { isMobileTauriShell } from "../../../lib/shellPlatform";
 import { errorText } from "../../../lib/errorText";
 import { navigate, pathFor, type Route } from "../router";
 import { notifyDue, showNotificationsOn, turnOn, type Due } from "./permission";
-import { notifyPlatform, type Notice, type NotifyPlatform } from "./platform";
+import {
+  notifyPlatform,
+  Unanswered,
+  type Notice,
+  type NotifyPlatform,
+  type Shown,
+} from "./platform";
+import type { About, Settled } from "./withdraw";
 
 /** Pacing, for each owner of notifications in a window on its own. A burst
     told while no notice was told for this long is told at once, and opens
@@ -33,9 +40,15 @@ export const FOLLOW_WITHIN = 20_000;
     Open for one thing or Show for several. */
 export type Offer = { title: string; action: "Open" | "Show"; to: Route };
 
-/** What the app tells: the system's notice, where it leads, and the line
-    that says it in the app. */
-export type Told = Notice & { to: Route; many: boolean; said: string };
+/** What the app tells: the system's notice, where it leads, the line that
+    says it in the app, and what it announces, for withdrawing it once all
+    of that was seen. */
+export type Told = Notice & {
+  to: Route;
+  many: boolean;
+  said: string;
+  announces?: readonly About[];
+};
 
 /** Up to three titles, and how many more of `total` there are. */
 export const listed = (titles: string[], total = titles.length) => {
@@ -71,6 +84,10 @@ export type PaceDeps = {
   askOffer: (missed: string, turnOn: () => void) => void;
   /** says in the app that something the person asked for failed */
   failed: (message: string) => void;
+  /** a notice announcing `announces` starts posting under `place`, the id
+      it takes the place of or one of its own; what it returns hears how the
+      post settled (`Withdrawals.posting`) */
+  posting?: (place: string, announces: readonly About[]) => (shown: Settled) => void;
 };
 
 /** Where paced events come from: how they are told together, which are
@@ -87,6 +104,9 @@ export type Source<E> = {
   hold?: (held: readonly E[]) => E[];
   /** says in the app what was held when the person comes back */
   back?: (held: readonly E[]) => void;
+  /** the place an event's notice takes in place of the last one there;
+      null for one that stays beside the others */
+  place?: (event: E) => string | null;
 };
 
 export type Pacer<E> = {
@@ -95,8 +115,9 @@ export type Pacer<E> = {
   /** tells what fell due through the system, at this owner's pace */
   tell: (events: readonly E[]) => void;
   /** offers to turn notifications on, saying what was missed: at once
-      while the window is in front, otherwise when the person is back */
-  missed: (notice: Told) => void;
+      while the window is in front, otherwise when the person is back, for
+      everything missed until then */
+  missed: (events: readonly E[]) => void;
   stop: () => void;
 };
 
@@ -141,10 +162,26 @@ export const paceDefaults = (node: () => string | null = () => null): PaceDeps =
 export const notShown = (error: unknown) =>
   console.warn("notification not shown", error);
 
+/* what the one offer keeps of what was missed: what needs the person
+   first, then the rest, the newest of each */
+export const MISSED_KEPT = 64;
+
+/* each once, as its latest, in the order of their latest */
 const latest = <E>(source: Source<E>, events: readonly E[]) => {
   const kept = new Map<string, E>();
-  for (const e of events) kept.set(source.once(e), e);
+  for (const e of events) {
+    kept.delete(source.once(e));
+    kept.set(source.once(e), e);
+  }
   return [...kept.values()];
+};
+
+/* what needs the person first, each kind in the order it came, cut to
+   `most` keeping the newest of each */
+const urgentFirst = <E>(source: Source<E>, events: readonly E[], most = Infinity) => {
+  const urgent = events.filter(source.urgent).slice(-most);
+  const rest = events.filter((e) => !source.urgent(e));
+  return [...urgent, ...rest.slice(rest.length - (most - urgent.length))];
 };
 
 /** One owner's teller of system notifications in this window, at its own
@@ -152,10 +189,28 @@ const latest = <E>(source: Source<E>, events: readonly E[]) => {
     in the app, when the person comes back, since a permission prompt
     raised from the background is easily missed or refused. */
 export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
-  let missed: Told | null = null;
+  let missed: E[] = [];
   let toldAt: number | null = null;
   let held: E[] = [];
   let paced: ReturnType<typeof setTimeout> | null = null;
+  /* what the notice in each place told, so the next one there still names
+     what is not yet seen rather than taking it away */
+  const standing = new Map<string, E[]>();
+  const withStanding = (events: readonly E[]) => {
+    const place = source.place;
+    if (!place) return events;
+    const places = new Set(events.map(place).filter((p) => p !== null));
+    const carried = [...places].flatMap((p) =>
+      (standing.get(p) ?? []).filter(source.stillDue),
+    );
+    const all = latest(source, [...carried, ...events]);
+    for (const p of places)
+      standing.set(
+        p,
+        all.filter((e) => place(e) === p),
+      );
+    return all;
+  };
   const teller = createTeller(deps);
   const decide = async (speaks: boolean, inFront: boolean | Promise<boolean>) => {
     const [permission, front] = await Promise.all([
@@ -187,18 +242,24 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
       (error: unknown) =>
         deps.failed(`Couldn't turn on notifications: ${errorText(error)}`),
     );
-  const offer = (notice: Told) => {
+  /* what needs the person first */
+  const offer = (events: readonly E[]) => {
     deps.markOffered();
-    deps.askOffer(notice.said, pressedTurnOn);
+    deps.askOffer(
+      listed(source.noticesFor(urgentFirst(source, events)).map((n) => n.said)),
+      pressedTurnOn,
+    );
   };
   const stopOffering = deps.onFocus(() => {
     const dropped = latest(source, held);
     held = [];
     if (dropped.length > 0) source.back?.(dropped);
-    const notice = missed;
-    missed = null;
-    if (!notice) return;
-    void stillOffered().then((now) => now === "offer" && offer(notice), notShown);
+    /* what was seen while the person was away, in another window, is not
+       named */
+    const events = missed.filter(source.stillDue);
+    missed = [];
+    if (events.length === 0) return;
+    void stillOffered().then((now) => now === "offer" && offer(events), notShown);
   });
 
   const tellAll = (notices: readonly Told[]) =>
@@ -225,8 +286,10 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
     const opened = deps.now();
     toldAt = opened;
     void due(true).then((now) => {
-      if (now === "tell" && !deps.focused())
-        tellPaced(source.noticesFor(events), opened, before);
+      /* what fell due is read again as it is told */
+      const still = events.filter(source.stillDue);
+      if (now === "tell" && !deps.focused() && still.length > 0)
+        tellPaced(source.noticesFor(withStanding(still)), opened, before);
       else if (toldAt === opened) toldAt = before;
     }, notShown);
   };
@@ -247,7 +310,7 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
     } else if (rest.length > 0) {
       const before = toldAt;
       toldAt = at;
-      tellPaced(source.noticesFor(rest), at, before);
+      tellPaced(source.noticesFor(withStanding(rest)), at, before);
     }
     if (held.length > 0 && !paced && toldAt !== null)
       paced = setTimeout(summarize, toldAt + PACE - at);
@@ -256,9 +319,14 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
   return {
     due,
     tell,
-    missed: (notice) => {
-      if (deps.focused()) offer(notice);
-      else missed = notice;
+    missed: (events) => {
+      if (deps.focused()) offer(latest(source, events));
+      else
+        missed = urgentFirst(
+          source,
+          latest(source, [...missed, ...events]),
+          MISSED_KEPT,
+        );
     },
     stop: () => {
       teller.stop();
@@ -266,6 +334,7 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
       if (paced) clearTimeout(paced);
       paced = null;
       held = [];
+      standing.clear();
     },
   };
 }
@@ -274,9 +343,10 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
     clicked. Where a click isn't reported, coming back to the window soon
     after offers it instead. */
 export function createTeller(
-  deps: Pick<PaceDeps, "platform" | "now" | "open" | "offer" | "onFocus">,
+  deps: Pick<PaceDeps, "platform" | "now" | "open" | "offer" | "onFocus" | "posting">,
 ) {
   let pending: (Offer & { at: number })[] = [];
+  let posts = 0;
   const stop = deps.onFocus(() => {
     if (!pending.length) return;
     const recent = pending.filter((p) => deps.now() - p.at <= FOLLOW_WITHIN);
@@ -284,27 +354,47 @@ export function createTeller(
     for (const { at: _at, ...offer } of recent)
       deps.offer(offer, () => deps.open(offer.to));
   });
-  const tell = (notice: Notice & { to: Route; many?: boolean; said?: string }) => {
+  const tell = (
+    notice: Notice & { to: Route; many?: boolean; said?: string } & Pick<
+        Told,
+        "announces"
+      >,
+  ) => {
     const offer = {
       title: notice.said ?? notice.title,
       action: notice.many ? ("Show" as const) : ("Open" as const),
       to: notice.to,
       at: deps.now(),
     };
-    return deps.platform
-      .show({
-        title: notice.title,
-        body: notice.body,
-        replaces: notice.replaces,
-        onClick: (window) => {
-          pending = [];
-          deps.open(notice.to, window);
-        },
-      })
-      .then((shown) => {
+    /* a notice without a place of its own is alone in its place */
+    const settled = deps.posting?.(
+      notice.replaces ?? `\u0000${(posts += 1)}`,
+      notice.announces ?? [],
+    );
+    /* a platform that throws before it returns still settles the post */
+    return new Promise<void | Shown>((resolve) =>
+      resolve(
+        deps.platform.show({
+          title: notice.title,
+          body: notice.body,
+          replaces: notice.replaces,
+          onClick: (window) => {
+            pending = [];
+            deps.open(notice.to, window);
+          },
+        }),
+      ),
+    ).then(
+      (shown) => {
         if (!deps.platform.reportsClicks || shown?.reportsClick === false)
           pending.push(offer);
-      });
+        settled?.({ withdraw: shown?.withdraw });
+      },
+      (error: unknown) => {
+        settled?.(error instanceof Unanswered ? "unanswered" : false);
+        throw error;
+      },
+    );
   };
   return { tell, stop };
 }
