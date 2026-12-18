@@ -357,32 +357,112 @@ fn ctrl_v_and_an_empty_paste_read_the_clipboard_image_and_a_text_paste_does_not(
     }
 }
 
+struct TempImages(std::path::PathBuf);
+
+impl TempImages {
+    fn new() -> TempImages {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "gents-shell-images-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        TempImages(dir)
+    }
+
+    fn file(&self, name: &str) -> String {
+        let path = self.0.join(name);
+        std::fs::write(&path, b"png").unwrap();
+        path.display().to_string()
+    }
+}
+
+impl Drop for TempImages {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn a_pasted_image_path_reads_that_file_and_types_the_paste_in_when_it_fails() {
+    let files = TempImages::new();
+    let shot = files.file("shot.png");
+    let jpg = files.file("a b.JPG");
+    let webp = files.file("a b.webp");
+    let gif = files.file("a b.gif");
     let paths = [
-        ("/tmp/shot.png", "/tmp/shot.png"),
-        ("'/tmp/a b.JPG'\n", "/tmp/a b.JPG"),
-        ("\"/tmp/a b.webp\"", "/tmp/a b.webp"),
-        ("/tmp/a\\ b.gif", "/tmp/a b.gif"),
+        (shot.clone(), shot.clone()),
+        (format!("'{jpg}'\n"), jpg.clone()),
+        (format!("\"{webp}\""), webp.clone()),
+        (gif.replace(' ', "\\ "), gif.clone()),
     ];
     for (pasted, path) in paths {
         let (mut app, intents) = ready(Regular);
-        app.handle(Event::Paste(pasted.to_string()));
-        assert_eq!(sent(&intents), [read_image(&app, Some(path))], "{pasted}");
+        app.handle(Event::Paste(pasted.clone()));
+        assert_eq!(sent(&intents), [read_image(&app, Some(&path))], "{pasted}");
         assert!(app.tabs[0].input.is_empty());
         app.apply(Update::ImageRead {
             tab: app.tabs[0].id,
             image: Err("No such file".to_string()),
         });
-        assert_eq!(app.tabs[0].input.text(), pasted.trim_end());
+        assert_eq!(
+            app.tabs[0].input.text(),
+            pasted.trim_end_matches(['\n', '\r'])
+        );
         assert_eq!(app.notice.as_deref(), Some("No such file"));
     }
-    for typed in ["shot.png", "/tmp/notes.txt", "/tmp/a.png\n/tmp/b.png"] {
+    let missing = files.0.join("missing.png").display().to_string();
+    let notes = files.file("notes.txt");
+    for typed in [
+        "shot.png",
+        "/tmp/notes.txt",
+        "/tmp/a.png\n/tmp/b.png",
+        &missing,
+        &notes,
+    ] {
         let (mut app, intents) = ready(Regular);
         app.handle(Event::Paste(typed.to_string()));
         assert!(sent(&intents).is_empty(), "{typed}");
         assert_eq!(app.tabs[0].input.text(), typed);
     }
+}
+
+#[test]
+fn dropped_image_paths_attach_in_the_forms_terminal_emulators_send() {
+    let files = TempImages::new();
+    let name = "1797563781057-Screenshot 2026-12-17 at 10.16.19 PM.png";
+    let path = files.file(name);
+    let forms = [
+        format!("'{path}' "),
+        format!("\"{path}\" "),
+        format!("{} ", path.replace(' ', "\\ ")),
+    ];
+    for pasted in &forms {
+        let (mut app, intents) = ready(Regular);
+        app.handle(Event::Paste(pasted.clone()));
+        assert_eq!(sent(&intents), [read_image(&app, Some(&path))], "{pasted}");
+        assert!(app.tabs[0].input.is_empty(), "{pasted}");
+    }
+    for typed in &forms {
+        let (mut app, intents) = ready(Regular);
+        type_text(&mut app, typed);
+        assert_eq!(sent(&intents), [read_image(&app, Some(&path))], "{typed}");
+        app.apply(Update::ImageRead {
+            tab: app.tabs[0].id,
+            image: Ok(png(name)),
+        });
+        assert_eq!(app.tabs[0].input.text().trim(), "[Image #1]", "{typed}");
+    }
+    let apostrophe = files.file("it's shot.png");
+    let pasted = format!("'{}' ", apostrophe.replace('\'', "'\\''"));
+    let (mut app, intents) = ready(Regular);
+    app.handle(Event::Paste(pasted.clone()));
+    assert_eq!(
+        sent(&intents),
+        [read_image(&app, Some(&apostrophe))],
+        "{pasted}"
+    );
 }
 
 #[test]

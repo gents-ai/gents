@@ -1207,8 +1207,9 @@ impl App {
                     self.act(Action::EnterInput);
                 }
                 self.focus = Pane::Agent;
-                if text.is_empty() || image_path(text).is_some() {
-                    return self.read_image(text);
+                let path = image_path(text);
+                if text.is_empty() || path.is_some() {
+                    return self.read_image(text, path);
                 }
                 let tab = &mut self.tabs[self.active];
                 tab.input.paste_message(text);
@@ -1227,7 +1228,7 @@ impl App {
 
     /// An empty paste, which terminals send for a clipboard holding only an image, reads the
     /// clipboard's image; a pasted image path reads that file. One read is out at a time.
-    fn read_image(&mut self, pasted: &str) {
+    fn read_image(&mut self, pasted: &str, path: Option<String>) {
         let tab = &mut self.tabs[self.active];
         self.notice = Some(READING_IMAGE.to_string());
         if self.reading.is_some() {
@@ -1235,7 +1236,6 @@ impl App {
         }
         let tab = tab.id;
         self.reading = Some((tab, pasted.to_string()));
-        let path = image_path(pasted);
         self.emit(Intent::ReadImage { tab, path });
     }
 
@@ -1473,6 +1473,18 @@ impl App {
                 | Action::NewLine
         ) {
             self.slash = self.slash.map(|_| 0);
+        }
+        if matches!(action, Action::Insert(_)) {
+            let before = self.tabs[self.active].input.before_cursor();
+            if let Some((pasted, path)) = typed_image_suffix(before) {
+                self.tabs[self.active]
+                    .input
+                    .take_before_cursor(pasted.len());
+                if !self.tabs[self.active].input.text().starts_with('/') {
+                    self.slash = None;
+                }
+                self.read_image(&pasted, Some(path));
+            }
         }
     }
 
@@ -2443,35 +2455,105 @@ impl App {
     }
 }
 
-/// The file a paste names when it is one absolute path to an image, as terminals paste a dropped
-/// or copied file: quoted, or bare with backslash escapes. The bytes still decide the type.
+/// The file a paste names when it is one existing absolute path to an image, as terminals paste
+/// a dropped or copied file: quoted, or bare with backslash escapes. The bytes still decide the
+/// type.
 fn image_path(pasted: &str) -> Option<String> {
-    let pasted = pasted.trim_end_matches(['\n', '\r']);
-    let quoted = ['\'', '"']
-        .into_iter()
-        .find_map(|quote| pasted.strip_prefix(quote)?.strip_suffix(quote));
-    let path: String = match quoted {
-        Some(path) => path.to_string(),
-        None if pasted.starts_with('/') => {
-            let (mut path, mut chars) = (String::new(), pasted.chars());
-            while let Some(c) = chars.next() {
-                path.push(if c == '\\' {
-                    chars.next().unwrap_or(c)
-                } else {
-                    c
-                });
-            }
-            path
+    let pasted = pasted.trim();
+    match shell_word(pasted) {
+        Some(path) => image_file(path),
+        None if pasted.starts_with('/') && !pasted.contains('\n') => image_file(pasted.to_string()),
+        None => None,
+    }
+}
+
+/// A typed shell word ending at the cursor that names a file to attach, with the word as typed.
+fn typed_image_suffix(before: &str) -> Option<(String, String)> {
+    for (at, c) in before.char_indices().rev() {
+        if !matches!(c, '/' | '\'' | '"') {
+            continue;
         }
-        None => pasted.to_string(),
-    };
+        if !before[..at]
+            .chars()
+            .next_back()
+            .is_none_or(char::is_whitespace)
+        {
+            continue;
+        }
+        let pasted = &before[at..];
+        if let Some(path) = image_path(pasted) {
+            return Some((pasted.to_string(), path));
+        }
+    }
+    None
+}
+
+fn image_file(path: String) -> Option<String> {
     let file = std::path::Path::new(&path);
     let image = file.extension().is_some_and(|extension| {
         ["png", "jpg", "jpeg", "gif", "webp"]
             .iter()
             .any(|kind| extension.eq_ignore_ascii_case(kind))
     });
-    (image && file.is_absolute() && !path.contains('\n')).then_some(path)
+    (image && file.is_absolute() && !path.contains('\n') && file.is_file()).then_some(path)
+}
+
+/// The one shell word `text` holds, with its quotes and escapes resolved: none for several words,
+/// an empty word, or an unterminated quote.
+fn shell_word(text: &str) -> Option<String> {
+    let mut path = String::new();
+    let mut chars = text.chars().peekable();
+    let mut quote: Option<char> = None;
+    let mut word = false;
+    while let Some(c) = chars.next() {
+        match quote {
+            Some('\'') => match c {
+                '\'' => quote = None,
+                c => path.push(c),
+            },
+            Some('"') => match c {
+                '"' => quote = None,
+                '\\' => match chars.peek().copied() {
+                    Some(next @ ('"' | '\\' | '$' | '`')) => {
+                        chars.next();
+                        path.push(next);
+                    }
+                    _ => path.push('\\'),
+                },
+                c => path.push(c),
+            },
+            Some(_) => unreachable!(),
+            None => match c {
+                c if c.is_whitespace() => {
+                    if word {
+                        return chars
+                            .all(char::is_whitespace)
+                            .then_some(path)
+                            .filter(|path| !path.is_empty());
+                    }
+                }
+                '\'' | '"' => {
+                    quote = Some(c);
+                    word = true;
+                }
+                '\\' => {
+                    word = true;
+                    match chars.next() {
+                        Some(next) => path.push(next),
+                        None => path.push('\\'),
+                    }
+                }
+                c => {
+                    word = true;
+                    path.push(c);
+                }
+            },
+        }
+    }
+    if quote.is_some() || path.is_empty() || !word {
+        return None;
+    }
+    Some(path)
 }
 
 mod queue;
