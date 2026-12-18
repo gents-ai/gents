@@ -65,6 +65,11 @@ impl NativeOperationTracker {
         self.abandoned.notify_waiters();
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub(super) fn abandon_for_test(&self) {
+        self.abandon();
+    }
+
     pub(super) fn is_abandoned(&self) -> bool {
         self.state
             .lock()

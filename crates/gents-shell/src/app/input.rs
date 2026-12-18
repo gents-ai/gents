@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -17,11 +19,11 @@ pub struct LineInput {
 }
 
 /// A long paste's text, which sending puts in its badge's place, or an image and its number,
-/// whose badge the text keeps.
+/// whose badge the text keeps: none while a sent message's image is not held.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pasted {
     Text(String),
-    Image(usize, Image),
+    Image(usize, Option<Image>),
 }
 
 /// A message-box paste of more lines or characters than these shows as a badge, as Gemini CLI's.
@@ -223,8 +225,10 @@ impl LineInput {
     }
 }
 
+pub mod wrap;
+
 /// The rows a `Lines` box shows at most.
-const LINES_SHOWN: usize = 6;
+pub const LINES_SHOWN: usize = 6;
 
 /// A box of many lines, never none. Enter breaks the line at the cursor, and Backspace at a
 /// line's start joins it to the end of the one above. A badge's text stays with its line.
@@ -232,6 +236,9 @@ const LINES_SHOWN: usize = 6;
 pub struct Lines {
     lines: Vec<LineInput>,
     row: usize,
+    /// The first wrapped row drawn last, which `wrap::window` moves no further than the cursor
+    /// needs.
+    top: Cell<usize>,
 }
 
 impl Default for Lines {
@@ -250,7 +257,11 @@ impl Lines {
                 input
             })
             .collect();
-        Lines { lines, row: 0 }
+        Lines {
+            lines,
+            row: 0,
+            top: Cell::new(0),
+        }
     }
 
     pub fn text(&self) -> String {
@@ -354,12 +365,58 @@ impl Lines {
     /// A paste keeps its line breaks and tabs.
     pub fn paste(&mut self, text: &str) {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
-        for c in text.trim_end_matches('\n').chars() {
+        self.type_in(text.trim_end_matches('\n'));
+    }
+
+    fn type_in(&mut self, text: &str) {
+        for c in text.chars() {
             match c {
                 '\n' => self.break_line(),
                 c => self.lines[self.row].insert(c),
             }
         }
+    }
+
+    /// `text`, a message as it was sent, at the cursor with each `[Image #N]` mark a badge again,
+    /// holding no image until `fill`. A number the box already shows takes the first free one.
+    /// Returns the badges' numbers in the marks' number order, the order the images were sent in.
+    pub fn paste_sent(&mut self, text: &str) -> Vec<usize> {
+        let badge = |n| format!("[Image #{n}]");
+        let (mut typed, mut numbered) = (0, Vec::new());
+        for (at, n) in image_marks(text) {
+            self.type_in(&text[typed..at]);
+            let free = match self.badges().any(|shown| shown == badge(n)) {
+                true => self.free(badge),
+                false => n,
+            };
+            self.put_badge(badge(free), Pasted::Image(free, None));
+            numbered.push((n, free));
+            typed = at + badge(n).len();
+        }
+        self.type_in(&text[typed..]);
+        numbered.sort_unstable();
+        numbered.into_iter().map(|(_, free)| free).collect()
+    }
+
+    /// Each badge numbered `numbers[i]` that holds no image takes `images[i]`.
+    pub fn fill(&mut self, numbers: &[usize], images: Vec<Image>) {
+        let pastes = self.lines.iter_mut().flat_map(|line| &mut line.pastes);
+        for (_, pasted) in pastes {
+            if let Pasted::Image(n, held @ None) = pasted {
+                let at = numbers.iter().position(|number| number == n);
+                *held = at.and_then(|at| images.get(at).cloned());
+            }
+        }
+    }
+
+    /// The lowest number of an image badge that holds no image.
+    pub fn missing_image(&self) -> Option<usize> {
+        let pastes = self.lines.iter().flat_map(|line| &line.pastes);
+        let missing = pastes.filter_map(|(_, pasted)| match pasted {
+            Pasted::Image(n, None) => Some(*n),
+            _ => None,
+        });
+        missing.min()
     }
 
     /// A terminal's bracketed paste into the message box: a long one shows as a badge, and the
@@ -387,10 +444,27 @@ impl Lines {
         self.put_badge(badge, Pasted::Text(text.to_string()));
     }
 
+    /// A finished command's badge at the cursor, standing for `text`, with a line break after it
+    /// so what is typed next starts its own line. A badge the box already shows takes a number.
+    pub fn share(&mut self, badge: &str, text: String) {
+        let mut shown = badge.to_string();
+        let mut n = 2;
+        while self.badges().any(|other| other == shown) {
+            shown = format!("{} #{n}]", badge.trim_end_matches(']'));
+            n += 1;
+        }
+        let line = &mut self.lines[self.row];
+        if line.text[..line.cursor].ends_with(|c: char| !c.is_whitespace()) {
+            line.insert(' ');
+        }
+        self.put_badge(shown, Pasted::Text(text));
+        self.break_line();
+    }
+
     /// `[Image #N]` at the cursor, with the first number no image badge takes.
     pub fn attach(&mut self, image: Image) {
         let n = self.free(|n| format!("[Image #{n}]"));
-        self.put_badge(format!("[Image #{n}]"), Pasted::Image(n, image));
+        self.put_badge(format!("[Image #{n}]"), Pasted::Image(n, Some(image)));
     }
 
     /// The images the box holds, in their numbers' order, which a model reads as the marks'.
@@ -398,8 +472,8 @@ impl Lines {
         let mut images: Vec<_> = (self.lines.iter())
             .flat_map(|line| &line.pastes)
             .filter_map(|(_, pasted)| match pasted {
-                Pasted::Image(n, image) => Some((*n, image.clone())),
-                Pasted::Text(_) => None,
+                Pasted::Image(n, Some(image)) => Some((*n, image.clone())),
+                _ => None,
             })
             .collect();
         images.sort_by_key(|(n, _)| *n);
@@ -451,6 +525,20 @@ impl Lines {
             action => self.lines[self.row].edit(action),
         }
     }
+}
+
+/// Where each `[Image #N]` mark starts in `text`, and its number: the first of each number.
+fn image_marks(text: &str) -> Vec<(usize, usize)> {
+    let mut marks: Vec<(usize, usize)> = Vec::new();
+    for (at, mark) in text.match_indices("[Image #") {
+        let digits = text[at + mark.len()..].split(']').next();
+        let n = digits.and_then(|digits| digits.parse().ok());
+        let n = n.filter(|n| text[at..].starts_with(&format!("[Image #{n}]")));
+        if let Some(n) = n.filter(|n| marks.iter().all(|(_, seen)| seen != n)) {
+            marks.push((at, n));
+        }
+    }
+    marks
 }
 
 /// Each cluster's bytes and columns. A tab, which `styled_graphemes` skips, is always a cluster
@@ -606,6 +694,35 @@ mod tests {
         l.attach(image("c"));
         assert_eq!(l.text(), "[Image #2][Image #1]");
         assert_eq!(l.images(), [image("c"), image("b")]);
+    }
+
+    #[test]
+    fn a_sent_message_back_in_the_box_badges_its_marks_and_takes_its_images_by_number() {
+        let mut l = Lines::default();
+        let numbers = l.paste_sent("a [Image #2]\nb [Image #1] [Image #03] [Image #+4]");
+        assert_eq!(
+            l.text(),
+            "a [Image #2]\nb [Image #1] [Image #03] [Image #+4]"
+        );
+        assert_eq!(l.badges().collect::<Vec<_>>(), ["[Image #2]", "[Image #1]"]);
+        assert_eq!(l.missing_image(), Some(1));
+        l.fill(&numbers, vec![image("one")]);
+        assert_eq!(
+            (l.images(), l.missing_image()),
+            (vec![image("one")], Some(2))
+        );
+        l.fill(&numbers, vec![image("one"), image("two")]);
+        assert_eq!(
+            (l.images(), l.missing_image()),
+            (vec![image("one"), image("two")], None)
+        );
+
+        let mut l = Lines::new("x ");
+        l.attach(image("held"));
+        let numbers = l.paste_sent(" [Image #1]");
+        assert_eq!(l.text(), "x [Image #1] [Image #2]");
+        l.fill(&numbers, vec![image("back")]);
+        assert_eq!(l.images(), [image("held"), image("back")]);
     }
 
     #[test]

@@ -1,4 +1,5 @@
 mod approvals;
+mod bang;
 mod forms;
 mod git;
 mod image;
@@ -78,6 +79,7 @@ pub(crate) async fn open(
         name: config.node_name,
         local: true,
     };
+    let groups = bang::Groups::default();
     let opening = source::Opening {
         node: local.clone(),
         local,
@@ -88,6 +90,7 @@ pub(crate) async fn open(
         work,
         home,
         tree,
+        groups: groups.clone(),
     };
     let source = nuclei::spawn(nodes::drive(
         opening,
@@ -99,6 +102,8 @@ pub(crate) async fn open(
         gents_shell::terminal::run_connected(prefs, intents, updates, inputs, resume)
     })
     .await;
+    // The runtime would wait for a `!` command still running, and its children outlive it.
+    groups.end_all().await;
     source.abort();
     ui.context("running the shell")
 }

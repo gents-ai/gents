@@ -266,10 +266,12 @@ decide(retained_visible, admitted_inference_visible, publication, replacement_in
 
 \* Lean `RuntimeReconcile.InFlightSelection.wakeBackendAllowed`.
 wakeBackendAllowed_table ==
-  ((<<"backend", FALSE>> :> FALSE
-    @@ <<"backend", TRUE>> :> TRUE)
-   @@ (<<"configuration", FALSE>> :> TRUE
-       @@ <<"configuration", TRUE>> :> TRUE))
+  (((<<"backend", FALSE>> :> FALSE
+     @@ <<"backend", TRUE>> :> TRUE)
+    @@ <<"configuration", FALSE>> :> TRUE)
+   @@ ((<<"configuration", TRUE>> :> TRUE
+        @@ <<"store", FALSE>> :> FALSE)
+       @@ <<"store", TRUE>> :> TRUE))
 
 wakeBackendAllowed(kind, same_backend) ==
   wakeBackendAllowed_table[<<kind, same_backend>>]

@@ -62,7 +62,7 @@ impl EmbeddedHome {
 
     pub async fn in_tempdir(tempdir: TempDir, p2p: Option<P2PConfigForPath>) -> Result<Self> {
         let mut home = Self::open_at(tempdir.path().to_path_buf(), p2p).await?;
-        home.home.hold_tempdir(tempdir);
+        home.home.hold_until_released(tempdir);
         Ok(home)
     }
 

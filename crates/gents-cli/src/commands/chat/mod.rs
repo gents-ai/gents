@@ -39,6 +39,7 @@ pub(crate) struct PrintReply<'a> {
     pub(crate) agent_did: Option<&'a str>,
     pub(crate) session: Option<&'a str>,
     pub(crate) message: &'a str,
+    pub(crate) max_turns: Option<u32>,
     pub(crate) steer: bool,
     pub(crate) detach: bool,
     pub(crate) unrestricted_run: bool,
@@ -63,6 +64,7 @@ where
         agent_did,
         session,
         message,
+        max_turns,
         steer,
         detach,
         unrestricted_run,
@@ -95,6 +97,7 @@ where
         content: message.to_owned(),
         input: RequestInput {
             unrestricted_run,
+            max_turns,
             ..Default::default()
         },
         delivery: DeliveryChoice::steer_when(steer),

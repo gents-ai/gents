@@ -272,6 +272,7 @@ pub fn build_request(
         session_id,
         content: "hello".into(),
         max_total_tokens: None,
+        max_turns: None,
         input: Default::default(),
         execution_origin: None,
         created_at,

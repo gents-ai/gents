@@ -60,6 +60,8 @@ fn claude_config_without_compactor(
         provider_idle_timeout: None,
         deadline: None,
         max_turns: 1,
+        summary_at_limit: false,
+        no_progress_stop: false,
         max_invalid_tool_calls: crate::loop_stream::DEFAULT_MAX_INVALID_TOOL_CALLS,
         repeated_tool_failure_limit: crate::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
         output_obligation_gate: None,

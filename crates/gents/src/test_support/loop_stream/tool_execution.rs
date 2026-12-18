@@ -184,7 +184,7 @@ pub async fn plugin_image_result_seen_by(
     while let Some(item) = stream.next().await {
         match item {
             Err(error) => panic!("{error}"),
-            Ok(LoopStreamItem::Final { text }) => final_text = Some(text),
+            Ok(LoopStreamItem::Final { text, .. }) => final_text = Some(text),
             Ok(_) => {}
         }
     }

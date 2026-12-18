@@ -200,6 +200,20 @@ pub fn unconfirmed_commit_conflict_for_test() -> ConfigClientError {
     error
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
+#[doc(hidden)]
+pub fn transient_store_failure_for_test(class: StoreTransientClass) -> ConfigClientError {
+    match class {
+        StoreTransientClass::TransientUncommitted => {
+            txn::abandoned_operation_for_test(ConfigClientError::PoisonedByAbandonedOperation)
+        }
+        StoreTransientClass::TransientUnknownOutcome => {
+            txn::abandoned_operation_for_test(ConfigClientError::ExecuteCallerTimeout)
+        }
+        StoreTransientClass::NotTransient => ConfigClientError::OwnerEndedBeforeRegistration,
+    }
+}
+
 pub use authored_document::{
     create_authored_document, AuthoredDocumentCreateError, DocumentSchemaSource,
 };

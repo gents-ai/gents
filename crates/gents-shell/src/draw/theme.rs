@@ -111,13 +111,20 @@ const fn rgb(token: Token) -> (u32, u32) {
     }
 }
 
+/// `token`'s colour in `theme`, as `0xRRGGBB`.
+pub fn hex(token: Token, theme: Theme) -> u32 {
+    let (dark, light) = rgb(token);
+    if theme == Theme::Dark {
+        dark
+    } else {
+        light
+    }
+}
+
 fn paint(color: Color, theme: Theme) -> Color {
     match color {
         Color::Indexed(index) => match TOKENS.get(usize::from(index)) {
-            Some(&token) => {
-                let (dark, light) = rgb(token);
-                Color::from_u32(if theme == Theme::Dark { dark } else { light })
-            }
+            Some(&token) => Color::from_u32(hex(token, theme)),
             None => color,
         },
         _ => color,

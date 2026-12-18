@@ -19,6 +19,7 @@ fn request() -> AgentRequest {
         session_id: "session-456".to_string(),
         content: String::new(),
         max_total_tokens: None,
+        max_turns: None,
         input: Default::default(),
         execution_origin: Some("interactive".to_string()),
         created_at: String::new(),
@@ -172,6 +173,74 @@ fn loop_config_for_request_rejects_unknown_retry_origin() {
         panic!("unknown execution origin must fail closed");
     };
     assert!(error.to_string().contains("unknown execution_origin"));
+}
+
+/// A request that narrows the budget is what the failure reason must name, so a
+/// short run is not blamed on the agent's ceiling.
+#[test]
+fn a_narrowing_request_reports_its_own_budget_and_provenance() {
+    let agent = agent_with_retry(CompletionRetryProfileFields::default());
+    let mut request = request();
+    request.input.max_turns = Some(5);
+
+    let budget = request_turn_budget(&agent, &request).unwrap();
+    assert_eq!(budget.turns, 5);
+    assert_eq!(
+        budget.provenance,
+        gents_inference::resolved::MaxTurnsProvenance::Request
+    );
+    let config =
+        loop_config_for_request(&agent, "preamble".to_string(), &request, None, 0, 0).unwrap();
+    assert_eq!(config.max_turns, 5, "the loop enforces the narrowed budget");
+}
+
+/// A redrive enforces the budget the first claim pinned: a request whose live
+/// `max_turns` asks for more than the pin still runs under the pin.
+#[test]
+fn a_redrive_enforces_the_pin_its_first_claim_wrote() {
+    let agent = agent_with_retry(CompletionRetryProfileFields::default());
+    let mut request = request();
+    request.input.max_turns = Some(5);
+    request.max_turns = Some(2);
+
+    let budget = request_turn_budget(&agent, &request).unwrap();
+    assert_eq!(budget.turns, 2);
+    let config =
+        loop_config_for_request(&agent, "preamble".to_string(), &request, None, 0, 0).unwrap();
+    assert_eq!(
+        config.max_turns, 2,
+        "the loop enforces the pin, not the request"
+    );
+}
+
+/// Compatible in-flight profile adoption keeps a narrowed or claim-pinned turn
+/// budget instead of widening it to the replacement agent ceiling.
+#[test]
+fn adopted_turn_settings_for_request_preserve_narrowed_and_pinned_turn_budgets() {
+    let mut replacement = agent_with_retry(CompletionRetryProfileFields::default());
+    replacement.max_turns = 40;
+    replacement.max_turns_provenance =
+        gents_inference::resolved::MaxTurnsProvenance::ExecutionProfile;
+
+    let mut narrowed = request();
+    narrowed.input.max_turns = Some(5);
+    let (adopted, provenance) =
+        adopted_turn_settings_for_request(&replacement, &narrowed, None).unwrap();
+    assert_eq!(adopted.max_turns, 5);
+    assert_eq!(
+        provenance,
+        gents_inference::resolved::MaxTurnsProvenance::Request
+    );
+
+    let mut pinned = request();
+    pinned.max_turns = Some(3);
+    let (adopted, provenance) =
+        adopted_turn_settings_for_request(&replacement, &pinned, None).unwrap();
+    assert_eq!(adopted.max_turns, 3);
+    assert_eq!(
+        provenance,
+        gents_inference::resolved::MaxTurnsProvenance::ExecutionProfile
+    );
 }
 
 fn agent_with_retry(completion_retry: CompletionRetryProfileFields) -> ResolvedAgent {
@@ -558,6 +627,24 @@ async fn every_loop_config_arms_the_capture_scope_it_was_built_for() {
     .await;
 }
 
+/// The one place the owner's wrap-up rule meets the loop: every scope the
+/// family emits runs through the config the loop is built from.
+#[test]
+fn generated_completion_wrap_up_matches_the_lean_owner() {
+    use gents_lean_vocab::families::completion_wrap_up_summary_at_limit as family;
+
+    let agent = agent_with_retry(CompletionRetryProfileFields::default());
+    family::replay::<ModelScope>(|input| {
+        loop_config(
+            &agent,
+            "preamble".to_string(),
+            0,
+            CaptureScopeKind::from(*input),
+        )
+        .summary_at_limit
+    });
+}
+
 #[test]
 fn service_tier_loop_config_follows_the_lean_model() {
     gents_lean_vocab::families::contracts_service_tier_loop_config::replay(|input| {
@@ -598,6 +685,37 @@ fn service_tier_loop_config_follows_the_lean_model() {
                 .map(str::to_owned),
         }
     });
+}
+
+/// The family names a loop scope by its production label, which is not the
+/// Rust variant's snake_case name.
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+enum ModelScope {
+    #[serde(rename = "inference")]
+    Inference,
+    #[serde(rename = "compaction")]
+    Compaction,
+    #[serde(rename = "compaction_fallback")]
+    CompactionFallback,
+    #[serde(rename = "title")]
+    Title,
+    #[serde(rename = "oneshot")]
+    OneShot,
+    #[serde(rename = "access_review")]
+    AccessReview,
+}
+
+impl From<ModelScope> for CaptureScopeKind {
+    fn from(scope: ModelScope) -> Self {
+        match scope {
+            ModelScope::Inference => Self::Inference,
+            ModelScope::Compaction => Self::Compaction,
+            ModelScope::CompactionFallback => Self::CompactionFallback,
+            ModelScope::Title => Self::Title,
+            ModelScope::OneShot => Self::OneShot,
+            ModelScope::AccessReview => Self::AccessReview,
+        }
+    }
 }
 
 fn calibration_accounting(estimator: &str, estimated: usize, ratio: Option<u64>) -> String {

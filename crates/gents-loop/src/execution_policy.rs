@@ -52,7 +52,7 @@ pub fn renewed_deadline_ms(now_ms: i64, duration_ms: i64) -> Option<i64> {
     now_ms.checked_add(duration_ms)
 }
 
-pub fn authorize_renewal(
+fn extension_deadline_ms(
     observed: LeaseObservation<'_>,
     expected_generation: &str,
     expected_deadline_ms: i64,
@@ -63,13 +63,49 @@ pub fn authorize_renewal(
     if observed.generation != expected_generation
         || observed.deadline_ms != expected_deadline_ms
         || observed.deadline_ms <= now_ms
-        || now_ms < renewal_due_ms(duration_ms, observed.deadline_ms)?
         || observed.deadline_ms >= new_deadline_ms
         || !renewable_lifecycle(observed.request)
     {
         return None;
     }
     Some(new_deadline_ms)
+}
+
+pub fn authorize_renewal(
+    observed: LeaseObservation<'_>,
+    expected_generation: &str,
+    expected_deadline_ms: i64,
+    duration_ms: i64,
+    now_ms: i64,
+) -> Option<i64> {
+    if now_ms < renewal_due_ms(duration_ms, observed.deadline_ms)? {
+        return None;
+    }
+    extension_deadline_ms(
+        observed,
+        expected_generation,
+        expected_deadline_ms,
+        duration_ms,
+        now_ms,
+    )
+}
+
+/// Committed progress renews without the `renewalDue` lower bound: the owner
+/// extends because it finished work, not because the timer came due.
+pub fn authorize_progress_renewal(
+    observed: LeaseObservation<'_>,
+    expected_generation: &str,
+    expected_deadline_ms: i64,
+    duration_ms: i64,
+    now_ms: i64,
+) -> Option<i64> {
+    extension_deadline_ms(
+        observed,
+        expected_generation,
+        expected_deadline_ms,
+        duration_ms,
+        now_ms,
+    )
 }
 
 fn authorize_processing_write(
@@ -334,7 +370,6 @@ mod conformance {
         gents_lean_vocab::families::request_execution_lease_contracts_renewal::replay::<
             RequestLifecycleState,
         >(|case| {
-            assert_eq!(case.action.kind, "renew", "{}", case.name);
             let generation = case.pre.lease.generation.expect("active lease").to_string();
             let observed = LeaseObservation {
                 request: case.pre.request,
@@ -342,15 +377,24 @@ mod conformance {
                 deadline_ms: i64::try_from(case.pre.lease.explicit_deadline.expect("active lease"))
                     .unwrap(),
             };
-            authorize_renewal(
-                observed,
-                &case.action.generation.expect("fenced renewal").to_string(),
+            let expected = case.action.generation.expect("fenced renewal").to_string();
+            let expected_deadline =
                 i64::try_from(case.action.expected_deadline.expect("renewal CAS deadline"))
-                    .unwrap(),
-                i64::try_from(case.pre.lease.duration.expect("active lease")).unwrap(),
-                i64::try_from(case.pre.now).unwrap(),
-            )
-            .map(|deadline| u64::try_from(deadline).unwrap())
+                    .unwrap();
+            let duration = i64::try_from(case.pre.lease.duration.expect("active lease")).unwrap();
+            let now = i64::try_from(case.pre.now).unwrap();
+            let decision = match case.action.kind.as_str() {
+                "renew" => authorize_renewal(observed, &expected, expected_deadline, duration, now),
+                "progress" => authorize_progress_renewal(
+                    observed,
+                    &expected,
+                    expected_deadline,
+                    duration,
+                    now,
+                ),
+                kind => panic!("{}: no native renewal for {kind}", case.name),
+            };
+            decision.map(|deadline| u64::try_from(deadline).unwrap())
         });
     }
 }

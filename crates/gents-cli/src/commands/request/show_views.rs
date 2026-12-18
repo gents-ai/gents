@@ -39,6 +39,9 @@ pub(super) struct RequestShowHeader {
     pub(super) retry_count: Option<i64>,
     pub(super) input: Option<RequestInput>,
     pub(super) max_total_tokens: Option<i64>,
+    /// The turn budget the first claim pinned, so the report names the same
+    /// allowance the loop enforced.
+    pub(super) max_turns: Option<i64>,
     pub(super) caused_by_parent_request_id: Option<String>,
     pub(super) caused_by_parent_tool_call_id: Option<String>,
     pub(super) caused_by_trigger_id: Option<String>,
@@ -153,6 +156,7 @@ pub(super) fn request_header_view(
             .transpose()
             .context("decoding request input")?,
         max_total_tokens: integer_field(row, "max_total_tokens"),
+        max_turns: integer_field(row, "max_turns"),
         caused_by_parent_request_id: string_field(row, "caused_by_parent_request_id"),
         caused_by_parent_tool_call_id: string_field(row, "caused_by_parent_tool_call_id"),
         caused_by_trigger_id: string_field(row, "caused_by_trigger_id"),

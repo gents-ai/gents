@@ -102,6 +102,10 @@ pub(crate) struct RequestSubmitArgs {
     /// Canonical request input JSON (skills, cwd, title, and queue settings).
     #[arg(long)]
     pub(crate) input: Option<String>,
+    /// Turns this request may take. Absence inherits the agent's ceiling, and a
+    /// higher value is clamped to it.
+    #[arg(long = "max-turns", value_name = "TURNS")]
+    pub(crate) max_turns: Option<u32>,
     #[arg(
         long = "valid-until",
         help = "TTL for this request (e.g. 30s, 5m, 2h, 1d). Default: 5m. Use \"none\" or 0 to disable."

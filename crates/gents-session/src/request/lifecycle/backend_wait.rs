@@ -42,6 +42,7 @@ pub(crate) fn resumed_turn_index(completed: impl IntoIterator<Item = u32>) -> us
 pub enum WaitKind {
     Backend,
     Configuration,
+    Store,
 }
 
 impl WaitKind {
@@ -49,12 +50,14 @@ impl WaitKind {
         match self {
             Self::Backend => "backend",
             Self::Configuration => "configuration",
+            Self::Store => "store",
         }
     }
 
     pub(crate) fn from_persisted(value: Option<&str>) -> Self {
         match value.map(str::trim) {
             Some("configuration") => Self::Configuration,
+            Some("store") => Self::Store,
             _ => Self::Backend,
         }
     }
@@ -63,8 +66,32 @@ impl WaitKind {
 /// Lean `RuntimeReconcile.InFlightSelection.wakeBackendAllowed`.
 pub(crate) fn wake_backend_allowed(kind: WaitKind, same_backend: bool) -> bool {
     match kind {
-        WaitKind::Backend => same_backend,
+        WaitKind::Backend | WaitKind::Store => same_backend,
         WaitKind::Configuration => true,
+    }
+}
+
+/// Lean `RuntimeReconcile.InFlightSelection.wakeReady`.
+pub(crate) fn wake_ready(
+    kind: WaitKind,
+    at_claim: bool,
+    due: bool,
+    fresh_healthy: bool,
+    healthy_present: bool,
+) -> bool {
+    match kind {
+        WaitKind::Backend => due || fresh_healthy,
+        WaitKind::Configuration => due || fresh_healthy || (at_claim && healthy_present),
+        WaitKind::Store => due,
+    }
+}
+
+/// Lean `RuntimeReconcile.InFlightSelection.mergeWaitKind`.
+pub(crate) fn merge_wait_kind(previous_was_configuration: bool, next: WaitKind) -> WaitKind {
+    if previous_was_configuration {
+        WaitKind::Configuration
+    } else {
+        next
     }
 }
 
@@ -169,6 +196,26 @@ pub enum ParkResult {
     Lost,
 }
 
+/// Preconditions the park owner checks before it writes anything. A refusal
+/// would repeat on any redrive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ParkRefused {
+    #[error("cannot park while a foreground tool is active")]
+    ForegroundToolActive,
+    #[error("backend wait requires a selected backend")]
+    NoSelectedBackend,
+    #[error("backend wait requires the exact claim version")]
+    NoExactClaimVersion,
+}
+
+/// Whether the park refused on a precondition rather than failing to transact.
+pub fn is_park_refused(error: &anyhow::Error) -> bool {
+    gents_protocol::error_chain::find_map_source(error.as_ref(), |cause| {
+        cause.downcast_ref::<ParkRefused>()
+    })
+    .is_some()
+}
+
 #[cfg(feature = "embedded-node")]
 impl super::RequestLifecycle {
     pub async fn is_waiting_for_backend(&self) -> anyhow::Result<bool> {
@@ -230,13 +277,23 @@ impl super::RequestLifecycle {
             .await
     }
 
+    /// Park an execution after a transient embedded store failure (timeout,
+    /// caller abandonment, or contention) so it resumes after backoff.
+    pub async fn park_for_store(&mut self) -> anyhow::Result<bool> {
+        self.park_with_kind(WaitKind::Store, "park_for_store").await
+    }
+
     async fn park_with_kind(&mut self, kind: WaitKind, action: &str) -> anyhow::Result<bool> {
         self.ensure_state(&[super::LocalLifecycleState::Streaming], action)?;
         let generation = self.execution_generation()?.to_owned();
         let claim_cid = self
             .request_commit_cid()
-            .ok_or_else(|| anyhow::anyhow!("backend wait requires the exact claim version"))?
+            .ok_or(ParkRefused::NoExactClaimVersion)?
             .to_owned();
+        // A renewal write in flight collides with the park transaction.
+        if let Some(renewal_task) = self.renewal_task.take() {
+            renewal_task.stop().await;
+        }
         let result = park_owned_execution_with_kind(
             &self.access()?,
             &self.request.doc_id,
@@ -247,7 +304,6 @@ impl super::RequestLifecycle {
         )
         .await?;
         if matches!(result, ParkResult::Parked | ParkResult::AlreadyParked) {
-            self.renewal_task.take();
             self.execution_lease.take();
             self.state = super::LocalLifecycleState::Parked;
             Ok(true)
@@ -621,16 +677,16 @@ async fn park_in_txn(
         .and_then(|data| data.get("AgentToolCall"))
         .and_then(serde_json::Value::as_array)
         .context("foreground tool query omitted rows")?;
-    anyhow::ensure!(
-        pending.is_empty(),
-        "cannot park while a foreground tool is active"
-    );
-    anyhow::ensure!(
-        row.backend_id
-            .as_deref()
-            .is_some_and(|id| !id.trim().is_empty()),
-        "backend wait requires a selected backend"
-    );
+    if !pending.is_empty() {
+        return Err(ParkRefused::ForegroundToolActive.into());
+    }
+    if !row
+        .backend_id
+        .as_deref()
+        .is_some_and(|id| !id.trim().is_empty())
+    {
+        return Err(ParkRefused::NoSelectedBackend.into());
+    }
     let generation = escape_graphql_string(generation);
     let expiry = escape_graphql_string(lease);
     let retry_at = escape_graphql_string(&wake.to_rfc3339());
@@ -653,14 +709,10 @@ async fn park_in_txn(
     {
         return Ok(ParkResult::Lost);
     }
-    let effective_kind = if kind == WaitKind::Configuration
-        || metadata.as_ref().is_some_and(|wait| {
-            WaitKind::from_persisted(wait.wait_kind.as_deref()) == WaitKind::Configuration
-        }) {
-        WaitKind::Configuration
-    } else {
-        WaitKind::Backend
-    };
+    let previous_was_configuration = metadata.as_ref().is_some_and(|wait| {
+        WaitKind::from_persisted(wait.wait_kind.as_deref()) == WaitKind::Configuration
+    });
+    let effective_kind = merge_wait_kind(previous_was_configuration, kind);
     let wait_kind = escape_graphql_string(effective_kind.as_str());
     let mutation = if let Some(wait) = metadata {
         let wait_doc = escape_graphql_string(&wait.doc_id);
@@ -728,6 +780,28 @@ mod tests {
         gents_lean_vocab::families::runtime_reconcile_in_flight_selection_wake_backend_allowed::replay::<
             super::WaitKind,
         >(|i| super::wake_backend_allowed(i.kind, i.same_backend));
+    }
+
+    #[test]
+    fn wake_ready_replays_the_lean_owner() {
+        gents_lean_vocab::families::runtime_reconcile_in_flight_selection_wake_ready::replay::<
+            super::WaitKind,
+        >(|i| {
+            super::wake_ready(
+                i.kind,
+                i.at_claim,
+                i.due,
+                i.fresh_healthy,
+                i.healthy_present,
+            )
+        });
+    }
+
+    #[test]
+    fn merge_wait_kind_replays_the_lean_owner() {
+        gents_lean_vocab::families::runtime_reconcile_in_flight_selection_merge_wait_kind::replay::<
+            super::WaitKind,
+        >(|i| super::merge_wait_kind(i.previous_was_configuration, i.next));
     }
 
     #[test]
@@ -933,8 +1007,13 @@ async fn wake_in_txn(
     let due = DateTime::parse_from_rfc3339(retry_at)?.with_timezone(&Utc) <= now;
     let wait_started = DateTime::parse_from_rfc3339(&metadata.wait_started_at)?.with_timezone(&Utc);
     let healthy_since_wait = fresh_healthy(wait_started, now, healthy_at);
-    let config_backend_ready = wait_kind == WaitKind::Configuration && healthy_at.is_some();
-    if !healthy_since_wait && !due && !config_backend_ready {
+    if !wake_ready(
+        wait_kind,
+        true,
+        due,
+        healthy_since_wait,
+        healthy_at.is_some(),
+    ) {
         return Ok(WakeResult::NotDue);
     }
     let previous_generation = row

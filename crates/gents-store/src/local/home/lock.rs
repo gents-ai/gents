@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +34,15 @@ const ENGINE_DIRECTORY_LOCK: &str = "LOCK";
 #[cfg(unix)]
 const COMPILED_QUERIES_LOCK: &str = ".sgax.lock";
 
+#[derive(Default)]
+struct ReleaseGuards(Vec<Box<dyn Any + Send + Sync>>);
+
+impl std::fmt::Debug for ReleaseGuards {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ReleaseGuards").field(&self.0.len()).finish()
+    }
+}
+
 /// The store lock covers the node's own advisory locks on the data directory
 /// (regolith's `LOCK` and sagax's `compiled-queries/.sgax.lock`): every opener
 /// takes the store lock before it builds its node, so the store lock is
@@ -49,6 +59,7 @@ pub struct StoreLock {
     path: PathBuf,
     data_dir: PathBuf,
     releasing: AtomicBool,
+    release_guards: ReleaseGuards,
 }
 
 #[derive(Debug)]
@@ -58,10 +69,11 @@ struct HeldStore {
 }
 
 impl HeldStore {
-    /// The OS lock first, then the notice.
-    fn release(self) {
+    /// The OS lock first, then any caller-attached release guards, then the notice.
+    fn release_with(self, guards: ReleaseGuards) {
         let Self { lock, released } = self;
         drop(lock);
+        drop(guards);
         drop(released);
     }
 }
@@ -93,6 +105,15 @@ impl StoreLock {
         file.flush()
     }
 
+    /// Keeps `guard` alive until the store lock and any held node directory
+    /// locks have been released.
+    pub fn hold_until_released<G>(&mut self, guard: G)
+    where
+        G: Any + Send + Sync + 'static,
+    {
+        self.release_guards.0.push(Box::new(guard));
+    }
+
     /// Resolves once this lock has been released, wherever its last owner
     /// drops it and however long its node's engine keeps the directory.
     pub fn release_notice(&self) -> StoreRelease {
@@ -102,13 +123,15 @@ impl StoreLock {
 
 impl Drop for StoreLock {
     fn drop(&mut self) {
+        let guards = std::mem::take(&mut self.release_guards);
         let Some(held) = self.held.take() else {
+            drop(guards);
             return;
         };
         let abandoned = has_release_waiter(&self.data_dir);
         let held_locks = held_directory_locks(&self.data_dir);
         if held_locks.is_empty() && !abandoned {
-            return held.release();
+            return held.release_with(guards);
         }
         if let Err(error) = self.declare(&held) {
             tracing::warn!(%error, "declaring the store release failed; an opener meanwhile is refused");
@@ -121,7 +144,7 @@ impl Drop for StoreLock {
                 // directory locks: the node's last handles drop them, and a
                 // waiter an earlier build abandoned first lets go of them.
                 release_when_engine_free(&data_dir, held_locks);
-                held.release();
+                held.release_with(guards);
             });
         if let Err(error) = spawned {
             // The closure, and the store it held, dropped with the error.
@@ -197,38 +220,27 @@ fn held_directory_locks(_data_dir: &Path) -> Vec<(PathBuf, fs::File)> {
 }
 
 /// A release waiter thread this process started for a data directory and the
-/// notice that it has let go of the engine's lock.
+/// release notice that resolves once it has let go of the directory locks.
+#[cfg(unix)]
 struct ReleaseWaiter {
-    done: std::sync::mpsc::Receiver<()>,
+    done: StoreRelease,
     thread: std::thread::JoinHandle<()>,
 }
 
+#[cfg(unix)]
 impl ReleaseWaiter {
     /// Joins an unbounded wait, for the release thread the holder already
     /// runs.
     fn join(self) {
-        let _ = self.done.recv();
         let _ = self.thread.join();
-    }
-
-    /// Joins within `wait`; a waiter still blocked at its deadline is handed
-    /// back so the registry keeps it for the next observer.
-    fn join_within(self, wait: Duration) -> std::result::Result<(), Self> {
-        match self.done.recv_timeout(wait) {
-            Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                let _ = self.thread.join();
-                Ok(())
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(self),
-        }
     }
 }
 
 /// The release waiters holding or awaiting a data directory's engine lock, by
 /// canonical data directory. A holder starts one at most, and awaits any
-/// waiter an expired build abandoned before it observes the directory again
-/// (Lean `StoreHandoff.mayRelease`, `tla/StoreReopen.tla`: an abandoned waiter
-/// is awaited, never forgotten).
+/// waiter an expired or cancelled build abandoned before it observes the
+/// directory again (Lean `StoreHandoff.mayRelease`, `tla/StoreReopen.tla`:
+/// an active waiter stays registered until it finishes).
 #[cfg(unix)]
 fn release_waiters() -> &'static Mutex<rapidhash::RapidHashMap<PathBuf, ReleaseWaiter>> {
     static WAITERS: std::sync::OnceLock<Mutex<rapidhash::RapidHashMap<PathBuf, ReleaseWaiter>>> =
@@ -250,11 +262,35 @@ fn register_release_waiter(data_dir: &Path, waiter: ReleaseWaiter) {
 }
 
 #[cfg(unix)]
+fn clone_release_waiter(data_dir: &Path) -> Option<(std::thread::ThreadId, StoreRelease)> {
+    release_waiters()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&release_key(data_dir))
+        .map(|waiter| (waiter.thread.thread().id(), waiter.done.clone()))
+}
+
+#[cfg(unix)]
 fn take_release_waiter(data_dir: &Path) -> Option<ReleaseWaiter> {
     release_waiters()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .remove(&release_key(data_dir))
+}
+
+#[cfg(unix)]
+fn take_matching_release_waiter(
+    data_dir: &Path,
+    id: std::thread::ThreadId,
+) -> Option<ReleaseWaiter> {
+    let mut waiters = release_waiters()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let key = release_key(data_dir);
+    let matches = waiters
+        .get(&key)
+        .is_some_and(|waiter| waiter.thread.thread().id() == id);
+    matches.then(|| waiters.remove(&key)).flatten()
 }
 
 #[cfg(unix)]
@@ -266,44 +302,50 @@ pub(super) fn has_release_waiter(data_dir: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
-fn register_release_waiter(_data_dir: &Path, _waiter: ReleaseWaiter) {}
-
-#[cfg(not(unix))]
-fn take_release_waiter(_data_dir: &Path) -> Option<ReleaseWaiter> {
-    None
-}
-
-#[cfg(not(unix))]
 pub(super) fn has_release_waiter(_data_dir: &Path) -> bool {
     false
 }
 
-/// Joins the waiter an expired build abandoned, within `wait`. Only a waiter
-/// that let go or a deadline reports the directory ready: a second waiter is
-/// started only once the first has let go.
-async fn join_abandoned_release_waiter(data_dir: &Path, wait: Duration) -> Result<()> {
-    let Some(waiter) = take_release_waiter(data_dir) else {
+/// Joins the waiter an expired or cancelled build abandoned, within `deadline`.
+/// The waiter stays in `release_waiters()` until it finishes, so cancelling
+/// this future never forgets it (`tla/StoreReopen.tla`).
+#[cfg(unix)]
+async fn join_abandoned_release_waiter(
+    data_dir: &Path,
+    deadline: std::time::Instant,
+) -> Result<()> {
+    let Some((id, done)) = clone_release_waiter(data_dir) else {
         return Ok(());
     };
-    let key = data_dir.to_path_buf();
-    let joined = nuclei::task::spawn_blocking(move || waiter.join_within(wait))
-        .join()
-        .await
-        .map_err(|error| HomeError::JoinReleaseWaiter(error.to_string()))?;
-    match joined {
-        Ok(()) => Ok(()),
-        Err(waiter) => {
-            register_release_waiter(&key, waiter);
-            Err(HomeError::EngineStillOpen { path: key })
+    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+    match nuclei::time::timeout(remaining, done.released()).await {
+        Ok(()) => {
+            drop(take_matching_release_waiter(data_dir, id));
+            Ok(())
         }
+        Err(_) => Err(HomeError::EngineStillOpen {
+            path: data_dir.to_path_buf(),
+        }),
     }
 }
 
+#[cfg(not(unix))]
+async fn join_abandoned_release_waiter(
+    _data_dir: &Path,
+    _deadline: std::time::Instant,
+) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
 fn join_release_waiter(data_dir: &Path) {
     if let Some(waiter) = take_release_waiter(data_dir) {
         waiter.join();
     }
 }
+
+#[cfg(not(unix))]
+fn join_release_waiter(_data_dir: &Path) {}
 
 /// Waits, on the release thread, for each held node directory lock and lets go
 /// of it one at a time. The holder's abandoned waiter goes first, so the store
@@ -331,6 +373,7 @@ fn release_when_engine_free(data_dir: &Path, held_locks: Vec<(PathBuf, fs::File)
     }
 }
 
+#[cfg(unix)]
 fn await_directory_locks(held: Vec<(PathBuf, fs::File)>) -> Result<()> {
     // Acquire and immediately drop one lock at a time so no waiter ever holds
     // two directory locks simultaneously (`StoreDirectoryLocks.WaiterHoldsAtMostOneLock`).
@@ -357,9 +400,9 @@ pub async fn wait_for_engine_release(data_dir: &Path) -> Result<()> {
 }
 
 /// [`wait_for_engine_release`] with the caller's deadline.
-pub(super) async fn wait_for_engine_release_within(data_dir: &Path, wait: Duration) -> Result<()> {
+pub async fn wait_for_engine_release_within(data_dir: &Path, wait: Duration) -> Result<()> {
     let deadline = std::time::Instant::now() + wait;
-    join_abandoned_release_waiter(data_dir, wait).await?;
+    join_abandoned_release_waiter(data_dir, deadline).await?;
     let held = held_directory_locks(data_dir);
     if held.is_empty() {
         return Ok(());
@@ -369,32 +412,42 @@ pub(super) async fn wait_for_engine_release_within(data_dir: &Path, wait: Durati
         held_locks = held.len(),
         "waiting for a stopped node to release its data directory locks"
     );
-    let (send, receive) = nuclei::sync::oneshot::channel();
-    let (done, done_receive) = std::sync::mpsc::channel();
-    let worker = std::thread::Builder::new()
-        .name("gents-store-engine-wait".into())
-        .spawn(move || {
-            let released = await_directory_locks(held);
-            let _ = send.send(released);
-            let _ = done.send(());
-        })
-        .map_err(HomeError::StartReleaseWaiter)?;
-    register_release_waiter(
-        data_dir,
-        ReleaseWaiter {
-            done: done_receive,
-            thread: worker,
-        },
-    );
-    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-    match nuclei::time::timeout(remaining, receive).await {
-        Ok(waited) => {
-            drop(take_release_waiter(data_dir));
-            waited.map_err(HomeError::ReleaseWaiterStopped)?
+    #[cfg(unix)]
+    {
+        let (send, receive) = nuclei::sync::oneshot::channel();
+        let (done_tx, done_rx) = nuclei::sync::watch::channel(());
+        let worker = std::thread::Builder::new()
+            .name("gents-store-engine-wait".into())
+            .spawn(move || {
+                // `_done` drops last, after `send` completes (or on unwind).
+                let _done = done_tx;
+                let released = await_directory_locks(held);
+                let _ = send.send(released);
+            })
+            .map_err(HomeError::StartReleaseWaiter)?;
+        let id = worker.thread().id();
+        register_release_waiter(
+            data_dir,
+            ReleaseWaiter {
+                done: StoreRelease(Some(done_rx)),
+                thread: worker,
+            },
+        );
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        match nuclei::time::timeout(remaining, receive).await {
+            Ok(waited) => {
+                drop(take_matching_release_waiter(data_dir, id));
+                waited.map_err(HomeError::ReleaseWaiterStopped)?
+            }
+            Err(_) => Err(HomeError::EngineStillOpen {
+                path: data_dir.to_path_buf(),
+            }),
         }
-        Err(_) => Err(HomeError::EngineStillOpen {
-            path: data_dir.to_path_buf(),
-        }),
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (held, deadline);
+        Ok(())
     }
 }
 
@@ -691,6 +744,7 @@ fn lock_target(home_dir: &Path, target: StoreTarget, wait: bool) -> Result<Store
         path,
         data_dir,
         releasing: AtomicBool::new(false),
+        release_guards: ReleaseGuards::default(),
     })
 }
 

@@ -141,6 +141,11 @@ pub struct AgentRequestRow {
     /// Execution-owner budget resolved from InferenceExecution, not a caller override.
     #[serde(default)]
     pub max_total_tokens: Option<i64>,
+    /// Turns the run is enforced under, resolved from the agent's
+    /// InferenceExecution ceiling and the request's narrowing `max_turns` and
+    /// pinned by the first claim. Later claims keep it.
+    #[serde(default)]
+    pub max_turns: Option<i64>,
     #[serde(default)]
     pub input: Option<crate::request_input::RequestInput>,
     #[serde(default)]
@@ -171,6 +176,10 @@ pub struct AgentRequestRow {
     pub caused_by_parent_tool_call_doc_id: Option<String>,
     #[serde(default)]
     pub failure_reason: Option<String>,
+    /// Why a run that produced its reply still ended, resolved by the loop's
+    /// stop through Lean `RequestEndReason`. Failures report in `failure_reason`.
+    #[serde(default)]
+    pub end_reason: Option<String>,
     #[serde(default)]
     pub terminalized_at: Option<String>,
     /// Exact terminal answer selection. Superseded work has no execution answer;

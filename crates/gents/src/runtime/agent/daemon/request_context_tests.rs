@@ -21,6 +21,7 @@ fn request(session_id: &str, doc_id: &str) -> AgentRequest {
         session_id: session_id.to_owned(),
         content: "a child's task".to_owned(),
         max_total_tokens: None,
+        max_turns: None,
         input: Default::default(),
         execution_origin: Some("interactive".to_owned()),
         created_at: "2026-11-21T00:00:00Z".to_owned(),

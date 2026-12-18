@@ -288,6 +288,10 @@ where
         lifecycle.set_client_claim_admission(client_claim);
         lifecycle.set_execution_lease_duration(self.agent_config.stream_liveness_timeout);
         lifecycle.set_configured_max_total_tokens(self.agent_config.max_total_tokens);
+        lifecycle.set_configured_max_turns(Some(u64::try_from(
+            crate::turn::completion_factory::request_turn_budget(&self.agent_config, &request)?
+                .turns,
+        )?));
         lifecycle.set_configured_max_request_retries(
             self.agent_config.max_request_retries,
             self.agent_config.node.identity.clone(),
