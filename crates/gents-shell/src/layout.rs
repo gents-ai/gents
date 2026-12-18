@@ -18,11 +18,20 @@ pub const NARROW_W: u16 = 60;
 pub const SHORT_H: u16 = 20;
 const DOCK_W: u16 = 90;
 const WIDE_W: u16 = 120;
+/// The docked right panel is never narrower, unless the conversation would get less than
+/// `CONVERSATION_MIN_W`.
+pub const SIDE_MIN_W: u16 = 24;
+/// Columns the conversation keeps beside a widened right panel.
+pub const CONVERSATION_MIN_W: u16 = 40;
+/// Columns `<` and `>` narrow or widen the docked right panel by.
+pub const SIDE_STEP: u16 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wanted {
     pub sessions: bool,
     pub sidebar: bool,
+    /// The docked right panel's share of the window in thousandths; its default without one.
+    pub side: Option<u16>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +86,26 @@ fn sidebar_width(width: u16) -> u16 {
     ((26 * u32::from(width) + 50) / 100) as u16
 }
 
+/// The docked right panel's width in a window `width` wide whose conversation starts on `left`:
+/// `share` thousandths of the window, else 26%. Never past three fifths of the window or past
+/// what leaves the conversation `CONVERSATION_MIN_W`, and never under `SIDE_MIN_W` while that
+/// fits.
+pub fn side_width(width: u16, left: u16, share: Option<u16>) -> u16 {
+    let wanted = match share {
+        Some(share) => ((u32::from(share) * u32::from(width) + 500) / 1000) as u16,
+        None => sidebar_width(width),
+    };
+    let room = width.saturating_sub(left + CONVERSATION_MIN_W + GUTTER);
+    let most = (width / 5 * 3).min(room);
+    wanted.min(most).max(SIDE_MIN_W.min(most))
+}
+
+/// The share of a window `width` wide that a docked right panel `columns` wide takes, in
+/// thousandths.
+pub fn side_share(width: u16, columns: u16) -> u16 {
+    ((u32::from(columns) * 1000 + u32::from(width) / 2) / u32::from(width.max(1))) as u16
+}
+
 /// Full-height side lists; between them the conversation column, a status row near its foot and
 /// blank rows above and below.
 pub fn layout(width: u16, height: u16, wanted: Wanted) -> Screen {
@@ -85,15 +114,15 @@ pub fn layout(width: u16, height: u16, wanted: Wanted) -> Screen {
     }
     let pane = |x, w| Rect::new(x, 0, w, height);
     let sessions = (wanted.sessions && sessions_can_dock(width)).then(|| pane(0, SIDEBAR_W));
+    let left = sessions.map_or(EDGE, |rect| rect.right() + GUTTER);
     let right = if !wanted.sidebar || width < DOCK_W {
         Right::None
     } else if sidebar_can_dock(width) {
-        let w = sidebar_width(width);
+        let w = side_width(width, left, wanted.side);
         Right::Sidebar(pane(width - w, w))
     } else {
         Right::Rail(pane(width - RAIL_W, RAIL_W))
     };
-    let left = sessions.map_or(EDGE, |rect| rect.right() + GUTTER);
     let right_x = match right {
         Right::None => width - EDGE,
         Right::Rail(rect) | Right::Sidebar(rect) => rect.x - GUTTER,
@@ -266,15 +295,46 @@ mod tests {
     const ON: Wanted = Wanted {
         sessions: true,
         sidebar: true,
+        side: None,
     };
     const NO_SIDEBAR: Wanted = Wanted {
         sessions: true,
         sidebar: false,
+        side: None,
     };
     const NO_SESSIONS: Wanted = Wanted {
         sessions: false,
         sidebar: true,
+        side: None,
     };
+
+    #[test]
+    fn a_resized_right_panel_keeps_its_bounds() {
+        // The default stays 26% at every docking width.
+        for width in [120, 132, 200] {
+            assert_eq!(side_width(width, 28, None), sidebar_width(width));
+        }
+        // Beside the sessions list at 120 the conversation keeps its 40 columns.
+        assert_eq!(side_width(120, 28, Some(900)), 120 - 28 - 40 - GUTTER);
+        // Without it, three fifths of the window.
+        assert_eq!(side_width(200, EDGE, Some(900)), 120);
+        assert_eq!(side_width(132, 28, Some(10)), SIDE_MIN_W);
+        assert_eq!(side_share(132, 66), 500);
+        let Screen::Shell(panes) = layout(
+            132,
+            36,
+            Wanted {
+                side: Some(500),
+                ..ON
+            },
+        ) else {
+            panic!("132x36 fits");
+        };
+        // Half the window would leave the conversation beside the sessions list 36 columns.
+        assert_eq!(panes.right, Right::Sidebar(Rect::new(70, 0, 62, 36)));
+        assert_eq!(panes.agent.width, CONVERSATION_MIN_W);
+        assert_eq!(panes.agent.right() + GUTTER, 70);
+    }
 
     enum Side {
         Nothing,

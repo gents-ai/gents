@@ -137,6 +137,7 @@ mod tests {
             session_id: "session".to_owned(),
             content: "hello".to_owned(),
             max_total_tokens: None,
+            max_turns: None,
             input: Default::default(),
             execution_origin: None,
             created_at: "2026-04-09T00:00:00Z".to_owned(),

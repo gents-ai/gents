@@ -83,6 +83,7 @@ where
         _lifecycle: &mut L,
         _message_doc_id: &str,
         _pending_request_doc_ids: &[String],
+        _stop_reason: Option<crate::loop_stream::LoopStopReason>,
     ) -> impl std::future::Future<Output = Result<bool, Self::Error>> + Send {
         async { Ok(true) }
     }

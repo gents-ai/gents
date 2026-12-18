@@ -166,3 +166,20 @@ export function toolsInWords(tools: Tools | null | undefined): string {
   if (tools.agents) parts.push("agents");
   return parts.join(" · ");
 }
+
+export function toolsLabel(deployment: NodeView, tools: Tools): string {
+  const named = tools.display_name?.trim();
+  if (named) return named;
+  if (tools.tools_id.endsWith(":tools")) {
+    const ownerDid = tools.tools_id.slice(0, -":tools".length);
+    const ownerName = deployment.agents
+      .find((agent) => agent.agentDid === ownerDid)
+      ?.displayName.trim();
+    if (ownerName && ownerName !== ownerDid) return ownerName;
+    const configuredName = deployment.agentConfigs
+      .find((agent) => agent.agent_did === ownerDid)
+      ?.display_name?.trim();
+    if (configuredName && configuredName !== ownerDid) return configuredName;
+  }
+  return "Unnamed tools";
+}

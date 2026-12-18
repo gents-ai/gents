@@ -619,6 +619,18 @@ pub async fn agent_apply_in_txn(
                 tools.get_or_insert_with(Tools::default);
             }
             let mut tools = tools.unwrap_or_default();
+            if tools
+                .display_name
+                .as_deref()
+                .is_none_or(|name| name.trim().is_empty())
+            {
+                let agent_name = input.display_name.trim();
+                tools.display_name = Some(if agent_name.is_empty() {
+                    "Tools".to_owned()
+                } else {
+                    format!("{agent_name} tools")
+                });
+            }
             tools.tools_id = format!("{id}:tools");
             admit(
                 !refs.documents().any(|((c, key), _)| {

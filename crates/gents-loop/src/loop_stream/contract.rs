@@ -457,6 +457,9 @@ pub enum LoopStreamItem {
     },
     Final {
         text: String,
+        /// Why a run that produced a reply still ended: the budget's wrap-up
+        /// turn, told apart from a run that finished on its own.
+        stop_reason: Option<LoopStopReason>,
     },
     ProviderAudit(crate::provider_audit::ProviderAuditObservation),
     ProviderAttemptStarted {
@@ -494,6 +497,9 @@ pub enum LoopStreamItem {
     FinishOrIntake {
         text: String,
         include_time: bool,
+        /// Why the run ended, for the request's end reason: the budget's
+        /// wrap-up turn, or none for a run that finished on its own.
+        stop_reason: Option<LoopStopReason>,
         reply: crate::rt::sync::oneshot::Sender<Result<FinishOrIntake, StreamProcessorError>>,
     },
     SteeringBoundary {
@@ -517,6 +523,14 @@ pub enum LoopStreamItem {
 pub struct AuthoredInputPublication {
     pub prompt_time: Option<gents_protocol::message_time::MessageTime>,
     pub folded: Vec<TaggedMessage>,
+}
+
+/// Why the loop's final turn was its last: Lean `CompletionLoop.StopReason`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoopStopReason {
+    /// The budget's last turn was the wrap-up, whose reply is the run's text.
+    TurnBudget,
 }
 
 #[derive(Clone)]
@@ -549,6 +563,12 @@ pub struct LoopConfig {
     pub provider_idle_timeout: Option<std::time::Duration>,
     pub deadline: Option<DateTime<Utc>>,
     pub max_turns: usize,
+    /// Spend the budget's last turn on a wrap-up with no tools offered, so the
+    /// run reports what it did instead of ending on a bare turn limit.
+    pub summary_at_limit: bool,
+    /// End the run when `turn_progress::NO_PROGRESS_LIMIT` of its provider
+    /// turns in a row made no progress (Lean `Runtime.TurnProgress`).
+    pub no_progress_stop: bool,
     /// Invalid-argument, unknown-tool and policy-denied calls this execution
     /// may make before it stops.
     pub max_invalid_tool_calls: usize,

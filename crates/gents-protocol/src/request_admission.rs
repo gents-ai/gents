@@ -892,6 +892,10 @@ fn push_request_input(fields: &mut Vec<Vec<u8>>, input: &crate::request_input::R
     if input.unrestricted_run {
         push_text(fields, "unrestricted-run-v1");
     }
+    if let Some(turns) = input.max_turns {
+        push_text(fields, "max-turns-v1");
+        push_text(fields, &turns.to_string());
+    }
     if let Some(intent) = input.session_creation {
         push_text(fields, "session-creation-v1");
         push_text(

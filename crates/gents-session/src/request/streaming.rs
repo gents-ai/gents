@@ -790,9 +790,10 @@ impl gents_loop::stream_writer::CanonicalStreamWriter<crate::request::lifecycle:
         lifecycle: &mut crate::request::lifecycle::RequestLifecycle,
         message_doc_id: &str,
         pending_request_doc_ids: &[String],
+        stop_reason: Option<gents_loop::loop_stream::LoopStopReason>,
     ) -> Result<bool, Self::Error> {
         Ok(lifecycle
-            .finish_natural_turn(message_doc_id, pending_request_doc_ids)
+            .finish_natural_turn(message_doc_id, pending_request_doc_ids, stop_reason)
             .await?)
     }
 

@@ -993,6 +993,7 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         work,
         home,
         tree: launch.tree,
+        groups: Default::default(),
     };
     let source = nuclei::spawn(async move {
         let mut intended = intended;
@@ -3137,6 +3138,48 @@ async fn a_pasted_image_path_is_sent_as_the_requests_attachment() {
     let sent = gents_protocol::request_input::RequestAttachment::from_bytes("shot.png", &png);
     let sent = sent.unwrap().freeze().unwrap();
     assert_eq!(input.attachments, [sent.reference().clone()], "{rows}");
+    shell.close().await;
+    node._node.shutdown().await.expect("node shutdown");
+}
+
+#[nuclei::test]
+async fn a_recall_reads_back_the_images_its_request_holds() {
+    let node = ChatNode::new().await;
+    let shell = open_shell(node.work());
+    shell
+        .until(|update| matches!(update, Update::Agents(_)))
+        .await;
+    let png = [
+        0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', 0, 0, 0, 13,
+    ];
+    let attachment =
+        gents_protocol::request_input::RequestAttachment::from_bytes("shot.png", &png).unwrap();
+    let image = gents_shell::source::Image {
+        name: attachment.name,
+        media_type: attachment.media_type,
+        data: attachment.data,
+    };
+    let request = uuid::Uuid::new_v4().to_string();
+    shell.intend(Intent::Send {
+        tab: 1,
+        session: Some("with-image".into()),
+        agent: did("a"),
+        text: "what is [Image #1]".into(),
+        request: request.clone(),
+        images: vec![image.clone()],
+        steer: false,
+    });
+    shell
+        .until(|update| matches!(update, Update::Turn { .. }))
+        .await;
+    shell.intend(Intent::ReadSentImages { tab: 1, request });
+    let read = shell
+        .until(|update| matches!(update, Update::SentImages { .. }))
+        .await;
+    let Some(Update::SentImages { images, .. }) = read.last().cloned() else {
+        panic!("{read:?}");
+    };
+    assert_eq!(images, Ok(vec![image]));
     shell.close().await;
     node._node.shutdown().await.expect("node shutdown");
 }
@@ -6272,13 +6315,19 @@ fn the_key_set_survives_a_restart() {
         keys: KeySet::Regular,
         theme: Theme::Dark,
         motion: true,
+        side: None,
     };
     assert_eq!(read_prefs(home.path()), defaults);
-    for keys in [KeySet::Vim, KeySet::Emacs, KeySet::Regular] {
+    for (keys, side) in [
+        (KeySet::Vim, Some(420)),
+        (KeySet::Emacs, None),
+        (KeySet::Regular, Some(1)),
+    ] {
         let prefs = Prefs {
             keys,
             theme: Theme::Light,
             motion: false,
+            side,
         };
         save_prefs(home.path(), prefs).unwrap();
         assert_eq!(read_prefs(home.path()), prefs);
@@ -6293,6 +6342,11 @@ fn the_key_set_survives_a_restart() {
     assert_eq!(read_prefs(home.path()), keys_only);
     std::fs::write(home.path().join("shell.json"), r#"{"theme":"sepia"}"#).unwrap();
     assert_eq!(read_prefs(home.path()), defaults);
+    for side in ["0", "1001", "-3", "\"wide\"", "70000"] {
+        let file = format!(r#"{{"side":{side}}}"#);
+        std::fs::write(home.path().join("shell.json"), file).unwrap();
+        assert_eq!(read_prefs(home.path()), defaults, "{side}");
+    }
 }
 
 #[nuclei::test]
@@ -6310,6 +6364,7 @@ async fn a_failed_key_save_says_so() {
         keys: KeySet::Emacs,
         theme: Theme::Dark,
         motion: true,
+        side: None,
     }));
 
     let told = shell

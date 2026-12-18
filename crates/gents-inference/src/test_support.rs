@@ -22,6 +22,7 @@ pub fn agent_request(request_id: &str) -> gents_protocol::row::AgentRequest {
         session_id: format!("session-{request_id}"),
         content: "hello".to_string(),
         max_total_tokens: None,
+        max_turns: None,
         input: Default::default(),
         execution_origin: None,
         created_at: "2026-04-15T00:00:00Z".to_string(),

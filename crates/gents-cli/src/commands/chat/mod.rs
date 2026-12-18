@@ -32,6 +32,7 @@ pub(crate) struct PrintReply<'a> {
     pub(crate) session: Option<&'a str>,
     pub(crate) message: &'a str,
     pub(crate) detach: bool,
+    pub(crate) max_turns: Option<u32>,
     pub(crate) steer: bool,
     pub(crate) unrestricted_run: bool,
 }
@@ -49,6 +50,7 @@ pub(crate) async fn print_reply(request: PrintReply<'_>) -> Result<()> {
         session,
         message,
         detach,
+        max_turns,
         steer,
         unrestricted_run,
     } = request;
@@ -67,6 +69,7 @@ pub(crate) async fn print_reply(request: PrintReply<'_>) -> Result<()> {
             content: message.to_owned(),
             input: RequestInput {
                 unrestricted_run,
+                max_turns,
                 ..Default::default()
             },
             delivery: DeliveryChoice::steer_when(steer),

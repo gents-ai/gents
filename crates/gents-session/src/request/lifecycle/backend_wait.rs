@@ -42,6 +42,7 @@ pub(crate) fn resumed_turn_index(completed: impl IntoIterator<Item = u32>) -> us
 pub enum WaitKind {
     Backend,
     Configuration,
+    Store,
 }
 
 impl WaitKind {
@@ -49,12 +50,14 @@ impl WaitKind {
         match self {
             Self::Backend => "backend",
             Self::Configuration => "configuration",
+            Self::Store => "store",
         }
     }
 
     pub(crate) fn from_persisted(value: Option<&str>) -> Self {
         match value.map(str::trim) {
             Some("configuration") => Self::Configuration,
+            Some("store") => Self::Store,
             _ => Self::Backend,
         }
     }
@@ -63,8 +66,32 @@ impl WaitKind {
 /// Lean `RuntimeReconcile.InFlightSelection.wakeBackendAllowed`.
 pub(crate) fn wake_backend_allowed(kind: WaitKind, same_backend: bool) -> bool {
     match kind {
-        WaitKind::Backend => same_backend,
+        WaitKind::Backend | WaitKind::Store => same_backend,
         WaitKind::Configuration => true,
+    }
+}
+
+/// Lean `RuntimeReconcile.InFlightSelection.wakeReady`.
+pub(crate) fn wake_ready(
+    kind: WaitKind,
+    at_claim: bool,
+    due: bool,
+    fresh_healthy: bool,
+    healthy_present: bool,
+) -> bool {
+    match kind {
+        WaitKind::Backend => due || fresh_healthy,
+        WaitKind::Configuration => due || fresh_healthy || (at_claim && healthy_present),
+        WaitKind::Store => due,
+    }
+}
+
+/// Lean `RuntimeReconcile.InFlightSelection.mergeWaitKind`.
+pub(crate) fn merge_wait_kind(previous_was_configuration: bool, next: WaitKind) -> WaitKind {
+    if previous_was_configuration {
+        WaitKind::Configuration
+    } else {
+        next
     }
 }
 
@@ -228,6 +255,12 @@ impl super::RequestLifecycle {
     pub async fn park_for_configuration(&mut self) -> anyhow::Result<bool> {
         self.park_with_kind(WaitKind::Configuration, "park_for_configuration")
             .await
+    }
+
+    /// Park an execution after a transient embedded store failure (timeout,
+    /// caller abandonment, or contention) so it resumes after backoff.
+    pub async fn park_for_store(&mut self) -> anyhow::Result<bool> {
+        self.park_with_kind(WaitKind::Store, "park_for_store").await
     }
 
     async fn park_with_kind(&mut self, kind: WaitKind, action: &str) -> anyhow::Result<bool> {
@@ -653,14 +686,10 @@ async fn park_in_txn(
     {
         return Ok(ParkResult::Lost);
     }
-    let effective_kind = if kind == WaitKind::Configuration
-        || metadata.as_ref().is_some_and(|wait| {
-            WaitKind::from_persisted(wait.wait_kind.as_deref()) == WaitKind::Configuration
-        }) {
-        WaitKind::Configuration
-    } else {
-        WaitKind::Backend
-    };
+    let previous_was_configuration = metadata.as_ref().is_some_and(|wait| {
+        WaitKind::from_persisted(wait.wait_kind.as_deref()) == WaitKind::Configuration
+    });
+    let effective_kind = merge_wait_kind(previous_was_configuration, kind);
     let wait_kind = escape_graphql_string(effective_kind.as_str());
     let mutation = if let Some(wait) = metadata {
         let wait_doc = escape_graphql_string(&wait.doc_id);
@@ -728,6 +757,28 @@ mod tests {
         gents_lean_vocab::families::runtime_reconcile_in_flight_selection_wake_backend_allowed::replay::<
             super::WaitKind,
         >(|i| super::wake_backend_allowed(i.kind, i.same_backend));
+    }
+
+    #[test]
+    fn wake_ready_replays_the_lean_owner() {
+        gents_lean_vocab::families::runtime_reconcile_in_flight_selection_wake_ready::replay::<
+            super::WaitKind,
+        >(|i| {
+            super::wake_ready(
+                i.kind,
+                i.at_claim,
+                i.due,
+                i.fresh_healthy,
+                i.healthy_present,
+            )
+        });
+    }
+
+    #[test]
+    fn merge_wait_kind_replays_the_lean_owner() {
+        gents_lean_vocab::families::runtime_reconcile_in_flight_selection_merge_wait_kind::replay::<
+            super::WaitKind,
+        >(|i| super::merge_wait_kind(i.previous_was_configuration, i.next));
     }
 
     #[test]
@@ -933,8 +984,13 @@ async fn wake_in_txn(
     let due = DateTime::parse_from_rfc3339(retry_at)?.with_timezone(&Utc) <= now;
     let wait_started = DateTime::parse_from_rfc3339(&metadata.wait_started_at)?.with_timezone(&Utc);
     let healthy_since_wait = fresh_healthy(wait_started, now, healthy_at);
-    let config_backend_ready = wait_kind == WaitKind::Configuration && healthy_at.is_some();
-    if !healthy_since_wait && !due && !config_backend_ready {
+    if !wake_ready(
+        wait_kind,
+        true,
+        due,
+        healthy_since_wait,
+        healthy_at.is_some(),
+    ) {
         return Ok(WakeResult::NotDue);
     }
     let previous_generation = row

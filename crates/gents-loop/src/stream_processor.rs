@@ -174,6 +174,7 @@ where
         &mut self,
         text: &str,
         include_time: bool,
+        stop_reason: Option<crate::loop_stream::LoopStopReason>,
     ) -> Result<crate::loop_stream::FinishOrIntake> {
         loop {
             self.validate_execution()
@@ -187,7 +188,7 @@ where
             else {
                 return Ok(crate::loop_stream::FinishOrIntake::Finished);
             };
-            if !snapshot.inputs.is_empty() {
+            if stop_reason.is_none() && !snapshot.inputs.is_empty() {
                 let committed = self.publish_steering(snapshot.inputs, include_time).await?;
                 if committed.is_empty() {
                     continue;
@@ -207,6 +208,7 @@ where
                     self.lifecycle,
                     message_doc_id,
                     &snapshot.pending_request_doc_ids,
+                    stop_reason,
                 )
                 .await
                 .map_err(StreamProcessorError::writer)?
@@ -455,12 +457,18 @@ where
             Ok(LoopStreamItem::FinishOrIntake {
                 text,
                 include_time,
+                stop_reason,
                 reply,
             }) => {
-                let result = self.finish_or_intake(&text, include_time).await;
+                let result = self
+                    .finish_or_intake(&text, include_time, stop_reason)
+                    .await;
                 let finished = matches!(result, Ok(crate::loop_stream::FinishOrIntake::Finished));
                 let _ = reply.send(result);
                 if finished {
+                    self.lifecycle.record_end_reason(
+                        crate::request_end_reason::request_end_reason(stop_reason),
+                    );
                     self.assistant_turn.reconcile_text(&text);
                     self.final_text = Some(text);
                     Ok(StreamAction::Done)
@@ -468,7 +476,9 @@ where
                     Ok(StreamAction::Continue)
                 }
             }
-            Ok(LoopStreamItem::Final { text }) => {
+            Ok(LoopStreamItem::Final { text, stop_reason }) => {
+                self.lifecycle
+                    .record_end_reason(crate::request_end_reason::request_end_reason(stop_reason));
                 self.assistant_turn.reconcile_text(&text);
                 self.final_text = Some(text);
                 Ok(StreamAction::Done)

@@ -40,7 +40,7 @@ async fn dropping_the_loop_cancels_pending_compaction() {
             reply,
         }).unwrap();
         let _ = result.await;
-        yield Ok(OwnedLoopItem::Output(super::LoopStreamItem::Final { text: "done".into() }));
+        yield Ok(OwnedLoopItem::Output(super::LoopStreamItem::Final { text: "done".into(), stop_reason: None }));
     };
     let mut stream = Box::pin(super::drive_admissions(inner, receiver));
     assert!(futures::poll!(stream.next()).is_pending());
@@ -93,7 +93,7 @@ async fn run_reply_action(action: ToolCallHookAction) -> (bool, bool) {
         if matches!(receiver.await, Ok(ToolCallHookAction::Continue)) {
             seen.store(true, Ordering::SeqCst);
         }
-        yield Ok(OwnedLoopItem::Output(super::LoopStreamItem::Final { text: "done".into() }));
+        yield Ok(OwnedLoopItem::Output(super::LoopStreamItem::Final { text: "done".into(), stop_reason: None }));
     };
     let mut stream = Box::pin(drive_admissions(inner));
     assert!(matches!(
@@ -121,7 +121,7 @@ async fn stop_after_the_reply() -> bool {
         if resume_rx.await.is_ok() {
             seen.store(true, Ordering::SeqCst);
         }
-        yield Ok(OwnedLoopItem::Output(super::LoopStreamItem::Final {text: "done".into()}));
+        yield Ok(OwnedLoopItem::Output(super::LoopStreamItem::Final {text: "done".into(), stop_reason: None}));
     };
     let mut stream = Box::pin(drive_admissions(inner));
     assert!(futures::poll!(stream.next()).is_pending());
@@ -174,7 +174,7 @@ async fn biased_stop_while_waiting() -> bool {
         if matches!(receiver.await, Ok(ToolCallHookAction::Continue)) {
             invoked_by_stream.store(true, Ordering::SeqCst);
         }
-        yield Ok(OwnedLoopItem::Output(super::LoopStreamItem::Final { text: "done".into() }));
+        yield Ok(OwnedLoopItem::Output(super::LoopStreamItem::Final { text: "done".into(), stop_reason: None }));
     };
     let mut stream = Box::pin(drive_admissions(inner));
     let (stop, stopped) = nuclei::sync::oneshot::channel::<()>();
@@ -207,7 +207,7 @@ async fn closed_reply_channel() -> bool {
     let inner = async_stream::stream! {
         yield Ok(OwnedLoopItem::Admission(work));
         invoked_by_stream.store(true, Ordering::SeqCst);
-        yield Ok(OwnedLoopItem::Output(super::LoopStreamItem::Final { text: "done".into() }));
+        yield Ok(OwnedLoopItem::Output(super::LoopStreamItem::Final { text: "done".into(), stop_reason: None }));
     };
     let mut stream = Box::pin(drive_admissions(inner));
     let error = stream

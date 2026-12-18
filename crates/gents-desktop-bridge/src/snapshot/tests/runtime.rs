@@ -464,6 +464,7 @@ fn task_recent_runs_view_consumes_generated_trigger_dispatch_lineage_contract_ca
                 superseded_by_request: None,
                 content: Some("contract prompt".to_string()),
                 max_total_tokens: None,
+                max_turns: None,
                 lifecycle_state: Some(RequestLifecycleState::Completed),
                 backend_id: None,
                 execution_origin: Some(execution_origin.as_str().to_owned()),

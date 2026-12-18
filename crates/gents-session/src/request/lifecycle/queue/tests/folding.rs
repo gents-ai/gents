@@ -785,6 +785,7 @@ async fn generated_fold_publication_scripts_bind_to_native_owners() {
                                 .finish_natural_turn(
                                     saved_message.as_deref().expect("accepted provider turn"),
                                     &snapshot.pending_request_doc_ids,
+                                    None,
                                 )
                                 .await
                                 .unwrap()

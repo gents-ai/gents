@@ -1,6 +1,8 @@
 import Proofs.Conformance.Contracts.Json.Vocabularies
 import Proofs.Conformance.BackgroundWaitChange
 import Proofs.Conformance.CommandIsolation
+import Proofs.Conformance.CompletionBudget
+import Proofs.Conformance.CompletionWrapUp
 import Proofs.Conformance.Contracts.Json.AggregateBudget
 import Proofs.Conformance.Functions.P2P
 import Proofs.Conformance.Identity.AgentBlockSigning
@@ -10,10 +12,12 @@ import Proofs.Conformance.P2pAdministration
 import Proofs.Conformance.PluginApproval
 import Proofs.Conformance.PluginResources
 import Proofs.Conformance.RequestEncoding
+import Proofs.Conformance.RequestEnd
 import Proofs.Conformance.RootCandidates.CompletionLoop
 import Proofs.Conformance.SessionCustody
 import Proofs.Conformance.SurfacePublication
 import Proofs.Conformance.ToolRoot
+import Proofs.Conformance.TurnProgress
 import Proofs.Conformance.WorkspacePathCapability
 import Proofs.Session.Request.RemoteDelivery
 

@@ -14,6 +14,8 @@ pub struct Prefs {
     pub keys: KeySet,
     pub theme: Theme,
     pub motion: bool,
+    /// The docked right panel's share of the window in thousandths, once resized.
+    pub side: Option<u16>,
 }
 
 /// How the runtime ended a request before claiming it (Lean
@@ -105,6 +107,12 @@ pub enum Intent {
         tab: u64,
         path: Option<String>,
     },
+    /// Reads the images of the message sent as `request`, for `tab`'s recall of it. Answered with
+    /// `Update::SentImages`.
+    ReadSentImages {
+        tab: u64,
+        request: String,
+    },
     /// The Workflows or Background view is shown.
     Refresh,
     /// Closes the mailbox item a prompt shows.
@@ -183,6 +191,29 @@ pub enum Intent {
         act: FormAct,
         values: FormValues,
     },
+    /// Runs `command` as the user, in the working folder and outside the agent's tools, for
+    /// `tab`'s `!` box: answered with `Update::ShellOutput` as it writes, then one
+    /// `Update::ShellEnded`.
+    RunShell {
+        tab: u64,
+        id: u64,
+        command: String,
+    },
+    /// Stops the command `RunShell` started as `id`.
+    StopShell {
+        id: u64,
+    },
+}
+
+/// How a `!` command ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellEnd {
+    /// Its exit code; none when a signal ended it.
+    Exited(Option<i32>),
+    /// The user stopped it.
+    Stopped,
+    /// It never ran, and why.
+    Failed(String),
 }
 
 /// An image the source read for the box, which the shell only carries to the send.
@@ -210,7 +241,7 @@ impl Intent {
     /// What the shell is told of a submission the source never took: a message stays as its
     /// own line, not sent; other drafts return to their box.
     pub fn unsent_submission(self) -> Option<Update> {
-        let (tab, draft) = match self {
+        let (tab, draft, images) = match self {
             Self::Send { tab, request, .. } => {
                 return Some(Update::StartFailed {
                     tab,
@@ -219,9 +250,13 @@ impl Intent {
                 });
             }
             Self::SendSkill {
-                tab, skill, text, ..
-            } => (tab, format!("/{skill} {text}")),
-            Self::SetGoal { tab, objective, .. } => (tab, format!("/goal {objective}")),
+                tab,
+                skill,
+                text,
+                images,
+                ..
+            } => (tab, format!("/{skill} {text}"), images),
+            Self::SetGoal { tab, objective, .. } => (tab, format!("/goal {objective}"), Vec::new()),
             Self::Reply { text, .. } => {
                 return Some(Update::Notice(format!("Reply was not sent: {text}")));
             }
@@ -237,9 +272,17 @@ impl Intent {
                     message,
                 });
             }
+            Self::RunShell { id, .. } => {
+                return Some(Update::ShellEnded {
+                    id,
+                    cwd: None,
+                    end: ShellEnd::Failed(NOT_SENT.to_string()),
+                    duration_ms: 0,
+                });
+            }
             _ => return None,
         };
-        Some(Update::DraftReturned { tab, draft })
+        Some(Update::DraftReturned { tab, draft, images })
     }
 }
 
@@ -307,6 +350,7 @@ pub enum Update {
     DraftReturned {
         tab: u64,
         draft: String,
+        images: Vec<Image>,
     },
     Connection(Connection),
     /// The working directory's git branch, told once after `Ready`.
@@ -410,6 +454,12 @@ pub enum Update {
         tab: u64,
         image: Result<Image, String>,
     },
+    /// What `Intent::ReadSentImages` read: the images `request` was sent with, in order.
+    SentImages {
+        tab: u64,
+        request: String,
+        images: Result<Vec<Image>, String>,
+    },
     /// The session's open questions and approvals, oldest first, replaced whole.
     Prompts {
         session: String,
@@ -487,6 +537,18 @@ pub enum Update {
         opening: u64,
         text: String,
         tone: Tone,
+    },
+    /// What the `!` command `id` wrote since it was last told, stdout and stderr as they came.
+    ShellOutput {
+        id: u64,
+        bytes: Vec<u8>,
+    },
+    /// The `!` command `id` ended, in `cwd`, after `duration_ms`.
+    ShellEnded {
+        id: u64,
+        cwd: Option<String>,
+        end: ShellEnd,
+        duration_ms: u64,
     },
 }
 

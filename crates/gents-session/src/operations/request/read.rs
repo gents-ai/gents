@@ -13,7 +13,9 @@ struct RequestIdHeld(String);
 
 pub(super) fn request_selection() -> Selection<Doc> {
     Selection::owned(SIGNED_REQUEST_FIELDS)
+        .field(fields::MAX_TURNS)
         .field(fields::FAILURE_REASON)
+        .field(fields::END_REASON)
         .field(fields::TERMINAL_OUTPUT)
         .field(fields::TERMINALIZED_AT)
         .field(fields::TERMINAL_REDRIVE_ATTEMPTS)
