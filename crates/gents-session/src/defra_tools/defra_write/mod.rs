@@ -8,6 +8,7 @@ use gents_store::config_client::ConfigAccess;
 mod input;
 
 pub(crate) use gents_store::config_client::schema_introspection::parameters as field_parameters;
+pub(crate) use input::filled_value;
 pub use input::validate_input as validate_field_input;
 
 pub fn field_literal(schema: &str, value: &Value) -> Result<String> {
@@ -240,7 +241,8 @@ impl BoundedWriteTool {
                     let Some(value) = fill.resolve_optional(call, &field.name)? else {
                         continue;
                     };
-                    filled = Value::String(value);
+                    filled = input::filled_value(&types[&field.name], value)
+                        .with_context(|| format!("invalid field `{}`", field.name))?;
                     &filled
                 }
             };
@@ -280,7 +282,11 @@ impl BoundedWriteTool {
                 .with_context(|| format!("key field `{key}` is not declared"))?;
             let value = match &field.fill {
                 None => args.get(key).filter(|value| !value.is_null()).cloned(),
-                Some(fill) => fill.resolve_optional(call, key)?.map(Value::String),
+                Some(fill) => fill
+                    .resolve_optional(call, key)?
+                    .map(|value| input::filled_value(&types[key], value))
+                    .transpose()
+                    .with_context(|| format!("invalid key field `{key}`"))?,
             }
             .ok_or_else(|| {
                 anyhow!(

@@ -125,13 +125,17 @@ impl BoundedQueryTool {
         gents_documents::reject_protected_collection_name(&self.decl.collection)
     }
 
-    async fn filter_parameters(&self) -> Result<Map<String, Value>> {
+    async fn collection_schema(&self) -> Result<::schema::CollectionVersion> {
         let version = self
             .access
             .collection_version(&self.decl.collection)
             .await?
             .ok_or_else(|| anyhow!("collection `{}` is not available", self.decl.collection))?;
-        let schema: ::schema::CollectionVersion = serde_json::from_value(version)?;
+        Ok(serde_json::from_value(version)?)
+    }
+
+    async fn filter_parameters(&self) -> Result<Map<String, Value>> {
+        let schema = self.collection_schema().await?;
         self.model_filter_fields()
             .map(|field| {
                 if field.name == SIGNER_FIELD {
@@ -310,10 +314,42 @@ impl BoundedQueryTool {
         Ok(Some(order.clone()))
     }
 
+    async fn filled_filter_field_types(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, String>> {
+        let filled_names: Vec<&str> = self
+            .decl
+            .filter_fields
+            .iter()
+            .filter(|field| {
+                field.fill.is_some() && field.name != SIGNER_FIELD && field.name != "_docID"
+            })
+            .map(|field| field.name.as_str())
+            .collect();
+        if filled_names.is_empty() {
+            return Ok(std::collections::BTreeMap::new());
+        }
+        let schema = self.collection_schema().await?;
+        filled_names
+            .into_iter()
+            .map(|name| {
+                let native = schema
+                    .fields
+                    .iter()
+                    .find(|field| field.name == name)
+                    .ok_or_else(|| {
+                        anyhow!("field `{name}` is absent from `{}`", self.decl.collection)
+                    })?;
+                Ok((name.to_owned(), native.kind.graphql_type_name().to_owned()))
+            })
+            .collect()
+    }
+
     fn resolve_filter(
         &self,
         call: &gents_loop::tool::ToolCallEnvelope,
         args: &Map<String, Value>,
+        filled_types: &std::collections::BTreeMap<String, String>,
     ) -> Result<Option<Value>> {
         for key in args.keys() {
             if matches!(
@@ -358,7 +394,12 @@ impl BoundedQueryTool {
         let mut filter = Map::new();
         for field in &self.decl.filter_fields {
             let value = if let Some(fill) = &field.fill {
-                Some(Value::String(fill.resolve(call, &field.name)?))
+                let text = fill.resolve(call, &field.name)?;
+                let typed = match filled_types.get(&field.name) {
+                    Some(schema) => crate::defra_tools::defra_write::filled_value(schema, text)?,
+                    None => Value::String(text),
+                };
+                Some(typed)
             } else {
                 args.get(&field.name).cloned()
             };
@@ -373,7 +414,7 @@ impl BoundedQueryTool {
                     }
                 }
                 Some(Value::String(text)) if text.trim().is_empty() => {
-                    if field.required {
+                    if field.required || field.fill.is_some() {
                         bail!(
                             "required filter `{}` missing for tool `{}`",
                             field.name,
@@ -497,7 +538,8 @@ impl Tool for BoundedQueryTool {
     ) -> Result<Self::Output, Self::Error> {
         self.ensure_well_formed()?;
         let mut fields = self.resolve_projection(&args.0)?;
-        let mut filter = self.resolve_filter(call, &args.0)?;
+        let filled_types = self.filled_filter_field_types().await?;
+        let mut filter = self.resolve_filter(call, &args.0, &filled_types)?;
         let limit = self.resolve_limit(&args.0)?;
         let offset = self.resolve_offset(&args.0)?;
         let order = self.resolve_order(&args.0)?;

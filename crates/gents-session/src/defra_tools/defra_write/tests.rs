@@ -1008,3 +1008,199 @@ async fn upserts_follow_the_datastore_upsert_model() {
     drop(tool);
     store.shutdown().await;
 }
+
+#[test]
+fn filled_scalar_decoding_follows_the_session_source_field_fill_model() {
+    use gents_lean_vocab::families::session_source_field_fill_decode_admitted as wire;
+
+    wire::replay(|input: &wire::Input<String, String>| {
+        let schema = match input.schema.as_str() {
+            "string_like" => "String",
+            "int" => "Int",
+            "float" => "Float",
+            "boolean" => "Boolean",
+            "unsupported" => "JSON",
+            other => panic!("unknown target schema {other}"),
+        };
+        let captured = match input.captured.as_str() {
+            "text" => "pkt-1",
+            "integer" => "42",
+            "decimal_float" => "12.5",
+            "scientific_float" => "1e-7",
+            "non_finite_float" => "NaN",
+            "boolean" => "true",
+            other => panic!("unknown captured text {other}"),
+        };
+        super::filled_value(schema, captured.to_owned()).is_ok()
+    });
+}
+
+#[nuclei::test]
+async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() {
+    let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
+    node.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(
+        "type AxleAssessment { packet_id: String ambient: Float delta: Float count: Int calibrated: Boolean status: String }",
+    ))
+    .await
+    .unwrap();
+
+    let write_tool = BoundedWriteTool::new(
+        ConfigAccess::local(node.clone()),
+        WriteToolDecl {
+            notification: None,
+            tool_name: "record_assessment".into(),
+            collection: "AxleAssessment".into(),
+            description: "Record axle temperature assessment".into(),
+            fields: vec![
+                WriteToolField {
+                    name: "packet_id".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::SourceField("packet_id".into())),
+                },
+                WriteToolField {
+                    name: "ambient".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::SourceField("ambient".into())),
+                },
+                WriteToolField {
+                    name: "delta".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::SourceField("delta".into())),
+                },
+                WriteToolField {
+                    name: "count".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::SourceField("count".into())),
+                },
+                WriteToolField {
+                    name: "calibrated".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::SourceField("calibrated".into())),
+                },
+                WriteToolField {
+                    name: "status".into(),
+                    required: true,
+                    fill: None,
+                },
+            ],
+            output_obligation: None,
+            key_fields: Some(vec!["packet_id".into(), "ambient".into()]),
+        },
+    );
+    let query_tool = crate::defra_tools::defra_query::BoundedQueryTool::new(
+        ConfigAccess::local(node.clone()),
+        gents_documents::QueryToolDecl {
+            tool_name: "query_assessments".into(),
+            collection: "AxleAssessment".into(),
+            description: "Query axle assessments at the triggering ambient temperature".into(),
+            fields: vec![
+                "packet_id".into(),
+                "ambient".into(),
+                "delta".into(),
+                "count".into(),
+                "calibrated".into(),
+                "status".into(),
+            ],
+            filter_fields: vec![
+                WriteToolField {
+                    name: "ambient".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::SourceField("ambient".into())),
+                },
+                WriteToolField {
+                    name: "count".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::SourceField("count".into())),
+                },
+                WriteToolField {
+                    name: "calibrated".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::SourceField("calibrated".into())),
+                },
+            ],
+        },
+    );
+
+    let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
+        source_fields: [
+            ("packet_id".into(), "pkt-1".into()),
+            ("ambient".into(), "12.5".into()),
+            ("delta".into(), "-4.25".into()),
+            ("count".into(), "42".into()),
+            ("calibrated".into(), "true".into()),
+        ]
+        .into(),
+        ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+            None,
+            nuclei::sync::CancellationToken::new(),
+        )
+    }
+    .call();
+
+    let created: serde_json::Value = serde_json::from_str(
+        &Tool::call(
+            &write_tool,
+            super::BoundedWriteParams(json!({"status": "nominal"}).as_object().unwrap().clone()),
+            &scope_call,
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(created["document"]["packet_id"], json!("pkt-1"));
+    assert_eq!(created["document"]["ambient"], json!(12.5));
+    assert_eq!(created["document"]["delta"], json!(-4.25));
+    assert_eq!(created["document"]["count"], json!(42));
+    assert_eq!(created["document"]["calibrated"], json!(true));
+    assert_eq!(created["document"]["status"], json!("nominal"));
+
+    let queried: serde_json::Value = serde_json::from_str(
+        &Tool::call(
+            &query_tool,
+            crate::defra_tools::defra_query::bounded::BoundedQueryParams(
+                json!({"fields": ["packet_id", "ambient", "delta", "count", "calibrated", "status"]})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+            &scope_call,
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(queried["count"], json!(1), "{queried}");
+    assert_eq!(queried["results"][0]["packet_id"], json!("pkt-1"));
+    assert_eq!(queried["results"][0]["ambient"], json!(12.5));
+    assert_eq!(queried["results"][0]["delta"], json!(-4.25));
+    assert_eq!(queried["results"][0]["count"], json!(42));
+    assert_eq!(queried["results"][0]["calibrated"], json!(true));
+
+    let mismatched_scope = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
+        source_fields: [
+            ("packet_id".into(), "pkt-2".into()),
+            ("ambient".into(), "12.5".into()),
+            ("delta".into(), "-4.25".into()),
+            ("count".into(), "12.5".into()),
+            ("calibrated".into(), "true".into()),
+        ]
+        .into(),
+        ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+            None,
+            nuclei::sync::CancellationToken::new(),
+        )
+    }
+    .call();
+    let err = Tool::call(
+        &write_tool,
+        super::BoundedWriteParams(json!({"status": "nominal"}).as_object().unwrap().clone()),
+        &mismatched_scope,
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        err.contains("invalid field `count`") && err.contains("does not match `Int`"),
+        "{err}"
+    );
+}

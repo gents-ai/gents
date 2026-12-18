@@ -22,6 +22,51 @@ pub fn validate_input(
     }
 }
 
+enum ScalarKind {
+    StringLike,
+    Int,
+    Float,
+    Boolean,
+}
+
+fn scalar_kind(base: &str) -> Option<ScalarKind> {
+    match base {
+        "String" | "ID" | "DateTime" | "Blob" => Some(ScalarKind::StringLike),
+        "Int" => Some(ScalarKind::Int),
+        "Float32" | "Float64" | "Float" => Some(ScalarKind::Float),
+        "Boolean" => Some(ScalarKind::Boolean),
+        _ => None,
+    }
+}
+
+pub(crate) fn filled_value(schema: &str, text: String) -> Result<Value> {
+    let base = schema.trim_end_matches('!');
+    match scalar_kind(base) {
+        Some(ScalarKind::StringLike) => Ok(Value::String(text)),
+        Some(ScalarKind::Int) => text
+            .parse::<i64>()
+            .map(|value| Value::Number(value.into()))
+            .map_err(|_| {
+                anyhow::anyhow!("runtime-filled value `{text}` does not match `{schema}`")
+            }),
+        Some(ScalarKind::Float) => text
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite())
+            .and_then(serde_json::Number::from_f64)
+            .map(Value::Number)
+            .ok_or_else(|| {
+                anyhow::anyhow!("runtime-filled value `{text}` does not match `{schema}`")
+            }),
+        Some(ScalarKind::Boolean) => match text.as_str() {
+            "true" => Ok(Value::Bool(true)),
+            "false" => Ok(Value::Bool(false)),
+            _ => bail!("runtime-filled value `{text}` does not match `{schema}`"),
+        },
+        None => bail!("runtime-filled field `{schema}` is not a supported scalar type"),
+    }
+}
+
 pub(super) fn literal(schema: &str, value: &Value) -> Result<String> {
     let nullable = !schema.ends_with('!');
     if value.is_null() {
@@ -50,14 +95,18 @@ pub(super) fn literal(schema: &str, value: &Value) -> Result<String> {
                 .join(", ")
         ));
     }
-    match (base, value) {
-        ("String" | "ID" | "DateTime" | "Blob", Value::String(text)) => {
+    if base == "JSON" {
+        return json_literal(value);
+    }
+    match (scalar_kind(base), value) {
+        (Some(ScalarKind::StringLike), Value::String(text)) => {
             Ok(format!("\"{}\"", escape_graphql_string(text)))
         }
-        ("Int", Value::Number(number)) if number.as_i64().is_some() => Ok(number.to_string()),
-        ("Float32" | "Float64" | "Float", Value::Number(number)) => Ok(number.to_string()),
-        ("Boolean", Value::Bool(value)) => Ok(value.to_string()),
-        ("JSON", _) => json_literal(value),
+        (Some(ScalarKind::Int), Value::Number(number)) if number.as_i64().is_some() => {
+            Ok(number.to_string())
+        }
+        (Some(ScalarKind::Float), Value::Number(number)) => Ok(number.to_string()),
+        (Some(ScalarKind::Boolean), Value::Bool(value)) => Ok(value.to_string()),
         _ => bail!("expected native JSON value matching `{schema}`; values are not coerced"),
     }
 }

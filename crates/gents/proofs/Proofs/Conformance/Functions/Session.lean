@@ -15,6 +15,7 @@ import Proofs.Session.Request.PreclaimBoundary
 import Proofs.Session.Request.State
 import Proofs.Session.RequestExecutionLease.State
 import Proofs.Session.SearchIndex
+import Proofs.Session.SourceFieldFill
 
 deriving instance Lean.ToJson for ClientTurnState
 
@@ -118,6 +119,14 @@ deriving instance Lean.ToJson for Backlog, RequestActivity, TriggerKind, TailOwn
 attribute [conformance_function] decideIndex decideCommit
 
 end SessionSearchIndex
+
+namespace Session.SourceFieldFill
+
+deriving instance Lean.ToJson for TargetSchema, CapturedText
+
+attribute [conformance_function] decodeAdmitted
+
+end Session.SourceFieldFill
 
 namespace Request.CrossActorAuthorization.WatcherReport
 deriving instance Lean.ToJson for Rejection
