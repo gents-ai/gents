@@ -61,10 +61,7 @@ pub(super) async fn flush_received_preparation_partial(
     }
 }
 
-impl<M> AgentDaemon<M>
-where
-    M: gents_loop::provider::ProviderModel,
-{
+impl AgentDaemon {
     /// Size the exact first-turn provider request for session-compaction
     /// admission through the owned loop's assembly owner. The loop remains the
     /// sole final legality authority.

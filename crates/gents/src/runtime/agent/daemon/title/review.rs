@@ -48,10 +48,7 @@ fn visible_context(message: &gents_inference::llm::message::Message) -> Option<S
     (!body.is_empty()).then(|| format!("{label}:\n{body}"))
 }
 
-impl<M> AgentDaemon<M>
-where
-    M: gents_loop::provider::ProviderModel,
-{
+impl AgentDaemon {
     pub(in crate::runtime::agent::daemon) fn workspace_reviewer(
         &self,
         parent: &AgentRequest,
@@ -69,10 +66,7 @@ where
     }
 }
 
-impl<M> AuxiliaryTask<M>
-where
-    M: gents_loop::provider::ProviderModel,
-{
+impl AuxiliaryTask {
     pub(super) fn workspace_reviewer(
         self,
         parent: &AgentRequest,
@@ -285,10 +279,7 @@ impl Drop for ReviewBudgetGuard {
     }
 }
 
-impl<M> AuxiliaryTask<M>
-where
-    M: gents_loop::provider::ProviderModel,
-{
+impl AuxiliaryTask {
     pub(super) async fn execute_review(
         &self,
         request: &AgentRequest,
@@ -358,8 +349,8 @@ where
                 .map(|admission| admission.for_call(CallKind::OneOff, 1)),
             ..call.clone()
         };
-        let call = Box::pin(crate::runtime::agent::loop_stream::run_loop_to_text::<M>(
-            (*self.model).clone(),
+        let call = Box::pin(crate::runtime::agent::loop_stream::run_loop_to_text_dyn(
+            Arc::clone(&self.model),
             gents_inference::llm::message::Message::user(request.content.clone()),
             Vec::new(),
             Arc::new(Vec::new()),

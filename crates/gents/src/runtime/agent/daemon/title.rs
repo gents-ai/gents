@@ -36,14 +36,11 @@ async fn flush_received_title_partial(
 }
 
 #[derive(Clone)]
-pub(super) struct AuxiliaryTask<M>
-where
-    M: gents_loop::provider::ProviderModel,
-{
+pub(super) struct AuxiliaryTask {
     node: Arc<EmbeddedNode>,
     agent_config: Arc<gents_inference::resolved::ResolvedAgent>,
     provider_family: Option<String>,
-    model: Arc<M>,
+    model: Arc<dyn gents_loop::provider::DynProviderModel>,
     verifier: gents_session::request::admission::AgentRequestAdmissionVerifier,
     capture_factory: Option<gents_inference::rendered_request::RenderedRequestCaptureFactory>,
     service_admission: gents_store::service::RuntimeServiceAdmission,
@@ -64,11 +61,8 @@ enum AuxiliaryResult {
     Interrupted,
 }
 
-impl<M> AgentDaemon<M>
-where
-    M: gents_loop::provider::ProviderModel,
-{
-    pub(super) fn auxiliary_task(&self) -> AuxiliaryTask<M> {
+impl AgentDaemon {
+    pub(super) fn auxiliary_task(&self) -> AuxiliaryTask {
         AuxiliaryTask {
             node: Arc::clone(&self.node),
             agent_config: Arc::clone(&self.agent_config),
@@ -204,10 +198,7 @@ struct TitleGeneration<'a> {
     call: &'a ProviderCall,
 }
 
-impl<M> AuxiliaryTask<M>
-where
-    M: gents_loop::provider::ProviderModel,
-{
+impl AuxiliaryTask {
     async fn run(self, request: AgentRequest, shutdown: watch::Receiver<bool>) -> Result<()> {
         self.run_owned(request, shutdown, None).await.map(|_| ())
     }
@@ -596,8 +587,8 @@ where
                     .map(|admission| admission.for_call(CallKind::OneOff, attempt)),
                 ..call.clone()
             };
-            let run = Box::pin(crate::runtime::agent::loop_stream::run_loop_to_text::<M>(
-                (*self.model).clone(),
+            let run = Box::pin(crate::runtime::agent::loop_stream::run_loop_to_text_dyn(
+                Arc::clone(&self.model),
                 gents_inference::llm::message::Message::user(prompt.to_string()),
                 Vec::new(),
                 Arc::new(Vec::new()),
