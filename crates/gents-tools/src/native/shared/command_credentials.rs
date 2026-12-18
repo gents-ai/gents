@@ -109,12 +109,29 @@ fn host_exclusions(homes: &[PathBuf], data_local: Option<PathBuf>) -> Vec<PathBu
 }
 
 fn account_credentials(account: &Path) -> Vec<PathBuf> {
-    let data = DesktopPaths::account_data_dir(account);
+    let data_dirs = account_data_dirs(account, DesktopPaths::account_data_dir(account));
     USER_CREDENTIALS
         .iter()
         .map(|name| account.join(name))
-        .chain(client_state_credentials(&data))
+        .chain(
+            data_dirs
+                .iter()
+                .flat_map(|data| client_state_credentials(data)),
+        )
         .collect()
+}
+
+fn account_data_dirs(account: &Path, derived: PathBuf) -> Vec<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let default = DesktopPaths::default_account_data_dir(account);
+        if default != derived {
+            return vec![derived, default];
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = account;
+    vec![derived]
 }
 
 fn client_state_credentials(data: &Path) -> Vec<PathBuf> {

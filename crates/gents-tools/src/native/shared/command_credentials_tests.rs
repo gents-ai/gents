@@ -41,8 +41,6 @@ fn failed_credential_inspection_records_failure_and_stays_closed() {
     assert!(after > before);
 }
 
-/// The desktop client state where `DesktopPaths::platform_default` puts it
-/// for an account whose home is `account`.
 fn default_desktop_state(account: &Path) -> DesktopPaths {
     let data = if cfg!(target_os = "macos") {
         account.join("Library/Application Support")
@@ -55,8 +53,6 @@ fn default_desktop_state(account: &Path) -> DesktopPaths {
     DesktopPaths::from_root(data.join("gents").join("desktop"))
 }
 
-/// The CLI's client state where `DesktopPaths::platform_default` puts it for
-/// an account whose home is `account`.
 fn default_cli_client_state(account: &Path) -> DesktopPaths {
     default_desktop_state(account).cli_client()
 }
@@ -87,6 +83,19 @@ fn account_credentials_cover_the_desktop_client_records() {
         default_desktop_state(account).client_records(),
         &account_credentials(account),
     );
+}
+
+#[test]
+fn account_data_dirs_adds_the_default_folder_only_on_linux() {
+    let account = Path::new("/home/gents-account");
+    let custom = account.join("custom-data");
+    let default = account.join(".local/share");
+    let mut expected = vec![custom.clone()];
+    if cfg!(target_os = "linux") {
+        expected.push(default.clone());
+    }
+    assert_eq!(account_data_dirs(account, custom), expected);
+    assert_eq!(account_data_dirs(account, default.clone()), [default]);
 }
 
 #[test]
@@ -145,45 +154,28 @@ fn capture_native_protects_the_real_default_client_state() {
 }
 
 #[cfg(target_os = "linux")]
-#[test]
-fn capture_native_denies_the_process_data_folder_outside_every_home() {
-    const CHILD: &str = "GENTS_B63_XDG_CHILD";
-    const DATA: &str = "/nonexistent/b63-xdg-data";
-    if std::env::var_os(CHILD).is_none() {
-        let (_, module) = module_path!().split_once("::").unwrap();
-        let test =
-            format!("{module}::capture_native_denies_the_process_data_folder_outside_every_home");
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &test, "--nocapture", "--test-threads=1"])
-            .env("XDG_DATA_HOME", DATA)
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success() && stdout.contains("1 passed"),
-            "{stdout}\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        return;
-    }
-    let data = Path::new(DATA);
-    assert_eq!(
-        dirs::data_local_dir().as_deref(),
-        Some(data),
-        "dirs did not take the data folder from XDG_DATA_HOME"
+const XDG_CHILD: &str = "GENTS_B63_XDG_CHILD";
+
+#[cfg(target_os = "linux")]
+fn rerun_with_xdg_data_home(test: &str, data: &Path) {
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let test = format!("{module}::{test}");
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &test, "--nocapture", "--test-threads=1"])
+        .env("XDG_DATA_HOME", data)
+        .env(XDG_CHILD, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
     );
-    for home in [Some(account_home().unwrap()), dirs::home_dir()]
-        .into_iter()
-        .flatten()
-    {
-        assert!(
-            !data.starts_with(&home),
-            "{DATA} is under the home {}",
-            home.display()
-        );
-    }
-    let snapshot = capture_native(None, None).unwrap().snapshot();
+}
+
+#[cfg(target_os = "linux")]
+fn assert_client_records_are_protected(snapshot: &[PathBuf], data: &Path) {
     let desktop = DesktopPaths::from_root(data.join("gents").join("desktop"));
     let cli = desktop.cli_client();
     for record in desktop
@@ -196,6 +188,72 @@ fn capture_native_denies_the_process_data_folder_outside_every_home() {
             "{} is not protected by capture_native: {snapshot:?}",
             record.display()
         );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn capture_native_denies_the_process_data_folder_outside_every_home() {
+    let data = Path::new("/nonexistent/b63-xdg-data");
+    if std::env::var_os(XDG_CHILD).is_none() {
+        rerun_with_xdg_data_home(
+            "capture_native_denies_the_process_data_folder_outside_every_home",
+            data,
+        );
+        return;
+    }
+    assert_eq!(
+        dirs::data_local_dir().as_deref(),
+        Some(data),
+        "dirs did not take the data folder from XDG_DATA_HOME"
+    );
+    for home in [Some(account_home().unwrap()), dirs::home_dir()]
+        .into_iter()
+        .flatten()
+    {
+        assert!(
+            !data.starts_with(&home),
+            "{} is under the home {}",
+            data.display(),
+            home.display()
+        );
+    }
+    let snapshot = capture_native(None, None).unwrap().snapshot();
+    assert_client_records_are_protected(&snapshot, data);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn capture_native_denies_the_default_data_folder_when_xdg_differs() {
+    let process_home = dirs::home_dir().expect("the process has no home folder");
+    let data = process_home.join(".b63-xdg-data");
+    if std::env::var_os(XDG_CHILD).is_none() {
+        rerun_with_xdg_data_home(
+            "capture_native_denies_the_default_data_folder_when_xdg_differs",
+            &data,
+        );
+        return;
+    }
+    let derived = dirs::data_local_dir().expect("dirs reports no data folder");
+    assert_eq!(
+        derived, data,
+        "dirs did not take the data folder from XDG_DATA_HOME"
+    );
+    assert!(
+        derived.starts_with(&process_home),
+        "{} is not under the home {}",
+        derived.display(),
+        process_home.display()
+    );
+    assert_ne!(
+        derived,
+        process_home.join(".local/share"),
+        "the data folder is the default one"
+    );
+    let snapshot = capture_native(None, None).unwrap().snapshot();
+    for home in [account_home().unwrap(), process_home] {
+        assert_client_records_are_protected(&snapshot, &home.join(".local/share"));
+        assert_client_records_are_protected(&snapshot, &home.join(".b63-xdg-data"));
     }
 }
 
