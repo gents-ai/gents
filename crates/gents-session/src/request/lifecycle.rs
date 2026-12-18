@@ -36,7 +36,8 @@ pub mod backend_wait;
 pub mod presentation_origin;
 #[cfg(feature = "embedded-node")]
 pub(crate) use backend_wait::repark_expired_resume;
-pub(crate) use backend_wait::{fresh_healthy, wake_backend_allowed, WaitKind};
+pub use backend_wait::WaitKind;
+pub(crate) use backend_wait::{fresh_healthy, wake_backend_allowed, wake_ready};
 mod background_wake_recovery;
 pub use background_wake_recovery::{
     background_wake_next_retry_at, background_wake_retry_delay, load_background_wake_retry,

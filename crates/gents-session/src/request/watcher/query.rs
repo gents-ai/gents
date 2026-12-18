@@ -83,8 +83,11 @@ struct AgentRead {
     backend_waits: Vec<(String, BackendWait)>,
 }
 
-/// A parked request's `(retry_at, wait_started_at)`.
-type BackendWait = (Option<String>, Option<String>);
+struct BackendWait {
+    retry_at: Option<String>,
+    wait_started_at: Option<String>,
+    wait_kind: crate::request::lifecycle::WaitKind,
+}
 
 impl PendingRequestScan {
     pub fn needs_rescan(&self) -> bool {
@@ -488,7 +491,7 @@ impl DefraWatcher {
         &self,
         row: &AgentRequestRow,
         all_rows: &[AgentRequestRow],
-        wait_metadata: &RapidHashMap<String, (Option<String>, Option<String>)>,
+        wait_metadata: &RapidHashMap<String, BackendWait>,
         now: chrono::DateTime<chrono::Utc>,
         health_cache: &mut RapidHashMap<String, Option<chrono::DateTime<chrono::Utc>>>,
         next_wait_ms: &mut u64,
@@ -501,13 +504,13 @@ impl DefraWatcher {
         let Some(doc) = row.doc_id.as_deref() else {
             return false;
         };
-        let Some((retry, started)) = wait_metadata.get(doc) else {
+        let Some(wait) = wait_metadata.get(doc) else {
             return false;
         };
         let (Some(deadline), Some(retry), Some(started), Some(backend_id)) = (
             parse_time(row.deadline.as_deref()),
-            parse_time(retry.as_deref()),
-            parse_time(started.as_deref()),
+            parse_time(wait.retry_at.as_deref()),
+            parse_time(wait.wait_started_at.as_deref()),
             row.backend_id.as_deref().filter(|id| !id.is_empty()),
         ) else {
             return false;
@@ -535,19 +538,30 @@ impl DefraWatcher {
         if other_active_in_session {
             return false;
         }
-        if retry <= now {
+        let due = retry <= now;
+        if crate::request::lifecycle::wake_ready(wait.wait_kind, false, due, false, false) {
             return true;
+        }
+        if !crate::request::lifecycle::wake_ready(wait.wait_kind, false, due, true, true) {
+            return false;
         }
         let observed = self
             .cached_healthy_observed_at(backend_id, health_cache)
             .await;
-        crate::request::lifecycle::fresh_healthy(started, now, observed)
+        let fresh_healthy = crate::request::lifecycle::fresh_healthy(started, now, observed);
+        crate::request::lifecycle::wake_ready(
+            wait.wait_kind,
+            false,
+            due,
+            fresh_healthy,
+            observed.is_some(),
+        )
     }
 
     async fn pending_and_due_doc_ids(
         &self,
         observed: &[AgentRequestRow],
-        wait_metadata: &RapidHashMap<String, (Option<String>, Option<String>)>,
+        wait_metadata: &RapidHashMap<String, BackendWait>,
         now: chrono::DateTime<chrono::Utc>,
         health_cache: &mut RapidHashMap<String, Option<chrono::DateTime<chrono::Utc>>>,
     ) -> Vec<String> {
@@ -581,7 +595,7 @@ impl DefraWatcher {
     async fn due_parked_rows(
         &self,
         rows: &[AgentRequestRow],
-        wait_metadata: &RapidHashMap<String, (Option<String>, Option<String>)>,
+        wait_metadata: &RapidHashMap<String, BackendWait>,
         now: chrono::DateTime<chrono::Utc>,
         health_cache: &mut RapidHashMap<String, Option<chrono::DateTime<chrono::Utc>>>,
     ) -> Vec<AgentRequestRow> {
@@ -901,7 +915,7 @@ impl DefraWatcher {
 async fn load_backend_waits(
     access: &gents_store::config_client::ConfigAccess,
     rows: &[AgentRequestRow],
-) -> anyhow::Result<Vec<(String, (Option<String>, Option<String>))>> {
+) -> anyhow::Result<Vec<(String, BackendWait)>> {
     let parked_ids: Vec<_> = rows
         .iter()
         .filter(|row| row.lifecycle_state == Some(RequestLifecycleState::WaitingForBackend))
@@ -914,7 +928,7 @@ async fn load_backend_waits(
     let ids = parked_ids.join(", ");
     let response = access
         .execute(&format!(
-            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _in: [{ids}] }} }}) {{ request_doc_id retry_at wait_started_at }} }}"#
+            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _in: [{ids}] }} }}) {{ request_doc_id retry_at wait_started_at wait_kind }} }}"#
         ))
         .await?;
     let string = |row: &serde_json::Value, name: &str| {
@@ -928,9 +942,16 @@ async fn load_backend_waits(
         .ok_or_else(|| anyhow::anyhow!("backend wait metadata query omitted rows"))?
         .iter()
         .filter_map(|row| {
+            let wait_kind = crate::request::lifecycle::WaitKind::from_persisted(
+                row.get("wait_kind").and_then(serde_json::Value::as_str),
+            );
             Some((
                 string(row, "request_doc_id")?,
-                (string(row, "retry_at"), string(row, "wait_started_at")),
+                BackendWait {
+                    retry_at: string(row, "retry_at"),
+                    wait_started_at: string(row, "wait_started_at"),
+                    wait_kind,
+                },
             ))
         })
         .collect())

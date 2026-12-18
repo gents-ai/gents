@@ -78,10 +78,33 @@ inductive Action where
 /-- Why an execution parked in `WaitingForBackend`. An ordinary backend outage
 stays bound to the claimed backend (`RequestResumeAdmission.claimValid`); a
 configuration pause allows resuming on the Agent's current reconciled backend
-once a valid configuration is restored. -/
+once a valid configuration is restored; a transient store failure (timeout,
+caller abandonment, or contention) stays bound to the claimed backend and wakes
+only when its exponential backoff is due so an unrelated provider health probe
+cannot bypass store backoff. -/
 inductive WaitKind where
   | backend
   | configuration
+  | store
+  deriving DecidableEq, Repr
+
+/-- Why a non-completing, non-interrupted owned request execution stopped. -/
+inductive OwnedWorkFailure where
+  | backendUnavailable
+  | configurationUnavailable
+  | transientStore
+  | permanent
+  deriving DecidableEq, Repr
+
+/-- How the agent daemon settles a non-completing, non-interrupted owned request
+execution. -/
+inductive OwnedWorkAction where
+  | ownershipLost
+  | drainFailed
+  | parkBackend
+  | parkConfiguration
+  | parkStore
+  | fail
   deriving DecidableEq, Repr
 
 /-- Decision owner for an in-flight request's configuration selection before a
@@ -126,8 +149,53 @@ def decide
 equality with the previously bound backend is `sameBackend`. -/
 def wakeBackendAllowed (kind : WaitKind) (sameBackend : Bool) : Bool :=
   match kind with
-  | .backend => sameBackend
+  | .backend | .store => sameBackend
   | .configuration => true
+
+/-- Whether a parked request of `kind` is ready to wake, given whether this
+check runs at claim time (`atClaim = true`, against the reconciled target
+backend) or during the watcher scan (`atClaim = false`, against the previously
+bound backend), whether its exponential backoff (`retry_at`) is due, whether a
+backend health observation newer than `wait_started_at` arrived
+(`freshHealthy`), and whether any healthy observation for the backend exists
+(`healthyPresent`). A `store` wait wakes only when its backoff is due so an
+unrelated provider health probe cannot bypass store backoff. A `configuration`
+wait wakes on a stale `healthyPresent` only at claim time so a configuration
+pause on an already-healthy backend cannot spin in a tight watcher wake/re-park
+loop. -/
+def wakeReady (kind : WaitKind) (atClaim due freshHealthy healthyPresent : Bool) : Bool :=
+  match kind with
+  | .backend => due || freshHealthy
+  | .configuration => due || freshHealthy || (atClaim && healthyPresent)
+  | .store => due
+
+/-- When an already-parked request parks again, an earlier `configuration` wait
+remains sticky so resume admission (`RequestResumeAdmission.claimValid`) still
+permits the reconciled backend that replaced the original claim's backend.
+Otherwise the new park reason governs wake timing. -/
+def mergeWaitKind (previousWasConfiguration : Bool) (next : WaitKind) : WaitKind :=
+  if previousWasConfiguration then .configuration else next
+
+/-- Decides how the agent daemon settles a non-completing, non-interrupted
+owned request execution. A shutdown drain failure leaves durable recovery to the
+lease; lost execution ownership never overwrites the revoking owner's terminal;
+transient backend, configuration, or store failures park the request in
+`WaitingForBackend` so it resumes from durable state rather than failing; only a
+permanent failure ends the request. -/
+def ownedWorkFailureAction
+    (shutdownDrainFailed : Bool)
+    (ownershipLost : Bool)
+    (failure : OwnedWorkFailure) : OwnedWorkAction :=
+  if shutdownDrainFailed then
+    .drainFailed
+  else if ownershipLost then
+    .ownershipLost
+  else
+    match failure with
+    | .backendUnavailable => .parkBackend
+    | .configurationUnavailable => .parkConfiguration
+    | .transientStore => .parkStore
+    | .permanent => .fail
 
 /-- Revoking any retained non-inference document always pauses rather than
 refreshing the inference selection underneath an unchanged preamble, toolset,
@@ -233,5 +301,53 @@ theorem backend_wait_requires_same_backend (sameBackend : Bool) :
 /-- Configuration pauses may resume on the Agent's current reconciled backend. -/
 theorem configuration_wait_allows_reconciled_backend (sameBackend : Bool) :
     wakeBackendAllowed .configuration sameBackend = true := rfl
+
+/-- Store-pressure pauses remain fenced to their claimed backend. -/
+theorem store_wait_requires_same_backend (sameBackend : Bool) :
+    wakeBackendAllowed .store sameBackend = sameBackend := rfl
+
+/-- Store-pressure pauses wake only when their exponential backoff is due. -/
+theorem store_wait_wakes_only_when_due (atClaim due freshHealthy healthyPresent : Bool) :
+    wakeReady .store atClaim due freshHealthy healthyPresent = due := rfl
+
+/-- Every wait kind wakes once its exponential backoff is due. -/
+theorem due_always_wakes (kind : WaitKind) (atClaim freshHealthy healthyPresent : Bool) :
+    wakeReady kind atClaim true freshHealthy healthyPresent = true := by
+  cases kind <;> rfl
+
+/-- The watcher scan does not wake a configuration pause on a stale healthy
+observation of the already-bound backend. -/
+theorem configuration_watcher_ignores_stale_health :
+    wakeReady .configuration false false false true = false := rfl
+
+/-- At claim time, a configuration pause may wake on a healthy reconciled backend. -/
+theorem configuration_claim_wakes_on_healthy_target :
+    wakeReady .configuration true false false true = true := rfl
+
+/-- An earlier configuration wait remains sticky across re-parking. -/
+theorem configuration_wait_is_sticky (next : WaitKind) :
+    mergeWaitKind true next = .configuration := rfl
+
+/-- Without an earlier configuration wait, re-parking adopts the new wait kind. -/
+theorem non_configuration_wait_keeps_next_kind (next : WaitKind) :
+    mergeWaitKind false next = next := rfl
+
+/-- A transient store failure never marks an owned request failed. -/
+theorem transient_store_failure_never_fails_owned_work
+    (shutdownDrainFailed ownershipLost : Bool) :
+    ownedWorkFailureAction shutdownDrainFailed ownershipLost .transientStore ≠ .fail := by
+  cases shutdownDrainFailed <;> cases ownershipLost <;> decide
+
+/-- A live owned execution meeting a transient store failure parks in a store wait. -/
+theorem transient_store_failure_parks_owned_work_for_store :
+    ownedWorkFailureAction false false .transientStore = .parkStore := rfl
+
+/-- Only a permanent failure while the execution still owns its lease ends the request. -/
+theorem only_permanent_failure_ends_owned_work
+    (shutdownDrainFailed ownershipLost : Bool) (failure : OwnedWorkFailure) :
+    ownedWorkFailureAction shutdownDrainFailed ownershipLost failure = .fail ↔
+      shutdownDrainFailed = false ∧ ownershipLost = false ∧ failure = .permanent := by
+  cases shutdownDrainFailed <;> cases ownershipLost <;> cases failure <;>
+    simp [ownedWorkFailureAction]
 
 end RuntimeReconcile.InFlightSelection
