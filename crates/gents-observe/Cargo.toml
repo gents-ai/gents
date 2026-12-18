@@ -8,11 +8,13 @@ description = "Run timelines, trace export and file inventory for Gents"
 autotests = false
 
 [features]
-default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime"]
+default = ["embedded-node", "http-server"]
+embedded-node = ["dep:defra-node", "gents-store/embedded-node", "gents-documents/embedded-node", "gents-inference/embedded-node", "gents-session/embedded-node"]
+http-server = ["embedded-node", "defra-node/http", "dep:axum", "dep:defra-http", "gents-store/http-server"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript", "gents-session/typescript"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e", "gents-session/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard", "gents-session/test-home-guard"]
-test-fixtures = ["test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures", "gents-session/test-fixtures"]
+test-fixtures = ["http-server", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures", "gents-session/test-fixtures"]
 
 [dependencies]
 nuclei.workspace = true
@@ -22,25 +24,26 @@ net.workspace = true
 url.workspace = true
 blake3 = "1"
 ts-rs = { version = "10.1", optional = true, default-features = false, features = ["serde-compat", "chrono-impl", "no-serde-warnings"] }
-gents-store.workspace = true
-gents-documents.workspace = true
-gents-inference.workspace = true
-gents-session.workspace = true
+gents-store = { path = "../gents-store", default-features = false }
+gents-documents = { path = "../gents-documents", default-features = false }
+gents-inference = { path = "../gents-inference", default-features = false }
+gents-session = { path = "../gents-session", default-features = false }
+gents-fs-runner = { path = "../gents-fs-runner" }
 acp.workspace = true
 async-trait = "0.1"
 db.workspace = true
 defra-core.workspace = true
-defra-http.workspace = true
+defra-http = { workspace = true, optional = true }
 schema.workspace = true
 rapidhash = { workspace = true }
 anyhow.workspace = true
-axum.workspace = true
+axum = { workspace = true, optional = true }
 base64.workspace = true
 bs58 = "0.5"
 chrono.workspace = true
 gents-loop.workspace = true
 gents-protocol.workspace = true
-defra-node.workspace = true
+defra-node = { workspace = true, optional = true }
 identity.workspace = true
 query.workspace = true
 serde.workspace = true

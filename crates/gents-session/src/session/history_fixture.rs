@@ -1,5 +1,5 @@
 use super::*;
-use gents_inference::llm::message::{Text, ToolResult, ToolResultContent, UserContent};
+use gents_protocol::message::{Text, ToolResult, ToolResultContent, UserContent};
 
 /// One transcript message the fixture imports: a user text, or a tool result
 /// when `tool_call` names the tool call's document and call id.

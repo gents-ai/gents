@@ -436,11 +436,24 @@ async fn drive_redrive(
     let source = rows(&access, &format!(r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{}" }} }}) {{ _docID request_id lifecycle_state created_at }} }}"#,
         escape_graphql_string(&failed_wake)), "AgentRequest").await;
     assert_eq!(source.len(), 1);
+    let source_doc_id = source[0]["_docID"].as_str().unwrap();
+    gents_session::test_support::seed_wake_notification_message(
+        &access,
+        did,
+        admission.tool.actor(),
+        session,
+        Some(admission.requester_identity.did()),
+        source_doc_id,
+        &failed_wake,
+        2,
+        "2026-07-15T00:00:00Z",
+    )
+    .await;
     gents_session::request::retry_budget::write_pin(
         node.clone(),
         admission.runtime.clone(),
         did,
-        source[0]["_docID"].as_str().unwrap(),
+        source_doc_id,
         max_retries,
     )
     .await

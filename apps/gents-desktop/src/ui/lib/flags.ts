@@ -107,6 +107,17 @@ export const FLAGS = [
     removeWhen: "The list ships to everyone or is removed.",
     restart: false,
   },
+  {
+    id: "review-changes",
+    name: "Review agent changes",
+    description:
+      "Lists the files a chat's agents changed that you haven't reviewed, to keep or undo each one.",
+    default: false,
+    owner: "ChrisBQu",
+    removeBy: "2027-03-01",
+    removeWhen: "Reviewing agent changes ships to everyone or is removed.",
+    restart: false,
+  },
 ] as const satisfies readonly Flag[];
 
 export type FlagId = (typeof FLAGS)[number]["id"];

@@ -43,7 +43,7 @@ pub(super) fn spawn_server_with_args_and_env(
     cmd.envs(environment.iter().map(|(key, value)| (*key, value)));
     cmd.env("GENTS_OPENAI_CHAT_COMPLETIONS", "1");
     cmd.stdout(file).stderr(errfile).kill_on_drop(true);
-    gents_session::exec::native_spawn::spawn_nuclei(&mut cmd).context("spawning pack server")
+    gents_store::native_spawn::spawn_nuclei(&mut cmd).context("spawning pack server")
 }
 
 pub(super) async fn wait_runtime_ready(

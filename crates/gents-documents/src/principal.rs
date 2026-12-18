@@ -1,7 +1,9 @@
 use anyhow::Result;
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "embedded-node")]
 use super::serde_helpers::first_row_with_doc_id;
 
 /// DefraDB DID identity for the runtime node. One active instance is an
@@ -84,6 +86,7 @@ impl DefaultAgentSelection {
 
 /// The Node's default Agent as the reader behind `node` sees its selection
 /// document; the runtime reads it through its `runtime_reader` relation.
+#[cfg(feature = "embedded-node")]
 pub async fn load_default_agent_did(node: &EmbeddedNode, node_did: &str) -> Result<Option<String>> {
     let rendered = {
         use gents_protocol::document_query::{
@@ -129,12 +132,14 @@ fn selected_default(data: Option<&serde_json::Value>) -> Option<String> {
         .map(str::to_owned)
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_node(node: &EmbeddedNode, node_did: &str) -> Result<Option<Node>> {
     Ok(load_node_record(node, node_did)
         .await?
         .map(|(_, principal)| principal))
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn load_node_record(
     node: &EmbeddedNode,
     node_did: &str,

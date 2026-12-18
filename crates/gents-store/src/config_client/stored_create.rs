@@ -1,5 +1,6 @@
 use gents_protocol::request_admission::AgentRequestCreate;
 
+#[cfg(feature = "embedded-node")]
 use super::user_write::{Carried, Scope, Verdict};
 use super::{ClientSigningCapability, ConfigClientError, DelegationError, RequestBoundAudience};
 
@@ -205,6 +206,7 @@ impl StoredCreateCommands {
     /// `verdict` of `Identity.UserDelegation.admit`. The credentials are
     /// covered by the command's verified signature, so attached ones are
     /// bound.
+    #[cfg(feature = "embedded-node")]
     pub(crate) fn judge(
         &self,
         node: &defra_node::Node,
@@ -240,6 +242,7 @@ impl StoredCreateCommands {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 fn worse(left: Verdict, right: Verdict) -> Verdict {
     match (left, right) {
         (Verdict::Refused, _) | (_, Verdict::Refused) => Verdict::Refused,
@@ -256,6 +259,7 @@ fn worse(left: Verdict, right: Verdict) -> Verdict {
 /// identity and the digest of `command`; it offers no way to ask before the
 /// write, so the runtime asks the same of the token here and DefraDB asks
 /// again when it sends.
+#[cfg(feature = "embedded-node")]
 fn judge_one<F>(
     command: &vera_delegation::PolicyCommand<'_>,
     token: &str,
@@ -310,6 +314,7 @@ impl super::ConfigAccess {
     ) -> Result<Option<RequestBoundAudience>, ConfigClientError> {
         match self {
             Self::Graphql(endpoint) => endpoint.request_bound_audience().await,
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => match &local.client_endpoint {
                 Some(endpoint) => endpoint.request_bound_audience().await,
                 None => match crate::local::document_acp::provider_of(&local.node) {
@@ -338,6 +343,7 @@ impl super::ConfigAccess {
     pub async fn home_now(&self) -> chrono::DateTime<chrono::Utc> {
         let endpoint = match self {
             Self::Graphql(endpoint) => Some(endpoint),
+            #[cfg(feature = "embedded-node")]
             Self::Local(local) => local.client_endpoint.as_ref(),
         };
         match endpoint {

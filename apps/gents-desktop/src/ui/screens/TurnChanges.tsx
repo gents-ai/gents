@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "@gents/ui/lib/utils";
 import { useDock } from "@/app/workspace";
+import { useFlag } from "@/preferences";
 import { CARD_FILES } from "@/lib/rowHeights";
 import type { SessionScope } from "../../lib/recordedFiles";
 import {
@@ -105,6 +106,7 @@ export function TurnChanges({
   files: readonly ChangedFile[];
 }) {
   const { openSurface } = useDock();
+  const reviewing = useFlag("review-changes");
   const chosen = useChosenPath(scope, turn);
   const listed = files.slice(0, SHOWN);
   const nets = files.map(netCounts);
@@ -127,7 +129,7 @@ export function TurnChanges({
       data-testid="turn-changes"
     >
       <header className="flex items-center justify-between gap-2 px-3 py-1 text-xs text-muted-foreground">
-        <span className="min-w-0 truncate">
+        <span className="min-w-0 flex-1 truncate">
           {files.length} {files.length === 1 ? "file" : "files"} changed
           {within && <span title={within}> in {shortFolder(within)}</span>}
         </span>
@@ -140,6 +142,18 @@ export function TurnChanges({
           </span>
         ) : (
           total && <Counts {...total} />
+        )}
+        {reviewing && (
+          <button
+            type="button"
+            onClick={() => {
+              changesView.review(scope);
+              openSurface("changes");
+            }}
+            className="shrink-0 text-foreground underline-offset-2 outline-none hover:underline focus-visible:underline"
+          >
+            Review
+          </button>
         )}
       </header>
       <ul>

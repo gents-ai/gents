@@ -39,7 +39,6 @@ pub async fn set_default_agent_on(
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
-#[cfg(any(test, feature = "test-fixtures"))]
 pub async fn apply_config_components(
     access: &ConfigAccess,
     document: &gents_documents::NodeExportConfig,
@@ -49,7 +48,11 @@ pub async fn apply_config_components(
         .transact_write("desktop.config.components", |txn| {
             let plan = &plan;
             let owner = &owner;
-            Box::pin(async move { apply_config_components_in_txn(txn, owner, plan).await })
+            Box::pin(async move {
+                apply_config_components_in_txn(txn, owner, plan)
+                    .await
+                    .map(|_| ())
+            })
         })
         .await
 }
@@ -71,7 +74,11 @@ pub async fn apply_config_components_on(
         .transact_write("desktop.config.components", |txn| {
             let plan = &plan;
             let owner = &owner;
-            Box::pin(async move { apply_config_components_in_txn(txn, owner, plan).await })
+            Box::pin(async move {
+                apply_config_components_in_txn(txn, owner, plan)
+                    .await
+                    .map(|_| ())
+            })
         })
         .await
 }
@@ -80,7 +87,7 @@ pub async fn apply_config_components_with_publication_on(
     access: &ConfigAccess,
     document: &gents_documents::NodeExportConfig,
     observer: std::sync::Arc<dyn gents_store::config_client::AgentPublicationObserver>,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     let (owner, plan) = config_components_plan(document)?;
     access
         .transact_write_with_agent_publication("desktop.config.components", observer, |txn| {
@@ -95,12 +102,12 @@ async fn apply_config_components_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     owner: &str,
     plan: &DesiredStateApplyPlan,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     gents_documents::read_desired_state_record_in_txn(txn, Collection::Node, owner, owner)
         .await?
         .context("component apply requires an existing node")?;
     let mut plan = plan.clone();
-    operations::admit_plan_in_txn(txn, &mut plan)
+    let warnings = operations::admit_plan_in_txn(txn, &mut plan)
         .await
         .map_err(|failure| {
             let document = failure.document();
@@ -112,7 +119,7 @@ async fn apply_config_components_in_txn(
         &gents_inference::resolved::ProviderProfilePolicy,
     )
     .await?;
-    Ok(())
+    Ok(warnings)
 }
 
 fn config_components_plan(

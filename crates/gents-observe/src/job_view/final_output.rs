@@ -8,7 +8,7 @@ use gents_protocol::output::{
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 
-use gents_inference::llm::message::{AssistantContent, Message, Text};
+use gents_protocol::message::{AssistantContent, Message, Text};
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::TxnCanonicalReader;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};

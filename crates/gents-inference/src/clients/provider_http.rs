@@ -1,8 +1,10 @@
 use std::future::Future;
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
 use bytes::Bytes;
 use chrono::Utc;
+#[cfg(feature = "embedded-node")]
 use gents_loop::account_usage::UsageSource;
 use gents_loop::provider::http::{
     self as http_client, HeaderMap, Request, Response, StreamingResponse, Transport,
@@ -11,6 +13,7 @@ use gents_loop::provider_limit::ProviderLimitHeaders;
 use net::http::Client as HttpClient;
 use net::http::StatusCode;
 
+#[cfg(feature = "embedded-node")]
 use crate::usage_observation::UsageReporter;
 
 /// The `net::http` transport every provider client ends in. A refused response
@@ -19,6 +22,7 @@ use crate::usage_observation::UsageReporter;
 #[derive(Clone, Debug)]
 pub struct ProviderHttpClient {
     inner: HttpClient,
+    #[cfg(feature = "embedded-node")]
     usage: Option<Arc<UsageReporter>>,
 }
 
@@ -39,14 +43,17 @@ impl Default for ProviderHttpClient {
 /// connection. Dropping connections idle for less than that makes a call after
 /// a pause open a fresh one; hosted providers keep connections longer, and a
 /// fresh connection costs them one handshake.
+#[cfg(feature = "provider-clients")]
 const POOL_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
 
 impl ProviderHttpClient {
     /// Credentials are scoped to their configured provider destination.
+    #[cfg(feature = "provider-clients")]
     pub(crate) fn credential_client() -> Result<HttpClient, net::Error> {
         Self::credential_client_with_idle_timeout(POOL_IDLE_TIMEOUT)
     }
 
+    #[cfg(feature = "provider-clients")]
     pub(crate) fn credential_client_with_idle_timeout(
         idle_timeout: std::time::Duration,
     ) -> Result<HttpClient, net::Error> {
@@ -57,9 +64,14 @@ impl ProviderHttpClient {
     }
 
     pub fn new(inner: HttpClient) -> Self {
-        Self { inner, usage: None }
+        Self {
+            inner,
+            #[cfg(feature = "embedded-node")]
+            usage: None,
+        }
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(crate) fn with_usage(inner: HttpClient, reporter: Arc<UsageReporter>) -> Self {
         Self {
             inner,
@@ -119,6 +131,7 @@ fn instance_error(error: net::Error) -> http_client::Error {
     http_client::Error::Instance(Box::new(RedactedNetError(error)))
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) fn observe(
     usage: &Option<Arc<UsageReporter>>,
     headers: &HeaderMap,
@@ -156,16 +169,19 @@ impl Transport for ProviderHttpClient {
             .request(parts.method, parts.uri.to_string())
             .headers(parts.headers)
             .body(body);
+        #[cfg(feature = "embedded-node")]
         let usage = self.usage.clone();
         async move {
             let response = request.send().await.map_err(instance_error)?;
             let status = response.status();
             if !status.is_success() {
                 let headers = response.headers().clone();
+                #[cfg(feature = "embedded-node")]
                 observe(&usage, &headers, UsageSource::Error);
                 let body = response.text().await.unwrap_or_default();
                 return Err(rejected_response_error(status, &headers, &body));
             }
+            #[cfg(feature = "embedded-node")]
             observe(&usage, response.headers(), UsageSource::Header);
             let mut builder = Response::builder()
                 .status(status)

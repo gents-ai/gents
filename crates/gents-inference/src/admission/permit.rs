@@ -145,6 +145,10 @@ impl AdmissionPermit {
             None,
             CachedInputTokensObservation::NotAvailable,
         ));
+        let wire = self
+            .provider_activity
+            .as_ref()
+            .map(|activity| activity.wire_diagnostics());
         if let Err(error) = persist_existing_call_terminal(
             self.node.clone(),
             &self.call,
@@ -155,6 +159,7 @@ impl AdmissionPermit {
             terminal.usage,
             terminal.cached_input_tokens,
             self.first_token_at.as_deref(),
+            wire.as_ref(),
         )
         .await
         {
@@ -273,6 +278,10 @@ impl Drop for AdmissionPermit {
         let call = self.call.clone();
         let doc_id = self.doc_id.clone();
         let first_token_at = self.first_token_at.take();
+        let wire = self
+            .provider_activity
+            .as_ref()
+            .map(|activity| activity.wire_diagnostics());
         let charged_usage = terminal.usage;
         // Drop must never block a Tokio runtime thread.
         self.runtime.spawn(async move {
@@ -286,6 +295,7 @@ impl Drop for AdmissionPermit {
                 terminal.usage,
                 terminal.cached_input_tokens,
                 first_token_at.as_deref(),
+                wire.as_ref(),
             )
             .await
             {

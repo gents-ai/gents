@@ -1,12 +1,14 @@
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "embedded-node")]
 use futures::FutureExt as _;
 use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
 use sha2::{Digest as _, Sha256};
 
-use crate::local::backend_protection::{refuse_lineage, BackendProtectionError};
 use crate::local::home::{default_data_dir, keys_dir, read_init_config, HomeError};
-use crate::local::storage_backend::{incompatible_store, incompatible_store_kind};
+#[cfg(feature = "embedded-node")]
+use crate::local::storage_backend::incompatible_store;
+use crate::local::storage_backend::incompatible_store_kind;
 use crate::local::store_key::{home_key_file, StoreKeyError};
 
 /// Written by a node that opened and validated its store with this build's
@@ -35,6 +37,7 @@ pub enum StoreCompatibilityError {
     Home(#[from] HomeError),
     #[error(fmt = gents_protocol::error_chain::held)]
     Key(#[from] StoreKeyError),
+    #[cfg(feature = "embedded-node")]
     #[error("opening a copy of {} to check it", path.display())]
     Open {
         path: PathBuf,
@@ -166,16 +169,28 @@ pub async fn check_home_store(home: &Path) -> Result<StoreCompatibility, StoreCo
         let path = path.to_path_buf();
         move |source| StoreCompatibilityError::Io { path, source }
     };
-    match refuse_lineage(&data, false) {
-        Ok(()) => {}
-        Err(BackendProtectionError::Io(source)) => return Err(io(&data)(source)),
-        Err(refusal) => {
-            return incompatible_store(&refusal, &data)
-                .map(StoreCompatibility::Refused)
-                .ok_or_else(|| StoreCompatibilityError::Check {
-                    path: data,
-                    source: Box::new(refusal),
-                })
+    {
+        use crate::local::store_migration::{
+            inspect_store_disposition, OpenDisposition, StoreMigrationError, LINEAGE_VERSION,
+        };
+        match inspect_store_disposition(&data, LINEAGE_VERSION, false, false) {
+            Ok(OpenDisposition::Open) => {}
+            Ok(OpenDisposition::RefuseOlder | OpenDisposition::Migrate) => {
+                return Ok(refused(IncompatibleStoreKind::UnknownLineage, data));
+            }
+            Ok(OpenDisposition::RefuseNewer) => {
+                return Ok(refused(IncompatibleStoreKind::ForeignVersion, data));
+            }
+            Ok(OpenDisposition::RefuseCorrupt) => {
+                return Ok(refused(IncompatibleStoreKind::UnsupportedOrCorrupt, data));
+            }
+            Err(StoreMigrationError::Io(source))
+            | Err(StoreMigrationError::ReadManifest { source, .. }) => {
+                return Err(io(&data)(source))
+            }
+            Err(_) => {
+                return Ok(refused(IncompatibleStoreKind::UnsupportedOrCorrupt, data));
+            }
         }
     }
     let ids = crate::local::document_acp::recorded_policy_ids(&data).map_err(|error| {
@@ -202,15 +217,24 @@ pub async fn check_home_store(home: &Path) -> Result<StoreCompatibility, StoreCo
             }
         }
     };
-    Ok(match check_copy(&data, &key, ids).await? {
-        None => StoreCompatibility::Compatible,
-        Some(kind) => refused(kind, data),
-    })
+    #[cfg(feature = "embedded-node")]
+    {
+        Ok(match check_copy(&data, &key, ids).await? {
+            None => StoreCompatibility::Compatible,
+            Some(kind) => refused(kind, data),
+        })
+    }
+    #[cfg(not(feature = "embedded-node"))]
+    {
+        let _ = key;
+        Ok(StoreCompatibility::Compatible)
+    }
 }
 
 /// Opens a copy of the store at `data`, taken outside its home, and asks the
 /// owners of the collection bindings and the schema whether this build can
 /// open it. The store itself is never opened.
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn check_copy(
     data: &Path,
     key: &crate::local::store_key::StoreKey,
@@ -263,7 +287,7 @@ pub(crate) async fn check_copy(
             let verdict = match crate::local::backend_protection::validate_policy_binding(&node, ids)
                 .await
             {
-                Err(BackendProtectionError::InvalidBinding) => {
+                Err(crate::local::backend_protection::BackendProtectionError::InvalidBinding) => {
                     Ok(Some(IncompatibleStoreKind::OtherVersionSchema))
                 }
                 Err(error) => Err(StoreCompatibilityError::Check {
@@ -340,6 +364,7 @@ fn insecure_key_file(home: &Path) -> Result<Option<PathBuf>, StoreCompatibilityE
 
 /// `skipped` is the embedded Vera node's directory: the copy is opened to
 /// read collection bindings and schema only, which never reach it.
+#[cfg(feature = "embedded-node")]
 fn copy_tree(from: &Path, to: &Path, skipped: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {

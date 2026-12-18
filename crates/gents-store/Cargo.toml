@@ -7,19 +7,22 @@ repository.workspace = true
 description = "DefraDB access, identity and schema owners for Gents"
 
 [features]
-default = ["defra-node/native", "defra-node/http"]
-p2p = ["defra-node/p2p", "dep:defra-p2p-adapter", "dep:p2p"]
-typescript = ["gents-protocol/typescript"]
+default = ["embedded-node", "http-server"]
+embedded-node = ["dep:defra-node", "defra-node/native", "dep:workers"]
+http-server = ["embedded-node", "defra-node/http", "dep:defra-http", "dep:axum", "dep:hyper"]
+p2p = ["embedded-node", "defra-node/p2p", "dep:defra-p2p-adapter", "dep:p2p"]
+typescript = ["dep:ts-rs", "gents-protocol/typescript"]
 # Carries the single-validator Vera node a home may decide document access
 # through. It runs on a runtime of its own; see AGENTS.md.
-vera = ["defra-node/embedded-vera", "dep:commonware-codec", "dep:vera", "dep:vera-embedded", "dep:vera-node"]
+vera = ["http-server", "defra-node/embedded-vera", "dep:commonware-codec", "dep:vera", "dep:vera-embedded", "dep:vera-node"]
 live-e2e = []
 test-home-guard = []
-test-fixtures = ["test-home-guard", "gents-fs-runner/test-fixtures", "gents-protocol/test-fixtures"]
+test-fixtures = ["http-server", "test-home-guard", "gents-fs-runner/test-fixtures", "gents-protocol/test-fixtures"]
 
 [dependencies]
-ts-rs = { version = "10.1", default-features = false, features = ["serde-compat", "no-serde-warnings"] }
+ts-rs = { version = "10.1", optional = true, default-features = false, features = ["serde-compat", "no-serde-warnings"] }
 acp.workspace = true
+aes-gcm = "0.11"
 schema.workspace = true
 storage.workspace = true
 db.workspace = true
@@ -27,7 +30,7 @@ document.workspace = true
 rapidhash = { workspace = true }
 anyhow.workspace = true
 async-tungstenite.workspace = true
-axum.workspace = true
+axum = { workspace = true, optional = true }
 async-stream = "0.3"
 async-trait = "0.1"
 base64.workspace = true
@@ -37,22 +40,21 @@ crdt.workspace = true
 crypto.workspace = true
 cursor.workspace = true
 defra-core.workspace = true
-defra-http.workspace = true
+defra-http = { workspace = true, optional = true }
 defra-p2p-adapter = { workspace = true, optional = true }
 p2p = { workspace = true, optional = true }
 gents-fs-runner = { path = "../gents-fs-runner" }
 gents-protocol.workspace = true
 gents-schemas.workspace = true
-defra-node.workspace = true
+defra-node = { workspace = true, optional = true }
 dirs.workspace = true
 edge.workspace = true
 events.workspace = true
 futures = "0.3"
 http.workspace = true
-hyper.workspace = true
+hyper = { workspace = true, optional = true }
 net.workspace = true
 nuclei.workspace = true
-tower-service.workspace = true
 url.workspace = true
 eventsource-stream = "0.2.3"
 lens.workspace = true
@@ -64,15 +66,14 @@ regolith = "0.2.5"
 serde.workspace = true
 serde_json.workspace = true
 regex = "1"
-sha2.workspace = true
+sha2 = "0.11"
 hmac.workspace = true
 hkdf.workspace = true
 zeroize.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
 uuid.workspace = true
-workers.workspace = true
+workers = { workspace = true, optional = true }
 vera-crypto.workspace = true
 vera-delegation.workspace = true
 hex = "0.4"
@@ -90,9 +91,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
 
 [dev-dependencies]
-defra-node = { workspace = true, features = ["http"] }
+defra-node = { workspace = true, features = ["http", "wasmtime-runtime"] }
 gents-claude = { workspace = true, features = ["transport"] }
 gents-store = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
+tracing-subscriber.workspace = true

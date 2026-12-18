@@ -20,22 +20,32 @@
 //! refusal is the apply's `CommittedRelationshipsIncomplete` error with the
 //! documents committed.
 
+#[cfg(feature = "embedded-node")]
 use crate::node_scope::ContextCalls as _;
 
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use serde_json::Value;
 
 use super::apply_txn::TxnBackend;
+#[cfg(feature = "embedded-node")]
 use super::execute::native_relationship_error;
+#[cfg(feature = "embedded-node")]
 use super::native::execute_owned_native;
+#[cfg(feature = "http-server")]
 use super::transact::{expect_committed, transact_with_starter, TransactionMode};
+#[cfg(feature = "http-server")]
 use super::transact_entry::TransactionStarter;
-use super::{ConfigAccess, ConfigApplyTxn, ConfigClientError, Result};
+#[cfg(feature = "http-server")]
+use super::ConfigAccess;
+use super::{ConfigApplyTxn, ConfigClientError, Result};
 use crate::config_client::pairing_reader::reader_relation;
+#[cfg(feature = "http-server")]
 use crate::config_client::write_telemetry::WriteBackend;
 use crate::config_client::ConfigRelationshipGrant;
+#[cfg(feature = "embedded-node")]
 use crate::graphql::escape_graphql_string;
 use gents_protocol::owner_staged::OwnerStagedChange;
 
@@ -108,6 +118,7 @@ pub(in crate::config_client) struct StagedRelation {
 }
 
 impl StagedRelation {
+    #[cfg(feature = "embedded-node")]
     pub(in crate::config_client) fn tuple(
         &self,
     ) -> crate::config_client::relationship_fence::RelationshipTuple {
@@ -258,6 +269,7 @@ impl ConfigApplyTxn<'_> {
     pub(super) fn http_endpoint(&self) -> Option<&super::GraphqlEndpoint> {
         match &self.backend {
             TxnBackend::Http { endpoint, .. } => Some(endpoint),
+            #[cfg(feature = "embedded-node")]
             TxnBackend::Embedded { .. } => None,
         }
     }
@@ -283,6 +295,7 @@ impl ConfigApplyTxn<'_> {
         Box::pin(async move {
             let staged = StagedRelation::of(change)?;
             match &self.backend {
+                #[cfg(feature = "embedded-node")]
                 TxnBackend::Embedded { .. } if !self.has_pack_interpreter() => {
                     self.change_owner_staged(
                         staged.collection,
@@ -340,7 +353,10 @@ impl ConfigApplyTxn<'_> {
             }
         })
     }
+}
 
+#[cfg(feature = "embedded-node")]
+impl ConfigApplyTxn<'_> {
     pub(super) async fn change_owner_staged(
         &self,
         collection: &str,
@@ -685,6 +701,7 @@ impl ConfigApplyTxn<'_> {
     }
 }
 
+#[cfg(feature = "http-server")]
 impl ConfigAccess {
     /// Begin a transaction as the non-runtime client this access names, for
     /// an operation the runtime authenticated from that client's signed

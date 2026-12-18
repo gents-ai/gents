@@ -1,6 +1,8 @@
 //! Raw GraphQL fragments require validation; string escaping and identifier validation do not cover them.
 
-use defra_node::{Node as EmbeddedNode, QueryResponse};
+#[cfg(feature = "embedded-node")]
+use defra_node::Node as EmbeddedNode;
+use query::QueryResponse;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
@@ -131,6 +133,7 @@ pub fn graphql_string_list_literal<'a>(values: impl IntoIterator<Item = &'a str>
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn graphql_response_with_transaction_retry(
     node: &EmbeddedNode,
     graphql: &str,
@@ -148,6 +151,7 @@ pub async fn graphql_response_with_transaction_retry(
 /// [`graphql_with_transaction_retry`] for a read a decision is taken on: a
 /// strict read, decided as
 /// [`crate::config_client::ConfigAccess::read_for_decision`] decides it.
+#[cfg(feature = "embedded-node")]
 pub async fn graphql_for_decision(
     node: &EmbeddedNode,
     graphql: &str,
@@ -169,6 +173,7 @@ pub async fn graphql_for_decision(
     )
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn graphql_with_transaction_retry(
     node: &EmbeddedNode,
     graphql: &str,
@@ -180,6 +185,7 @@ pub async fn graphql_with_transaction_retry(
 }
 
 /// [`graphql_with_transaction_retry`] for a rendered read.
+#[cfg(feature = "embedded-node")]
 pub async fn read_rendered(
     node: &EmbeddedNode,
     rendered: &gents_protocol::document_query::Rendered,
@@ -197,6 +203,7 @@ pub async fn read_rendered(
     Ok(response)
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) fn mutation_affected_documents(response: &QueryResponse) -> usize {
     response
         .data
@@ -300,7 +307,7 @@ pub fn cursor_query(collection: &str, fields: &str, filter: &str, after: Option<
 }
 
 pub fn cursor_page<T>(
-    response: &defra_node::QueryResponse,
+    response: &QueryResponse,
     collection: &str,
 ) -> Result<(Vec<T>, Option<String>)>
 where
@@ -530,6 +537,7 @@ pub fn decode_composite_commits(rows: &[Value]) -> Result<Vec<CompositeCommit>> 
     Ok(commits)
 }
 
+#[cfg(feature = "embedded-node")]
 fn response_composite_commits(
     response: &QueryResponse,
     field: &str,
@@ -604,6 +612,7 @@ pub fn unique_newest_composite_commit(
     Ok(commits.into_iter().next())
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn newest_document_composite_commit(
     node: &EmbeddedNode,
     doc_id: &str,
@@ -648,6 +657,7 @@ pub fn newest_composite_query(doc_id: &str) -> String {
 /// The returned CID is the time-travel reference; signature fields are the
 /// stored commit evidence and must not be confused with application DID
 /// columns on the document.
+#[cfg(feature = "embedded-node")]
 pub async fn composite_commits(
     node: &EmbeddedNode,
     doc_id: &str,
@@ -705,5 +715,5 @@ pub fn requester_did_create_field(requester_did: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests;

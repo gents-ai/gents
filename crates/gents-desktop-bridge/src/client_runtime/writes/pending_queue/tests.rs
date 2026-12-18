@@ -49,14 +49,14 @@ fn applied_receipt() -> SessionInputEditReceipt {
 async fn seeded_projection_node(
     request_id: &str,
     node_did: &str,
-) -> (Arc<defra_node::Node>, ConfigAccess, String) {
+) -> (Arc<gents::defra_node::Node>, ConfigAccess, String) {
     use gents_store::identity::NodeIdentity as _;
     let directory = tempfile::tempdir().expect("node key directory");
     let identity =
         gents_store::identity::KeyIdentity::load_or_create(directory.path().join("node.key"), None)
             .expect("node key");
     let node = Arc::new(
-        defra_node::Node::builder()
+        gents::defra_node::Node::builder()
             .with_node_identity_did(identity.did())
             .build()
             .await

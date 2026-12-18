@@ -600,7 +600,13 @@ pub(crate) async fn assignment_request_id_in_txn(
             .filter(Filter::eq(fields::SESSION_ID, &goal.session_id))
             .render()
     };
-    let response = txn.run_local_response(&rendered).await?;
+    let response = txn.run(&rendered).await?;
+    let response = query::QueryResponse::success(
+        response
+            .get("data")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
+    );
     let requests: Vec<AgentRequestRow> = gents_store::graphql::rows(&response, "AgentRequest")?;
     anyhow::ensure!(
         requests.len() == 1,

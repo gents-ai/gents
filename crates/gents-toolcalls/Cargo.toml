@@ -57,9 +57,7 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 edge.workspace = true
 net.workspace = true
-url.workspace = true
 tempfile = "3"
-kovan-map = "0.2.2"
 
 [dev-dependencies]
 gents-fs-runner = { path = "../gents-fs-runner" }

@@ -308,6 +308,7 @@ impl McpPool {
         }
     }
 
+    #[cfg(feature = "embedded-node")]
     pub fn for_node(node: &defra_node::Node) -> Self {
         let edge = gents_store::edge_runtime::node_edge(node)
             .or_else(|| gents_protocol::graphql::process_edge().ok())

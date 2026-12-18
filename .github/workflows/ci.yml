@@ -318,6 +318,8 @@ jobs:
       - name: Check the runner-local Lean cache link
         run: |
           shellcheck .github/scripts/setup-lean-build-cache.sh
+          shellcheck -s sh scripts/clone-tree.sh scripts/provision-lean-packages.sh scripts/worktree-bootstrap.sh
+          shellcheck scripts/tests/provision-lean-packages.test.sh
           python3 .github/scripts/test-setup-lean-build-cache.py
 
       # A merge once dropped gate.py's `import shutil`; only the cache path,

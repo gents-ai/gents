@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+#[cfg(feature = "http-server")]
 use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
@@ -89,6 +90,7 @@ pub async fn apply(
     Ok(())
 }
 
+#[cfg(feature = "http-server")]
 pub async fn apply_http(
     node: &Arc<defra_node::Node>,
     runtime: &Arc<dyn NodeIdentity>,

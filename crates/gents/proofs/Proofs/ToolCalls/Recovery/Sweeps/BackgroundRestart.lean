@@ -169,26 +169,37 @@ theorem orphanedBackgroundToolCause_matches_restartDisposition
       h_unregistered, h_task, h_stop, ParentObservation.observedTerminal]
 
 /-- Durable side effects owed after terminalizing a native background tool on
-restart: cause-specific `<tool-completion>` notification reason and the
-coalesced wake queue vocabulary (`background_completion:<parent session>`). -/
+restart: cause-specific `<tool-completion>` notification reason, and the
+coalesced wake queue vocabulary (`background_completion:<parent session>`)
+only when the parent is eligible to wake (`live` or `cleanlyCompleted`; failed
+and interrupted parents publish the notification without waking). -/
 structure RestartNotificationObligation where
   notificationReason : String
-  queueSource : String
-  queueKeyPrefix : String
+  queueSource : Option String
+  queueKeyPrefix : Option String
   deriving DecidableEq, Repr
 
+def ParentObservation.eligibleForWake : ParentObservation → Bool
+  | .live => true
+  | .cleanlyCompleted => true
+  | .interrupted => false
+  | .otherTerminal => false
+  | .missing => false
+
 def restartNotificationObligation
-    (cause : ToolRecoveryCause) : RestartNotificationObligation :=
+    (cause : ToolRecoveryCause) (enqueuesWake : Bool := true) :
+    RestartNotificationObligation :=
   { notificationReason := cause.notificationReason.getD ""
-  , queueSource := "background_completion"
-  , queueKeyPrefix := "background_completion:"
+  , queueSource := if enqueuesWake then some "background_completion" else none
+  , queueKeyPrefix := if enqueuesWake then some "background_completion:" else none
   }
 
 def RestartRow.notification (row : RestartRow) :
     Option RestartNotificationObligation :=
   if row.isNativeBackgroundTool ∧ row.parent ≠ .missing then
     match restartDisposition row with
-    | .terminalize cause => some (restartNotificationObligation cause)
+    | .terminalize cause =>
+        some (restartNotificationObligation cause row.parent.eligibleForWake)
     | _ => none
   else
     none
@@ -229,7 +240,7 @@ theorem native_background_tool_live_parent_interrupted_on_restart
     simp [restartDisposition, h_native, h_session, h_live, h_deadline, h_process]
   refine ⟨h, ?_, ?_⟩
   · rw [h]; rfl
-  · simp [RestartRow.notification, h_native, h_live, h]
+  · simp [RestartRow.notification, h_native, h_live, h, ParentObservation.eligibleForWake]
 
 theorem native_background_unstopped_process_settles_lost
     (row : RestartRow)
@@ -239,7 +250,7 @@ theorem native_background_unstopped_process_settles_lost
     restartDisposition row = .terminalize .processLost ∧
       (restartDisposition row).terminalStateContract = some "failed" ∧
       row.notification =
-        some (restartNotificationObligation .processLost) := by
+        some (restartNotificationObligation .processLost row.parent.eligibleForWake) := by
   have h_not_running : row.process ≠ .stillRunning := by
     rcases h_process with h | h <;> simp [h]
   have h_not_stopped : row.process ≠ .stopped := by

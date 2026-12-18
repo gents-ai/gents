@@ -5,10 +5,29 @@ use super::txn::{
 };
 use super::write_telemetry::{ConflictSource, WriteTelemetryError};
 
+/// Lean `AccessClassification.StoreTransientClass`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreTransientClass {
+    NotTransient,
+    TransientUncommitted,
+    TransientUnknownOutcome,
+}
+
+impl StoreTransientClass {
+    pub const fn is_transient(self) -> bool {
+        !matches!(self, Self::NotTransient)
+    }
+
+    pub const fn outcome_unknown(self) -> bool {
+        matches!(self, Self::TransientUnknownOutcome)
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigClientError {
     #[error("shared device enrollment requires the account that owns the group and device Node")]
     SharedDeviceAdmission,
+    #[cfg(feature = "embedded-node")]
     #[error("reading the runtime's client authentication audience")]
     RuntimeAuthenticationRead(#[source] Box<defra_node::Error>),
     #[error("runtime endpoint cache is unavailable")]
@@ -80,7 +99,7 @@ pub enum ConfigClientError {
     #[error("joining client-signed Agent graph preparation: {0}")]
     ClientAgentGraphJoin(String),
     #[error("client-signed Agent conversation failed")]
-    ClientAgentSigning(#[source] Box<defra_http::HttpError>),
+    ClientAgentSigning(#[source] Box<super::client_signed_socket::ClientSignedTransportError>),
     #[error("client-signed Agent connection failed")]
     ClientAgentConnection(#[source] Box<crate::ws::WsConnectError>),
     #[error("client-signed Agent conversation timed out")]
@@ -130,6 +149,7 @@ pub enum ConfigClientError {
     Protocol(#[from] gents_protocol::graphql::GraphqlError),
     #[error(transparent)]
     Identity(Box<crate::identity::IdentityError>),
+    #[cfg(feature = "embedded-node")]
     #[error(transparent)]
     Node(Box<defra_node::Error>),
     #[error(transparent)]
@@ -253,6 +273,7 @@ pub enum ConfigClientError {
     OwnerStagedRelationshipUnmanaged { collection: String, doc_id: String },
     /// A relationship change by an actor that neither owns the document nor
     /// holds a relation managing the changed one (`Identity.Household.mayManage`).
+    #[cfg(feature = "embedded-node")]
     #[error(
         "only the identity that created this document, or one that manages this kind of access \
          to it, can change who it is shared with; make this change as one of those identities"
@@ -332,6 +353,7 @@ pub enum ConfigClientError {
         status: net::http::StatusCode,
         body: String,
     },
+    #[cfg(feature = "embedded-node")]
     #[error("adding schema SDL")]
     AddSchema(#[source] Box<defra_node::Error>),
     #[error("fetching collection versions from {url}")]
@@ -584,8 +606,11 @@ impl ConfigClientError {
             ),
             // A local relationship change the actor may not manage is the
             // native counterpart of the HTTP relationship endpoint's 401/403.
+            #[cfg(feature = "embedded-node")]
             Self::Node(error) => native_permission_denied(error),
-            Self::RelationshipNotManaged(_) | Self::SubscriptionRevoked => true,
+            #[cfg(feature = "embedded-node")]
+            Self::RelationshipNotManaged(_) => true,
+            Self::SubscriptionRevoked => true,
             Self::EmbeddedGraphqlErrors { errors } => errors.iter().any(|error| {
                 error.code() == Some(gents_protocol::database_error::PERMISSION_DENIED_CODE)
                     || gents_protocol::database_error::is_node_access_refusal_message(
@@ -665,10 +690,52 @@ impl ConfigClientError {
             Self::HttpQuery { source, .. } | Self::StorageFailure(source) => {
                 source.is_query_timeout()
             }
+            Self::EmbeddedGraphqlErrors { errors } => matches!(
+                errors.as_slice(),
+                [error]
+                    if error.code().is_none()
+                        && gents_protocol::database_error::is_query_timeout_message(&error.message)
+            ),
             error => error
                 .database_failure()
                 .is_some_and(gents_protocol::database_error::GraphqlFailure::is_query_timeout),
         }
+    }
+
+    /// Lean `AccessClassification.StoreFailure.transientClass`: whether this
+    /// store error is a transient contention or timeout failure, and whether
+    /// its write outcome may have landed despite returning an error.
+    pub fn transient_store_class(&self) -> StoreTransientClass {
+        if gents_protocol::database_error::is_storage_full(self) || self.is_permission_denied() {
+            return StoreTransientClass::NotTransient;
+        }
+        match self.access() {
+            Self::StorageFailure(source) | Self::HttpQuery { source, .. } => {
+                source.transient_store_class()
+            }
+            Self::TransactionConflict(_)
+            | Self::WriteAdmissionTimeout { .. }
+            | Self::PoisonedByAbandonedOperation(_)
+            | Self::RollbackDeferred(_) => StoreTransientClass::TransientUncommitted,
+            Self::PhaseTimeout { .. }
+            | Self::ExecuteCallerTimeout(_)
+            | Self::AutoCommitCallerTimeout(_)
+            | Self::CommitAfterAbandonedOperation(_)
+            | Self::ExecutionTaskEnded(_)
+            | Self::AutoCommitTaskEnded(_)
+            | Self::OwnedOperationEnded(_) => StoreTransientClass::TransientUnknownOutcome,
+            error if error.is_query_timeout() => StoreTransientClass::TransientUnknownOutcome,
+            error if error.is_retryable_database_conflict() => {
+                StoreTransientClass::TransientUncommitted
+            }
+            _ => StoreTransientClass::NotTransient,
+        }
+    }
+
+    /// Whether this store error is a transient contention or timeout failure
+    /// (Lean `AccessClassification.StoreTransientClass.isTransient`).
+    pub fn is_transient_store_failure(&self) -> bool {
+        self.transient_store_class().is_transient()
     }
 
     /// What a node answered this request with that may refuse the
@@ -924,6 +991,7 @@ impl From<query::error::QueryError> for ConfigClientError {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl From<defra_node::Error> for ConfigClientError {
     fn from(error: defra_node::Error) -> Self {
         Self::Node(Box::new(error))
@@ -995,6 +1063,7 @@ pub struct TransactionConflict {
 
 /// External premise: DefraDB can wrap a policy refusal in the document
 /// relationship operation that failed.
+#[cfg(feature = "embedded-node")]
 fn document_acp_cause(error: &defra_node::Error) -> Option<&db::DocAcpError> {
     let mut cause = match error {
         defra_node::Error::DocAcp(cause) => cause,
@@ -1006,6 +1075,7 @@ fn document_acp_cause(error: &defra_node::Error) -> Option<&db::DocAcpError> {
     Some(cause)
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) fn native_relationship_denied(error: &defra_node::Error) -> bool {
     let cause = match (error, document_acp_cause(error)) {
         (defra_node::Error::Acp(cause), _) | (_, Some(db::DocAcpError::Acp(cause))) => cause,
@@ -1017,6 +1087,7 @@ pub(super) fn native_relationship_denied(error: &defra_node::Error) -> bool {
     )
 }
 
+#[cfg(feature = "embedded-node")]
 fn native_permission_denied(error: &defra_node::Error) -> bool {
     match (error, document_acp_cause(error)) {
         (defra_node::Error::Transaction(txn), _) | (_, Some(db::DocAcpError::Transaction(txn))) => {
@@ -1031,7 +1102,7 @@ fn native_permission_denied(error: &defra_node::Error) -> bool {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests {
     use super::ConfigClientError;
 
@@ -1082,5 +1153,124 @@ mod tests {
             acp::Error::InvalidRelation("unknown".into()),
         )));
         assert!(!invalid.is_permission_denied());
+    }
+
+    #[nuclei::test]
+    async fn store_transient_classification_follows_the_lean_model() {
+        use super::super::{transient_store_class_in, StoreTransientClass};
+        use super::NativeOperationAbandoned;
+
+        let (tx, rx) = nuclei::sync::oneshot::channel::<()>();
+        drop(tx);
+        let recv_error = rx.await.unwrap_err();
+
+        let make_error = |failure: &str| -> ConfigClientError {
+            match failure {
+                "storage_full" => ConfigClientError::Database(
+                    gents_protocol::database_error::GraphqlFailure::new(
+                        "create",
+                        serde_json::json!([{
+                            "message": "disk full",
+                            "extensions": { "code": gents_protocol::database_error::STORAGE_FULL_CODE }
+                        }]),
+                    ),
+                ),
+                "permission_denied" => ConfigClientError::Database(
+                    gents_protocol::database_error::GraphqlFailure::new(
+                        "create",
+                        serde_json::json!([{
+                            "message": "denied",
+                            "extensions": { "code": gents_protocol::database_error::PERMISSION_DENIED_CODE }
+                        }]),
+                    ),
+                ),
+                "transaction_conflict" => super::super::retry::transaction_conflict(
+                    super::super::write_telemetry::ConflictSource::StructuredCode,
+                ),
+                "retryable_database_conflict" => ConfigClientError::Database(
+                    gents_protocol::database_error::GraphqlFailure::new(
+                        "update",
+                        serde_json::json!([{
+                            "message": "conflict",
+                            "extensions": { "code": gents_protocol::database_error::TXN_CONFLICT_CODE }
+                        }]),
+                    ),
+                ),
+                "query_timeout" => ConfigClientError::Database(
+                    gents_protocol::database_error::GraphqlFailure::new(
+                        "query",
+                        serde_json::json!([{
+                            "message": "query execution timed out after 30 seconds; raise or turn off the node's query timeout: api.query_timeout"
+                        }]),
+                    ),
+                ),
+                "embedded_query_timeout" => ConfigClientError::EmbeddedGraphqlErrors {
+                    errors: vec![query::QueryResponseError::new(
+                        "query execution timed out after 30 seconds; raise or turn off the node's query timeout: api.query_timeout",
+                    )],
+                },
+                "write_admission_timeout" => ConfigClientError::WriteAdmissionTimeout {
+                    operation: "rendered_request.capture",
+                    timeout: std::time::Duration::from_secs(30),
+                    active_owner_count: 1,
+                    owner_operation: "other",
+                    owner_held_ms: 30_000,
+                },
+                "phase_timeout" => ConfigClientError::PhaseTimeout {
+                    phase: "commit",
+                    timeout: std::time::Duration::from_secs(30),
+                },
+                "execute_caller_timeout" => {
+                    ConfigClientError::ExecuteCallerTimeout(NativeOperationAbandoned)
+                }
+                "auto_commit_caller_timeout" => {
+                    ConfigClientError::AutoCommitCallerTimeout(NativeOperationAbandoned)
+                }
+                "poisoned_by_abandoned_operation" => {
+                    ConfigClientError::PoisonedByAbandonedOperation(NativeOperationAbandoned)
+                }
+                "commit_after_abandoned_operation" => {
+                    ConfigClientError::CommitAfterAbandonedOperation(NativeOperationAbandoned)
+                }
+                "rollback_deferred" => {
+                    ConfigClientError::RollbackDeferred(NativeOperationAbandoned)
+                }
+                "execution_task_ended" => {
+                    ConfigClientError::ExecutionTaskEnded(NativeOperationAbandoned)
+                }
+                "auto_commit_task_ended" => {
+                    ConfigClientError::AutoCommitTaskEnded(NativeOperationAbandoned)
+                }
+                "owned_operation_ended" => {
+                    ConfigClientError::OwnedOperationEnded(recv_error.clone())
+                }
+                "other" => ConfigClientError::VariablesNotObject,
+                other => panic!("unmapped StoreFailure {other}"),
+            }
+        };
+
+        gents_lean_vocab::families::access_classification_store_transient_classified::replay::<
+            String,
+            String,
+            String,
+        >(|input| {
+            let error = make_error(&input.failure);
+            let class = match input.erasure.as_str() {
+                "typed" => error.transient_store_class(),
+                "anyhow" => {
+                    transient_store_class_in(anyhow::Error::new(error).context("store op").as_ref())
+                }
+                "boxed" => transient_store_class_in(
+                    (Box::new(error) as Box<dyn std::error::Error + Send + Sync>).as_ref(),
+                ),
+                other => panic!("unmapped Erasure {other}"),
+            };
+            match class {
+                StoreTransientClass::NotTransient => "not_transient",
+                StoreTransientClass::TransientUncommitted => "transient_uncommitted",
+                StoreTransientClass::TransientUnknownOutcome => "transient_unknown_outcome",
+            }
+            .to_owned()
+        });
     }
 }

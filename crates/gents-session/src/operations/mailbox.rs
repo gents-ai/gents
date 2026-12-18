@@ -150,7 +150,7 @@ pub async fn dismiss_with_source(
                         gents_protocol::schemas::MAILBOX_ITEM,
                     )
                     .await?;
-                let response = defra_node::QueryResponse::success(
+                let response = query::QueryResponse::success(
                     response.get("data").cloned().unwrap_or_default(),
                 );
                 let document = single_mutation_document(&response, "update_MailboxItem")?
@@ -296,7 +296,7 @@ pub async fn update_with_source(
                         gents_protocol::schemas::MAILBOX_ITEM,
                     )
                     .await?;
-                let response = defra_node::QueryResponse::success(
+                let response = query::QueryResponse::success(
                     response.get("data").cloned().unwrap_or_default(),
                 );
                 let document = single_mutation_document(&response, "update_MailboxItem")?
@@ -354,7 +354,7 @@ pub async fn delete_with_source(
                     .render()
                 };
                 let response = txn.run(&rendered).await?;
-                let response = defra_node::QueryResponse::success(
+                let response = query::QueryResponse::success(
                     response.get("data").cloned().unwrap_or_default(),
                 );
                 single_mutation_document(&response, "delete_MailboxItem")?
@@ -520,8 +520,7 @@ fn item_query(doc_id: &str) -> gents_protocol::document_query::Rendered {
 }
 
 fn decode_items(response: &serde_json::Value) -> Result<Vec<MailboxItem>> {
-    let response =
-        defra_node::QueryResponse::success(response.get("data").cloned().unwrap_or_default());
+    let response = query::QueryResponse::success(response.get("data").cloned().unwrap_or_default());
     rows(&response, MAILBOX_COLLECTION).map_err(passthrough)
 }
 

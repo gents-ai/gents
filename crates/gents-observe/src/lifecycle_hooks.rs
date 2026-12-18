@@ -13,6 +13,7 @@ pub fn bundled() -> Arc<Registry> {
     Arc::clone(BUNDLED.get_or_init(|| {
         let mut registry = Registry::default();
         gents_session::request::lifecycle::requested_create::register(&mut registry);
+        #[cfg(feature = "embedded-node")]
         gents_session::request::hooks::operations::register(&mut registry);
         gents_session::usage::register_lifecycle_reads(&mut registry);
         crate::triggers::lifecycle_hooks::register(&mut registry);

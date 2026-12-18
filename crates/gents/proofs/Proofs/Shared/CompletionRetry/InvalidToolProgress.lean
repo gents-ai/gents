@@ -7,8 +7,9 @@ namespace CompletionRetry.InvalidToolProgress
 It does not terminalize a request: exhaustion asks the existing stream error
 path and execution lease owner to do so. Assumes serialized dispatch; a stream
 containing several calls must check eligibility before each dispatch. The
-request-wide budget limits resources spent on invalid, denied, and unknown tool
-calls even when successful calls occur between them. The allowance is
+consecutive-invalid budget limits streaks of invalid, denied, and unknown tool
+calls while resetting on valid tool progress (`success`, `ordinaryFailure`, or
+`backgroundCompletion`). The allowance is
 `InferenceExecution.max_invalid_tool_calls`; this is its value when unset. -/
 def defaultLimit : Nat := 8
 
@@ -44,6 +45,10 @@ def invalid : Outcome → Bool
   | .invalidArguments | .policyDenied | .unknownTool => true
   | _ => false
 
+def validProgress : Outcome → Bool
+  | .success | .ordinaryFailure | .backgroundCompletion => true
+  | _ => false
+
 /-- `limit` is the execution's resolved allowance, fixed for the execution. -/
 structure State where
   invalidUsed : Nat := 0
@@ -53,7 +58,11 @@ structure State where
 def canDispatch (s : State) : Bool := s.invalidUsed < s.limit
 
 def recordDurable (s : State) (outcome : Outcome) : State :=
-  if canDispatch s && invalid outcome then { s with invalidUsed := s.invalidUsed + 1 } else s
+  if canDispatch s then
+    if invalid outcome then { s with invalidUsed := s.invalidUsed + 1 }
+    else if validProgress outcome then { s with invalidUsed := 0 }
+    else s
+  else s
 
 def exhausted (s : State) : Bool := !canDispatch s
 
@@ -64,11 +73,19 @@ def run (s : State) : List Outcome → State
 theorem bounded_step (s : State) (o : Outcome) (h : s.invalidUsed ≤ s.limit) :
     (recordDurable s o).invalidUsed ≤ s.limit := by
   unfold recordDurable canDispatch
-  split <;> simp_all <;> omega
+  split
+  · split
+    · simp_all; omega
+    · split <;> simp_all
+  · exact h
 
 theorem limit_fixed (s : State) (o : Outcome) : (recordDurable s o).limit = s.limit := by
   unfold recordDurable
-  split <;> rfl
+  split
+  · split
+    · rfl
+    · split <;> rfl
+  · rfl
 
 theorem bounded_trace (s : State) (outcomes : List Outcome) (h : s.invalidUsed ≤ s.limit) :
     (run s outcomes).invalidUsed ≤ s.limit := by
@@ -78,13 +95,16 @@ theorem bounded_trace (s : State) (outcomes : List Outcome) (h : s.invalidUsed �
       have := ih _ (by rw [limit_fixed]; exact bounded_step s o h)
       rwa [limit_fixed] at this
 
-theorem no_reset (s : State) (o : Outcome) :
-    s.invalidUsed ≤ (recordDurable s o).invalidUsed := by
-  unfold recordDurable
-  split <;> simp_all
+theorem valid_resets_streak (s : State) (o : Outcome)
+    (h : canDispatch s = true) (hv : validProgress o = true) :
+    (recordDurable s o).invalidUsed = 0 := by
+  have hni : invalid o = false := by cases o <;> simp_all [validProgress, invalid]
+  simp [recordDurable, h, hni, hv]
 
-theorem uncharged_stutters (s : State) (o : Outcome) (h : invalid o = false) :
-    recordDurable s o = s := by simp [recordDurable, h]
+theorem skipped_stutters (s : State) :
+    recordDurable s .skipped = s := by
+  unfold recordDurable
+  split <;> simp [invalid, validProgress]
 
 theorem terminal_absorbing (s : State) (o : Outcome) (h : exhausted s = true) :
     recordDurable s o = s := by simp_all [exhausted, recordDurable]
@@ -114,7 +134,34 @@ theorem eighth_invalid_stops (o : Outcome) (h : invalid o = true) :
     exhausted (recordDurable { invalidUsed := 7 } o) = true :=
   last_invalid_stops _ o h rfl
 
+theorem consecutive_invalids_exhaust (n : Nat) (o : Outcome) (hi : invalid o = true) :
+    exhausted (run { invalidUsed := 0, limit := n } (List.replicate n o)) = true := by
+  have aux : ∀ k m, k + m = n →
+      run { invalidUsed := m, limit := n } (List.replicate k o) =
+        { invalidUsed := n, limit := n } := by
+    intro k
+    induction k with
+    | zero =>
+        intro m hm
+        have : m = n := by omega
+        subst this
+        rfl
+    | succ k ih =>
+        intro m hm
+        have hc : canDispatch { invalidUsed := m, limit := n } = true := by
+          simp [canDispatch]; omega
+        simp only [List.replicate_succ, run, recordDurable, hc, hi, ↓reduceIte]
+        exact ih (m + 1) (by omega)
+  rw [aux n 0 (by omega)]
+  simp [exhausted, canDispatch]
+
 theorem eight_invalids_exhaust :
     run {} (List.replicate 8 .invalidArguments) = { invalidUsed := 8 } := by decide
+
+theorem interleaved_valid_never_exhausts :
+    exhausted (run {} [.policyDenied, .success, .invalidArguments, .success,
+      .unknownTool, .ordinaryFailure, .policyDenied, .backgroundCompletion,
+      .invalidArguments, .success, .unknownTool, .success,
+      .policyDenied, .success, .invalidArguments]) = false := by decide
 
 end CompletionRetry.InvalidToolProgress

@@ -154,14 +154,15 @@ fn compact_turn(
         // Request-local sticky projection, not a
         // session-prefix cursor; the stronger
         // safe_to_reduce gate belongs to session compaction.
+        let access = gents_store::config_client::ConfigAccess::local_with_agent_signer(
+            node.clone(),
+            identity::Did::new(agent_did.clone()).map_err(compactor_failure)?,
+            signer.clone(),
+        )
+        .map_err(compactor_failure)?;
         let source_boundary =
             gents_session::session::provider_context_reduction::capture_source_boundary(
-                &gents_store::config_client::ConfigAccess::local_with_agent_signer(
-                    node.clone(),
-                    identity::Did::new(agent_did.clone()).map_err(compactor_failure)?,
-                    signer.clone(),
-                )
-                .map_err(compactor_failure)?,
+                &access,
                 &request.session_id,
                 &request.node_did,
                 request.requester_did.as_deref(),
@@ -261,7 +262,15 @@ fn compact_turn(
                 &provider_view[..split],
                 &provider_view[split..],
             );
-        let reduction_index = compaction_request.prior_reduction_keys.len() + 1;
+        let (effective_prior_keys, adopted_reduction_keys) =
+            gents_session::session::provider_context_reduction::resolve_prior_reduction_keys(
+                &access,
+                &compaction_request.prior_reduction_keys,
+                &compaction_request.uncertain_reduction_keys,
+            )
+            .await
+            .map_err(compactor_failure)?;
+        let reduction_index = effective_prior_keys.len() + 1;
         let updated_file_activity = gents_inference::compaction::FileActivity {
             files_read: result.files_read,
             files_modified: result.files_modified,
@@ -277,10 +286,7 @@ fn compact_turn(
                 request_commit_cid: &request_commit_cid,
                 reduction_index,
                 turn_index: compaction_request.turn_index,
-                parent_reduction_key: compaction_request
-                    .prior_reduction_keys
-                    .last()
-                    .map(String::as_str),
+                parent_reduction_key: effective_prior_keys.last().map(String::as_str),
                 producer_call: producer_call.as_ref(),
                 source_boundary: &source_boundary,
                 replay_associations: &associations,
@@ -295,9 +301,11 @@ fn compact_turn(
                 messages,
                 reduction_key,
                 commit,
+                ..
             } => TurnCompactionOutcome::Reduced {
                 messages,
                 reduction_key,
+                adopted_reduction_keys,
                 commit: commit.on_commit(move || {
                     *prior_file_activity
                         .lock()

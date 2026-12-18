@@ -90,12 +90,13 @@ end SelfConfig.ToolsSave
 namespace WorkspaceRootOperations
 
 deriving instance Lean.ToJson for Stored, Toggle, NameUpdate, ReaderSubject, ReaderChange,
-  ReaderDecision, Refusal, Recovery
+  ReaderDecision, CreateRootCoverage, CreateRootAction, Refusal, Recovery
 
 attribute [conformance_function]
   enabledAfter
   writesDisplayName
   readerDecision
+  createRootAction
   Refusal.recovery
 
 structure RetargetInput where

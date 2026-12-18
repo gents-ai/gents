@@ -301,6 +301,18 @@ impl PreparedDocumentPackInstall {
         archive: &PackArchive,
         tools: &[String],
     ) -> Result<(), PackChangeError> {
+        self.prepare_pin_migration_for_home(access, owner, archive, None, tools)
+            .await
+    }
+
+    pub async fn prepare_pin_migration_for_home(
+        &mut self,
+        access: &ConfigAccess,
+        owner: &str,
+        archive: &PackArchive,
+        plugin_home: Option<&std::path::Path>,
+        tools: &[String],
+    ) -> Result<(), PackChangeError> {
         if tools.is_empty() {
             return Ok(());
         }
@@ -317,9 +329,10 @@ impl PreparedDocumentPackInstall {
             })
             .collect::<Result<Vec<_>>>()?;
         let root = PackIdentity::new(manifest, archive.digest(), plugins);
-        self.pin_migration = super::pin_migration::prepare(access, owner, &root, tools)
-            .await
-            .map_err(anyhow::Error::from)?;
+        self.pin_migration =
+            super::pin_migration::prepare_for_home(access, owner, &root, plugin_home, tools)
+                .await
+                .map_err(anyhow::Error::from)?;
         Ok(())
     }
 

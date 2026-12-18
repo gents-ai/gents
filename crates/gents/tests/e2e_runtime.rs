@@ -5,6 +5,9 @@ mod attachment_paths;
 #[cfg(unix)]
 #[path = "e2e_runtime/background_admission_contention.rs"]
 mod background_admission_contention;
+#[cfg(unix)]
+#[path = "e2e_runtime/background_wake_eligibility.rs"]
+mod background_wake_eligibility;
 #[path = "e2e_runtime/client_submission_contention.rs"]
 mod client_submission_contention;
 #[path = "e2e_runtime/completion_retry_tape.rs"]

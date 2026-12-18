@@ -129,6 +129,7 @@ pub async fn fire(
     if !options.args.is_object() {
         return Err(TaskOperationError::ArgsNotObject(options.args.clone()));
     }
+    #[cfg(feature = "embedded-node")]
     if runnable.task.command.is_some() || !runnable.task.hooks.is_empty() {
         if let Some(node) = access.local_node() {
             let can_launch =

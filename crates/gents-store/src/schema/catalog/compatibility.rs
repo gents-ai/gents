@@ -1,11 +1,14 @@
-use defra_node::{CollectionVersion, Node as EmbeddedNode};
+#[cfg(feature = "embedded-node")]
+use defra_node::Node as EmbeddedNode;
 use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
+use schema::CollectionVersion;
 
+#[cfg(feature = "embedded-node")]
 use super::{
-    manages_client_journal, manages_file_images, manages_mailbox, BaselineCollection, Catalog,
-    SchemaError, FILE_COLLECTION_POLICIES,
+    manages_client_journal, manages_file_images, manages_mailbox, FILE_COLLECTION_POLICIES,
 };
+use super::{BaselineCollection, Catalog, SchemaError};
 
 type Result<T, E = SchemaError> = std::result::Result<T, E>;
 
@@ -15,6 +18,7 @@ type Result<T, E = SchemaError> = std::result::Result<T, E>;
 /// whether this build can take the store.
 const RETIRED_HOUSEHOLD_COLLECTIONS: &[&str] = &["PluginSource"];
 
+#[cfg(feature = "embedded-node")]
 pub async fn validate_existing_schema(node: &EmbeddedNode, ids: &HomePolicyIds) -> Result<()> {
     validate_retired_collections(node, ids)?;
     validate_runtime_locality(node, ids)?;
@@ -29,6 +33,7 @@ pub fn check_lineages(all_versions: &[CollectionVersion], ids: &HomePolicyIds) -
     check_lineage_versions(all_versions, super::runtime_catalog(ids))
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) fn validate_retired_collections(node: &EmbeddedNode, ids: &HomePolicyIds) -> Result<()> {
     let household = ids.id(BuiltInPolicy::Household);
     for &name in RETIRED_HOUSEHOLD_COLLECTIONS {
@@ -67,6 +72,7 @@ fn check_retired_versions(all_versions: &[CollectionVersion], ids: &HomePolicyId
 /// A matching lineage therefore cannot establish runtime-local placement. Refuse
 /// an incompatible store before registering or changing any of its collections;
 /// startup must never silently retain its previous replication semantics.
+#[cfg(feature = "embedded-node")]
 pub(super) fn validate_runtime_locality(node: &EmbeddedNode, ids: &HomePolicyIds) -> Result<()> {
     for entry in super::baseline(ids) {
         if gents_protocol::schemas::is_replicated_protocol_collection(entry.name) {
@@ -84,6 +90,7 @@ pub(super) fn validate_runtime_locality(node: &EmbeddedNode, ids: &HomePolicyIds
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) async fn validate_bindings(
     node: &EmbeddedNode,
     catalog: &Catalog<'_>,
@@ -96,6 +103,7 @@ pub(super) async fn validate_bindings(
     validate_mailbox_binding(node, catalog, ids)
 }
 
+#[cfg(feature = "embedded-node")]
 fn validate_health_key(node: &EmbeddedNode, catalog: &Catalog<'_>) -> Result<()> {
     use gents_protocol::schemas::{TOOL_SERVICE_HEALTH_STATE, TOOL_SERVICE_HEALTH_STATE_NAME};
 
@@ -123,6 +131,7 @@ fn validate_health_key(node: &EmbeddedNode, catalog: &Catalog<'_>) -> Result<()>
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 async fn validate_legacy_backend_bindings(
     node: &EmbeddedNode,
     catalog: &Catalog<'_>,
@@ -155,6 +164,7 @@ async fn validate_legacy_backend_bindings(
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 fn validate_identity_bindings(
     node: &EmbeddedNode,
     catalog: &Catalog<'_>,
@@ -181,6 +191,7 @@ fn validate_identity_bindings(
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 fn validate_mailbox_binding(
     node: &EmbeddedNode,
     catalog: &Catalog<'_>,
@@ -204,6 +215,7 @@ fn validate_mailbox_binding(
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 fn validate_client_journal_binding(
     node: &EmbeddedNode,
     catalog: &Catalog<'_>,
@@ -227,6 +239,7 @@ fn validate_client_journal_binding(
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) fn validate_file_image_bindings<'n>(
     node: &'n EmbeddedNode,
     catalog: &Catalog<'_>,
@@ -248,6 +261,7 @@ pub(super) fn validate_file_image_bindings<'n>(
 
 /// Policy bindings are outside the pinned schema version; lineage validation
 /// alone cannot establish the retained images' document permissions.
+#[cfg(feature = "embedded-node")]
 pub(super) fn validate_file_image_policy(
     collection: &CollectionVersion,
     branchable: bool,
@@ -266,6 +280,7 @@ pub(super) fn validate_file_image_policy(
 
 /// Reject a store whose existing managed collections descend from a lineage
 /// this catalog does not know, before anything is registered.
+#[cfg(feature = "embedded-node")]
 pub(super) async fn reject_unknown_lineage(
     node: &EmbeddedNode,
     catalog: &Catalog<'_>,
@@ -285,6 +300,7 @@ fn check_lineage_versions(all_versions: &[CollectionVersion], catalog: &Catalog<
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) async fn verify_lineages(node: &EmbeddedNode, catalog: &Catalog<'_>) -> Result<()> {
     let all_versions = node.get_all_collection_versions().await?;
     let by_name = versions_by_name(&all_versions);
@@ -321,6 +337,7 @@ fn known_pin_set(catalog: &Catalog<'_>) -> RapidHashSet<String> {
     pins
 }
 
+#[cfg(feature = "embedded-node")]
 fn verify_one_collection(
     entry: &BaselineCollection<'_>,
     by_name: &RapidHashMap<String, Vec<&CollectionVersion>>,

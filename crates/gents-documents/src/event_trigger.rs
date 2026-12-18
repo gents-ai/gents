@@ -1,7 +1,10 @@
+#[cfg(feature = "embedded-node")]
 use anyhow::{anyhow, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "embedded-node")]
 use gents_store::graphql::escape_graphql_string;
 
 pub const TRIGGER_CURSOR_BATCH_SIZE: usize = 64;
@@ -16,6 +19,7 @@ pub struct TriggerRuntimeUpdate {
     pub fire_count_delta: Option<i64>,
 }
 
+#[cfg(feature = "embedded-node")]
 fn trigger_runtime_input(
     updates: &TriggerRuntimeUpdate,
 ) -> gents_protocol::document_query::Input<gents_protocol::document_query::fields::trigger::Doc> {
@@ -41,6 +45,7 @@ fn trigger_runtime_input(
     input
 }
 
+#[cfg(feature = "embedded-node")]
 fn scoped_trigger_filter(
     node_did: &str,
     trigger_id: &str,
@@ -63,6 +68,7 @@ fn scoped_trigger_filter(
 /// Disables a Trigger whose fire budget is spent and records why. Document
 /// ACP gives the admitting Agent no write on the Trigger, so the stop is
 /// written here, by the owner of the Trigger's runtime fields.
+#[cfg(feature = "embedded-node")]
 pub async fn stop_trigger_for_budget(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
@@ -90,6 +96,7 @@ pub async fn stop_trigger_for_budget(
 /// Records a command Task's run on the Trigger that fired it. It writes only
 /// `last_run`, which no fire observation touches, so it never races the
 /// fire's own runtime update.
+#[cfg(feature = "embedded-node")]
 pub async fn record_trigger_command_run(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
@@ -111,6 +118,7 @@ pub async fn record_trigger_command_run(
     Ok(())
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn load_trigger_next_run_at_batch(
     node: &EmbeddedNode,
     scopes: &[(String, String)],
@@ -260,6 +268,7 @@ where
     (output, queries.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn update_trigger_runtime_fields(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,

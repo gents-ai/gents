@@ -36,7 +36,6 @@ db.workspace = true
 rapidhash = { workspace = true }
 ts-rs = { version = "10.1", optional = true, default-features = false, features = ["serde-compat", "no-serde-warnings"] }
 anyhow.workspace = true
-async-tungstenite.workspace = true
 axum.workspace = true
 async-trait = "0.1"
 base64.workspace = true
@@ -51,7 +50,6 @@ defra-node.workspace = true
 dirs.workspace = true
 edge.workspace = true
 events.workspace = true
-eventsource-stream = "0.2.3"
 futures = "0.3"
 hostname.workspace = true
 identity.workspace = true
@@ -63,7 +61,6 @@ p2p.workspace = true
 query.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-serde_path_to_error = "0.1"
 same-file = "1.0.6"
 serde_yaml.workspace = true
 regex = "1"

@@ -405,6 +405,136 @@ fn sending_waits_for_an_image_read_and_carries_its_images() {
     assert!(carried, "{sends:?}");
 }
 
+/// `what is [Image #1]` sent with the clipboard's image in `s1`, and the request it went as.
+fn sent_an_image() -> (App, std::sync::mpsc::Receiver<Intent>, String) {
+    let (mut app, intents) = ready(Regular);
+    app.tabs[0].session = Some("s1".to_string());
+    type_text(&mut app, "what is ");
+    press(&mut app, "ctrl-v");
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Ok(png("clipboard")),
+    });
+    press(&mut app, "enter");
+    let request = request_of(&sent(&intents));
+    (app, intents, request)
+}
+
+fn read_sent(app: &App, request: &str) -> Intent {
+    Intent::ReadSentImages {
+        tab: app.tabs[0].id,
+        request: request.to_string(),
+    }
+}
+
+fn sent_images(app: &App, request: &str, images: Result<Vec<Image>, String>) -> Update {
+    Update::SentImages {
+        tab: app.tabs[0].id,
+        request: request.to_string(),
+        images,
+    }
+}
+
+fn sends(intents: &std::sync::mpsc::Receiver<Intent>, text: &str, images: &[Image]) {
+    let sends = sent(intents);
+    let carried = matches!(&sends[..], [Intent::Send { text: sent, images: carried, .. }]
+        if sent == text && carried == images);
+    assert!(carried, "{sends:?}");
+}
+
+#[test]
+fn a_recalled_message_still_sending_takes_its_images_back() {
+    let (mut app, intents, _) = sent_an_image();
+    press(&mut app, "up");
+    assert_eq!(app.tabs[0].input.text(), "what is [Image #1]");
+    press(&mut app, "enter");
+    sends(&intents, "what is [Image #1]", &[png("clipboard")]);
+}
+
+#[test]
+fn a_recalled_message_reads_its_images_from_its_request() {
+    let (mut app, intents, request) = sent_an_image();
+    app.apply(item("s1", row_of("what is [Image #1]", "m1", &request)));
+    assert!(app.sent.is_empty(), "the row took the line's place");
+    press(&mut app, "up");
+    assert_eq!(sent(&intents), [read_sent(&app, &request)]);
+    type_text(&mut app, " too");
+    press(&mut app, "enter");
+    assert!(sent(&intents).is_empty());
+    assert_eq!(app.notice.as_deref(), Some(READING_IMAGE));
+    app.apply(sent_images(&app, &request, Ok(vec![png("clipboard")])));
+    press(&mut app, "enter");
+    sends(&intents, "what is [Image #1] too", &[png("clipboard")]);
+}
+
+#[test]
+fn an_image_a_recall_cannot_read_is_never_sent_as_words() {
+    let (mut app, intents) = ready(Regular);
+    app.tabs[0].session = Some("s1".to_string());
+    app.tabs[0].lines = vec![row_of("what is [Image #1]", "m1", "r1"), blank()];
+    press(&mut app, "up");
+    app.apply(sent_images(&app, "r1", Err("unreadable".to_string())));
+    assert_eq!(app.notice.as_deref(), Some("unreadable"));
+    crate::testing::drain(&intents);
+    press(&mut app, "enter");
+    assert!(sent(&intents).is_empty());
+    let not_held = "Image #1 is no longer held: paste it again or delete it.";
+    assert_eq!(app.notice.as_deref(), Some(not_held));
+    press(&mut app, "bs enter");
+    sends(&intents, "what is ", &[]);
+
+    app.tabs[0].lines = you_said(&["see [Image #1]"]);
+    press(&mut app, "up");
+    assert!(
+        sent(&intents).is_empty(),
+        "a line with no request reads nothing"
+    );
+    press(&mut app, "enter");
+    assert!(sent(&intents).is_empty());
+    assert_eq!(app.notice.as_deref(), Some(not_held));
+}
+
+#[test]
+fn a_read_for_a_message_the_walk_left_is_dropped() {
+    let (mut app, intents) = ready(Regular);
+    app.tabs[0].session = Some("s1".to_string());
+    app.tabs[0].lines = vec![
+        row_of("a [Image #1]", "m1", "r1"),
+        blank(),
+        row_of("b [Image #1]", "m2", "r2"),
+        blank(),
+    ];
+    press(&mut app, "up up");
+    assert_eq!(
+        sent(&intents),
+        [read_sent(&app, "r2"), read_sent(&app, "r1")]
+    );
+    app.apply(sent_images(&app, "r2", Ok(vec![png("b")])));
+    app.apply(sent_images(&app, "r1", Ok(vec![png("a")])));
+    press(&mut app, "enter");
+    sends(&intents, "a [Image #1]", &[png("a")]);
+}
+
+#[test]
+fn an_unsent_skill_returns_with_its_images_after_new_text() {
+    let (mut app, _intents) = ready(Regular);
+    let id = app.tabs[0].id;
+    app.tabs[0].input.set("next ");
+    app.tabs[0].input.attach(png("kept"));
+    let skill = Intent::SendSkill {
+        tab: id,
+        session: None,
+        agent: app.tabs[0].agent_id.clone(),
+        skill: "review".into(),
+        text: "this [Image #1]".into(),
+        images: vec![png("returned")],
+    };
+    app.apply(skill.unsent_submission().unwrap());
+    let input = &app.tabs[0].input;
+    assert_eq!(input.text(), "next [Image #1]\n/review this [Image #2]");
+    assert_eq!(input.images(), [png("kept"), png("returned")]);
+}
+
 #[test]
 fn a_failed_read_says_why_and_lets_the_box_send() {
     let (mut app, intents) = ready(Regular);

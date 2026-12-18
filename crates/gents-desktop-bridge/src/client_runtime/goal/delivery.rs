@@ -36,9 +36,13 @@ impl ClientRuntime {
         node_did: &str,
         command_id: &str,
     ) -> Result<Option<RetainedGoalSubmission>> {
-        let mut record =
-            records::goal::lookup(&self.node, self.node_identity.did(), node_did, command_id)
-                .await?;
+        let mut record = records::goal::lookup(
+            self.journal_store(),
+            self.node_identity.did(),
+            node_did,
+            command_id,
+        )
+        .await?;
         if let Some(retained) = &record {
             if retained.receipt.is_none() {
                 let command = retained
@@ -56,7 +60,7 @@ impl ClientRuntime {
                 {
                     record = Some(
                         records::goal::update(
-                            &self.node_arc(),
+                            self.journal_store(),
                             &retained.intent,
                             &retained.reference,
                             Some(&receipt),
@@ -103,7 +107,7 @@ impl ClientRuntime {
             return Ok(receipt);
         }
         let record = records::goal::lookup(
-            &self.node,
+            self.journal_store(),
             self.node_identity.did(),
             node_did,
             &reference.command_id,
@@ -147,9 +151,13 @@ impl ClientRuntime {
             files,
         )
         .await?;
-        let settled =
-            records::goal::update(&self.node_arc(), &record.intent, reference, Some(&receipt))
-                .await?;
+        let settled = records::goal::update(
+            self.journal_store(),
+            &record.intent,
+            reference,
+            Some(&receipt),
+        )
+        .await?;
         settled.receipt.context("Goal outcome was not retained")
     }
 
@@ -166,12 +174,14 @@ impl ClientRuntime {
         let node_did = node_did.as_str();
         let command_id = command_id.as_str();
         if let Some(reference) = resume_reference {
-            let retained =
-                records::goal::lookup(&self.node, self.node_identity.did(), node_did, command_id)
-                    .await?
-                    .context(
-                        "Goal caller preparation is unavailable; its delivery remains unconfirmed",
-                    )?;
+            let retained = records::goal::lookup(
+                self.journal_store(),
+                self.node_identity.did(),
+                node_did,
+                command_id,
+            )
+            .await?
+            .context("Goal caller preparation is unavailable; its delivery remains unconfirmed")?;
             anyhow::ensure!(
                 retained.reference == *reference,
                 "Goal caller reference changed"
@@ -181,7 +191,7 @@ impl ClientRuntime {
         self.refuse_files(node_did, Some(command_id), &goal.input.attachments)
             .await?;
         let queued = gents_store::client_journal::outbox::reserve(
-            &self.node,
+            self.journal_store(),
             self.node_identity.did(),
             &gents_protocol::authored_submission::AuthoredSubmission::Goal(Box::new(goal)),
         )
@@ -227,7 +237,7 @@ impl ClientRuntime {
             session_id.into(),
             &authored,
         );
-        let existing = records::goal::recover(&self.node, &intent).await?;
+        let existing = records::goal::recover(self.journal_store(), &intent).await?;
         let record = if let Some(record) = existing {
             anyhow::ensure!(
                 goal_delivery::query(std::slice::from_ref(&record), &intent)
@@ -238,7 +248,7 @@ impl ClientRuntime {
         } else {
             let (_, command) = self.prepare_session_goal_command(*input.clone()).await?;
             let proposal = goal_delivery::Record::proposal(intent, command)?;
-            records::goal::reserve(&self.node_arc(), &proposal).await?
+            records::goal::reserve(self.journal_store(), &proposal).await?
         };
         let signed = record
             .prepared
@@ -270,14 +280,14 @@ impl ClientRuntime {
             "Goal caller acknowledgement has no confirmed binding"
         );
         let record = records::goal::lookup(
-            &self.node,
+            self.journal_store(),
             self.node_identity.did(),
             node_did,
             &reference.command_id,
         )
         .await?
         .context("Goal caller preparation is unavailable")?;
-        records::goal::update(&self.node_arc(), &record.intent, reference, None).await?;
+        records::goal::update(self.journal_store(), &record.intent, reference, None).await?;
         Ok(())
     }
 }

@@ -1,17 +1,26 @@
+#[cfg(feature = "embedded-node")]
 use crate::node_scope::ContextCalls as _;
+#[cfg(feature = "embedded-node")]
 use std::time::Instant;
 
 use super::apply_txn::TxnBackend;
 #[cfg(any(test, feature = "test-fixtures"))]
+use super::fault_injection::{fail_rollback_for_test, post_commit_receipt_loss_for_test};
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 use super::fault_injection::{
-    fail_rollback_for_test, pause_embedded_finalization_for_test,
-    post_commit_receipt_loss_for_test, EmbeddedFinalizationBoundary, EmbeddedRollbackDropObserver,
+    pause_embedded_finalization_for_test, EmbeddedFinalizationBoundary,
+    EmbeddedRollbackDropObserver,
 };
 use super::native::native_operation_abandoned;
+#[cfg(any(feature = "embedded-node", test, feature = "test-fixtures"))]
+use super::retry;
+#[cfg(feature = "embedded-node")]
 use super::{
-    embedded_phase_timeout, graphql, retry, ConfigApplyTxn, ConfigClientError, Result,
-    EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT, EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
+    embedded_phase_timeout, EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT,
+    EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
 };
+use super::{graphql, ConfigApplyTxn, ConfigClientError, Result};
+#[cfg(feature = "embedded-node")]
 use crate::config_client::write_telemetry::{record_slow_native_phase, ConflictSource};
 
 #[derive(Clone, Copy)]
@@ -77,6 +86,7 @@ impl ConfigApplyTxn<'_> {
                 }
                 result
             }
+            #[cfg(feature = "embedded-node")]
             TxnBackend::Embedded { node, handle, .. } => {
                 if self.embedded_poisoned() {
                     return Err(CommitFailure {
@@ -185,6 +195,7 @@ impl ConfigApplyTxn<'_> {
                 ConfigClientError::RollbackDeferred,
             ));
         }
+        #[cfg(feature = "embedded-node")]
         if let TxnBackend::Embedded {
             native_operations, ..
         } = &self.backend
@@ -209,6 +220,7 @@ impl ConfigApplyTxn<'_> {
                 id,
                 client,
             } => graphql::txn_discard(endpoint, id, client).await,
+            #[cfg(feature = "embedded-node")]
             TxnBackend::Embedded { node, handle, .. } => {
                 match nuclei::time::timeout(EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT, async {
                     #[cfg(any(test, feature = "test-fixtures"))]

@@ -9,6 +9,7 @@ use gents_protocol::session_input_edit::{
 };
 use gents_store::config_client::{ConfigAccess, ConfigClientError, GraphqlSubscription};
 use gents_store::identity::NodeIdentity;
+#[cfg(feature = "embedded-node")]
 use gents_store::subscription_source::{subscribe_collections, ChangeSubscription};
 
 const COMMAND_LIFETIME: chrono::Duration = chrono::Duration::minutes(5);
@@ -256,6 +257,7 @@ struct AnsweredWake<'a> {
     doc_id: &'a str,
     node_did: &'a str,
     session_id: &'a str,
+    #[cfg(feature = "embedded-node")]
     local_sub: Option<ChangeSubscription>,
     edit_sub: Option<GraphqlSubscription>,
     request_sub: Option<GraphqlSubscription>,
@@ -269,6 +271,7 @@ impl<'a> AnsweredWake<'a> {
             doc_id,
             node_did: &command.node_did,
             session_id: &command.session_id,
+            #[cfg(feature = "embedded-node")]
             local_sub: None,
             edit_sub: None,
             request_sub: None,
@@ -280,6 +283,7 @@ impl<'a> AnsweredWake<'a> {
         if self.unsupported {
             return;
         }
+        #[cfg(feature = "embedded-node")]
         if let Some(node) = self.access.local_node() {
             if self.local_sub.is_none() {
                 match subscribe_collections(
@@ -316,7 +320,11 @@ impl<'a> AnsweredWake<'a> {
     /// Returns `true` if a new `AgentRequest` remote stream was just armed and
     /// the caller should re-check `effect_visible` before sleeping.
     async fn arm_for_effect(&mut self) -> bool {
-        if self.unsupported || self.access.local_node().is_some() || self.request_sub.is_some() {
+        #[cfg(feature = "embedded-node")]
+        if self.access.local_node().is_some() {
+            return false;
+        }
+        if self.unsupported || self.request_sub.is_some() {
             return false;
         }
         let escaped_node = escape_graphql_string(self.node_did);
@@ -343,6 +351,7 @@ impl<'a> AnsweredWake<'a> {
     }
 
     async fn wait_for_change(&mut self) {
+        #[cfg(feature = "embedded-node")]
         if let Some(sub) = self.local_sub.as_mut() {
             nuclei::select! {
                 _ = nuclei::time::sleep(SUBSCRIBED_RECEIPT_FALLBACK) => {}

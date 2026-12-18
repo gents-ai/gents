@@ -140,7 +140,6 @@ async fn expired_unretained_access_recovers_after_restart_without_restoring_gran
     .await?;
     assert_eq!(renewed.state, "pending");
     assert_ne!(pending.request_id, renewed.request_id);
-    assert!(core.node().p2p().is_none());
     core.shutdown().await?;
     runtime.shutdown().await;
     Ok(())

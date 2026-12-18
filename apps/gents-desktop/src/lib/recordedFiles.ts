@@ -121,6 +121,7 @@ async function changeOf(
 ): Promise<FileChangeImages> {
   const args = {
     ...scope,
+    sessionId: edit.sessionId ?? scope.sessionId,
     requestId: edit.requestId,
     toolCallDocId: edit.toolCallDocId,
   };

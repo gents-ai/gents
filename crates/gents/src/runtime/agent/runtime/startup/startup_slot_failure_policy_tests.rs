@@ -42,6 +42,7 @@ async fn generated_startup_demotions_release_only_durable_current_obligations() 
                 generation: 1,
                 node: None,
                 local_did: String::new(),
+                workspace_root_revision: None,
                 default_agent_did: "general".into(),
                 tool_configs: Default::default(),
                 agents: RapidHashMap::new(),

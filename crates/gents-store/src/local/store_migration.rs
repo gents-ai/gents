@@ -11,9 +11,10 @@ use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use nuclei::io::AsyncWriteExt;
 use serde::{Deserialize, Serialize};
 
-use super::backend_protection::MARKER_PREFIX;
 use super::document_acp::DocumentAcp;
 
+pub(crate) const MARKER_PREFIX: &str = ".gents-private-backend-v";
+pub const LINEAGE_VERSION: u64 = 4;
 pub const STORE_MANIFEST_FILE: &str = ".gents-store-manifest.json";
 pub const STORE_CONTRACT_VERSION: u32 = 1;
 pub const STORAGE_BACKEND_REGOLITH: &str = "regolith";

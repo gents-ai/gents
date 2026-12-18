@@ -1,70 +1,23 @@
-import type { Detection, WizardStep } from "./constants.js";
-
-export function ChooseStep({
-  detection,
-  onPick,
-}: {
-  detection: Detection;
-  onPick: (step: WizardStep) => void;
-}) {
-  const localMeta =
-    detection.status === "found"
-      ? `Detected at ${detection.url}`
-      : detection.status === "probing"
-        ? "Looking for a local server…"
-        : "e.g. Ollama / llama-server";
-  return (
-    <ul
-      className="inference-wizard-options"
-      data-testid="inference-wizard-options"
-    >
-      <OptionCard
-        testid="inference-option-openai"
-        title="OpenAI API key"
-        meta="Paste a key; stored in the backend document"
-        onPick={() => onPick("openai")}
-      />
-      <OptionCard
-        testid="inference-option-local"
-        title="Local server"
-        meta={localMeta}
-        onPick={() => onPick("local")}
-      />
-      <OptionCard
-        testid="inference-option-custom"
-        title="Custom URL"
-        meta="Any OpenAI-compatible endpoint"
-        onPick={() => onPick("custom")}
-      />
-      <OptionCard
-        testid="inference-option-codex"
-        title="ChatGPT / Codex subscription"
-        meta="Sign in with your ChatGPT plan"
-        onPick={() => onPick("codex")}
-      />
-      <OptionCard
-        testid="inference-option-grok"
-        title="Grok subscription (SuperGrok / X Premium+)"
-        meta="Sign in with your Grok / xAI account"
-        onPick={() => onPick("grok")}
-      />
-    </ul>
-  );
-}
+import type { Detection } from "./constants.js";
+import { BackendNameField, ProfileNameField } from "./ProfileNameField.js";
 
 export function OpenAiStep({
   apiKey,
   model,
+  profileName,
   submitting,
   onApiKeyChange,
   onModelChange,
+  onProfileNameChange,
   onSubmit,
 }: {
   apiKey: string;
   model: string;
+  profileName: string;
   submitting: boolean;
   onApiKeyChange: (value: string) => void;
   onModelChange: (value: string) => void;
+  onProfileNameChange: (value: string) => void;
   onSubmit: () => void;
 }) {
   return (
@@ -88,6 +41,11 @@ export function OpenAiStep({
           onChange={(event) => onModelChange(event.currentTarget.value)}
         />
       </label>
+      <ProfileNameField
+        profileName={profileName}
+        submitting={submitting}
+        onChange={onProfileNameChange}
+      />
       <p className="muted small">
         The key is stored in the backend document on this agent.
       </p>
@@ -95,7 +53,9 @@ export function OpenAiStep({
         <button
           className="primary-button"
           data-testid="inference-openai-save"
-          disabled={submitting || !apiKey.trim() || !model.trim()}
+          disabled={
+            submitting || !apiKey.trim() || !model.trim() || !profileName.trim()
+          }
           onClick={onSubmit}
           type="button"
         >
@@ -107,21 +67,29 @@ export function OpenAiStep({
 }
 
 export function LocalStep({
+  backendName,
   detection,
   model,
+  profileName,
   submitting,
   url,
+  onBackendNameChange,
   onDetect,
   onModelChange,
+  onProfileNameChange,
   onSubmit,
   onUrlChange,
 }: {
+  backendName: string;
   detection: Detection;
   model: string;
+  profileName: string;
   submitting: boolean;
   url: string;
+  onBackendNameChange: (value: string) => void;
   onDetect: () => void;
   onModelChange: (value: string) => void;
+  onProfileNameChange: (value: string) => void;
   onSubmit: () => void;
   onUrlChange: (value: string) => void;
 }) {
@@ -145,6 +113,11 @@ export function LocalStep({
           </button>
         </div>
       </label>
+      <BackendNameField
+        backendName={backendName}
+        submitting={submitting}
+        onChange={onBackendNameChange}
+      />
       <LocalDetectionHint detection={detection} />
       {detection.status === "found" && detection.models.length > 0 ? (
         <label className="field">
@@ -171,11 +144,22 @@ export function LocalStep({
           />
         </label>
       )}
+      <ProfileNameField
+        profileName={profileName}
+        submitting={submitting}
+        onChange={onProfileNameChange}
+      />
       <div className="inference-wizard-actions">
         <button
           className="primary-button"
           data-testid="inference-local-save"
-          disabled={submitting || !url.trim() || !model.trim()}
+          disabled={
+            submitting ||
+            !url.trim() ||
+            !model.trim() ||
+            !backendName.trim() ||
+            !profileName.trim()
+          }
           onClick={onSubmit}
           type="button"
         >
@@ -188,20 +172,28 @@ export function LocalStep({
 
 export function CustomStep({
   apiKey,
+  backendName,
   model,
+  profileName,
   submitting,
   url,
   onApiKeyChange,
+  onBackendNameChange,
   onModelChange,
+  onProfileNameChange,
   onSubmit,
   onUrlChange,
 }: {
   apiKey: string;
+  backendName: string;
   model: string;
+  profileName: string;
   submitting: boolean;
   url: string;
   onApiKeyChange: (value: string) => void;
+  onBackendNameChange: (value: string) => void;
   onModelChange: (value: string) => void;
+  onProfileNameChange: (value: string) => void;
   onSubmit: () => void;
   onUrlChange: (value: string) => void;
 }) {
@@ -217,6 +209,11 @@ export function CustomStep({
           onChange={(event) => onUrlChange(event.currentTarget.value)}
         />
       </label>
+      <BackendNameField
+        backendName={backendName}
+        submitting={submitting}
+        onChange={onBackendNameChange}
+      />
       <label className="field">
         <span>Model name</span>
         <input
@@ -234,11 +231,22 @@ export function CustomStep({
           onChange={(event) => onApiKeyChange(event.currentTarget.value)}
         />
       </label>
+      <ProfileNameField
+        profileName={profileName}
+        submitting={submitting}
+        onChange={onProfileNameChange}
+      />
       <div className="inference-wizard-actions">
         <button
           className="primary-button"
           data-testid="inference-custom-save"
-          disabled={submitting || !url.trim() || !model.trim()}
+          disabled={
+            submitting ||
+            !url.trim() ||
+            !model.trim() ||
+            !backendName.trim() ||
+            !profileName.trim()
+          }
           onClick={onSubmit}
           type="button"
         >
@@ -251,15 +259,19 @@ export function CustomStep({
 
 export function CodexStep({
   authUrl,
+  profileName,
   signingIn,
   submitting,
   onCancel,
+  onProfileNameChange,
   onSubmit,
 }: {
   authUrl: string | null;
+  profileName: string;
   signingIn: boolean;
   submitting: boolean;
   onCancel: () => void;
+  onProfileNameChange: (value: string) => void;
   onSubmit: () => void;
 }) {
   return (
@@ -274,6 +286,11 @@ export function CodexStep({
           <span className="mono inference-wizard-authurl">{authUrl}</span>
         </p>
       ) : null}
+      <ProfileNameField
+        profileName={profileName}
+        submitting={submitting}
+        onChange={onProfileNameChange}
+      />
       <div className="inference-wizard-actions">
         {signingIn ? (
           <button
@@ -288,7 +305,7 @@ export function CodexStep({
         <button
           className="primary-button"
           data-testid="inference-codex-signin"
-          disabled={submitting}
+          disabled={submitting || !profileName.trim()}
           onClick={onSubmit}
           type="button"
         >
@@ -301,15 +318,19 @@ export function CodexStep({
 
 export function GrokStep({
   authUrl,
+  profileName,
   signingIn,
   submitting,
   onCancel,
+  onProfileNameChange,
   onSubmit,
 }: {
   authUrl: string | null;
+  profileName: string;
   signingIn: boolean;
   submitting: boolean;
   onCancel: () => void;
+  onProfileNameChange: (value: string) => void;
   onSubmit: () => void;
 }) {
   return (
@@ -325,6 +346,11 @@ export function GrokStep({
           <span className="mono inference-wizard-authurl">{authUrl}</span>
         </p>
       ) : null}
+      <ProfileNameField
+        profileName={profileName}
+        submitting={submitting}
+        onChange={onProfileNameChange}
+      />
       <div className="inference-wizard-actions">
         {signingIn ? (
           <button
@@ -339,7 +365,7 @@ export function GrokStep({
         <button
           className="primary-button"
           data-testid="inference-grok-signin"
-          disabled={submitting}
+          disabled={submitting || !profileName.trim()}
           onClick={onSubmit}
           type="button"
         >
@@ -347,32 +373,6 @@ export function GrokStep({
         </button>
       </div>
     </div>
-  );
-}
-
-function OptionCard({
-  testid,
-  title,
-  meta,
-  onPick,
-}: {
-  testid: string;
-  title: string;
-  meta: string;
-  onPick: () => void;
-}) {
-  return (
-    <li>
-      <button
-        className="inference-wizard-option"
-        data-testid={testid}
-        onClick={onPick}
-        type="button"
-      >
-        <span className="inference-wizard-option-title">{title}</span>
-        <span className="inference-wizard-option-meta muted">{meta}</span>
-      </button>
-    </li>
   );
 }
 

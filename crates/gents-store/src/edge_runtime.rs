@@ -12,6 +12,7 @@ pub fn gents_edge_config(name: &str, stack_bytes: usize) -> edge::EdgeConfig {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub fn node_edge(node: &defra_node::Node) -> Option<edge::Edge> {
     crate::node_extension::attached::<edge::Edge>(node).map(|edge| (*edge).clone())
 }

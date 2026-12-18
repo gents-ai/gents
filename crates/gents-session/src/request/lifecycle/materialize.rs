@@ -82,6 +82,7 @@ pub struct PendingAgentRequest<'a> {
     pub trigger_doc_id: Option<&'a str>,
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn write_pending_agent_request_with_lineage_workspace_and_conversation_title(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: ::identity::Did,
@@ -121,6 +122,7 @@ pub struct WrittenPendingRequest {
     pub replayed: bool,
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn write_pending_agent_request_with_identity(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: ::identity::Did,
@@ -484,6 +486,7 @@ pub async fn build_signed_request(
 
 /// A review exists only while its caller is waiting. Its finite validity lets
 /// the preclaim owner settle abandoned work without replaying provider calls.
+#[cfg(feature = "embedded-node")]
 pub async fn write_pending_auxiliary_request(
     node: &std::sync::Arc<EmbeddedNode>,
     parent: &AgentRequest,
@@ -656,6 +659,7 @@ pub async fn build_session_message_request(
     build_signed_request(spec, RequestSigner::Identity(signer)).await
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn activate_workspace_bound_request_with_identity(
     node: &std::sync::Arc<EmbeddedNode>,
     request_doc_id: &str,
@@ -732,6 +736,7 @@ pub struct ExecutionBinding {
     pub operator_tool_root: Option<std::path::PathBuf>,
 }
 
+#[cfg(feature = "embedded-node")]
 impl RequestLifecycle {
     pub fn set_execution_lease_duration(&mut self, duration: std::time::Duration) {
         assert_eq!(
@@ -1211,36 +1216,53 @@ pub async fn apply_request_session_projection(
             .into());
         }
     }
+    let is_bg_wake = super::is_background_completion_request(&request.input);
+    anyhow::ensure!(
+        !rows.decoded.is_empty() || !is_bg_wake,
+        "background completion wake requires an existing session"
+    );
     anyhow::ensure!(
         !rows.decoded.is_empty() || !is_client_request_in_txn(txn, request).await?,
         "Client request is missing its atomically created session"
     );
-    let provenance = if rows.decoded.is_empty() {
-        created_session_provenance_in_txn(txn, request).await?
+    let reopened = if is_bg_wake {
+        let existing = rows
+            .decoded
+            .first()
+            .context("background completion wake requires an existing session")?;
+        anyhow::ensure!(
+            super::wake_eligibility::session_is_open(&existing.session),
+            "background completion wake cannot reopen a closed or archived session"
+        );
+        false
     } else {
-        created_session_provenance(request)
+        let provenance = if rows.decoded.is_empty() {
+            created_session_provenance_in_txn(txn, request).await?
+        } else {
+            created_session_provenance(request)
+        };
+        session::ensure_session_in_txn(
+            txn,
+            crate::session::NewAgentSession {
+                session_id: &request.session_id,
+                node_did: &request.node_did,
+                agent_did: &request.agent_did,
+                requester_did: request.requester_did.as_deref(),
+                title: request.input.initial_title.clone(),
+                provenance,
+                created_at: now,
+            },
+        )
+        .await?;
+        session::reopen_session_in_txn(
+            txn,
+            &request.session_id,
+            &request.node_did,
+            request.requester_did.as_deref(),
+            now,
+        )
+        .await?
     };
-    session::ensure_session_in_txn(
-        txn,
-        crate::session::NewAgentSession {
-            session_id: &request.session_id,
-            node_did: &request.node_did,
-            agent_did: &request.agent_did,
-            requester_did: request.requester_did.as_deref(),
-            title: request.input.initial_title.clone(),
-            provenance,
-            created_at: now,
-        },
-    )
-    .await?;
-    let reopened = session::reopen_session_in_txn(
-        txn,
-        &request.session_id,
-        &request.node_did,
-        request.requester_did.as_deref(),
-        now,
-    )
-    .await?;
     let owner = gents_store::config_client::agent_session::load_agent_session_row_in_txn(
         txn,
         &request.node_did,
@@ -1307,27 +1329,30 @@ async fn project_refused_request_onto_session_in_txn(
     now: &str,
     new_session: bool,
 ) -> Result<()> {
-    if new_session && is_client_request_in_txn(txn, request).await? {
+    let is_bg_wake = super::is_background_completion_request(&request.input);
+    if new_session && (is_bg_wake || is_client_request_in_txn(txn, request).await?) {
         return Ok(());
     }
-    let provenance = if new_session {
-        created_session_provenance_in_txn(txn, request).await?
-    } else {
-        created_session_provenance(request)
-    };
-    session::ensure_session_in_txn(
-        txn,
-        crate::session::NewAgentSession {
-            session_id: &request.session_id,
-            node_did: &request.node_did,
-            agent_did: &request.agent_did,
-            requester_did: request.requester_did.as_deref(),
-            title: request.input.initial_title.clone(),
-            provenance,
-            created_at: now,
-        },
-    )
-    .await?;
+    if !is_bg_wake {
+        let provenance = if new_session {
+            created_session_provenance_in_txn(txn, request).await?
+        } else {
+            created_session_provenance(request)
+        };
+        session::ensure_session_in_txn(
+            txn,
+            crate::session::NewAgentSession {
+                session_id: &request.session_id,
+                node_did: &request.node_did,
+                agent_did: &request.agent_did,
+                requester_did: request.requester_did.as_deref(),
+                title: request.input.initial_title.clone(),
+                provenance,
+                created_at: now,
+            },
+        )
+        .await?;
+    }
     let owner = gents_store::config_client::agent_session::load_agent_session_row_in_txn(
         txn,
         &request.node_did,

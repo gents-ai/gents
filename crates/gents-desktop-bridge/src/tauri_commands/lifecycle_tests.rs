@@ -373,7 +373,7 @@ async fn a_remote_only_start_sets_aside_another_versions_client_store() {
     let backup = std::fs::read_dir(temp.path())
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .find(|path| path.join("node/MANIFEST").is_file())
+        .find(|path| path.join("desktop/node/MANIFEST").is_file())
         .expect("the backup holds the old store");
     assert!(note.contains(&backup.display().to_string()), "{note}");
     drop(

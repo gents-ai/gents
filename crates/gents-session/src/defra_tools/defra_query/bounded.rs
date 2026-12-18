@@ -546,6 +546,7 @@ impl Tool for BoundedQueryTool {
             }
         }
         let result = match (&self.access, &self.actor) {
+            #[cfg(feature = "embedded-node")]
             (ConfigAccess::Local(local), Some(actor)) => {
                 ConfigAccess::transact_local_readonly(
                     local.node(),

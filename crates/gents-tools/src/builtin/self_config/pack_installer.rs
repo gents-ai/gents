@@ -179,9 +179,20 @@ impl PackInstaller {
     }
 
     /// Refuses an install that replaces a plugin some Tools pins to another
-    /// digest, as the Tools edit that moves the first such pin.
-    async fn require_pins_follow(&self, distribution: &Distribution) -> anyhow::Result<()> {
-        let conflicts = self.pin_conflicts(distribution).await?;
+    /// digest, as the Tools edit that moves the first such pin. Tools explicitly
+    /// named in `move_pin_tools` are migrated atomically inside the install
+    /// transaction instead.
+    async fn require_pins_follow(
+        &self,
+        distribution: &Distribution,
+        move_pin_tools: &[String],
+    ) -> anyhow::Result<()> {
+        let conflicts: Vec<_> = self
+            .pin_conflicts(distribution)
+            .await?
+            .into_iter()
+            .filter(|conflict| !move_pin_tools.iter().any(|tools| tools == &conflict.tools))
+            .collect();
         let Some(first) = conflicts.first() else {
             return Ok(());
         };
@@ -269,10 +280,11 @@ impl PackInstaller {
         )
         .map_err(|error| Self::refusal(operation, &args.package, &[], error))?;
         if distribution.is_documents() {
-            self.documents(verb, &args, &distribution, false, Default::default())
+            self.documents(verb, &args, &distribution, false, Default::default(), &[])
                 .await
         } else {
-            self.plugins_pack(verb, &args, &distribution, false).await
+            self.plugins_pack(verb, &args, &distribution, false, &[])
+                .await
         }
     }
 
@@ -281,6 +293,7 @@ impl PackInstaller {
         operation: PackOperation,
         args: PackChangeInput,
         edited: EditedDocuments,
+        move_pin_tools: &[String],
         words: &[String],
     ) -> anyhow::Result<String> {
         let verb = operation.as_str();
@@ -293,7 +306,8 @@ impl PackInstaller {
             distribution.digest(),
         )
         .map_err(|error| Self::refusal(operation, &args.package, words, error))?;
-        self.require_pins_follow(&distribution).await?;
+        self.require_pins_follow(&distribution, move_pin_tools)
+            .await?;
         if distribution.is_documents() {
             let access = self.core.access()?;
             gents_pack::operations::pack::admit_edited(
@@ -305,10 +319,11 @@ impl PackInstaller {
             )
             .await
             .map_err(|error| Self::refusal(operation, &args.package, words, error))?;
-            self.documents(verb, &args, &distribution, true, edited)
+            self.documents(verb, &args, &distribution, true, edited, move_pin_tools)
                 .await
         } else {
-            self.plugins_pack(verb, &args, &distribution, true).await
+            self.plugins_pack(verb, &args, &distribution, true, move_pin_tools)
+                .await
         }
     }
 }

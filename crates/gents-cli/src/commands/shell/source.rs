@@ -29,6 +29,7 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::SessionScope;
 use gents_session::request::lifecycle::{removed_by_author, PendingQueueSnapshot};
+use gents_session::session::attachments::read_attachment;
 use gents_session::session::mailbox::MailboxItem;
 use gents_session::views::requests::RequestRows;
 use gents_session::views::transcript::Scope;
@@ -674,6 +675,34 @@ async fn unended_requests(
     read.map_err(|error| format!("{error:#}"))
 }
 
+/// The images the newest row of `request` names, read from the session that holds them: none when
+/// the request is not readable.
+async fn sent_images(
+    access: &ConfigAccess,
+    node: &str,
+    request: &str,
+) -> Result<Vec<Image>, String> {
+    let rows = RequestRows::new(Scope::Node(node.to_owned()))
+        .request_ids(vec![request.to_owned()])
+        .limit(1);
+    let rows = access.read_view(&rows).await;
+    let row = rows.map_err(|error| format!("{error:#}"))?.pop();
+    let Some((session, input)) = row.and_then(|row| row.session_doc_id.zip(row.input)) else {
+        return Ok(Vec::new());
+    };
+    let mut images = Vec::with_capacity(input.attachments.len());
+    for reference in input.attachments {
+        let data = read_attachment(access, &session, &reference.key(), &reference.name).await;
+        let file = reference.open(data.map_err(|error| error.to_string())?);
+        images.push(Image {
+            name: file.name,
+            media_type: file.media_type,
+            data: file.data,
+        });
+    }
+    Ok(images)
+}
+
 /// How the runtime ended a request it never claimed, which therefore published nothing under
 /// its own identity: none while it may still run, or once it was claimed (Lean
 /// `endedUnclaimed`). A folded request reads `Replaced`: the head's turn publishes its text as
@@ -1269,6 +1298,22 @@ impl Source {
                 self.spawn(async move {
                     let image = image::read(path).await;
                     let _ = updates.send(Input::Runtime(Update::ImageRead { tab, image }));
+                });
+            }
+            Intent::ReadSentImages { tab, request } => {
+                let (work, node) = (self.work.clone(), self.principal.clone());
+                let updates = self.updates.clone();
+                self.spawn(async move {
+                    let images = match work {
+                        Ok(work) => sent_images(&work.access(), &node, &request).await,
+                        Err(why) => Err(why),
+                    };
+                    let update = Update::SentImages {
+                        tab,
+                        request,
+                        images,
+                    };
+                    let _ = updates.send(Input::Runtime(update));
                 });
             }
             Intent::Refresh => self.reread_work(),

@@ -75,7 +75,7 @@ pub(super) fn session_filter(
 pub(super) async fn load_session_rows(
     txn: &ConfigApplyTxn<'_>,
     scope: &SessionScope,
-) -> Result<defra_node::QueryResponse> {
+) -> Result<query::QueryResponse> {
     let mut data = serde_json::Map::new();
     for collection in [
         SessionCollection::AgentRequest,
@@ -90,7 +90,7 @@ pub(super) async fn load_session_rows(
             serde_json::Value::Array(rows),
         );
     }
-    Ok(defra_node::QueryResponse::success(
-        serde_json::Value::Object(data),
-    ))
+    Ok(query::QueryResponse::success(serde_json::Value::Object(
+        data,
+    )))
 }

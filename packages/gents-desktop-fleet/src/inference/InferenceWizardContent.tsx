@@ -1,5 +1,7 @@
+import { ChooseStep } from "./ChooseStep.js";
+import { InferenceDoneState } from "./InferenceDoneState.js";
+import { CODEX_DEFAULT_MODEL, GROK_DEFAULT_MODEL } from "./constants.js";
 import {
-  ChooseStep,
   CodexStep,
   CustomStep,
   GrokStep,
@@ -25,7 +27,7 @@ export function InferenceWizardContent({
       </header>
       <div className="inference-wizard-body">
         {setup.done ? (
-          <DoneState setup={setup} />
+          <InferenceDoneState setup={setup} />
         ) : setup.step === "choose" ? (
           <ChooseStep detection={setup.detection} onPick={setup.setStep} />
         ) : (
@@ -53,31 +55,6 @@ export function InferenceWizardContent({
   );
 }
 
-function DoneState({ setup }: { setup: InferenceSetupController }) {
-  return (
-    <div className="inference-wizard-done" data-testid="inference-wizard-done">
-      <p className="inference-wizard-success">Inference is set up.</p>
-      <p className="muted">{setup.done}</p>
-      {setup.codexResult ? (
-        <p className="muted">
-          Signed in
-          {setup.codexResult.chatgptPlanType
-            ? ` · ${setup.codexResult.chatgptPlanType} plan`
-            : ""}
-          {setup.codexResult.accountId
-            ? ` · ${setup.codexResult.accountId}`
-            : ""}
-        </p>
-      ) : null}
-      {setup.grokResult ? (
-        <p className="muted">
-          Signed in with Grok · credential {setup.grokResult.credentialId}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 function ActiveStep({ setup }: { setup: InferenceSetupController }) {
   switch (setup.step) {
     case "openai":
@@ -85,21 +62,31 @@ function ActiveStep({ setup }: { setup: InferenceSetupController }) {
         <OpenAiStep
           apiKey={setup.openaiKey}
           model={setup.openaiModel}
+          profileName={setup.profileNameFor(setup.openaiModel, "OpenAI")}
           submitting={setup.submitting}
           onApiKeyChange={setup.setOpenaiKey}
           onModelChange={setup.setOpenaiModel}
+          onProfileNameChange={setup.setProfileName}
           onSubmit={() => void setup.submitOpenai()}
         />
       );
     case "local":
       return (
         <LocalStep
+          backendName={setup.backendNameFor("Local server", setup.localUrl)}
           detection={setup.detection}
           model={setup.localModel}
+          profileName={setup.profileNameFor(
+            setup.localModel,
+            "Local server",
+            setup.localUrl,
+          )}
           submitting={setup.submitting}
           url={setup.localUrl}
+          onBackendNameChange={setup.setBackendName}
           onDetect={() => void setup.reprobeLocal()}
           onModelChange={setup.setLocalModel}
+          onProfileNameChange={setup.setProfileName}
           onSubmit={() => void setup.submitLocal()}
           onUrlChange={setup.setLocalUrl}
         />
@@ -108,11 +95,19 @@ function ActiveStep({ setup }: { setup: InferenceSetupController }) {
       return (
         <CustomStep
           apiKey={setup.customKey}
+          backendName={setup.backendNameFor("Custom backend", setup.customUrl)}
           model={setup.customModel}
+          profileName={setup.profileNameFor(
+            setup.customModel,
+            "Custom backend",
+            setup.customUrl,
+          )}
           submitting={setup.submitting}
           url={setup.customUrl}
           onApiKeyChange={setup.setCustomKey}
+          onBackendNameChange={setup.setBackendName}
           onModelChange={setup.setCustomModel}
+          onProfileNameChange={setup.setProfileName}
           onSubmit={() => void setup.submitCustom()}
           onUrlChange={setup.setCustomUrl}
         />
@@ -121,9 +116,14 @@ function ActiveStep({ setup }: { setup: InferenceSetupController }) {
       return (
         <GrokStep
           authUrl={setup.grokAuthUrl}
+          profileName={setup.profileNameFor(
+            GROK_DEFAULT_MODEL,
+            "Grok subscription",
+          )}
           signingIn={setup.signingIn}
           submitting={setup.submitting}
           onCancel={setup.cancelAndClose}
+          onProfileNameChange={setup.setProfileName}
           onSubmit={() => void setup.signInWithGrok()}
         />
       );
@@ -131,9 +131,14 @@ function ActiveStep({ setup }: { setup: InferenceSetupController }) {
       return (
         <CodexStep
           authUrl={setup.codexAuthUrl}
+          profileName={setup.profileNameFor(
+            CODEX_DEFAULT_MODEL,
+            "ChatGPT / Codex",
+          )}
           signingIn={setup.signingIn}
           submitting={setup.submitting}
           onCancel={setup.cancelAndClose}
+          onProfileNameChange={setup.setProfileName}
           onSubmit={() => void setup.signInWithChatGpt()}
         />
       );

@@ -6,15 +6,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::plugin_job_support::{
-    boot_job_harness_with_liveness, effects, guest_pin, job_call, job_child_states, job_row,
-    reboot_job_harness_observing_children, result, spawn, wait_job, JobHarness, PlanEntry,
+    boot_job_harness_with_unreached_timeouts, effects, guest_pin, job_call, job_child_states,
+    job_row, reboot_job_harness_observing_children, result, spawn, wait_job, JobHarness, PlanEntry,
 };
 use crate::support::trial_store_at;
 use gents_inference::test_support::scripted_backend::{
     StreamChunk, StreamPlan, StreamResponse, StreamScript,
 };
-use gents_store::test_support::snapshot_reader::SnapshotReader;
-use gents_store::test_support::STALL_CEILING;
+use gents_store::test_support::{read_when_changed, STALL_CEILING};
 use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 
 const JOB_CRASH_WORKER_READY: &str = "GENTS_PLUGIN_JOB_CRASH_WORKER_READY";
@@ -100,37 +99,37 @@ async fn run_job_crash_worker(ready_path: &Path) {
         })
         .collect();
     let plan = nuclei::task::spawn_blocking(restart_job_plan).await;
-    let h = boot_job_harness_with_liveness(
-        db,
-        handshake.join("plugin-home"),
-        SESSION,
-        vec![job_call(TOOL_CALL, &plan)],
-        child_plans,
-        Some(4),
+    let h = nuclei::time::timeout(
+        STALL_CEILING,
+        boot_job_harness_with_unreached_timeouts(
+            db,
+            handshake.join("plugin-home"),
+            SESSION,
+            vec![job_call(TOOL_CALL, &plan)],
+            child_plans,
+        ),
     )
-    .await;
+    .await
+    .expect("boot job crash worker harness");
     wait_job(&h, TOOL_CALL, |v| {
         v.children.len() == 3 && v.children.iter().all(|c| c.state == JobChildState::Live)
     })
     .await;
     let row_doc_id = job_row(&h, TOOL_CALL).await;
-    let mut changes = h
-        .actors
-        .fixture
-        .access
-        .subscribe_changes("AgentRequest")
-        .await;
-    let child_states = nuclei::time::timeout(STALL_CEILING, async {
-        loop {
+    let child_states = read_when_changed(
+        &h.actors.fixture.access,
+        "AgentRequest",
+        "a job child is processing",
+        async || {
             let states = child_states(&h, &row_doc_id).await;
             if states.iter().any(|(_, state)| state == "processing") {
-                break states;
+                Ok(states)
+            } else {
+                Err(format!("{states:?}"))
             }
-            changes.recv().await;
-        }
-    })
-    .await
-    .expect("a job child is processing");
+        },
+    )
+    .await;
     let ready = JobCrashReady {
         data_path: h.db.path().to_path_buf(),
         plugin_home: h.plugin_home.clone(),
@@ -169,14 +168,17 @@ async fn plugin_job_survives_a_restart_mid_panel() {
         .kill_on_drop(true)
         .spawn()
         .expect("spawn the job crash worker");
-    let ready = nuclei::time::timeout(STALL_CEILING, async {
-        let (mut connection, _) = listener.accept().await.unwrap();
-        let mut bytes = Vec::new();
-        connection.read_to_end(&mut bytes).await.unwrap();
-        serde_json::from_slice::<JobCrashReady>(&bytes).unwrap()
-    })
-    .await
-    .expect("job crash worker readiness");
+    let ready = nuclei::select! {
+        accepted = listener.accept() => {
+            let (mut connection, _) = accepted.unwrap();
+            let mut bytes = Vec::new();
+            connection.read_to_end(&mut bytes).await.unwrap();
+            serde_json::from_slice::<JobCrashReady>(&bytes).unwrap()
+        }
+        status = child.wait() => {
+            panic!("job crash worker exited before readiness: {status:?}");
+        }
+    };
     child.start_kill().expect("kill the job crash worker");
     child.wait().await.expect("reap the job crash worker");
     assert_eq!(ready.child_ids.len(), 3, "{:?}", ready.child_ids);

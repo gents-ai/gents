@@ -405,7 +405,7 @@ where
         .await?
         .into_iter()
         .map(serde_json::from_value)
-        .collect::<std::result::Result<Vec<defra_node::CollectionVersion>, _>>()?;
+        .collect::<std::result::Result<Vec<schema::CollectionVersion>, _>>()?;
     gents_store::schema::catalog::check_lineages(&versions, access.home_policy_ids().await?)?;
     Ok(metadata(true))
 }

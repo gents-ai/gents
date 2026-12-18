@@ -69,7 +69,7 @@ impl ClientRuntime {
     {
         if let (Some(request_id), Some(session_id)) = (&route.request_id, &route.session_id) {
             let acknowledged = gents_store::client_journal::outbox::lookup(
-                &self.node,
+                self.journal_store(),
                 self.node_identity.did(),
                 &route.node_did,
                 request_id,
@@ -104,7 +104,7 @@ impl ClientRuntime {
                     // concurrent publisher reserved durably before producing
                     // `receipt`, and `record.digest` survives acknowledgement.
                     let retained = gents_store::client_journal::outbox::lookup(
-                        &self.node,
+                        self.journal_store(),
                         self.node_identity.did(),
                         &route.node_did,
                         request_id,

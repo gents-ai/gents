@@ -73,7 +73,7 @@ async fn a_retained_editor_cache_miss_stops_before_identity_or_store_startup() {
     assert!(!failure.retryable);
     assert!(!paths.identity_key_path().exists());
     assert!(!paths.store_key_path().exists());
-    assert!(!paths.node_data_dir().join("MANIFEST").exists());
+    assert!(!paths.journal_path().exists());
     assert_eq!(
         std::fs::read(paths.store_encryption_path()).unwrap(),
         original_record
@@ -259,7 +259,7 @@ async fn terminating_an_editor_attachment_releases_its_unready_installation() {
         .unwrap();
     assert!(status.success(), "unexpected attachment exit: {status}");
     assert!(!paths.identity_key_path().exists());
-    assert!(!paths.node_data_dir().join("MANIFEST").exists());
+    assert!(!paths.journal_path().exists());
 }
 
 #[nuclei::test]
@@ -312,7 +312,7 @@ async fn closing_editor_input_releases_an_unready_installation() {
     .expect("input EOF retained the client store lock")
     .unwrap();
     assert!(!paths.identity_key_path().exists());
-    assert!(!paths.node_data_dir().join("MANIFEST").exists());
+    assert!(!paths.journal_path().exists());
 }
 
 async fn retained_history(root: PathBuf) -> DesktopPaths {

@@ -24,7 +24,6 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
     let core = Arc::new(
         ClientRuntime::start_with_paths_and_options(paths.clone(), options.clone()).await?,
     );
-    assert!(core.node().p2p().is_none());
     core.stop_observer_for_test().await;
     let runtime = gents::client_test_support::ServedRuntimeHome::start_unpublished_for(Arc::new(
         core.node_identity().clone(),
@@ -51,7 +50,7 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
         .await;
     assert!(invalid.is_err());
     assert!(outbox::pending(
-        &core.node_arc(),
+        core.journal_store(),
         core.node_identity().did(),
         runtime.node_did()
     )
@@ -96,7 +95,7 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
     );
     assert_eq!(
         outbox::pending(
-            &core.node_arc(),
+            core.journal_store(),
             core.node_identity().did(),
             runtime.node_did()
         )
@@ -125,10 +124,7 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
     let core = Arc::new(
         ClientRuntime::start_with_paths_and_options(paths.clone(), options.clone()).await?,
     );
-    let mut updates = gents_store::subscription_source::subscribe_collections(
-        core.node(),
-        ["ClientAuthoredSubmission"],
-    )?;
+    let mut updates = core.journal_store().subscribe();
     let mut controls = gents_store::subscription_source::subscribe_collections(
         runtime.node(),
         ["AgentSessionGoalControl"],
@@ -178,7 +174,7 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
         let delivered = async {
             loop {
                 if outbox::pending(
-                    &core.node_arc(),
+                    core.journal_store(),
                     core.node_identity().did(),
                     runtime.node_did(),
                 )
@@ -187,7 +183,7 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
                 {
                     return Ok::<_, anyhow::Error>(());
                 }
-                nuclei::time::timeout(gents_store::test_support::STALL_CEILING, updates.recv())
+                nuclei::time::timeout(gents_store::test_support::STALL_CEILING, updates.changed())
                     .await
                     .context("the client journal did not change within the stall ceiling")?
                     .context("client journal stream closed")?;
@@ -203,7 +199,7 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
     .await;
     if let Err(error) = settled {
         let pending = outbox::pending(
-            &core.node_arc(),
+            core.journal_store(),
             core.node_identity().did(),
             runtime.node_did(),
         )
@@ -254,7 +250,7 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
     let core = Arc::new(ClientRuntime::start_with_paths_and_options(paths, options).await?);
     core.start_authored_delivery();
     assert!(outbox::pending(
-        &core.node_arc(),
+        core.journal_store(),
         core.node_identity().did(),
         runtime.node_did()
     )
@@ -267,15 +263,6 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
             .await?["data"],
         response["data"]
     );
-    assert!(!core
-        .node()
-        .get_all_collection_versions()
-        .await?
-        .iter()
-        .any(|collection| matches!(
-            collection.name.as_str(),
-            "AgentRequest" | "AgentSession" | "Agent" | "Node" | "NodeJoinRequest"
-        )));
     // Blank request/session IDs are retained under a real identity on an unreachable runtime.
     let unreachable_did = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
     core.connect_runtime(RuntimeConnection {
@@ -304,7 +291,7 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
     assert_eq!(blank_saved.submission_id, blank_saved.submission_id.trim());
     assert_eq!(blank_saved.session_id, blank_saved.submission_id);
     let blank_pending = outbox::pending(
-        &core.node_arc(),
+        core.journal_store(),
         core.node_identity().did(),
         unreachable_did,
     )
@@ -365,7 +352,7 @@ async fn a_saved_send_refuses_bytes_that_differ_from_what_was_signed() -> Result
         ..Default::default()
     };
     let saved = AuthoredSubmission::Chat(Box::new(message(WRITTEN)));
-    let saved = outbox::reserve(&core.node, client, &saved).await?;
+    let saved = outbox::reserve(core.journal_store(), client, &saved).await?;
     let (route, body) = message(SIGNED).into_parts();
     let (sign, signed) = nuclei::sync::oneshot::channel();
     gents_session::operations::request::send_retaining(
@@ -380,7 +367,12 @@ async fn a_saved_send_refuses_bytes_that_differ_from_what_was_signed() -> Result
     )
     .await
     .expect_err("the request is signed and not sent");
-    outbox::prepare(&core.node, &saved, &serde_json::to_string(&signed.await?)?).await?;
+    outbox::prepare(
+        core.journal_store(),
+        &saved,
+        &serde_json::to_string(&signed.await?)?,
+    )
+    .await?;
 
     let goal = |data: &str| AuthoredGoal {
         node_did: runtime.node_did().into(),
@@ -410,10 +402,10 @@ async fn a_saved_send_refuses_bytes_that_differ_from_what_was_signed() -> Result
         ))?,
     );
     let saved_goal = AuthoredSubmission::Goal(Box::new(written));
-    let saved_goal = outbox::reserve(&core.node, client, &saved_goal).await?;
+    let saved_goal = outbox::reserve(core.journal_store(), client, &saved_goal).await?;
     let (_, command) = core.prepare_session_goal_command(goal(SIGNED)).await?;
     records::goal::reserve(
-        &core.node,
+        core.journal_store(),
         &goal_delivery::Record::proposal(intent, command)?,
     )
     .await?;
@@ -439,7 +431,7 @@ async fn a_saved_send_refuses_bytes_that_differ_from_what_was_signed() -> Result
         assert_eq!(sent["data"][collection], serde_json::json!([]), "{sent}");
     }
     assert_eq!(
-        outbox::pending(&core.node, client, runtime.node_did())
+        outbox::pending(core.journal_store(), client, runtime.node_did())
             .await?
             .len(),
         2
@@ -546,7 +538,7 @@ impl Studio {
 
     async fn pending(&self) -> Result<Vec<outbox::Record>> {
         Ok(outbox::pending(
-            &self.core.node_arc(),
+            self.core.journal_store(),
             self.core.node_identity().did(),
             self.node(),
         )
@@ -758,7 +750,7 @@ async fn taking_back_says_whether_the_runtime_was_asked() -> Result<()> {
     )
     .await?;
     let goal = AuthoredSubmission::Goal(Box::new(studio.goal("goal")));
-    let goal = outbox::reserve(&core.node_arc(), client, &goal).await?;
+    let goal = outbox::reserve(core.journal_store(), client, &goal).await?;
     let mut commands = gents_store::subscription_source::subscribe_collections(
         studio.runtime.node(),
         ["AgentSessionGoalControl"],
@@ -794,8 +786,12 @@ async fn taking_back_says_whether_the_runtime_was_asked() -> Result<()> {
         );
     }
     assert!(studio.pending().await?.is_empty());
-    let command =
-        gents_store::client_journal::records::goal::lookup(&core.node, client, node, "goal");
+    let command = gents_store::client_journal::records::goal::lookup(
+        core.journal_store(),
+        client,
+        node,
+        "goal",
+    );
     assert!(command.await?.is_none(), "its signed command goes with it");
 
     studio.online(Some(4)).await?;
@@ -879,7 +875,7 @@ async fn a_send_that_may_be_on_its_way_is_not_reported_taken_back() -> Result<()
             .await,
     );
     let record = studio.pending().await?.remove(0);
-    outbox::prepare(&core.node_arc(), &record, "a signed create on its way").await?;
+    outbox::prepare(core.journal_store(), &record, "a signed create on its way").await?;
     studio.online(Some(4)).await?;
     assert_eq!(
         core.withdraw_submission(studio.node(), "sent-session", "sent")

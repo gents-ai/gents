@@ -215,6 +215,7 @@ where
     Ok(deserialize_optional_string_vec(deserializer)?.unwrap_or_default())
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) fn first_row_with_doc_id<T>(data: Option<&Value>, field: &str) -> Option<(String, T)>
 where
     T: DeserializeOwned,
@@ -222,6 +223,7 @@ where
     rows_with_doc_id(data, field).into_iter().next()
 }
 
+#[cfg(feature = "embedded-node")]
 pub(super) fn rows_with_doc_id<T>(data: Option<&Value>, field: &str) -> Vec<(String, T)>
 where
     T: DeserializeOwned,

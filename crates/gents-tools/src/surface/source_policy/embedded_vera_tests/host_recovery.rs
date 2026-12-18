@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use gents_store::client_journal::records::publication::{ensure_recovered, Observer};
+use gents_store::client_journal::store::ClientJournalStore;
 use gents_store::config_client::host_grant::HostCredential;
 use gents_store::config_client::{AgentPublicationObserver, ConfigAccess, ConfigRelationshipGrant};
 use gents_store::local::document_acp::DocumentAcp;
@@ -54,8 +55,9 @@ async fn created_agent(
 }
 
 struct Interrupted {
+    _journal_dir: tempfile::TempDir,
     household: Household,
-    journal: Arc<defra_node::Node>,
+    journal: Arc<ClientJournalStore>,
     user: ConfigAccess,
     agent_did: String,
     agent_doc: String,
@@ -72,13 +74,10 @@ impl Interrupted {
         let (agent, agent_doc) = created_agent(&household, &user).await?;
         let held = household.held_key("user.key").await?;
         anyhow::ensure!(gents_store::identity::NodeIdentity::did(held.as_ref()) == user_did);
-        let journal = Arc::new(
-            defra_node::Node::builder()
-                .with_node_identity_did(&user_did)
-                .build()
-                .await?,
-        );
-        gents_store::schema::ensure_runtime_schemas(&journal).await?;
+        let journal_dir = tempfile::tempdir()?;
+        let journal =
+            ClientJournalStore::open_ephemeral(&journal_dir.path().join("journal"), &user_did)
+                .await?;
         let observer = Observer::new(
             journal.clone(),
             user_did.clone(),
@@ -141,6 +140,7 @@ impl Interrupted {
             .settled(&household.user_did, "the interrupted creation's grants")
             .await?;
         Ok(Self {
+            _journal_dir: journal_dir,
             household,
             journal,
             user,
@@ -176,7 +176,7 @@ impl Interrupted {
     }
 
     async fn shutdown(self) -> anyhow::Result<()> {
-        self.journal.shutdown().await?;
+        self.journal.close().await;
         self.household.shutdown().await
     }
 }

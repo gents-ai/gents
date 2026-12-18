@@ -181,8 +181,10 @@ impl Facts {
             .map(|(hash, _)| hash.clone())
             .unwrap_or_else(|| {
                 format!(
-                    "sha256:{:x}",
-                    Sha256::digest(format!("foreign-{abstract_digest}").as_bytes())
+                    "sha256:{}",
+                    hex::encode(Sha256::digest(
+                        format!("foreign-{abstract_digest}").as_bytes()
+                    ))
                 )
             });
         self.digests.insert(hash.clone(), abstract_digest);

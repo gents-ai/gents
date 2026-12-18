@@ -4,7 +4,7 @@ use anyhow::Result;
 use gents_loop::tool::Tool;
 use gents_loop::tool::ToolDefinition;
 
-use super::args::BashArgs;
+use super::args::{BashArgs, ReadOnlyBashArgs};
 use super::shared::{
     resolve_command_timeout_in_scope, run_command, validate_command_policy, CommandExecutionMode,
     CommandExecutionPolicy, CommandRequest, ToolContext, ToolError,
@@ -178,7 +178,7 @@ impl Tool for ReadOnlyBashTool {
     const EMITS_COMMAND_ENVELOPE: bool = true;
 
     type Error = ToolError;
-    type Args = BashArgs;
+    type Args = ReadOnlyBashArgs;
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
@@ -436,7 +436,7 @@ mod input_tests {
         );
         let error = Tool::call(
             &tool,
-            BashArgs {
+            ReadOnlyBashArgs {
                 command: "ls crates".into(),
                 args: Vec::new(),
                 cwd: None,
@@ -484,5 +484,45 @@ mod input_tests {
             validate_read_only_bash_input("literal executable", &[], &policy),
             Err(ToolError::PolicyDenial(_))
         ));
+    }
+
+    #[nuclei::test]
+    async fn unrestricted_bash_accepts_string_args_when_command_omitted_or_empty() {
+        let root = tempfile::tempdir().unwrap();
+        let tool = UnrestrictedBashTool::new(
+            ToolContext::new(root.path().to_path_buf(), false).unwrap(),
+            Duration::from_secs(10),
+        );
+        let envelope = gents_loop::tool::ToolCallEnvelope::default();
+
+        let omitted_cmd: BashArgs =
+            serde_json::from_value(serde_json::json!({"args": "echo hi"})).unwrap();
+        let output = Tool::call(&tool, omitted_cmd, &envelope).await.unwrap();
+        assert!(output.contains("hi"), "{output}");
+
+        let empty_cmd: BashArgs =
+            serde_json::from_value(serde_json::json!({"command": "", "args": "echo hi"})).unwrap();
+        let output = Tool::call(&tool, empty_cmd, &envelope).await.unwrap();
+        assert!(output.contains("hi"), "{output}");
+
+        let empty_list_err =
+            serde_json::from_value::<BashArgs>(serde_json::json!({"args": []})).unwrap_err();
+        assert!(
+            empty_list_err
+                .to_string()
+                .contains("`command` must be non-empty"),
+            "{empty_list_err}"
+        );
+
+        let standard: BashArgs =
+            serde_json::from_value(serde_json::json!({"command": "echo", "args": ["hello"]}))
+                .unwrap();
+        let output = Tool::call(&tool, standard, &envelope).await.unwrap();
+        assert!(output.contains("hello"), "{output}");
+
+        assert!(
+            serde_json::from_value::<ReadOnlyBashArgs>(serde_json::json!({"args": "echo hi"}))
+                .is_err()
+        );
     }
 }

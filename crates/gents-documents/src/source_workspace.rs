@@ -9,7 +9,7 @@ mod document;
 mod query;
 mod spec;
 mod store;
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests;
 mod trust;
 
@@ -38,7 +38,9 @@ pub use store::{
     put_file, read_tree, read_workspace, revoke_reader, spec_admitted, workspace_delete_digest,
     FileContent, NewWorkspace, SourceTree, StoredFile,
 };
+#[cfg(feature = "embedded-node")]
+pub use trust::file_writer_current;
 pub use trust::{
-    attested_by_node, attested_receipts, file_writer_current, observed_owner, owner_read,
-    read_owner_as, receipt_owners, AttestedReceipts, OwnerRead, ReceiptOwners,
+    attested_by_node, attested_receipts, observed_owner, owner_read, read_owner_as, receipt_owners,
+    AttestedReceipts, OwnerRead, ReceiptOwners,
 };

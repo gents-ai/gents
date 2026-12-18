@@ -1361,6 +1361,7 @@ impl TitleFixture {
             generation: 1,
             node: None,
             local_did: String::new(),
+            workspace_root_revision: None,
             default_agent_did: self.agent_config.agent_did.clone(),
             tool_configs: if include_agents {
                 rapidhash::RapidHashMap::from_iter([(
@@ -1915,6 +1916,34 @@ async fn a_title_request_sends_the_profile_temperature() {
     assert_eq!(bodies.len(), 1);
     let body = bodies[0].as_ref().expect("the OpenAI wire body");
     assert!(body.get("temperature").is_none(), "{body}");
+}
+
+#[nuclei::test]
+async fn a_dsml_tool_call_reply_falls_back_to_the_request_title() {
+    let fixture = TitleFixture::new().await;
+    let provider = ScriptedProvider::responding(|_| {
+        Reply::turn(vec![
+            RawStreamingChoice::Message("<｜DSML｜function_calls>\n".into()),
+            RawStreamingChoice::Message(
+                "<｜DSML｜invoke name=\"read\">\n</｜DSML｜function_calls>".into(),
+            ),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ])
+    })
+    .capturing_openai("scripted");
+    let (_shutdown, rx) = watch::channel(false);
+    fixture
+        .task(provider, true)
+        .run(fixture.title.clone(), rx)
+        .await
+        .unwrap();
+    let title = fixture.session_title().await;
+    assert_eq!(title["source"], "generated", "{title}");
+    assert_eq!(
+        title["text"],
+        super::sanitize_generated_title("", &fixture.parent.content),
+        "{title}"
+    );
 }
 
 #[nuclei::test]

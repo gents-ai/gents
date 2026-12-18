@@ -179,11 +179,6 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "CommonWrite(IsolatedWorkspace): every ReadWrite or Integrate admission writes binding_revision (concurrent_exclusive_admissions_of_one_workspace_bind_one_writer)",
     ),
     (
-        "crates/gents-store/src/client_journal/records/goal.rs::reserve::transact_local_idempotent",
-        1,
-        "UniqueIndex(PendingChatSubmission(request_id)): the reservation is created only under its unique request id",
-    ),
-    (
         "crates/gents-toolcalls/src/call/control/client.rs::claim_inner::transact_write",
         1,
         "CommonWrite(AgentToolControl): every claim of an intent updates the intent's state",

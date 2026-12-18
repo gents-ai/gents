@@ -2,6 +2,11 @@
 //!
 //! Lean models live in `crates/gents/proofs/Proofs/Session/`; test fixtures live in `src/test_support/` (`test-fixtures`).
 
+#![cfg_attr(
+    not(feature = "embedded-node"),
+    allow(dead_code, unused_imports, irrefutable_let_patterns)
+)]
+
 pub mod agent_operations;
 pub mod background_diagnostics;
 pub mod command_policy;
@@ -9,6 +14,7 @@ pub mod defra_tools;
 pub mod exec;
 pub mod file_contents;
 pub mod goal_history;
+#[cfg(feature = "embedded-node")]
 pub mod goal_tools;
 pub mod log_rate;
 pub mod mcp;

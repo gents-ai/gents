@@ -387,6 +387,7 @@ impl GoalFixture {
             generation: 1,
             node: Some(node),
             local_did: self.did().to_string(),
+            workspace_root_revision: None,
             default_agent_did: self.agent_did().to_string(),
             tool_configs: Default::default(),
             agents,

@@ -350,6 +350,7 @@ async fn plan_scoped_agent_sessions_in_txn(
     Ok(scopes)
 }
 
+#[cfg(feature = "embedded-node")]
 pub async fn reconcile_goal_observations_with_identities(
     node: &Arc<EmbeddedNode>,
     identity: &Arc<dyn NodeIdentity>,
@@ -839,6 +840,7 @@ pub async fn prepare_goal_input_in_txn(
 /// Agent. The runtime's reconciler and synchronous Goal creation call this
 /// owner; tests on a served runtime also call it to publish the projection a
 /// client then reads.
+#[cfg(feature = "embedded-node")]
 pub async fn project_session_goal(
     node: &Arc<EmbeddedNode>,
     identity: &Arc<dyn NodeIdentity>,
@@ -856,6 +858,7 @@ pub async fn project_session_goal(
     .await
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn project_session_goal_for_agent(
     node: &Arc<EmbeddedNode>,
     node_did: &str,
@@ -936,7 +939,7 @@ pub(crate) async fn project_session_goal_for_agent(
                     ),
                 };
                 let response = txn.execute_with_variables(document, &variables).await?;
-                let response = defra_node::QueryResponse::success(response["data"].clone());
+                let response = query::QueryResponse::success(response["data"].clone());
                 let written = gents_store::graphql::single_mutation_document(&response, field)?
                     .context("goal observation write omitted its document")?;
                 if rows.is_empty() {

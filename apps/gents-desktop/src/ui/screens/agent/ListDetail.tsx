@@ -146,6 +146,11 @@ function ListItem({
               {origin ? `${r.meta ? " · " : ""}pack ${origin}` : ""}
             </p>
           )}
+          {r.subtitle && (
+            <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+              {r.subtitle}
+            </p>
+          )}
         </div>
         {r.badge && (
           <Badge variant={r.badgeTone === "bad" ? "destructive" : "secondary"}>
@@ -183,6 +188,7 @@ export type ListRow = {
   title: string;
   titleNote?: string;
   meta?: string;
+  subtitle?: string;
   badge?: string;
   badgeTone?: "default" | "bad";
   metaMono?: boolean;

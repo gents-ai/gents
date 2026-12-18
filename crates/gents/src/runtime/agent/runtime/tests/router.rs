@@ -26,6 +26,7 @@ fn routed_snapshot(
             generation,
             node: None,
             local_did: String::new(),
+            workspace_root_revision: None,
             default_agent_did: agent_did.to_owned(),
             tool_configs: Default::default(),
             agents: RapidHashMap::new(),

@@ -1,18 +1,24 @@
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 use gents_store::node_scope::ContextCalls as _;
 use std::future::Future;
+#[cfg(feature = "embedded-node")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
+#[cfg(feature = "embedded-node")]
 use futures::future::BoxFuture;
+#[cfg(feature = "embedded-node")]
 use nuclei::sync::Mutex;
 
 use super::*;
 
 const REFRESH_SKEW: Duration = Duration::minutes(5);
+#[cfg(feature = "embedded-node")]
 const REFRESH_FAILURE_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(60);
 
 pub fn token_is_fresh(expires_at: DateTime<Utc>) -> bool {
@@ -36,6 +42,7 @@ pub fn apply_refreshed_tokens(credential: &mut OAuthCredential, refreshed: Refre
     credential.last_refresh = Some(Utc::now());
 }
 
+#[cfg(feature = "embedded-node")]
 fn provider_account_key(kind: OAuthRefreshKind, credential: &OAuthCredential) -> Option<String> {
     match kind {
         OAuthRefreshKind::ChatGpt => crate::auth::chatgpt_refresh::chatgpt_account_key(
@@ -52,11 +59,13 @@ fn provider_account_key(kind: OAuthRefreshKind, credential: &OAuthCredential) ->
 /// A node's live bearers by credential id, attached to the node
 /// (`node_extension`). Entries are weak: a bearer holds its node, so a strong
 /// entry would keep the node alive through its own extension.
+#[cfg(feature = "embedded-node")]
 #[derive(Default)]
 pub(super) struct LiveBearers(
     std::sync::Mutex<rapidhash::RapidHashMap<String, std::sync::Weak<DbCredentialBearer>>>,
 );
 
+#[cfg(feature = "embedded-node")]
 impl LiveBearers {
     pub(super) fn of(node: &Arc<EmbeddedNode>) -> Arc<Self> {
         gents_store::node_extension::attached_or_default::<Self>(node)
@@ -78,6 +87,7 @@ impl LiveBearers {
 /// its one refresh and never spend a single-use refresh token twice: the
 /// node holds one registry, and its lock is held from the lookup to the
 /// insertion. The same id on another node never reuses this node's bearer.
+#[cfg(feature = "embedded-node")]
 pub fn shared_bearer(
     node: &Arc<EmbeddedNode>,
     credential_id: &str,
@@ -109,6 +119,7 @@ pub trait BearerSource: Send + Sync {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RefreshPersist {
     Written,
@@ -118,12 +129,14 @@ enum RefreshPersist {
 /// Bounds each token-endpoint exchange, not the persist that follows it: a hung endpoint must
 /// fail refresh instead of stalling callers, while cancelling after a response could lose a
 /// rotated refresh token.
+#[cfg(feature = "embedded-node")]
 const REFRESH_REQUEST_TIMEOUT: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_secs(5)
 } else {
     std::time::Duration::from_secs(30)
 };
 
+#[cfg(feature = "embedded-node")]
 pub struct DbCredentialBearer {
     node: Arc<EmbeddedNode>,
     node_did: String,
@@ -140,6 +153,7 @@ pub struct DbCredentialBearer {
     token_url: Option<String>,
 }
 
+#[cfg(feature = "embedded-node")]
 impl DbCredentialBearer {
     pub fn new(
         node: Arc<EmbeddedNode>,
@@ -364,6 +378,7 @@ impl DbCredentialBearer {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl DbCredentialBearer {
     pub(crate) async fn current_bearer_typed(
         &self,
@@ -481,6 +496,7 @@ impl DbCredentialBearer {
     }
 }
 
+#[cfg(feature = "embedded-node")]
 impl BearerSource for DbCredentialBearer {
     async fn current_bearer(&self) -> Result<String> {
         self.current_bearer_typed().await.map_err(Into::into)
@@ -491,7 +507,7 @@ impl BearerSource for DbCredentialBearer {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod native_access_tests {
     use super::*;
     use gents_store::config_client::{ConfigAccess, GraphqlEndpoint, NodePermission};

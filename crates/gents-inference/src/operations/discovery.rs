@@ -1,3 +1,4 @@
+#[cfg(feature = "embedded-node")]
 use anyhow::Context;
 use gents_documents::{
     load_inference_backend_in_txn, AdvertisedModel, InferenceBackend, InferenceBackendObservation,
@@ -9,9 +10,9 @@ use gents_store::config_client::ConfigAccess;
 
 use super::decision::{acting_for_authenticated_request, acting_on, discovery_answer};
 use super::OperationFailure;
-use crate::backends::registry::{
-    discover_backend_for_actor, discover_shared_backend, lookup_backend_observation_in_txn,
-};
+use crate::backends::registry::lookup_backend_observation_in_txn;
+#[cfg(feature = "embedded-node")]
+use crate::backends::registry::{discover_backend_for_actor, discover_shared_backend};
 
 /// Model discovery's answer for one stored backend.
 #[derive(Debug, Clone)]
@@ -119,36 +120,47 @@ impl DiscoveryTarget {
                 observation: stored,
             });
         }
-        let node = access
-            .local_node()
-            .context("model discovery runs on the runtime that hosts the backend")
-            .map_err(OperationFailure::from)?;
-        let (models, observation) = match actor {
-            InferenceActor::Agent => {
-                let observation = discover_shared_backend(node, &backend)
-                    .await
-                    .map_err(OperationFailure::from)?;
-                (None, Some(observation))
-            }
-            InferenceActor::Person => {
-                let actor = access
-                    .actor_did()
-                    .context("model discovery requires an authenticated actor")
-                    .and_then(|did| Ok(identity::Did::new(&did)?))
-                    .map_err(OperationFailure::from)?;
-                let models =
-                    discover_backend_for_actor(node, &actor, &node_did, &backend.backend_id)
+        #[cfg(feature = "embedded-node")]
+        {
+            let node = access
+                .local_node()
+                .context("model discovery runs on the runtime that hosts the backend")
+                .map_err(OperationFailure::from)?;
+            let (models, observation) = match actor {
+                InferenceActor::Agent => {
+                    let observation = discover_shared_backend(node, &backend)
                         .await
-                        .map_err(|error| OperationFailure::Other(error.into()))?;
-                (Some(models), stored)
-            }
-        };
-        Ok(Discovery {
-            backend,
-            answer,
-            models,
-            observation,
-        })
+                        .map_err(OperationFailure::from)?;
+                    (None, Some(observation))
+                }
+                InferenceActor::Person => {
+                    let actor = access
+                        .actor_did()
+                        .context("model discovery requires an authenticated actor")
+                        .and_then(|did| Ok(identity::Did::new(&did)?))
+                        .map_err(OperationFailure::from)?;
+                    let models =
+                        discover_backend_for_actor(node, &actor, &node_did, &backend.backend_id)
+                            .await
+                            .map_err(|error| OperationFailure::Other(error.into()))?;
+                    (Some(models), stored)
+                }
+            };
+            Ok(Discovery {
+                backend,
+                answer,
+                models,
+                observation,
+            })
+        }
+        #[cfg(not(feature = "embedded-node"))]
+        {
+            let _ = (access, actor, node_did, backend, stored);
+            Err(OperationFailure::from(anyhow::anyhow!(
+                "model discovery runs on the runtime that hosts the backend"
+            ))
+            .into())
+        }
     }
 }
 

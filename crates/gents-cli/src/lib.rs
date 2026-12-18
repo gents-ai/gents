@@ -14,7 +14,6 @@ use gents_service::keychain_wait;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use clap::Parser;
 #[cfg(test)]
 use gents::defra_node::NodeBuilder;
 
@@ -226,7 +225,7 @@ AgentToolCall rows without mutating runtime state.
 Examples:
   gents utils debug trace export --home /path/to/home
   gents utils debug trace export --graphql http://127.0.0.1:9191/api/v0/graphql
-  gents utils debug trace export --graphql http://192.0.2.10:9191/api/v0/graphql --run-id RUN_ID --limit 200 > tool-calls.jsonl
+  gents utils debug trace export --graphql http://192.0.2.10:9191/api/v0/graphql --request-id REQUEST_ID --stamp-run-id RUN_ID --limit 200 > tool-calls.jsonl
   gents utils debug trace timeline --request-id REQUEST_ID --home /path/to/home
   gents utils debug trace project --projection atif --request-id REQUEST_ID --format native-json --output-file /logs/agent/trajectory.json --home /path/to/home
   gents utils debug trace project --projection openai-codex --request-id REQUEST_ID --redaction public --home /path/to/home
@@ -322,7 +321,7 @@ pub fn run_cli(crdts: gents_store::local::crdt_extension::CrdtExtensions) -> Cli
             result: Err(anyhow::Error::from(error)),
         };
     }
-    let cli = Cli::parse();
+    let cli = parse_cli(std::env::args_os()).unwrap_or_else(|error| error.exit());
     let stderr = gents_session::native_logging::Stderr::new(system_log(cli.command.as_ref()));
     stderr.install_panic_hook();
     let result = std::thread::Builder::new()
@@ -671,6 +670,7 @@ pub(crate) fn require_non_empty<'a>(field: &str, value: &'a str) -> Result<&'a s
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
     use gents_service::args::ToolCeilingArg;
     use gents_service::home_state::default_key_path;
     use gents_service::home_state::write_init_config;

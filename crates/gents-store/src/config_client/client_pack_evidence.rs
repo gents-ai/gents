@@ -594,6 +594,7 @@ impl ConfigApplyTxn<'_> {
 }
 
 /// Apply only the graph verified for this exact plan operation and actor.
+#[cfg(feature = "embedded-node")]
 pub(super) async fn apply_pack_evidence(
     txn: &ConfigApplyTxn<'_>,
     mutation: &PackMutation,
@@ -638,7 +639,7 @@ pub(super) async fn apply_pack_evidence(
     Ok(result)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests {
     use super::*;
     use crate::identity::{KeyIdentity, NodeIdentity};

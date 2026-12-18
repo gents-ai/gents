@@ -1,17 +1,30 @@
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
+#[cfg(feature = "embedded-node")]
 use anyhow::Context;
+#[cfg(feature = "embedded-node")]
 use serde::Deserialize;
+#[cfg(feature = "embedded-node")]
 use serde_json::Value;
 
+#[cfg(feature = "embedded-node")]
 use super::claim::Successor;
 use super::effect::{CoreOp, Effect};
+#[cfg(feature = "embedded-node")]
 use super::registry::{CoreOperation, OperationContext, Registry};
-use super::supersede::{Ancestry, ParentFacts, PendingFacts, Selector};
+use super::supersede::Selector;
+#[cfg(feature = "embedded-node")]
+use super::supersede::{Ancestry, ParentFacts, PendingFacts};
+#[cfg(feature = "embedded-node")]
 use gents_protocol::document_query::{fields::agent_request as fields, Filter, Query, Selection};
+#[cfg(feature = "embedded-node")]
 use gents_protocol::request_admission::SIGNED_REQUEST_FIELDS;
+#[cfg(feature = "embedded-node")]
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+#[cfg(feature = "embedded-node")]
 use gents_protocol::row::AgentRequestRow;
+#[cfg(feature = "embedded-node")]
 use gents_store::config_client::ConfigApplyTxn;
 
 /// Lean `Hooks.supersedeMatching`.
@@ -28,8 +41,10 @@ pub fn supersede_pending(selector: &Selector) -> Effect {
 /// order through the claim gate's pending-supersede path, each with the reason
 /// its ancestry classification names (Lean `Hooks.supersedeMatching`). A row
 /// no longer pending when its turn comes is left as it is.
+#[cfg(feature = "embedded-node")]
 struct SupersedePending;
 
+#[cfg(feature = "embedded-node")]
 async fn session_rows(
     txn: &ConfigApplyTxn<'_>,
     filter: Filter<fields::Doc>,
@@ -41,12 +56,14 @@ async fn session_rows(
     Ok(gents_store::graphql::rows(&response, "AgentRequest")?)
 }
 
+#[cfg(feature = "embedded-node")]
 fn documented(row: &AgentRequestRow) -> anyhow::Result<&str> {
     row.doc_id
         .as_deref()
         .context("pending Goal continuation has no document ID")
 }
 
+#[cfg(feature = "embedded-node")]
 #[async_trait::async_trait]
 impl CoreOperation for SupersedePending {
     fn name(&self) -> &'static str {
@@ -119,7 +136,7 @@ impl CoreOperation for SupersedePending {
                 &selector.node_did,
                 &retirement.doc,
                 &retirement.request,
-                &successor,
+                Some(&successor),
                 &retirement.reason,
                 &selector.at,
             )
@@ -130,6 +147,7 @@ impl CoreOperation for SupersedePending {
 }
 
 /// Core's own operations a plugin may request.
+#[cfg(feature = "embedded-node")]
 pub fn register(registry: &mut Registry) {
     registry.operations.push(Arc::new(SupersedePending));
 }

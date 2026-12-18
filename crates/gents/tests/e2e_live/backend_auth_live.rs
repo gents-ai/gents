@@ -22,7 +22,7 @@ async fn local_live_model_completes_through_configured_openrouter_adapter() -> R
         target.endpoint(),
     )?;
     let mut backend = target.backend(actors.node_did());
-    backend.name = connection.backend_name.into();
+    backend.name = connection.backend_name;
     backend.provider_kind = connection.provider_kind;
     backend.openai_wire_api = connection.openai_wire_api;
     backend.endpoint = connection.endpoint;

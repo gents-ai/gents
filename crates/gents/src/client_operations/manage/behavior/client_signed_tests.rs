@@ -5,6 +5,7 @@ use std::sync::{
 
 use anyhow::{Context, Result};
 use gents_store::client_journal::records::publication;
+use gents_store::client_journal::store::ClientJournalStore;
 use gents_store::config_client::{
     ConfigAccess, ConfigClientError, ConfigRelationshipGrant, GraphqlEndpoint,
 };
@@ -100,20 +101,19 @@ impl Fixture {
 
     /// The desktop client's own store, whose local signer is the User, holding
     /// its private publication journal.
-    async fn client_journal(&self) -> Result<Arc<defra_node::Node>> {
-        let node = Arc::new(
-            defra_node::Node::builder()
-                .with_node_identity_did(self.runtime.user().did())
-                .build()
-                .await?,
-        );
-        gents_store::schema::ensure_runtime_schemas(&node).await?;
-        Ok(node)
+    async fn client_journal(&self) -> Result<(tempfile::TempDir, Arc<ClientJournalStore>)> {
+        let dir = tempfile::tempdir()?;
+        let store = ClientJournalStore::open_ephemeral(
+            &dir.path().join("journal"),
+            self.runtime.user().did(),
+        )
+        .await?;
+        Ok((dir, store))
     }
 
     fn publication(
         &self,
-        journal: &Arc<defra_node::Node>,
+        journal: &Arc<ClientJournalStore>,
     ) -> Arc<dyn gents_store::config_client::AgentPublicationObserver> {
         publication::Observer::new(
             journal.clone(),
@@ -126,7 +126,7 @@ impl Fixture {
     }
 
     /// A fresh Agent selecting the context its creation requires.
-    async fn publish(&self, journal: &Arc<defra_node::Node>) -> Result<()> {
+    async fn publish(&self, journal: &Arc<ClientJournalStore>) -> Result<()> {
         self.runtime
             .apply_as_user(
                 "test.signing.context",
@@ -146,7 +146,7 @@ impl Fixture {
         .await
     }
 
-    async fn recovered(&self, journal: &Arc<defra_node::Node>) -> Result<()> {
+    async fn recovered(&self, journal: &ClientJournalStore) -> Result<()> {
         publication::ensure_recovered(
             journal,
             &self.access,
@@ -357,7 +357,7 @@ async fn desktop_recovers_only_unfinished_grant_after_parent_is_revoked() -> Res
 /// Returns the runtime's answer to the held grant, empty when it never got it.
 async fn save_stopped_at_host(
     fixture: &Fixture,
-    journal: &Arc<defra_node::Node>,
+    journal: &Arc<ClientJournalStore>,
     applied: bool,
 ) -> Result<String> {
     let (reached, held) = nuclei::sync::oneshot::channel();
@@ -374,8 +374,9 @@ async fn save_stopped_at_host(
 /// delegation: recovery reads the Agent's `host` relationships and never sends
 /// the grant again.
 struct Unconfirmed {
+    _journal_dir: tempfile::TempDir,
     fixture: Fixture,
-    journal: Arc<defra_node::Node>,
+    journal: Arc<ClientJournalStore>,
     agent_doc: String,
     host_posts: usize,
 }
@@ -383,7 +384,7 @@ struct Unconfirmed {
 impl Unconfirmed {
     async fn at(applied: bool) -> Result<Self> {
         let fixture = Fixture::new().await?;
-        let journal = fixture.client_journal().await?;
+        let (journal_dir, journal) = fixture.client_journal().await?;
         let answer = save_stopped_at_host(&fixture, &journal, applied).await?;
         assert_eq!(answer.starts_with("HTTP/1.1 200"), applied, "{answer}");
         let rows = fixture.access.execute("{ Agent { _docID } }").await?;
@@ -394,6 +395,7 @@ impl Unconfirmed {
         let host_posts = fixture.host_posts();
         assert_eq!(host_posts, 1);
         Ok(Self {
+            _journal_dir: journal_dir,
             fixture,
             journal,
             agent_doc,
@@ -414,7 +416,7 @@ impl Unconfirmed {
     }
 
     async fn shutdown(self) -> Result<()> {
-        self.journal.shutdown().await?;
+        self.journal.close().await;
         self.fixture.shutdown().await
     }
 }
@@ -482,7 +484,7 @@ async fn an_unconfirmed_host_grant_the_owner_moved_is_superseded() -> Result<()>
 #[nuclei::test]
 async fn journaled_publication_completes_only_with_the_host_grant() -> Result<()> {
     let fixture = Fixture::new().await?;
-    let journal = fixture.client_journal().await?;
+    let (_journal_dir, journal) = fixture.client_journal().await?;
     fixture.publish(&journal).await?;
     fixture.recovered(&journal).await?;
     let relationships = fixture.relationships.lock().unwrap().clone();
@@ -495,6 +497,6 @@ async fn journaled_publication_completes_only_with_the_host_grant() -> Result<()
             .collect::<Vec<_>>(),
         ["parent", "executor", "host"]
     );
-    journal.shutdown().await?;
+    journal.close().await;
     fixture.shutdown().await
 }

@@ -106,6 +106,12 @@ export function createDesktopApiAdapter(
         requestId: request.requestId,
         toolCallDocId: request.toolCallDocId,
       }),
+    fetchSessionReview: (request) =>
+      invokeDesktop("desktop_session_review", {
+        nodeDid: request.nodeDid,
+        sessionId: request.sessionId,
+      }),
+    undoReviewedFile: (request) => invokeDesktop("desktop_review_undo", { request }),
     fetchSessionLiveDelta: (request) =>
       invokeDesktop("desktop_session_live_delta", { request }),
     sendChatMessage: (request) =>
@@ -163,6 +169,8 @@ export function createDesktopApiAdapter(
       invokeDesktop("desktop_skill_save", { request }),
     deleteSkillConfig: (request) =>
       invokeDesktop("desktop_skill_delete", { request }),
+    readSkillFile: (request) =>
+      invokeDesktop("desktop_skill_file_read", { request }),
     deleteTaskConfig: (request) =>
       invokeDesktop("desktop_task_delete", { request }),
     deleteScheduleConfig: (request) =>

@@ -1,3 +1,4 @@
+#[cfg(feature = "embedded-node")]
 use futures::FutureExt as _;
 use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
 use std::io::Read;
@@ -13,18 +14,21 @@ pub enum StorageBackendError {
     Io(#[from] std::io::Error),
     #[error("{} has no existing database", path.display())]
     NoExistingDatabase { path: PathBuf },
+    #[cfg(feature = "embedded-node")]
     #[error("opening {} to inspect its schema", path.display())]
     InspectionOpen {
         path: PathBuf,
         #[source]
         source: Box<defra_node::Error>,
     },
+    #[cfg(feature = "embedded-node")]
     #[error("inspecting the schema of {}", path.display())]
     InspectionSchema {
         path: PathBuf,
         #[source]
         source: crate::schema::catalog::SchemaError,
     },
+    #[cfg(feature = "embedded-node")]
     #[error("reading which document access control {} was created with", path.display())]
     InspectionProvider {
         path: PathBuf,
@@ -39,12 +43,7 @@ impl StorageBackendError {
     pub fn incompatible(&self) -> Option<&IncompatibleStore> {
         match self {
             Self::Incompatible(store) => Some(store),
-            Self::Io(_)
-            | Self::NoExistingDatabase { .. }
-            | Self::InspectionOpen { .. }
-            | Self::InspectionSchema { .. }
-            | Self::InspectionProvider { .. }
-            | Self::Join(_) => None,
+            _ => None,
         }
     }
 }
@@ -148,6 +147,7 @@ pub fn require_existing_store(data_path: &Path) -> Result<()> {
 /// writes to it. The store is opened bare (no projector, P2P or HTTP, so
 /// nothing is served) and the schema owner's read-only validators decide.
 /// Any other failure is returned unclassified.
+#[cfg(feature = "embedded-node")]
 pub async fn refuse_other_version_schema(
     data_path: &Path,
     key: Option<&crate::local::store_key::StoreKey>,
@@ -212,9 +212,10 @@ pub fn incompatible_store(
             data_path: key.path.clone(),
         });
     }
-    let protection =
-        super::backend_protection::BackendProtectionError::in_chain(error).and_then(|error| {
-            match error {
+    #[cfg(feature = "embedded-node")]
+    {
+        let protection = super::backend_protection::BackendProtectionError::in_chain(error)
+            .and_then(|error| match error {
                 super::backend_protection::BackendProtectionError::MissingProvenance => {
                     Some(IncompatibleStoreKind::UnknownLineage)
                 }
@@ -225,20 +226,25 @@ pub fn incompatible_store(
                     refused.refusal()
                 }
                 _ => None,
-            }
-        });
-    if let Some(kind) = protection {
-        return Some(IncompatibleStore {
-            kind,
-            data_path: data_path.to_path_buf(),
-        });
+            });
+        if let Some(kind) = protection {
+            return Some(IncompatibleStore {
+                kind,
+                data_path: data_path.to_path_buf(),
+            });
+        }
+        if let Some(kind) = crate::schema::catalog::SchemaError::in_chain(error)
+            .and_then(crate::schema::catalog::SchemaError::refusal)
+        {
+            return Some(IncompatibleStore {
+                kind,
+                data_path: data_path.to_path_buf(),
+            });
+        }
     }
-    crate::schema::catalog::SchemaError::in_chain(error)
-        .and_then(crate::schema::catalog::SchemaError::refusal)
-        .map(|kind| IncompatibleStore {
-            kind,
-            data_path: data_path.to_path_buf(),
-        })
+    #[cfg(not(feature = "embedded-node"))]
+    let _ = data_path;
+    None
 }
 
 /// Each owner is asked by its own type too, since transparent wrappers
@@ -315,7 +321,7 @@ where
         .await
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests {
     use super::*;
     use crate::schema::catalog::SchemaError;

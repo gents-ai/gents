@@ -82,6 +82,23 @@ pub(super) fn access_error_in<'a>(
     gents_protocol::error_chain::find_map_source(error, access_owner)
 }
 
+/// Lean `AccessClassification.storeTransientClassified`: transient store
+/// classification owned by [`ConfigClientError`] on an erased error chain.
+pub fn transient_store_class_in(
+    error: &(dyn std::error::Error + 'static),
+) -> super::StoreTransientClass {
+    access_error_in(error).map_or(
+        super::StoreTransientClass::NotTransient,
+        ConfigClientError::transient_store_class,
+    )
+}
+
+/// Whether an erased error carries a transient store timeout or contention
+/// failure owned by [`ConfigClientError`].
+pub fn is_transient_store_failure_in(error: &(dyn std::error::Error + 'static)) -> bool {
+    transient_store_class_in(error).is_transient()
+}
+
 /// The access error `cause` carries when it is an access owner, held directly
 /// or through a box. Both owners wrap each other transparently, so each is
 /// asked for its access error rather than found by `source()` alone. No other
@@ -99,6 +116,7 @@ pub(crate) fn access_owner<'a>(
 
 /// Whether the native node reported `error` as a transaction it aborted
 /// because another committed first.
+#[cfg(feature = "embedded-node")]
 pub(super) fn is_native_conflict(error: &defra_node::Error) -> bool {
     match error {
         defra_node::Error::TransactionConflict(_)
@@ -111,6 +129,7 @@ pub(super) fn is_native_conflict(error: &defra_node::Error) -> bool {
 
 /// A native call's failure inside a transaction its caller owns: a lost race
 /// is the typed conflict, anything else the node's own error.
+#[cfg(feature = "embedded-node")]
 pub(super) fn native_operation_error(error: defra_node::Error) -> ConfigClientError {
     if is_native_conflict(&error) {
         transaction_conflict(ConflictSource::TypedError)
@@ -122,6 +141,7 @@ pub(super) fn native_operation_error(error: defra_node::Error) -> ConfigClientEr
 /// A native commit's failure: a conflict aborted the transaction, so it may
 /// be repeated; any other failed commit is not known to have aborted and is
 /// never repeated (Lean `TransactionReplay.clientMayRepeat`).
+#[cfg(feature = "embedded-node")]
 pub(super) fn native_commit_error(error: defra_node::Error) -> ConfigClientError {
     if is_native_conflict(&error) {
         transaction_conflict_with_detail(ConflictSource::TypedError, error.to_string())
@@ -584,7 +604,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod storage_failure_tests {
     use super::*;
 

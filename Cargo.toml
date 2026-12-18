@@ -102,7 +102,6 @@ http = "1"
 hyper = { version = "1.9.0", features = ["http1", "server"] }
 hyper-util = { version = "0.1.20", default-features = false, features = ["server-auto", "service", "http1"] }
 nuclei = "0.5.10"
-tower-service = "0.3"
 url = "2"
 crdt = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf" }
 cursor = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf" }
@@ -199,8 +198,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
 serde_yaml = "0.9"
 sha2 = "0.10"
-hmac = "0.12"
-hkdf = "0.12"
+hmac = "0.13"
+hkdf = "0.13"
 zeroize = "1.9"
 subtle = "2.6"
 thiserror = "2"
