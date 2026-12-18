@@ -215,105 +215,143 @@ where
             }
             // The owned loop returns this only with an interrupt latch present.
             Ok(HandleRequestOutcome::Interrupted(source)) => OwnedWorkOutcome::Interrupted(source),
-            Ok(
-                HandleRequestOutcome::FailedAfterResponse(error)
-                | HandleRequestOutcome::BackendUnavailable(error)
-                | HandleRequestOutcome::ConfigurationUnavailable(error),
-            ) if lost_execution_ownership(lifecycle, &error).await => {
-                tracing::warn!(request_id = %request.request_id, %error, "request work stopped after execution ownership loss");
-                OwnedWorkOutcome::OwnershipLost
+            Ok(HandleRequestOutcome::BackendUnavailable(error)) => {
+                self.settle_non_completing_work(
+                    SettlementContext {
+                        lifecycle,
+                        stream_writer,
+                        request,
+                        hook_record,
+                        interrupt_rx: &interrupt_rx,
+                    },
+                    error,
+                    OwnedWorkFailure::BackendUnavailable,
+                    false,
+                )
+                .await
             }
-            Ok(
-                outcome @ (HandleRequestOutcome::BackendUnavailable(_)
-                | HandleRequestOutcome::ConfigurationUnavailable(_)),
-            ) => {
-                let (configuration_wait, error) = match outcome {
-                    HandleRequestOutcome::BackendUnavailable(error) => (false, error),
-                    HandleRequestOutcome::ConfigurationUnavailable(error) => (true, error),
-                    _ => unreachable!(),
-                };
-                if let Some(record) = hook_record {
-                    if let Err(persist_error) = record.work_started().await {
-                        return OwnedWorkOutcome::observed(TaskAgentResult::Failure,
-                            Some(format!("could not retain task hook state before provider recovery: {persist_error}")), true);
-                    }
-                }
-                let parked = if configuration_wait {
-                    lifecycle.park_for_configuration().await
-                } else {
-                    lifecycle.park_for_backend().await
-                };
-                match parked {
-                    Ok(true) => {
-                        record_current_request_outcome(if configuration_wait {
-                            "waiting_for_configuration"
-                        } else {
-                            "waiting_for_backend"
-                        });
-                        OwnedWorkOutcome::Parked
-                    }
-                    Ok(false) if interrupt_rx.borrow().is_some() => {
-                        OwnedWorkOutcome::Interrupted(RequestInterruptionSource::Inference)
-                    }
-                    Ok(false) => match lifecycle.owns_execution().await {
-                        Ok(false) => OwnedWorkOutcome::OwnershipLost,
-                        Ok(true) => OwnedWorkOutcome::observed(
-                            TaskAgentResult::Failure,
-                            Some(request_failure_reason(&error)),
-                            true,
-                        ),
-                        Err(error) => OwnedWorkOutcome::UncertainParking(error),
+            Ok(HandleRequestOutcome::ConfigurationUnavailable(error)) => {
+                self.settle_non_completing_work(
+                    SettlementContext {
+                        lifecycle,
+                        stream_writer,
+                        request,
+                        hook_record,
+                        interrupt_rx: &interrupt_rx,
                     },
-                    Err(park_error) => match lifecycle.owns_execution().await {
-                        Ok(true) => OwnedWorkOutcome::observed(
-                            TaskAgentResult::Failure,
-                            Some(format!(
-                                "could not safely wait for the provider: {park_error:#}"
-                            )),
-                            true,
-                        ),
-                        Ok(false) | Err(_) => OwnedWorkOutcome::UncertainParking(park_error),
+                    error,
+                    OwnedWorkFailure::ConfigurationUnavailable,
+                    false,
+                )
+                .await
+            }
+            Ok(HandleRequestOutcome::StoreUnavailable(error)) => {
+                self.settle_non_completing_work(
+                    SettlementContext {
+                        lifecycle,
+                        stream_writer,
+                        request,
+                        hook_record,
+                        interrupt_rx: &interrupt_rx,
                     },
-                }
+                    error,
+                    OwnedWorkFailure::TransientStore,
+                    false,
+                )
+                .await
             }
             Ok(HandleRequestOutcome::FailedAfterResponse(error)) => {
-                record_current_request_outcome("failed_after_response");
-                record_current_failure_class(&error);
-                tracing::error!(
-                    agent_did = %self.agent_config.agent_did,
-                    request_id = %request.request_id,
-                    error = %gents_protocol::failure_text::BoundedErrorChain(error.as_ref()),
-                    "request failed after response started"
-                );
-                OwnedWorkOutcome::observed(
-                    TaskAgentResult::Failure,
-                    Some(request_failure_reason(&error)),
+                let failure = classify_error_failure(&error);
+                self.settle_non_completing_work(
+                    SettlementContext {
+                        lifecycle,
+                        stream_writer,
+                        request,
+                        hook_record,
+                        interrupt_rx: &interrupt_rx,
+                    },
+                    error,
+                    failure,
                     true,
                 )
+                .await
             }
-            Err(error) if ShutdownDrainFailure::occurs_in(&error) => {
+            Err(error) => {
+                let failure = classify_error_failure(&error);
+                self.settle_non_completing_work(
+                    SettlementContext {
+                        lifecycle,
+                        stream_writer,
+                        request,
+                        hook_record,
+                        interrupt_rx: &interrupt_rx,
+                    },
+                    error,
+                    failure,
+                    false,
+                )
+                .await
+            }
+        }
+    }
+
+    async fn settle_non_completing_work(
+        &self,
+        ctx: SettlementContext<'_>,
+        error: anyhow::Error,
+        failure: OwnedWorkFailure,
+        after_response: bool,
+    ) -> OwnedWorkOutcome {
+        use gents_session::request::lifecycle::WaitKind;
+        use gents_tools::task_hooks::TaskAgentResult;
+
+        let shutdown_drain_failed = ShutdownDrainFailure::occurs_in(&error);
+        let ownership_lost = if shutdown_drain_failed {
+            false
+        } else {
+            lost_execution_ownership(ctx.lifecycle, &error).await
+        };
+        match owned_work_failure_action(shutdown_drain_failed, ownership_lost, failure) {
+            OwnedWorkAction::DrainFailed => {
                 record_current_request_outcome("shutdown_drain_failed");
                 record_current_failure_class(&error);
                 tracing::error!(
                     agent_did = %self.agent_config.agent_did,
-                    request_id = %request.request_id,
+                    request_id = %ctx.request.request_id,
                     error = %gents_protocol::failure_text::BoundedErrorChain(error.as_ref()),
                     "graceful shutdown could not confirm provider output retention; leaving durable execution for recovery"
                 );
                 OwnedWorkOutcome::DrainFailed(error)
             }
-            Err(error) if lost_execution_ownership(lifecycle, &error).await => {
-                tracing::warn!(request_id = %request.request_id, %error, "request work stopped after execution ownership loss");
+            OwnedWorkAction::OwnershipLost => {
+                tracing::warn!(request_id = %ctx.request.request_id, %error, "request work stopped after execution ownership loss");
                 OwnedWorkOutcome::OwnershipLost
             }
-            Err(error) => {
-                record_current_request_outcome("failed");
+            OwnedWorkAction::ParkBackend => {
+                self.park_owned_work(ctx, &error, WaitKind::Backend).await
+            }
+            OwnedWorkAction::ParkConfiguration => {
+                self.park_owned_work(ctx, &error, WaitKind::Configuration)
+                    .await
+            }
+            OwnedWorkAction::ParkStore => self.park_owned_work(ctx, &error, WaitKind::Store).await,
+            OwnedWorkAction::Fail => {
+                record_current_request_outcome(if after_response {
+                    "failed_after_response"
+                } else {
+                    "failed"
+                });
                 record_current_failure_class(&error);
                 tracing::error!(
                     agent_did = %self.agent_config.agent_did,
-                    request_id = %request.request_id,
+                    request_id = %ctx.request.request_id,
                     error = %gents_protocol::failure_text::BoundedErrorChain(error.as_ref()),
-                    "request handling failed"
+                    "{}",
+                    if after_response {
+                        "request failed after response started"
+                    } else {
+                        "request handling failed"
+                    }
                 );
                 OwnedWorkOutcome::observed(
                     TaskAgentResult::Failure,
@@ -321,6 +359,141 @@ where
                     true,
                 )
             }
+        }
+    }
+
+    async fn park_owned_work(
+        &self,
+        ctx: SettlementContext<'_>,
+        error: &anyhow::Error,
+        wait_kind: gents_session::request::lifecycle::WaitKind,
+    ) -> OwnedWorkOutcome {
+        use gents_session::request::lifecycle::{LocalLifecycleState, WaitKind};
+        use gents_tools::task_hooks::TaskAgentResult;
+
+        if wait_kind == WaitKind::Store {
+            tracing::warn!(
+                agent_did = %self.agent_config.agent_did,
+                request_id = %ctx.request.request_id,
+                error = %gents_protocol::failure_text::BoundedErrorChain(error.as_ref()),
+                "transient store failure during request execution; parking in resumable state"
+            );
+        }
+        if let Some(record) = ctx.hook_record {
+            if let Err(persist_error) = record.work_started().await {
+                return OwnedWorkOutcome::observed(
+                    TaskAgentResult::Failure,
+                    Some(format!(
+                        "could not retain task hook state before recovery parking: {persist_error}"
+                    )),
+                    true,
+                );
+            }
+        }
+        let parked: Result<bool> = async {
+            if ctx.lifecycle.state == LocalLifecycleState::Claimed {
+                ctx.lifecycle
+                    .begin_owned_execution(ctx.stream_writer)
+                    .await?;
+            }
+            match wait_kind {
+                WaitKind::Backend => ctx.lifecycle.park_for_backend().await,
+                WaitKind::Configuration => ctx.lifecycle.park_for_configuration().await,
+                WaitKind::Store => ctx.lifecycle.park_for_store().await,
+            }
+        }
+        .await;
+        match parked {
+            Ok(true) => {
+                record_current_request_outcome(match wait_kind {
+                    WaitKind::Backend => "waiting_for_backend",
+                    WaitKind::Configuration => "waiting_for_configuration",
+                    WaitKind::Store => "waiting_for_store",
+                });
+                OwnedWorkOutcome::Parked
+            }
+            Ok(false) if ctx.interrupt_rx.borrow().is_some() => {
+                OwnedWorkOutcome::Interrupted(RequestInterruptionSource::Inference)
+            }
+            Ok(false) => match ctx.lifecycle.owns_execution().await {
+                Ok(false) => OwnedWorkOutcome::OwnershipLost,
+                Ok(true) => OwnedWorkOutcome::observed(
+                    TaskAgentResult::Failure,
+                    Some(request_failure_reason(error)),
+                    true,
+                ),
+                Err(error) => OwnedWorkOutcome::UncertainParking(error),
+            },
+            Err(park_error) => match ctx.lifecycle.owns_execution().await {
+                Ok(true) => OwnedWorkOutcome::observed(
+                    TaskAgentResult::Failure,
+                    Some(format!(
+                        "could not safely park request for recovery: {park_error:#}"
+                    )),
+                    true,
+                ),
+                Ok(false) | Err(_) => OwnedWorkOutcome::UncertainParking(park_error),
+            },
+        }
+    }
+}
+
+struct SettlementContext<'a> {
+    lifecycle: &'a mut RequestLifecycle,
+    stream_writer: &'a DefraStreamWriter,
+    request: &'a AgentRequest,
+    hook_record: Option<&'a gents_tools::task_hooks::TaskHookRecordHandle>,
+    interrupt_rx: &'a nuclei::sync::watch::Receiver<
+        Option<gents_session::request::interrupt::InterruptIntent>,
+    >,
+}
+
+/// Lean `RuntimeReconcile.InFlightSelection.OwnedWorkFailure`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize), serde(rename_all = "snake_case"))]
+enum OwnedWorkFailure {
+    BackendUnavailable,
+    ConfigurationUnavailable,
+    TransientStore,
+    Permanent,
+}
+
+/// Lean `RuntimeReconcile.InFlightSelection.OwnedWorkAction`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Serialize), serde(rename_all = "snake_case"))]
+enum OwnedWorkAction {
+    OwnershipLost,
+    DrainFailed,
+    ParkBackend,
+    ParkConfiguration,
+    ParkStore,
+    Fail,
+}
+
+fn classify_error_failure(error: &anyhow::Error) -> OwnedWorkFailure {
+    if gents_store::config_client::is_transient_store_failure_in(error.as_ref()) {
+        OwnedWorkFailure::TransientStore
+    } else {
+        OwnedWorkFailure::Permanent
+    }
+}
+
+/// Lean `RuntimeReconcile.InFlightSelection.ownedWorkFailureAction`.
+fn owned_work_failure_action(
+    shutdown_drain_failed: bool,
+    ownership_lost: bool,
+    failure: OwnedWorkFailure,
+) -> OwnedWorkAction {
+    if shutdown_drain_failed {
+        OwnedWorkAction::DrainFailed
+    } else if ownership_lost {
+        OwnedWorkAction::OwnershipLost
+    } else {
+        match failure {
+            OwnedWorkFailure::BackendUnavailable => OwnedWorkAction::ParkBackend,
+            OwnedWorkFailure::ConfigurationUnavailable => OwnedWorkAction::ParkConfiguration,
+            OwnedWorkFailure::TransientStore => OwnedWorkAction::ParkStore,
+            OwnedWorkFailure::Permanent => OwnedWorkAction::Fail,
         }
     }
 }
@@ -382,5 +555,18 @@ impl OwnedWorkOutcome {
                 gents_tools::task_hooks::TaskAgentResult::Interrupted
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{owned_work_failure_action, OwnedWorkAction, OwnedWorkFailure};
+
+    #[test]
+    fn owned_work_failure_action_replays_the_lean_owner() {
+        gents_lean_vocab::families::runtime_reconcile_in_flight_selection_owned_work_failure_action::replay::<
+            OwnedWorkAction,
+            OwnedWorkFailure,
+        >(|i| owned_work_failure_action(i.shutdown_drain_failed, i.ownership_lost, i.failure));
     }
 }

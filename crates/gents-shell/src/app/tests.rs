@@ -956,6 +956,27 @@ fn cursor_sits_at_the_text_end() {
 }
 
 #[test]
+fn a_long_line_wraps_and_keeps_its_start_above_the_line_shift_enter_opens() {
+    let mut app = App::new(Regular, 70, 24);
+    let long = "word ".repeat(20);
+    type_text(&mut app, long.trim_end());
+    press(&mut app, "shift-enter");
+    type_text(&mut app, "next");
+    let screen = screen(&app);
+    let (first, x) = find(&screen, "word word").expect("the long line's start");
+    let (next, _) = find(&screen, "next").expect("the new line");
+    assert_eq!(next - first, 2, "{screen:?}");
+    let mut terminal = Terminal::new(TestBackend::new(70, 24)).unwrap();
+    terminal.draw(|frame| draw::draw(&app, frame)).unwrap();
+    terminal.backend_mut().assert_cursor_position((x + 4, next));
+    press(&mut app, "up");
+    terminal.draw(|frame| draw::draw(&app, frame)).unwrap();
+    terminal
+        .backend_mut()
+        .assert_cursor_position((x + 4, next - 1));
+}
+
+#[test]
 fn the_cursor_is_hidden_unless_typing_goes_to_the_box() {
     let mut app = App::new(Vim, 132, 36);
     press(&mut app, "esc");

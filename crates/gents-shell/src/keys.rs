@@ -116,6 +116,16 @@ pub enum Action {
     More,
     /// `o`: the shown mailbox item's session.
     OpenSession,
+    /// ← or → (right) outside a line: the right panel's diff a third of its width sideways.
+    Sideways(bool),
+    /// home or end (true) outside a line: the diff's first column, or its longest row's end.
+    SidewaysEdge(bool),
+    /// `z`: the right panel across the window, or back.
+    Expand,
+    /// `>` (true) or `<`: the docked right panel two columns wider or narrower.
+    Widen(bool),
+    /// `=`: the right panel's width back to its default.
+    ResetWidth,
     Quit,
 }
 
@@ -215,6 +225,11 @@ impl Keymap {
             KeyCode::PageUp if scrolls(ctx) => Action::PageUp,
             KeyCode::PageDown if scrolls(ctx) => Action::PageDown,
             KeyCode::Char(c) => self.character(ctx, c),
+            KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End
+                if !in_line(ctx) && key.modifiers.is_empty() =>
+            {
+                sideways(key.code)
+            }
             KeyCode::Tab if matches!(ctx, KeyCtx::Input | KeyCtx::Filter) => Action::Complete,
             KeyCode::BackTab if ctx == KeyCtx::Filter => Action::CompleteBack,
             code if in_line(ctx) => edit_key(code, key.modifiers.contains(KeyModifiers::SUPER)),
@@ -269,6 +284,9 @@ impl Keymap {
                 ']' => Action::ToggleSidebar,
                 'x' => Action::OpenBar,
                 '?' => Action::OpenKeys,
+                // As Emacs's scroll-left: the text moves left, so the view moves right.
+                '<' => Action::Sideways(true),
+                '>' => Action::Sideways(false),
                 _ => Action::None,
             },
         }
@@ -341,6 +359,9 @@ impl Keymap {
             (KeyCtx::Normal, 'g') => self.wait_for(Prefix::G),
             (KeyCtx::Normal, 'h') => Action::MoveFocus(Dir::Left),
             (KeyCtx::Normal, 'l') => Action::MoveFocus(Dir::Right),
+            // A layer has no panes beside it: over the right pane's, h and l scroll its diff.
+            (KeyCtx::Menu, 'h') if self.set == KeySet::Vim => Action::Sideways(false),
+            (KeyCtx::Menu, 'l') if self.set == KeySet::Vim => Action::Sideways(true),
             (KeyCtx::Normal | KeyCtx::Menu, '[') if self.set == KeySet::Vim => {
                 Action::Bracket(false)
             }
@@ -360,7 +381,7 @@ impl Keymap {
             (KeyCtx::Menu, ':') if self.set == KeySet::Vim => Action::OpenBar,
             (KeyCtx::Normal | KeyCtx::Menu, 'j') => Action::Next,
             (KeyCtx::Normal | KeyCtx::Menu, 'k') => Action::Prev,
-            _ => Action::None,
+            (KeyCtx::Normal | KeyCtx::Menu, c) => panel_key(c).unwrap_or(Action::None),
         }
     }
 
@@ -402,6 +423,41 @@ fn scrolls(ctx: KeyCtx) -> bool {
 /// those keys themselves do where the terminal reports them.
 pub fn in_line(ctx: KeyCtx) -> bool {
     matches!(ctx, KeyCtx::Input | KeyCtx::Filter | KeyCtx::SearchLine)
+}
+
+/// ← and →, home and end, where no line takes them: the right panel's diff sideways.
+fn sideways(code: KeyCode) -> Action {
+    match code {
+        KeyCode::Left => Action::Sideways(false),
+        KeyCode::Right => Action::Sideways(true),
+        KeyCode::Home => Action::SidewaysEdge(false),
+        KeyCode::End => Action::SidewaysEdge(true),
+        _ => Action::None,
+    }
+}
+
+/// The right panel's keys for its width and size, the same in every key set: in regular and
+/// emacs they type text, so the shell reads them so only while the panel has the keys.
+pub fn panel_key(c: char) -> Option<Action> {
+    match c {
+        'z' => Some(Action::Expand),
+        '<' => Some(Action::Widen(false)),
+        '>' => Some(Action::Widen(true)),
+        '=' => Some(Action::ResetWidth),
+        _ => None,
+    }
+}
+
+/// The edit keys the right panel reads as its own while it has the keys and no line does.
+pub fn panel_action(action: Action) -> Option<Action> {
+    match action {
+        Action::Insert(c) => panel_key(c),
+        Action::CursorLeft => Some(Action::Sideways(false)),
+        Action::CursorRight => Some(Action::Sideways(true)),
+        Action::Home => Some(Action::SidewaysEdge(false)),
+        Action::End => Some(Action::SidewaysEdge(true)),
+        _ => None,
+    }
 }
 
 /// With Cmd, the arrows and Backspace take the line, as in macOS text boxes.

@@ -1498,6 +1498,60 @@ async fn backend_park_releases_local_lease_only_after_durable_transition() {
 }
 
 #[nuclei::test]
+async fn store_park_waits_for_backoff_even_when_backend_reports_healthy_and_resumes_when_due() {
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
+    let doc_id = lifecycle.request().doc_id.clone();
+    assert!(lifecycle.park_for_store().await.unwrap());
+    assert_eq!(lifecycle.state, LocalLifecycleState::Parked);
+    let doc_gql = gents_store::graphql::escape_graphql_string(&doc_id);
+    let wait_response = fx
+        .access
+        .execute(&format!(
+            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc_gql}" }} }}, limit: 1) {{ wait_kind }} }}"#
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        wait_response.pointer("/data/AgentRequestBackendWait/0/wait_kind"),
+        Some(&serde_json::json!("store"))
+    );
+    let now = chrono::Utc::now();
+    let early = crate::request::lifecycle::backend_wait::wake_parked_execution(
+        &fx.access,
+        &doc_id,
+        "lease-test",
+        Some(now),
+        now,
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(
+            early,
+            crate::request::lifecycle::backend_wait::WakeResult::NotDue
+        ),
+        "store wait must not wake early on a backend health observation"
+    );
+    agent_set_backend_retry(&fx.access, &doc_id, now - chrono::Duration::seconds(1)).await;
+    let due = crate::request::lifecycle::backend_wait::wake_parked_execution(
+        &fx.access,
+        &doc_id,
+        "lease-test",
+        None,
+        now,
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(
+            due,
+            crate::request::lifecycle::backend_wait::WakeResult::Resumed { .. }
+        ),
+        "store wait must resume once its backoff is due"
+    );
+}
+
+#[nuclei::test]
 async fn backend_park_allows_closed_auxiliary_audit_sources_on_normal_request() {
     use gents_protocol::output::rows::{
         output_segment_create_variables, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,

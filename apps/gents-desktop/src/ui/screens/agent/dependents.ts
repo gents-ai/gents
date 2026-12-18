@@ -1,5 +1,6 @@
 import type { NodeView } from "../../../hooks/fleetStore";
 import { href } from "@/lib/router";
+import { toolsLabel } from "./automation";
 
 export type DependentKind =
   | "agent"
@@ -199,7 +200,7 @@ export function deleteBlocker(
       )) {
         items.push({
           key: `tools:${t.tools_id}`,
-          label: t.display_name ?? t.tools_id,
+          label: toolsLabel(deployment, t),
           href: link("tools", t.tools_id),
         });
       }

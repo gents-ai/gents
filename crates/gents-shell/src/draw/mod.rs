@@ -57,6 +57,8 @@ pub fn paint(app: &App, frame: &mut Frame) {
     agent::draw(app, panes.agent, focused(Pane::Agent), buf);
     match panes.right {
         Right::None => {}
+        // Expanded, the pane's layer covers it; the edges and the status row would show it.
+        Right::Sidebar(_) if app.expanded_open() => {}
         Right::Rail(rect) => sidebar::draw_rail(app, rect, buf),
         Right::Sidebar(rect) => sidebar::draw(app, rect, focused(Pane::Sidebar), buf),
     }
@@ -161,6 +163,15 @@ fn draw_search(app: &App, search: &Search, has_keys: bool, buf: &mut Buffer) {
     };
     let (drawn, top, area) = search_view(app, search.pane, &lines, rows, visible);
     let starts = list::starts(&lines, &drawn);
+    // A diff scrolled sideways: its columns and rows, to move each match with its row.
+    let sideways = match (search.pane, app.diff) {
+        (Pane::Sidebar, Some(file)) if app.diff_x > 0 => {
+            let rows = app.diff_rows(file);
+            let x = app.diff_x.min(sidebar::diff_reach(&rows, area.width).1);
+            Some((x, rows))
+        }
+        _ => None,
+    };
     for (index, found) in found.iter().enumerate() {
         let to_end = |row: &String| row.chars().take(found.end).collect::<String>();
         let hidden = shown
@@ -174,7 +185,16 @@ fn draw_search(app: &App, search: &Search, has_keys: bool, buf: &mut Buffer) {
             false => Style::new().add_modifier(Modifier::UNDERLINED),
         };
         for (at, y) in (top..drawn.len()).zip(area.top()..area.bottom()) {
-            if let Some(cells) = line_cells(&drawn[at], starts[at], found, area.x, y) {
+            let Some(cells) = line_cells(&drawn[at], starts[at], found, area.x, y) else {
+                continue;
+            };
+            let cells = match &sideways {
+                Some((x, rows)) if sidebar::scrolls(rows[drawn[at].row].1) => {
+                    sidebar::scrolled_cells(cells, *x, area)
+                }
+                _ => Some(cells),
+            };
+            if let Some(cells) = cells {
                 buf.set_style(cells.intersection(visible), style);
             }
         }
@@ -593,7 +613,8 @@ mod tests {
         let (y, _) = find(&screen(&app), "A shell/mod.rs").expect("the selected file");
         assert_eq!(bars(&app), [(100, y)]);
         app.show_file(1);
-        assert_eq!(bars(&app), (0..36).map(|y| (98, y)).collect::<Vec<_>>());
+        // Down the panel, inside the window's blank first and last rows.
+        assert_eq!(bars(&app), (1..35).map(|y| (98, y)).collect::<Vec<_>>());
     }
 
     #[test]

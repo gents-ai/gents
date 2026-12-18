@@ -155,7 +155,11 @@ impl App {
                 select_at_or_after(&rows, found.row, &mut self.sessions_sel);
                 self.mailbox_sel = None;
             }
-            (Pane::Sidebar, Some(_)) => self.diff_scroll = found.row.min(max),
+            (Pane::Sidebar, Some(_)) => {
+                self.diff_scroll = found.row.min(max);
+                let (row, start, end) = (found.row, found.start, found.end);
+                self.reveal_sideways(row, start, end);
+            }
             (Pane::Sidebar, None) => {
                 let rows = self.view_rows(self.view);
                 select_at_or_after(&rows, found.row, &mut self.view_sel[self.view as usize]);
