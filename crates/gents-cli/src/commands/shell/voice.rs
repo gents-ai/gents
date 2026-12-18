@@ -135,15 +135,42 @@ pub(super) fn approval_changed(
     }
 }
 
+/// Whether a typed turn sent in `tab` to `agent` in `session` belongs to the
+/// conversation, which follows only its own tab and agent and its bound
+/// session (or any session before one is bound). A steered message joins the
+/// active turn and is not followed separately.
+pub(super) fn follows(
+    speaking: Option<(u64, &str, Option<&str>)>,
+    tab: u64,
+    agent: &str,
+    session: &str,
+    steer: bool,
+) -> bool {
+    if steer {
+        return false;
+    }
+    let Some((my_tab, my_agent, my_session)) = speaking else {
+        return false;
+    };
+    my_tab == tab && my_agent == agent && my_session.is_none_or(|mine| mine == session)
+}
+
 /// Passes on what a reply line added since it was last passed on.
 pub(super) fn tap(speaking: &mut Option<Speaking>, session: &str, line: &ChatLine) {
     let Some(speaking) = speaking else { return };
-    if speaking.session.as_deref() != Some(session) || line.tone != Tone::Reply {
+    if speaking.session.as_deref() != Some(session) {
         return;
     }
     let Some(following) = &mut speaking.turn else {
         return;
     };
+    tap_following(following, line);
+}
+
+fn tap_following(following: &mut Following, line: &ChatLine) {
+    if line.tone != Tone::Reply {
+        return;
+    }
     let Some(item) = &line.item else { return };
     if following.before.contains(item) {
         return;
@@ -303,5 +330,41 @@ mod tests {
     fn a_profile_with_no_dictionaries_is_refused() {
         let error = script(&profile(&[]), Vec::new()).expect_err("nothing to resolve");
         assert!(error.contains("no dictionaries"), "{error}");
+    }
+
+    #[test]
+    fn a_typed_turn_is_followed_only_for_the_conversations_tab_agent_and_session() {
+        let mine = Some((1, "a", Some("s1")));
+        assert!(follows(mine, 1, "a", "s1", false));
+        assert!(!follows(mine, 2, "a", "s1", false), "another tab");
+        assert!(!follows(mine, 1, "b", "s1", false), "another agent");
+        assert!(!follows(mine, 1, "a", "s2", false), "another session");
+        assert!(!follows(mine, 1, "a", "s1", true), "a steered message");
+        let unbound = Some((1, "a", None));
+        assert!(
+            follows(unbound, 1, "a", "s9", false),
+            "binds the tab's session"
+        );
+        assert!(!follows(None, 1, "a", "s1", false), "voice is not running");
+    }
+
+    #[test]
+    fn a_reply_line_after_the_snapshot_reaches_the_turn_events() {
+        let shown = RapidHashMap::new();
+        let (events, mut received) = mpsc::channel(8);
+        let mut following = Following::new("request".into(), events, &shown);
+        let reply = |text: &str| ChatLine {
+            text: text.into(),
+            tone: Tone::Reply,
+            item: Some("m1".into()),
+            change: None,
+            under: None,
+            tool: None,
+            request: None,
+        };
+        tap_following(&mut following, &reply("Hel"));
+        tap_following(&mut following, &reply("Hello"));
+        assert!(matches!(received.try_recv(), Ok(TurnEvent::Text(text)) if text == "Hel"));
+        assert!(matches!(received.try_recv(), Ok(TurnEvent::Text(text)) if text == "lo"));
     }
 }

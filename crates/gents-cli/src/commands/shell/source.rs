@@ -1252,8 +1252,12 @@ impl Source {
                 steer,
             } => {
                 let input = (attached(images), DeliveryChoice::steer_when(steer));
-                self.send(tab, session, &agent, text, input, Some(request))
-                    .await;
+                if let Some((session, request)) = self
+                    .send(tab, session, &agent, text, input, Some(request))
+                    .await
+                {
+                    self.follow_typed_turn(tab, &agent, session, request, steer);
+                }
             }
             Intent::ChangeQueued {
                 tab,
@@ -1284,7 +1288,11 @@ impl Source {
                     ..attached(images)
                 };
                 let input = (input, DeliveryChoice::Unspecified);
-                self.send(tab, session, &agent, text, input, None).await;
+                if let Some((session, request)) =
+                    self.send(tab, session, &agent, text, input, None).await
+                {
+                    self.follow_typed_turn(tab, &agent, session, request, false);
+                }
             }
             Intent::SetGoal {
                 tab,
@@ -3114,22 +3122,7 @@ impl Source {
                     let _ = reply.send(Err(refused));
                     return;
                 };
-                let (events, received) = mpsc::channel(256);
-                let empty = RapidHashMap::new();
-                let shown = self.chats.get(&session).map_or(&empty, |chat| &chat.lines);
-                let following = Following::new(request.clone(), events, shown);
-                if let Some(speaking) = &mut self.speaking {
-                    speaking.session = Some(session.clone());
-                    speaking.turn = Some(following);
-                }
-                if let Some(approvals) = &self.approvals {
-                    approvals.set_session(Some(session));
-                }
-                self.follow_approvals();
-                let turn = gents_voice::Turn {
-                    id: request,
-                    events: received,
-                };
+                let turn = self.attach_following(session, request);
                 let _ = reply.send(Ok(turn));
             }
             VoiceCall::Interrupt { turn } => {
@@ -3163,6 +3156,59 @@ impl Source {
                 let _ = reply.send(
                     decided.map_err(|error| gents_voice::VoiceError::Agent(format!("{error:#}"))),
                 );
+            }
+        }
+    }
+
+    /// Starts following `request` in `session` as the conversation's current
+    /// turn, and returns the turn events the conversation reads.
+    fn attach_following(&mut self, session: String, request: String) -> gents_voice::Turn {
+        let (events, received) = mpsc::channel(256);
+        let empty = RapidHashMap::new();
+        let shown = self.chats.get(&session).map_or(&empty, |chat| &chat.lines);
+        let following = Following::new(request.clone(), events, shown);
+        if let Some(speaking) = &mut self.speaking {
+            speaking.session = Some(session.clone());
+            speaking.turn = Some(following);
+        }
+        if let Some(approvals) = &self.approvals {
+            approvals.set_session(Some(session));
+        }
+        self.follow_approvals();
+        gents_voice::Turn {
+            id: request,
+            events: received,
+        }
+    }
+
+    /// Follows a typed turn already sent for the conversation's tab and agent
+    /// when it belongs to the conversation's session. A steered message joins
+    /// the active turn and is not followed separately.
+    fn follow_typed_turn(
+        &mut self,
+        tab: u64,
+        agent: &str,
+        session: String,
+        request: String,
+        steer: bool,
+    ) {
+        if steer {
+            return;
+        }
+        let speaking = self.speaking.as_ref().map(|speaking| {
+            (
+                speaking.tab,
+                speaking.agent.as_str(),
+                speaking.session.as_deref(),
+            )
+        });
+        if !voice::follows(speaking, tab, agent, &session, steer) {
+            return;
+        }
+        let turn = self.attach_following(session, request);
+        if let Some(speaking) = &self.speaking {
+            if let Err(error) = speaking.voice.follow_turn(turn) {
+                tracing::warn!("voice follow: {error}");
             }
         }
     }

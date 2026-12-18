@@ -18,6 +18,7 @@ use crate::media::{HeardQueue, Media};
 use crate::speech::Services;
 use crate::spoken::generic_script;
 use crate::test_support::Recorder;
+use crate::{Turn, TurnEvent};
 
 /// Speech services on the test's isolated runtime.
 fn services(edge: &Edge) -> Services {
@@ -1999,5 +2000,122 @@ fn a_rest_phrase_says_the_kept_sentences_without_a_new_turn() {
             "the rest phrase is no new turn"
         );
         assert_eq!(*phase.borrow(), Phase::Speaking, "the kept rest plays");
+    });
+}
+
+fn typed_turn(reply: &str) -> Turn {
+    let (events, received) = nuclei::sync::mpsc::channel(8);
+    let text = reply.to_owned();
+    nuclei::spawn(async move {
+        let _ = events.send(TurnEvent::Text(text)).await;
+        let _ = events.send(TurnEvent::Done).await;
+    })
+    .detach();
+    Turn {
+        id: "typed-1".into(),
+        events: received,
+    }
+}
+
+#[test]
+fn an_adopted_turn_is_spoken_without_being_sent_again() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service("What is two plus two?").await;
+        let agent = Recorder::working();
+        let (media, heard, mut host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            script(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let turn = typed_turn("The screenshot shows a green valley. ");
+        voice.follow_turn(turn).unwrap();
+        host.waits_for_speak("u1", true).await;
+        assert!(
+            agent.sent.lock().unwrap().is_empty(),
+            "the adopted turn is not sent again"
+        );
+    });
+}
+
+#[test]
+fn an_adopted_turn_supersedes_a_playing_reply() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service("What is two plus two?").await;
+        let agent = Recorder::replying("The old reply is still playing. ");
+        let (media, heard, mut host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            script(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        host.waits_for_speak("u1", true).await;
+        let turn = typed_turn("The typed reply is spoken. ");
+        voice.follow_turn(turn).unwrap();
+        host.waits_for_speak("u2", true).await;
+        waits_for_interrupts(&agent, 1).await;
+        assert_eq!(host.hushes.load(Ordering::SeqCst), 1);
+        assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
+        assert_eq!(
+            agent.sent.lock().unwrap().len(),
+            1,
+            "only the spoken turn was sent"
+        );
+    });
+}
+
+#[test]
+fn a_typed_turn_drops_the_cut_off_note_for_the_next_spoken_turn() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service("What is two plus two?").await;
+        let agent = Recorder::replying("The old reply is still playing. ");
+        let (media, heard, mut host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            script(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        host.waits_for_speak("u1", true).await;
+        let turn = typed_turn("The typed reply is spoken. ");
+        voice.follow_turn(turn).unwrap();
+        host.waits_for_speak("u2", true).await;
+        host.emit_spoken("u2").await;
+        reaches(&mut phase, Phase::Listening).await;
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Thinking).await;
+        waits_for_sent(&agent, 2).await;
+        let notes = agent.notes.lock().unwrap();
+        assert!(
+            notes[0].is_some(),
+            "the first spoken turn opens with the voice note"
+        );
+        assert!(
+            notes[1].is_none(),
+            "the typed turn dropped the cut-off note: {notes:?}"
+        );
     });
 }
