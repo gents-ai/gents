@@ -237,6 +237,14 @@ impl super::RequestLifecycle {
             .request_commit_cid()
             .ok_or_else(|| anyhow::anyhow!("backend wait requires the exact claim version"))?
             .to_owned();
+        let renewal_gate = self
+            .renewal_task
+            .as_ref()
+            .map(super::execution_renewal::RenewalTask::gate);
+        let _renewal_guard = match renewal_gate.as_ref() {
+            Some(gate) => Some(gate.lock().await),
+            None => None,
+        };
         let result = park_owned_execution_with_kind(
             &self.access()?,
             &self.request.doc_id,
