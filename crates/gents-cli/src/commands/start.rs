@@ -40,6 +40,7 @@ pub(crate) struct StartArgs {
     pub(crate) registry: Option<String>,
     pub(crate) agent: Option<String>,
     pub(crate) print: Option<String>,
+    pub(crate) max_turns: Option<u32>,
     pub(crate) steer: bool,
     pub(crate) prompt: Option<String>,
     pub(crate) continue_session: Option<Option<String>>,
@@ -93,6 +94,7 @@ pub(crate) async fn run(mut args: StartArgs, runtime: Handle) -> Result<()> {
         agent_did: agent.as_deref(),
         session: session.as_deref(),
         message: &message,
+        max_turns: args.max_turns,
         steer: args.steer,
         unrestricted_run: args.yolo,
     })
@@ -976,6 +978,7 @@ mod tests {
             registry: None,
             agent: None,
             print: None,
+            max_turns: None,
             steer: false,
             prompt: prompt.then(|| "hello".to_string()),
             continue_session: continuing.then(|| Some("s1".to_string())),

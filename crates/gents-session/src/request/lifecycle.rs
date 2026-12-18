@@ -606,6 +606,7 @@ pub struct RequestLifecycle {
     request_commit_cid: Option<String>,
     deadline_duration_secs: u64,
     configured_max_total_tokens: Option<u64>,
+    configured_max_turns: Option<u64>,
     configured_max_request_retries: u64,
     retry_budget_pin_writer: Option<Arc<dyn gents_store::identity::NodeIdentity>>,
     claimed_deadline_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -624,6 +625,7 @@ pub struct RequestLifecycle {
     folded_selection: Vec<queue::FoldedInput>,
     natural_finish_allowed: bool,
     resumed_from_backend: bool,
+    end_reason: Option<&'static str>,
     executed_inference: Option<gents_protocol::row::ExecutedInferenceSettings>,
 }
 
@@ -708,6 +710,10 @@ impl RequestLifecycle {
         self.natural_finish_allowed && self.state == LocalLifecycleState::Completed
     }
 
+    pub fn record_end_reason(&mut self, end_reason: Option<&'static str>) {
+        self.end_reason = end_reason;
+    }
+
     pub fn set_client_claim_admission(
         &mut self,
         admission: Option<crate::request::admission::ClientClaimAdmission>,
@@ -773,6 +779,18 @@ impl RequestLifecycle {
             "configure token limit before claim"
         );
         self.configured_max_total_tokens = limit;
+    }
+
+    /// The turns the run is enforced under, resolved from the claiming Agent's
+    /// ceiling and the request's narrowing `max_turns`; only the first claim pins
+    /// it, so a later claim cannot widen a budget the run already ran under.
+    pub fn set_configured_max_turns(&mut self, turns: Option<u64>) {
+        assert_eq!(
+            self.state,
+            LocalLifecycleState::Pending,
+            "configure turn budget before claim"
+        );
+        self.configured_max_turns = turns;
     }
 
     /// The claiming Agent's resolved `InferenceExecution.max_request_retries`
@@ -865,6 +883,10 @@ impl gents_loop::request_lifecycle::RequestLifecycleControl for RequestLifecycle
 
     fn record_progress(&self) {
         RequestLifecycle::record_progress(self);
+    }
+
+    fn record_end_reason(&mut self, end_reason: Option<&'static str>) {
+        RequestLifecycle::record_end_reason(self, end_reason);
     }
 }
 

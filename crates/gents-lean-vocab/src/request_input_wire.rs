@@ -16,12 +16,13 @@ const CAPTURE_FIELDS: [(&str, &str); 3] = [
 const ATTACHMENT_FIELDS: [(&str, &str); 1] = [("media_type", "mediaType")];
 const UNMODELED_FIELDS: [&str; 3] = ["session_creation", "started_by", "question_reply"];
 const LIST_FIELDS: [&str; 3] = ["selected_skill_ids", "captured_context", "attachments"];
-const OPTIONAL_FIELDS: [&str; 5] = [
+const OPTIONAL_FIELDS: [&str; 6] = [
     "cwd",
     "initial_title",
     "queue",
     "goal_continuation",
     "goal_assignment",
+    "max_turns",
 ];
 const OPTIONAL_QUEUE_FIELDS: [&str; 5] = [
     "position",

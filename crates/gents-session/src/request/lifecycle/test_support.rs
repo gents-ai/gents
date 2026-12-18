@@ -131,6 +131,7 @@ pub fn parent_request(
         session_id: session_id.to_string(),
         content: "parent".to_string(),
         max_total_tokens: None,
+        max_turns: None,
         input: gents_protocol::request_input::RequestInput::default(),
         execution_origin: Some("interactive".to_string()),
         created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
@@ -190,7 +191,7 @@ pub async fn request_row(
 ) -> gents_protocol::row::AgentRequestRow {
     let response = access
         .execute(&format!(
-            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 1) {{ _docID request_id purpose node_did requester_did agent_did session_id lifecycle_state execution_generation execution_lease_expires_at terminal_output terminalized_at failure_reason }} }}"#,
+            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 1) {{ _docID request_id purpose node_did requester_did agent_did session_id lifecycle_state execution_generation execution_lease_expires_at terminal_output terminalized_at failure_reason end_reason }} }}"#,
             gents_store::graphql::escape_graphql_string(doc_id),
         ))
         .await

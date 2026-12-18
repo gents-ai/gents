@@ -68,7 +68,28 @@ private def cases : List Input :=
    { calls := [{ tool := true }, done], maxTurns := 2 },
    { calls := [{ tool := true }, failure "transport", { tool := true }, done], maxTurns := 2 }] ++
   [{ calls := [done], maxTurns := 2, priorTurns := 2 },
-   { calls := [{ tool := true }, { tool := true }, done], maxTurns := 3, priorTurns := 1 }]
+   { calls := [{ tool := true }, { tool := true }, done], maxTurns := 3, priorTurns := 1 }] ++
+  [{ calls := [{ tool := true }, { tool := true }, { text := ["wrap-up"] }],
+     maxTurns := 2, summaryAtLimit := true },
+   { calls := [{ tool := true }, { tool := true }, { text := ["wrap-up"], tool := true },
+               done], maxTurns := 2, summaryAtLimit := true },
+   { calls := [{ tool := true }, { tool := true }, failure "transport", failure "transport",
+               failure "transport", failure "transport"], maxTurns := 2, summaryAtLimit := true },
+   { calls := [{ tool := true }, { tool := true }, { text := ["wrap-up"] }, done],
+     maxTurns := 1, summaryAtLimit := true },
+   -- The wrap-up is the budget's last turn, not one past it: a run of two turns
+   -- with a budget of two spends the second turn reporting what it found.
+   { calls := [{ tool := true }, { text := ["wrap-up"] }], maxTurns := 2, summaryAtLimit := true },
+   { calls := [{ tool := true }, { tool := true }, { text := ["wrap-up"] }],
+     maxTurns := 3, summaryAtLimit := true },
+   { calls := [done], maxTurns := 1, summaryAtLimit := true }] ++
+  [{ calls := [{ tool := true }, { tool := true }, { tool := true }, { tool := true }, done],
+     maxTurns := 10, noProgressStop := true },
+   { calls := [{ tool := true }, { tool := true }, { tool := true }, done],
+     maxTurns := 10, noProgressStop := true },
+   { calls := [{ tool := true, poison := false }, { tool := true, poison := false }, done],
+     maxTurns := 10, noProgressStop := true, rebindAt := some 1 },
+   { calls := [{ tool := true }, done], maxTurns := 10, noProgressStop := true }]
 
 @[conformance_family]
 def stream : Conformance.Family Input Observation := ⟨cases, run⟩
