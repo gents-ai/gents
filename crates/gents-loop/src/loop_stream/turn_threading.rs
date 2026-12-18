@@ -31,6 +31,20 @@ pub(super) fn bounded_tool_result(
     bound_split_parts(tool_name, content, note, &TruncationLimits::default())
 }
 
+/// The text a call returned, as `Runtime.TurnProgress.Print.result` records it:
+/// what tells a repeated call from a re-read whose content changed. A call that
+/// returned only images has no text, so its repeat never counts as progress.
+pub(super) fn tool_result_text(content: &[ToolResultContent]) -> String {
+    content
+        .iter()
+        .filter_map(|part| match part {
+            ToolResultContent::Text(text) => Some(text.text.as_str()),
+            ToolResultContent::Image(_) => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn replayed_tool_result_text(
     tool_name: &str,
     output: &str,
@@ -43,19 +57,12 @@ pub fn replayed_tool_result_text(
     {
         return None;
     }
-    let lines: Vec<String> = bound_split_parts(
+    Some(tool_result_text(&bound_split_parts(
         tool_name,
         content,
         Some(TOOL_RESULT_IMAGE_NOT_REPLAYED),
         limits,
-    )
-    .into_iter()
-    .filter_map(|part| match part {
-        ToolResultContent::Text(text) => Some(text.text),
-        ToolResultContent::Image(_) => None,
-    })
-    .collect();
-    Some(lines.join("\n"))
+    )))
 }
 
 fn bound_split_parts(

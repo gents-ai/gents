@@ -148,6 +148,11 @@ pub struct RequestInput<A = AttachmentReference> {
     /// node's default Agent (Lean `Enrollment.unrestrictedRunAdmitted`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unrestricted_run: bool,
+    /// Turns this request may dispatch. Absence inherits the agent's ceiling and
+    /// a lower value narrows it, so this is a hint the caller may tighten rather
+    /// than a grant: Lean `CompletionBudget.resolve` clamps a higher value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_turns: Option<u32>,
 }
 
 impl<A> Default for RequestInput<A> {
@@ -165,6 +170,7 @@ impl<A> Default for RequestInput<A> {
             captured_context: Vec::new(),
             attachments: Vec::new(),
             unrestricted_run: false,
+            max_turns: None,
         }
     }
 }

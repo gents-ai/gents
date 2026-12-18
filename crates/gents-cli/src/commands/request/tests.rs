@@ -20,6 +20,7 @@ fn output_envelope(output: CliOutputObservation) -> RequestOutputEnvelope {
             session_id: "session".into(),
             lifecycle_state: RequestLifecycleState::Completed,
             failure_reason: None,
+            end_reason: None,
             terminalized_at: Some("2026-09-22T00:00:00Z".into()),
         },
         output,
@@ -173,6 +174,49 @@ fn request_show_json_retains_typed_input_and_aggregate_budget() {
     assert_eq!(value["max_total_tokens"], 250000);
 }
 
+#[nuclei::test]
+async fn request_show_json_reports_the_pinned_turn_budget() {
+    use gents_protocol::output::TerminalOutput;
+    use gents_session::request::lifecycle::RequestTerminalOutcome;
+    use gents_session::test_support::{AgentHome, ClaimedRequest, Stage};
+
+    let home = AgentHome::start("request-show-pinned-budget").await;
+    let mut claimed = ClaimedRequest::client_signed(&home.home, &home.binding)
+        .ids("request-pinned-budget", "session-pinned-budget")
+        .max_turns(5)
+        .drive(Stage::Executing)
+        .await;
+    claimed.lifecycle.record_end_reason(Some("turn_budget"));
+    claimed
+        .lifecycle
+        .terminalize_owned(
+            RequestTerminalOutcome::Completed,
+            TerminalOutput::NoMessage,
+            None,
+        )
+        .await
+        .unwrap();
+
+    let canonical = gents_session::operations::request::get(
+        &home.user_access,
+        &request_ref(home.node_did(), "request-pinned-budget"),
+    )
+    .await
+    .unwrap();
+    let row = serde_json::to_value(&canonical).unwrap();
+    let header = request_header_view(&row, None, Vec::new()).unwrap();
+    let value = serde_json::to_value(header).unwrap();
+    assert_eq!(value["max_turns"], 5);
+
+    let output = gents_session::session::observe_request_output(&home.user_access, &canonical)
+        .await
+        .unwrap();
+    let envelope = crate::request_helpers::request_output_envelope(&canonical, output).unwrap();
+    assert_eq!(envelope.request.end_reason.as_deref(), Some("turn_budget"));
+
+    home.node.shutdown().await.unwrap();
+}
+
 #[test]
 fn request_show_json_retains_null_aggregate_budget_key() {
     let request = json!({
@@ -187,6 +231,8 @@ fn request_show_json_retains_null_aggregate_budget_key() {
 
     assert!(value.get("max_total_tokens").is_some());
     assert!(value["max_total_tokens"].is_null());
+    assert!(value.get("max_turns").is_some());
+    assert!(value["max_turns"].is_null());
 }
 
 #[test]

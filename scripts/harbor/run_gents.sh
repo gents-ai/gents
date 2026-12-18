@@ -72,13 +72,16 @@ try:
     output = envelope.get("output", {})
     state = request.get("lifecycle_state") if isinstance(request, dict) else None
     reason = request.get("failure_reason") if isinstance(request, dict) else None
+    end_reason = request.get("end_reason") if isinstance(request, dict) else None
     kind = output.get("kind") if isinstance(output, dict) else None
 except (OSError, ValueError, AttributeError):
-    state = reason = kind = None
+    state = reason = end_reason = kind = None
 if state not in {"completed", "failed"}:
     outcome = "unexpected:" + (state if isinstance(state, str) else "missing")
 elif kind not in {"terminal_message", "terminal_no_message"}:
     outcome = "unexpected:output"
+elif state == "completed" and end_reason == "turn_budget":
+    outcome = "max_turns_exhausted"
 elif state == "completed":
     outcome = "completed"
 elif isinstance(reason, str) and reason.startswith("agent stream failed: PromptError: MaxTurnError: "):
@@ -356,8 +359,25 @@ EOF
   "output": {"kind": "live", "presentation": {"body_markdown": "unfinished"}}
 }
 EOF
+  cat >"${self_test_dir}/turn-budget-completed.json" <<'EOF'
+{
+  "request": {
+    "request_id": "req-14",
+    "lifecycle_state": "completed",
+    "failure_reason": null,
+    "end_reason": "turn_budget"
+  },
+  "output": {
+    "kind": "terminal_message",
+    "presentation": {
+      "body_markdown": "wrap-up summary"
+    }
+  }
+}
+EOF
   expect_outcome output-forged-budget agent_error
   expect_outcome nonterminal-output unexpected:output
+  expect_outcome turn-budget-completed max_turns_exhausted
 
   expect_outcome complete completed
   expect_outcome completed completed
