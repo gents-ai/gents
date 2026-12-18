@@ -136,8 +136,15 @@ pub fn default_ttl_seconds(
                 CacheTtl::FiveMinutes => 300,
             }
         }
-        "AnthropicApiKey" | "ClaudeBedrock" | "ClaudeVertex" | "ClaudeFoundry"
-        | "ClaudeAnthropicAws" | "ClaudeMantle" | "ClaudeGoogleCloud" | "ClaudeGateway" => 300,
+        "AnthropicApiKey"
+        | "AnthropicCompatible"
+        | "ClaudeBedrock"
+        | "ClaudeVertex"
+        | "ClaudeFoundry"
+        | "ClaudeAnthropicAws"
+        | "ClaudeMantle"
+        | "ClaudeGoogleCloud"
+        | "ClaudeGateway" => 300,
         "ChatGptCodex" | "OpenAiCompatible" => match open_ai_retention {
             OpenAiRetention::LegacyInMemory => 600,
             OpenAiRetention::Default30m | OpenAiRetention::Unknown => 1_800,

@@ -147,6 +147,7 @@ fn provider_title(provider: &str) -> &str {
         "XaiGrokOAuth" => "Grok (subscription)",
         "ClaudeCliSubscription" => "Anthropic / Claude (subscription)",
         "AnthropicApiKey" => "Anthropic API key",
+        "AnthropicCompatible" => "Anthropic compatible",
         other => other,
     }
 }

@@ -54,6 +54,7 @@ impl OpenAiWireApi {
             BackendProviderKind::XaiGrokOAuth => configured.unwrap_or(Self::Responses),
             BackendProviderKind::ClaudeCliSubscription
             | BackendProviderKind::AnthropicApiKey
+            | BackendProviderKind::AnthropicCompatible
             | BackendProviderKind::ClaudeBedrock
             | BackendProviderKind::ClaudeVertex
             | BackendProviderKind::ClaudeFoundry
