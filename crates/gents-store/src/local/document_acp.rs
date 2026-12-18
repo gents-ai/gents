@@ -61,7 +61,13 @@ pub trait SharedHomeLifecycle: Send + Sync {
         &self,
         deployment: &Deployment,
         own_node: &str,
+        ask: ListenAsk,
     ) -> Option<std::net::SocketAddr>;
+
+    /// After a start that asked for the kept port was refused its listener:
+    /// whether the open starts its node once more on a port the system picks
+    /// (`HomeReach.restartsFresh`).
+    fn restarts_fresh(&self, data: &Path, own_node: &str) -> Result<bool>;
 
     /// Before the node of a shared home starts: wait for its kept port when
     /// another program holds it and other devices dial it.
@@ -140,6 +146,16 @@ impl VeraFinalityCheckpoint {
 pub struct VeraClusterTransition {
     pub genesis_id: [u8; 32],
     pub checkpoint: VeraFinalityCheckpoint,
+}
+
+/// The port an open of a shared home asks its node's consensus listener for.
+#[cfg(feature = "embedded-node")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListenAsk {
+    /// The one the home keeps, as its lifecycle decides.
+    Kept,
+    /// One the system picks: the start before it was refused the kept one.
+    Fresh,
 }
 
 /// Independently provisioned identity of a shared Vera deployment.
@@ -1650,7 +1666,7 @@ pub async fn configure(
     requested: DocumentAcp,
     node: &Arc<dyn NodeIdentity>,
 ) -> Result<defra_node::NodeBuilder> {
-    configure_with_hooks(builder, data, key, requested, node, None).await
+    configure_with_hooks(builder, data, key, requested, node, None, ListenAsk::Kept).await
 }
 
 #[cfg(feature = "embedded-node")]
@@ -1661,10 +1677,19 @@ pub async fn configure_with_hooks(
     requested: DocumentAcp,
     node: &Arc<dyn NodeIdentity>,
     hooks: Option<&dyn SharedHomeLifecycle>,
+    listen: ListenAsk,
 ) -> Result<defra_node::NodeBuilder> {
-    apply(builder, data, key, Open::Serve, requested, node, hooks)
-        .await
-        .map(|(builder, _)| builder)
+    apply(
+        builder,
+        data,
+        key,
+        Open::Serve(listen),
+        requested,
+        node,
+        hooks,
+    )
+    .await
+    .map(|(builder, _)| builder)
 }
 
 #[cfg(feature = "embedded-node")]
@@ -1675,10 +1700,19 @@ pub(crate) async fn configure_preflight(
     requested: DocumentAcp,
     node: &Arc<dyn NodeIdentity>,
     hooks: Option<&dyn SharedHomeLifecycle>,
+    listen: ListenAsk,
 ) -> Result<defra_node::NodeBuilder> {
-    apply(builder, data, key, Open::Preflight, requested, node, hooks)
-        .await
-        .map(|(builder, _)| builder)
+    apply(
+        builder,
+        data,
+        key,
+        Open::Preflight(listen),
+        requested,
+        node,
+        hooks,
+    )
+    .await
+    .map(|(builder, _)| builder)
 }
 
 #[cfg(feature = "embedded-node")]
@@ -1689,8 +1723,10 @@ enum Open<'a> {
     /// the device key it carries, which the home keeps once its node runs.
     #[cfg(feature = "vera")]
     Paired(&'a Deployment, Box<vera_embedded::DeviceKey>),
-    Preflight,
-    Serve,
+    #[cfg_attr(not(feature = "vera"), expect(dead_code))]
+    Preflight(ListenAsk),
+    #[cfg_attr(not(feature = "vera"), expect(dead_code))]
+    Serve(ListenAsk),
     #[cfg(not(feature = "http-server"))]
     _Marker(std::convert::Infallible, std::marker::PhantomData<&'a ()>),
 }
@@ -1766,7 +1802,15 @@ pub fn vera_config_for_serve(
     node: &Arc<dyn NodeIdentity>,
     hooks: &dyn SharedHomeLifecycle,
 ) -> Result<defra_node::EmbeddedVeraConfig> {
-    vera_config(data, key, Open::Serve, false, node, Some(hooks)).map(|(config, _)| config)
+    vera_config(
+        data,
+        key,
+        Open::Serve(ListenAsk::Kept),
+        false,
+        node,
+        Some(hooks),
+    )
+    .map(|(config, _)| config)
 }
 
 #[cfg(feature = "embedded-node")]
@@ -1785,7 +1829,7 @@ async fn apply(
         Open::Fresh(..) => true,
         #[cfg(feature = "vera")]
         Open::Paired(..) => true,
-        Open::Preflight | Open::Serve => false,
+        Open::Preflight(_) | Open::Serve(_) => false,
         #[cfg(not(feature = "http-server"))]
         Open::_Marker(never, _) => match never {},
     };
@@ -1839,7 +1883,7 @@ fn external_connection(data: &Path, open: &Open<'_>) -> Result<Option<VeraConnec
     let connection = match open {
         Open::Fresh(connection, _) => (*connection).clone(),
         Open::Paired(..) => return Ok(None),
-        Open::Preflight | Open::Serve => {
+        Open::Preflight(_) | Open::Serve(_) => {
             recorded_deployment(data)?
                 .ok_or_else(|| DocumentAcpError::DeploymentMissing {
                     path: data.join(DEPLOYMENT_RECORD),
@@ -1933,6 +1977,10 @@ fn vera_config(
     let starting;
     let mut given = None;
     let shared_sealed_bulletin = matches!(open, Open::Fresh(_, true));
+    let ask = match open {
+        Open::Preflight(ask) | Open::Serve(ask) => ask,
+        _ => ListenAsk::Kept,
+    };
     let (connection, held, kept, devices) = match open {
         Open::Fresh(connection, _) => (connection, None, None, Vec::new()),
         Open::Paired(deployment, device) => {
@@ -1944,7 +1992,7 @@ fn vera_config(
                 deployment.devices.clone(),
             )
         }
-        Open::Preflight | Open::Serve => {
+        Open::Preflight(_) | Open::Serve(_) => {
             recorded =
                 recorded_deployment(data)?.ok_or_else(|| DocumentAcpError::DeploymentMissing {
                     path: data.join(DEPLOYMENT_RECORD),
@@ -1973,7 +2021,7 @@ fn vera_config(
     let (listen, dialable) = match kept {
         Some(kept) if kept.listen.is_some() => {
             let listener = match hooks {
-                Some(hooks) => hooks.listen_address(kept, node.did()),
+                Some(hooks) => hooks.listen_address(kept, node.did(), ask),
                 None => kept.listen,
             };
             (listener, kept.dialable)

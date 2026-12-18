@@ -344,6 +344,29 @@ async fn build_configured_within(
     Ok(node)
 }
 
+/// Whether an open of the home at `data` whose start asked for `asked` and
+/// failed with `error` starts its node once more on a port the system picks:
+/// the start was refused the kept port and `hooks` decide so
+/// (`HomeReach.restartsFresh`).
+pub fn restarts_fresh(
+    error: &BackendProtectionError,
+    hooks: Option<&dyn document_acp::SharedHomeLifecycle>,
+    data: &Path,
+    own_node: &str,
+    asked: document_acp::ListenAsk,
+) -> Result<bool> {
+    let refused = matches!(
+        error,
+        BackendProtectionError::DocumentAcp(document_acp::DocumentAcpError::ListenerTaken)
+    );
+    match hooks {
+        Some(hooks) if refused && asked == document_acp::ListenAsk::Kept => {
+            Ok(hooks.restarts_fresh(data, own_node)?)
+        }
+        _ => Ok(false),
+    }
+}
+
 async fn close_temporary_node(
     node: Arc<defra_node::Node>,
     data: &Path,
@@ -1134,6 +1157,7 @@ impl ProtectedBackendStore<'_> {
     ) -> Result<Arc<defra_node::Node>> {
         let hooks = self.shared_home.as_deref();
         let mut settled = false;
+        let mut listen = document_acp::ListenAsk::Kept;
         loop {
             let builder = configure_temporary_node(
                 super::store_key::persistent_builder(
@@ -1162,6 +1186,7 @@ impl ProtectedBackendStore<'_> {
                 document_acp,
                 node,
                 hooks,
+                listen,
             )
             .await?;
             match build_configured_within(
@@ -1194,7 +1219,12 @@ impl ProtectedBackendStore<'_> {
                     }
                     return Ok(started);
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    if !restarts_fresh(&error, hooks, &self.data, did, listen)? {
+                        return Err(error);
+                    }
+                    listen = document_acp::ListenAsk::Fresh;
+                }
             }
         }
     }
@@ -1298,6 +1328,7 @@ impl PreflightProtectedBackendStore<'_> {
     {
         let hooks = self.store.shared_home.as_deref();
         let mut settled = false;
+        let mut listen = document_acp::ListenAsk::Kept;
         loop {
             let projection = super::document_projector_with_installed_plugins(
                 runtime.clone(),
@@ -1327,6 +1358,7 @@ impl PreflightProtectedBackendStore<'_> {
                 self.document_acp,
                 &runtime,
                 hooks,
+                listen,
             )
             .await?;
             let builder = configure(builder);
@@ -1381,7 +1413,12 @@ impl PreflightProtectedBackendStore<'_> {
                     };
                     return Ok((node, admission));
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    if !restarts_fresh(&error, hooks, &self.store.data, runtime.did(), listen)? {
+                        return Err(error);
+                    }
+                    listen = document_acp::ListenAsk::Fresh;
+                }
             }
         }
     }

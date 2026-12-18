@@ -11,8 +11,8 @@ use gents_store::local::document_acp::{
 };
 
 use super::{
-    dialed, follow, home_reach, listen_port, reach, state_reach, wait_delay, HomeReach, Host, Port,
-    Reach, StatedReach,
+    dialed, follow, home_reach, listen_port, reach, restarts_fresh, state_reach, wait_delay,
+    HomeReach, Host, Port, Reach, StatedReach,
 };
 use crate::recorded_devices;
 
@@ -71,6 +71,13 @@ fn shared(
 fn the_port_a_start_listens_on_matches_the_lean_model() {
     gents_lean_vocab::families::home_reach_listen_port::replay::<Port>(|input| {
         listen_port(input.kept, input.free, input.dialed)
+    });
+}
+
+#[test]
+fn a_start_refused_its_listener_restarts_as_the_lean_model_decides() {
+    gents_lean_vocab::families::home_reach_restarts_fresh::replay::<Port>(|input| {
+        restarts_fresh(input.asked, input.dialed)
     });
 }
 

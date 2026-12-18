@@ -5,7 +5,7 @@ use std::sync::Arc;
 use futures::FutureExt as _;
 use gents_store::identity::NodeIdentity;
 use gents_store::local::document_acp::{
-    Deployment, DocumentAcpError, SharedHomeLifecycle, VeraConnection,
+    Deployment, DocumentAcpError, ListenAsk, SharedHomeLifecycle, VeraConnection,
 };
 use gents_store::local::store_key::StoreKey;
 
@@ -34,20 +34,30 @@ where
         crate::role::starting(deployment)
     }
 
-    fn listen_address(&self, deployment: &Deployment, own_node: &str) -> Option<SocketAddr> {
+    fn listen_address(
+        &self,
+        deployment: &Deployment,
+        own_node: &str,
+        ask: ListenAsk,
+    ) -> Option<SocketAddr> {
+        let _ = own_node;
         #[cfg(feature = "vera")]
         {
             Some(crate::reach::listener(
                 deployment.listen,
                 deployment.interface,
-                crate::reach::dialed(deployment, own_node),
+                ask,
             ))
         }
         #[cfg(not(feature = "vera"))]
         {
-            let _ = own_node;
+            let _ = ask;
             deployment.listen
         }
+    }
+
+    fn restarts_fresh(&self, data: &Path, own_node: &str) -> Result<bool> {
+        crate::reach::restarts_fresh_after_refusal(data, own_node)
     }
 
     fn await_port<'a>(

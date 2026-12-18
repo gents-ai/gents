@@ -130,6 +130,31 @@ async fn a_held_call_ends_as_the_test_ends_it() {
 }
 
 #[nuclei::test]
+async fn a_call_carrying_several_held_markers_enters_and_waits_for_each() {
+    let backend = ScriptedBackend::start("model", vec![]).unwrap();
+    let first = backend.hold("first-marker");
+    let second = backend.hold("second-marker");
+    first.release();
+
+    let call = nuclei::spawn(complete(
+        backend.endpoint().to_owned(),
+        "first-marker then second-marker",
+    ));
+    backend
+        .state
+        .wait_within_stall_ceiling(|inner| (!inner.held_entries.is_empty()).then_some(()))
+        .await
+        .expect("the call reaches its holds");
+    let entered = backend.state.lock().held_entries.clone();
+    assert_eq!(entered.get("first-marker"), Some(&1), "{entered:?}");
+    assert_eq!(entered.get("second-marker"), Some(&1), "{entered:?}");
+
+    second.fail(400, "the second hold ends the call");
+    let response = call.join().await.unwrap();
+    assert_eq!(response.status().as_u16(), 400);
+}
+
+#[nuclei::test]
 async fn usage_is_reported_unless_turned_off() {
     let backend = ScriptedBackend::start("model", Vec::new()).unwrap();
     let body = complete(backend.endpoint().to_owned(), "any")

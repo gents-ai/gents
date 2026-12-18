@@ -6,9 +6,11 @@
 //! the host states the others dial instead, as through a forwarder. A start
 //! that finds the kept port held by another program waits for it when the
 //! home is the active device of one that lists a backup, and ends with the
-//! port named once the wait is over; any other home takes a new port, which
-//! it keeps and lists from then on (`HomeReach` in the Lean model). A home on
-//! an external cluster runs no node, so it keeps and lists no listener.
+//! port named once the wait is over; any other home asks for the kept port
+//! without looking first, and when its node is refused it starts once more
+//! on a new port, which it keeps and lists from then on (`HomeReach` in the
+//! Lean model). A home on an external cluster runs no node, so it keeps and
+//! lists no listener.
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
@@ -16,6 +18,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "vera")]
+use gents_store::local::document_acp::ListenAsk;
 #[cfg(feature = "vera")]
 use gents_store::local::document_acp::{
     embedded_vera, vera_dir, DocumentAcpError, DEPLOYMENT_RECORD,
@@ -87,6 +91,29 @@ pub(crate) fn listen_port(kept: bool, free: bool, dialed: bool) -> Port {
     }
 }
 
+/// `HomeReach.restartsFresh`.
+pub(crate) fn restarts_fresh(asked: Port, dialed: bool) -> bool {
+    asked == Port::Kept && !dialed
+}
+
+/// After a start of the home at `data`, for the device whose Node is `own`,
+/// was refused the listener it asked for: whether the open starts its node
+/// once more on a port the system picks. A home that kept no port asked for
+/// one the system picks.
+pub(crate) fn restarts_fresh_after_refusal(data: &Path, own: &str) -> Result<bool> {
+    let Some(deployment) = recorded_deployment(data)? else {
+        return Ok(false);
+    };
+    if !runs_shared_node(&deployment.connection) {
+        return Ok(false);
+    }
+    let asked = match deployment.listen {
+        Some(_) => Port::Kept,
+        None => Port::Fresh,
+    };
+    Ok(restarts_fresh(asked, dialed(&deployment, own)))
+}
+
 /// `HomeReach.waitDelayMs`.
 #[cfg_attr(not(feature = "vera"), allow(dead_code))]
 pub(crate) fn wait_delay(attempt: u32) -> Option<Duration> {
@@ -120,19 +147,20 @@ fn free(host: IpAddr, port: u16) -> bool {
 }
 
 /// The listener a start asks for: on `interface`, or loopback without one,
-/// at the port of the listener the home `kept` while nothing else holds it
-/// or while the account's other devices dial it there, and otherwise at a
-/// port the system picks.
+/// at the port of the listener the home `kept`, and at a port the system
+/// picks for a home that kept none or whose earlier start was refused the
+/// kept one (`ListenAsk::Fresh`). A dialed home has waited for its port
+/// before ([`await_port`]); any other asks without looking, since a look
+/// leaves the port free for another program to take before the node binds.
 #[cfg(feature = "vera")]
 pub(super) fn listener(
     kept: Option<SocketAddr>,
     interface: Option<IpAddr>,
-    dialed: bool,
+    ask: ListenAsk,
 ) -> SocketAddr {
     let host = host(interface);
-    let free = kept.is_some_and(|kept| free(host, kept.port()));
-    match (listen_port(kept.is_some(), free, dialed), kept) {
-        (Port::Kept | Port::Awaited, Some(kept)) => SocketAddr::new(host, kept.port()),
+    match (ask, kept) {
+        (ListenAsk::Kept, Some(kept)) => SocketAddr::new(host, kept.port()),
         _ => SocketAddr::new(host, 0),
     }
 }
