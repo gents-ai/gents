@@ -10,7 +10,7 @@ use gents_store::identity::{KeyIdentity, NodeIdentity};
 use gents_store::local::backend_protection::{FreshBackendStore, ProtectedBackendStore};
 use gents_store::local::document_acp::{
     configure_with_hooks, node_delegation_audience, recorded_deployment, status_reports,
-    DocumentAcp, SharedDevice, VeraConnection, DEPLOYMENT_RECORD,
+    DocumentAcp, ListenAsk, SharedDevice, VeraConnection, DEPLOYMENT_RECORD,
 };
 use gents_store::local::home::StoreLock;
 use gents_store::local::store_key::StoreKey;
@@ -199,6 +199,7 @@ pub async fn open(
         DocumentAcp::Vera,
         node,
         Some(crate::lifecycle().as_ref()),
+        ListenAsk::Kept,
     )
     .await?
     .build()
