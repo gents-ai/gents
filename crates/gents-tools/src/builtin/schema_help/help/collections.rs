@@ -15,7 +15,7 @@ type Event @branchable {
   message: String
 }
 ```
-Use it when collection history is part of the application contract. With ACP, authorization registration uses the stable collection ID. This flag does not create a working copy or expose a branch-management command. DefraDB refuses changing IsBranchable after creation. Next: db help schema collections policy or db ["schema","collection","create","--help"]."#,
+Use it when collection history is part of the application contract. With ACP, authorization registration uses the stable collection ID. This flag does not create a working copy or expose a branch-management command. DefraDB refuses changing IsBranchable after creation. No operator route creates a document in a branchable application collection: `gents utils data document create` is client-signed and is refused because the collection history is committed on the node. Create application documents through an Agent on the node with a collection write tool selected in its Tools. Next: db help schema collections policy or db ["schema","collection","create","--help"]."#,
         ["collections", "governed"] => r#"@governed binds a collection's identity to a governance root.
 ```graphql
 type Record @governed(root: "GOVERNANCE_ROOT") {
