@@ -12,6 +12,8 @@ use futures::future::BoxFuture;
 use serde_json::{json, Value};
 
 use super::apply_txn::TxnBackend;
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
+use super::fault_injection::operation_execute_caller_timeout_once_for_test;
 #[cfg(any(test, feature = "test-fixtures"))]
 use super::fault_injection::{
     after_successful_mutation_for_test, operation_query_timeout_once_for_test,
@@ -1552,6 +1554,18 @@ impl ConfigApplyTxn<'_> {
                         "query execution timed out after 30 seconds; raise or turn off the node's query timeout: api.query_timeout",
                     )],
                 });
+            }
+            #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
+            if operation_execute_caller_timeout_once_for_test(self.operation) {
+                if let TxnBackend::Embedded {
+                    native_operations, ..
+                } = &self.backend
+                {
+                    native_operations.abandon_for_test();
+                }
+                return Err(super::native::native_operation_abandoned(
+                    ConfigClientError::ExecuteCallerTimeout,
+                ));
             }
             #[cfg(any(test, feature = "test-fixtures"))]
             if !document.trim_start().starts_with("mutation")

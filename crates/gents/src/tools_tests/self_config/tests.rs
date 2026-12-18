@@ -292,6 +292,19 @@ async fn agent_create_commits_and_resolves_after_restart() {
         "Research the question and cite evidence."
     );
     assert_eq!(context["description"], "Researches a focused question");
+    let tools_id = format!("{}:tools", created[0].agent_did);
+    let tools_response = fixture
+        .user_access
+        .execute(&format!(
+            r#"{{ Tools(filter: {{ tools_id: {{ _eq: "{}" }} }}) {{ display_name }} }}"#,
+            gents_store::graphql::escape_graphql_string(&tools_id)
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        tools_response["data"]["Tools"][0]["display_name"],
+        "Research Assistant tools"
+    );
 
     let output: Value = serde_json::from_str(&output).unwrap();
     assert_eq!(output["committed"], true);

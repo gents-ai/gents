@@ -1,7 +1,9 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui::text::Span;
 
-use super::{agent, block, draw_row, draw_rows, panel, theme, Pick};
+use super::{agent, block, draw_row, draw_rows, panel, theme, Pick, FOCUS_BAR};
 use crate::app::changes::rail_rows;
 use crate::app::transcript::Tab;
 use crate::app::{App, Pane};
@@ -61,7 +63,14 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         _ => Some(app.view_rows(app.view)),
     };
     let picked = list.as_ref().and_then(|shown| selected(app, shown));
-    let inner = block(buf, area, theme::PANEL, focused && picked.is_none());
+    let inner = block(buf, area, theme::PANEL, false);
+    // Down the panel when it shows no selected row, inside its first and last rows, which are
+    // the window's blank edges while it is docked.
+    if focused && picked.is_none() {
+        for y in area.top() + 1..area.bottom().saturating_sub(1) {
+            buf.set_string(area.x, y, FOCUS_BAR, Style::new().fg(theme::BRAND));
+        }
+    }
     let heading = theme::tone(Tone::Heading);
     buf.set_stringn(inner.x, inner.y, title, usize::from(inner.width), heading);
     if app.view == View::Diff {
@@ -103,6 +112,8 @@ pub fn first_diff_row(scroll: usize, total: usize, height: u16) -> usize {
 fn draw_diff(app: &App, area: Rect, file: usize, buf: &mut Buffer) {
     let rows = app.diff_rows(file);
     let first = first_diff_row(app.diff_scroll, rows.len(), area.height);
+    let (_, most) = diff_reach(&rows, area.width);
+    let x = app.diff_x.min(most);
     for ((text, tone), y) in rows[first..].iter().zip(area.top()..area.bottom()) {
         let mut style = theme::tone(*tone);
         let tint = match tone {
@@ -121,7 +132,94 @@ fn draw_diff(app: &App, area: Rect, file: usize, buf: &mut Buffer) {
                 style,
             );
         }
-        buf.set_stringn(area.x, y, text, usize::from(area.width), style);
+        let shown = diff_view(text, *tone, x, area.width);
+        buf.set_stringn(area.x, y, &shown.text, usize::from(area.width), style);
+        let mark = theme::tone(Tone::Label);
+        if shown.before {
+            buf.set_string(area.x + DIFF_PIN as u16, y, "‹", mark);
+        }
+        if shown.after {
+            buf.set_string(area.right() - 1, y, "›", mark);
+        }
+    }
+}
+
+/// Cells at the start of a diff row that stay put while it scrolls sideways: its leading space
+/// and its `+` or `-`.
+pub const DIFF_PIN: usize = 2;
+
+/// How a diff row looks scrolled `x` columns sideways in `width`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DiffView {
+    pub text: String,
+    /// Text is hidden before the scrolled part: `‹` covers its first cell.
+    pub before: bool,
+    /// Text goes on past the last cell: `›` covers it.
+    pub after: bool,
+}
+
+/// Whether a row of `tone` scrolls sideways: headings, prompts and the back row stay put.
+pub fn scrolls(tone: Tone) -> bool {
+    tone != Tone::Label
+}
+
+/// The columns a diff's scrolled part shows in `width`, and the furthest it scrolls: until its
+/// longest row's end is in view.
+pub fn diff_reach(rows: &[(String, Tone)], width: u16) -> (usize, usize) {
+    let room = usize::from(width).saturating_sub(DIFF_PIN);
+    let cells = |text: &str| Span::raw(text).width();
+    let longest = rows.iter().filter(|(_, tone)| scrolls(*tone));
+    let longest = longest
+        .map(|(text, _)| cells(text).saturating_sub(DIFF_PIN))
+        .max();
+    (room, longest.unwrap_or(0).saturating_sub(room))
+}
+
+/// A match's `cells` on a row of `area` scrolled `x` columns: moved left with the row, cut where
+/// the pin covers it, and none once it is all off the left.
+pub fn scrolled_cells(cells: Rect, x: usize, area: Rect) -> Option<Rect> {
+    let pin = area.x + DIFF_PIN as u16;
+    if cells.x < pin {
+        return Some(cells);
+    }
+    let x = u16::try_from(x).unwrap_or(u16::MAX);
+    let (left, right) = (cells.x.saturating_sub(x), cells.right().saturating_sub(x));
+    let left = left.max(pin);
+    (right > left).then(|| Rect::new(left, cells.y, right - left, 1))
+}
+
+/// `text` with the cells past its pin starting `x` columns in; a wide character cut by the left
+/// edge shows as a space.
+pub fn diff_view(text: &str, tone: Tone, x: usize, width: u16) -> DiffView {
+    let width = usize::from(width);
+    let x = if scrolls(tone) { x } else { 0 };
+    let mut shown = String::new();
+    let (mut at, mut used) = (0, 0);
+    let mut after = false;
+    for c in text.chars() {
+        let cells = Span::raw(c.to_string()).width();
+        let start = at;
+        at += cells;
+        let pinned = start < DIFF_PIN;
+        if !pinned && start < DIFF_PIN + x {
+            if at > DIFF_PIN + x {
+                shown.push_str(&" ".repeat(at - DIFF_PIN - x));
+                used += at - DIFF_PIN - x;
+            }
+            continue;
+        }
+        if used + cells > width {
+            after = true;
+            break;
+        }
+        shown.push(c);
+        used += cells;
+    }
+    let before = x > 0 && Span::raw(text).width() > DIFF_PIN;
+    DiffView {
+        text: shown,
+        before,
+        after: after && used >= width,
     }
 }
 
@@ -150,5 +248,44 @@ pub fn draw_rail(app: &App, area: Rect, buf: &mut Buffer) {
     let rows = rail_rows(&app.tabs[app.active].files());
     for (row, y) in rows.iter().zip(area.top()..area.bottom()) {
         draw_row(buf, area, y, &row.text, row.tone, Pick::No);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(text: &str, x: usize, width: u16) -> (String, bool, bool) {
+        let shown = diff_view(text, Tone::Add, x, width);
+        (shown.text, shown.before, shown.after)
+    }
+
+    #[test]
+    fn a_row_scrolls_past_its_sign_and_marks_what_is_hidden() {
+        let row = " +let total = items.iter().sum();";
+        assert_eq!(view(row, 0, 12), (" +let total ".into(), false, true));
+        assert_eq!(view(row, 4, 12), (" +total = it".into(), true, true));
+        assert_eq!(view(row, 22, 12), (" +().sum();".into(), true, false));
+        let label = diff_view(" @@ -1,2 +1,3 @@", Tone::Label, 4, 12);
+        assert_eq!((label.text.as_str(), label.before), (" @@ -1,2 +1,", false));
+    }
+
+    #[test]
+    fn a_wide_character_cut_by_the_left_edge_shows_as_a_space() {
+        assert_eq!(view(" +日本語", 1, 10), (" + 本語".into(), true, false));
+    }
+
+    #[test]
+    fn a_diff_scrolls_until_its_longest_row_ends_in_view() {
+        let rows = vec![
+            (" +short".to_string(), Tone::Add),
+            (" -a much longer removed line".to_string(), Tone::Del),
+            (
+                " a heading longer than every other row here".to_string(),
+                Tone::Label,
+            ),
+        ];
+        assert_eq!(diff_reach(&rows, 12), (10, 16));
+        assert_eq!(diff_reach(&rows, 40), (38, 0));
     }
 }

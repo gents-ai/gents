@@ -8,9 +8,9 @@ use super::theme::{self, Theme};
 use super::FOCUS_BAR;
 use crate::app::layers::LayerKind;
 use crate::app::transcript::{sample_chat, ChatLine, Tool, ToolState};
-use crate::app::App;
+use crate::app::{App, Pane};
 use crate::keys::KeySet::{Emacs, Regular, Vim};
-use crate::layout::{layout, Screen};
+use crate::layout::{layout, sidebar_can_dock, Screen};
 use crate::sample::{MenuId, Opens, RunState, Running, Tone, View};
 use crate::source::{
     Answer, Context, Doc, FormRef, ItemSession, JobEnd, MailboxEntry, Prompt, Update,
@@ -140,6 +140,14 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         app.jobs[1].ended = Some(JobEnd::Done);
         app
     };
+    // The right pane has the focus only where it docks.
+    let focused_beside = || {
+        let mut app = beside(View::Diff, Some(0));
+        if sidebar_can_dock(w) {
+            app.focus = Pane::Sidebar;
+        }
+        app
+    };
     let worker = |name: &str, state, session: &str| Running {
         name: name.to_string(),
         job: format!("{name} job"),
@@ -227,6 +235,17 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         ("a finished job", beside(View::Workflows, None)),
         ("a finished background agent", beside(View::Agents, None)),
         ("a file's diff by turn", beside(View::Diff, Some(0))),
+        ("a diff scrolled sideways", {
+            let mut app = focused_beside();
+            app.diff_x = 6;
+            app
+        }),
+        ("the right pane expanded", pressed(focused_beside(), "z")),
+        ("a widened right pane", {
+            let mut app = beside(View::Diff, Some(0));
+            app.side = Some(450);
+            app
+        }),
         ("schedule form", form),
         ("pasted text in the box", pasted),
         ("unsent message", unsent),

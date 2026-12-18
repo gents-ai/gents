@@ -302,6 +302,9 @@ impl App {
     /// opening it again over a menu is how depth grows. A menu is read again as it comes up,
     /// and the bar reads the installed workflows.
     pub fn push_layer(&mut self, kind: LayerKind) {
+        if kind == LayerKind::Sidebar {
+            self.expanded = false;
+        }
         let from = match kind {
             LayerKind::Jump => self.layers.len().saturating_sub(1),
             _ => 0,
@@ -357,8 +360,15 @@ impl App {
         let area = self.panes()?.above_status(self.size.0);
         let top = self.layers.last()?;
         let depth = (self.layers.len() - 1) as u16;
-        let widest = self.layer_widest(top);
-        Some(layer_rect(top.kind, area, depth, true, widest))
+        Some(self.layer_rect(top, area, depth, true))
+    }
+
+    /// Where `layer` draws in `area` at `depth`: the right pane's across all of it while expanded.
+    pub(crate) fn layer_rect(&self, layer: &Layer, area: Rect, depth: u16, on_top: bool) -> Rect {
+        if layer.kind == LayerKind::Sidebar && self.expanded {
+            return area;
+        }
+        layer_rect(layer.kind, area, depth, on_top, self.layer_widest(layer))
     }
 
     /// The widest row, in cells, that `layer` lists: every agent for the picker, every item for
@@ -442,6 +452,11 @@ impl App {
             }
             Action::OpenSession if item_keys => self.open_item_session(),
             Action::Stop if top.kind == LayerKind::Sidebar => self.act(action),
+            Action::Sideways(_) | Action::SidewaysEdge(_) | Action::Expand
+                if top.kind == LayerKind::Sidebar =>
+            {
+                self.act(action)
+            }
             Action::SecondAct | Action::More => {
                 if let LayerKind::Menu(id) = top.kind {
                     let selected = top.selected;
@@ -1017,7 +1032,8 @@ mod tests {
             [Intent::SavePrefs(Prefs {
                 keys: Emacs,
                 theme: Theme::Dark,
-                motion: true
+                motion: true,
+                side: None,
             })]
         );
         assert_eq!(kinds(&app), [APP, general]);
@@ -1050,6 +1066,7 @@ mod tests {
             keys: Regular,
             theme: Theme::Light,
             motion: true,
+            side: None,
         };
         assert_eq!(drain(&intended), [Intent::SavePrefs(saved)]);
         assert!(shows_words(&screen(&app), "Theme light"));
@@ -1066,6 +1083,7 @@ mod tests {
             keys: Regular,
             theme: Theme::Dark,
             motion: false,
+            side: None,
         };
         assert_eq!(drain(&intended), [Intent::SavePrefs(saved)]);
         assert_eq!(kinds(&app), [LayerKind::Menu(MenuId::General)]);
@@ -1093,7 +1111,8 @@ mod tests {
             [Intent::SavePrefs(Prefs {
                 keys: Vim,
                 theme: Theme::Dark,
-                motion: true
+                motion: true,
+                side: None,
             })]
         );
         assert!(app.layers.is_empty());

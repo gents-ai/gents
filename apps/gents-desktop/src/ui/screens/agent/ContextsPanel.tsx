@@ -17,7 +17,8 @@ import { ToolsSheet } from "./ToolsSheet";
 import { CompactionSheet, compactionInWords } from "./CompactionEditor";
 import { EditorSheet } from "./EditorSheet";
 import { ToolsEditor } from "./ToolsPanel";
-import { toolsInWords } from "./automation";
+import { toolsInWords, toolsLabel } from "./automation";
+import { renameTools } from "./behaviorSave";
 import { useDraft } from "./draft";
 import { DeleteButton, ListDetail, packOrigin } from "./ListDetail";
 import { Group, NameLinks } from "./rows";
@@ -131,7 +132,7 @@ function Editor({
       <EditorSheet
         open={besideDoc !== null}
         onClose={() => setBesideTools(null)}
-        title={besideDoc?.display_name ?? besideDoc?.tools_id ?? "Tools"}
+        title={besideDoc ? toolsLabel(deployment, besideDoc) : "Tools"}
         description={besideDoc ? toolsInWords(besideDoc) : undefined}
         page={
           besideDoc
@@ -205,7 +206,7 @@ function Editor({
           none="None"
           items={deployment.tools.map((t) => ({
             value: t.tools_id,
-            label: `${t.display_name ?? t.tools_id} · ${toolsInWords(t)}`,
+            label: `${toolsLabel(deployment, t)} · ${toolsInWords(t)}`,
             pack: packOrigin(t.tags),
           }))}
           createLabel="New tools…"
@@ -215,6 +216,9 @@ function Editor({
             })
           }
           onOpen={(toolsId) => setBesideTools(toolsId)}
+          onRename={(toolsId, name) =>
+            renameTools(changeConfig, deployment, toolsId, name)
+          }
         />
         <RefRow
           id={id("compact")}

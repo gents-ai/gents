@@ -14,6 +14,7 @@ pub mod search;
 pub(crate) mod selection;
 pub(crate) mod sent;
 pub mod setup;
+mod side;
 pub(crate) mod strip;
 mod table;
 pub mod transcript;
@@ -27,8 +28,9 @@ use rapidhash::{HashMapExt, RapidHashMap};
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 
+use crate::app::input::LINES_SHOWN;
 use crate::commands::{Effect, COMMANDS};
-use crate::draw::agent::{slash_area, slash_rows};
+use crate::draw::agent::{slash_area, slash_rows, text_room};
 use crate::draw::panel::{self, Panel};
 use crate::draw::theme::Theme;
 use crate::filter::{rank, subsequence};
@@ -171,6 +173,15 @@ pub struct App {
     before_subagent: (bool, View),
     pub diff: Option<usize>,
     pub diff_scroll: usize,
+    /// Columns the open diff's rows are scrolled sideways, past their pinned sign.
+    pub diff_x: usize,
+    /// The docked right panel's share of the window in thousandths, once resized.
+    pub side: Option<u16>,
+    /// Whether the right pane's layer takes the whole window, as `z` opens it.
+    pub expanded: bool,
+    /// While a drag on the gap before the docked right panel resizes it: the columns from the
+    /// pointer to the panel.
+    pub(super) resizing: Option<u16>,
     pub layers: Vec<Layer>,
     /// The selected row of the open slash list, as a position in `slash_matches`.
     pub slash: Option<usize>,
@@ -339,6 +350,10 @@ impl App {
             before_subagent: (false, View::Diff),
             diff: None,
             diff_scroll: 0,
+            diff_x: 0,
+            side: None,
+            expanded: false,
+            resizing: None,
             layers: Vec::new(),
             slash: None,
             search: None,
@@ -732,6 +747,7 @@ impl App {
         let mut next = App::connected(self.keymap.set(), self.size.0, self.size.1, intents);
         next.theme = self.theme;
         next.motion = self.motion;
+        next.side = self.side;
         next.stashed = std::mem::take(&mut self.stashed);
         let left = (
             std::mem::take(&mut self.tabs),
@@ -877,6 +893,7 @@ impl App {
             sessions: self.sessions_wanted
                 && !(self.sessions.is_empty() && self.mailbox.is_empty()),
             sidebar: self.tabs[self.active].sidebar,
+            side: self.side,
         }
     }
 
@@ -923,7 +940,7 @@ impl App {
                     let before = self.layers.len();
                     self.layers.retain(|layer| match layer.kind {
                         LayerKind::Sessions => !sessions_can_dock(width),
-                        LayerKind::Sidebar => !sidebar_can_dock(width),
+                        LayerKind::Sidebar => !sidebar_can_dock(width) || self.expanded,
                         _ => true,
                     });
                     // A held chord was meant for that layer; its next key must not reach the tab.
@@ -1034,6 +1051,7 @@ impl App {
         self.run_effect(Effect::ShowDiff(Scope::Session));
         self.diff = Some(file);
         self.diff_scroll = 0;
+        self.diff_x = 0;
         let rows = self.view_rows(View::Diff);
         if let Some(row) = rows
             .iter()
@@ -1084,7 +1102,8 @@ impl App {
             .height
             .saturating_sub(tab.strip_len() as u16);
         let caption = u16::from(self.box_caption());
-        let lines = tab.input.shown().len() as u16 + caption;
+        let wrapped = tab.input.wrap(text_room(pane.width));
+        let lines = wrapped.rows.len().min(LINES_SHOWN) as u16 + caption;
         let mut rows = lines.min(room.max(1 + caption));
         let pad = self.box_pad();
         while self.slash.is_some()
@@ -1275,7 +1294,19 @@ impl App {
     }
 
     fn act(&mut self, action: Action) {
+        if let Some(own) = self.panel_keys(action) {
+            return self.act(own);
+        }
         match action {
+            Action::Sideways(right) if self.sidebar_has_keys() => {
+                self.shift_diff(side::Shift::Step(right));
+            }
+            Action::SidewaysEdge(end) if self.sidebar_has_keys() => {
+                self.shift_diff(side::Shift::Edge(end));
+            }
+            Action::Expand if self.sidebar_has_keys() => self.toggle_expand(),
+            Action::Widen(wider) => self.widen(wider),
+            Action::ResetWidth => self.reset_width(),
             Action::Insert('?') if self.question_opens_keys() => self.push_layer(LayerKind::Keys),
             Action::Insert(c @ ('[' | ']')) if self.item_has_keys() && self.mailbox.len() > 1 => {
                 self.step_item(c == ']');
@@ -1311,10 +1342,12 @@ impl App {
             Action::Next if self.in_running() => self.step_running(true),
             Action::Prev if self.in_running() => self.step_running(false),
             Action::Next if self.can_step_line(true) => {
-                self.tabs[self.active].input.step(true);
+                let room = self.box_room();
+                self.tabs[self.active].input.step_row(true, room);
             }
             Action::Prev if self.can_step_line(false) => {
-                self.tabs[self.active].input.step(false);
+                let room = self.box_room();
+                self.tabs[self.active].input.step_row(false, room);
             }
             Action::Prev | Action::Next if self.walks() => self.walk(action == Action::Prev),
             Action::Next if self.can_fall_into_running() => {
@@ -1386,12 +1419,17 @@ impl App {
         }
     }
 
-    /// Up and Down move between the message box's lines; from its first or last they do what
-    /// they do from a box of one.
+    /// Up and Down move between the message box's rows as drawn; from its first or last they do
+    /// what they do from a box of one.
     fn can_step_line(&self, down: bool) -> bool {
-        let input = &self.tabs[self.active].input;
-        let edge = if down { input.lines().len() - 1 } else { 0 };
-        self.ctx() == KeyCtx::Input && self.focus == Pane::Agent && input.row() != edge
+        let wrapped = self.tabs[self.active].input.wrap(self.box_room());
+        let edge = if down { wrapped.rows.len() - 1 } else { 0 };
+        self.ctx() == KeyCtx::Input && self.focus == Pane::Agent && wrapped.cursor.0 != edge
+    }
+
+    /// The columns the message box's text wraps at.
+    fn box_room(&self) -> u16 {
+        self.panes().map_or(0, |panes| text_room(panes.agent.width))
     }
 
     /// The message box takes the keys, typing.
@@ -1638,6 +1676,7 @@ impl App {
             keys: self.keymap.set(),
             theme: self.theme,
             motion: self.motion,
+            side: self.side,
         }
     }
 
@@ -2395,6 +2434,7 @@ impl App {
             Some(RowAction::OpenDiff(file)) => {
                 self.diff = Some(file);
                 self.diff_scroll = 0;
+                self.diff_x = 0;
                 self.search = None;
             }
             Some(RowAction::OpenJob(job)) => self.toggle_job(job),

@@ -1,4 +1,5 @@
 import type { NodeView } from "../../../hooks/fleetStore";
+import { toolsLabel } from "./automation";
 import { packOrigin } from "./ListDetail";
 
 /** One document a pack installed: its id in its section, its name, and
@@ -115,7 +116,7 @@ export function nodeDocuments(deployment: NodeView) {
       collection: "Tools",
       items: of(deployment.tools, (t) => ({
         id: t.tools_id,
-        name: t.display_name ?? t.tools_id,
+        name: toolsLabel(deployment, t),
       })),
     },
     {
