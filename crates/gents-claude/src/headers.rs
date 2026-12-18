@@ -350,6 +350,28 @@ pub fn request_headers(ctx: &HeaderContext<'_>) -> Vec<(&'static str, HeaderValu
     headers
 }
 
+/// The minimal Messages header set for an Anthropic-compatible endpoint: no
+/// Claude Code client, gateway attribution or streaming-client headers.
+pub fn api_headers(auth: Auth<'_>) -> Vec<(&'static str, HeaderValue)> {
+    let mut headers = Vec::with_capacity(5);
+    let mut push = |name: &'static str, value: String, sensitive: bool| {
+        headers.push((name, HeaderValue { value, sensitive }));
+    };
+    push("Accept", "application/json".into(), false);
+    push(
+        "anthropic-version",
+        profile::ANTHROPIC_VERSION.into(),
+        false,
+    );
+    match auth {
+        Auth::Bearer(token) => push("Authorization", format!("Bearer {token}"), true),
+        Auth::ApiKey(key) => push("X-Api-Key", key.to_owned(), true),
+        Auth::None => {}
+    }
+    push("content-type", "application/json".into(), false);
+    headers
+}
+
 #[cfg(test)]
 #[path = "headers_tests.rs"]
 mod tests;

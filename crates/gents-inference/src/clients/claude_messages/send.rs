@@ -149,6 +149,12 @@ fn render_request(
     let (platform, arch) = headers::host_platform();
     let (os, arch) = (headers::platform_os(platform), headers::platform_arch(arch));
     let client_request_id = uuid::Uuid::new_v4().to_string();
+    let auth = match route.credential {
+        _ if route.signing.is_some() => Auth::None,
+        Credential::Account if account.api_key => Auth::ApiKey(token),
+        Credential::Account | Credential::Bearer => Auth::Bearer(token),
+        Credential::ApiKey => Auth::ApiKey(token),
+    };
     let header_context = HeaderContext {
         entrypoint: plan.mode.entrypoint,
         agent_sdk_version: None,
@@ -158,12 +164,7 @@ fn render_request(
         session_id: &plan.session_id,
         os: &os,
         arch: &arch,
-        auth: match route.credential {
-            _ if route.signing.is_some() => Auth::None,
-            Credential::Account if account.api_key => Auth::ApiKey(token),
-            Credential::Account | Credential::Bearer => Auth::Bearer(token),
-            Credential::ApiKey => Auth::ApiKey(token),
-        },
+        auth,
         hint_headers: route.hint_headers,
         client_request_id_header: route.client_request_id_header,
         workspace_id: route.workspace_id.as_deref(),
@@ -180,7 +181,11 @@ fn render_request(
         retry_count: 0,
         timeout_ms: profile::REQUEST_TIMEOUT_MS,
     };
-    let mut rendered = headers::request_headers(&header_context);
+    let mut rendered = if route.compatible_headers {
+        headers::api_headers(auth)
+    } else {
+        headers::request_headers(&header_context)
+    };
     // Claude Code's fetch wrapper adds this after the SDK middleware signed.
     let unsigned = rendered
         .iter()

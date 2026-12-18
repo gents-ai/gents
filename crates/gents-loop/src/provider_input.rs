@@ -264,6 +264,7 @@ impl ProviderInputProfile {
             (BackendProviderKind::XaiGrokOAuth, OpenAiWireApi::Responses) => Self::XaiResponses,
             (BackendProviderKind::ClaudeCliSubscription, _)
             | (BackendProviderKind::AnthropicApiKey, _)
+            | (BackendProviderKind::AnthropicCompatible, _)
             | (BackendProviderKind::ClaudeBedrock, _)
             | (BackendProviderKind::ClaudeVertex, _)
             | (BackendProviderKind::ClaudeFoundry, _)

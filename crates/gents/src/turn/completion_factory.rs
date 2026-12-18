@@ -605,6 +605,7 @@ fn reasoning_profile_params(
         (
             BackendProviderKind::ClaudeCliSubscription
             | BackendProviderKind::AnthropicApiKey
+            | BackendProviderKind::AnthropicCompatible
             | BackendProviderKind::ClaudeBedrock
             | BackendProviderKind::ClaudeVertex
             | BackendProviderKind::ClaudeFoundry
@@ -666,6 +667,7 @@ fn provider_additional_params(
         | BackendProviderKind::XaiGrokOAuth
         | BackendProviderKind::ClaudeCliSubscription
         | BackendProviderKind::AnthropicApiKey
+        | BackendProviderKind::AnthropicCompatible
         | BackendProviderKind::ClaudeBedrock
         | BackendProviderKind::ClaudeVertex
         | BackendProviderKind::ClaudeFoundry
@@ -705,6 +707,7 @@ fn request_additional_params(
         }
         BackendProviderKind::OpenRouter
         | BackendProviderKind::AnthropicApiKey
+        | BackendProviderKind::AnthropicCompatible
         | BackendProviderKind::ClaudeBedrock
         | BackendProviderKind::ClaudeVertex
         | BackendProviderKind::ClaudeFoundry

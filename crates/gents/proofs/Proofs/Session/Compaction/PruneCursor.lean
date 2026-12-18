@@ -92,7 +92,7 @@ def defaultTtlSeconds
       match PromptAssembly.ClaudeCache.ttl claudeSubscriber claudeMainThread claudeUsingOverage with
       | .oneHour => 3600
       | .fiveMinutes => 300
-  | "AnthropicApiKey" | "ClaudeBedrock" | "ClaudeVertex" | "ClaudeFoundry"
+  | "AnthropicApiKey" | "AnthropicCompatible" | "ClaudeBedrock" | "ClaudeVertex" | "ClaudeFoundry"
   | "ClaudeAnthropicAws" | "ClaudeMantle" | "ClaudeGoogleCloud" | "ClaudeGateway" =>
       300
   | "ChatGptCodex" | "OpenAiCompatible" =>

@@ -30,6 +30,8 @@ pub enum BackendProviderKind {
     ClaudeCliSubscription,
     #[serde(rename = "AnthropicApiKey")]
     AnthropicApiKey,
+    #[serde(rename = "AnthropicCompatible")]
+    AnthropicCompatible,
     #[serde(rename = "ClaudeBedrock")]
     ClaudeBedrock,
     #[serde(rename = "ClaudeVertex")]
@@ -47,7 +49,7 @@ pub enum BackendProviderKind {
 }
 
 impl BackendProviderKind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::OpenAiCompatible,
         Self::Vllm,
         Self::OpenRouter,
@@ -55,6 +57,7 @@ impl BackendProviderKind {
         Self::XaiGrokOAuth,
         Self::ClaudeCliSubscription,
         Self::AnthropicApiKey,
+        Self::AnthropicCompatible,
         Self::ClaudeBedrock,
         Self::ClaudeVertex,
         Self::ClaudeFoundry,
@@ -74,6 +77,7 @@ impl BackendProviderKind {
             Some("XaiGrokOAuth") => Ok(Self::XaiGrokOAuth),
             Some("ClaudeCliSubscription") => Ok(Self::ClaudeCliSubscription),
             Some("AnthropicApiKey") => Ok(Self::AnthropicApiKey),
+            Some("AnthropicCompatible") => Ok(Self::AnthropicCompatible),
             Some("ClaudeBedrock") => Ok(Self::ClaudeBedrock),
             Some("ClaudeVertex") => Ok(Self::ClaudeVertex),
             Some("ClaudeFoundry") => Ok(Self::ClaudeFoundry),
@@ -96,6 +100,7 @@ impl BackendProviderKind {
             Self::XaiGrokOAuth => "XaiGrokOAuth",
             Self::ClaudeCliSubscription => "ClaudeCliSubscription",
             Self::AnthropicApiKey => "AnthropicApiKey",
+            Self::AnthropicCompatible => "AnthropicCompatible",
             Self::ClaudeBedrock => "ClaudeBedrock",
             Self::ClaudeVertex => "ClaudeVertex",
             Self::ClaudeFoundry => "ClaudeFoundry",
@@ -122,7 +127,7 @@ impl BackendProviderKind {
     }
 
     pub fn uses_messages_wire(self) -> bool {
-        self.claude_provider().is_some()
+        self == Self::AnthropicCompatible || self.claude_provider().is_some()
     }
 
     /// Claude Code's provider for a Messages-wire kind (`Te()`); `None` for
@@ -146,7 +151,10 @@ impl BackendProviderKind {
     /// the Messages wire with an `endpoint` base URL and `claude_platform` settings.
     pub fn is_claude_platform(self) -> bool {
         self.uses_messages_wire()
-            && !matches!(self, Self::ClaudeCliSubscription | Self::AnthropicApiKey)
+            && !matches!(
+                self,
+                Self::ClaudeCliSubscription | Self::AnthropicApiKey | Self::AnthropicCompatible
+            )
     }
 }
 

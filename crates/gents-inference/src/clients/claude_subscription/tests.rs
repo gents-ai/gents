@@ -307,6 +307,7 @@ fn anthropic_api_key_is_a_shared_key_kind_on_the_messages_wire() {
         vec![
             Kind::ClaudeCliSubscription,
             Kind::AnthropicApiKey,
+            Kind::AnthropicCompatible,
             Kind::ClaudeBedrock,
             Kind::ClaudeVertex,
             Kind::ClaudeFoundry,
@@ -323,6 +324,10 @@ fn anthropic_api_key_is_a_shared_key_kind_on_the_messages_wire() {
         ),
         gents_loop::provider_input::ProviderInputProfile::ClaudeMessages
     );
+    let compatible = Kind::parse_optional(Some("AnthropicCompatible")).unwrap();
+    assert!(compatible.uses_messages_wire());
+    assert!(!compatible.is_claude_platform());
+    assert!(!compatible.is_node_scoped_oauth());
 }
 
 #[nuclei::test]

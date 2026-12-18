@@ -441,6 +441,7 @@ pub fn provider_selection_for_backend(
         // The setup vocabulary only picks a model recommendation, which Claude
         // models share on every platform; the platform settings live on the backend.
         BackendProviderKind::AnthropicApiKey
+        | BackendProviderKind::AnthropicCompatible
         | BackendProviderKind::ClaudeBedrock
         | BackendProviderKind::ClaudeVertex
         | BackendProviderKind::ClaudeFoundry
@@ -1042,6 +1043,14 @@ mod tests {
         assert_eq!(
             opus.reasoning_effort.unwrap().recommended,
             ReasoningEffort::Medium
+        );
+
+        assert_eq!(
+            provider_selection_for_backend(
+                BackendProviderKind::AnthropicCompatible,
+                "https://api.z.ai/api/anthropic"
+            ),
+            (InferenceProviderId::Anthropic, InferenceAuthMethod::ApiKey)
         );
     }
 
