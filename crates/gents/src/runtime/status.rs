@@ -350,17 +350,17 @@ impl RuntimeStatusHandle {
     ) -> anyhow::Result<()> {
         self.record_readiness_write(self.readiness.publish_snapshot(snapshot).await)?;
         let executor_status = executor_status_fields(snapshot);
-        let latched_failure = self
-            .router_failure
-            .lock()
-            .expect("router failure latch lock")
-            .clone();
-        let result = if latched_failure.is_some() {
-            ReconcileResult::Error
-        } else {
-            result
-        };
         self.update(|row| {
+            let latched_failure = self
+                .router_failure
+                .lock()
+                .expect("router failure latch lock")
+                .clone();
+            let result = if latched_failure.is_some() {
+                ReconcileResult::Error
+            } else {
+                result
+            };
             let mut changed = false;
             if row.reconcile_phase != ReconcilePhase::Idle.as_str() {
                 row.reconcile_phase = ReconcilePhase::Idle.as_str().to_string();
