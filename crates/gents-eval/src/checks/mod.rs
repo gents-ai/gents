@@ -4,6 +4,7 @@ pub mod captured_rows_count;
 pub mod crew_spec_match;
 pub mod final_message_matches;
 pub mod handoff_delivery;
+mod params_schema;
 pub mod schema_matches;
 pub mod stage_fields;
 pub mod tool_calls_expected;
@@ -56,6 +57,11 @@ pub trait Check: Send + Sync {
     fn evaluate(&self, params: &Value, stage: &StageEvidence) -> CheckVerdict;
 
     fn describe(&self) -> CheckDescription;
+
+    /// Checks `params` against the contract published by `describe().params_schema`.
+    fn validate_params(&self, params: &Value) -> Vec<String> {
+        params_schema::validate(&self.describe().params_schema, params)
+    }
 
     /// What schema-valid params still get wrong, read against the stage that declares them; reported when a case is validated.
     fn conformance(&self, _params: &Value, _stage: &EvalStage) -> Vec<String> {
@@ -388,5 +394,385 @@ mod catalog_tests {
         assert!(validator.is_valid(&serde_json::json!({"name": "items", "min": 1, "max": 3})));
         assert!(validator.is_valid(&serde_json::json!({"name": "items", "min": 1, "max": null})));
         assert!(!validator.is_valid(&serde_json::json!({"name": "items", "min": 1, "max": -1})));
+    }
+
+    #[test]
+    fn validate_params_agrees_with_params_schema_for_every_builtin_check() {
+        let registry = CheckRegistry::builtin();
+        let valid_sha = "a".repeat(64);
+        let cases: &[(&str, Vec<Value>)] = &[
+            (
+                "captured_rows_count",
+                vec![
+                    json!({"name": "items", "min": 0}),
+                    json!({"name": "items", "min": 1, "max": 3}),
+                    json!({"name": "items", "min": 1, "max": null}),
+                    json!({"name": "items"}),
+                    json!({"min": 1}),
+                    json!({"name": "items", "min": -1}),
+                    json!({"name": "items", "min": 1, "max": -1}),
+                    json!({"name": "items", "min": 1, "extra": true}),
+                    json!([]),
+                ],
+            ),
+            (
+                "captured_fields_match",
+                vec![
+                    json!({"name": "items", "expect": [{"field": "sku", "equals": "A1"}]}),
+                    json!({"name": "items", "expect": [{"field": "sku", "equals": null}], "min_rows": 0, "max_rows": null}),
+                    json!({"name": "items", "expect": [{"field": "sku", "fallback_field": "id", "contains": "A"}], "max_rows": 5}),
+                    json!({"name": "items", "expect": [{"field": "sku", "matches": "^a"}]}),
+                    json!({"name": "items", "expect": []}),
+                    json!({"name": "items", "expect": [{"field": "sku"}]}),
+                    json!({"name": "items", "expect": [{"field": "sku", "equals": 1, "contains": "1"}]}),
+                    json!({"name": "items", "expect": [{"field": "sku", "equals": 1, "fallback_field": null}]}),
+                    json!({"name": "items", "expect": [{"field": "sku", "contains": null}]}),
+                    json!({"name": "items", "expect": [{"field": "sku", "matches": null}]}),
+                    json!({"name": "items", "expect": [{"field": "sku", "equals": 1}], "min_rows": null}),
+                    json!({"name": "items", "expect": [{"field": "sku", "equals": 1}], "max_rows": -1}),
+                    json!({"name": "items", "expect": [{"field": "sku", "equals": 1}], "extra": 1}),
+                ],
+            ),
+            (
+                "captured_files_match",
+                vec![
+                    json!({"name": "files", "expect": [{"path": "a.txt", "exists": true}]}),
+                    json!({"name": "files", "expect": [{"path": "a.txt", "sha256": valid_sha}]}),
+                    json!({"name": "files", "expect": [{"path": "a.json", "pointer": "", "equals": null}]}),
+                    json!({"name": "files", "expect": [{"path": "a.json", "pointer": "/a~0b~1c", "contains": "x"}]}),
+                    json!({"name": "files", "expect": [{"path": "a.txt", "matches": "^x"}]}),
+                    json!({"name": "files", "expect": []}),
+                    json!({"name": "files", "expect": [{"path": "", "exists": true}]}),
+                    json!({"name": "files", "expect": [{"path": "a.txt"}]}),
+                    json!({"name": "files", "expect": [{"path": "a.txt", "exists": true, "equals": "x"}]}),
+                    json!({"name": "files", "expect": [{"path": "a.txt", "sha256": "abc"}]}),
+                    json!({"name": "files", "expect": [{"path": "a.json", "pointer": "no-slash", "equals": 1}]}),
+                    json!({"name": "files", "expect": [{"path": "a.json", "pointer": "/~2", "equals": 1}]}),
+                    json!({"name": "files", "expect": [{"path": "a.txt", "pointer": null, "exists": true}]}),
+                    json!({"name": "files", "expect": [{"path": "a.txt", "exists": null}]}),
+                    json!({"name": "files", "expect": [{"path": "a.txt", "exists": true, "extra": 1}]}),
+                    json!({"expect": [{"path": "a.txt", "exists": true}]}),
+                ],
+            ),
+            (
+                "crew_spec_match",
+                vec![
+                    json!({}),
+                    json!({"present": [{"capture": "agents", "min": 1, "max": 2, "category": "a"}]}),
+                    json!({"rows": [{"capture": "agents", "key": "id", "id": "a", "expect": [{"field": "name", "equals": null}]}]}),
+                    json!({"links": [{"capture": "a", "key": "k", "id": "1", "field": "f", "target_capture": "b", "target_key": "t"}]}),
+                    json!({"links": [{"capture": "a", "source_match": {"field": "name", "contains": "x"}, "field": "f", "target_capture": "b", "target_key": "t"}]}),
+                    json!({"agents": {"agents": "a", "contexts": "c", "tools": "t", "expect": [{"agent_did": "did:x", "datastore": {"surfaces": "s", "create": ["A"], "query": ["B"]}}]}}),
+                    json!({"templates": [{"capture": "t", "key": "k", "id": "i", "fields": ["f"], "allowed": ["a"]}]}),
+                    json!({"continuation": {"max": 1}}),
+                    json!({"receipt": {"capture": "r", "fields": ["f"], "ids": ["i"]}}),
+                    json!({"continuation": {"max": 0}}),
+                    json!({"continuation": null}),
+                    json!({"agents": null}),
+                    json!({"receipt": null}),
+                    json!({"present": [{"capture": "a", "min": null}]}),
+                    json!({"present": [{"capture": "a", "min": -1}]}),
+                    json!({"rows": [{"capture": "a", "key": "k", "id": "1", "category": null}]}),
+                    json!({"rows": [{"capture": "a", "key": "k", "id": "1", "expect": [{"field": "f", "contains": null}]}]}),
+                    json!({"links": [{"capture": "a", "field": "f", "target_capture": "b", "target_key": "t"}]}),
+                    json!({"links": [{"capture": "a", "key": "k", "field": "f", "target_capture": "b", "target_key": "t"}]}),
+                    json!({"links": [{"capture": "a", "key": "k", "id": "1", "source_match": {"field": "x"}, "field": "f", "target_capture": "b", "target_key": "t"}]}),
+                    json!({"links": [{"capture": "a", "source_match": null, "field": "f", "target_capture": "b", "target_key": "t"}]}),
+                    json!({"agents": {"agents": "a", "contexts": "c", "tools": "t", "expect": [{"agent_did": "did:x", "datastore": null}]}}),
+                    json!({"agents": {"agents": "a", "contexts": "c", "tools": "t", "expect": [{"agent_did": "did:x", "datastore": {"surfaces": "s", "create": [], "query": [], "lookup_by": null}}]}}),
+                    json!({"extra": 1}),
+                ],
+            ),
+            (
+                "final_message_matches",
+                vec![
+                    json!({"any": ["a"]}),
+                    json!({"all": ["a", {"matches": "b+"}]}),
+                    json!({"any": [], "all": ["a"]}),
+                    json!({}),
+                    json!({"any": []}),
+                    json!({"any": [], "all": []}),
+                    json!({"all": [{"regex": "b"}]}),
+                    json!({"all": [{"matches": "b", "extra": 1}]}),
+                    json!({"all": ["a"], "extra": 1}),
+                    json!({"all": null}),
+                ],
+            ),
+            (
+                "handoff_delivery",
+                vec![
+                    json!({"requests": "r", "fires": "f", "outcomes": "o", "triggers": "t"}),
+                    json!({"requests": "r", "fires": "f", "outcomes": "o", "triggers": "t", "sources": ["s"], "goals": "g", "runtime": "rt"}),
+                    json!({"requests": "r", "fires": "f", "outcomes": "o"}),
+                    json!({"requests": "r", "fires": "f", "outcomes": "o", "triggers": "t", "goals": null}),
+                    json!({"requests": "r", "fires": "f", "outcomes": "o", "triggers": "t", "runtime": null}),
+                    json!({"requests": "r", "fires": "f", "outcomes": "o", "triggers": "t", "extra": 1}),
+                ],
+            ),
+            (
+                "schema_matches",
+                vec![
+                    json!({"name": "schema", "sdl": "type A { x: String }"}),
+                    json!({"name": "schema", "sdl": "type A { x: String }", "exact_nullability": true, "policy": {"A": {"resource": "a", "id": "p1"}}, "view": {"V": {"materialized": false, "source_collection": "A", "has_lens": true, "forbid_policy": true}}, "migration": {"A": {"has_transform": false}}}),
+                    json!({"name": "", "sdl": "type A { x: String }"}),
+                    json!({"name": "schema", "sdl": ""}),
+                    json!({"name": "schema", "sdl": "type A { x: String }", "policy": {"A": {"resource": ""}}}),
+                    json!({"name": "schema", "sdl": "type A { x: String }", "policy": {"A": {"id": null}}}),
+                    json!({"name": "schema", "sdl": "type A { x: String }", "view": {"V": {"source_collection": ""}}}),
+                    json!({"name": "schema", "sdl": "type A { x: String }", "view": {"V": {"materialized": null}}}),
+                    json!({"name": "schema", "sdl": "type A { x: String }", "migration": {"A": {"has_transform": null}}}),
+                    json!({"name": "schema", "sdl": "type A { x: String }", "extra": 1}),
+                ],
+            ),
+            (
+                "tool_calls_expected",
+                vec![
+                    json!({"config_read_only": true}),
+                    json!({"required": ["a"], "forbidden": [], "max_calls": 3, "route_reason": "asked"}),
+                    json!({"max_calls": 0}),
+                    json!({"required": [], "forbidden": ["rm"]}),
+                    json!({"allowed_argv": {"config": [["get"], ["list"]]}}),
+                    json!({}),
+                    json!({"config_read_only": false}),
+                    json!({"required": []}),
+                    json!({"max_calls": null}),
+                    json!({"max_calls": -1}),
+                    json!({"required": ["a"], "route_reason": "   "}),
+                    json!({"required": ["a"], "route_reason": "\u{feff}"}),
+                    json!({"required": ["a"], "route_reason": "\u{3000}"}),
+                    json!({"required": ["a"], "route_reason": "\u{2028}"}),
+                    json!({"required": ["a"], "route_reason": "\u{0085}"}),
+                    json!({"required": ["a"], "route_reason": "\u{202f}"}),
+                    json!({"required": ["a"], "route_reason": null}),
+                    json!([["a"]]),
+                    json!({"allowed_argv": {}}),
+                    json!({"allowed_argv": {"config": []}}),
+                    json!({"allowed_argv": {"config": [[]]}}),
+                    json!({"required": ["a"], "extra": 1}),
+                ],
+            ),
+            (
+                "tool_result_matches",
+                vec![
+                    json!({"expect": [{"field": "ok", "equals": true}]}),
+                    json!({"expect": [{"field": "ok", "equals": null}]}),
+                    json!({"expect": [{"field": "ok", "fallback_field": "f", "contains": "a"}]}),
+                    json!({"expect": [["ok", null, true]]}),
+                    json!({"expect": []}),
+                    json!({"expect": [{"field": "ok"}]}),
+                    json!({"expect": [{"field": "ok", "equals": 1, "matches": "1"}]}),
+                    json!({"expect": [{"field": "ok", "contains": null}]}),
+                    json!({"expect": [{"field": "ok", "equals": 1}], "extra": 1}),
+                    json!({}),
+                ],
+            ),
+        ];
+
+        let mut covered: Vec<&str> = cases.iter().map(|(name, _)| *name).collect();
+        covered.sort_unstable();
+        assert_eq!(covered, registry.names());
+
+        for (name, inputs) in cases {
+            let check = registry.get(name).expect(name);
+            let validator = jsonschema::validator_for(&check.describe().params_schema).unwrap();
+            for input in inputs {
+                let schema_valid = validator.is_valid(input);
+                let problems = check.validate_params(input);
+                assert_eq!(
+                    problems.is_empty(),
+                    schema_valid,
+                    "check {name} disagreed on {input}: schema_valid={schema_valid}, problems={problems:?}"
+                );
+            }
+        }
+
+        for (name, edge_inputs) in [
+            (
+                "captured_rows_count",
+                vec![
+                    json!(["items", 1]),
+                    json!({"name": "items", "min": 1.0}),
+                    json!({"name": "items", "min": 1.5}),
+                ],
+            ),
+            ("handoff_delivery", vec![json!(["r", "f", "o", "t"])]),
+            ("final_message_matches", vec![json!({"all": [["b+"]]})]),
+            (
+                "schema_matches",
+                vec![json!({"name": "s", "sdl": "x", "policy": {"A": []}})],
+            ),
+            (
+                "captured_fields_match",
+                vec![json!({"name": "i", "expect": [["sku", null, 1, "x"]]})],
+            ),
+            (
+                "captured_files_match",
+                vec![json!({"name": "f", "expect": [["a.txt", null, true]]})],
+            ),
+            ("crew_spec_match", vec![json!({"present": [["cap"]]})]),
+        ] {
+            let check = registry.get(name).expect(name);
+            let validator = jsonschema::validator_for(&check.describe().params_schema).unwrap();
+            for input in &edge_inputs {
+                assert_eq!(
+                    check.validate_params(input).is_empty(),
+                    validator.is_valid(input),
+                    "edge case disagreement on {name} for {input}"
+                );
+            }
+        }
+
+        for (bad_schema, sample) in [
+            (json!({"type": "object", "maximum": 5}), json!({})),
+            (json!({"not": {"maximum": 5}}), json!(1)),
+            (
+                json!({"oneOf": [{"type": "string"}, {"type": "string", "maximum": 5}]}),
+                json!("ok"),
+            ),
+            (
+                json!({"type": "object", "properties": {"a": {"maximum": 5}}}),
+                json!({}),
+            ),
+        ] {
+            let errors = params_schema::validate(&bad_schema, &sample);
+            assert!(
+                !errors.is_empty(),
+                "unsupported schema {bad_schema} must fail closed on {sample}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_params_matches_jsonschema_under_proptest_mutations() {
+        use proptest::prelude::*;
+
+        let registry = CheckRegistry::builtin();
+        let valid_sha = "0123456789abcdef".repeat(4);
+        let seeds: Vec<(&str, Value)> = vec![
+            (
+                "captured_rows_count",
+                json!({"name": "items", "min": 1, "max": 3}),
+            ),
+            (
+                "captured_fields_match",
+                json!({"name": "items", "expect": [{"field": "sku", "equals": "A1"}], "min_rows": 1, "max_rows": 2}),
+            ),
+            (
+                "captured_files_match",
+                json!({"name": "files", "expect": [{"path": "a.txt", "sha256": valid_sha}, {"path": "b.json", "pointer": "/a~0b", "contains": "x"}]}),
+            ),
+            (
+                "crew_spec_match",
+                json!({
+                    "present": [{"capture": "a", "min": 1}],
+                    "rows": [{"capture": "a", "key": "k", "id": "1", "expect": [{"field": "x", "equals": 1}]}],
+                    "links": [{"capture": "a", "key": "k", "id": "1", "field": "f", "target_capture": "b", "target_key": "t"}],
+                    "continuation": {"max": 2},
+                    "receipt": {"capture": "r", "fields": ["f"], "ids": ["i"]}
+                }),
+            ),
+            (
+                "final_message_matches",
+                json!({"any": ["hello"], "all": [{"matches": "a+"}]}),
+            ),
+            (
+                "handoff_delivery",
+                json!({"requests": "r", "fires": "f", "outcomes": "o", "triggers": "t", "sources": ["s"], "goals": "g"}),
+            ),
+            (
+                "schema_matches",
+                json!({"name": "s", "sdl": "type A { x: String }", "policy": {"A": {"resource": "a"}}, "view": {"V": {"materialized": false}}, "migration": {"A": {"has_transform": true}}}),
+            ),
+            (
+                "tool_calls_expected",
+                json!({"required": ["a"], "max_calls": 2, "allowed_argv": {"config": [["list"]]}, "route_reason": "why"}),
+            ),
+            (
+                "tool_result_matches",
+                json!({"expect": [{"field": "ok", "equals": true}]}),
+            ),
+        ];
+
+        fn mutate(value: &Value, op: u8, path_choice: usize) -> Value {
+            match (value, op % 10) {
+                (Value::Object(map), 0) => Value::Array(map.values().cloned().collect()),
+                (Value::Object(map), 1) => {
+                    let mut next = map.clone();
+                    if let Some(key) = next.keys().nth(path_choice % next.len().max(1)).cloned() {
+                        next.remove(&key);
+                    }
+                    Value::Object(next)
+                }
+                (Value::Object(map), 2) => {
+                    let mut next = map.clone();
+                    next.insert("unexpected_extra".to_owned(), json!(1));
+                    Value::Object(next)
+                }
+                (Value::Object(map), 3) => {
+                    let mut next = map.clone();
+                    if let Some(key) = next.keys().nth(path_choice % next.len().max(1)).cloned() {
+                        next.insert(key, Value::Null);
+                    }
+                    Value::Object(next)
+                }
+                (Value::Object(map), 4) => {
+                    let mut next = map.clone();
+                    if let Some(key) = next.keys().nth(path_choice % next.len().max(1)).cloned() {
+                        let mutated = mutate(&next[&key], op.wrapping_add(3), path_choice / 2);
+                        next.insert(key, mutated);
+                    }
+                    Value::Object(next)
+                }
+                (Value::Array(items), 5) => {
+                    if items.is_empty() {
+                        json!([])
+                    } else {
+                        let mut next = items.clone();
+                        let idx = path_choice % next.len();
+                        next[idx] = mutate(&next[idx], op.wrapping_add(1), path_choice / 2);
+                        Value::Array(next)
+                    }
+                }
+                (Value::Array(_), 6) => json!([]),
+                (Value::Number(num), 7) => num
+                    .as_f64()
+                    .map(|f| json!(f + 0.5))
+                    .unwrap_or_else(|| json!(-1)),
+                (Value::Number(_), 8) => json!(-1),
+                (Value::String(_), 9) => match path_choice % 4 {
+                    0 => json!(""),
+                    1 => json!("   "),
+                    2 => json!("\u{feff}"),
+                    _ => json!("\u{3000}"),
+                },
+                (_, 7) => json!(1.0),
+                (_, 8) => Value::Null,
+                _ => value.clone(),
+            }
+        }
+
+        let mut runner =
+            proptest::test_runner::TestRunner::new(proptest::test_runner::Config::with_cases(64));
+        for (name, seed) in &seeds {
+            let check = registry.get(name).expect(name);
+            let validator = jsonschema::validator_for(&check.describe().params_schema).unwrap();
+            let strategy = (any::<u8>(), any::<usize>(), any::<u8>(), any::<usize>());
+            runner
+                .run(&strategy, |(op1, path1, op2, path2)| {
+                    let first = mutate(seed, op1, path1);
+                    let candidate = mutate(&first, op2, path2);
+                    let expected = validator.is_valid(&candidate);
+                    let actual = check.validate_params(&candidate).is_empty();
+                    prop_assert_eq!(
+                        actual,
+                        expected,
+                        "proptest mismatch for {} on {}",
+                        name,
+                        candidate
+                    );
+                    Ok(())
+                })
+                .unwrap();
+        }
     }
 }

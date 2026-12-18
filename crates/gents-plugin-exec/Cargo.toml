@@ -39,7 +39,6 @@ events.workspace = true
 futures = "0.3"
 identity.workspace = true
 libc = "0.2"
-p2p.workspace = true
 query.workspace = true
 serde.workspace = true
 serde_json.workspace = true
