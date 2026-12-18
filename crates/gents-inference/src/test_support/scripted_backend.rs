@@ -558,7 +558,8 @@ impl ScriptedBackend {
     }
 
     /// Holds every completion carrying `marker` before its response starts,
-    /// until the returned call ends it.
+    /// until the returned call ends it. A completion carrying several held
+    /// markers enters each hold and waits for all of them.
     pub fn hold(&self, marker: &str) -> HeldCall<'_> {
         self.state.lock().held.insert(marker.to_owned());
         HeldCall {
@@ -952,19 +953,24 @@ impl StreamingState {
             .unwrap_or_else(|| StreamResponse::Stream(default()))
     }
 
-    /// The held marker the request carries, counted as an entry to it.
-    fn enter_hold(&self, body: &str) -> Option<String> {
+    /// Every held marker the request carries, in order, each counted as an
+    /// entry to it.
+    fn enter_holds(&self, body: &str) -> Vec<String> {
         let mut inner = self.lock();
-        let marker = inner
+        let mut markers = inner
             .held
             .iter()
             .filter(|marker| marker.as_str() != MODELS_GATE)
-            .find(|marker| body.contains(marker.as_str()))
-            .cloned()?;
-        *inner.held_entries.entry(marker.clone()).or_default() += 1;
+            .filter(|marker| body.contains(marker.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+        markers.sort_unstable();
+        for marker in &markers {
+            *inner.held_entries.entry(marker.clone()).or_default() += 1;
+        }
         drop(inner);
         self.notify.notify_waiters();
-        Some(marker)
+        markers
     }
 
     /// Whether `/v1/models` is held, counting this request as an entry.
@@ -1274,7 +1280,7 @@ async fn handle_completion(
     let streaming = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
     let title = body_is_session_title(&body);
     if !title {
-        if let Some(marker) = state.enter_hold(&raw) {
+        for marker in state.enter_holds(&raw) {
             match state.released(&marker).await {
                 Some(Release::Complete) => {}
                 Some(Release::Fail { status, message }) => {
