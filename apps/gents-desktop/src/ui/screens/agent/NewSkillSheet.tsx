@@ -19,7 +19,7 @@ import {
 import { Textarea } from "@gents/ui/components/textarea";
 import { newId } from "./draft";
 import { ClearTextButton, ImportTextButton } from "./editors";
-import { SKILL_FILE_TYPES, useReadSkillFile } from "./skillFile";
+import { SKILL_FILE_TYPES, useSkillFileImport } from "./skillFile";
 import { useApp } from "@/app/AppContext";
 import { errorText } from "../../../lib/errorText";
 
@@ -45,7 +45,11 @@ export function NewSkillSheet({
   const [instructions, setInstructions] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const readSkillFile = useReadSkillFile();
+  const skillFile = useSkillFileImport((file) => {
+    setInstructions(file.instructions);
+    if (file.name) setName(file.name);
+    if (file.description) setDescription(file.description);
+  });
   const reset = () => {
     setName("");
     setDescription("");
@@ -134,12 +138,9 @@ export function NewSkillSheet({
                 <ImportTextButton
                   label="Instructions"
                   accept={SKILL_FILE_TYPES}
-                  onLoad={async (text) => {
+                  onLoad={async (text, fileName) => {
                     setError(null);
-                    const file = await readSkillFile(text);
-                    setInstructions(file.instructions);
-                    if (file.name) setName(file.name);
-                    if (file.description) setDescription(file.description);
+                    await skillFile.onLoad(text, fileName);
                   }}
                   onError={setError}
                 />
@@ -163,6 +164,7 @@ export function NewSkillSheet({
             />
           </Field>
           {error && <FieldError>{error}</FieldError>}
+          {skillFile.confirm}
         </div>
         <SheetFooter>
           <Button variant="ghost" disabled={busy} onClick={() => onClose(null)}>
