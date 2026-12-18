@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use ratatui::layout::Rect;
 
+use super::bang::SHELL_PLACEHOLDER;
 use super::markdown::Look;
 use super::transcript::{clip, elapsed, ChatLine, MarkedRows, Tab, ToolState};
 use super::{App, Mode, Pane};
@@ -303,6 +304,9 @@ impl App {
             return answering;
         }
         let tab = &self.tabs[self.active];
+        if tab.shell.is_some() {
+            return SHELL_PLACEHOLDER.to_string();
+        }
         let answers = self
             .prompted()
             .filter(|asking| asking.prompts.first().is_some_and(typed));
@@ -347,8 +351,10 @@ impl App {
                 Duration::from_secs(1)
             });
         }
-        let spins =
-            self.thinking() || tab.lines.iter().any(runs) || tab.running.iter().any(working);
+        let spins = self.thinking()
+            || tab.lines.iter().any(runs)
+            || tab.running.iter().any(working)
+            || tab.shell_running();
         spins.then_some(if self.motion {
             SPIN_EVERY
         } else {
@@ -421,6 +427,7 @@ impl App {
         let shown = self.panel_shown();
         let tab = &self.tabs[self.active];
         let idle = tab.input.is_empty()
+            && tab.shell.is_none()
             && tab.running_sel.is_none()
             && tab.editing.is_none()
             && self.search.is_none();

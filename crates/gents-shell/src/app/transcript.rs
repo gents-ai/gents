@@ -8,6 +8,7 @@ use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
+use super::bang::ShellRun;
 use super::history::Walk;
 use super::input::Lines;
 use super::markdown::{self, Look, Marks};
@@ -226,6 +227,11 @@ pub struct Tab {
     /// Up on the box's first line walking your sent messages.
     pub(crate) walk: Option<Walk>,
     pub context: Option<Context>,
+    /// While the box runs a shell command: the message draft set aside, which takes each
+    /// finished command's badge until the box holds a message again.
+    pub shell: Option<Lines>,
+    /// The commands run from the box, oldest first, each drawn after the line it followed.
+    pub runs: Vec<ShellRun>,
     pub(super) wrapped: Wrapped,
 }
 
@@ -240,6 +246,17 @@ type WrappedLine = (ChatLine, Option<String>, Vec<Row>);
 /// A drawn row: its text, its tone, how it styles its text and what joins it to the row before
 /// in a copy.
 type Row = (String, Tone, Marks, &'static str);
+
+/// A row of `Tab::rows_of_lines`: its text and tone, the line it shows, its marks, what joins it
+/// to the row before, and the command run from the box whose header it is.
+type LineRow<'a> = (
+    String,
+    Tone,
+    Option<usize>,
+    Marks,
+    &'static str,
+    Option<&'a ShellRun>,
+);
 
 /// Rows, how each styles its text, and the tool each shows with the columns its row's end takes.
 pub(crate) type MarkedRows<'a> = (
@@ -300,6 +317,8 @@ impl Tab {
             answering: None,
             walk: None,
             context: None,
+            shell: None,
+            runs: Vec::new(),
             wrapped: Wrapped::default(),
         }
     }
@@ -322,10 +341,11 @@ impl Tab {
             Some((tool, Span::raw(right).width()))
         };
         let mut shown = MarkedRows::default();
-        for (row, tone, at, marks, _) in self.rows_of_lines(width) {
+        for (row, tone, at, marks, _, run) in self.rows_of_lines(width) {
             shown.0.push((row, tone));
             shown.1.push(marks);
-            shown.2.push(at.and_then(tool));
+            let ticking = run.and_then(ShellRun::ticking).map(|tool| (tool, 0));
+            shown.2.push(ticking.or_else(|| at.and_then(tool)));
         }
         shown
     }
@@ -334,7 +354,7 @@ impl Tab {
     /// breaks, else what the wrap took out there.
     pub(crate) fn row_joins(&self, width: u16) -> Vec<&'static str> {
         let rows = self.rows_of_lines(width).into_iter();
-        rows.map(|(.., join)| join).collect()
+        rows.map(|(.., join, _)| join).collect()
     }
 
     /// The line that shows `row` of `wrapped_rows`; a card's rows show none.
@@ -463,7 +483,7 @@ impl Tab {
         })
     }
 
-    fn rows_of_lines(&self, width: u16) -> Vec<(String, Tone, Option<usize>, Marks, &'static str)> {
+    fn rows_of_lines(&self, width: u16) -> Vec<LineRow<'_>> {
         let mut cards = self.cards(usize::from(width)).into_iter().peekable();
         let mut wrapped = self.wrapped.0.borrow_mut();
         let (wrapped_at, seen) = &mut *wrapped;
@@ -475,14 +495,16 @@ impl Tab {
         let openers = self.openers();
         let folds = self.folds(&openers);
         let mut rows = Vec::new();
+        let mut runs = self.runs_after(None);
         let mut hid = false;
         for (at, line) in self.lines.iter().enumerate() {
             while let Some((_, card)) = cards.next_if(|(before, _)| *before == at) {
-                rows.extend(
-                    card.into_iter()
-                        .map(|(row, tone)| (row, tone, None, Marks::new(), "\n")),
-                );
+                rows.extend(card.into_iter().map(card_row));
             }
+            if *line != blank() {
+                run_rows(std::mem::take(&mut runs), width, &mut rows);
+            }
+            runs.extend(self.runs_after(Some(line)));
             let closed = line
                 .under
                 .as_deref()
@@ -505,16 +527,33 @@ impl Tab {
             match (&line.tool, folds[at]) {
                 (Some(tool), count @ 2..) => {
                     let (row, marks) = folded(tool, count, usize::from(width));
-                    rows.push((row, line.tone, Some(at), marks, "\n"));
+                    rows.push((row, line.tone, Some(at), marks, "\n", None));
                 }
                 _ => rows.extend(seen[at].2.iter().map(|(row, tone, marks, join)| {
-                    (row.clone(), *tone, Some(at), marks.clone(), *join)
+                    (row.clone(), *tone, Some(at), marks.clone(), *join, None)
                 })),
             }
         }
-        let cards = cards.flat_map(|(_, card)| card);
-        rows.extend(cards.map(|(row, tone)| (row, tone, None, Marks::new(), "\n")));
+        rows.extend(cards.flat_map(|(_, card)| card).map(card_row));
+        runs.extend(self.runs.iter().filter(|run| !self.anchored(run)));
+        run_rows(runs, width, &mut rows);
         rows
+    }
+
+    /// The runs that followed `line`, or with none, that ran before any line.
+    fn runs_after(&self, line: Option<&ChatLine>) -> Vec<&ShellRun> {
+        let follows = |run: &&ShellRun| match (run.after.as_deref(), line) {
+            (None, None) => true,
+            (Some(after), Some(line)) => keyed(line, after),
+            _ => false,
+        };
+        self.runs.iter().filter(follows).collect()
+    }
+
+    /// Whether the line a run followed is still shown.
+    fn anchored(&self, run: &ShellRun) -> bool {
+        let after = run.after.as_deref();
+        after.is_none_or(|after| self.lines.iter().any(|line| keyed(line, after)))
     }
 
     /// How many lines each line's row stands for: a run of finished tool rows of one verb, with
@@ -642,6 +681,31 @@ impl Tab {
         self.lines
             .iter()
             .position(|line| line.item.as_deref() == Some(item))
+    }
+}
+
+/// Whether `line` is the line keyed `key`: its item, or your own line's item for the message it
+/// shows, which the session's row of it took over.
+fn keyed(line: &ChatLine, key: &str) -> bool {
+    line.item.as_deref() == Some(key)
+        || line
+            .request
+            .as_deref()
+            .is_some_and(|request| own_item(request) == key)
+}
+
+fn card_row<'a>((row, tone): (String, Tone)) -> LineRow<'a> {
+    (row, tone, None, Marks::new(), "\n", None)
+}
+
+/// Each of `runs`' rows, then a blank row.
+fn run_rows<'a>(runs: Vec<&'a ShellRun>, width: u16, rows: &mut Vec<LineRow<'a>>) {
+    for run in runs {
+        let shown = run.rows(width).into_iter().enumerate();
+        rows.extend(shown.map(|(at, (row, tone, marks))| {
+            (row, tone, None, marks, "\n", (at == 0).then_some(run))
+        }));
+        rows.push(card_row((String::new(), Tone::Plain)));
     }
 }
 

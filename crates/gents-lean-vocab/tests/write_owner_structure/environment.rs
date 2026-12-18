@@ -26,6 +26,7 @@ const ENVIRONMENT_READ_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-cli/src/commands/eval/frame.rs", 1, "NO_COLOR: standard convention disabling terminal colour; legitimately external"),
     ("crates/gents-cli/src/commands/pack/scenario/load.rs", 1, "pack manifest ${VAR} interpolation: the pack author names operator-supplied variables; legitimately external"),
     ("crates/gents-cli/src/commands/pack/scenario/setup.rs", 1, "pack manifest ${VAR} interpolation: the pack author names operator-supplied variables; legitimately external"),
+    ("crates/gents-cli/src/commands/shell/bang.rs", 1, "SHELL: the user's login shell, which a `!` command typed into the shell's message box runs under as the user; legitimately external"),
     ("crates/gents-cli/src/desired_state/load.rs", 1, "desired-state ${VAR} interpolation: the manifest names operator-supplied variables; legitimately external"),
     ("crates/gents-client-ops/src/init.rs", 1, "HOME: platform discovery for the default tool root before any configuration exists; legitimately external"),
     ("crates/gents-client-ops/src/pack/registry.rs", 1, "GENTS_REGISTRY_TOKEN: registry credential kept out of argv and shell history; legitimately external"),

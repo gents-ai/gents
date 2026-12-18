@@ -160,6 +160,7 @@ impl App {
                 self.layers.clear();
                 self.act(Action::EnterInput);
                 self.slash = None;
+                self.leave_shell();
                 self.tabs[self.active].input.put_first(&text);
             }
             MenuAct::Open(form) => self.open_form(form),
@@ -201,7 +202,7 @@ impl App {
             self.layers.clear();
             return;
         }
-        if !confirmed && self.tabs.iter().any(|tab| !tab.input.is_empty()) {
+        if !confirmed && self.tabs.iter().any(|tab| tab.holds_input()) {
             let from = current.map_or("", |current| current.name.as_str());
             let says = format!(
                 " Your draft stays with {from}. New messages and configuration will use {}.",
@@ -1700,7 +1701,14 @@ mod tests {
                 assert_eq!(find(&s, others), None, "{set:?} shows {other:?}'s keys");
             }
             assert!(find(&s, "Sample bindings to react to. Switch sets").is_some());
-            assert!(find(&s, "clears, then stops the turn").is_some());
+            // The vim list runs past 36 rows: its last row is a scroll away.
+            let down = if set == Vim { "j" } else { "down" };
+            press(&mut app, &format!("{down} ").repeat(40));
+            let s = screen(&app);
+            assert!(
+                find(&s, "stops a command, then clears, then stops the turn").is_some(),
+                "{set:?}"
+            );
         }
 
         let mut app = App::new(Vim, 60, 16);
@@ -1710,14 +1718,17 @@ mod tests {
         assert_eq!(find(&s, "ctrl-x o"), None);
         assert_eq!(find(&s, "Quit"), None);
         assert!(find(&s, "jump").is_some());
-        for _ in 0..30 {
+        for _ in 0..40 {
             press(&mut app, "j");
         }
         let s = screen(&app);
         assert!(find(&s, "Quit").is_some());
-        assert!(shows_words(&s, "clears, then stops the turn"));
+        assert!(shows_words(
+            &s,
+            "stops a command, then clears, then stops the turn"
+        ));
         assert_eq!(find(&s, "ctrl-w h/j/k/l"), None);
-        press(&mut app, "k k k k k k");
+        press(&mut app, &"k ".repeat(8));
         assert!(find(&screen(&app), "Open or close the last run").is_some());
 
         let mut app = App::new(Emacs, 60, 16);
@@ -1753,7 +1764,7 @@ mod tests {
             let height = sample::key_rows(set).len() as u16 + 9;
             let mut app = App::new(set, KEYS_FULL_W + 2 * EDGE, height);
             press(&mut app, open);
-            let last = "clears, then stops the turn";
+            let last = "stops a command, then clears, then stops the turn";
             assert_eq!(find(&screen(&app), last), None);
             press(&mut app, down);
             assert!(find(&screen(&app), last).is_some());
@@ -1778,11 +1789,14 @@ mod tests {
     fn the_keys_layer_fits_its_longest_row_in_a_narrow_window() {
         let mut app = App::new(Emacs, 60, 16);
         press(&mut app, "ctrl-x ?");
-        for _ in 0..30 {
+        for _ in 0..40 {
             press(&mut app, "ctrl-n");
         }
         let s = screen(&app);
-        assert!(shows_words(&s, "clears, then stops the turn"));
+        assert!(shows_words(
+            &s,
+            "stops a command, then clears, then stops the turn"
+        ));
         assert!(find(&s, "ctrl-x ctrl-c").is_some());
     }
 

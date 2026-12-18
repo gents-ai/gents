@@ -4,7 +4,7 @@
   gate.py plan [--base REF | --files FILE]   select jobs for a change
   gate.py run JOB                            run one job (fmt, lint, lint-variants[:<variant>], contract, ts-*,
                                              test:<group>, build:<archive>, shard:<archive>[:<index>])
-  gate.py all [--base REF]                   plan, then run every selected job
+  gate.py all [--base REF] [--skip-missing]  preflight, then run the selected jobs
   gate.py packages GROUP...                  list the crates of test groups
   gate.py verdict                            decide the `gate` job from NEEDS
   gate.py runners [--apply]                  give every runner but the queue's reserve the reserve label
@@ -1364,7 +1364,8 @@ def report():
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w") as f:
         f.write(latency_block)
-    return all(verdict == "ok" for _, verdict, _, _ in results)
+    return all(verdict == "ok" or verdict.startswith("skipped: missing ")
+               for _, verdict, _, _ in results)
 
 
 def package_flags(selection):
@@ -2461,6 +2462,85 @@ def keep_core_packs_fresh():
     directory.mkdir(parents=True, exist_ok=True)
 
 
+def node_prerequisites():
+    minimum = json.loads((ROOT / "package.json").read_text())["engines"]["node"]
+    match = re.fullmatch(r">=(\d+)", minimum)
+    if not match:
+        fail(f"cannot check the Node.js requirement {minimum!r}")
+    version = int(match[1])
+    return {
+        f"Node.js {minimum}": (("node", "--version"), r"^v?(\d+)\.", version),
+        "npm": (("npm", "--version"),),
+    }
+
+
+LEAN_PREREQUISITE = "Lean (install elan and use the repository toolchain)"
+NEXTEST_PREREQUISITE = "cargo nextest (cargo install cargo-nextest --locked)"
+
+DIRECT_JOBS = {
+    "fmt": (run_fmt, {"cargo fmt": (("cargo", "fmt", "--version"),)}),
+    "lint": (run_lint, {
+        "cargo hakari (cargo install cargo-hakari)": (("cargo", "hakari", "--version"),),
+        "cargo clippy": (("cargo", "clippy", "--version"),),
+    }),
+    "lint-variants": (run_lint_variants, {}),
+    "contract": (run_contract, {
+        "Python 3.10+": (("python3", "--version"), r"^Python 3\.(\d+)", 10),
+    }),
+    "notary-control": (lambda _selection: run_notary_control(), {}),
+}
+
+
+def local_prerequisites(selection, job):
+    tools = dict(DIRECT_JOBS.get(job, (None, {}))[1])
+    if job in TS_JOBS or (job == "contract" and selection["contract"].get("ts_lean")):
+        tools.update(node_prerequisites())
+    if job == "contract" or job.startswith(("build:", "test:")):
+        tools[LEAN_PREREQUISITE] = (("lake", "--version"), None, None, ROOT / PROOFS)
+    if job == "contract" and (lake := os.environ.get("LAKE", "lake")) != "lake":
+        tools[f"LAKE ({lake})"] = ((lake, "--version"), None, None, ROOT / PROOFS)
+    if job.startswith(("build:", "shard:")) or job in {f"test:{NATIVE}", f"test:{MACOS_ONLY}"}:
+        tools[NEXTEST_PREREQUISITE] = (("cargo", "nextest", "--version"),)
+    if job == "lint-variants":
+        variants = {entry["variant"] for entry in selection.get("lint_variants", [])}
+        if variants & {"live-e2e", "vera-cli", "wasi"}:
+            tools["cargo"] = (("cargo", "--version"),)
+        if "live-e2e" in variants:
+            tools["cargo clippy"] = DIRECT_JOBS["lint"][1]["cargo clippy"]
+        if "wasi" in variants:
+            tools["wasm32-wasip1 (rustup target add wasm32-wasip1)"] = (
+                ("rustup", "target", "list", "--installed"), r"(?m)^wasm32-wasip1$")
+    return tools
+
+
+def missing_local_prerequisites(selection):
+    @functools.cache
+    def available(command, pattern=None, minimum=None, cwd=ROOT):
+        try:
+            result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if result.returncode:
+            return False
+        if pattern is None:
+            return True
+        found = re.search(pattern, result.stdout)
+        return bool(found and (minimum is None or int(found[1]) >= minimum))
+
+    missing = {}
+    for job in selection["jobs"]:
+        absent = [name for name, probe in local_prerequisites(selection, job).items()
+                  if not available(*probe)]
+        if absent:
+            missing[job] = absent
+    for job in selection["jobs"]:
+        if job.startswith("shard:"):
+            build_job = f"build:{job.split(':', 2)[1]}"
+            if build_job in missing:
+                missing[job] = list(dict.fromkeys([*missing.get(job, []), *missing[build_job]]))
+    return missing
+
+
 def run(selection, job):
     keep_core_packs_fresh()
     if job.startswith(("shard:", "build:")) and job.count(":") == 2:
@@ -2483,16 +2563,8 @@ def run(selection, job):
     if job not in selection["jobs"]:
         print(f"gate: {job} is not selected by this plan; nothing to do")
         return
-    if job == "fmt":
-        run_fmt(selection)
-    elif job == "lint":
-        run_lint(selection)
-    elif job == "lint-variants":
-        run_lint_variants(selection)
-    elif job == "contract":
-        run_contract(selection)
-    elif job == "notary-control":
-        run_notary_control()
+    if job in DIRECT_JOBS:
+        DIRECT_JOBS[job][0](selection)
     elif job in TS_JOBS:
         run_ts(job)
     elif job.startswith("test:"):
@@ -2758,6 +2830,9 @@ def main():
         command.add_argument("--everything", action="store_true")
         if name == "run":
             command.add_argument("job")
+        if name == "all":
+            command.add_argument("--skip-missing", action="store_true",
+                                 help="skip jobs with missing local prerequisites")
     commands.add_parser("packages").add_argument("groups", nargs="+")
     commands.add_parser("verdict", help="decide the gate job from NEEDS (its toJSON(needs))")
     commands.add_parser("record", help="record that a plan unit passed on this runner").add_argument("unit")
@@ -2819,8 +2894,16 @@ def main():
             fail(f"GATE_REUSE must be lookup, record or empty, got {mode!r}")
         emit(selection)
         return
+    missing = missing_local_prerequisites(selection) if arguments.command == "all" else {}
+    if missing and not arguments.skip_missing:
+        fail("missing prerequisites:\n" + "\n".join(
+            f"  {job}: {', '.join(tools)}" for job, tools in missing.items()
+        ))
     for job in [arguments.job] if arguments.command == "run" else selection["jobs"]:
-        run(selection, job)
+        if job in missing:
+            results.append((job, "skipped: missing " + ", ".join(missing[job]), "", 0))
+        else:
+            run(selection, job)
     if not report():
         sys.exit(1)
 

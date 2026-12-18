@@ -10,6 +10,7 @@ use super::{
     block, draw_footer, draw_no_matches, draw_row, draw_rows, panel, spinner, status, theme,
     titled_block, Pick,
 };
+use crate::app::bang::{SHELL_VERB, STOP_KEY};
 use crate::app::input::wrap::{columns, Row};
 use crate::app::input::{LineInput, TAB};
 use crate::app::markdown::Marks;
@@ -238,6 +239,10 @@ pub(crate) fn running_tools(
         };
         let spin = app.spin(tool.since).to_string();
         buf.set_string(area.x, y, spin, Style::new().fg(theme::BRAND));
+        let stop = match tool.verb == SHELL_VERB {
+            true => (app.size.0 >= NARROW_W).then_some(STOP_KEY),
+            false => stop,
+        };
         let spent = app.spent(tool.since);
         let stops = stop.map(|key| format!("{key} stop"));
         let right = [spent.as_deref(), stops.as_deref()].into_iter().flatten();
@@ -466,7 +471,11 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     }
     let y = inside.y + caption;
     let label = theme::tone(Tone::Label);
-    buf.set_string(inside.x, y, "> ", label);
+    let (glyph, enter) = match tab.shell {
+        Some(_) => ("! ", "enter run"),
+        None => ("> ", "enter send"),
+    };
+    buf.set_string(inside.x, y, glyph, label);
     let room = text_room(area.width);
     let text_x = area.x + TEXT_X;
     if !tab.input.is_empty() {
@@ -482,11 +491,7 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         }
         return;
     }
-    let hint = if area.width > 40 {
-        "enter send".len() + 2
-    } else {
-        0
-    };
+    let hint = if area.width > 40 { enter.len() + 2 } else { 0 };
     if !app.voice_heard.is_empty() {
         let heard = clip_start(&app.voice_heard, usize::from(room));
         let style = theme::tone(Tone::Plain).add_modifier(Modifier::ITALIC);
@@ -495,13 +500,14 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     }
     let placeholder = app.placeholder(usize::from(room).saturating_sub(hint));
     buf.set_stringn(text_x, y, placeholder, room as usize, label);
-    if app.no_agent().is_some() {
+    if app.no_agent().is_some() && tab.shell.is_none() {
         return;
     }
     if area.width > 40 {
-        let x = inside.right() - "enter send".len() as u16;
-        buf.set_string(x, y, "enter", theme::tone(Tone::Plain));
-        buf.set_string(x + "enter ".len() as u16, y, "send", label);
+        let x = inside.right() - enter.len() as u16;
+        let (key, action) = enter.split_once(' ').unwrap_or((enter, ""));
+        buf.set_string(x, y, key, theme::tone(Tone::Plain));
+        buf.set_string(x + key.len() as u16 + 1, y, action, label);
     }
 }
 
