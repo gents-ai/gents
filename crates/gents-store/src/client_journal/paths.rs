@@ -2,6 +2,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
 
+#[cfg(unix)]
+const LINUX_DEFAULT_DATA_REL: &str = ".local/share";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopPaths {
     root: PathBuf,
@@ -48,6 +51,11 @@ impl DesktopPaths {
             dirs::home_dir(),
             dirs::data_local_dir(),
         ))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn default_account_data_dir(account: &Path) -> PathBuf {
+        account.join(LINUX_DEFAULT_DATA_REL)
     }
 
     pub fn from_root(root: impl Into<PathBuf>) -> Self {
@@ -166,7 +174,7 @@ impl DesktopPaths {
 fn data_dir_below_home(home: Option<PathBuf>, data: Option<PathBuf>) -> PathBuf {
     home.zip(data)
         .and_then(|(home, data)| data.strip_prefix(home).map(Path::to_owned).ok())
-        .unwrap_or_else(|| PathBuf::from(".local/share"))
+        .unwrap_or_else(|| PathBuf::from(LINUX_DEFAULT_DATA_REL))
 }
 
 #[cfg(target_os = "ios")]
