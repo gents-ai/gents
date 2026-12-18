@@ -646,6 +646,13 @@ impl RequestLifecycle {
 
 #[cfg(feature = "embedded-node")]
 impl RequestLifecycle {
+    /// Committed-progress evidence for the running renewal loop; a no-op when
+    /// no lease renewal task holds this request's lease.
+    pub fn record_progress(&self) {
+        if let Some(task) = &self.renewal_task {
+            task.heartbeat().record_progress();
+        }
+    }
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn managed_agent_signer(&self) -> Option<gents_store::identity::ManagedAgentSigner> {
         self.agent_signer.clone()
@@ -872,6 +879,10 @@ impl gents_loop::request_lifecycle::RequestLifecycleControl for RequestLifecycle
 
     async fn validate_owned_execution(&self) -> Result<(), Self::Error> {
         Ok(RequestLifecycle::validate_owned_execution(self).await?)
+    }
+
+    fn record_progress(&self) {
+        RequestLifecycle::record_progress(self);
     }
 
     fn record_end_reason(&mut self, end_reason: Option<&'static str>) {

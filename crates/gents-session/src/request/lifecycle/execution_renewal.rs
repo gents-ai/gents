@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -7,23 +8,129 @@ use defra_node::Node as EmbeddedNode;
 use gents_protocol::row::AgentRequestRow;
 
 use super::execution_policy::{
-    authorize_renewal, is_live, renewable_lifecycle, renewal_attempt_disposition,
-    renewal_retry_delay_ms, LeaseObservation, RenewalAttemptResult, RenewalLoopAction,
+    authorize_progress_renewal, authorize_renewal, is_live, renewable_lifecycle,
+    renewal_attempt_disposition, renewal_retry_delay_ms, LeaseObservation, RenewalAttemptResult,
+    RenewalLoopAction,
 };
 use gents_store::graphql::response_has_documents;
 
+/// Which authorization a wake asks for: the timer's bounded renewal, or a
+/// committed-progress renewal that may extend before the timer comes due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RenewalTrigger {
+    Timer,
+    Progress,
+}
+
+/// The owner's renewal decision for one wake: the model's `progress` step for a
+/// heartbeat and its `renew` step for the timer.
+pub(super) fn renewal_step(
+    trigger: RenewalTrigger,
+    observed: LeaseObservation,
+    expected_generation: &str,
+    expected_deadline_ms: i64,
+    duration_ms: i64,
+    now_ms: i64,
+) -> Option<i64> {
+    match trigger {
+        RenewalTrigger::Timer => authorize_renewal(
+            observed,
+            expected_generation,
+            expected_deadline_ms,
+            duration_ms,
+            now_ms,
+        ),
+        RenewalTrigger::Progress => authorize_progress_renewal(
+            observed,
+            expected_generation,
+            expected_deadline_ms,
+            duration_ms,
+            now_ms,
+        ),
+    }
+}
+
+/// Committed-progress evidence for one lease. A pulse wakes the renewal loop;
+/// the model still decides whether the observed lease may extend. Pulses are
+/// spaced at least half a renewal interval apart so a busy turn cannot drive a
+/// write per finished call.
+pub struct LeaseHeartbeat {
+    state: Arc<HeartbeatState>,
+}
+
+impl Clone for LeaseHeartbeat {
+    fn clone(&self) -> Self {
+        Self {
+            state: Arc::clone(&self.state),
+        }
+    }
+}
+
+struct HeartbeatState {
+    progress: nuclei::sync::Notify,
+    min_interval_ms: i64,
+    last_pulse_ms: AtomicI64,
+}
+
+impl LeaseHeartbeat {
+    pub(super) fn for_duration_ms(duration_ms: u64) -> Self {
+        let interval = i64::try_from(duration_ms)
+            .ok()
+            .and_then(super::execution_policy::renewal_interval_ms)
+            .unwrap_or(1);
+        Self {
+            state: Arc::new(HeartbeatState {
+                progress: nuclei::sync::Notify::new(),
+                min_interval_ms: (interval / 2).max(1),
+                last_pulse_ms: AtomicI64::new(0),
+            }),
+        }
+    }
+
+    /// Records progress evidence at the wall clock, keeping at most one pulse
+    /// per half renewal interval.
+    pub fn record_progress(&self) {
+        self.pulse_at(Utc::now().timestamp_millis());
+    }
+
+    /// The same, observed at `now_ms`.
+    pub(crate) fn pulse_at(&self, now_ms: i64) -> bool {
+        let previous = self.state.last_pulse_ms.load(Ordering::Acquire);
+        if previous != 0 && now_ms - previous < self.state.min_interval_ms {
+            return false;
+        }
+        if self
+            .state
+            .last_pulse_ms
+            .compare_exchange(previous, now_ms, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return false;
+        }
+        self.state.progress.notify_one();
+        true
+    }
+
+    pub(super) fn notified(&self) -> nuclei::sync::Notified<'_> {
+        self.state.progress.notified()
+    }
+}
+
 pub(super) struct RenewalTask {
-    task: nuclei::Task<()>,
+    task: Option<nuclei::Task<()>>,
     lost: nuclei::sync::CancellationToken,
     /// Leaf gate shared with `RequestLifecycle` terminalization so a
     /// background renewal never opens or commits on `AgentRequest` while
     /// `terminalize_execution` is in flight (`tla/TerminalizeRenewalContention`).
     gate: Arc<nuclei::sync::Mutex<()>>,
+    heartbeat: LeaseHeartbeat,
 }
 
 impl Drop for RenewalTask {
     fn drop(&mut self) {
-        self.task.abort();
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
     }
 }
 
@@ -41,6 +148,8 @@ impl RenewalTask {
         let observed_lost = lost.clone();
         let gate = Arc::new(nuclei::sync::Mutex::new(()));
         let task_gate = Arc::clone(&gate);
+        let heartbeat = LeaseHeartbeat::for_duration_ms(duration_ms);
+        let task_heartbeat = heartbeat.clone();
         let task = nuclei::spawn(async move {
             run_renewal_loop(
                 node,
@@ -52,10 +161,24 @@ impl RenewalTask {
                 initial_deadline_ms,
                 observed_lost,
                 task_gate,
+                task_heartbeat,
             )
             .await;
         });
-        Self { task, lost, gate }
+        Self {
+            task: Some(task),
+            lost,
+            gate,
+            heartbeat,
+        }
+    }
+
+    /// Cancels the renewer and waits for its future to be dropped, so no
+    /// renewal write is in flight when the caller opens its own transaction.
+    pub(super) async fn stop(mut self) {
+        if let Some(task) = self.task.take() {
+            let _ = task.cancel().await;
+        }
     }
 
     pub(super) fn ownership_lost(&self) -> nuclei::sync::CancellationToken {
@@ -64,6 +187,10 @@ impl RenewalTask {
 
     pub(super) fn gate(&self) -> Arc<nuclei::sync::Mutex<()>> {
         Arc::clone(&self.gate)
+    }
+
+    pub(super) fn heartbeat(&self) -> LeaseHeartbeat {
+        self.heartbeat.clone()
     }
 }
 
@@ -86,6 +213,7 @@ async fn run_renewal_loop(
     initial_deadline_ms: i64,
     observed_lost: nuclei::sync::CancellationToken,
     task_gate: Arc<nuclei::sync::Mutex<()>>,
+    heartbeat: LeaseHeartbeat,
 ) {
     let slow_threshold = Duration::from_millis((duration_ms / 4).max(1));
     let jitter_slot = renewal_jitter_slot(&request_doc_id, &generation);
@@ -96,28 +224,18 @@ async fn run_renewal_loop(
     let mut consecutive_errors: u32 = 0;
     let mut min_backoff_ms = 0u64;
     loop {
-        if consecutive_errors > 0 {
-            let now_ms = Utc::now().timestamp_millis();
-            let remaining_ms = (known_deadline_ms - now_ms).max(0) as u64;
-            let delay_ms = renewal_retry_delay_ms(
-                duration_ms,
-                remaining_ms,
-                consecutive_errors.saturating_sub(1),
-                jitter_slot,
-            );
-            nuclei::time::sleep(Duration::from_millis(delay_ms)).await;
-        } else {
-            sleep_until_renewal_due(
-                next_due_ms,
-                duration_ms,
-                known_deadline_ms,
-                jitter_slot,
-                min_backoff_ms,
-                &request_doc_id,
-                &generation,
-            )
-            .await;
-        }
+        let trigger = wait_for_wake(
+            &heartbeat,
+            next_due_ms,
+            duration_ms,
+            known_deadline_ms,
+            jitter_slot,
+            min_backoff_ms,
+            consecutive_errors,
+            &request_doc_id,
+            &generation,
+        )
+        .await;
         min_backoff_ms = 0;
         let started = std::time::Instant::now();
         let result = renew_once_observed(
@@ -128,6 +246,7 @@ async fn run_renewal_loop(
             &generation,
             RenewalTimeOverride::default(),
             Some(&task_gate),
+            trigger,
         )
         .await;
         let elapsed = started.elapsed();
@@ -199,34 +318,59 @@ async fn run_renewal_loop(
     }
 }
 
-async fn sleep_until_renewal_due(
+#[expect(clippy::too_many_arguments, reason = "internal renewal wake waiter")]
+async fn wait_for_wake(
+    heartbeat: &LeaseHeartbeat,
     due_ms: Option<i64>,
     duration_ms: u64,
     known_deadline_ms: i64,
     jitter_slot: u64,
     min_backoff_ms: u64,
+    consecutive_errors: u32,
     request_doc_id: &str,
     generation: &str,
-) {
-    let Some(due_ms) = due_ms else {
-        let remaining_ms = (known_deadline_ms - Utc::now().timestamp_millis()).max(0) as u64;
-        let delay_ms = renewal_retry_delay_ms(duration_ms, remaining_ms, 0, jitter_slot);
-        nuclei::time::sleep(Duration::from_millis(delay_ms)).await;
-        return;
+) -> RenewalTrigger {
+    let now_ms = Utc::now().timestamp_millis();
+    let wait_ms = if consecutive_errors > 0 {
+        let remaining_ms = (known_deadline_ms - now_ms).max(0) as u64;
+        renewal_retry_delay_ms(
+            duration_ms,
+            remaining_ms,
+            consecutive_errors.saturating_sub(1),
+            jitter_slot,
+        )
+    } else {
+        match due_ms {
+            Some(due_ms) => ((due_ms - now_ms).max(0) as u64).max(min_backoff_ms),
+            None => {
+                let remaining_ms = (known_deadline_ms - now_ms).max(0) as u64;
+                renewal_retry_delay_ms(duration_ms, remaining_ms, 0, jitter_slot)
+            }
+        }
     };
-    let wait_ms = ((due_ms - Utc::now().timestamp_millis()).max(0) as u64).max(min_backoff_ms);
-    if wait_ms > 0 {
-        let target = nuclei::time::Instant::now() + Duration::from_millis(wait_ms);
-        nuclei::time::sleep_until(target).await;
-    }
-    let delay_ms = (Utc::now().timestamp_millis() - due_ms).max(0) as u64;
-    if delay_ms >= (duration_ms / 2).max(1) {
-        tracing::warn!(
-            %request_doc_id, %generation,
-            poll_delay_ms = delay_ms,
-            lease_duration_ms = duration_ms,
-            "execution lease renewal wake was delayed"
-        );
+    let mut notified = std::pin::pin!(heartbeat.notified());
+    notified.as_mut().enable();
+    let timer =
+        nuclei::time::sleep_until(nuclei::time::Instant::now() + Duration::from_millis(wait_ms));
+    futures::pin_mut!(timer);
+    match futures::future::select(notified, timer).await {
+        futures::future::Either::Left(_) => RenewalTrigger::Progress,
+        futures::future::Either::Right(_) => {
+            if consecutive_errors == 0 {
+                if let Some(due_ms) = due_ms {
+                    let delay_ms = (Utc::now().timestamp_millis() - due_ms).max(0) as u64;
+                    if delay_ms >= (duration_ms / 2).max(1) {
+                        tracing::warn!(
+                            %request_doc_id, %generation,
+                            poll_delay_ms = delay_ms,
+                            lease_duration_ms = duration_ms,
+                            "execution lease renewal wake was delayed"
+                        );
+                    }
+                }
+            }
+            RenewalTrigger::Timer
+        }
     }
 }
 
@@ -352,11 +496,13 @@ async fn renew_once_with_time(
         generation,
         time_override,
         gate,
+        RenewalTrigger::Timer,
     )
     .await
     .map(ObservedRenewal::outcome)
 }
 
+#[expect(clippy::too_many_arguments, reason = "internal renewal attempt runner")]
 async fn renew_once_observed(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: Option<identity::Did>,
@@ -365,6 +511,7 @@ async fn renew_once_observed(
     generation: &str,
     time_override: RenewalTimeOverride,
     gate: Option<&nuclei::sync::Mutex<()>>,
+    trigger: RenewalTrigger,
 ) -> Result<ObservedRenewal> {
     loop {
         let attempt = {
@@ -383,6 +530,7 @@ async fn renew_once_observed(
                         generation,
                         time_override.expected_deadline,
                         time_override.now,
+                        trigger,
                     ))
                 },
             )
@@ -453,6 +601,7 @@ pub async fn renew_in_transaction(
         generation,
         expected_deadline,
         fixture_now,
+        RenewalTrigger::Timer,
     )
     .await
     .map(ObservedRenewal::outcome)
@@ -464,6 +613,7 @@ async fn renew_in_transaction_observed(
     generation: &str,
     expected_deadline: Option<DateTime<Utc>>,
     fixture_now: Option<DateTime<Utc>>,
+    trigger: RenewalTrigger,
 ) -> std::result::Result<ObservedRenewal, RenewalError> {
     use gents_protocol::document_query::{
         fields::agent_request as fields, Filter, Input, Query, Selection, Update,
@@ -531,7 +681,7 @@ async fn renew_in_transaction_observed(
     if expected != deadline {
         return Ok(ObservedRenewal::Lost);
     }
-    let Some(next_ms) = authorize_renewal(observed, generation, expected, duration, now) else {
+    let Some(next_ms) = renewal_step(trigger, observed, generation, expected, duration, now) else {
         return Ok(ObservedRenewal::Skipped {
             deadline_ms: deadline,
             duration_ms: duration,
@@ -573,4 +723,21 @@ async fn renew_in_transaction_observed(
         deadline_ms: next_ms,
         duration_ms: duration,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LeaseHeartbeat;
+
+    /// A busy turn must not drive a write per finished call: the owner admits at
+    /// most one renewal per half renewal interval.
+    #[test]
+    fn progress_pulses_are_capped_at_half_a_renewal_interval() {
+        let heartbeat = LeaseHeartbeat::for_duration_ms(60_000);
+        assert!(heartbeat.pulse_at(1_000));
+        assert!(!heartbeat.pulse_at(1_000 + 1));
+        assert!(!heartbeat.pulse_at(1_000 + 14_999));
+        assert!(heartbeat.pulse_at(1_000 + 15_000));
+        assert!(!heartbeat.pulse_at(1_000 + 15_001));
+    }
 }

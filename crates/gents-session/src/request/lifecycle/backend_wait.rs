@@ -196,6 +196,26 @@ pub enum ParkResult {
     Lost,
 }
 
+/// Preconditions the park owner checks before it writes anything. A refusal
+/// would repeat on any redrive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ParkRefused {
+    #[error("cannot park while a foreground tool is active")]
+    ForegroundToolActive,
+    #[error("backend wait requires a selected backend")]
+    NoSelectedBackend,
+    #[error("backend wait requires the exact claim version")]
+    NoExactClaimVersion,
+}
+
+/// Whether the park refused on a precondition rather than failing to transact.
+pub fn is_park_refused(error: &anyhow::Error) -> bool {
+    gents_protocol::error_chain::find_map_source(error.as_ref(), |cause| {
+        cause.downcast_ref::<ParkRefused>()
+    })
+    .is_some()
+}
+
 #[cfg(feature = "embedded-node")]
 impl super::RequestLifecycle {
     pub async fn is_waiting_for_backend(&self) -> anyhow::Result<bool> {
@@ -268,8 +288,12 @@ impl super::RequestLifecycle {
         let generation = self.execution_generation()?.to_owned();
         let claim_cid = self
             .request_commit_cid()
-            .ok_or_else(|| anyhow::anyhow!("backend wait requires the exact claim version"))?
+            .ok_or(ParkRefused::NoExactClaimVersion)?
             .to_owned();
+        // A renewal write in flight collides with the park transaction.
+        if let Some(renewal_task) = self.renewal_task.take() {
+            renewal_task.stop().await;
+        }
         let result = park_owned_execution_with_kind(
             &self.access()?,
             &self.request.doc_id,
@@ -280,7 +304,6 @@ impl super::RequestLifecycle {
         )
         .await?;
         if matches!(result, ParkResult::Parked | ParkResult::AlreadyParked) {
-            self.renewal_task.take();
             self.execution_lease.take();
             self.state = super::LocalLifecycleState::Parked;
             Ok(true)
@@ -654,16 +677,16 @@ async fn park_in_txn(
         .and_then(|data| data.get("AgentToolCall"))
         .and_then(serde_json::Value::as_array)
         .context("foreground tool query omitted rows")?;
-    anyhow::ensure!(
-        pending.is_empty(),
-        "cannot park while a foreground tool is active"
-    );
-    anyhow::ensure!(
-        row.backend_id
-            .as_deref()
-            .is_some_and(|id| !id.trim().is_empty()),
-        "backend wait requires a selected backend"
-    );
+    if !pending.is_empty() {
+        return Err(ParkRefused::ForegroundToolActive.into());
+    }
+    if !row
+        .backend_id
+        .as_deref()
+        .is_some_and(|id| !id.trim().is_empty())
+    {
+        return Err(ParkRefused::NoSelectedBackend.into());
+    }
     let generation = escape_graphql_string(generation);
     let expiry = escape_graphql_string(lease);
     let retry_at = escape_graphql_string(&wake.to_rfc3339());
