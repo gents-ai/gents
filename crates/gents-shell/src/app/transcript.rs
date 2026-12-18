@@ -29,8 +29,8 @@ pub struct ChatLine {
     /// The tool call a tool row shows; its text is the verb and subject, drawn after a mark.
     /// Boxed: most lines are not tool rows.
     pub tool: Option<Box<Tool>>,
-    /// The request whose message the line shows: it takes the place of this shell's own line
-    /// for that request.
+    /// The request whose message the line shows: a user row takes the place of this shell's
+    /// own line for that request, and a reply names the request whose reply it is.
     pub request: Option<String>,
 }
 
@@ -537,7 +537,7 @@ impl Tab {
     /// lines already there, or else before the own lines that end the tab.
     pub(super) fn put(&mut self, line: ChatLine) {
         let seen = line.item.as_deref().and_then(|item| self.item_line(item));
-        let own = line.request.as_deref();
+        let own = line.request.as_deref().filter(|_| line.tone == Tone::You);
         if let Some(own) = own.and_then(|request| self.item_line(&own_item(request))) {
             self.lines[own] = line;
             if let Some(copy) = seen {
@@ -575,7 +575,10 @@ impl Tab {
     /// row for, in order.
     pub(super) fn reopen(&mut self, lines: Vec<ChatLine>) {
         let held = |own: &ChatLine| {
-            let rows = lines.iter().filter_map(|row| row.request.as_deref());
+            let rows = lines
+                .iter()
+                .filter(|row| row.tone == Tone::You)
+                .filter_map(|row| row.request.as_deref());
             rows.map(own_item)
                 .any(|item| own.item.as_ref() == Some(&item))
         };

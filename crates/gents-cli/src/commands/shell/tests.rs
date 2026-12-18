@@ -1164,6 +1164,14 @@ fn you(text: &str, item: &str, request: &str) -> ChatLine {
     }
 }
 
+/// The session's reply line for `request`.
+fn reply(text: &str, item: &str, request: &str) -> ChatLine {
+    ChatLine {
+        request: Some(request.to_string()),
+        ..line(text, Tone::Reply, item)
+    }
+}
+
 fn send(tab: u64, session: Option<&str>, agent: &str, text: &str) -> Intent {
     Intent::Send {
         tab,
@@ -1700,7 +1708,7 @@ async fn opening_a_session_sends_its_transcript_and_running_turn() {
         lines: vec![
             you("hello", "m0", "t1"),
             blank(),
-            line("hi", Tone::Reply, "m1"),
+            reply("hi", "m1", "t1"),
             blank(),
             you("and now?", "m2", "t2"),
             blank(),
@@ -1717,7 +1725,7 @@ async fn opening_a_session_sends_its_transcript_and_running_turn() {
 
     node.text(&running, 3, MessageRole::Assistant, "still going")
         .await;
-    let still = item("s1", line("still going", Tone::Reply, "m3"));
+    let still = item("s1", reply("still going", "m3", "t2"));
     let read = shell.until(is_item).await;
     assert_eq!(read.last(), Some(&still));
 }
@@ -2137,7 +2145,7 @@ async fn opening_a_subagent_shows_it_and_streams_it() {
     node.flush(&working, 0, "found").await;
     let delta = Update::Item {
         session: "c1".to_string(),
-        line: line("found", Tone::Reply, "m1"),
+        line: reply("found", "m1", "c1-r2"),
     };
     let read = shell.until(is_item).await;
     assert_eq!(read.last(), Some(&delta));
@@ -2281,7 +2289,7 @@ async fn a_reply_streams_as_deltas() {
     shell.until(is_item).await;
 
     node.flush(&request, 0, "Hel").await;
-    let first = item(&session, line("Hel", Tone::Reply, "m1"));
+    let first = item(&session, reply("Hel", "m1", &request.request_id));
     assert_eq!(shell.until(is_item).await.last(), Some(&first));
     node.flush(&request, 1, "lo").await;
     let delta = |update: &Update| matches!(update, Update::Delta { .. });
@@ -2540,7 +2548,7 @@ async fn a_sent_turn_shows_its_lines_without_a_node_read() {
 
     fake.node.flush(&request, 0, "Hel").await;
     fake.chat_changed("AgentOutputSegment");
-    let first = item(&session, line("Hel", Tone::Reply, "m1"));
+    let first = item(&session, reply("Hel", "m1", &request.request_id));
     assert_eq!(shell.until(is_item).await.last(), Some(&first));
 
     let completed = r#"lifecycle_state: "completed""#;
