@@ -148,6 +148,14 @@ fn print_sends_one_message_to_the_chosen_agent() {
 }
 
 #[test]
+fn detach_requires_print_and_conflicts_with_steer() {
+    let cli = Cli::try_parse_from(["gents", "--detach", "--print", "hi"]).expect("detach parses");
+    assert!(cli.detach);
+    assert!(Cli::try_parse_from(["gents", "--detach"]).is_err());
+    assert!(Cli::try_parse_from(["gents", "--detach", "--steer", "--print", "hi"]).is_err());
+}
+
+#[test]
 fn a_bare_prompt_opens_the_interface_with_it_and_commands_still_win() {
     let cli =
         Cli::try_parse_from(["gents", "hello there", "--agent", "a"]).expect("a prompt parses");

@@ -376,6 +376,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                     registry: cli.registry,
                     agent: cli.agent,
                     print: cli.print,
+                    detach: cli.detach,
                     steer: cli.steer,
                     prompt: cli.prompt,
                     continue_session: cli.continue_session,
