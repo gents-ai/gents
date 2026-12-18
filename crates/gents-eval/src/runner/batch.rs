@@ -74,55 +74,29 @@ pub async fn run_batch(
         let frozen = freeze_with_archives(access, request, env).await?;
         frozen_runs.push(frozen);
     }
-    check_batch_node_oauth_isolation(&frozen_runs, options.allow_node_oauth, containerized)?;
-    let mut allowances_by_owner: BTreeMap<
-        String,
-        Vec<gents_inference::auth::credential::BrokerAllowance>,
-    > = BTreeMap::new();
-    for frozen in &frozen_runs {
-        if frozen.uses_node_oauth() {
-            let entry = allowances_by_owner
-                .entry(frozen.record.owner.clone())
-                .or_default();
-            for allowance in frozen.broker_allowances() {
-                if !entry.contains(&allowance) {
-                    entry.push(allowance);
-                }
-            }
+    check_batch_node_oauth_isolation(&frozen_runs)?;
+    let broker =
+        crate::runner::oauth_broker::BrokerSession::start_for_runs(access, &mut frozen_runs)
+            .await?;
+    let outcome = async {
+        for frozen in &frozen_runs {
+            clear_cancel(&frozen.run_dir)?;
         }
-    }
-    let mut brokers = Vec::new();
-    let mut broker_paths: BTreeMap<String, std::path::PathBuf> = BTreeMap::new();
-    for (owner, allowances) in allowances_by_owner {
-        let broker = crate::runner::oauth_broker::OAuthBrokerServer::start(
-            access.clone(),
-            owner.clone(),
-            allowances,
+        let recorder = DocumentRecorder::new(access);
+        execute_frozen_batch(
+            &frozen_runs,
+            &recorder,
+            executor,
+            registry,
+            cancel,
+            concurrency,
+            options,
         )
-        .await?;
-        broker_paths.insert(owner, broker.config_path().to_path_buf());
-        brokers.push(broker);
+        .await
     }
-    for frozen in &mut frozen_runs {
-        if frozen.uses_node_oauth() {
-            frozen.oauth_broker_file = broker_paths.get(&frozen.record.owner).cloned();
-        }
-    }
-    let _brokers = brokers;
-    for frozen in &frozen_runs {
-        clear_cancel(&frozen.run_dir)?;
-    }
-    let recorder = DocumentRecorder::new(access);
-    execute_frozen_batch(
-        &frozen_runs,
-        &recorder,
-        executor,
-        registry,
-        cancel,
-        concurrency,
-        options,
-    )
-    .await
+    .await;
+    broker.shutdown().await;
+    outcome
 }
 
 struct RunRoundState {

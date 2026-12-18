@@ -1081,7 +1081,7 @@ async fn serve_foreground(
                     ux_preview_assets: args.ux_preview_assets.clone(),
                 },
                 backend_health: Some(backend_health.clone()),
-                oauth_broker: oauth_broker.clone(),
+                oauth_broker,
                 p2p_intervals: p2p_intervals(&args),
                 p2p_network_id: args.p2p_network_id.clone(),
                 system_log: args.system_log,
@@ -1219,10 +1219,8 @@ async fn serve_foreground(
                 });
 
             if applied_pack.is_some() {
-                let probe_options = gents_inference::backends::health::BackendProberOptions {
-                    oauth_broker: oauth_broker.clone(),
-                    ..Default::default()
-                };
+                let probe_options =
+                    gents_inference::backends::health::BackendProberOptions::default();
                 let probe_client = gents_protocol::graphql::http_client_builder()
                     .and_then(net::http::ClientBuilder::build)
                     .context("building post-apply backend probe client")?;

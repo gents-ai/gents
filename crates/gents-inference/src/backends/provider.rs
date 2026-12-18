@@ -9,6 +9,7 @@ pub use gents_loop::backend_provider::BackendProviderKind;
 
 pub trait BackendProviderOauthExt {
     fn oauth_provider(self) -> Option<&'static str>;
+    fn canonical_oauth_endpoint(self, endpoint: &str) -> String;
 }
 
 impl BackendProviderOauthExt for BackendProviderKind {
@@ -19,6 +20,20 @@ impl BackendProviderOauthExt for BackendProviderKind {
             Self::ClaudeCliSubscription => Some(crate::auth::claude::CLAUDE_OAUTH_PROVIDER),
             Self::ClaudeGateway => Some(crate::claude_gateway_login::CLAUDE_GATEWAY_PROVIDER),
             _ => None,
+        }
+    }
+
+    fn canonical_oauth_endpoint(self, endpoint: &str) -> String {
+        use crate::auth::credential::normalize_broker_endpoint;
+        match self {
+            Self::ClaudeCliSubscription => "https://api.anthropic.com".to_owned(),
+            Self::ChatGptCodex => normalize_broker_endpoint(
+                &crate::clients::chatgpt_codex::normalize_endpoint(endpoint),
+            ),
+            Self::XaiGrokOAuth => {
+                normalize_broker_endpoint(&crate::clients::xai_grok::normalize_endpoint(endpoint))
+            }
+            _ => normalize_broker_endpoint(endpoint),
         }
     }
 }

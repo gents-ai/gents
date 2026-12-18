@@ -329,21 +329,17 @@ pub async fn run(
         },
     )
     .await?;
-    let _broker = if frozen.uses_node_oauth() {
-        let broker = oauth_broker::OAuthBrokerServer::start(
-            access.clone(),
-            request.owner.clone(),
-            frozen.broker_allowances(),
-        )
-        .await?;
-        frozen.oauth_broker_file = Some(broker.config_path().to_path_buf());
-        Some(broker)
-    } else {
-        None
-    };
-    clear_cancel(&frozen.run_dir)?;
-    let recorder = DocumentRecorder::new(access);
-    execute_frozen(&frozen, &recorder, executor, registry, cancel, options).await
+    let broker =
+        oauth_broker::BrokerSession::start_for_runs(access, std::slice::from_mut(&mut frozen))
+            .await?;
+    let outcome = async {
+        clear_cancel(&frozen.run_dir)?;
+        let recorder = DocumentRecorder::new(access);
+        execute_frozen(&frozen, &recorder, executor, registry, cancel, options).await
+    }
+    .await;
+    broker.shutdown().await;
+    outcome
 }
 
 pub struct RunLocation<'a> {
@@ -373,21 +369,17 @@ pub async fn resume(
         },
     )
     .await?;
-    let _broker = if frozen.uses_node_oauth() {
-        let broker = oauth_broker::OAuthBrokerServer::start(
-            access.clone(),
-            location.owner.to_owned(),
-            frozen.broker_allowances(),
-        )
-        .await?;
-        frozen.oauth_broker_file = Some(broker.config_path().to_path_buf());
-        Some(broker)
-    } else {
-        None
-    };
-    clear_cancel(&frozen.run_dir)?;
-    let recorder = DocumentRecorder::new(access);
-    execute_frozen(&frozen, &recorder, executor, registry, cancel, options).await
+    let broker =
+        oauth_broker::BrokerSession::start_for_runs(access, std::slice::from_mut(&mut frozen))
+            .await?;
+    let outcome = async {
+        clear_cancel(&frozen.run_dir)?;
+        let recorder = DocumentRecorder::new(access);
+        execute_frozen(&frozen, &recorder, executor, registry, cancel, options).await
+    }
+    .await;
+    broker.shutdown().await;
+    outcome
 }
 
 pub(crate) async fn execute_frozen(

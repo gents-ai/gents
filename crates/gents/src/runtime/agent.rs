@@ -203,7 +203,6 @@ pub(crate) struct DocumentResolveContext {
     pub(crate) tool_ceiling: ToolCeiling,
     pub(crate) backend_health: BackendHealthMap,
     pub(crate) plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
-    pub(crate) has_oauth_broker: bool,
 }
 
 impl DocumentResolveContext {
@@ -218,7 +217,6 @@ impl DocumentResolveContext {
             tool_ceiling,
             backend_health,
             plugins: Arc::default(),
-            has_oauth_broker: false,
         }
     }
 }
@@ -242,7 +240,6 @@ pub struct Gents {
     inference_observations: gents_inference::inference_observation::InferenceObservationRegistry,
     health_checker_options: HealthCheckerOptions,
     backend_prober_options: BackendProberOptions,
-    oauth_broker: Option<gents_inference::auth::credential::OAuthBrokerClient>,
     p2p_intervals: gents_p2p::p2p_reconcile::intervals::P2pIntervals,
     p2p_network_id: String,
     system_log: bool,
@@ -328,20 +325,12 @@ impl Gents {
             plugin_models,
             actor_calls,
         ));
-        let oauth_broker = options
-            .oauth_broker
-            .or_else(|| options.backend_prober_options.oauth_broker.clone());
-        gents_inference::auth::credential::attach_node_oauth_broker(&node, oauth_broker.clone());
-        let mut backend_prober_options = options.backend_prober_options;
-        if backend_prober_options.oauth_broker.is_none() {
-            backend_prober_options.oauth_broker = oauth_broker.clone();
-        }
+        gents_inference::auth::credential::attach_node_oauth_broker(&node, options.oauth_broker);
         let document_runtime_context = DocumentResolveContext {
             identity: identity.clone(),
             tool_ceiling: options.tool_ceiling.clone(),
             backend_health: backend_health.clone(),
             plugins: plugins.clone(),
-            has_oauth_broker: oauth_broker.is_some(),
         };
         let resolved_snapshot =
             resolve_document_runtime_snapshot(&node, &document_runtime_context).await?;
@@ -381,8 +370,7 @@ impl Gents {
                 .with_task_hook_bash_write(options.tool_ceiling.permits_bash_write()),
             inference_observations: Default::default(),
             health_checker_options: options.health_checker_options,
-            backend_prober_options,
-            oauth_broker,
+            backend_prober_options: options.backend_prober_options,
             p2p_intervals: options.p2p_intervals,
             p2p_network_id: options
                 .p2p_network_id

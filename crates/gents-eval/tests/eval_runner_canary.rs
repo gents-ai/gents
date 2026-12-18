@@ -1697,23 +1697,42 @@ async fn allow_node_oauth_runs_dedicated_and_pooled_trials_without_leaking_crede
     .unwrap();
 
     let requests_before_pooled = backend.recorded_requests().len();
+    let pooled_hold = backend.hold(SOLO_MARKER);
     let mut pooled_req = refused_req.clone();
     pooled_req.run_id = "run-oauth-pooled".into();
     pooled_req.cells[0].source = CellSource::Directory(pooled_pack);
-    let pooled_outcome = run(
-        &canary.access,
-        &pooled_req,
-        &executor,
-        &registry,
-        CancellationToken::new(),
-        &RunOptions {
-            allow_node_oauth: true,
-            scope: ScopeSelection::Pooled,
-            ..RunOptions::default()
-        },
-    )
-    .await
-    .unwrap();
+    let pooled_waves_dir = canary.runs_dir().join("_pooled_waves").join("homes");
+    let inspect_live_pooled_home = async {
+        pooled_hold.entered().await;
+        let entries: Vec<_> = std::fs::read_dir(&pooled_waves_dir)
+            .expect("live pooled wave homes directory must exist while pooled trial executes")
+            .collect::<std::io::Result<Vec<_>>>()
+            .unwrap();
+        assert!(
+            !entries.is_empty(),
+            "expected at least one live pooled wave home under {}",
+            pooled_waves_dir.display()
+        );
+        assert_dir_has_no_secret_material(&pooled_waves_dir, &[ACCESS_SENTINEL, REFRESH_SENTINEL]);
+        backend.release(SOLO_MARKER);
+    };
+    let pooled_options = RunOptions {
+        allow_node_oauth: true,
+        scope: ScopeSelection::Pooled,
+        ..RunOptions::default()
+    };
+    let (pooled_outcome, ()) = nuclei::join!(
+        run(
+            &canary.access,
+            &pooled_req,
+            &executor,
+            &registry,
+            CancellationToken::new(),
+            &pooled_options,
+        ),
+        inspect_live_pooled_home,
+    );
+    let pooled_outcome = pooled_outcome.unwrap();
     assert_eq!(
         (pooled_outcome.completed, pooled_outcome.not_evidence),
         (1, 0),

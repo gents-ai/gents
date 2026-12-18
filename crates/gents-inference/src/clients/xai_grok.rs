@@ -10,7 +10,9 @@ use net::http::header::{HeaderMap, HeaderValue};
 
 use crate::auth::credential::{classify_oauth_auth_error, OAuthAuthProblem, XAI_OAUTH_PRODUCT};
 #[cfg(feature = "embedded-node")]
-use crate::auth::credential::{OAuthBrokerClient, OAuthRefreshKind, RuntimeBearer};
+use crate::auth::credential::{OAuthRefreshKind, RuntimeBearer};
+#[cfg(feature = "embedded-node")]
+use crate::backends::provider::BackendProviderOauthExt;
 use gents_loop::provider::http::{self as http_client, Request};
 
 pub const XAI_OAUTH_PROVIDER: &str = "xai-oauth";
@@ -146,30 +148,23 @@ async fn build_authenticated_http(
     node: Arc<EmbeddedNode>,
     node_did: &str,
     account_ref: Option<&str>,
+    endpoint: &str,
     client_version: Option<&str>,
-    oauth_broker: Option<&OAuthBrokerClient>,
 ) -> Result<CapturingXaiGrokOAuthHttpClient> {
-    let provider = XAI_OAUTH_PROVIDER;
-    let bearer = match oauth_broker {
-        Some(broker) => {
-            let account = broker.resolve_account(provider, account_ref).await?;
-            Arc::new(RuntimeBearer::Brokered(broker.bearer_for(&account)))
-        }
-        None => {
-            let (bearer, _credential) = crate::auth::http::bootstrap_oauth_client(
-                node,
-                node_did,
-                provider,
-                OAuthRefreshKind::Xai,
-                XAI_OAUTH_PRODUCT,
-                crate::auth::credential::AccountPick::Reference(account_ref),
-            )
-            .await?;
-            Arc::new(RuntimeBearer::Local(bearer))
-        }
-    };
+    let canonical_endpoint = crate::backends::provider::BackendProviderKind::XaiGrokOAuth
+        .canonical_oauth_endpoint(endpoint);
+    let resolved = crate::auth::http::resolve_runtime_oauth_bearer(
+        &node,
+        node_did,
+        XAI_OAUTH_PROVIDER,
+        &canonical_endpoint,
+        OAuthRefreshKind::Xai,
+        XAI_OAUTH_PRODUCT,
+        account_ref,
+    )
+    .await?;
     Ok(XaiGrokOAuthHttpClient::with_inner(
-        bearer,
+        resolved.bearer,
         crate::rendered_request::RenderedRequestCapturingHttpClient::<
             crate::clients::provider_http::ProviderHttpClient,
         >::default(),
@@ -194,12 +189,11 @@ pub async fn build_responses_client(
     account_ref: Option<&str>,
     endpoint: &str,
     client_version: Option<&str>,
-    oauth_broker: Option<&OAuthBrokerClient>,
 ) -> Result<crate::clients::openai_responses::OpenAiResponsesClient<CapturingXaiGrokOAuthHttpClient>>
 {
     let endpoint = normalize_endpoint(endpoint);
     let http =
-        build_authenticated_http(node, node_did, account_ref, client_version, oauth_broker).await?;
+        build_authenticated_http(node, node_did, account_ref, &endpoint, client_version).await?;
     crate::clients::openai_responses::OpenAiResponsesClient::new(
         "xai-oauth-managed",
         &endpoint,
@@ -217,11 +211,10 @@ pub async fn build_chat_completions_client(
     account_ref: Option<&str>,
     endpoint: &str,
     client_version: Option<&str>,
-    oauth_broker: Option<&OAuthBrokerClient>,
 ) -> Result<crate::clients::openai_chat::OpenAiChatClient<CapturingXaiGrokOAuthHttpClient>> {
     let endpoint = normalize_endpoint(endpoint);
     let http =
-        build_authenticated_http(node, node_did, account_ref, client_version, oauth_broker).await?;
+        build_authenticated_http(node, node_did, account_ref, &endpoint, client_version).await?;
     crate::clients::openai_chat::OpenAiChatClient::new("xai-oauth-managed", &endpoint, http)
         .context("building Grok OAuth Chat Completions client")
 }

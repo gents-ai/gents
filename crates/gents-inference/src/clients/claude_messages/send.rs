@@ -400,7 +400,7 @@ where
             }
             Err(error) => return Err(CompletionError::from(error).into()),
         };
-        bearer.invalidate().await;
+        bearer.invalidate_token(&token).await;
         if !replayable || !replay.may_resend() {
             return Err(failure);
         }

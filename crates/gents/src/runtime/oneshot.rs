@@ -84,7 +84,6 @@ pub async fn run_openai_oneshot_with_tools_admitted(
         agent,
         &api_key,
         crate::runtime::startup_readiness::StartupReadinessOptions::default().build_timeout,
-        None,
     )
     .await?;
     let provider_family = Some(client.provider_family().to_owned());

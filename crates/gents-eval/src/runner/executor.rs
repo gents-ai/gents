@@ -117,7 +117,7 @@ pub struct TrialSpec {
     pub inference_slots: Vec<String>,
     pub stages: Vec<StageSpec>,
     pub trial_dir: PathBuf,
-    #[serde(default)]
+    #[serde(skip)]
     pub oauth_broker_file: Option<PathBuf>,
     pub script_key: Option<ScriptKey>,
     #[serde(skip)]

@@ -61,6 +61,7 @@ pub(crate) fn node_oauth_freeze_decision(
 pub(crate) struct NodeOauthUsage {
     pub(crate) backend_id: String,
     pub(crate) provider_kind: gents_loop::backend_provider::BackendProviderKind,
+    pub(crate) endpoint: String,
     pub(crate) auth: BackendAuth,
     pub(crate) account_count: usize,
 }
@@ -69,21 +70,23 @@ impl NodeOauthUsage {
     pub(crate) fn broker_allowance(
         &self,
     ) -> Option<gents_inference::auth::credential::BrokerAllowance> {
-        let provider = self.provider_kind.oauth_provider()?.to_owned();
+        let provider = self.provider_kind.oauth_provider()?;
         match &self.auth {
             BackendAuth::NodeOAuth { account_ref } => {
-                Some(gents_inference::auth::credential::BrokerAllowance {
+                Some(gents_inference::auth::credential::BrokerAllowance::new(
                     provider,
-                    account_ref: account_ref.clone(),
-                    is_pool: false,
-                })
+                    &self.endpoint,
+                    account_ref.clone(),
+                    false,
+                ))
             }
             BackendAuth::NodeOAuthPool { .. } => {
-                Some(gents_inference::auth::credential::BrokerAllowance {
+                Some(gents_inference::auth::credential::BrokerAllowance::new(
                     provider,
-                    account_ref: None,
-                    is_pool: true,
-                })
+                    &self.endpoint,
+                    None,
+                    true,
+                ))
             }
             _ => None,
         }
@@ -273,6 +276,9 @@ pub(super) async fn inference_binding(
         NodeOauthFreezeDecision::AllowWithBrokeredOauth => Some(NodeOauthUsage {
             backend_id: backend.backend_id.clone(),
             provider_kind: backend.provider_kind,
+            endpoint: backend
+                .provider_kind
+                .canonical_oauth_endpoint(&backend.endpoint),
             auth: backend.auth.clone(),
             account_count,
         }),

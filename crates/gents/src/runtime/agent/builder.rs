@@ -287,7 +287,6 @@ impl GentsBuilder {
             health_checker_options: self.health_checker_options,
             backend_prober_options:
                 gents_inference::backends::health::BackendProberOptions::default(),
-            oauth_broker: None,
             p2p_intervals: Default::default(),
             p2p_network_id: gents_p2p::p2p_reconcile::DEFAULT_NETWORK_ID.to_owned(),
             system_log: false,

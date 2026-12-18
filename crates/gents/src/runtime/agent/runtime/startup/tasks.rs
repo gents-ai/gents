@@ -68,7 +68,6 @@ pub(super) fn runtime_context(
         job_driver,
         enrollment_authority: enrollment_handle.clone(),
         active_snapshots: Default::default(),
-        oauth_broker: agent.oauth_broker.clone(),
     };
     runtime
 }

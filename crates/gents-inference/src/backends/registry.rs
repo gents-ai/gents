@@ -956,15 +956,10 @@ fn discover_runtime_backend_models_boxed<'a>(
                 node: node.clone(),
                 node_did: &backend.node_did,
             };
-            let broker = crate::auth::credential::node_oauth_broker(node);
             Some(
-                crate::backends::health::oauth::oauth_credential_for_probe(
-                    &context,
-                    backend,
-                    broker.as_ref(),
-                )
-                .await
-                .map_err(|_| anyhow::anyhow!("subscription credential is unavailable"))?,
+                crate::backends::health::oauth::oauth_credential_for_probe(&context, backend)
+                    .await
+                    .map_err(|_| anyhow::anyhow!("subscription credential is unavailable"))?,
             )
         } else {
             None

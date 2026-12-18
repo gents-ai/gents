@@ -22,9 +22,10 @@ use gents_loop::provider_limit::{mark_account_rotated, ProviderLimitHeaders};
 
 use crate::auth::claude::{CLAUDE_OAUTH_PRODUCT, CLAUDE_OAUTH_PROVIDER};
 use crate::auth::credential::{
-    BearerSource, BrokeredAccount, DbCredentialBearer, OAuthBrokerClient, OAuthCredential,
+    node_oauth_broker, BearerSource, BrokeredAccount, OAuthBrokerClient, OAuthCredential,
     OAuthRefreshKind, RuntimeBearer,
 };
+use crate::backends::provider::BackendProviderOauthExt;
 use crate::clients::claude_messages::{
     non_success_message, open_messages_at, ClaudeRoute, MessagesAccount, MESSAGES_URI,
 };
@@ -138,7 +139,7 @@ pub(crate) struct Rotation {
     pub(crate) credential_ids: Arc<[String]>,
 }
 
-pub struct ClaudeSubscriptionClient<S = DbCredentialBearer>
+pub struct ClaudeSubscriptionClient<S = RuntimeBearer>
 where
     S: BearerSource,
 {
@@ -148,6 +149,15 @@ where
     pub(crate) rotation: Option<Rotation>,
     /// Where the requests go; the first-party API unless the backend is a Claude platform.
     pub(crate) route: ClaudeRoute,
+}
+
+impl<S> ClaudeSubscriptionClient<S>
+where
+    S: BearerSource,
+{
+    pub fn account_count(&self) -> usize {
+        self.accounts.len()
+    }
 }
 
 impl<S> Clone for ClaudeSubscriptionClient<S>
@@ -179,16 +189,30 @@ impl ClaudeSubscriptionClient<RuntimeBearer> {
         node: Arc<EmbeddedNode>,
         node_did: &str,
         account_ref: Option<&str>,
-        oauth_broker: Option<&OAuthBrokerClient>,
     ) -> Result<Self> {
-        let account = match oauth_broker {
-            Some(broker) => {
-                let resolved = broker
-                    .resolve_account(CLAUDE_OAUTH_PROVIDER, account_ref)
-                    .await?;
-                Self::brokered_account(&cache, &node, node_did, broker, resolved)
-            }
-            None => Self::bootstrap_account(&cache, &node, node_did, account_ref).await?,
+        let canonical_endpoint =
+            crate::backends::provider::BackendProviderKind::ClaudeCliSubscription
+                .canonical_oauth_endpoint("");
+        let resolved = crate::auth::http::resolve_runtime_oauth_bearer(
+            &node,
+            node_did,
+            CLAUDE_OAUTH_PROVIDER,
+            &canonical_endpoint,
+            OAuthRefreshKind::Claude,
+            CLAUDE_OAUTH_PRODUCT,
+            account_ref,
+        )
+        .await?;
+        let identity = AccountIdentity::of_subscription(
+            &resolved.owner_node_did,
+            &resolved.credential_id,
+            resolved.provider_account_key.as_deref(),
+        );
+        let account = ClaudeAccount {
+            credential_id: resolved.credential_id,
+            identity,
+            bearer: resolved.bearer,
+            usage: Some(UsageReporter::new(cache, node, resolved.usage)),
         };
         Ok(Self {
             accounts: Arc::from([account]),
@@ -203,59 +227,78 @@ impl ClaudeSubscriptionClient<RuntimeBearer> {
         node: Arc<EmbeddedNode>,
         node_did: &str,
         allow_overage: bool,
-        oauth_broker: Option<&OAuthBrokerClient>,
     ) -> Result<Self> {
-        let accounts = if let Some(broker) = oauth_broker {
-            let resolved = broker.resolve_pool(CLAUDE_OAUTH_PROVIDER).await?;
+        if let Some(broker) = node_oauth_broker(&node) {
+            let canonical_endpoint =
+                crate::backends::provider::BackendProviderKind::ClaudeCliSubscription
+                    .canonical_oauth_endpoint("");
+            let resolved = broker
+                .resolve_pool(CLAUDE_OAUTH_PROVIDER, &canonical_endpoint)
+                .await?;
             anyhow::ensure!(
                 !resolved.is_empty(),
                 "no enabled Claude account on the launching node"
             );
-            resolved
+            let accounts: Vec<_> = resolved
                 .into_iter()
-                .map(|account| Self::brokered_account(&cache, &node, node_did, broker, account))
-                .collect::<Vec<_>>()
-        } else {
-            let access = gents_store::config_client::ConfigAccess::local(node.clone());
-            let rows = crate::auth::credential::resolve_oauth_pool(
-                &access,
-                node_did,
-                CLAUDE_OAUTH_PROVIDER,
-            )
-            .await?;
-            if rows.is_empty() {
-                anyhow::bail!(
-                    "no enabled Claude account on this node; sign in with `gents accounts login claude`"
-                );
-            }
-            // One concurrent bootstrap per account; an account whose sign-in cannot be
-            // loaded or refreshed leaves the pool instead of taking the others down.
-            let booted = futures::future::join_all(rows.iter().map(|row| {
-                Self::bootstrap_account(&cache, &node, node_did, row.account_ref.as_deref())
-            }))
-            .await;
-            let mut accounts = Vec::with_capacity(rows.len());
-            let mut first_error = None;
-            for (row, result) in rows.iter().zip(booted) {
-                match result {
-                    Ok(account) => accounts.push(account),
-                    Err(error) => {
-                        tracing::warn!(
-                            credential_id = %row.credential_id,
-                            error = %gents_protocol::failure_text::BoundedErrorChain(error.as_ref()),
-                            "Claude account left the rotation pool: its sign-in could not be loaded"
-                        );
-                        first_error.get_or_insert(error);
-                    }
+                .map(|account| {
+                    Self::brokered_account(
+                        &cache,
+                        &node,
+                        node_did,
+                        &broker,
+                        &canonical_endpoint,
+                        account,
+                    )
+                })
+                .collect();
+            let credential_ids: Arc<[String]> =
+                accounts.iter().map(|a| a.credential_id.clone()).collect();
+            return Ok(Self {
+                accounts: accounts.into(),
+                rotation: Some(Rotation {
+                    policy: gents_claude::rotation::Policy { allow_overage },
+                    cache,
+                    credential_ids,
+                }),
+                route: ClaudeRoute::first_party(MESSAGES_URI),
+            });
+        }
+        let access = gents_store::config_client::ConfigAccess::local(node.clone());
+        let rows =
+            crate::auth::credential::resolve_oauth_pool(&access, node_did, CLAUDE_OAUTH_PROVIDER)
+                .await?;
+        if rows.is_empty() {
+            anyhow::bail!(
+                "no enabled Claude account on this node; sign in with `gents accounts login claude`"
+            );
+        }
+        // One concurrent bootstrap per account; an account whose sign-in cannot be
+        // loaded or refreshed leaves the pool instead of taking the others down.
+        let booted = futures::future::join_all(rows.iter().map(|row| {
+            Self::bootstrap_account(&cache, &node, node_did, row.account_ref.as_deref())
+        }))
+        .await;
+        let mut accounts = Vec::with_capacity(rows.len());
+        let mut first_error = None;
+        for (row, result) in rows.iter().zip(booted) {
+            match result {
+                Ok(account) => accounts.push(account),
+                Err(error) => {
+                    tracing::warn!(
+                        credential_id = %row.credential_id,
+                        error = %gents_protocol::failure_text::BoundedErrorChain(error.as_ref()),
+                        "Claude account left the rotation pool: its sign-in could not be loaded"
+                    );
+                    first_error.get_or_insert(error);
                 }
             }
-            if accounts.is_empty() {
-                return Err(first_error
-                    .unwrap_or_else(|| anyhow::anyhow!("no Claude account could be loaded"))
-                    .context("no Claude account of this node could be loaded; sign in again with `gents accounts login claude`"));
-            }
-            accounts
-        };
+        }
+        if accounts.is_empty() {
+            return Err(first_error
+                .unwrap_or_else(|| anyhow::anyhow!("no Claude account could be loaded"))
+                .context("no Claude account of this node could be loaded; sign in again with `gents accounts login claude`"));
+        }
         let credential_ids: Arc<[String]> =
             accounts.iter().map(|a| a.credential_id.clone()).collect();
         Ok(Self {
@@ -274,12 +317,15 @@ impl ClaudeSubscriptionClient<RuntimeBearer> {
         node: &Arc<EmbeddedNode>,
         node_did: &str,
         broker: &OAuthBrokerClient,
+        canonical_endpoint: &str,
         account: crate::auth::credential::BrokeredAccount,
     ) -> ClaudeAccount<RuntimeBearer> {
         ClaudeAccount {
             credential_id: account.credential_id.clone(),
             identity: AccountIdentity::of_brokered(&account),
-            bearer: Arc::new(RuntimeBearer::Brokered(broker.bearer_for(&account))),
+            bearer: Arc::new(RuntimeBearer::Brokered(
+                broker.bearer_for(&account, canonical_endpoint),
+            )),
             usage: Some(UsageReporter::new(
                 cache.clone(),
                 node.clone(),
@@ -369,7 +415,7 @@ where
     }
 }
 
-pub struct ClaudeSubscriptionModel<S = DbCredentialBearer>
+pub struct ClaudeSubscriptionModel<S = RuntimeBearer>
 where
     S: BearerSource,
 {
@@ -672,6 +718,14 @@ impl BearerSource for ApiKeyBearer {
             StaticCredential::Key(_) => {}
             StaticCredential::Google(source) => source.invalidate(),
             StaticCredential::Account(bearer) => bearer.invalidate().await,
+        }
+    }
+
+    async fn invalidate_token(&self, rejected_token: &str) {
+        match &self.0 {
+            StaticCredential::Key(_) => {}
+            StaticCredential::Google(source) => source.invalidate(),
+            StaticCredential::Account(bearer) => bearer.invalidate_token(rejected_token).await,
         }
     }
 

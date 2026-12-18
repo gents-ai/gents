@@ -12,12 +12,30 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "embedded-node")]
 use super::{
-    resolve_oauth_credential, resolve_oauth_pool, AccountPick, DbCredentialBearer, OAuthCredential,
-    OAuthCredentialError, OAuthProduct, OAuthRefreshKind, CHATGPT_OAUTH_PRODUCT, XAI_OAUTH_PRODUCT,
+    resolve_oauth_credential, resolve_oauth_pool, AccountPick, DbCredentialBearer,
+    OAuthAuthProblem, OAuthCredential, OAuthCredentialError, OAuthProduct, OAuthRefreshKind,
+    CHATGPT_OAUTH_PRODUCT, XAI_OAUTH_PRODUCT,
 };
 use super::{token_is_fresh, BearerSource};
 
 const BROKER_HTTP_TIMEOUT: Duration = Duration::from_secs(45);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrokerErrorKind {
+    Forbidden,
+    Missing,
+    Expired,
+    NotEntitled,
+    TransientRefreshFailed,
+    Internal,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BrokerErrorBody {
+    pub kind: BrokerErrorKind,
+    pub message: String,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum OAuthBrokerError {
@@ -42,15 +60,11 @@ pub enum OAuthBrokerError {
     },
     #[error("OAuth broker {path} rejected bearer authentication")]
     Unauthorized { path: String },
-    #[error("OAuth broker {path} refused out-of-scope credential request: {detail}")]
-    Forbidden { path: String, detail: String },
-    #[error("OAuth broker {path} has no available credential: {detail}")]
-    CredentialsUnavailable { path: String, detail: String },
-    #[error("OAuth broker {path} returned HTTP {status}: {detail}")]
-    ServerError {
+    #[error("OAuth broker {path} rejected request ({kind:?}): {message}")]
+    Rejected {
         path: String,
-        status: u16,
-        detail: String,
+        kind: BrokerErrorKind,
+        message: String,
     },
     #[error("decoding OAuth broker response from {path}: {source}")]
     Decode {
@@ -60,48 +74,88 @@ pub enum OAuthBrokerError {
     },
 }
 
-impl OAuthBrokerError {
-    pub fn in_chain(error: &anyhow::Error) -> Option<&Self> {
-        gents_protocol::error_chain::find_map_source(error.as_ref(), |err| {
-            err.downcast_ref::<Self>()
-        })
-    }
+#[cfg(feature = "embedded-node")]
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct OAuthBrokerServiceError {
+    pub kind: BrokerErrorKind,
+    pub message: String,
 }
 
 #[cfg(feature = "embedded-node")]
-#[derive(Debug, thiserror::Error)]
-pub enum OAuthBrokerServiceError {
-    #[error("{0}")]
-    Forbidden(String),
-    #[error("{0}")]
-    CredentialsUnavailable(String),
-    #[error(fmt = gents_protocol::error_chain::held)]
-    Internal(#[from] anyhow::Error),
+impl OAuthBrokerServiceError {
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self {
+            kind: BrokerErrorKind::Forbidden,
+            message: message.into(),
+        }
+    }
+
+    pub fn missing(message: impl Into<String>) -> Self {
+        Self {
+            kind: BrokerErrorKind::Missing,
+            message: message.into(),
+        }
+    }
+
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self {
+            kind: BrokerErrorKind::Internal,
+            message: message.into(),
+        }
+    }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+pub fn normalize_broker_endpoint(endpoint: &str) -> String {
+    let trimmed = endpoint.trim().trim_end_matches('/');
+    match url::Url::parse(trimmed) {
+        Ok(parsed) => parsed.as_str().trim_end_matches('/').to_owned(),
+        Err(_) => trimmed.to_owned(),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BrokerAllowance {
     pub provider: String,
+    pub endpoint: String,
     pub account_ref: Option<String>,
     pub is_pool: bool,
 }
 
 impl BrokerAllowance {
-    fn allows_resolve(&self, provider: &str, account_ref: Option<&str>) -> bool {
-        self.provider == provider && (self.is_pool || self.account_ref.as_deref() == account_ref)
+    pub fn new(
+        provider: impl Into<String>,
+        endpoint: &str,
+        account_ref: Option<String>,
+        is_pool: bool,
+    ) -> Self {
+        Self {
+            provider: provider.into(),
+            endpoint: normalize_broker_endpoint(endpoint),
+            account_ref,
+            is_pool,
+        }
     }
 
-    fn allows_pool(&self, provider: &str) -> bool {
-        self.provider == provider && self.is_pool
+    fn matches_endpoint(&self, endpoint: &str) -> bool {
+        self.endpoint == normalize_broker_endpoint(endpoint)
+    }
+
+    fn allows_resolve(&self, provider: &str, endpoint: &str, account_ref: Option<&str>) -> bool {
+        self.provider == provider
+            && self.matches_endpoint(endpoint)
+            && (self.is_pool || self.account_ref.as_deref() == account_ref)
+    }
+
+    fn allows_pool(&self, provider: &str, endpoint: &str) -> bool {
+        self.provider == provider && self.matches_endpoint(endpoint) && self.is_pool
     }
 
     #[cfg(feature = "embedded-node")]
-    fn allows_credential(&self, credential: &OAuthCredential) -> bool {
+    fn allows_credential(&self, credential: &OAuthCredential, endpoint: &str) -> bool {
         self.provider == credential.provider
-            && (self.is_pool
-                || self.account_ref.is_none()
-                || self.account_ref.as_deref() == credential.account_ref.as_deref()
-                || self.account_ref.as_deref() == Some(credential.credential_id.as_str()))
+            && self.matches_endpoint(endpoint)
+            && (self.is_pool || self.account_ref.as_deref() == credential.account_ref.as_deref())
     }
 }
 
@@ -129,9 +183,7 @@ pub struct BrokeredAccount {
     pub access_token_expires_at: DateTime<Utc>,
     pub account_id: Option<String>,
     pub is_fedramp: bool,
-    pub account_ref: Option<String>,
     pub provider_account_key: Option<String>,
-    pub label: Option<String>,
 }
 
 impl fmt::Debug for BrokeredAccount {
@@ -144,9 +196,7 @@ impl fmt::Debug for BrokeredAccount {
             .field("access_token_expires_at", &self.access_token_expires_at)
             .field("account_id", &self.account_id)
             .field("is_fedramp", &self.is_fedramp)
-            .field("account_ref", &self.account_ref)
             .field("provider_account_key", &self.provider_account_key)
-            .field("label", &self.label)
             .finish()
     }
 }
@@ -162,9 +212,7 @@ impl BrokeredAccount {
             access_token_expires_at: credential.access_token_expires_at,
             account_id: credential.account_id.clone(),
             is_fedramp: credential.is_fedramp,
-            account_ref: credential.account_ref.clone(),
             provider_account_key: credential.provider_account_key.clone(),
-            label: credential.label.clone(),
         }
     }
 }
@@ -172,19 +220,21 @@ impl BrokeredAccount {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BrokerResolveRequest {
     pub provider: String,
+    pub endpoint: String,
     pub account_ref: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BrokerPoolRequest {
     pub provider: String,
+    pub endpoint: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct BrokerTokenRequest {
     pub provider: String,
+    pub endpoint: String,
     pub credential_id: String,
-    pub force_refresh: bool,
     #[serde(default)]
     pub rejected_token: Option<String>,
 }
@@ -193,8 +243,8 @@ impl fmt::Debug for BrokerTokenRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BrokerTokenRequest")
             .field("provider", &self.provider)
+            .field("endpoint", &self.endpoint)
             .field("credential_id", &self.credential_id)
-            .field("force_refresh", &self.force_refresh)
             .field(
                 "rejected_token",
                 &self.rejected_token.as_ref().map(|_| "[REDACTED]"),
@@ -322,26 +372,29 @@ impl OAuthBrokerClient {
                 source,
             })?;
         if !status.is_success() {
-            let detail = text.trim().to_owned();
-            return Err(match status {
-                http::StatusCode::UNAUTHORIZED => OAuthBrokerError::Unauthorized {
+            if status == http::StatusCode::UNAUTHORIZED {
+                return Err(OAuthBrokerError::Unauthorized {
                     path: path.to_owned(),
-                },
-                http::StatusCode::FORBIDDEN => OAuthBrokerError::Forbidden {
+                });
+            }
+            if let Ok(parsed) = serde_json::from_str::<BrokerErrorBody>(&text) {
+                return Err(OAuthBrokerError::Rejected {
                     path: path.to_owned(),
-                    detail,
-                },
-                http::StatusCode::NOT_FOUND | http::StatusCode::PRECONDITION_FAILED => {
-                    OAuthBrokerError::CredentialsUnavailable {
-                        path: path.to_owned(),
-                        detail,
-                    }
-                }
-                _ => OAuthBrokerError::ServerError {
-                    path: path.to_owned(),
-                    status: status.as_u16(),
-                    detail,
-                },
+                    kind: parsed.kind,
+                    message: parsed.message,
+                });
+            }
+            let kind = match status {
+                http::StatusCode::FORBIDDEN => BrokerErrorKind::Forbidden,
+                http::StatusCode::NOT_FOUND => BrokerErrorKind::Missing,
+                http::StatusCode::PRECONDITION_FAILED => BrokerErrorKind::Expired,
+                http::StatusCode::SERVICE_UNAVAILABLE => BrokerErrorKind::TransientRefreshFailed,
+                _ => BrokerErrorKind::Internal,
+            };
+            return Err(OAuthBrokerError::Rejected {
+                path: path.to_owned(),
+                kind,
+                message: format!("HTTP {}", status.as_u16()),
             });
         }
         serde_json::from_str(&text).map_err(|source| OAuthBrokerError::Decode {
@@ -353,12 +406,14 @@ impl OAuthBrokerClient {
     pub async fn resolve_account(
         &self,
         provider: &str,
+        endpoint: &str,
         account_ref: Option<&str>,
     ) -> std::result::Result<BrokeredAccount, OAuthBrokerError> {
         self.post_json(
             "/v1/resolve",
             &BrokerResolveRequest {
                 provider: provider.to_owned(),
+                endpoint: normalize_broker_endpoint(endpoint),
                 account_ref: account_ref.map(str::to_owned),
             },
         )
@@ -368,11 +423,13 @@ impl OAuthBrokerClient {
     pub async fn resolve_pool(
         &self,
         provider: &str,
+        endpoint: &str,
     ) -> std::result::Result<Vec<BrokeredAccount>, OAuthBrokerError> {
         self.post_json(
             "/v1/pool",
             &BrokerPoolRequest {
                 provider: provider.to_owned(),
+                endpoint: normalize_broker_endpoint(endpoint),
             },
         )
         .await
@@ -381,24 +438,32 @@ impl OAuthBrokerClient {
     pub async fn fetch_token(
         &self,
         provider: &str,
+        endpoint: &str,
         credential_id: &str,
-        force_refresh: bool,
         rejected_token: Option<&str>,
     ) -> std::result::Result<BrokerTokenResponse, OAuthBrokerError> {
         self.post_json(
             "/v1/token",
             &BrokerTokenRequest {
                 provider: provider.to_owned(),
+                endpoint: normalize_broker_endpoint(endpoint),
                 credential_id: credential_id.to_owned(),
-                force_refresh,
                 rejected_token: rejected_token.map(str::to_owned),
             },
         )
         .await
     }
 
-    pub fn bearer_for(&self, account: &BrokeredAccount) -> Arc<BrokeredCredentialBearer> {
-        Arc::new(BrokeredCredentialBearer::new(self.clone(), account))
+    pub fn bearer_for(
+        &self,
+        account: &BrokeredAccount,
+        endpoint: &str,
+    ) -> Arc<BrokeredCredentialBearer> {
+        Arc::new(BrokeredCredentialBearer::new(
+            self.clone(),
+            account,
+            normalize_broker_endpoint(endpoint),
+        ))
     }
 }
 
@@ -435,15 +500,17 @@ struct BrokeredCache {
 pub struct BrokeredCredentialBearer {
     client: OAuthBrokerClient,
     provider: String,
+    endpoint: String,
     credential_id: String,
     cache: Mutex<BrokeredCache>,
 }
 
 impl BrokeredCredentialBearer {
-    pub fn new(client: OAuthBrokerClient, account: &BrokeredAccount) -> Self {
+    pub fn new(client: OAuthBrokerClient, account: &BrokeredAccount, endpoint: String) -> Self {
         Self {
             client,
             provider: account.provider.clone(),
+            endpoint,
             credential_id: account.credential_id.clone(),
             cache: Mutex::new(BrokeredCache {
                 access_token: account.access_token.clone(),
@@ -463,7 +530,12 @@ impl BearerSource for BrokeredCredentialBearer {
         let rejected = guard.rejected_token.as_deref();
         let refreshed = self
             .client
-            .fetch_token(&self.provider, &self.credential_id, false, rejected)
+            .fetch_token(
+                &self.provider,
+                &self.endpoint,
+                &self.credential_id,
+                rejected,
+            )
             .await?;
         guard.access_token = refreshed.access_token.clone();
         guard.expires_at = refreshed.access_token_expires_at;
@@ -474,6 +546,13 @@ impl BearerSource for BrokeredCredentialBearer {
     async fn invalidate(&self) {
         let mut guard = self.cache.lock().await;
         guard.rejected_token = Some(guard.access_token.clone());
+    }
+
+    async fn invalidate_token(&self, rejected_token: &str) {
+        let mut guard = self.cache.lock().await;
+        if guard.access_token == rejected_token {
+            guard.rejected_token = Some(rejected_token.to_owned());
+        }
     }
 }
 
@@ -511,6 +590,14 @@ impl BearerSource for RuntimeBearer {
             Self::Brokered(bearer) => bearer.invalidate().await,
         }
     }
+
+    async fn invalidate_token(&self, rejected_token: &str) {
+        match self {
+            #[cfg(feature = "embedded-node")]
+            Self::Local(bearer) => bearer.invalidate_token(rejected_token).await,
+            Self::Brokered(bearer) => bearer.invalidate_token(rejected_token).await,
+        }
+    }
 }
 
 #[cfg(feature = "embedded-node")]
@@ -532,7 +619,7 @@ fn provider_refresh_spec(
             crate::claude_gateway_login::CLAUDE_GATEWAY_PRODUCT,
         ))
     } else {
-        Err(OAuthBrokerServiceError::Forbidden(format!(
+        Err(OAuthBrokerServiceError::forbidden(format!(
             "unsupported OAuth broker provider {provider:?}"
         )))
     }
@@ -542,18 +629,48 @@ fn provider_refresh_spec(
 fn map_credential_error(error: OAuthCredentialError) -> OAuthBrokerServiceError {
     match error {
         OAuthCredentialError::Auth(auth) => {
-            OAuthBrokerServiceError::CredentialsUnavailable(auth.to_string())
+            let (kind, message) = match auth.problem {
+                OAuthAuthProblem::Missing => (
+                    BrokerErrorKind::Missing,
+                    "enabled OAuth credential is missing on the launching home",
+                ),
+                OAuthAuthProblem::Expired => (
+                    BrokerErrorKind::Expired,
+                    "OAuth credential is expired or revoked on the launching home",
+                ),
+                OAuthAuthProblem::NotEntitled | OAuthAuthProblem::WrongMode { .. } => (
+                    BrokerErrorKind::NotEntitled,
+                    "OAuth credential is disabled or not entitled on the launching home",
+                ),
+                OAuthAuthProblem::Other(_) => (
+                    BrokerErrorKind::TransientRefreshFailed,
+                    "OAuth token refresh failed transiently on the launching home",
+                ),
+            };
+            tracing::warn!(kind = ?kind, detail = %auth.message, "OAuth broker credential error");
+            OAuthBrokerServiceError {
+                kind,
+                message: message.to_owned(),
+            }
         }
-        OAuthCredentialError::Other(other) => OAuthBrokerServiceError::Internal(other),
+        OAuthCredentialError::Other(other) => {
+            tracing::warn!(error = %other, "OAuth broker internal credential error");
+            OAuthBrokerServiceError::internal("OAuth broker failed to read launching home store")
+        }
     }
+}
+
+#[cfg(feature = "embedded-node")]
+#[derive(Default)]
+pub struct BrokerRefreshPool {
+    bearers: Mutex<RapidHashMap<String, Arc<DbCredentialBearer>>>,
 }
 
 #[cfg(feature = "embedded-node")]
 pub struct OAuthBrokerService {
     access: gents_store::config_client::ConfigAccess,
     node_did: String,
-    allowed: Vec<BrokerAllowance>,
-    bearers: Mutex<RapidHashMap<String, Arc<DbCredentialBearer>>>,
+    bearers: Arc<BrokerRefreshPool>,
 }
 
 #[cfg(feature = "embedded-node")]
@@ -561,13 +678,12 @@ impl OAuthBrokerService {
     pub fn new(
         access: gents_store::config_client::ConfigAccess,
         node_did: String,
-        allowed: Vec<BrokerAllowance>,
+        bearers: Arc<BrokerRefreshPool>,
     ) -> Self {
         Self {
             access,
             node_did,
-            allowed,
-            bearers: Mutex::new(RapidHashMap::default()),
+            bearers,
         }
     }
 
@@ -576,7 +692,7 @@ impl OAuthBrokerService {
         credential: &OAuthCredential,
     ) -> std::result::Result<Arc<DbCredentialBearer>, OAuthBrokerServiceError> {
         let (refresh_kind, product) = provider_refresh_spec(&credential.provider)?;
-        let mut map = self.bearers.lock().await;
+        let mut map = self.bearers.bearers.lock().await;
         if let Some(existing) = map.get(&credential.credential_id) {
             let bearer = existing.clone();
             drop(map);
@@ -604,17 +720,15 @@ impl OAuthBrokerService {
 
     pub async fn resolve_account(
         &self,
+        allowed: &[BrokerAllowance],
         req: &BrokerResolveRequest,
     ) -> std::result::Result<BrokeredAccount, OAuthBrokerServiceError> {
-        if !self
-            .allowed
-            .iter()
-            .any(|rule| rule.allows_resolve(&req.provider, req.account_ref.as_deref()))
-        {
-            return Err(OAuthBrokerServiceError::Forbidden(format!(
-                "provider {:?} account_ref {:?} is not authorized for this eval run",
-                req.provider, req.account_ref
-            )));
+        if !allowed.iter().any(|rule| {
+            rule.allows_resolve(&req.provider, &req.endpoint, req.account_ref.as_deref())
+        }) {
+            return Err(OAuthBrokerServiceError::forbidden(
+                "OAuth account or destination is not authorized for this eval scope",
+            ));
         }
         let credential = resolve_oauth_credential(
             &self.access,
@@ -622,16 +736,17 @@ impl OAuthBrokerService {
             &req.provider,
             AccountPick::Reference(req.account_ref.as_deref()),
         )
-        .await?
+        .await
+        .map_err(|error| {
+            tracing::warn!(provider = %req.provider, %error, "OAuth broker store read failed");
+            OAuthBrokerServiceError::internal("OAuth broker failed to read launching home store")
+        })?
         .ok_or_else(|| {
-            OAuthBrokerServiceError::CredentialsUnavailable(format!(
-                "no enabled OAuth credential for provider {} on launching node {}",
-                req.provider, self.node_did
-            ))
+            OAuthBrokerServiceError::missing("no enabled OAuth credential on launching home")
         })?;
         let bearer = self.bearer_for(&credential).await?;
         let (current, token) = bearer
-            .current_credential_and_token_for_broker(None, false)
+            .current_credential_and_token_for_broker(None)
             .await
             .map_err(map_credential_error)?;
         Ok(BrokeredAccount::from_credential(&current, token))
@@ -639,53 +754,50 @@ impl OAuthBrokerService {
 
     pub async fn resolve_pool(
         &self,
+        allowed: &[BrokerAllowance],
         req: &BrokerPoolRequest,
     ) -> std::result::Result<Vec<BrokeredAccount>, OAuthBrokerServiceError> {
-        if !self
-            .allowed
+        if !allowed
             .iter()
-            .any(|rule| rule.allows_pool(&req.provider))
+            .any(|rule| rule.allows_pool(&req.provider, &req.endpoint))
         {
-            return Err(OAuthBrokerServiceError::Forbidden(format!(
-                "provider {:?} pool is not authorized for this eval run",
-                req.provider
-            )));
+            return Err(OAuthBrokerServiceError::forbidden(
+                "OAuth pool or destination is not authorized for this eval scope",
+            ));
         }
-        let credentials = resolve_oauth_pool(&self.access, &self.node_did, &req.provider).await?;
+        let credentials = resolve_oauth_pool(&self.access, &self.node_did, &req.provider)
+            .await
+            .map_err(|error| {
+                tracing::warn!(provider = %req.provider, %error, "OAuth broker pool read failed");
+                OAuthBrokerServiceError::internal(
+                    "OAuth broker failed to read launching home store",
+                )
+            })?;
         if credentials.is_empty() {
-            return Err(OAuthBrokerServiceError::CredentialsUnavailable(format!(
-                "no enabled OAuth credentials for provider {} on launching node {}",
-                req.provider, self.node_did
-            )));
+            return Err(OAuthBrokerServiceError::missing(
+                "no enabled OAuth pool credentials on launching home",
+            ));
         }
+        let resolved = futures::future::join_all(credentials.iter().map(|credential| async move {
+            let bearer = self.bearer_for(credential).await?;
+            let (current, token) = bearer
+                .current_credential_and_token_for_broker(None)
+                .await
+                .map_err(map_credential_error)?;
+            Ok::<_, OAuthBrokerServiceError>(BrokeredAccount::from_credential(&current, token))
+        }))
+        .await;
         let mut accounts = Vec::with_capacity(credentials.len());
         let mut first_error = None;
-        for credential in &credentials {
-            match self.bearer_for(credential).await {
-                Ok(bearer) => match bearer
-                    .current_credential_and_token_for_broker(None, false)
-                    .await
-                    .map_err(map_credential_error)
-                {
-                    Ok((current, token)) => {
-                        accounts.push(BrokeredAccount::from_credential(&current, token));
-                    }
-                    Err(error) => {
-                        tracing::warn!(
-                            provider = %req.provider,
-                            credential_id = %credential.credential_id,
-                            %error,
-                            "skipping unavailable OAuth pool account during broker resolution"
-                        );
-                        first_error.get_or_insert(error);
-                    }
-                },
+        for (credential, result) in credentials.iter().zip(resolved) {
+            match result {
+                Ok(account) => accounts.push(account),
                 Err(error) => {
                     tracing::warn!(
                         provider = %req.provider,
                         credential_id = %credential.credential_id,
-                        %error,
-                        "skipping unsupported OAuth pool account during broker resolution"
+                        kind = ?error.kind,
+                        "skipping unavailable OAuth pool account during broker resolution"
                     );
                     first_error.get_or_insert(error);
                 }
@@ -693,10 +805,7 @@ impl OAuthBrokerService {
         }
         if accounts.is_empty() {
             return Err(first_error.unwrap_or_else(|| {
-                OAuthBrokerServiceError::CredentialsUnavailable(format!(
-                    "no OAuth account could be resolved for {}",
-                    req.provider
-                ))
+                OAuthBrokerServiceError::missing("no OAuth pool account could be resolved")
             }));
         }
         Ok(accounts)
@@ -704,70 +813,105 @@ impl OAuthBrokerService {
 
     pub async fn fetch_token(
         &self,
+        allowed: &[BrokerAllowance],
         req: &BrokerTokenRequest,
     ) -> std::result::Result<BrokerTokenResponse, OAuthBrokerServiceError> {
         let existing = {
-            let map = self.bearers.lock().await;
+            let map = self.bearers.bearers.lock().await;
             map.get(&req.credential_id).cloned()
         };
-        let bearer = match existing {
+        let (bearer, live) = match existing {
             Some(bearer) => {
                 if bearer.provider() != req.provider {
-                    return Err(OAuthBrokerServiceError::Forbidden(format!(
-                        "credential {} does not belong to provider {:?}",
-                        req.credential_id, req.provider
-                    )));
+                    return Err(OAuthBrokerServiceError::forbidden(
+                        "credential does not belong to requested provider",
+                    ));
                 }
                 let live = bearer
                     .load_enabled_credential()
                     .await
                     .map_err(map_credential_error)?;
-                if !self
-                    .allowed
-                    .iter()
-                    .any(|rule| rule.allows_credential(&live))
-                {
-                    return Err(OAuthBrokerServiceError::Forbidden(format!(
-                        "credential {} is not authorized for this eval run",
-                        req.credential_id
-                    )));
-                }
-                bearer
+                (bearer, live)
             }
             None => {
-                let pool = resolve_oauth_pool(&self.access, &self.node_did, &req.provider).await?;
-                let credential = pool
+                let pool = resolve_oauth_pool(&self.access, &self.node_did, &req.provider)
+                    .await
+                    .map_err(|error| {
+                        tracing::warn!(provider = %req.provider, %error, "OAuth broker lookup failed");
+                        OAuthBrokerServiceError::internal(
+                            "OAuth broker failed to read launching home store",
+                        )
+                    })?;
+                let live = pool
                     .into_iter()
                     .find(|row| row.credential_id == req.credential_id)
                     .ok_or_else(|| {
-                        OAuthBrokerServiceError::CredentialsUnavailable(format!(
-                            "enabled OAuth credential {} for provider {} is unavailable",
-                            req.credential_id, req.provider
-                        ))
+                        OAuthBrokerServiceError::missing(
+                            "enabled OAuth credential is unavailable on launching home",
+                        )
                     })?;
-                if !self
-                    .allowed
-                    .iter()
-                    .any(|rule| rule.allows_credential(&credential))
-                {
-                    return Err(OAuthBrokerServiceError::Forbidden(format!(
-                        "credential {} is not authorized for this eval run",
-                        req.credential_id
-                    )));
-                }
-                self.bearer_for(&credential).await?
+                let bearer = self.bearer_for(&live).await?;
+                (bearer, live)
             }
         };
+        if !allowed
+            .iter()
+            .any(|rule| rule.allows_credential(&live, &req.endpoint))
+        {
+            return Err(OAuthBrokerServiceError::forbidden(
+                "credential or destination is not authorized for this eval scope",
+            ));
+        }
         let (current, token) = bearer
-            .current_credential_and_token_for_broker(
-                req.rejected_token.as_deref(),
-                req.force_refresh,
-            )
+            .current_credential_and_token_for_broker(req.rejected_token.as_deref())
             .await
             .map_err(map_credential_error)?;
         Ok(BrokerTokenResponse {
             access_token: token,
             access_token_expires_at: current.access_token_expires_at,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[nuclei::test]
+    async fn delayed_invalidation_of_stale_token_does_not_invalidate_rotated_token() {
+        let client = OAuthBrokerClient::new("http://127.0.0.1:1".into(), "tok".into()).unwrap();
+        let account = BrokeredAccount {
+            credential_id: "cred-1".into(),
+            node_did: "did:key:node".into(),
+            provider: "claude".into(),
+            access_token: "token-b".into(),
+            access_token_expires_at: Utc::now() + chrono::Duration::hours(1),
+            account_id: None,
+            is_fedramp: false,
+            provider_account_key: None,
+        };
+        let bearer =
+            BrokeredCredentialBearer::new(client, &account, "https://api.anthropic.com".to_owned());
+        bearer.invalidate_token("token-a").await;
+        assert_eq!(
+            bearer.current_bearer().await.unwrap(),
+            "token-b",
+            "stale 401 for token-a must not invalidate freshly cached token-b"
+        );
+        bearer.invalidate_token("token-b").await;
+        assert!(
+            bearer.current_bearer().await.is_err(),
+            "401 for current token-b must mark it rejected and hit the broker"
+        );
+    }
+
+    #[test]
+    fn exact_account_ref_matching_never_treats_none_as_wildcard() {
+        let default_only =
+            BrokerAllowance::new("claude", "https://api.anthropic.com/", None, false);
+        assert!(default_only.allows_resolve("claude", "https://api.anthropic.com", None));
+        assert!(!default_only.allows_resolve("claude", "https://api.anthropic.com", Some("work")));
+        assert!(!default_only.allows_resolve("claude", "https://evil.example", None));
+        assert!(!default_only.allows_pool("claude", "https://api.anthropic.com"));
     }
 }

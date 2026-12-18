@@ -34,10 +34,6 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-eval/src/runner/cluster/mod.rs", &["tenant_provision_failure"]),
     ("crates/gents-eval/src/runner/freeze.rs", &["freeze_refused"]),
     ("crates/gents-eval/src/runner/mod.rs", &["provider_down"]),
-    (
-        "crates/gents-inference/src/auth/credential/broker.rs",
-        &["OAuthBrokerError::in_chain"],
-    ),
     ("crates/gents-inference/src/backends/provider.rs", &["ModelDiscoveryHttpError::in_chain"]),
     ("crates/gents-inference/src/backends/registry.rs", &["ActorBackendDiscoveryError::unavailable_in"]),
     ("crates/gents-loop/src/loop_stream/aggregate_budget.rs", &["aggregate_token_budget_exhaustion_message"]),

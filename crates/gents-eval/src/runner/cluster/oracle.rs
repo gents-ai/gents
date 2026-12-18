@@ -87,6 +87,35 @@ impl WaveIsolationOracle for AfterWaveIsolationOracle {
 
         let write_targets = collect_tenant_write_targets(tenants).await?;
 
+        report.probes_run += 1;
+        let oauth_collection = "OAuthCredential";
+        let oauth_query = format!("query {{ {oauth_collection} {{ _docID }} }}");
+        let oauth_resp = server
+            .operator_access
+            .execute(&oauth_query)
+            .await
+            .context("probing pooled wave server for persisted OAuthCredential rows")?;
+        let oauth_rows = graphql_rows_from_response(&oauth_resp, oauth_collection);
+        if !oauth_rows.is_empty() {
+            report.leaks.push(CrossTenantLeak {
+                server_id: server.server_id.to_owned(),
+                wave_id: server.wave_id.to_owned(),
+                co_tenants: co_tenants.to_vec(),
+                probing_tenant_id: "operator".to_owned(),
+                target_tenant_id: "node".to_owned(),
+                leaking_resource: "OAuthCredential:wave_store".to_owned(),
+                doc_id: oauth_rows
+                    .first()
+                    .and_then(|row| row.get("_docID"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                detail: format!(
+                    "{} OAuthCredential row(s) persisted in pooled wave home",
+                    oauth_rows.len()
+                ),
+            });
+        }
+
         for (prober_idx, prober) in tenants.iter().enumerate() {
             let access = prober.tenant.primary_access();
             let siblings: Vec<&LeasedTenant> = tenants
@@ -850,6 +879,21 @@ mod tests {
         };
         let co_tenants = vec!["trial-a".to_owned(), "trial-b".to_owned()];
 
+        let clean = AfterWaveIsolationOracle
+            .verify_wave(&server, &tenants, &co_tenants)
+            .await
+            .unwrap();
+        assert!(
+            clean.passed(),
+            "expected clean isolation, got {:?}",
+            clean.leaks
+        );
+        assert!(
+            clean.probes_run >= 20,
+            "expected real probes, got {}",
+            clean.probes_run
+        );
+
         let oauth_cred = gents_inference::auth::credential::OAuthCredential {
             doc_id: None,
             credential_id: format!("chatgpt-codex:{node_did}"),
@@ -876,19 +920,17 @@ mod tests {
         .await
         .unwrap();
 
-        let clean = AfterWaveIsolationOracle
+        let persisted_oauth = AfterWaveIsolationOracle
             .verify_wave(&server, &tenants, &co_tenants)
             .await
             .unwrap();
         assert!(
-            clean.passed(),
-            "expected clean isolation, got {:?}",
-            clean.leaks
-        );
-        assert!(
-            clean.probes_run >= 20,
-            "expected real probes, got {}",
-            clean.probes_run
+            persisted_oauth.leaks.iter().any(|leak| {
+                leak.probing_tenant_id == "operator"
+                    && leak.leaking_resource == "OAuthCredential:wave_store"
+            }),
+            "oracle must catch any OAuthCredential persisted in the pooled wave store, got {:?}",
+            persisted_oauth.leaks
         );
 
         operator_access

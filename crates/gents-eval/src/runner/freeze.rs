@@ -21,10 +21,7 @@ pub(crate) mod pack;
 pub(crate) mod snapshot;
 pub(crate) mod validate;
 
-use self::documents::{
-    definition_ref, inference_binding, load_definition, node_oauth_freeze_decision, read_document,
-    NodeOauthFreezeDecision,
-};
+use self::documents::{definition_ref, inference_binding, load_definition, read_document};
 use self::pack::{
     admit_plugins, finalize_cell, load_pack, materialize_pack, prepare_cell_pack, refuse_host_bash,
 };
@@ -81,7 +78,9 @@ pub struct FrozenCell {
     pub pack_dir: PathBuf,
     pub inference: InferenceBinding,
     pub(crate) node_oauth: Option<documents::NodeOauthUsage>,
+    pub(crate) oauth_broker_file: Option<PathBuf>,
     pub tools_unrestricted_bash: bool,
+    pub(crate) allows_host_bash: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -92,7 +91,6 @@ pub struct FrozenRun {
     pub cells: Vec<FrozenCell>,
     pub captures: Vec<Capture>,
     pub breaker_threshold: u32,
-    pub(crate) oauth_broker_file: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -281,7 +279,6 @@ pub(crate) async fn freeze_with_archives(
         cells,
         captures: request.captures.clone(),
         breaker_threshold: request.breaker_threshold,
-        oauth_broker_file: None,
     })
 }
 
@@ -392,7 +389,7 @@ pub(crate) async fn thaw_with_archives(
     let run_allows_host_bash =
         definition.subject.host_bash || thawed_packs.iter().any(|(_, _, _, bash)| *bash);
     let mut cells = Vec::with_capacity(thawed_packs.len());
-    for (spec, pack_dir, tools_unrestricted_bash, _) in thawed_packs {
+    for (spec, pack_dir, tools_unrestricted_bash, allows_host_bash) in thawed_packs {
         let (inference, node_oauth) = inference_binding(
             access,
             owner,
@@ -408,7 +405,9 @@ pub(crate) async fn thaw_with_archives(
             pack_dir,
             inference,
             node_oauth,
+            oauth_broker_file: None,
             tools_unrestricted_bash,
+            allows_host_bash,
         });
     }
 
@@ -444,7 +443,6 @@ pub(crate) async fn thaw_with_archives(
         cells,
         captures: sidecar.captures,
         breaker_threshold,
-        oauth_broker_file: None,
     })
 }
 
@@ -454,60 +452,18 @@ impl FrozenRun {
     }
 
     pub(crate) fn allows_host_bash(&self) -> bool {
-        self.definition.subject.host_bash
-            || self.cells.iter().any(|cell| cell.tools_unrestricted_bash)
-    }
-
-    pub(crate) fn broker_allowances(
-        &self,
-    ) -> Vec<gents_inference::auth::credential::BrokerAllowance> {
-        let mut allowances = Vec::new();
-        for cell in &self.cells {
-            if let Some(allowance) = cell
-                .node_oauth
-                .as_ref()
-                .and_then(documents::NodeOauthUsage::broker_allowance)
-            {
-                if !allowances.contains(&allowance) {
-                    allowances.push(allowance);
-                }
-            }
-        }
-        allowances
+        self.definition.subject.host_bash || self.cells.iter().any(|cell| cell.allows_host_bash)
     }
 }
 
-pub(crate) fn check_batch_node_oauth_isolation(
-    runs: &[FrozenRun],
-    allow_node_oauth: bool,
-    containerized: bool,
-) -> Result<()> {
-    let uses_node_oauth = runs.iter().any(FrozenRun::uses_node_oauth);
-    let allows_host_bash = runs.iter().any(FrozenRun::allows_host_bash);
-    match node_oauth_freeze_decision(
-        uses_node_oauth,
-        allow_node_oauth,
-        true,
-        allows_host_bash,
-        containerized,
-        true,
-    ) {
-        NodeOauthFreezeDecision::AllowWithoutOauth
-        | NodeOauthFreezeDecision::AllowWithBrokeredOauth => Ok(()),
-        NodeOauthFreezeDecision::RefuseHostBash => Err(refused(
+pub(crate) fn check_batch_node_oauth_isolation(runs: &[FrozenRun]) -> Result<()> {
+    if runs.iter().any(FrozenRun::uses_node_oauth) && runs.iter().any(FrozenRun::allows_host_bash) {
+        return Err(refused(
             "eval batch mixes a node_oauth run with a host-bash run; brokered subscription \
              credentials cannot share a launcher with host bash",
-        )),
-        NodeOauthFreezeDecision::RefuseContainerized => Err(refused(
-            "eval batch uses node_oauth with containerized child processes that cannot reach \
-             the host loopback OAuth broker",
-        )),
-        NodeOauthFreezeDecision::RefuseNotAuthorized => Err(refused(
-            "eval batch uses node_oauth without --allow-node-oauth",
-        )),
-        NodeOauthFreezeDecision::RefuseUnsupportedProvider
-        | NodeOauthFreezeDecision::RefuseMissingCredentials => Ok(()),
+        ));
     }
+    Ok(())
 }
 
 fn oauth_divergences_for_cells<'a>(cells: impl Iterator<Item = &'a FrozenCell>) -> Vec<Divergence> {

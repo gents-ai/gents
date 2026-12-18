@@ -448,7 +448,6 @@ fn anthropic_api_key_client_runs_a_messages_turn_on_fixtures() {
                 &behavior.agent,
                 "placeholder-key",
                 std::time::Duration::from_secs(1),
-                None,
             )
             .await
             .expect("key client builds without I/O");

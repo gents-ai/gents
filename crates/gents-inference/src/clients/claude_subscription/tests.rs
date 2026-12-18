@@ -161,7 +161,7 @@ async fn build_without_a_credential_fails_closed_with_the_login_hint() {
     let _binding = crate::test_support::default_agent(&db).await;
     let node = db.node.clone();
     let did = db.node_identity.did();
-    let err = ClaudeSubscriptionClient::build(std::sync::Arc::default(), node, did, None, None)
+    let err = ClaudeSubscriptionClient::build(std::sync::Arc::default(), node, did, None)
         .await
         .expect_err("missing");
     assert!(
@@ -190,10 +190,10 @@ async fn build_with_a_seeded_credential_yields_a_shared_bearer() {
     )
     .await;
     let client =
-        ClaudeSubscriptionClient::build(std::sync::Arc::default(), node.clone(), did, None, None)
+        ClaudeSubscriptionClient::build(std::sync::Arc::default(), node.clone(), did, None)
             .await
             .expect("client");
-    let again = ClaudeSubscriptionClient::build(std::sync::Arc::default(), node, did, None, None)
+    let again = ClaudeSubscriptionClient::build(std::sync::Arc::default(), node, did, None)
         .await
         .expect("client");
     assert!(
@@ -243,7 +243,7 @@ async fn stale_credential_refreshes_once_through_the_claude_token_endpoint() {
         crate::auth::claude::CLAUDE_OAUTH_PRODUCT,
         &url,
     );
-    let client = ClaudeSubscriptionClient::build(std::sync::Arc::default(), node, did, None, None)
+    let client = ClaudeSubscriptionClient::build(std::sync::Arc::default(), node, did, None)
         .await
         .expect("client");
     let bearer = client.accounts[0].bearer.current_bearer().await;
@@ -363,15 +363,10 @@ async fn usage_wiring_claude_built_client_holds_its_account_reporter() {
         .await
         .unwrap();
 
-    let client = ClaudeSubscriptionClient::build(
-        std::sync::Arc::default(),
-        node,
-        did,
-        Some("acct-ref-2"),
-        None,
-    )
-    .await
-    .expect("client");
+    let client =
+        ClaudeSubscriptionClient::build(std::sync::Arc::default(), node, did, Some("acct-ref-2"))
+            .await
+            .expect("client");
 
     assert_eq!(
         client.accounts[0]

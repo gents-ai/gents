@@ -22,7 +22,6 @@ pub(crate) struct OAuthProbeError {
 pub(crate) async fn oauth_credential_for_probe(
     context: &OAuthProbeContext<'_>,
     backend: &InferenceBackend,
-    oauth_broker: Option<&crate::auth::credential::OAuthBrokerClient>,
 ) -> std::result::Result<crate::auth::credential::OAuthCredential, OAuthProbeError> {
     let provider = backend
         .provider_kind
@@ -34,17 +33,40 @@ pub(crate) async fn oauth_credential_for_probe(
             ),
             source: anyhow::anyhow!("backend kind has no OAuth provider").into(),
         })?;
-    if let Some(broker) = oauth_broker {
+    if let Some(broker) = crate::auth::credential::node_oauth_broker(&context.node) {
+        let canonical_endpoint = backend
+            .provider_kind
+            .canonical_oauth_endpoint(&backend.endpoint);
         let map_broker_err = |error: crate::auth::credential::OAuthBrokerError| {
+            use crate::auth::credential::{
+                BrokerErrorKind, OAuthAuthProblem, OAuthBrokerError, OAuthCredentialAuthError,
+            };
             let source = match &error {
-                crate::auth::credential::OAuthBrokerError::CredentialsUnavailable {
-                    detail,
-                    ..
-                } => crate::auth::credential::OAuthCredentialAuthError {
-                    problem: crate::auth::credential::OAuthAuthProblem::Missing,
-                    message: detail.clone(),
-                }
-                .into(),
+                OAuthBrokerError::Rejected { kind, message, .. } => match kind {
+                    BrokerErrorKind::Missing => OAuthCredentialAuthError {
+                        problem: OAuthAuthProblem::Missing,
+                        message: message.clone(),
+                    }
+                    .into(),
+                    BrokerErrorKind::Expired => OAuthCredentialAuthError {
+                        problem: OAuthAuthProblem::Expired,
+                        message: message.clone(),
+                    }
+                    .into(),
+                    BrokerErrorKind::NotEntitled => OAuthCredentialAuthError {
+                        problem: OAuthAuthProblem::NotEntitled,
+                        message: message.clone(),
+                    }
+                    .into(),
+                    BrokerErrorKind::TransientRefreshFailed => OAuthCredentialAuthError {
+                        problem: OAuthAuthProblem::Other(message.clone()),
+                        message: message.clone(),
+                    }
+                    .into(),
+                    BrokerErrorKind::Forbidden | BrokerErrorKind::Internal => {
+                        anyhow::Error::from(error).into()
+                    }
+                },
                 _ => anyhow::Error::from(error).into(),
             };
             OAuthProbeError {
@@ -60,7 +82,7 @@ pub(crate) async fn oauth_credential_for_probe(
             gents_documents::BackendAuth::NodeOAuthPool { .. }
         ) {
             broker
-                .resolve_pool(provider)
+                .resolve_pool(provider, &canonical_endpoint)
                 .await
                 .map_err(map_broker_err)?
                 .into_iter()
@@ -80,7 +102,11 @@ pub(crate) async fn oauth_credential_for_probe(
                 })?
         } else {
             broker
-                .resolve_account(provider, backend.auth.oauth_account_ref())
+                .resolve_account(
+                    provider,
+                    &canonical_endpoint,
+                    backend.auth.oauth_account_ref(),
+                )
                 .await
                 .map_err(map_broker_err)?
         };
@@ -98,10 +124,10 @@ pub(crate) async fn oauth_credential_for_probe(
             access_token_expires_at: account.access_token_expires_at,
             last_refresh: None,
             enabled: true,
-            account_ref: account.account_ref,
+            account_ref: None,
             connected_at: None,
             provider_account_key: account.provider_account_key,
-            label: account.label,
+            label: None,
         });
     }
     let (bearer, mut credential) = crate::auth::http::bootstrap_oauth_client_typed(

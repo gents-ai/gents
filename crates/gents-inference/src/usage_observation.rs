@@ -268,6 +268,18 @@ struct Target {
     plan: Option<UsagePlan>,
 }
 
+fn brokered_target(node_did: &str, provider: &str, credential_id: &str) -> Target {
+    Target {
+        credential_doc_id: None,
+        key: CacheKey {
+            node_did: node_did.to_owned(),
+            provider: provider.to_owned(),
+            binding: format!("brokered:{credential_id}"),
+        },
+        plan: None,
+    }
+}
+
 async fn target(access: &ConfigAccess, account: &UsageAccount) -> Result<Option<Target>> {
     match account {
         UsageAccount::Backend {
@@ -288,15 +300,7 @@ async fn target(access: &ConfigAccess, account: &UsageAccount) -> Result<Option<
             node_did,
             provider,
             credential_id,
-        } => Ok(Some(Target {
-            credential_doc_id: None,
-            key: CacheKey {
-                node_did: node_did.clone(),
-                provider: provider.clone(),
-                binding: format!("brokered:{credential_id}"),
-            },
-            plan: None,
-        })),
+        } => Ok(Some(brokered_target(node_did, provider, credential_id))),
         UsageAccount::Credential {
             doc_id,
             node_did,
@@ -372,15 +376,7 @@ async fn write(
         credential_id,
     } = account
     {
-        let target = Target {
-            credential_doc_id: None,
-            key: CacheKey {
-                node_did: node_did.clone(),
-                provider: provider.clone(),
-                binding: format!("brokered:{credential_id}"),
-            },
-            plan: None,
-        };
+        let target = brokered_target(node_did, provider, credential_id);
         cache.record(&target, report, read).await;
         return Ok(());
     }

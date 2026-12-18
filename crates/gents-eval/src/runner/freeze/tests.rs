@@ -1679,6 +1679,23 @@ async fn freeze_allows_node_oauth_and_pool_only_when_opted_in_and_credentials_ex
     )
     .await
     .unwrap();
+    let ro_bash_pack = launching.pack("pack-bash-ro", "ReadOnly");
+    let frozen_ro_bash = freeze_with_archives(
+        &launching.access,
+        &launching.request("batch-bash-ro", &ro_bash_pack),
+        FreezeEnv {
+            isolation: Isolation::Process,
+            archives: gents_core_packs::archives(),
+            allow_node_oauth: true,
+            containerized: false,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        frozen_ro_bash.allows_host_bash(),
+        "ReadOnly host bash must set allows_host_bash on FrozenRun"
+    );
 
     let embedded_oauth_env = FreezeEnv {
         isolation: Isolation::Embedded,
@@ -1700,13 +1717,14 @@ async fn freeze_allows_node_oauth_and_pool_only_when_opted_in_and_credentials_ex
             .account_count,
         1
     );
-    let batch_mixed_err =
-        check_batch_node_oauth_isolation(&[frozen_bash_only, frozen_pinned.clone()], true, false)
-            .unwrap_err();
-    assert!(
-        refusal(&batch_mixed_err).contains("host-bash"),
-        "{batch_mixed_err:#}"
-    );
+    for host_bash_run in [frozen_bash_only, frozen_ro_bash] {
+        let batch_mixed_err =
+            check_batch_node_oauth_isolation(&[host_bash_run, frozen_pinned.clone()]).unwrap_err();
+        assert!(
+            refusal(&batch_mixed_err).contains("host-bash"),
+            "{batch_mixed_err:#}"
+        );
+    }
 
     let mut pool_req = launching.request("allow-claude-pool", &pack);
     pool_req.cells[0].inference_profile_id = "p-claude-pool".into();
@@ -1833,45 +1851,89 @@ async fn freeze_allows_node_oauth_and_pool_only_when_opted_in_and_credentials_ex
         "OAuthBrokerClient must reject non-IP hostnames such as localhost"
     );
 
-    let scoped_broker = crate::runner::oauth_broker::OAuthBrokerServer::start(
+    let mut broker = crate::runner::oauth_broker::OAuthBrokerServer::start(
         launching.access.clone(),
         launching.owner().to_owned(),
-        frozen_pinned.broker_allowances(),
     )
     .await
     .unwrap();
-    let scoped_client = OAuthBrokerClient::from_file(scoped_broker.config_path()).unwrap();
+    let pinned_allowance = frozen_pinned.cells[0]
+        .node_oauth
+        .as_ref()
+        .unwrap()
+        .broker_allowance()
+        .unwrap();
+    let pool_allowance = frozen_pool.cells[0]
+        .node_oauth
+        .as_ref()
+        .unwrap()
+        .broker_allowance()
+        .unwrap();
+    let scoped_path = broker
+        .issue_scoped_config(vec![pinned_allowance.clone()])
+        .unwrap();
+    let scoped_client = OAuthBrokerClient::from_file(&scoped_path).unwrap();
     let pinned_account = scoped_client
-        .resolve_account(CLAUDE_OAUTH_PROVIDER, Some("work"))
+        .resolve_account(
+            CLAUDE_OAUTH_PROVIDER,
+            "https://api.anthropic.com",
+            Some("work"),
+        )
         .await
         .unwrap();
     assert_eq!(pinned_account.access_token, ACCESS_CLAUDE_A);
     assert!(
         matches!(
             scoped_client
-                .resolve_account(CHATGPT_CODEX_PROVIDER, None)
+                .resolve_account(
+                    CHATGPT_CODEX_PROVIDER,
+                    "https://chatgpt.com/backend-api/codex",
+                    None,
+                )
                 .await,
-            Err(gents_inference::auth::credential::OAuthBrokerError::Forbidden { .. })
+            Err(
+                gents_inference::auth::credential::OAuthBrokerError::Rejected {
+                    kind: gents_inference::auth::credential::BrokerErrorKind::Forbidden,
+                    ..
+                }
+            )
         ),
         "broker must refuse credentials outside frozen run allowances"
     );
     assert!(
         matches!(
-            scoped_client.resolve_pool(CLAUDE_OAUTH_PROVIDER).await,
-            Err(gents_inference::auth::credential::OAuthBrokerError::Forbidden { .. })
+            scoped_client
+                .resolve_account(CLAUDE_OAUTH_PROVIDER, "https://evil.example", Some("work"))
+                .await,
+            Err(
+                gents_inference::auth::credential::OAuthBrokerError::Rejected {
+                    kind: gents_inference::auth::credential::BrokerErrorKind::Forbidden,
+                    ..
+                }
+            )
+        ),
+        "broker must refuse requests targeting an unfrozen backend endpoint"
+    );
+    assert!(
+        matches!(
+            scoped_client
+                .resolve_pool(CLAUDE_OAUTH_PROVIDER, "https://api.anthropic.com")
+                .await,
+            Err(
+                gents_inference::auth::credential::OAuthBrokerError::Rejected {
+                    kind: gents_inference::auth::credential::BrokerErrorKind::Forbidden,
+                    ..
+                }
+            )
         ),
         "broker must refuse pool resolution when only a single account was frozen"
     );
-    drop(scoped_broker);
 
-    let broker = crate::runner::oauth_broker::OAuthBrokerServer::start(
-        launching.access.clone(),
-        launching.owner().to_owned(),
-        frozen_pool.broker_allowances(),
-    )
-    .await
-    .unwrap();
-    let config_path = broker.config_path().to_path_buf();
+    let config_path = broker.issue_scoped_config(vec![pool_allowance]).unwrap();
+    assert_ne!(
+        scoped_path, config_path,
+        "distinct frozen allowances must receive distinct scoped broker configs"
+    );
     let config_text = std::fs::read_to_string(&config_path).unwrap();
     for secret in secrets {
         assert!(
@@ -1880,7 +1942,10 @@ async fn freeze_allows_node_oauth_and_pool_only_when_opted_in_and_credentials_ex
         );
     }
     let client = OAuthBrokerClient::from_file(&config_path).unwrap();
-    let pool_accounts = client.resolve_pool(CLAUDE_OAUTH_PROVIDER).await.unwrap();
+    let pool_accounts = client
+        .resolve_pool(CLAUDE_OAUTH_PROVIDER, "https://api.anthropic.com")
+        .await
+        .unwrap();
     assert_eq!(pool_accounts.len(), 2);
     let pool_wire = serde_json::to_string(&pool_accounts).unwrap();
     for refresh in [REFRESH_CLAUDE_A, REFRESH_CLAUDE_B, REFRESH_CODEX] {
@@ -1890,7 +1955,11 @@ async fn freeze_allows_node_oauth_and_pool_only_when_opted_in_and_credentials_ex
         );
     }
     let pinned_account = client
-        .resolve_account(CLAUDE_OAUTH_PROVIDER, Some("work"))
+        .resolve_account(
+            CLAUDE_OAUTH_PROVIDER,
+            "https://api.anthropic.com",
+            Some("work"),
+        )
         .await
         .unwrap();
     assert_eq!(pinned_account.access_token, ACCESS_CLAUDE_A);
@@ -1899,13 +1968,36 @@ async fn freeze_allows_node_oauth_and_pool_only_when_opted_in_and_credentials_ex
         serde_json::from_str(&config_text).unwrap();
     let bad_client = OAuthBrokerClient::new(parsed_cfg.url, "wrong-token".into()).unwrap();
     assert!(matches!(
-        bad_client.resolve_pool(CLAUDE_OAUTH_PROVIDER).await,
+        bad_client
+            .resolve_pool(CLAUDE_OAUTH_PROVIDER, "https://api.anthropic.com")
+            .await,
         Err(gents_inference::auth::credential::OAuthBrokerError::Unauthorized { .. })
     ));
 
-    drop(broker);
+    let trial_home = gents_documents::test_support::SignedHome::start(
+        "brokered-claude-pool",
+        gents_store::node_extension::Extensions::none(),
+    )
+    .await;
+    gents_inference::auth::credential::attach_node_oauth_broker(
+        &trial_home.node,
+        Some(client.clone()),
+    );
+    let pool_client = gents_inference::clients::claude_subscription::ClaudeSubscriptionClient::build_pool(
+        std::sync::Arc::default(),
+        trial_home.node.clone(),
+        trial_home.node_identity.did(),
+        false,
+    )
+    .await
+    .expect("brokered Claude pool client must build on a trial node with zero local OAuthCredential rows");
+    assert_eq!(pool_client.account_count(), 2);
+    drop(pool_client);
+    trial_home.node.shutdown().await.unwrap();
+
+    broker.shutdown().await;
     assert!(
         !config_path.exists(),
-        "dropping OAuthBrokerServer must delete its ephemeral config file"
+        "shutting down OAuthBrokerServer must delete its ephemeral config file"
     );
 }

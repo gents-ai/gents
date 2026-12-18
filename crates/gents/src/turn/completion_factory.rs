@@ -877,7 +877,6 @@ pub(crate) async fn build_compaction_engine(
     agent_config: &ResolvedAgent,
     admission: AdmissionRegistry,
     build_timeout: std::time::Duration,
-    oauth_broker: Option<&gents_inference::auth::credential::OAuthBrokerClient>,
 ) -> anyhow::Result<
     Option<(
         std::sync::Arc<dyn gents_inference::compaction::ReductionEngine>,
@@ -949,7 +948,6 @@ pub(crate) async fn build_compaction_engine(
         &summary,
         &api_key,
         build_timeout,
-        oauth_broker,
     )
     .await?;
     let provider_family = client.provider_family().to_owned();

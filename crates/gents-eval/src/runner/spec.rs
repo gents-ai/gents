@@ -38,10 +38,7 @@ pub(super) fn trial_spec(
         inference_slots: frozen.definition.subject.inference_slots.clone(),
         stages: stage_specs(case, &frozen.captures),
         trial_dir: frozen.run_dir.join("trials").join(&planned.trial_id),
-        oauth_broker_file: cell
-            .node_oauth
-            .as_ref()
-            .and_then(|_| frozen.oauth_broker_file.clone()),
+        oauth_broker_file: cell.oauth_broker_file.clone(),
         script_key: wants_script_key.then(|| ScriptKey {
             cell_label: planned.cell_label.clone(),
             case_id: planned.case_id.clone(),

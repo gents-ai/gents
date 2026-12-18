@@ -36,7 +36,6 @@ pub(super) struct RuntimeContext {
     pub(super) enrollment_authority: gents_p2p::p2p_reconcile::EnrollmentAuthorityHandle,
     /// The active generations a request reads when its own Tools change.
     pub(super) active_snapshots: ActiveSnapshots,
-    pub(super) oauth_broker: Option<gents_inference::auth::credential::OAuthBrokerClient>,
 }
 
 struct ResolvedWorker {
@@ -171,7 +170,6 @@ impl RuntimeContext {
             agent_config.as_ref(),
             &api_key,
             self.startup_readiness.build_timeout,
-            self.oauth_broker.as_ref(),
         )
         .await?;
         let provider_family = Some(client.provider_family().to_owned());
@@ -247,7 +245,6 @@ impl RuntimeContext {
             &agent_config,
             self.admission_registry.clone(),
             self.startup_readiness.build_timeout,
-            self.oauth_broker.as_ref(),
         )
         .await?;
         let capture_factory = match &self.rendered_request_capture_factory {

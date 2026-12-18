@@ -275,7 +275,6 @@ async fn resolve_agent_factories(
                 &inference,
                 backend_admission_configs,
                 measured_health,
-                context.has_oauth_broker,
             )?;
             let (context, compaction, summary, tools, agents) =
                 resolution::agent_context_documents(
@@ -284,7 +283,6 @@ async fn resolve_agent_factories(
                     backend_admission_configs,
                     measured_health,
                     agent_config,
-                    context.has_oauth_broker,
                 )
                 .map_err(|error| {
                     AgentResolutionError::new(
@@ -386,8 +384,8 @@ fn ensure_inference_available(
         String,
         gents_inference::backends::health::BackendHealthSnapshot,
     >,
-    has_oauth_broker: bool,
 ) -> std::result::Result<(), AgentResolutionError> {
+    use gents_inference::backends::provider::BackendProviderOauthExt;
     let scope = view.node.value.node_did.as_str();
     let backend = &inference.backend;
     let admission = admission_configs.get(&backend.backend_id).ok_or_else(|| {
@@ -408,24 +406,13 @@ fn ensure_inference_available(
         ),
     };
     if admission.availability() != BackendAvailability::Disabled && backend.auth.uses_node_oauth() {
-        let provider = match backend.provider_kind {
-            gents_inference::backends::provider::BackendProviderKind::ChatGptCodex => {
-                gents_inference::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER
-            }
-            gents_inference::backends::provider::BackendProviderKind::XaiGrokOAuth => {
-                gents_inference::clients::xai_grok::XAI_OAUTH_PROVIDER
-            }
-            gents_inference::backends::provider::BackendProviderKind::ClaudeCliSubscription => {
-                gents_inference::auth::claude::CLAUDE_OAUTH_PROVIDER
-            }
-            _ => {
-                return Err(AgentResolutionError::new(
-                    AgentReadinessUnavailableReason::CredentialsRequired,
-                    anyhow!("provider has no node OAuth adapter"),
-                ));
-            }
+        let Some(provider) = backend.provider_kind.oauth_provider() else {
+            return Err(AgentResolutionError::new(
+                AgentReadinessUnavailableReason::CredentialsRequired,
+                anyhow!("provider has no node OAuth adapter"),
+            ));
         };
-        if !has_oauth_broker {
+        if !view.has_oauth_broker {
             let pick = gents_inference::auth::credential::account_pick(&backend.auth).unwrap_or(
                 gents_inference::auth::credential::AccountPick::Reference(None),
             );

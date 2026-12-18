@@ -65,7 +65,6 @@ pub(super) fn agent_context_documents(
         gents_inference::backends::health::BackendHealthSnapshot,
     >,
     agent_config: &AgentDocument,
-    has_oauth_broker: bool,
 ) -> Result<AgentContextDocuments> {
     let scope = view.node.value.node_did.as_str();
     anyhow::ensure!(agent_config.node_did == scope, "agent owner mismatch");
@@ -94,14 +93,8 @@ pub(super) fn agent_context_documents(
         })
         .transpose()?;
     if let Some(summary) = &summary {
-        ensure_inference_available(
-            view,
-            summary,
-            backend_admission_configs,
-            measured_health,
-            has_oauth_broker,
-        )
-        .map_err(|error| error.detail)?;
+        ensure_inference_available(view, summary, backend_admission_configs, measured_health)
+            .map_err(|error| error.detail)?;
     }
     let tools = context
         .as_ref()

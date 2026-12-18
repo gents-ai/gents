@@ -160,7 +160,7 @@ pub(super) fn finalize_cell(
         cell,
         pack,
         tools_unrestricted_bash,
-        ..
+        allows_host_bash,
     } = prepared;
     (
         FrozenCell {
@@ -176,7 +176,9 @@ pub(super) fn finalize_cell(
             pack_dir: run_dir.join("cells").join(&cell.cell_id).join("pack"),
             inference,
             node_oauth,
+            oauth_broker_file: None,
             tools_unrestricted_bash,
+            allows_host_bash,
         },
         pack,
     )

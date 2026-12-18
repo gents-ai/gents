@@ -36,12 +36,13 @@ pub use bearer::{apply_refreshed_tokens, token_is_fresh, BearerSource};
 pub use bearer::{shared_bearer, DbCredentialBearer};
 #[cfg(feature = "embedded-node")]
 pub use broker::{
-    attach_node_oauth_broker, node_oauth_broker, OAuthBrokerService, OAuthBrokerServiceError,
+    attach_node_oauth_broker, node_oauth_broker, BrokerRefreshPool, OAuthBrokerService,
+    OAuthBrokerServiceError,
 };
 pub use broker::{
-    BrokerAllowance, BrokerConfigFile, BrokerPoolRequest, BrokerResolveRequest, BrokerTokenRequest,
-    BrokerTokenResponse, BrokeredAccount, BrokeredCredentialBearer, OAuthBrokerClient,
-    OAuthBrokerError, RuntimeBearer,
+    normalize_broker_endpoint, BrokerAllowance, BrokerConfigFile, BrokerErrorBody, BrokerErrorKind,
+    BrokerPoolRequest, BrokerResolveRequest, BrokerTokenRequest, BrokerTokenResponse,
+    BrokeredAccount, BrokeredCredentialBearer, OAuthBrokerClient, OAuthBrokerError, RuntimeBearer,
 };
 use document::{
     enabled_oauth_credentials_query, oauth_credential_summaries_from_response,

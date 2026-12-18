@@ -130,10 +130,14 @@ pub(crate) fn merge_node_oauth_divergences(
     existing: &mut Vec<Divergence>,
     oauth_divs: Vec<Divergence>,
 ) -> bool {
-    let before = existing.clone();
-    existing.retain(|div| div.kind != "node_oauth");
-    existing.extend(oauth_divs);
-    *existing != before
+    let mut changed = false;
+    for div in oauth_divs {
+        if !existing.contains(&div) {
+            existing.push(div);
+            changed = true;
+        }
+    }
+    changed
 }
 
 pub fn read_divergences(run_dir: &Path) -> Option<Vec<Divergence>> {

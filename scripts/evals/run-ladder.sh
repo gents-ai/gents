@@ -153,7 +153,7 @@ fi
 if [ "$USE_HOME_INFERENCE" = 0 ]; then
   [ -f "$TARGET_FILE" ] || { echo "no target $TARGET_FILE" >&2; exit 2; }
 else
-  [ -f "$EVAL_HOME/init.json" ] || { echo "--target home requires an initialized GENTS_EVAL_HOME with init.json: $EVAL_HOME" >&2; exit 2; }
+  [ -f "$EVAL_HOME/init.json" ] || { echo "--target home requires an initialized GENTS_EVAL_HOME with init.json (set GENTS_EVAL_HOME=<path>): $EVAL_HOME" >&2; exit 2; }
 fi
 if [ -n "$PER_TRIAL" ]; then
   (( CONCURRENCY >= PER_TRIAL )) || { echo "CONCURRENCY must be at least GENTS_EVAL_PER_TRIAL" >&2; exit 2; }

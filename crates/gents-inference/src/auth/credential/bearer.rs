@@ -114,6 +114,10 @@ pub trait BearerSource: Send + Sync {
         async {}
     }
 
+    fn invalidate_token(&self, _rejected_token: &str) -> impl Future<Output = ()> + Send {
+        self.invalidate()
+    }
+
     fn is_oauth(&self) -> bool {
         true
     }
@@ -389,37 +393,31 @@ impl DbCredentialBearer {
         key_filled: bool,
     ) -> Result<RefreshPersist> {
         let access = self.config_access()?;
-        let is_config_access = matches!(self.access, BearerAccess::Config(_));
-        let mutation = (!is_config_access)
-            .then(|| refresh_update_mutation(credential, stored_refresh_token, key_filled));
+        if matches!(self.access, BearerAccess::Config(_)) {
+            return persist_client_signed_refresh(
+                &access,
+                credential,
+                stored_refresh_token,
+                key_filled,
+            )
+            .await;
+        }
+        let mutation = refresh_update_mutation(credential, stored_refresh_token, key_filled);
         let mut last_error = None;
         let mut delay_ms = 200u64;
         for attempt in 0..3u32 {
-            let result = if is_config_access {
-                persist_client_signed_refresh(&access, credential, stored_refresh_token, key_filled)
-                    .await
-            } else {
-                access
-                    .write(
-                        "oauth_credential.refresh",
-                        mutation.as_deref().expect("node mutation built"),
-                    )
-                    .await
-                    .map(|response| {
-                        let written = response
-                            .get("data")
-                            .and_then(|data| data.get("update_OAuthCredential"))
-                            .is_some_and(gents_store::graphql::response_has_documents);
-                        if written {
-                            RefreshPersist::Written
-                        } else {
-                            RefreshPersist::Superseded
-                        }
-                    })
-                    .map_err(anyhow::Error::from)
-            };
-            match result {
-                Ok(persisted) => return Ok(persisted),
+            match access.write("oauth_credential.refresh", &mutation).await {
+                Ok(response) => {
+                    let written = response
+                        .get("data")
+                        .and_then(|data| data.get("update_OAuthCredential"))
+                        .is_some_and(gents_store::graphql::response_has_documents);
+                    return Ok(if written {
+                        RefreshPersist::Written
+                    } else {
+                        RefreshPersist::Superseded
+                    });
+                }
                 Err(error) => {
                     last_error = Some(error);
                     if attempt + 1 < 3 {
@@ -429,7 +427,9 @@ impl DbCredentialBearer {
                 }
             }
         }
-        Err(last_error.expect("persist_with_retry ran at least one failing attempt"))
+        Err(last_error
+            .expect("persist_with_retry ran at least one failing attempt")
+            .into())
     }
 
     fn auth_error(
@@ -503,11 +503,7 @@ impl DbCredentialBearer {
     pub(super) async fn current_credential_and_token_for_broker(
         &self,
         rejected_token: Option<&str>,
-        force: bool,
     ) -> std::result::Result<(OAuthCredential, String), OAuthCredentialError> {
-        if force && rejected_token.is_none() {
-            self.force_refresh.store(true, Ordering::SeqCst);
-        }
         let token = self
             .current_bearer_typed_boxed(rejected_token.map(str::to_owned))
             .await?;
@@ -576,6 +572,23 @@ impl DbCredentialBearer {
                 let db_credential = self.load_credential().await?;
                 self.cache_credential(&db_credential).await;
                 self.force_refresh.store(false, Ordering::SeqCst);
+                if rejected == Some(db_credential.access_token.as_str())
+                    || db_credential.access_token_expires_at <= Utc::now()
+                {
+                    return Err(OAuthCredentialAuthError {
+                        problem: OAuthAuthProblem::Expired,
+                        message: format!(
+                            "{}; launching home is served by a daemon that has not refreshed \
+                             this token; stop the daemon or refresh/re-login on the launching home",
+                            account_failure(
+                                &self.product,
+                                &effective_account_label(&db_credential),
+                                "expired or rejected",
+                            )
+                        ),
+                    }
+                    .into());
+                }
                 return Ok(db_credential.access_token);
             }
 
@@ -992,13 +1005,13 @@ mod native_access_tests {
         .with_token_url(token_url);
 
         let (_, first) = owner_bearer
-            .current_credential_and_token_for_broker(Some("access-v1"), false)
+            .current_credential_and_token_for_broker(Some("access-v1"))
             .await?;
         assert_eq!(first, "access-v2");
         let _ = handle.join().await.expect("token server received one call");
 
         let (_, second) = owner_bearer
-            .current_credential_and_token_for_broker(Some("access-v1"), false)
+            .current_credential_and_token_for_broker(Some("access-v1"))
             .await?;
         assert_eq!(
             second, "access-v2",
@@ -1014,15 +1027,62 @@ mod native_access_tests {
             OAuthRefreshKind::Claude,
             crate::auth::claude::CLAUDE_OAUTH_PRODUCT,
         )
-        .with_cache_seed(credential)
+        .with_cache_seed(credential.clone())
         .with_token_url("http://127.0.0.1:1/unreachable-refresh");
 
         let (_, reloaded) = non_owner
-            .current_credential_and_token_for_broker(Some("access-v1"), false)
+            .current_credential_and_token_for_broker(Some("access-v1"))
             .await?;
         assert_eq!(
             reloaded, "access-v2",
             "non-owner bearer must reload the persisted token instead of hitting the refresh endpoint"
+        );
+
+        let still_rejected = non_owner
+            .current_credential_and_token_for_broker(Some("access-v2"))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                still_rejected,
+                OAuthCredentialError::Auth(OAuthCredentialAuthError {
+                    problem: OAuthAuthProblem::Expired,
+                    ..
+                })
+            ),
+            "non-owner must fail closed when DB still holds the rejected token: {still_rejected:#}"
+        );
+
+        let expired_cred = OAuthCredential {
+            credential_id: "claude:expired-non-owner".into(),
+            access_token: "access-expired".into(),
+            access_token_expires_at: Utc::now() - Duration::minutes(1),
+            ..credential
+        };
+        upsert_oauth_credential_on(&access, &expired_cred).await?;
+        let non_owner_expired = DbCredentialBearer::with_access(
+            access,
+            &node_did,
+            crate::auth::claude::CLAUDE_OAUTH_PROVIDER,
+            "claude:expired-non-owner",
+            false,
+            OAuthRefreshKind::Claude,
+            crate::auth::claude::CLAUDE_OAUTH_PRODUCT,
+        )
+        .with_cache_seed(expired_cred);
+        let expired_err = non_owner_expired
+            .current_credential_and_token_for_broker(None)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                expired_err,
+                OAuthCredentialError::Auth(OAuthCredentialAuthError {
+                    problem: OAuthAuthProblem::Expired,
+                    ..
+                })
+            ),
+            "non-owner must fail closed when reloaded DB token is expired: {expired_err:#}"
         );
         Ok(())
     }
