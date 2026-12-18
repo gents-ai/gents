@@ -993,6 +993,7 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         work,
         home,
         tree: launch.tree,
+        groups: Default::default(),
     };
     let source = nuclei::spawn(async move {
         let mut intended = intended;
@@ -6314,13 +6315,19 @@ fn the_key_set_survives_a_restart() {
         keys: KeySet::Regular,
         theme: Theme::Dark,
         motion: true,
+        side: None,
     };
     assert_eq!(read_prefs(home.path()), defaults);
-    for keys in [KeySet::Vim, KeySet::Emacs, KeySet::Regular] {
+    for (keys, side) in [
+        (KeySet::Vim, Some(420)),
+        (KeySet::Emacs, None),
+        (KeySet::Regular, Some(1)),
+    ] {
         let prefs = Prefs {
             keys,
             theme: Theme::Light,
             motion: false,
+            side,
         };
         save_prefs(home.path(), prefs).unwrap();
         assert_eq!(read_prefs(home.path()), prefs);
@@ -6335,6 +6342,11 @@ fn the_key_set_survives_a_restart() {
     assert_eq!(read_prefs(home.path()), keys_only);
     std::fs::write(home.path().join("shell.json"), r#"{"theme":"sepia"}"#).unwrap();
     assert_eq!(read_prefs(home.path()), defaults);
+    for side in ["0", "1001", "-3", "\"wide\"", "70000"] {
+        let file = format!(r#"{{"side":{side}}}"#);
+        std::fs::write(home.path().join("shell.json"), file).unwrap();
+        assert_eq!(read_prefs(home.path()), defaults, "{side}");
+    }
 }
 
 #[nuclei::test]
@@ -6352,6 +6364,7 @@ async fn a_failed_key_save_says_so() {
         keys: KeySet::Emacs,
         theme: Theme::Dark,
         motion: true,
+        side: None,
     }));
 
     let told = shell

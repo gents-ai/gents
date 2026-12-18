@@ -8,12 +8,13 @@ use super::theme::{self, Theme};
 use super::FOCUS_BAR;
 use crate::app::layers::LayerKind;
 use crate::app::transcript::{sample_chat, ChatLine, Tool, ToolState};
-use crate::app::App;
+use crate::app::{App, Pane};
 use crate::keys::KeySet::{Emacs, Regular, Vim};
-use crate::layout::{layout, Screen};
+use crate::layout::{layout, sidebar_can_dock, Screen};
 use crate::sample::{MenuId, Opens, RunState, Running, Tone, View};
 use crate::source::{
-    Answer, Context, Doc, FormRef, ItemSession, JobEnd, MailboxEntry, Prompt, Update,
+    Answer, Context, Doc, FormRef, Intent, ItemSession, JobEnd, MailboxEntry, Prompt, ShellEnd,
+    Update,
 };
 use crate::testing::{
     buffer, connected, entry, find, line, press, request_of, rows, screen, sent, type_text,
@@ -140,6 +141,14 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         app.jobs[1].ended = Some(JobEnd::Done);
         app
     };
+    // The right pane has the focus only where it docks.
+    let focused_beside = || {
+        let mut app = beside(View::Diff, Some(0));
+        if sidebar_can_dock(w) {
+            app.focus = Pane::Sidebar;
+        }
+        app
+    };
     let worker = |name: &str, state, session: &str| Running {
         name: name.to_string(),
         job: format!("{name} job"),
@@ -174,6 +183,34 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     pasted.handle(Event::Paste("a\nb\nc\nd\ne\nf".to_string()));
     let mut form = sample(Regular);
     form.open_form(FormRef::Edit(Doc::Schedule, "nightly".to_string()));
+    let command = |end: Option<ShellEnd>| {
+        let (mut app, intents) = connected(Regular, w, h);
+        press(&mut app, "!");
+        type_text(&mut app, "cargo test -p gents-shell");
+        press(&mut app, "enter");
+        let id = sent(&intents)
+            .into_iter()
+            .find_map(|intent| match intent {
+                Intent::RunShell { id, .. } => Some(id),
+                _ => None,
+            })
+            .expect("a run");
+        let lines: String = (0..24).map(|n| format!("test case_{n} ... ok\n")).collect();
+        app.apply(Update::ShellOutput {
+            id,
+            bytes: lines.into_bytes(),
+        });
+        app.tick(Instant::now() + Duration::from_secs(12));
+        if let Some(end) = end {
+            app.apply(Update::ShellEnded {
+                id,
+                cwd: Some("/work/tree".to_string()),
+                end,
+                duration_ms: 1_200,
+            });
+        }
+        app
+    };
     let mut pinned = App::new(Regular, w, h);
     let message = "Group the sign-in commands under one parent.";
     let mut lines = vec![line(message, Tone::You), line("", Tone::Plain)];
@@ -227,11 +264,32 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         ("a finished job", beside(View::Workflows, None)),
         ("a finished background agent", beside(View::Agents, None)),
         ("a file's diff by turn", beside(View::Diff, Some(0))),
+        ("a diff scrolled sideways", {
+            let mut app = focused_beside();
+            app.diff_x = 6;
+            app
+        }),
+        ("the right pane expanded", pressed(focused_beside(), "z")),
+        ("a widened right pane", {
+            let mut app = beside(View::Diff, Some(0));
+            app.side = Some(450);
+            app
+        }),
         ("schedule form", form),
         ("pasted text in the box", pasted),
         ("unsent message", unsent),
         ("pinned message", pinned),
         ("finished workers folded in the strip", folded()),
+        (
+            "the box in shell mode",
+            pressed(App::new(Regular, w, h), "!"),
+        ),
+        ("vim's box in shell mode", pressed(App::new(Vim, w, h), "!")),
+        ("a running command", command(None)),
+        (
+            "a finished command with its badge in the box",
+            command(Some(ShellEnd::Exited(Some(1)))),
+        ),
         (
             "a failed worker's menu",
             pressed(folded(), "ctrl-up up enter"),

@@ -28,10 +28,16 @@ pub(super) fn read_prefs(home: &Path) -> Prefs {
     let motion = saved
         .and_then(|saved| saved["motion"].as_bool())
         .unwrap_or(true);
+    // The right panel's share of the window in thousandths; the layout keeps it in its bounds.
+    let side = saved
+        .and_then(|saved| saved["side"].as_u64())
+        .and_then(|side| u16::try_from(side).ok())
+        .filter(|side| (1..=1000).contains(side));
     Prefs {
         keys,
         theme,
         motion,
+        side,
     }
 }
 
@@ -40,6 +46,7 @@ pub(super) fn save_prefs(home: &Path, prefs: Prefs) -> std::io::Result<()> {
         "keys": prefs.keys.name(),
         "theme": prefs.theme.name(),
         "motion": prefs.motion,
+        "side": prefs.side,
     })
     .to_string();
     gents_service::native_service::atomic_write(&keys_path(home), contents.as_bytes())

@@ -17,7 +17,7 @@ use gents_store::config_client::ConfigAccess;
 use nuclei::sync::mpsc;
 
 use super::source::{self, Opening};
-use super::{forms, work};
+use super::{bang, forms, work};
 
 pub(super) fn intent_channel(
     _runtime: &Handle,
@@ -47,6 +47,7 @@ pub(super) async fn drive(
 ) {
     let (home, local) = (first.home.clone(), first.local.clone());
     let tree = first.tree.clone();
+    let groups = first.groups.clone();
     let mut opening = first;
     let _ = updates.send(Input::Runtime(Update::Node(opening.node.clone())));
     loop {
@@ -64,6 +65,7 @@ pub(super) async fn drive(
             };
             opening_on(node, &local, work, &home, None)
         };
+        opening.groups = groups.clone();
         let (sender, receiver) = intent_channel(&runtime);
         intents = receiver;
         if updates
@@ -106,12 +108,12 @@ pub(super) fn only_here(intent: &Intent) -> Option<Update> {
     }
 }
 
-/// What a lost source still answers: the Nodes menu, its acts, the node forms, and image reads,
-/// which need no node.
+/// What a lost source still answers: the Nodes menu, its acts, the node forms, and image reads
+/// and `!` commands, which need no node.
 pub(super) fn answered_while_lost(intent: &Intent) -> bool {
     match intent {
         Intent::ReadMenu(menu) => *menu == MenuId::Nodes,
-        Intent::ReadImage { .. } => true,
+        Intent::ReadImage { .. } | Intent::RunShell { .. } | Intent::StopShell { .. } => true,
         Intent::Act { act, .. } => matches!(act, MenuAct::Node(_)),
         Intent::OpenForm { form, .. } | Intent::SaveForm { form, .. } => {
             matches!(form, FormRef::AddNode | FormRef::RenameNode(_))
@@ -138,6 +140,7 @@ fn opening_on(
         work,
         home: home.to_path_buf(),
         tree,
+        groups: bang::Groups::default(),
     }
 }
 

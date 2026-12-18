@@ -14,6 +14,7 @@ pub const AGENT_REQUEST_FIELDS: &str = r#"
                     content
                     retry_parent_request_doc_id
                     max_total_tokens
+                    max_turns
                     input
                     execution_origin
                     created_at
@@ -56,6 +57,8 @@ pub enum AgentRequestRowError {
     NoncanonicalAgentDid,
     #[error("agent request max_total_tokens must be non-negative")]
     NegativeMaxTotalTokens,
+    #[error("agent request max_turns must be positive")]
+    NonPositiveMaxTurns,
     #[error("auxiliary request requires parent-only provenance, not delegated authority")]
     AuxiliaryProvenance,
     #[error("AgentRequest parent linkage incoherent: must set both or neither parent fields")]
@@ -74,6 +77,9 @@ pub struct AgentRequest {
     pub content: String,
     pub retry_parent_request_doc_id: Option<String>,
     pub max_total_tokens: Option<i64>,
+    /// Turns the run is enforced under, resolved from the agent ceiling and the
+    /// request's `max_turns` and pinned by the first claim. Later claims keep it.
+    pub max_turns: Option<i64>,
     pub input: RequestInput,
     pub execution_origin: Option<String>,
     pub created_at: String,
@@ -186,6 +192,7 @@ impl TryFrom<AgentRequestRow> for AgentRequest {
                 .ok_or(AgentRequestRowError::MissingField("content"))?,
             retry_parent_request_doc_id: normalize_optional_string(row.retry_parent_request_doc_id),
             max_total_tokens: row.max_total_tokens,
+            max_turns: row.max_turns,
             input: row.input.unwrap_or_default(),
             execution_origin: normalize_optional_string(row.execution_origin),
             created_at: row
@@ -236,6 +243,11 @@ pub fn validate_agent_request(req: &AgentRequest) -> Result<(), AgentRequestRowE
     }
     if req.max_total_tokens.is_some_and(|limit| limit < 0) {
         return Err(AgentRequestRowError::NegativeMaxTotalTokens);
+    }
+    // A pinned budget admits at least one dispatch, so a stored zero or negative
+    // value is a corrupt pin rather than a run that stops before it starts.
+    if req.max_turns.is_some_and(|turns| turns < 1) {
+        return Err(AgentRequestRowError::NonPositiveMaxTurns);
     }
     let has_parent_req = req.caused_by_parent_request_id.is_some();
     let has_parent_tc = req.caused_by_parent_tool_call_id.is_some();

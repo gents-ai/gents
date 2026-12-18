@@ -226,6 +226,9 @@ structure RequestInput where
   attachments : List AttachmentReference := []
   goalAssignment : Option GoalAssignmentInput := none
   unrestrictedRun : Bool := false
+  /-- The caller's turn budget. Absence inherits the agent's ceiling, so this is
+  a narrowing hint the executing runtime clamps rather than a grant. -/
+  maxTurns : Option Nat := none
   deriving DecidableEq, Repr
 
 /-- User submission and queue replacement may contain only selected skills or typed captures.
@@ -424,6 +427,14 @@ def goalAssignmentFields : Option GoalAssignmentInput → List String
 def unrestrictedRunFields (unrestrictedRun : Bool) : List String :=
   if unrestrictedRun then ["unrestricted-run-v1"] else []
 
+/-- Absent retains the existing signed request bytes. A present request signs
+its budget, so the turns a run is enforced under cannot be edited after the
+caller signed the request; the applied value still clamps against the agent's
+ceiling. -/
+def maxTurnsFields : Option Nat → List String
+  | none => []
+  | some turns => ["max-turns-v1", toString turns]
+
 def requestInputFields (input : RequestInput) : CanonicalFields :=
   textFieldsToBytes <|
     [toString input.selectedSkillIds.length] ++ input.selectedSkillIds ++
@@ -431,13 +442,19 @@ def requestInputFields (input : RequestInput) : CanonicalFields :=
     optionFields titleFields input.initialTitle ++ optionFields queueFields input.queue ++
     optionFields (fun goal => [toString goal.sequence, toString goal.wrapup]) input.goalContinuation ++
     capturedContextExtensionFields input.capturedContext ++ goalAssignmentFields input.goalAssignment ++
-    attachmentFields input.attachments ++ unrestrictedRunFields input.unrestrictedRun
+    attachmentFields input.attachments ++ unrestrictedRunFields input.unrestrictedRun ++
+    maxTurnsFields input.maxTurns
 
 theorem default_unrestricted_run_has_no_encoding_extension :
     unrestrictedRunFields false = [] := rfl
 
 theorem unrestricted_run_changes_signed_encoding :
     requestInputFields {} ≠ requestInputFields { unrestrictedRun := true } := by decide
+
+theorem absent_max_turns_keeps_existing_framing : maxTurnsFields none = [] := rfl
+
+theorem max_turns_changes_signed_encoding :
+    requestInputFields {} ≠ requestInputFields { maxTurns := some 5 } := by decide
 
 /-- Whether a request carrying `unrestrictedRun` (run-level approval and
 command-sandbox bypass, `gents --yolo`) is admitted.

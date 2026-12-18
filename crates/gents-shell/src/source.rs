@@ -14,6 +14,8 @@ pub struct Prefs {
     pub keys: KeySet,
     pub theme: Theme,
     pub motion: bool,
+    /// The docked right panel's share of the window in thousandths, once resized.
+    pub side: Option<u16>,
 }
 
 /// How the runtime ended a request before claiming it (Lean
@@ -189,6 +191,29 @@ pub enum Intent {
         act: FormAct,
         values: FormValues,
     },
+    /// Runs `command` as the user, in the working folder and outside the agent's tools, for
+    /// `tab`'s `!` box: answered with `Update::ShellOutput` as it writes, then one
+    /// `Update::ShellEnded`.
+    RunShell {
+        tab: u64,
+        id: u64,
+        command: String,
+    },
+    /// Stops the command `RunShell` started as `id`.
+    StopShell {
+        id: u64,
+    },
+}
+
+/// How a `!` command ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellEnd {
+    /// Its exit code; none when a signal ended it.
+    Exited(Option<i32>),
+    /// The user stopped it.
+    Stopped,
+    /// It never ran, and why.
+    Failed(String),
 }
 
 /// An image the source read for the box, which the shell only carries to the send.
@@ -245,6 +270,14 @@ impl Intent {
                     tab,
                     change,
                     message,
+                });
+            }
+            Self::RunShell { id, .. } => {
+                return Some(Update::ShellEnded {
+                    id,
+                    cwd: None,
+                    end: ShellEnd::Failed(NOT_SENT.to_string()),
+                    duration_ms: 0,
                 });
             }
             _ => return None,
@@ -504,6 +537,18 @@ pub enum Update {
         opening: u64,
         text: String,
         tone: Tone,
+    },
+    /// What the `!` command `id` wrote since it was last told, stdout and stderr as they came.
+    ShellOutput {
+        id: u64,
+        bytes: Vec<u8>,
+    },
+    /// The `!` command `id` ended, in `cwd`, after `duration_ms`.
+    ShellEnded {
+        id: u64,
+        cwd: Option<String>,
+        end: ShellEnd,
+        duration_ms: u64,
     },
 }
 

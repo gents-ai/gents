@@ -43,6 +43,7 @@
         "RequestExecutionLease.Action.begin",
         "RequestExecutionLease.Action.appendOutput",
         "RequestExecutionLease.Action.renew",
+        "RequestExecutionLease.Action.progress",
         "RequestExecutionLease.Action.authorizeProducerDecision",
         "RequestExecutionLease.Action.socketTraffic",
         "RequestExecutionLease.Action.noOp",

@@ -7,7 +7,9 @@ namespace RequestExecutionLease
 gate, renewal may use a native validated transaction, and the observed-transaction
 owner exposes delay and native OCC separately — no shared-mutex claim with other
 processes or remote merges. Raw output append is the only producer write that does
-not rewrite the request's explicit deadline; exact replay is identity. Canonical
+not rewrite the request's explicit deadline; exact replay is identity. `progress`
+extends that deadline exactly like `renew` does, without `renewalDue`'s lower
+bound, because the owner renews on finished work rather than on the timer. Canonical
 source closure, header publication, pending tool rows, and exact recovery extent
 are composition obligations outside this machine, which only authorizes the
 generation-fenced request CAS.
@@ -36,6 +38,11 @@ inductive Action (Generation : Type) where
   | begin (boundary : Boundary) (generation : Generation)
   | appendOutput (boundary : Boundary) (generation : Generation)
   | renew (boundary : Boundary) (generation : Generation) (expectedDeadline : Time)
+  /-- Committed progress evidence extends the owner's deadline like `renew`
+  does, without the `renewalDue` lower bound: the owner renews because it
+  finished work, not because the timer came due. It still CASes the observed
+  deadline and only ever moves it forward. -/
+  | progress (boundary : Boundary) (generation : Generation) (expectedDeadline : Time)
   /-- Authorizes the request-side CAS for a producer transaction; canonical output/publication effects are deliberately outside this world. -/
   | authorizeProducerDecision (boundary : Boundary) (generation : Generation)
       (decision : ProducerDecision)
@@ -141,6 +148,17 @@ def step? {Generation : Type} [DecidableEq Generation]
           if (boundary = .mutationWriteGate ∨ boundary = .validatedTransaction) ∧
               admitted pre .mutationWriteGate generation ∧ explicitDeadline = expectedDeadline ∧
               renewalDue duration explicitDeadline ≤ pre.now ∧
+              explicitDeadline < renewDeadline pre duration ∧
+              renewableLifecycle pre.request then
+            some { pre with lease :=
+              (.active owner duration (renewDeadline pre duration)) }
+          else none
+      | _ => none
+  | .progress boundary generation expectedDeadline =>
+      match pre.lease with
+      | .active owner duration explicitDeadline =>
+          if (boundary = .mutationWriteGate ∨ boundary = .validatedTransaction) ∧
+              admitted pre .mutationWriteGate generation ∧ explicitDeadline = expectedDeadline ∧
               explicitDeadline < renewDeadline pre duration ∧
               renewableLifecycle pre.request then
             some { pre with lease :=

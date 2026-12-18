@@ -52,7 +52,9 @@ use super::sections::{self, new_id};
 use super::tree::git_changes;
 use super::voice::{self, Following, ShellAgent, Speaking, VoiceCall};
 use super::work::{self, Work};
-use super::{forms, git, image, items, menus, nodes, packs, prefs, queue, setup, sharing, usage};
+use super::{
+    bang, forms, git, image, items, menus, nodes, packs, prefs, queue, setup, sharing, usage,
+};
 use crate::commands::accounts::account_rows;
 use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
 use crate::commands::mailbox;
@@ -76,6 +78,8 @@ pub(super) struct Opening {
     /// Where the Working Tree and the branch are read: the home's tool root, else the start
     /// folder.
     pub(super) tree: Option<PathBuf>,
+    /// The `!` commands running, which the shell ends as it closes, across node switches.
+    pub(super) groups: bang::Groups,
 }
 
 /// Feeds the shell from this home's runtime over its signed GraphQL endpoint. A given
@@ -103,6 +107,7 @@ pub(super) async fn run(
         work,
         home,
         tree,
+        groups,
     } = opening;
     let (watching, mut watched) = mpsc::unbounded_channel();
     let principal = node.did.clone();
@@ -112,6 +117,7 @@ pub(super) async fn run(
     source.node = node;
     source.local = local;
     source.tree = tree;
+    source.groups = groups;
     source.unrestricted_agent = unrestricted_agent;
     let work = match source.work.clone() {
         Ok(work) => work,
@@ -212,6 +218,7 @@ pub(super) async fn run(
     if let Some(why) = lost {
         return source.lost_until_switch(why, intents).await;
     }
+    source.stop_shells();
     source.tasks.close();
     let _ = source.tasks.drain(std::time::Duration::MAX).await;
     next
@@ -994,6 +1001,9 @@ struct Source {
     /// Numbers each conversation started.
     voice_runs: u64,
     voice_calls: mpsc::UnboundedSender<VoiceCall>,
+    /// Each `!` command started, by its id, until it is stopped or the source ends.
+    shells: RapidHashMap<u64, CancellationToken>,
+    groups: bang::Groups,
 }
 
 impl Source {
@@ -1064,6 +1074,8 @@ impl Source {
             approvals: None,
             voice_runs: 0,
             voice_calls: mpsc::unbounded_channel().0,
+            shells: RapidHashMap::new(),
+            groups: bang::Groups::default(),
         }
     }
 
@@ -1167,8 +1179,8 @@ impl Source {
         }
     }
 
-    /// Lost, the source answers only the Nodes menu, its acts and the node forms, until a
-    /// switch names a node or the shell closes.
+    /// Lost, the source answers only the Nodes menu, its acts, the node forms and `!` commands,
+    /// until a switch names a node or the shell closes.
     async fn lost_until_switch(
         &mut self,
         why: String,
@@ -1179,6 +1191,7 @@ impl Source {
             false => nodes::lost_words(&self.home, &self.node, why).await,
         };
         self.lost(why);
+        self.stop_shells();
         self.tasks.close();
         let _ = self.tasks.drain(std::time::Duration::MAX).await;
         self.tasks = self.runtime.scope();
@@ -1195,6 +1208,7 @@ impl Source {
                 break;
             }
         }
+        self.stop_shells();
         self.tasks.close();
         let _ = self.tasks.drain(std::time::Duration::MAX).await;
         next
@@ -1317,6 +1331,8 @@ impl Source {
                 });
             }
             Intent::Refresh => self.reread_work(),
+            Intent::RunShell { id, command, .. } => self.run_shell(id, command),
+            Intent::StopShell { id } => self.stop_shell(id),
             Intent::Dismiss { item } => self.dismiss(&item).await,
             Intent::Reply { item, text, picks } => self.reply(&item, &text, &picks).await,
             Intent::WorkingTree { .. } => self.read_tree(),
@@ -1964,6 +1980,30 @@ impl Source {
     }
 
     /// One reread at a time, off the chat loop: a change while one is out asks for one more.
+    /// Runs a `!` command as the user in the working tree; the end of the source stops it.
+    fn run_shell(&mut self, id: u64, command: String) {
+        let stop = CancellationToken::new();
+        self.shells.insert(id, stop.clone());
+        let (tree, updates) = (self.tree.clone(), self.updates.clone());
+        let groups = self.groups.clone();
+        self.spawn(async move {
+            bang::run(tree.as_deref(), id, &command, stop, &groups, &updates).await;
+        });
+    }
+
+    fn stop_shell(&mut self, id: u64) {
+        if let Some(stop) = self.shells.remove(&id) {
+            stop.cancel();
+        }
+    }
+
+    /// The source waits for what it started as it ends, so its `!` commands stop first.
+    fn stop_shells(&mut self) {
+        for (_, stop) in self.shells.drain() {
+            stop.cancel();
+        }
+    }
+
     fn reread_work(&mut self) {
         let Ok(work) = &self.work else {
             return;
@@ -3693,6 +3733,35 @@ mod tests {
             Input::Runtime(update) => update,
             other => panic!("{other:?}"),
         }
+    }
+
+    /// A `!` command needs no runtime, so a lost source still runs it; with no working tree, as on
+    /// a remote node, it answers why it ran nothing.
+    #[nuclei::test]
+    async fn a_bang_command_without_a_working_tree_says_why() {
+        let (mut source, told, _watched, _home) = without_runtime().await;
+        let run = Intent::RunShell {
+            tab: 0,
+            id: 4,
+            command: "true".to_string(),
+        };
+        assert!(nodes::answered_while_lost(&run));
+        assert!(nodes::answered_while_lost(&Intent::StopShell { id: 4 }));
+        source.handle(run).await;
+        let ended = next(&told).await;
+        assert!(
+            matches!(
+                &ended,
+                Update::ShellEnded {
+                    id: 4,
+                    cwd: None,
+                    end: gents_shell::source::ShellEnd::Failed(_),
+                    ..
+                }
+            ),
+            "{ended:?}"
+        );
+        source.handle(Intent::StopShell { id: 4 }).await;
     }
 
     /// Packs is read by its own owner, which waits for the runtime, not by `menus::read_menu`,

@@ -13,6 +13,7 @@ pub(super) struct SuccessfulMutationFault {
     pause: Option<SuccessfulMutationPause>,
     pub(super) read_storage_failure: Option<&'static str>,
     pub(super) operation_query_timeout: Option<(&'static str, AtomicBool)>,
+    pub(super) operation_execute_caller_timeout: Option<(&'static str, AtomicBool)>,
     pub(super) read_pause: Option<(&'static str, Arc<nuclei::sync::Notify>)>,
     pub(super) native_pause: Option<Arc<NativeOperationPause>>,
     fail_rollback: bool,
@@ -157,6 +158,18 @@ pub(super) fn operation_query_timeout_once_for_test(operation: Option<&str>) -> 
     SUCCESSFUL_MUTATION_FAULT
         .try_with(|fault| {
             let Some((target, fired)) = fault.operation_query_timeout.as_ref() else {
+                return false;
+            };
+            operation == Some(*target) && !fired.swap(true, Ordering::Relaxed)
+        })
+        .unwrap_or(false)
+}
+
+#[cfg(feature = "embedded-node")]
+pub(super) fn operation_execute_caller_timeout_once_for_test(operation: Option<&str>) -> bool {
+    SUCCESSFUL_MUTATION_FAULT
+        .try_with(|fault| {
+            let Some((target, fired)) = fault.operation_execute_caller_timeout.as_ref() else {
                 return false;
             };
             operation == Some(*target) && !fired.swap(true, Ordering::Relaxed)
@@ -452,6 +465,7 @@ impl ConfigApplyTxn<'_> {
             pause: None,
             read_storage_failure: None,
             operation_query_timeout: None,
+            operation_execute_caller_timeout: None,
             read_pause: None,
             native_pause: None,
             fail_rollback: false,
@@ -539,6 +553,7 @@ impl ConfigApplyTxn<'_> {
             pause: None,
             read_storage_failure: None,
             operation_query_timeout: None,
+            operation_execute_caller_timeout: None,
             read_pause: None,
             native_pause: None,
             fail_rollback: false,
@@ -651,6 +666,7 @@ impl ConfigApplyTxn<'_> {
             }),
             read_storage_failure: None,
             operation_query_timeout: None,
+            operation_execute_caller_timeout: None,
             read_pause: None,
             native_pause: None,
             fail_rollback: false,
@@ -705,6 +721,7 @@ impl ConfigApplyTxn<'_> {
             pause: None,
             read_storage_failure: Some(marker),
             operation_query_timeout: None,
+            operation_execute_caller_timeout: None,
             read_pause: None,
             native_pause: None,
             fail_rollback: false,
@@ -730,6 +747,33 @@ impl ConfigApplyTxn<'_> {
             pause: None,
             read_storage_failure: None,
             operation_query_timeout: Some((operation, AtomicBool::new(false))),
+            operation_execute_caller_timeout: None,
+            read_pause: None,
+            native_pause: None,
+            fail_rollback: false,
+            retry_backoff_reached: None,
+            cleanup_scheduled: None,
+        });
+        SUCCESSFUL_MUTATION_FAULT.scope(fault, future).await
+    }
+
+    pub async fn with_operation_execute_caller_timeout_once<F>(
+        operation: &'static str,
+        future: F,
+    ) -> F::Output
+    where
+        F: Future,
+    {
+        let fault = Arc::new(SuccessfulMutationFault {
+            fail_after: None,
+            count: AtomicUsize::new(0),
+            lose_receipt: false,
+            receipt_operation: None,
+            receipt_fired: AtomicBool::new(false),
+            pause: None,
+            read_storage_failure: None,
+            operation_query_timeout: None,
+            operation_execute_caller_timeout: Some((operation, AtomicBool::new(false))),
             read_pause: None,
             native_pause: None,
             fail_rollback: false,
@@ -756,6 +800,7 @@ impl ConfigApplyTxn<'_> {
             pause: None,
             read_storage_failure: None,
             operation_query_timeout: None,
+            operation_execute_caller_timeout: None,
             read_pause: Some((marker, reached)),
             native_pause: None,
             fail_rollback: false,
@@ -808,6 +853,7 @@ impl ConfigApplyTxn<'_> {
             pause: None,
             read_storage_failure: None,
             operation_query_timeout: None,
+            operation_execute_caller_timeout: None,
             read_pause: None,
             native_pause: Some(Arc::new(NativeOperationPause {
                 reached,
@@ -838,6 +884,7 @@ impl ConfigApplyTxn<'_> {
             pause: None,
             read_storage_failure: None,
             operation_query_timeout: None,
+            operation_execute_caller_timeout: None,
             read_pause: None,
             native_pause: None,
             fail_rollback: true,

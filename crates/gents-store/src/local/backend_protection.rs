@@ -253,10 +253,27 @@ pub async fn build_configured_with_hooks(
     document_acp: DocumentAcp,
     shared_home: Option<&dyn document_acp::SharedHomeLifecycle>,
 ) -> Result<Arc<defra_node::Node>> {
+    build_configured_within(
+        builder,
+        data,
+        document_acp,
+        shared_home,
+        super::home::STORE_RELEASE_WAIT,
+    )
+    .await
+}
+
+async fn build_configured_within(
+    builder: defra_node::NodeBuilder,
+    data: &Path,
+    document_acp: DocumentAcp,
+    shared_home: Option<&dyn document_acp::SharedHomeLifecycle>,
+    release_wait: std::time::Duration,
+) -> Result<Arc<defra_node::Node>> {
     let record = document_acp::recorded_deployment(data)?;
     let ids =
         document_acp::policy_ids_for_connection(record.as_ref().map(|record| &record.connection));
-    super::home::wait_for_engine_release(data).await?;
+    super::home::wait_for_engine_release_within(data, release_wait).await?;
     let node = Arc::new(start(builder).await?);
     let configure = || -> Result<()> {
         document_acp::check_started(&node, data, document_acp)?;
@@ -315,12 +332,12 @@ pub async fn build_configured_with_hooks(
         Ok(())
     };
     if let Err(error) = configure() {
-        let _ = close_temporary_node(node, data).await;
+        let _ = close_temporary_node(node, data, release_wait).await;
         return Err(error);
     }
     if let Some(hooks) = shared_home {
         if let Err(error) = hooks.on_node_started(data, &node).await {
-            let _ = close_temporary_node(node, data).await;
+            let _ = close_temporary_node(node, data, release_wait).await;
             return Err(error.into());
         }
     }
@@ -350,14 +367,34 @@ pub fn restarts_fresh(
     }
 }
 
-async fn close_temporary_node(node: Arc<defra_node::Node>, data: &Path) -> Result<()> {
+async fn close_temporary_node(
+    node: Arc<defra_node::Node>,
+    data: &Path,
+    release_wait: std::time::Duration,
+) -> Result<()> {
     let shutdown = node.shutdown().await;
     drop(node);
-    if let Err(error) = super::home::wait_for_engine_release(data).await {
+    if let Err(error) = super::home::wait_for_engine_release_within(data, release_wait).await {
         tracing::warn!(%error, data_dir = %data.display(), "waiting for the storage engine to release the data directory failed");
     }
     shutdown?;
     Ok(())
+}
+
+pub(crate) fn temporary_node_workers(name: &str) -> workers::Config {
+    workers::Config {
+        thread_name: name.to_owned(),
+        ..workers::Config::unplaced(1)
+    }
+}
+
+pub(crate) fn configure_temporary_node(
+    builder: defra_node::NodeBuilder,
+    name: &str,
+) -> defra_node::NodeBuilder {
+    builder
+        .with_workers(temporary_node_workers(name))
+        .with_compiled_queries(false)
 }
 
 /// A temporary node makes its own pool the process default and stops it
@@ -373,7 +410,7 @@ where
     E: Send + 'a,
 {
     async move {
-        let default_pool = storage::start_pool(Default::default(), None)
+        let default_pool = storage::start_pool(temporary_node_workers("defra-temp-default"), None)
             .map_err(|error| pool_error(defra_node::Error::WorkerPoolStart(error)))?;
         let outcome = operation.await;
         let stopped = nuclei::task::spawn_blocking(move || {
@@ -488,6 +525,7 @@ pub struct FreshBackendStore<'a> {
     data: PathBuf,
     _lock: &'a StoreLock,
     durability: storage::backends::DurabilityMode,
+    release_wait: std::time::Duration,
 }
 
 impl<'a> FreshBackendStore<'a> {
@@ -505,12 +543,19 @@ impl<'a> FreshBackendStore<'a> {
             data,
             _lock: lock,
             durability: storage::backends::DurabilityMode::Immediate,
+            release_wait: super::home::STORE_RELEASE_WAIT,
         })
     }
 
     #[must_use]
     pub fn with_durability(mut self, durability: storage::backends::DurabilityMode) -> Self {
         self.durability = durability;
+        self
+    }
+
+    #[must_use]
+    pub fn with_release_wait(mut self, wait: std::time::Duration) -> Self {
+        self.release_wait = wait;
         self
     }
 
@@ -579,12 +624,15 @@ impl<'a> FreshBackendStore<'a> {
         account_key: Option<crate::config_client::ClientSigningCapability>,
     ) -> Result<()> {
         let did = node_did(node)?;
-        let builder = super::store_key::persistent_builder(
-            &self.data,
-            key,
-            crate::local::storage_backend::StoreMemory::SERVER,
+        let builder = configure_temporary_node(
+            super::store_key::persistent_builder(
+                &self.data,
+                key,
+                crate::local::storage_backend::StoreMemory::SERVER,
+            )
+            .map_err(|error| BackendProtectionError::Schema(error.into()))?,
+            "defra-temp-init",
         )
-        .map_err(|error| BackendProtectionError::Schema(error.into()))?
         .with_storage_durability(self.durability)
         .with_node_identity_did(did.clone())
         .with_node_acp_owner(nac_owner.as_str());
@@ -717,7 +765,7 @@ impl<'a> FreshBackendStore<'a> {
             Ok((deployment, ids))
         }
         .await;
-        let closed = close_temporary_node(node, &self.data).await;
+        let closed = close_temporary_node(node, &self.data, self.release_wait).await;
         let (deployment, ids) = result?;
         closed?;
         self.finish(key, deployment, ids, document_acp).await
@@ -762,12 +810,15 @@ impl<'a> FreshBackendStore<'a> {
             .clone()
             .ok_or(BackendProtectionError::InvalidProvenance)?;
         let ids = document_acp::policy_ids_for_connection(Some(&deployment.connection));
-        let builder = super::store_key::persistent_builder(
-            &self.data,
-            key,
-            crate::local::storage_backend::StoreMemory::SERVER,
+        let builder = configure_temporary_node(
+            super::store_key::persistent_builder(
+                &self.data,
+                key,
+                crate::local::storage_backend::StoreMemory::SERVER,
+            )
+            .map_err(|error| BackendProtectionError::Schema(error.into()))?,
+            "defra-temp-paired",
         )
-        .map_err(|error| BackendProtectionError::Schema(error.into()))?
         .with_storage_durability(self.durability)
         .with_node_identity_did(did.clone())
         .with_node_acp_owner(account.as_str());
@@ -800,7 +851,7 @@ impl<'a> FreshBackendStore<'a> {
             Ok(deployment)
         }
         .await;
-        let closed = close_temporary_node(started, &self.data).await;
+        let closed = close_temporary_node(started, &self.data, self.release_wait).await;
         let deployment = result?;
         closed?;
         self.finish(key, Some(deployment), ids, DocumentAcp::Vera)
@@ -889,6 +940,7 @@ pub struct ProtectedBackendStore<'a> {
     data: PathBuf,
     _lock: &'a StoreLock,
     durability: storage::backends::DurabilityMode,
+    release_wait: std::time::Duration,
     owing: Owing,
     shared_home: Option<Arc<dyn document_acp::SharedHomeLifecycle>>,
 }
@@ -916,6 +968,7 @@ impl<'a> ProtectedBackendStore<'a> {
             data,
             _lock: lock,
             durability: storage::backends::DurabilityMode::Immediate,
+            release_wait: super::home::STORE_RELEASE_WAIT,
             owing: Owing::default(),
             shared_home: None,
         })
@@ -924,6 +977,12 @@ impl<'a> ProtectedBackendStore<'a> {
     #[must_use]
     pub fn with_durability(mut self, durability: storage::backends::DurabilityMode) -> Self {
         self.durability = durability;
+        self
+    }
+
+    #[must_use]
+    pub fn with_release_wait(mut self, wait: std::time::Duration) -> Self {
+        self.release_wait = wait;
         self
     }
 
@@ -1011,7 +1070,7 @@ impl<'a> ProtectedBackendStore<'a> {
                 }
             }
             .await;
-            let closed = close_temporary_node(node, &self.data).await;
+            let closed = close_temporary_node(node, &self.data, self.release_wait).await;
             let transport = checked.map_err(|error| match error {
                 BackendProtectionError::InvalidBinding => BackendProtectionError::Incompatible(
                     gents_protocol::operations::install_repair::IncompatibleStore {
@@ -1081,12 +1140,15 @@ impl ProtectedBackendStore<'_> {
         let mut settled = false;
         let mut listen = document_acp::ListenAsk::Kept;
         loop {
-            let builder = super::store_key::persistent_builder(
-                &self.data,
-                key,
-                crate::local::storage_backend::StoreMemory::SERVER,
+            let builder = configure_temporary_node(
+                super::store_key::persistent_builder(
+                    &self.data,
+                    key,
+                    crate::local::storage_backend::StoreMemory::SERVER,
+                )
+                .map_err(|error| BackendProtectionError::Schema(error.into()))?,
+                "defra-temp-preflight",
             )
-            .map_err(|error| BackendProtectionError::Schema(error.into()))?
             .with_storage_durability(self.durability)
             .with_node_identity_did(did.to_owned())
             .with_node_acp_enabled();
@@ -1107,7 +1169,15 @@ impl ProtectedBackendStore<'_> {
                 listen,
             )
             .await?;
-            match build_configured_with_hooks(builder, &self.data, document_acp, hooks).await {
+            match build_configured_within(
+                builder,
+                &self.data,
+                document_acp,
+                hooks,
+                self.release_wait,
+            )
+            .await
+            {
                 Err(BackendProtectionError::Node(error)) if !settled => {
                     let retry = match hooks {
                         Some(hooks) => hooks.settle_refused(&self.data, key, node, &error).await?,
@@ -1122,7 +1192,8 @@ impl ProtectedBackendStore<'_> {
                 Ok(started) => {
                     if let Some(hooks) = hooks {
                         if let Err(error) = hooks.settle_started(&self.data) {
-                            let _ = close_temporary_node(started, &self.data).await;
+                            let _ =
+                                close_temporary_node(started, &self.data, self.release_wait).await;
                             return Err(error.into());
                         }
                     }
@@ -1203,19 +1274,20 @@ impl PreflightProtectedBackendStore<'_> {
         if let Some(edge) = &self.edge {
             extensions.attach(Arc::new(edge.clone()))?;
         }
+        let release_wait = self.store.release_wait;
         let data = self.store.data.clone();
         let started = self
             .start_node_with_plugins(key, runtime.clone(), configure, policy, plugins)
             .await?;
         if let Err(error) = crate::node_extension::attach_all(&started.0, &extensions) {
-            let _ = close_temporary_node(started.0, &data).await;
+            let _ = close_temporary_node(started.0, &data, release_wait).await;
             return Err(error.into());
         }
         if let Err(error) =
             crate::config_client::reconcile_tool_permissions_as_node(&started.0, runtime.as_ref())
                 .await
         {
-            let _ = close_temporary_node(started.0, &data).await;
+            let _ = close_temporary_node(started.0, &data, release_wait).await;
             return Err(BackendProtectionError::ToolPermissionReconciliation(
                 Box::new(error),
             ));
@@ -1274,8 +1346,14 @@ impl PreflightProtectedBackendStore<'_> {
                 Some(gate) => builder.with_replica_registration(gate.registration()),
                 None => builder,
             };
-            match build_configured_with_hooks(builder, &self.store.data, self.document_acp, hooks)
-                .await
+            match build_configured_within(
+                builder,
+                &self.store.data,
+                self.document_acp,
+                hooks,
+                self.store.release_wait,
+            )
+            .await
             {
                 Err(BackendProtectionError::Node(error)) if !settled => {
                     let retry = match hooks {
@@ -1295,12 +1373,19 @@ impl PreflightProtectedBackendStore<'_> {
                 Ok(node) => {
                     if let Some(hooks) = hooks {
                         if let Err(error) = hooks.settle_started(&self.store.data) {
-                            let _ = close_temporary_node(node, &self.store.data).await;
+                            let _ = close_temporary_node(
+                                node,
+                                &self.store.data,
+                                self.store.release_wait,
+                            )
+                            .await;
                             return Err(error.into());
                         }
                     }
                     if let Err(error) = validate_binding(&node).await {
-                        let _ = close_temporary_node(node, &self.store.data).await;
+                        let _ =
+                            close_temporary_node(node, &self.store.data, self.store.release_wait)
+                                .await;
                         return Err(error);
                     }
                     let admission = BackendAdmission {
