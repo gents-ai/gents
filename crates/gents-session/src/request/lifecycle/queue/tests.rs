@@ -188,11 +188,25 @@ async fn insert_agent_queue_request(
     input: &RequestInput,
 ) -> String {
     let mutation = raw_queue_create_mutation(db, request_id, session_id, input);
+    let node_did = db.node_did().to_owned();
+    let agent_did = db.agent_did().to_owned();
+    let now = chrono::Utc::now().to_rfc3339();
     let response = db
         .agent_access
         .transact_write("test.insert_agent_queue_request", |txn| {
             let mutation = &mutation;
-            Box::pin(async move { Ok::<_, anyhow::Error>(txn.execute(mutation).await?) })
+            let (node_did, agent_did, now) = (node_did.as_str(), agent_did.as_str(), now.as_str());
+            Box::pin(async move {
+                crate::test_support::stage_agent_owned_session_in_txn(
+                    txn,
+                    node_did,
+                    session_id,
+                    Some(agent_did),
+                    now,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(txn.execute(mutation).await?)
+            })
         })
         .await
         .unwrap();

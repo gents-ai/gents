@@ -36,7 +36,8 @@ pub mod backend_wait;
 pub mod presentation_origin;
 #[cfg(feature = "embedded-node")]
 pub(crate) use backend_wait::repark_expired_resume;
-pub(crate) use backend_wait::{fresh_healthy, wake_backend_allowed, WaitKind};
+pub use backend_wait::WaitKind;
+pub(crate) use backend_wait::{fresh_healthy, wake_backend_allowed, wake_ready};
 mod background_wake_recovery;
 pub use background_wake_recovery::{
     background_wake_next_retry_at, background_wake_retry_delay, load_background_wake_retry,
@@ -45,6 +46,7 @@ pub use background_wake_recovery::{
 pub mod arrival_order;
 #[cfg(feature = "embedded-node")]
 pub mod claim;
+pub mod wake_eligibility;
 #[cfg(feature = "embedded-node")]
 pub(crate) use claim::supersede_pending_in_txn;
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
@@ -604,6 +606,7 @@ pub struct RequestLifecycle {
     request_commit_cid: Option<String>,
     deadline_duration_secs: u64,
     configured_max_total_tokens: Option<u64>,
+    configured_max_turns: Option<u64>,
     configured_max_request_retries: u64,
     retry_budget_pin_writer: Option<Arc<dyn gents_store::identity::NodeIdentity>>,
     claimed_deadline_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -622,6 +625,7 @@ pub struct RequestLifecycle {
     folded_selection: Vec<queue::FoldedInput>,
     natural_finish_allowed: bool,
     resumed_from_backend: bool,
+    end_reason: Option<&'static str>,
     executed_inference: Option<gents_protocol::row::ExecutedInferenceSettings>,
 }
 
@@ -642,6 +646,13 @@ impl RequestLifecycle {
 
 #[cfg(feature = "embedded-node")]
 impl RequestLifecycle {
+    /// Committed-progress evidence for the running renewal loop; a no-op when
+    /// no lease renewal task holds this request's lease.
+    pub fn record_progress(&self) {
+        if let Some(task) = &self.renewal_task {
+            task.heartbeat().record_progress();
+        }
+    }
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn managed_agent_signer(&self) -> Option<gents_store::identity::ManagedAgentSigner> {
         self.agent_signer.clone()
@@ -697,6 +708,10 @@ impl RequestLifecycle {
     }
     pub fn natural_finish_completed(&self) -> bool {
         self.natural_finish_allowed && self.state == LocalLifecycleState::Completed
+    }
+
+    pub fn record_end_reason(&mut self, end_reason: Option<&'static str>) {
+        self.end_reason = end_reason;
     }
 
     pub fn set_client_claim_admission(
@@ -766,6 +781,18 @@ impl RequestLifecycle {
         self.configured_max_total_tokens = limit;
     }
 
+    /// The turns the run is enforced under, resolved from the claiming Agent's
+    /// ceiling and the request's narrowing `max_turns`; only the first claim pins
+    /// it, so a later claim cannot widen a budget the run already ran under.
+    pub fn set_configured_max_turns(&mut self, turns: Option<u64>) {
+        assert_eq!(
+            self.state,
+            LocalLifecycleState::Pending,
+            "configure turn budget before claim"
+        );
+        self.configured_max_turns = turns;
+    }
+
     /// The claiming Agent's resolved `InferenceExecution.max_request_retries`
     /// and the request's Node, which writes the pin the first claim decides
     /// (`retry_budget::write_pin`); a lifecycle given neither pins nothing.
@@ -830,6 +857,7 @@ pub struct BackgroundWakeRedriveReport {
     pub coalesced: usize,
     pub ineligible: usize,
     pub failed: usize,
+    pub has_more_eligible: bool,
 }
 
 impl BackgroundWakeRedriveReport {
@@ -851,6 +879,14 @@ impl gents_loop::request_lifecycle::RequestLifecycleControl for RequestLifecycle
 
     async fn validate_owned_execution(&self) -> Result<(), Self::Error> {
         Ok(RequestLifecycle::validate_owned_execution(self).await?)
+    }
+
+    fn record_progress(&self) {
+        RequestLifecycle::record_progress(self);
+    }
+
+    fn record_end_reason(&mut self, end_reason: Option<&'static str>) {
+        RequestLifecycle::record_end_reason(self, end_reason);
     }
 }
 

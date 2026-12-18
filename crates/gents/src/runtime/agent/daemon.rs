@@ -180,6 +180,9 @@ enum HandleRequestOutcome {
     /// The selected provider configuration is unavailable; the request pauses
     /// and may resume on the Agent's reconciled backend once restored.
     ConfigurationUnavailable(anyhow::Error),
+    /// A transient store failure (timeout, abandonment, or contention) stopped
+    /// execution; the request pauses in a resumable wait instead of failing.
+    StoreUnavailable(anyhow::Error),
     Interrupted(RequestInterruptionSource),
 }
 

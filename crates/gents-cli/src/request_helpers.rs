@@ -62,6 +62,7 @@ pub(crate) struct CliRequestMetadata {
     pub(crate) session_id: String,
     pub(crate) lifecycle_state: RequestLifecycleState,
     pub(crate) failure_reason: Option<String>,
+    pub(crate) end_reason: Option<String>,
     pub(crate) terminalized_at: Option<String>,
 }
 
@@ -138,6 +139,7 @@ pub(crate) fn request_output_envelope(
             .lifecycle_state
             .context("request output omitted lifecycle state")?,
         failure_reason: request.failure_reason.clone(),
+        end_reason: request.end_reason.clone(),
         terminalized_at: request.terminalized_at.clone(),
     };
     let output = match output {

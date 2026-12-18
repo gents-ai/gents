@@ -4,9 +4,9 @@ use std::sync::Arc;
 #[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::operations::session::{
-    SessionArchiveInput, SessionEntry, SessionForkBoundary, SessionForkCopied, SessionForkInput,
-    SessionForkReceipt, SessionListInput, SessionOperationError, SessionRef, SessionRenameInput,
-    SessionRenameReceipt, SessionState,
+    OutstandingBackgroundWork, SessionArchiveInput, SessionEntry, SessionForkBoundary,
+    SessionForkCopied, SessionForkInput, SessionForkReceipt, SessionListInput,
+    SessionOperationError, SessionRef, SessionRenameInput, SessionRenameReceipt, SessionState,
 };
 #[cfg(feature = "embedded-node")]
 use gents_protocol::operations::session::{SessionResumeReceipt, SessionStopReceipt};
@@ -77,15 +77,29 @@ pub async fn list(
 ) -> Result<Vec<SessionEntry>, SessionOperationError> {
     let sessions = read_sessions(access, input).await?;
     let counts = request_counts(access, &sessions).await?;
+    let turns = crate::views::turns::load_turn_reports(
+        access,
+        sessions.iter().map(SessionScope::from).collect(),
+    )
+    .await
+    .map_err(SessionOperationError::passthrough_error)?;
     let entries: Vec<SessionEntry> = sessions
         .into_iter()
-        .map(|session| SessionEntry {
-            request_count: counts
-                .get(&SessionScope::from(&session))
-                .copied()
-                .unwrap_or_default(),
-            state: SessionState::of(&session),
-            session,
+        .map(|session| {
+            let scope = SessionScope::from(&session);
+            let turn_report = turns
+                .get(&(scope.node_did.clone(), scope.session_id.clone()))
+                .cloned()
+                .unwrap_or_default();
+            SessionEntry {
+                request_count: counts.get(&scope).copied().unwrap_or_default(),
+                state: SessionState::of(&session),
+                turn_budget: turn_report.budget,
+                turns_used: turn_report.used,
+                end_reason: turn_report.end_reason,
+                outstanding_background_work: Vec::new(),
+                session,
+            }
         })
         .collect();
     Ok(entries)
@@ -125,12 +139,170 @@ async fn resolve(
     )
 }
 
+async fn load_outstanding_background_work(
+    access: &ConfigAccess,
+    session: &AgentSession,
+) -> Result<Vec<OutstandingBackgroundWork>, SessionOperationError> {
+    use gents_protocol::background_completion::CompletionDelivery;
+    use gents_protocol::document_query::{
+        fields::agent_request as request_fields, fields::agent_tool_call as fields, session_scope,
+        Filter, Query, Selection,
+    };
+
+    let query = Query::select(
+        Selection::doc_id()
+            .field(fields::TOOL_CALL_ID)
+            .field(fields::TOOL_NAME)
+            .field(fields::REQUEST_ID)
+            .field(fields::REQUEST_DOC_ID)
+            .field(fields::LIFECYCLE_STATE)
+            .field(fields::STATUS)
+            .field(fields::STARTED_AT)
+            .field(fields::COMPLETED_AT),
+    )
+    .filter(session_scope(
+        &session.node_did,
+        &session.session_id,
+        session.requester_did.as_deref(),
+    ))
+    .filter(Filter::eq(fields::AWAIT_MODE, "background"))
+    .render();
+    let response = access
+        .read(&query)
+        .await
+        .map_err(SessionOperationError::passthrough_error)?;
+
+    let mut candidates = Vec::new();
+    let mut has_settled = false;
+    for row in response
+        .pointer("/data/AgentToolCall")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let lifecycle_state = row["lifecycle_state"].as_str().unwrap_or_default();
+        let status = row["status"].as_str().unwrap_or_default();
+        let is_active = gents_protocol::tool_call::ToolCallState::from_persisted(lifecycle_state)
+            .is_some_and(|state| !state.is_terminal());
+        let delivery = CompletionDelivery::parse(status);
+        let is_pending_delivery = matches!(delivery, Some(CompletionDelivery::Pending { .. }));
+        let settlement_reason = match delivery {
+            Some(CompletionDelivery::SettledWithoutWake { reason }) => Some(reason.to_owned()),
+            _ => None,
+        };
+        if !is_active && !is_pending_delivery && settlement_reason.is_none() {
+            continue;
+        }
+        let Some(tool_call_doc_id) = row["_docID"].as_str() else {
+            continue;
+        };
+        if settlement_reason.is_some() {
+            has_settled = true;
+        }
+        let parent_doc_id = row["request_doc_id"].as_str().map(str::to_owned);
+        candidates.push((
+            parent_doc_id,
+            OutstandingBackgroundWork {
+                tool_call_doc_id: tool_call_doc_id.to_owned(),
+                tool_call_id: row["tool_call_id"].as_str().unwrap_or_default().to_owned(),
+                tool_name: row["tool_name"].as_str().unwrap_or_default().to_owned(),
+                request_id: row["request_id"].as_str().unwrap_or_default().to_owned(),
+                lifecycle_state: lifecycle_state.to_owned(),
+                status: status.to_owned(),
+                settlement_reason,
+                started_at: row["started_at"].as_str().map(str::to_owned),
+                completed_at: row["completed_at"].as_str().map(str::to_owned),
+            },
+        ));
+    }
+
+    if !has_settled {
+        return Ok(candidates.into_iter().map(|(_, item)| item).collect());
+    }
+
+    let settled_parent_doc_ids: Vec<&str> = candidates
+        .iter()
+        .filter(|(_, item)| item.settlement_reason.is_some())
+        .filter_map(|(parent_doc_id, _)| parent_doc_id.as_deref())
+        .collect();
+    if settled_parent_doc_ids.is_empty() {
+        return Ok(candidates.into_iter().map(|(_, item)| item).collect());
+    }
+
+    let parents_query = Query::select(
+        Selection::doc_id()
+            .field(request_fields::REQUEST_ID)
+            .field(request_fields::CREATED_AT),
+    )
+    .filter(session_scope(
+        &session.node_did,
+        &session.session_id,
+        session.requester_did.as_deref(),
+    ))
+    .filter(Filter::any_of(
+        request_fields::DOC_ID,
+        settled_parent_doc_ids,
+    ));
+    let interactive_query =
+        crate::request::lifecycle::wake_eligibility::later_interactive_turns_query(
+            &session.node_did,
+            &session.session_id,
+            session.requester_did.as_deref(),
+            None,
+        );
+    let rendered = gents_protocol::document_query::QuerySet::new()
+        .root("parents", &parents_query)
+        .root("interactive", &interactive_query)
+        .render();
+    let req_response = access
+        .read(&rendered)
+        .await
+        .map_err(SessionOperationError::passthrough_error)?;
+    let parent_rows: Vec<gents_protocol::row::AgentRequestRow> =
+        serde_json::from_value(req_response["data"]["parents"].clone())
+            .map_err(SessionOperationError::passthrough_error)?;
+    let interactive_rows: Vec<gents_protocol::row::AgentRequestRow> =
+        serde_json::from_value(req_response["data"]["interactive"].clone())
+            .map_err(SessionOperationError::passthrough_error)?;
+
+    let parent_by_doc: RapidHashMap<&str, &gents_protocol::row::AgentRequestRow> = parent_rows
+        .iter()
+        .filter_map(|row| row.doc_id.as_deref().map(|doc_id| (doc_id, row)))
+        .collect();
+
+    let items = candidates
+        .into_iter()
+        .filter(|(parent_doc_id, item)| {
+            if item.settlement_reason.is_none() {
+                return true;
+            }
+            let Some(parent_doc_id) = parent_doc_id.as_deref() else {
+                return true;
+            };
+            let Some(parent) = parent_by_doc.get(parent_doc_id) else {
+                return true;
+            };
+            !crate::request::lifecycle::wake_eligibility::has_later_interactive_turn(
+                &interactive_rows,
+                parent_doc_id,
+                parent.created_at.as_deref(),
+                &parent.request_id,
+            )
+        })
+        .map(|(_, item)| item)
+        .collect();
+    Ok(items)
+}
+
 pub async fn get(
     access: &ConfigAccess,
     reference: &SessionRef,
 ) -> Result<SessionEntry, SessionOperationError> {
     require_ref(reference)?;
-    exactly_one(list(access, &selector(reference)).await?, reference)
+    let mut entry = exactly_one(list(access, &selector(reference)).await?, reference)?;
+    entry.outstanding_background_work =
+        load_outstanding_background_work(access, &entry.session).await?;
+    Ok(entry)
 }
 
 pub async fn rename(

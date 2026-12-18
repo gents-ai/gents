@@ -10,6 +10,12 @@ use gents_store::config_client::ConfigAccess;
 use super::read::{read_rows, request_selection, scoped};
 use crate::session::CanonicalRequestOutput;
 
+pub(super) enum Step {
+    Successor,
+    Absent,
+    Row(Box<AgentRequestRow>),
+}
+
 pub(super) enum Observation {
     Successor,
     Absent,
@@ -52,18 +58,30 @@ impl<'a> Follower<'a> {
         }
     }
 
+    pub(super) async fn step(
+        &mut self,
+        access: &ConfigAccess,
+    ) -> Result<Step, RequestOperationError> {
+        let Some(row) = self.read(access).await? else {
+            return Ok(Step::Absent);
+        };
+        if self.follow_successor(&row)? {
+            return Ok(Step::Successor);
+        }
+        Ok(Step::Row(Box::new(row)))
+    }
+
     pub(super) async fn observe(
         &mut self,
         access: &ConfigAccess,
         last_state: &mut Option<RequestLifecycleState>,
     ) -> Result<Observation, RequestOperationError> {
-        let Some(row) = self.read(access).await? else {
-            return Ok(Observation::Absent);
+        let row = match self.step(access).await? {
+            Step::Successor => return Ok(Observation::Successor),
+            Step::Absent => return Ok(Observation::Absent),
+            Step::Row(row) => *row,
         };
         *last_state = row.lifecycle_state;
-        if self.follow_successor(&row)? {
-            return Ok(Observation::Successor);
-        }
         let output = crate::session::observe_request_output(access, &row)
             .await
             .map_err(RequestOperationError::passthrough)?;

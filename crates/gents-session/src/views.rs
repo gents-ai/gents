@@ -4,6 +4,7 @@ mod observation;
 pub mod reductions;
 pub mod requests;
 pub mod transcript;
+pub mod turns;
 
 use gents_protocol::document_query::{
     fields::agent_session as session, Direction, Filter, Query, Selection,

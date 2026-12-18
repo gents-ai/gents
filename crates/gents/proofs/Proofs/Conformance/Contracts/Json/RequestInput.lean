@@ -127,6 +127,10 @@ structure InputWire where
   goalAssignment : Option AssignmentWire
   attachments : List AttachmentWire
   unrestrictedRun : Bool
+  /-- The caller's turn budget, absent when the run inherits the agent's
+  ceiling. Signing it keeps the narrowed budget out of reach after the caller
+  signs the request. -/
+  maxTurns : Option Nat
   deriving ToJson
 
 structure WorkspaceWire where
@@ -162,7 +166,7 @@ def InputWire.ofModel (input : RequestInput) : InputWire :=
     capturedContext := input.capturedContext.map CapturedWire.ofModel
     goalAssignment := input.goalAssignment.map fun r => ⟨r.goalId, r.rootRequestDocId⟩
     attachments := input.attachments.map fun a => ⟨a.name, a.mediaType, a.digest, a.size⟩
-    unrestrictedRun := input.unrestrictedRun }
+    unrestrictedRun := input.unrestrictedRun, maxTurns := input.maxTurns }
 
 def WorkspaceWire.ofModel (workspace : RequestWorkspace) : WorkspaceWire :=
   ⟨workspace.workspaceId, workspace.ownerNodeDid,

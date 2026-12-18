@@ -23,6 +23,20 @@ export type WrittenAgent = {
   newName: string;
 };
 
+export function renameTools(
+  changeConfig: ShellActions["changeConfig"],
+  deployment: NodeView,
+  toolsId: string,
+  displayName: string,
+) {
+  return changeConfig("patchConfigComponents", {
+    nodeDid: deployment.nodeDid,
+    patches: [
+      { collection: "Tools", id: toolsId, changes: { display_name: displayName } },
+    ],
+  });
+}
+
 export async function writeAgentDraft({
   changeConfig,
   identity,

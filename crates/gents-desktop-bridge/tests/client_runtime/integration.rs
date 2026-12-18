@@ -7,5 +7,7 @@ mod client_store;
 mod home_isolation;
 #[path = "manage_view.rs"]
 mod manage_view;
+#[path = "skill_file.rs"]
+mod skill_file;
 #[path = "snapshot_wire.rs"]
 mod snapshot_wire;

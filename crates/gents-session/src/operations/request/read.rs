@@ -13,7 +13,9 @@ struct RequestIdHeld(String);
 
 pub(super) fn request_selection() -> Selection<Doc> {
     Selection::owned(SIGNED_REQUEST_FIELDS)
+        .field(fields::MAX_TURNS)
         .field(fields::FAILURE_REASON)
+        .field(fields::END_REASON)
         .field(fields::TERMINAL_OUTPUT)
         .field(fields::TERMINALIZED_AT)
         .field(fields::TERMINAL_REDRIVE_ATTEMPTS)
@@ -82,25 +84,29 @@ pub(super) async fn receipt(
         .filter(Filter::eq(fields::REQUEST_ID, request_id))
         .limit(2)
         .render();
-    let response =
-        access
-            .read(&query)
-            .await
-            .map_err(|source| RequestOperationError::ReceiptUnavailable {
-                request_id: request_id.to_owned(),
-                session_id: session_id.to_owned(),
-                source: Box::new(source),
-            })?;
-    let mut found = decode_rows(&response)?;
+    let unavailable = |source: Box<dyn std::error::Error + Send + Sync>| {
+        RequestOperationError::ReceiptUnavailable {
+            request_id: request_id.to_owned(),
+            session_id: session_id.to_owned(),
+            source,
+        }
+    };
+    let response = access
+        .read(&query)
+        .await
+        .map_err(|source| unavailable(Box::new(source)))?;
+    let mut found = decode_rows(&response).map_err(|source| unavailable(Box::new(source)))?;
     if found.len() > 1 {
-        return Err(RequestOperationError::Ambiguous {
+        return Err(unavailable(Box::new(RequestOperationError::Ambiguous {
             node_did: node_did.to_owned(),
             request_id: request_id.to_owned(),
-        });
+        })));
     }
-    let row = found.pop().ok_or_else(|| RequestOperationError::NotFound {
-        node_did: node_did.to_owned(),
-        request_id: request_id.to_owned(),
+    let row = found.pop().ok_or_else(|| {
+        unavailable(Box::new(RequestOperationError::NotFound {
+            node_did: node_did.to_owned(),
+            request_id: request_id.to_owned(),
+        }))
     })?;
     let mismatch = |reason| RequestOperationError::ReceiptMismatch {
         request_id: request_id.to_owned(),
@@ -115,8 +121,9 @@ pub(super) async fn receipt(
             "it is outside the send's node, session or requester",
         ));
     }
-    gents_store::identity::request_receipt::verify_request_receipt_signature(&row)
-        .map_err(RequestOperationError::passthrough_error)?;
+    if gents_store::identity::request_receipt::verify_request_receipt_signature(&row).is_err() {
+        return Err(mismatch("its admission signature did not verify"));
+    }
     if let Some(create) = signed {
         if row.admission_signer_did.as_deref() != Some(create.admission.signer_did.as_str()) {
             return Err(mismatch("another identity signed it"));

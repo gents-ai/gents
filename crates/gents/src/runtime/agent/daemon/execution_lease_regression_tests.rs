@@ -1234,3 +1234,106 @@ async fn deadline_closes_received_openai_reasoning_without_another_provider_call
     assert_eq!(model.calls(), 1);
     env.shutdown().await;
 }
+
+#[nuclei::test]
+async fn embedded_execute_caller_timeout_parks_request_and_resumes_to_completion() {
+    let env = LeaseDaemonEnv::new("store-timeout-recovery", |_| {}).await;
+    let model = ScriptedProvider::responding(|_| Reply::text("recovered after store timeout"))
+        .capturing_openai("store-timeout-recovery");
+    let mut daemon = env.daemon(model.clone(), Vec::new());
+    let request = env.routed_request("embedded timeout resilience").await;
+    let doc_id = request.doc_id.clone();
+    let (_shutdown, shutdown_rx) = nuclei::sync::watch::channel(false);
+
+    gents_store::config_client::ConfigApplyTxn::with_operation_execute_caller_timeout_once(
+        "streaming.append_provider_segment",
+        daemon.process_request(request.clone(), shutdown_rx.clone()),
+    )
+    .await
+    .unwrap();
+
+    let doc = gents_store::graphql::escape_graphql_string(&doc_id);
+    let read_state = || async {
+        let response = held_daemon_query(
+            &env.agent_access,
+            &format!(
+                r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{doc}" }} }}) {{ lifecycle_state execution_generation deadline failure_reason }} }}"#
+            ),
+        )
+        .await;
+        response.data.unwrap()["AgentRequest"][0].clone()
+    };
+    let parked = read_state().await;
+    assert_eq!(parked["lifecycle_state"], "waitingForBackend", "{parked}");
+    let old_generation = parked["execution_generation"].as_str().unwrap().to_owned();
+    let deadline = parked["deadline"].clone();
+    let segments = held_daemon_query(
+        &env.agent_access,
+        &format!(
+            r#"{{ AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: "{doc}" }} }}) {{ {fields} }} }}"#,
+            fields = gents_protocol::output::rows::AGENT_OUTPUT_SEGMENT_FIELDS,
+        ),
+    )
+    .await;
+    let segment_rows = segments.data.as_ref().unwrap()["AgentOutputSegment"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| gents_protocol::output::rows::decode_output_segment_row(row).unwrap())
+        .collect::<Vec<_>>();
+    assert!(
+        segment_rows.iter().any(|row| row.segment.close.is_some()),
+        "timeout during publish must close any open provider output source before parking: {segment_rows:?}"
+    );
+
+    let wait = held_daemon_query(
+        &env.agent_access,
+        &format!(
+            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc}" }} }}) {{ _docID wait_kind }} }}"#
+        ),
+    )
+    .await;
+    let wait_row = &wait.data.as_ref().unwrap()["AgentRequestBackendWait"][0];
+    assert_eq!(wait_row["wait_kind"], "store", "{wait_row}");
+    let wait_doc = gents_store::graphql::escape_graphql_string(wait_row["_docID"].as_str().unwrap());
+    let past = gents_store::graphql::escape_graphql_string(
+        &(chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339(),
+    );
+    let updated = held_daemon_query(
+        &env.agent_access,
+        &format!(
+            r#"mutation {{ update_AgentRequestBackendWait(docID: "{wait_doc}", input: {{ retry_at: "{past}" }}) {{ _docID }} }}"#
+        ),
+    )
+    .await;
+    assert!(!updated.has_errors(), "{:?}", updated.errors);
+
+    let resumed_request = gents_session::request::admission::load_request_for_admission_test_as(
+        &env.node,
+        &doc_id,
+        &env.agent_config.agent_did,
+    )
+    .await
+    .unwrap();
+    daemon
+        .process_request(resumed_request, shutdown_rx)
+        .await
+        .unwrap();
+
+    let completed = read_state().await;
+    assert_eq!(completed["lifecycle_state"], "completed", "{completed}");
+    assert_ne!(completed["execution_generation"], old_generation);
+    assert_eq!(completed["deadline"], deadline);
+    let history = gents_session::session::load_history_with_access(
+        &env.agent_access,
+        &request.session_id,
+        &request.node_did,
+        request.requester_did.as_deref(),
+    )
+    .await
+    .unwrap();
+    assert!(history
+        .iter()
+        .any(|message| matches!(message, Message::Assistant { .. })));
+    env.shutdown().await;
+}

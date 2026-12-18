@@ -410,8 +410,8 @@ def observe (i : Input) : Output :=
     cause := disposition.causeContract
     terminalState := disposition.terminalStateContract
     notificationReason := notification.map (·.notificationReason)
-    queueSource := notification.map (·.queueSource)
-    queueKeyPrefix := notification.map (·.queueKeyPrefix) }
+    queueSource := notification.bind (·.queueSource)
+    queueKeyPrefix := notification.bind (·.queueKeyPrefix) }
 
 end Restart
 
@@ -597,8 +597,8 @@ def restart : Family RestartInput RestartOutput where
     { action := disposition.causeContract.getD ""
       terminalState := disposition.terminalStateContract.getD "running"
       reason := notification.map (·.notificationReason)
-      queueSource := notification.map (·.queueSource)
-      queueKey := notification.map (·.queueKeyPrefix ++ i.sessionKey) }
+      queueSource := notification.bind (·.queueSource)
+      queueKey := notification.bind fun o => o.queueKeyPrefix.map (· ++ i.sessionKey) }
 
 example : (grouped "recovery").map (·.queueKey) = [r6RestartCase.queueKey] ∧
     r6RestartCase.queueKey = some "background_completion:900" := by native_decide

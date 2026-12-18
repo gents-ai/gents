@@ -402,7 +402,7 @@ async fn modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider
                         .send(Ok(crate::loop_stream::FinishOrIntake::Finished))
                         .unwrap();
                 }
-                LoopStreamItem::Final { text } => final_text = Some(text),
+                LoopStreamItem::Final { text, .. } => final_text = Some(text),
                 _ => {}
             }
         }
@@ -752,4 +752,117 @@ fn compaction_projection_retains_recorded_message_times_and_matches_exact_split(
         1,
         "retained suffix must be stamped exactly once on rebuild: {rendered}"
     );
+}
+
+fn scripted_echo_call(
+    id: &str,
+    text: &str,
+) -> RawStreamingChoice<crate::provider::completion::StreamEnd> {
+    RawStreamingChoice::ToolCall(RawStreamingToolCall {
+        id: id.to_string(),
+        internal_call_id: id.to_string(),
+        call_id: Some(id.to_string()),
+        name: "echo".to_string(),
+        arguments: serde_json::json!({"text": text}),
+        signature: None,
+        additional_params: None,
+        raw_arguments: None,
+    })
+}
+
+/// Lean `Runtime.TurnProgress`: a call `admit_tool` refuses still records its
+/// print so distinct refused calls count as progress while identical refused
+/// turns trip `no_progress`.
+#[nuclei::test]
+async fn admission_refused_tool_calls_record_turn_progress_prints() {
+    let distinct = scripted(vec![
+        vec![
+            scripted_echo_call("call_1", "one"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            scripted_echo_call("call_2", "two"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            scripted_echo_call("call_3", "three"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            scripted_echo_call("call_4", "four"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            RawStreamingChoice::Message("recovered".into()),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+    ]);
+    let mut config = test_loop_config();
+    config.no_progress_stop = true;
+    config.max_turns = 10;
+    config.max_invalid_tool_calls = 10;
+    config.repeated_tool_failure_limit = 10;
+    let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(EchoTool {
+        calls: Arc::new(Mutex::new(Vec::new())),
+        policy_allows: false,
+    })];
+    let text = run_loop_to_text(
+        distinct.clone(),
+        Message::user("try distinct args"),
+        Vec::new(),
+        Arc::new(tools),
+        config.clone(),
+    )
+    .await
+    .expect("distinct refused calls count as progress and let the model recover");
+    assert_eq!(text, "recovered");
+    assert_eq!(distinct.requests().len(), 5);
+
+    let repeated = scripted(vec![
+        vec![
+            scripted_echo_call("call_1", "same"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            scripted_echo_call("call_2", "same"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            scripted_echo_call("call_3", "same"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            scripted_echo_call("call_4", "same"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            RawStreamingChoice::Message("unreachable".into()),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+    ]);
+    let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(EchoTool {
+        calls: Arc::new(Mutex::new(Vec::new())),
+        policy_allows: false,
+    })];
+    let error = run_loop_to_text(
+        repeated.clone(),
+        Message::user("repeat refused call"),
+        Vec::new(),
+        Arc::new(tools),
+        config,
+    )
+    .await
+    .expect_err("identical refused calls must hit the no-progress stop");
+    assert!(
+        matches!(
+            error,
+            crate::loop_stream::OneShotError::LoopStream(ref stream_error)
+                if matches!(
+                    stream_error.loop_verdict(),
+                    Some((crate::error::LoopVerdict::NoProgress, _))
+                )
+        ),
+        "unexpected error: {error}"
+    );
+    assert_eq!(repeated.requests().len(), 4);
 }

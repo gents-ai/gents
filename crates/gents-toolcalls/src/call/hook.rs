@@ -1499,7 +1499,8 @@ mod conformance {
     }
 
     #[test]
-    fn a_conflict_is_refused_by_what_has_committed_and_any_other_failure_ends_the_turn() {
+    fn a_transient_store_failure_is_refused_by_what_may_have_committed_and_any_other_failure_ends_the_turn(
+    ) {
         use crate::call::hook::persistence::{tool_persistence_action, ToolPersistenceStage};
 
         #[derive(serde::Deserialize)]
@@ -1507,6 +1508,8 @@ mod conformance {
         enum Failure {
             AbortedConflict,
             UnconfirmedConflict,
+            TransientUncommitted,
+            TransientUnknownOutcome,
             Storage,
         }
 
@@ -1524,6 +1527,16 @@ mod conformance {
                 }
                 Failure::UnconfirmedConflict => anyhow::Error::from(
                     gents_store::config_client::unconfirmed_commit_conflict_for_test(),
+                ),
+                Failure::TransientUncommitted => anyhow::Error::from(
+                    gents_store::config_client::transient_store_failure_for_test(
+                        gents_store::config_client::StoreTransientClass::TransientUncommitted,
+                    ),
+                ),
+                Failure::TransientUnknownOutcome => anyhow::Error::from(
+                    gents_store::config_client::transient_store_failure_for_test(
+                        gents_store::config_client::StoreTransientClass::TransientUnknownOutcome,
+                    ),
                 ),
                 Failure::Storage => anyhow::anyhow!("storage failed"),
             };

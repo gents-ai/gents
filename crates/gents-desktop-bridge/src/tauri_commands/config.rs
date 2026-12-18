@@ -4,7 +4,7 @@ use std::sync::Arc;
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use tauri::{AppHandle, Runtime, State};
 
-use gents_store::client_error::BridgeError;
+use gents_store::client_error::{BridgeError, BridgeErrorCode};
 
 use super::emit_config_update_and_snapshot;
 use crate::client_runtime::ClientRuntime;
@@ -12,9 +12,9 @@ use crate::commands::{
     delete_agent_config, delete_backend_config, delete_context_config,
     delete_inference_profile_config, delete_schedule_config, delete_skill_config,
     delete_task_config, delete_tool_service_config, delete_tools_config, delete_trigger_config,
-    save_agent_config, save_backend_config, save_inference_profile_config, save_node_config,
-    save_skill_config, save_tool_service_config, save_tools_config, set_backend_rotation_config,
-    set_default_agent, test_tool_service_config,
+    read_skill_file, save_agent_config, save_backend_config, save_inference_profile_config,
+    save_node_config, save_skill_config, save_tool_service_config, save_tools_config,
+    set_backend_rotation_config, set_default_agent, test_tool_service_config,
 };
 use crate::runtime_setup::run_bridge_on_edge;
 use crate::state::{current_core, DesktopAppState};
@@ -22,9 +22,10 @@ use crate::types::{
     AgentDeleteRequest, AgentSaveRequest, BackendDeleteRequest, BackendRotationSetRequest,
     BackendSaveRequest, ContextDeleteRequest, DefaultAgentSetRequest, DesktopClientSnapshot,
     InferenceProfileDeleteRequest, InferenceProfileSaveRequest, NodeConfigSaveRequest,
-    ScheduleDeleteRequest, SkillDeleteRequest, SkillSaveRequest, TaskDeleteRequest,
-    ToolServiceDeleteRequest, ToolServiceSaveRequest, ToolServiceTestRequest,
-    ToolServiceTestResult, ToolsDeleteRequest, ToolsSaveRequest, TriggerDeleteRequest,
+    ScheduleDeleteRequest, SkillDeleteRequest, SkillFileReadRequest, SkillFileView,
+    SkillSaveRequest, TaskDeleteRequest, ToolServiceDeleteRequest, ToolServiceSaveRequest,
+    ToolServiceTestRequest, ToolServiceTestResult, ToolsDeleteRequest, ToolsSaveRequest,
+    TriggerDeleteRequest,
 };
 
 async fn mutate_and_snapshot_with_warnings<R, F, Fut>(
@@ -127,6 +128,15 @@ where
         save_skill_config(core.as_ref(), request).await
     })
     .await
+}
+
+/// Reads a skill file the person picked on this computer; nothing is saved.
+#[tauri::command]
+pub fn desktop_skill_file_read(
+    request: SkillFileReadRequest,
+) -> Result<SkillFileView, BridgeError> {
+    read_skill_file(&request)
+        .map_err(|error| BridgeError::new(BridgeErrorCode::InvalidArgument, format!("{error:#}")))
 }
 
 #[tauri::command]

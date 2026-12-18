@@ -663,9 +663,9 @@ async fn generated_goal_wake_receipts_scope_claims_and_exact_acknowledgement() {
                             gents_session::request::lifecycle::queue::supersede_pending_mutation(
                                 row.doc_id.as_deref().unwrap(),
                                 fixture.db.node_identity.did(),
-                                &replacement.request_id,
-                                replacement.doc_id.as_deref().unwrap(),
+                                Some((&replacement.request_id, replacement.doc_id.as_deref().unwrap())),
                                 "modeled superseded origin",
+                                None,
                             )
                             .unwrap();
                         let result = access

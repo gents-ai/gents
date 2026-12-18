@@ -16,7 +16,6 @@ use gents_service::keychain_wait;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use clap::Parser;
 #[cfg(test)]
 use gents::defra_node::NodeBuilder;
 
@@ -307,6 +306,10 @@ pub fn wait_stopped_exit_code(error: &(dyn std::error::Error + 'static)) -> Opti
     commands::chat::wait_stopped_exit_code(error)
 }
 
+pub fn signal_exit_code(error: &(dyn std::error::Error + 'static)) -> Option<i32> {
+    commands::chat::signal_exit_code(error)
+}
+
 /// The CLI, over the field CRDT types this binary composes.
 ///
 /// Gents names no type's crate, so `crdts` is the entry point's own list; a
@@ -324,7 +327,7 @@ pub fn run_cli(crdts: gents_store::local::crdt_extension::CrdtExtensions) -> Cli
             result: Err(anyhow::Error::from(error)),
         };
     }
-    let cli = Cli::parse();
+    let cli = parse_cli(std::env::args_os()).unwrap_or_else(|error| error.exit());
     let stderr = gents_session::native_logging::Stderr::new(system_log(cli.command.as_ref()));
     stderr.install_panic_hook();
     let result = std::thread::Builder::new()
@@ -378,7 +381,9 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                     registry: cli.registry,
                     agent: cli.agent,
                     print: cli.print,
+                    max_turns: cli.max_turns,
                     steer: cli.steer,
+                    detach: cli.detach,
                     prompt: cli.prompt,
                     continue_session: cli.continue_session,
                     yolo: cli.yolo,
@@ -675,6 +680,7 @@ pub(crate) fn require_non_empty<'a>(field: &str, value: &'a str) -> Result<&'a s
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
     use gents_service::args::ToolCeilingArg;
     use gents_service::home_state::default_key_path;
     use gents_service::home_state::write_init_config;

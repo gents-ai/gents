@@ -780,6 +780,7 @@ impl RequestLifecycle {
             request_commit_cid: None,
             deadline_duration_secs,
             configured_max_total_tokens: None,
+            configured_max_turns: None,
             configured_max_request_retries:
                 gents_documents::inference_defaults::DEFAULT_REQUEST_MAX_RETRIES,
             retry_budget_pin_writer: None,
@@ -795,6 +796,7 @@ impl RequestLifecycle {
             folded_selection: Vec::new(),
             natural_finish_allowed: false,
             resumed_from_backend: false,
+            end_reason: None,
             executed_inference: None,
             execution_lease_duration_secs:
                 gents_documents::inference_defaults::DEFAULT_STREAM_LIVENESS_TIMEOUT_SECS,
@@ -913,6 +915,7 @@ impl RequestLifecycle {
             session_id,
             content: content.to_string(),
             max_total_tokens: None,
+            max_turns: None,
             input: create.input.clone(),
             execution_origin: Some(execution_origin.as_str().to_string()),
             created_at,
@@ -1216,36 +1219,53 @@ pub async fn apply_request_session_projection(
             .into());
         }
     }
+    let is_bg_wake = super::is_background_completion_request(&request.input);
+    anyhow::ensure!(
+        !rows.decoded.is_empty() || !is_bg_wake,
+        "background completion wake requires an existing session"
+    );
     anyhow::ensure!(
         !rows.decoded.is_empty() || !is_client_request_in_txn(txn, request).await?,
         "Client request is missing its atomically created session"
     );
-    let provenance = if rows.decoded.is_empty() {
-        created_session_provenance_in_txn(txn, request).await?
+    let reopened = if is_bg_wake {
+        let existing = rows
+            .decoded
+            .first()
+            .context("background completion wake requires an existing session")?;
+        anyhow::ensure!(
+            super::wake_eligibility::session_is_open(&existing.session),
+            "background completion wake cannot reopen a closed or archived session"
+        );
+        false
     } else {
-        created_session_provenance(request)
+        let provenance = if rows.decoded.is_empty() {
+            created_session_provenance_in_txn(txn, request).await?
+        } else {
+            created_session_provenance(request)
+        };
+        session::ensure_session_in_txn(
+            txn,
+            crate::session::NewAgentSession {
+                session_id: &request.session_id,
+                node_did: &request.node_did,
+                agent_did: &request.agent_did,
+                requester_did: request.requester_did.as_deref(),
+                title: request.input.initial_title.clone(),
+                provenance,
+                created_at: now,
+            },
+        )
+        .await?;
+        session::reopen_session_in_txn(
+            txn,
+            &request.session_id,
+            &request.node_did,
+            request.requester_did.as_deref(),
+            now,
+        )
+        .await?
     };
-    session::ensure_session_in_txn(
-        txn,
-        crate::session::NewAgentSession {
-            session_id: &request.session_id,
-            node_did: &request.node_did,
-            agent_did: &request.agent_did,
-            requester_did: request.requester_did.as_deref(),
-            title: request.input.initial_title.clone(),
-            provenance,
-            created_at: now,
-        },
-    )
-    .await?;
-    let reopened = session::reopen_session_in_txn(
-        txn,
-        &request.session_id,
-        &request.node_did,
-        request.requester_did.as_deref(),
-        now,
-    )
-    .await?;
     let owner = gents_store::config_client::agent_session::load_agent_session_row_in_txn(
         txn,
         &request.node_did,
@@ -1312,27 +1332,30 @@ async fn project_refused_request_onto_session_in_txn(
     now: &str,
     new_session: bool,
 ) -> Result<()> {
-    if new_session && is_client_request_in_txn(txn, request).await? {
+    let is_bg_wake = super::is_background_completion_request(&request.input);
+    if new_session && (is_bg_wake || is_client_request_in_txn(txn, request).await?) {
         return Ok(());
     }
-    let provenance = if new_session {
-        created_session_provenance_in_txn(txn, request).await?
-    } else {
-        created_session_provenance(request)
-    };
-    session::ensure_session_in_txn(
-        txn,
-        crate::session::NewAgentSession {
-            session_id: &request.session_id,
-            node_did: &request.node_did,
-            agent_did: &request.agent_did,
-            requester_did: request.requester_did.as_deref(),
-            title: request.input.initial_title.clone(),
-            provenance,
-            created_at: now,
-        },
-    )
-    .await?;
+    if !is_bg_wake {
+        let provenance = if new_session {
+            created_session_provenance_in_txn(txn, request).await?
+        } else {
+            created_session_provenance(request)
+        };
+        session::ensure_session_in_txn(
+            txn,
+            crate::session::NewAgentSession {
+                session_id: &request.session_id,
+                node_did: &request.node_did,
+                agent_did: &request.agent_did,
+                requester_did: request.requester_did.as_deref(),
+                title: request.input.initial_title.clone(),
+                provenance,
+                created_at: now,
+            },
+        )
+        .await?;
+    }
     let owner = gents_store::config_client::agent_session::load_agent_session_row_in_txn(
         txn,
         &request.node_did,

@@ -20,6 +20,7 @@ use syn::{Expr, ExprCall, ExprMethodCall, ItemFn, ItemImpl};
 #[rustfmt::skip]
 const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-cli/src/commands/chat/mod.rs", &["wait_stopped_exit_code"]),
+    ("crates/gents-cli/src/commands/chat/signal.rs", &["signal_exit_code"]),
     ("crates/gents-client-host/src/editor_store.rs", &["HistoryUnlockRequired::occurs_in"]),
     ("crates/gents-desktop-bridge/src/client_runtime/authored_delivery.rs", &["SavedForDelivery::in_error"]),
     ("crates/gents-store/src/client_error.rs", &["BridgeError::carried_by", "BridgeError::classify_transport_error"]),
@@ -58,6 +59,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-service/src/native_service.rs", &["BackgroundApprovalPending::take", "UnsupportedNativeServicePlatform::occurs_in"]),
     ("crates/gents-service/src/runtime_control.rs", &["ControlFailure::reason_in"]),
     ("crates/gents-session/src/request/admission.rs", &["classify_context_error"]),
+    ("crates/gents-session/src/request/lifecycle/backend_wait.rs", &["is_park_refused"]),
     ("crates/gents-session/src/request/lifecycle.rs", &["is_claim_admission_error"]),
     ("crates/gents-session/src/request/lifecycle/execution_lease.rs", &["ExecutionOwnershipLost::occurs_in"]),
     ("crates/gents-session/src/request/lifecycle/queue/folding.rs", &["PendingInputChanged::occurs_in"]),
