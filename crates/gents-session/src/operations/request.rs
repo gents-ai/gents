@@ -113,6 +113,22 @@ pub async fn get(
     }
 }
 
+/// Resolves `request` through any verified `folded_into` or `replaced_by`
+/// successor chain to the request row currently carrying its work.
+pub async fn resolve_current(
+    access: &ConfigAccess,
+    request: &RequestRef,
+) -> Result<Option<AgentRequestRow>, RequestOperationError> {
+    let mut follower = follow::Follower::new(request);
+    loop {
+        match follower.step(access).await? {
+            follow::Step::Successor => continue,
+            follow::Step::Absent => return Ok(None),
+            follow::Step::Row(row) => return Ok(Some(*row)),
+        }
+    }
+}
+
 pub async fn recover_send(
     access: &ConfigAccess,
     signer: &dyn NodeIdentity,
