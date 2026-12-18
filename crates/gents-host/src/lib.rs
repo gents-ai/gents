@@ -5,6 +5,7 @@
 pub mod args;
 pub mod cli_process;
 pub mod defaults;
+pub mod eval_supervisor;
 pub mod http;
 pub mod http_client;
 mod keychain_startup;

@@ -41,7 +41,38 @@ pub enum EvalSubjectKind {
     Agent,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+/// What a suite layers on the Engineer `gents init --engineer` makes; it only adds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub struct EvalSubjectFixture {
+    pub name: String,
+    pub why: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "typescript", ts(type = "Record<string, Array<unknown>>"))]
+    pub documents: BTreeMap<String, Vec<serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "typescript", ts(type = "Record<string, unknown>"))]
+    pub engineer: BTreeMap<String, serde_json::Value>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
+    pub slot_agents: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
+    pub assets: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct EvalSubject {
@@ -79,6 +110,19 @@ pub struct EvalSubject {
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
     #[schemars(transform = crate::accepts_null)]
     pub enabled_core_packs: Vec<String>,
+    /// Inline subject fixtures layered on the Engineer so installed eval suite
+    /// packs run self-contained without external `suite.json` paths.
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(
+        feature = "typescript",
+        ts(as = "Option<Vec<EvalSubjectFixture>>", optional = nullable)
+    )]
+    #[schemars(transform = crate::accepts_null)]
+    pub subject_fixtures: Vec<EvalSubjectFixture>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
@@ -438,6 +482,47 @@ impl EvalDefinition {
             ensure!(
                 core_packs.contains(pack) && enabled.insert(pack),
                 "eval definition {id} subject enabled_core_packs must name distinct packs of its core_packs; {pack:?} is not one or is repeated"
+            );
+        }
+        const SUBJECT_FIXTURE_DOCUMENT_KEYS: &[&str] = &[
+            "agents",
+            "contexts",
+            "tools",
+            "skills",
+            "datastore_tool_surfaces",
+            "agent_targets",
+        ];
+        let mut fixture_names = BTreeSet::new();
+        for fixture in &self.subject.subject_fixtures {
+            ensure!(
+                !fixture.name.trim().is_empty() && !fixture.why.trim().is_empty(),
+                "eval definition {id} subject fixture {:?} needs a non-empty name and why",
+                fixture.name
+            );
+            ensure!(
+                fixture_names.insert(fixture.name.as_str()),
+                "eval definition {id} has duplicate subject fixture {:?}",
+                fixture.name
+            );
+            for key in fixture.documents.keys() {
+                ensure!(
+                    SUBJECT_FIXTURE_DOCUMENT_KEYS.contains(&key.as_str()),
+                    "eval definition {id} subject fixture {:?} has unsupported documents key {key:?}; expected one of {:?}",
+                    fixture.name,
+                    SUBJECT_FIXTURE_DOCUMENT_KEYS
+                );
+            }
+            for part in fixture.engineer.keys() {
+                ensure!(
+                    matches!(part.as_str(), "context" | "tools"),
+                    "eval definition {id} subject fixture {:?} engineer key {part:?} must be \"context\" or \"tools\"",
+                    fixture.name
+                );
+            }
+            ensure!(
+                fixture.assets.is_empty(),
+                "eval definition {id} inline subject fixture {:?} cannot declare external assets; inline fixtures must be self-contained",
+                fixture.name
             );
         }
         let mut case_ids = BTreeSet::new();
