@@ -590,3 +590,19 @@ fn agent_set_clears_a_wait_cap_it_cannot_otherwise_unset() {
         "one command either sets the cap or clears it"
     );
 }
+
+#[test]
+fn root_max_turns_requires_print_and_rejects_zero() {
+    assert!(
+        Cli::try_parse_from(["gents", "--max-turns", "5"]).is_err(),
+        "root --max-turns must require --print so interactive shell runs never drop it silently"
+    );
+    assert!(
+        Cli::try_parse_from(["gents", "-p", "hello", "--max-turns", "0"]).is_err(),
+        "root --max-turns 0 must be refused at parse time"
+    );
+    let cli = Cli::try_parse_from(["gents", "-p", "hello", "--max-turns", "5"])
+        .expect("print with positive --max-turns parses");
+    assert_eq!(cli.print.as_deref(), Some("hello"));
+    assert_eq!(cli.max_turns, Some(5));
+}

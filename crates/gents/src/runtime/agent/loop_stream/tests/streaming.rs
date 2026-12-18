@@ -167,3 +167,72 @@ async fn retry_entry_does_not_publish_recorded_prompt_again() {
         );
     }
 }
+
+/// A model that keeps answering with prose while an output obligation stays
+/// unmet advances the no-progress streak and stops as `NoProgress` instead of
+/// burning the full turn budget.
+#[nuclei::test]
+async fn prose_only_replies_under_unmet_output_obligation_hit_no_progress_stop() {
+    let db = gents_documents::test_support::SignedHome::start(
+        "unmet-obligation-no-progress",
+        gents_observe::lifecycle_hooks::composition(),
+    )
+    .await;
+    let binding = gents_inference::test_support::default_agent(&db).await;
+    let node = db.node.clone();
+    let actor = identity::Did::new(&binding.agent_did).unwrap();
+    let model = scripted((0..6).map(|turn| {
+        vec![
+            RawStreamingChoice::Message(format!("still just prose {turn}")),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ]
+    }));
+    let mut loop_config = config(10);
+    loop_config.no_progress_stop = true;
+    loop_config.output_obligation_gate = Some(Arc::new(
+        crate::runtime::agent::output_obligation::OutputObligationGate::new(
+            node.clone(),
+            actor,
+            "request-doc-unmet-streak",
+            vec![
+                crate::runtime::agent::output_obligation::ActiveOutputObligation {
+                    tool_name: "write_report".into(),
+                    contract: gents_documents::WriteToolOutputObligation {
+                        scope: gents_documents::WriteToolOutputObligationScope::Request,
+                        minimum_writes: 1,
+                        expected_count_field: None,
+                    },
+                },
+            ],
+        ),
+    )
+        as Arc<dyn gents_loop::output_obligation::OutputObligationCheck>);
+    let stream = run_loop_stream(
+        model.clone(),
+        None::<gents_toolcalls::call::hook::DefraSessionHook>,
+        TaggedMessage::unassociated(Message::user("write the report")),
+        Vec::new(),
+        Arc::new(Vec::new()),
+        loop_config,
+    );
+    futures::pin_mut!(stream);
+    let mut terminal_error = None;
+    while let Some(item) = stream.next().await {
+        if let Err(error) = item {
+            terminal_error = Some(error);
+            break;
+        }
+    }
+    let error = terminal_error.expect("three prose-only turns must stop as no_progress");
+    assert_eq!(
+        error.loop_verdict().map(|(verdict, _)| verdict),
+        Some(gents_loop::error::LoopVerdict::NoProgress),
+        "unexpected error: {error}"
+    );
+    assert_eq!(
+        model.histories().len(),
+        3,
+        "prose-only replies must stop at the no-progress limit rather than burning max_turns"
+    );
+    node.shutdown().await.expect("node shutdown");
+}

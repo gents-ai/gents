@@ -179,3 +179,48 @@ async fn concurrent_template_stores_open_and_reopen_without_compiled_queries_loc
         task.join().await.unwrap();
     }
 }
+
+#[nuclei::test]
+async fn high_contention_mixed_test_stores_open_reopen_and_drop_without_engine_still_open() {
+    use crate::identity::{KeyIdentity, NodeIdentity as _};
+    use crate::node_extension::Extensions;
+
+    let mut tasks = Vec::new();
+    for index in 0..16 {
+        tasks.push(nuclei::spawn(async move {
+            if index % 3 == 0 {
+                let id_dir = tempfile::tempdir().unwrap();
+                let identity =
+                    KeyIdentity::load_or_create(id_dir.path().join("node.key"), None).unwrap();
+                let store = super::TestStore::start_as(
+                    &format!("contention-as-{index}"),
+                    identity.did(),
+                    Extensions::none(),
+                )
+                .await;
+                drop(store);
+            } else {
+                let mut store =
+                    super::TestStore::start(&format!("contention-tpl-{index}"), Extensions::none())
+                        .await;
+                if index % 2 == 0 {
+                    store.simulate_process_crash().await.unwrap();
+                    store.node.shutdown().await.unwrap();
+                }
+                drop(store);
+            }
+        }));
+    }
+    for task in tasks {
+        task.join().await.unwrap();
+    }
+}
+
+#[nuclei::test(start_paused = true)]
+async fn test_store_opens_and_reopens_under_paused_clock() {
+    use crate::node_extension::Extensions;
+
+    let mut store = super::TestStore::start("paused-clock-reopen", Extensions::none()).await;
+    store.simulate_process_crash().await.unwrap();
+    store.node.shutdown().await.unwrap();
+}

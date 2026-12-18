@@ -178,7 +178,17 @@ async fn session_reindex(args: SessionReindexArgs) -> Result<()> {
 }
 
 fn print_session_table(entries: &[SessionEntry]) {
-    let headers = ["SESSION_ID", "STATE", "REQUESTS", "CREATED_AT"];
+    let headers = [
+        "SESSION_ID",
+        "STATE",
+        "REQUESTS",
+        "TURNS",
+        "BUDGET",
+        "END",
+        "CREATED_AT",
+    ];
+    // A dash stands for a value the session has no row for yet, so a session
+    // whose request has not been claimed still renders in its row.
     let rendered = entries
         .iter()
         .map(|entry| {
@@ -186,6 +196,17 @@ fn print_session_table(entries: &[SessionEntry]) {
                 Some(entry.session.session_id.clone()),
                 Some(entry.state.as_str().to_owned()),
                 Some(entry.request_count.to_string()),
+                Some(
+                    entry
+                        .turns_used
+                        .map_or_else(|| "-".to_owned(), |used| used.to_string()),
+                ),
+                Some(
+                    entry
+                        .turn_budget
+                        .map_or_else(|| "-".to_owned(), |budget| budget.to_string()),
+                ),
+                Some(entry.end_reason.clone().unwrap_or_else(|| "-".to_owned())),
                 Some(entry.session.created_at.clone()),
             ]
         })
@@ -198,6 +219,9 @@ fn print_session_table(entries: &[SessionEntry]) {
         separators[1].as_str(),
         separators[2].as_str(),
         separators[3].as_str(),
+        separators[4].as_str(),
+        separators[5].as_str(),
+        separators[6].as_str(),
     ];
     print_table_row(&separator_cells, &widths);
     for row in rendered {
@@ -206,6 +230,9 @@ fn print_session_table(entries: &[SessionEntry]) {
             row[1].as_deref().unwrap_or(""),
             row[2].as_deref().unwrap_or(""),
             row[3].as_deref().unwrap_or(""),
+            row[4].as_deref().unwrap_or(""),
+            row[5].as_deref().unwrap_or(""),
+            row[6].as_deref().unwrap_or(""),
         ];
         print_table_row(&cells, &widths);
     }

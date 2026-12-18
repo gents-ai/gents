@@ -84,6 +84,7 @@ mod tests {
             session_id: "session-1".to_string(),
             content: "do not put this in telemetry".to_string(),
             max_total_tokens: None,
+            max_turns: None,
             input,
             execution_origin: Some("interactive".to_string()),
             created_at: "2026-06-04T00:00:00Z".to_string(),

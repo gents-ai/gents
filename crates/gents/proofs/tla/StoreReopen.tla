@@ -62,7 +62,12 @@
 (* `LetGo` is defra-node dropping one of its own handles; `Wedge` is one   *)
 (* it keeps past the deadline. Before the first fix the next build opened  *)
 (* at once (`WaitForEngine = FALSE`); before the second an abandoned       *)
-(* waiter was forgotten (`RetryJoins = FALSE`, `ReleaseJoins = FALSE`).    *)
+(* waiter was forgotten (`RetryJoins = FALSE`, `ReleaseJoins = FALSE`);    *)
+(* before the third (`KeepWaiterRegistered = FALSE`),                      *)
+(* `join_abandoned_release_waiter` removed the waiter from                 *)
+(* `release_waiters()` before awaiting, so cancelling that future lost it  *)
+(* and let a subsequent retry or `StoreLock::drop` race the live waiter    *)
+(* (`MCStoreReopenCancelLosesWaiter`).                                     *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -76,7 +81,9 @@ CONSTANTS
   LateRelease,          \* a task kept past the deadline may let go after it
   Retries,              \* builds the holder starts again after a wait expired
   RetryJoins,           \* the next build first awaits an abandoned waiter
-  ReleaseJoins          \* the store lock's release first awaits it too
+  ReleaseJoins,         \* the store lock's release first awaits it too
+  CanCancel,            \* an async wait or abandoned-waiter join may be cancelled
+  KeepWaiterRegistered  \* `join_abandoned_release_waiter` keeps the waiter registered until done
 
 Gens == 1..N
 
@@ -95,14 +102,15 @@ VARIABLES
   signaled, \* each node's shutdown began: its tasks may let go
   wedged,   \* the task of a node kept past the deadline
   expired,  \* the nodes whose engine a wait gave up on
-  waiter,   \* each wait's thread: idle | blocked | holding | done
-  spawned,  \* the waiter threads started
-  mine,     \* the wait the holder awaits, or 0
-  retried,  \* the builds started again
-  store,    \* the store lock: held | releasing | released
-  sp        \* the next holder: idle | waiting | opening | open | refused
+  waiter,     \* each wait's thread: idle | blocked | holding | done
+  registered, \* waiters currently present in `release_waiters()`
+  spawned,    \* the waiter threads started
+  mine,       \* the wait the holder awaits, or 0
+  retried,    \* the builds started again
+  store,      \* the store lock: held | releasing | released
+  sp          \* the next holder: idle | waiting | opening | open | refused
 
-vars == <<gen, hp, dir, holders, signaled, wedged, expired, waiter, spawned, mine,
+vars == <<gen, hp, dir, holders, signaled, wedged, expired, waiter, registered, spawned, mine,
           retried, store, sp>>
 
 engineVars == <<dir, holders, signaled, wedged, expired>>
@@ -119,6 +127,7 @@ TypeOK ==
   /\ wedged \subseteq Gens \X Tasks
   /\ expired \subseteq Gens
   /\ waiter \in [Waits -> {"idle", "blocked", "holding", "done"}]
+  /\ registered \subseteq Waits
   /\ spawned \in 0..(N + Retries)
   /\ mine \in 0..(N + Retries)
   /\ retried \in 0..Retries
@@ -134,6 +143,7 @@ Init ==
   /\ wedged = {}
   /\ expired = {}
   /\ waiter = [w \in Waits |-> "idle"]
+  /\ registered = {}
   /\ spawned = 0
   /\ mine = 0
   /\ retried = 0
@@ -146,8 +156,8 @@ Released(g, left) == IF dir = g /\ left = {} THEN 0 ELSE dir
 \* Nobody holds the engine's lock: no engine and no waiter thread.
 Free == dir = 0 /\ \A w \in Waits : waiter[w] # "holding"
 
-\* Waiter threads nobody awaits that have not let go of the lock yet.
-Abandoned == {w \in Waits : w # mine /\ waiter[w] \in {"blocked", "holding"}}
+\* Registered waiter threads nobody awaits that have not let go of the lock yet.
+Abandoned == {w \in registered : w # mine /\ waiter[w] \in {"blocked", "holding"}}
 
 (* The holder. *)
 
@@ -157,16 +167,21 @@ Abandoned == {w \in Waits : w # mine /\ waiter[w] \in {"blocked", "holding"}}
 Observe ==
   /\ hp = "observing"
   /\ IF RetryJoins /\ Abandoned # {}
-       THEN /\ hp' = "joining"
-            /\ mine' = CHOOSE w \in Abandoned : TRUE
+       THEN /\ LET w == CHOOSE x \in Abandoned : TRUE
+               IN /\ hp' = "joining"
+                  /\ mine' = w
+                  /\ registered' = IF KeepWaiterRegistered THEN registered ELSE registered \ {w}
             /\ UNCHANGED <<waiter, spawned>>
        ELSE IF WaitForEngine /\ ~Free
-       THEN /\ hp' = "waiting"
-            /\ spawned' = spawned + 1
-            /\ mine' = spawned + 1
-            /\ waiter' = [waiter EXCEPT ![spawned + 1] = "blocked"]
+       THEN /\ spawned < N + Retries
+            /\ LET w == spawned + 1
+               IN /\ hp' = "waiting"
+                  /\ spawned' = w
+                  /\ mine' = w
+                  /\ waiter' = [waiter EXCEPT ![w] = "blocked"]
+                  /\ registered' = registered \cup {w}
        ELSE /\ hp' = "opening"
-            /\ UNCHANGED <<waiter, spawned, mine>>
+            /\ UNCHANGED <<waiter, registered, spawned, mine>>
   /\ UNCHANGED <<gen, retried, store, sp>>
   /\ UNCHANGED engineVars
 
@@ -174,6 +189,7 @@ Observe ==
 Joined ==
   /\ hp = "joining" /\ waiter[mine] = "done"
   /\ hp' = "observing"
+  /\ registered' = registered \ {mine}
   /\ mine' = 0
   /\ UNCHANGED <<gen, waiter, spawned, retried, store, sp>>
   /\ UNCHANGED engineVars
@@ -182,6 +198,7 @@ Joined ==
 Waited ==
   /\ hp = "waiting" /\ waiter[mine] = "done"
   /\ hp' = "opening"
+  /\ registered' = registered \ {mine}
   /\ mine' = 0
   /\ UNCHANGED <<gen, waiter, spawned, retried, store, sp>>
   /\ UNCHANGED engineVars
@@ -194,20 +211,22 @@ Open ==
             /\ hp' = "open"
        ELSE /\ hp' = "refused"
             /\ UNCHANGED <<dir, holders>>
-  /\ UNCHANGED <<gen, signaled, wedged, expired, waiter, spawned, mine, retried, store, sp>>
+  /\ UNCHANGED <<gen, signaled, wedged, expired, waiter, registered, spawned, mine, retried,
+                 store, sp>>
 
 BeginShutdown ==
   /\ hp = "open"
   /\ hp' = "stopping"
   /\ signaled' = [signaled EXCEPT ![gen] = TRUE]
-  /\ UNCHANGED <<gen, dir, holders, wedged, expired, waiter, spawned, mine, retried, store, sp>>
+  /\ UNCHANGED <<gen, dir, holders, wedged, expired, waiter, registered, spawned, mine, retried,
+                 store, sp>>
 
 \* The store is closed; the engine still holds the directory.
 ShutdownReturns ==
   /\ hp = "stopping"
   /\ TasksOutliveShutdown \/ holders[gen] \subseteq {"caller"}
   /\ hp' = "closed"
-  /\ UNCHANGED <<gen, waiter, spawned, mine, retried, store, sp>>
+  /\ UNCHANGED <<gen, waiter, registered, spawned, mine, retried, store, sp>>
   /\ UNCHANGED engineVars
 
 DropHandle ==
@@ -217,25 +236,36 @@ DropHandle ==
         /\ dir' = Released(gen, left)
   /\ gen' = gen + 1
   /\ hp' = IF gen = N THEN "done" ELSE "observing"
-  /\ UNCHANGED <<signaled, wedged, expired, waiter, spawned, mine, retried, store, sp>>
+  /\ UNCHANGED <<signaled, wedged, expired, waiter, registered, spawned, mine, retried, store, sp>>
 
 \* Premise (deadline): the deadline outlasts any engine that is letting go,
 \* so it ends a wait only on one a wedged task keeps. The build fails and its
-\* waiter stays blocked on the lock, abandoned.
+\* waiter stays blocked on the lock, abandoned (and re-registered if taken).
 Deadline ==
   /\ BoundedWait /\ hp \in {"waiting", "joining"} /\ dir # 0
   /\ \E t \in Tasks : <<dir, t>> \in wedged
   /\ hp' = "timedOut"
+  /\ registered' = IF KeepWaiterRegistered THEN registered ELSE registered \cup {mine}
   /\ mine' = 0
   /\ expired' = expired \cup {dir}
   /\ UNCHANGED <<gen, dir, holders, signaled, wedged, waiter, spawned, retried, store, sp>>
+
+\* The async caller cancels the wait or abandoned-waiter join mid-await:
+\* post-await re-registration never runs, so only a waiter kept in
+\* `registered` remains visible to retries and `StoreLock::drop`.
+CancelWait ==
+  /\ CanCancel /\ hp \in {"waiting", "joining"} /\ mine # 0
+  /\ hp' = "timedOut"
+  /\ mine' = 0
+  /\ UNCHANGED <<gen, waiter, registered, spawned, retried, store, sp>>
+  /\ UNCHANGED engineVars
 
 \* The failed build is started again over the same store lock.
 Retry ==
   /\ hp = "timedOut" /\ retried < Retries /\ store = "held"
   /\ hp' = "observing"
   /\ retried' = retried + 1
-  /\ UNCHANGED <<gen, waiter, spawned, mine, store, sp>>
+  /\ UNCHANGED <<gen, waiter, registered, spawned, mine, store, sp>>
   /\ UNCHANGED engineVars
 
 \* The holder lets go of the store lock once it built every node or stopped
@@ -243,17 +273,17 @@ Retry ==
 BeginRelease ==
   /\ store = "held" /\ hp \in {"done", "refused", "timedOut"}
   /\ store' = "releasing"
-  /\ UNCHANGED <<gen, hp, waiter, spawned, mine, retried, sp>>
+  /\ UNCHANGED <<gen, hp, waiter, registered, spawned, mine, retried, sp>>
   /\ UNCHANGED engineVars
 
 \* The release thread takes the engine's lock once nobody holds it and lets
 \* go of it before the store is released (`StoreHandoff.mayRelease`); with
-\* `ReleaseJoins` it first awaits every waiter of the holder.
+\* `ReleaseJoins` it first awaits every registered waiter of the holder.
 FinishRelease ==
   /\ store = "releasing" /\ Free
-  /\ ReleaseJoins => \A w \in Waits : waiter[w] \in {"idle", "done"}
+  /\ ReleaseJoins => \A w \in registered : waiter[w] \in {"idle", "done"}
   /\ store' = "released"
-  /\ UNCHANGED <<gen, hp, waiter, spawned, mine, retried, sp>>
+  /\ UNCHANGED <<gen, hp, waiter, registered, spawned, mine, retried, sp>>
   /\ UNCHANGED engineVars
 
 (* The next holder of the store lock, through a waiter it never abandons. *)
@@ -261,13 +291,13 @@ FinishRelease ==
 SuccessorObserve ==
   /\ store = "released" /\ sp = "idle"
   /\ sp' = IF WaitForEngine /\ ~Free THEN "waiting" ELSE "opening"
-  /\ UNCHANGED <<gen, hp, waiter, spawned, mine, retried, store>>
+  /\ UNCHANGED <<gen, hp, waiter, registered, spawned, mine, retried, store>>
   /\ UNCHANGED engineVars
 
 SuccessorWaited ==
   /\ sp = "waiting" /\ Free
   /\ sp' = "opening"
-  /\ UNCHANGED <<gen, hp, waiter, spawned, mine, retried, store>>
+  /\ UNCHANGED <<gen, hp, waiter, registered, spawned, mine, retried, store>>
   /\ UNCHANGED engineVars
 
 SuccessorOpen ==
@@ -277,7 +307,7 @@ SuccessorOpen ==
             /\ sp' = "open"
        ELSE /\ sp' = "refused"
             /\ UNCHANGED dir
-  /\ UNCHANGED <<gen, hp, holders, signaled, wedged, expired, waiter, spawned, mine,
+  /\ UNCHANGED <<gen, hp, holders, signaled, wedged, expired, waiter, registered, spawned, mine,
                  retried, store>>
 
 (* The waiter threads. *)
@@ -287,13 +317,13 @@ SuccessorOpen ==
 Take(w) ==
   /\ waiter[w] = "blocked" /\ Free
   /\ waiter' = [waiter EXCEPT ![w] = "holding"]
-  /\ UNCHANGED <<gen, hp, spawned, mine, retried, store, sp>>
+  /\ UNCHANGED <<gen, hp, registered, spawned, mine, retried, store, sp>>
   /\ UNCHANGED engineVars
 
 Drop(w) ==
   /\ waiter[w] = "holding"
   /\ waiter' = [waiter EXCEPT ![w] = "done"]
-  /\ UNCHANGED <<gen, hp, spawned, mine, retried, store, sp>>
+  /\ UNCHANGED <<gen, hp, registered, spawned, mine, retried, store, sp>>
   /\ UNCHANGED engineVars
 
 (* defra-node's tasks. *)
@@ -303,13 +333,14 @@ LetGo(g, t) ==
   /\ LET left == holders[g] \ {t}
      IN /\ holders' = [holders EXCEPT ![g] = left]
         /\ dir' = Released(g, left)
-  /\ UNCHANGED <<gen, hp, signaled, wedged, expired, waiter, spawned, mine, retried, store, sp>>
+  /\ UNCHANGED <<gen, hp, signaled, wedged, expired, waiter, registered, spawned, mine, retried,
+                 store, sp>>
 
 Wedge(g, t) ==
   /\ CanWedge /\ wedged = {} /\ expired = {} /\ t \in holders[g]
   /\ wedged' = {<<g, t>>}
-  /\ UNCHANGED <<gen, hp, dir, holders, signaled, expired, waiter, spawned, mine, retried,
-                 store, sp>>
+  /\ UNCHANGED <<gen, hp, dir, holders, signaled, expired, waiter, registered, spawned, mine,
+                 retried, store, sp>>
 
 \* The task a wait gave up on lets go after all.
 LateLetGo(g, t) ==
@@ -318,11 +349,11 @@ LateLetGo(g, t) ==
      IN /\ holders' = [holders EXCEPT ![g] = left]
         /\ dir' = Released(g, left)
   /\ wedged' = wedged \ {<<g, t>>}
-  /\ UNCHANGED <<gen, hp, signaled, expired, waiter, spawned, mine, retried, store, sp>>
+  /\ UNCHANGED <<gen, hp, signaled, expired, waiter, registered, spawned, mine, retried, store, sp>>
 
 Next ==
   \/ Observe \/ Joined \/ Waited \/ Open \/ BeginShutdown \/ ShutdownReturns
-  \/ DropHandle \/ Deadline \/ Retry \/ BeginRelease \/ FinishRelease
+  \/ DropHandle \/ Deadline \/ CancelWait \/ Retry \/ BeginRelease \/ FinishRelease
   \/ SuccessorObserve \/ SuccessorWaited \/ SuccessorOpen
   \/ \E w \in Waits : Take(w) \/ Drop(w)
   \/ \E g \in Gens, t \in Tasks : LetGo(g, t) \/ Wedge(g, t) \/ LateLetGo(g, t)

@@ -266,11 +266,14 @@ pub(crate) async fn check_copy(
                 path: data.clone(),
                 source: Box::new(source),
             };
-            let node = crate::local::store_key::persistent_builder(
-                &copied,
-                key,
-                crate::local::storage_backend::StoreMemory::SERVER,
-            )?
+            let node = crate::local::backend_protection::configure_temporary_node(
+                crate::local::store_key::persistent_builder(
+                    &copied,
+                    key,
+                    crate::local::storage_backend::StoreMemory::SERVER,
+                )?,
+                "defra-temp-compat",
+            )
             .build()
             .await
             .map_err(|source| {

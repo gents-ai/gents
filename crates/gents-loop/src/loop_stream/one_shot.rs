@@ -562,7 +562,7 @@ async fn run_loop_to_text_inner(
                     }
                 }
                 LoopStreamItem::ToolResult { .. } | LoopStreamItem::RetryWake => {}
-                LoopStreamItem::Final { text } => {
+                LoopStreamItem::Final { text, .. } => {
                     if auxiliary_enabled {
                         let identity = active_auxiliary.or(last_auxiliary).ok_or(OneShotError::FinalWithoutSource)?;
                         emit_auxiliary(capture, identity, AuxiliaryOutputEvent::FinalText(text.clone()))

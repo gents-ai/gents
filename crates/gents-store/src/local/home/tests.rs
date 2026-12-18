@@ -1536,3 +1536,86 @@ async fn a_store_release_joins_the_release_waiter_a_deadline_abandoned() {
     );
     drop(lock_store(temp.path(), &data).expect("a released store is free"));
 }
+
+/// Regression for `MCStoreReopenCancelLosesWaiter`: cancelling a retry that is
+/// joining an abandoned waiter must leave that waiter registered so a later
+/// open or `StoreLock::drop` still joins it.
+#[cfg(unix)]
+#[nuclei::test]
+async fn cancelling_an_abandoned_waiter_join_keeps_the_waiter_registered() {
+    use std::future::Future as _;
+    use std::task::{Context, Poll};
+
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    let engine = crate::local::file_lock::FileLock::exclusive(engine_lock(&data)).unwrap();
+    let abandoned =
+        super::lock::wait_for_engine_release_within(&data, std::time::Duration::ZERO).await;
+    assert!(
+        matches!(abandoned, Err(super::HomeError::EngineStillOpen { .. })),
+        "{abandoned:?}"
+    );
+    assert!(super::lock::has_release_waiter(&data));
+
+    {
+        let mut joining = Box::pin(super::lock::wait_for_engine_release_within(
+            &data,
+            crate::test_support::UNREACHED_DEADLINE,
+        ));
+        let waker = futures::task::noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(
+            matches!(joining.as_mut().poll(&mut cx), Poll::Pending),
+            "joining an abandoned waiter must block while LOCK is held"
+        );
+    }
+
+    assert!(
+        super::lock::has_release_waiter(&data),
+        "cancelling the join must not remove the live waiter from release_waiters()"
+    );
+    drop(engine);
+    super::lock::wait_for_engine_release_within(&data, crate::test_support::UNREACHED_DEADLINE)
+        .await
+        .expect("a later retry still joins the registered abandoned waiter");
+    assert!(!super::lock::has_release_waiter(&data));
+}
+
+/// Guards attached via `StoreLock::hold_until_released` (such as a fixture's
+/// `TempDir` and `TemplateLease`) stay alive until every held directory lock
+/// has released and drop before `release_notice` resolves.
+#[cfg(unix)]
+#[nuclei::test]
+async fn store_lock_release_guards_wait_for_directory_locks() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    struct DropFlag(Arc<AtomicBool>);
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    let engine = crate::local::file_lock::FileLock::exclusive(engine_lock(&data)).unwrap();
+    let mut held = lock_store(temp.path(), &data).unwrap();
+    let released_guard = Arc::new(AtomicBool::new(false));
+    held.hold_until_released(DropFlag(Arc::clone(&released_guard)));
+    let notice = held.release_notice();
+    drop(held);
+
+    assert!(
+        !released_guard.load(Ordering::Acquire),
+        "release guard must not drop while directory LOCK is still held"
+    );
+    drop(engine);
+    notice.released().await;
+    assert!(
+        released_guard.load(Ordering::Acquire),
+        "release guard must drop before StoreRelease resolves"
+    );
+}

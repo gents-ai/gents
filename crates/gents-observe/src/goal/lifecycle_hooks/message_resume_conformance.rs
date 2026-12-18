@@ -80,6 +80,7 @@ fn claimed_user_message(request_doc: u64, reference: Option<GoalAssignmentInput>
             content: "Here is the answer.".into(),
             retry_parent_request_doc_id: None,
             max_total_tokens: None,
+            max_turns: None,
             input: RequestInput {
                 goal_assignment: reference,
                 ..RequestInput::default()

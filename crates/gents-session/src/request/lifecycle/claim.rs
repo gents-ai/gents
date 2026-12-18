@@ -1264,6 +1264,28 @@ impl RequestLifecycle {
             )?;
             String::new()
         };
+        // The turns a run dispatches are pinned the same way: the first claim
+        // writes the resolved budget and a later claim preserves whatever the
+        // run already ran under, so nobody can widen it mid-run.
+        let turns_field = if first_claim {
+            let turns = self
+                .configured_max_turns
+                .map(|turns| {
+                    anyhow::ensure!(turns > 0, "resolved max_turns must be positive");
+                    i64::try_from(turns).map_err(anyhow::Error::from)
+                })
+                .transpose()?;
+            format!(
+                "max_turns: {},",
+                gents_protocol::graphql::graphql_input_literal(&serde_json::to_value(turns)?)?
+            )
+        } else {
+            anyhow::ensure!(
+                self.request.max_turns.is_none_or(|turns| turns > 0),
+                "pinned max_turns must be positive"
+            );
+            String::new()
+        };
 
         let transition =
             RequestLifecycleState::Pending.transition_to(RequestLifecycleState::Claimed)?;
@@ -1286,6 +1308,7 @@ impl RequestLifecycle {
                         execution_lease_secs: {lease_secs},
                         {executed_inference_fields}
                         {budget_field}
+                        {turns_field}
                         {background_completion_snapshot_fields}
                         deadline: "{escaped_deadline}"
                     }}

@@ -1967,7 +1967,7 @@ async fn dirty_native_flush_completes_before_the_turn_barrier_or_is_recovered_af
                 turn: 0, attempt: 0, message: Message::assistant("first buffered"), message_time_reply: None,
             };
             marked.store(true, Ordering::SeqCst);
-            yield gents_loop::loop_stream::LoopStreamItem::Final { text: "done".into() };
+            yield gents_loop::loop_stream::LoopStreamItem::Final { text: "done".into(), stop_reason: None };
         });
         let flush = async {
             if after_commit {

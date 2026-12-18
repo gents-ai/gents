@@ -8,7 +8,7 @@ use crate::source::{
     Agent, Answer, BackgroundCall, Change, ChangeKind, Day, Discovered, Doc, FieldKind, Form,
     FormAct, FormAction, FormField, FormRef, Intent, Job, MenuAct, MenuRow, NodeAct, NodeRef,
     Prompt, Readiness, SavedAccount, Session, SessionState, SettingKey, SetupAuth, SetupMethod,
-    SetupModel, SetupProvider, SetupSetting, SharingAct, Update,
+    SetupModel, SetupProvider, SetupSetting, SharingAct, ShellEnd, Update,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -610,6 +610,21 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             }
             updates
         }
+        Intent::RunShell { id, command, .. } => {
+            let said = format!("sample data runs nothing: {command}\n");
+            vec![
+                Update::ShellOutput {
+                    id: *id,
+                    bytes: said.into_bytes(),
+                },
+                Update::ShellEnded {
+                    id: *id,
+                    cwd: Some("~/sample".to_string()),
+                    end: ShellEnd::Exited(Some(0)),
+                    duration_ms: 0,
+                },
+            ]
+        }
         Intent::Dismiss { item } => {
             let Some(session) = item.strip_prefix("sample:approval:") else {
                 return Vec::new();
@@ -730,6 +745,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
         | Intent::Refresh
         | Intent::CancelSignIn
         | Intent::SavePrefs(_)
+        | Intent::StopShell { .. }
         | Intent::Voice { .. } => Vec::new(),
     }
 }
@@ -1359,6 +1375,10 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
     ("Back one layer", "esc"),
     ("Quick-jump bar", "ctrl-p · F1"),
     ("Slash commands", "/"),
+    (
+        "Run a shell command",
+        "! on an empty box, enter run, esc or bs leave",
+    ),
     ("Keys overlay", "? on an empty box · /help"),
     (
         "Search the focused pane",
@@ -1381,7 +1401,10 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
     ("Scroll the focused pane", "up/down · pgup/pgdn"),
     ("Open or close the last run", "ctrl-l, or click a run line"),
     ("Quit", "ctrl-q · ctrl-c twice"),
-    ("ctrl-c", "clears, then stops the turn"),
+    (
+        "ctrl-c",
+        "stops a command, then clears, then stops the turn",
+    ),
 ];
 
 const VIM_KEYS: &[(&str, &str)] = &[
@@ -1409,6 +1432,10 @@ const VIM_KEYS: &[(&str, &str)] = &[
     ),
     ("Quick-jump bar", ": / ctrl-p · F1"),
     ("Slash commands", "/ while writing"),
+    (
+        "Run a shell command",
+        "! on an empty box, enter run, esc or bs leave",
+    ),
     ("Paste an image", "ctrl-v, or paste its file's path"),
     ("Search the focused pane", "/ in normal mode"),
     ("Back one layer", "esc"),
@@ -1422,7 +1449,10 @@ const VIM_KEYS: &[(&str, &str)] = &[
         "opt/ctrl-arrows word · cmd-arrows line · opt-bs word",
     ),
     ("Quit", ":q then enter · ctrl-c twice"),
-    ("ctrl-c", "clears, then stops the turn"),
+    (
+        "ctrl-c",
+        "stops a command, then clears, then stops the turn",
+    ),
 ];
 
 const EMACS_KEYS: &[(&str, &str)] = &[
@@ -1446,6 +1476,10 @@ const EMACS_KEYS: &[(&str, &str)] = &[
     ),
     ("Quick-jump bar", "alt-x / ctrl-x x · F1"),
     ("Slash commands", "/"),
+    (
+        "Run a shell command",
+        "! on an empty box, enter run, ctrl-g or bs leave",
+    ),
     ("Search the focused pane", "ctrl-s"),
     ("Back one layer", "ctrl-g"),
     ("Keys overlay", "ctrl-x ?"),
@@ -1462,7 +1496,10 @@ const EMACS_KEYS: &[(&str, &str)] = &[
     ),
     ("Paste an image", "ctrl-v, or paste its file's path"),
     ("Quit", "ctrl-x ctrl-c · ctrl-c twice"),
-    ("ctrl-c", "clears, then stops the turn"),
+    (
+        "ctrl-c",
+        "stops a command, then clears, then stops the turn",
+    ),
 ];
 
 pub const DIFF_BACK_ROW: &str = " esc back to files";

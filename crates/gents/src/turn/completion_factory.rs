@@ -156,6 +156,12 @@ pub(crate) fn loop_config(
         provider_idle_timeout: settings.provider_idle_timeout,
         deadline: None,
         max_turns: settings.max_turns,
+        // Lean `CompletionWrapUp.summaryAtLimit`: the wrap-up spends the budget's
+        // last turn asking the run to account for itself, which only the request's
+        // own loop has to do; a one-shot auxiliary run would spend its only turn
+        // on the reminder instead of its task.
+        summary_at_limit: capture_scope == CaptureScopeKind::Inference,
+        no_progress_stop: true,
         max_invalid_tool_calls: agent_config.max_invalid_tool_calls,
         repeated_tool_failure_limit: agent_config.repeated_tool_failure_limit,
         output_obligation_gate: None,
@@ -193,7 +199,10 @@ pub(crate) fn adopted_turn_settings_for_request(
     agent_config: &ResolvedAgent,
     request: &AgentRequest,
     claude_context: Option<&gents_loop::claude_messages_body::ClaudeRequestContext>,
-) -> anyhow::Result<gents_loop::loop_stream::AdoptedTurnSettings> {
+) -> anyhow::Result<(
+    gents_loop::loop_stream::AdoptedTurnSettings,
+    gents_inference::resolved::MaxTurnsProvenance,
+)> {
     agent_config.sampling.validate_for_provider(
         agent_config.backend_provider_kind,
         agent_config.openai_wire_api,
@@ -204,7 +213,11 @@ pub(crate) fn adopted_turn_settings_for_request(
             merge_optional_params(settings.additional_params.take(), Some(additional_params));
     }
     crate::claude_request_context::apply_params(&mut settings.additional_params, claude_context)?;
-    Ok(settings)
+    // Preserve the request's narrowed or claim-pinned turn budget across
+    // compatible profile adoptions (`CompletionBudget.resolve`).
+    let budget = request_turn_budget(agent_config, request)?;
+    settings.max_turns = budget.turns;
+    Ok((settings, budget.provenance))
 }
 
 pub(crate) fn loop_config_for_request(
@@ -237,7 +250,29 @@ pub(crate) fn loop_config_for_request(
         ..CompletionRetryPolicy::resolve(&agent_config.completion_retry, origin)
     };
     config.deadline = parse_request_deadline(request.deadline.as_deref());
+    // The request narrows the agent's ceiling through the owner's rule, so
+    // enforcement and the reported budget name the same value.
+    config.max_turns = request_turn_budget(agent_config, request)?.turns;
     Ok(config)
+}
+
+/// The turns this request runs under and where they came from. The claim pins
+/// the value and the loop enforces it, so a redrive enforces the pin its first
+/// claim wrote rather than re-resolving the live request; the failure reason
+/// reports the provenance, so a reader is told whether the caller or the agent
+/// set it.
+pub(crate) fn request_turn_budget(
+    agent_config: &ResolvedAgent,
+    request: &AgentRequest,
+) -> anyhow::Result<gents_inference::resolved::TurnBudget> {
+    gents_inference::resolved::request_turn_budget(
+        request.input.max_turns,
+        request.max_turns,
+        gents_inference::resolved::ResolvedMaxTurns {
+            value: agent_config.max_turns,
+            provenance: agent_config.max_turns_provenance,
+        },
+    )
 }
 
 /// Mint the single monotone provider-usage ledger for one durable request,
