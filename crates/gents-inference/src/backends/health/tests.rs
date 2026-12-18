@@ -230,6 +230,7 @@ fn probe_options() -> BackendProberOptions {
         probe_interval: Duration::from_millis(50),
         probe_timeout: Duration::from_secs(2),
         failure_threshold_k: 3,
+        oauth_broker: None,
     }
 }
 

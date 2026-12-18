@@ -1054,6 +1054,13 @@ async fn serve_foreground(
             }
         }
 
+        let oauth_broker = args
+            .oauth_broker_file
+            .as_deref()
+            .map(gents_inference::auth::credential::OAuthBrokerClient::from_file)
+            .transpose()
+            .context("loading --oauth-broker-file")?;
+
         let (ready_tx, mut ready_rx) = watch::channel(ProcessLifecycleState::Uninitialized);
         let (configuration_tx, mut configuration_rx) =
             watch::channel::<Option<RuntimeConfigurationObservation>>(None);
@@ -1074,6 +1081,7 @@ async fn serve_foreground(
                     ux_preview_assets: args.ux_preview_assets.clone(),
                 },
                 backend_health: Some(backend_health.clone()),
+                oauth_broker: oauth_broker.clone(),
                 p2p_intervals: p2p_intervals(&args),
                 p2p_network_id: args.p2p_network_id.clone(),
                 system_log: args.system_log,
@@ -1211,7 +1219,10 @@ async fn serve_foreground(
                 });
 
             if applied_pack.is_some() {
-                let probe_options = gents_inference::backends::health::BackendProberOptions::default();
+                let probe_options = gents_inference::backends::health::BackendProberOptions {
+                    oauth_broker: oauth_broker.clone(),
+                    ..Default::default()
+                };
                 let probe_client = gents_protocol::graphql::http_client_builder()
                     .and_then(net::http::ClientBuilder::build)
                     .context("building post-apply backend probe client")?;

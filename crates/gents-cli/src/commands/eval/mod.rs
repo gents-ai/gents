@@ -223,6 +223,7 @@ pub(crate) async fn dispatch(command: EvalCommand, runtime: edge::Edge) -> Resul
             scope: command.placement_scope().into_scope_selection(),
             max_wave_size: command.max_wave_size(),
             trial_timeout_secs: command.trial_timeout_secs(),
+            allow_node_oauth: command.allows_node_oauth(),
             ..RunOptions::default()
         },
         proposer: None,

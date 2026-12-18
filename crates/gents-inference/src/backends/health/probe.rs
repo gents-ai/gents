@@ -215,7 +215,9 @@ pub(super) async fn probe_selected_backends(
             let Some(context) = oauth.as_ref() else {
                 continue;
             };
-            let credential = oauth_credential_for_probe(context, backend).await;
+            let credential =
+                oauth_credential_for_probe(context, backend, env.options.oauth_broker.as_ref())
+                    .await;
             if env.cancel.is_some_and(CancellationToken::is_cancelled) {
                 return outcome;
             }

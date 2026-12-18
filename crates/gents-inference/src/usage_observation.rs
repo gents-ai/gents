@@ -36,6 +36,11 @@ pub enum UsageAccount {
         provider: String,
         account_ref: Option<String>,
     },
+    Brokered {
+        node_did: String,
+        provider: String,
+        credential_id: String,
+    },
     Backend {
         node_did: String,
         provider: String,
@@ -51,6 +56,17 @@ impl UsageAccount {
             node_did: row.node_did.clone(),
             provider: row.provider.clone(),
             account_ref: row.account_ref.clone(),
+        }
+    }
+
+    pub fn for_brokered(
+        node_did: impl Into<String>,
+        account: &crate::auth::credential::BrokeredAccount,
+    ) -> Self {
+        Self::Brokered {
+            node_did: node_did.into(),
+            provider: account.provider.clone(),
+            credential_id: account.credential_id.clone(),
         }
     }
 
@@ -268,6 +284,19 @@ async fn target(access: &ConfigAccess, account: &UsageAccount) -> Result<Option<
             },
             plan: None,
         })),
+        UsageAccount::Brokered {
+            node_did,
+            provider,
+            credential_id,
+        } => Ok(Some(Target {
+            credential_doc_id: None,
+            key: CacheKey {
+                node_did: node_did.clone(),
+                provider: provider.clone(),
+                binding: format!("brokered:{credential_id}"),
+            },
+            plan: None,
+        })),
         UsageAccount::Credential {
             doc_id,
             node_did,
@@ -337,10 +366,28 @@ async fn write(
     report: UsageReport,
     read: Option<(DateTime<Utc>, Option<String>)>,
 ) -> Result<()> {
+    if let UsageAccount::Brokered {
+        node_did,
+        provider,
+        credential_id,
+    } = account
+    {
+        let target = Target {
+            credential_doc_id: None,
+            key: CacheKey {
+                node_did: node_did.clone(),
+                provider: provider.clone(),
+                binding: format!("brokered:{credential_id}"),
+            },
+            plan: None,
+        };
+        cache.record(&target, report, read).await;
+        return Ok(());
+    }
     let node_did = match account {
-        UsageAccount::Credential { node_did, .. } | UsageAccount::Backend { node_did, .. } => {
-            node_did
-        }
+        UsageAccount::Credential { node_did, .. }
+        | UsageAccount::Brokered { node_did, .. }
+        | UsageAccount::Backend { node_did, .. } => node_did,
     };
     let access = crate::auth::credential::runtime_credential_access(node, node_did)?;
     if let Some(target) = target(&access, account).await? {

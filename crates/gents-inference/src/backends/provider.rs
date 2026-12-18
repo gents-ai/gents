@@ -312,6 +312,23 @@ async fn probe_platform_reachability(
     Ok(Vec::new())
 }
 
+pub(crate) fn models_discovery_url(kind: BackendProviderKind, endpoint: &str) -> String {
+    let base = match kind {
+        BackendProviderKind::ChatGptCodex => {
+            crate::clients::chatgpt_codex::normalize_endpoint(endpoint)
+        }
+        BackendProviderKind::XaiGrokOAuth => crate::clients::xai_grok::normalize_endpoint(endpoint),
+        BackendProviderKind::ClaudeCliSubscription => claude_models_base(endpoint),
+        _ => endpoint.trim_end_matches('/').to_string(),
+    };
+    let discovery_path = if kind == BackendProviderKind::XaiGrokOAuth {
+        XAI_GROK_MODEL_DISCOVERY_PATH
+    } else {
+        MODEL_DISCOVERY_PATH
+    };
+    format!("{base}{discovery_path}")
+}
+
 pub async fn discover_models(
     client: &Client,
     kind: BackendProviderKind,
@@ -325,20 +342,7 @@ pub async fn discover_models(
     }
     let xai_api = kind == BackendProviderKind::OpenAiCompatible
         && crate::backends::setup::is_xai_api_endpoint(endpoint);
-    let endpoint = match kind {
-        BackendProviderKind::ChatGptCodex => {
-            crate::clients::chatgpt_codex::normalize_endpoint(endpoint)
-        }
-        BackendProviderKind::XaiGrokOAuth => crate::clients::xai_grok::normalize_endpoint(endpoint),
-        BackendProviderKind::ClaudeCliSubscription => claude_models_base(endpoint),
-        _ => endpoint.trim_end_matches('/').to_string(),
-    };
-    let discovery_path = if kind == BackendProviderKind::XaiGrokOAuth {
-        XAI_GROK_MODEL_DISCOVERY_PATH
-    } else {
-        MODEL_DISCOVERY_PATH
-    };
-    let models_url = format!("{endpoint}{discovery_path}");
+    let models_url = models_discovery_url(kind, endpoint);
     let provider_name = provider_display_name(kind);
     async {
         let mut request = client.get(&models_url);

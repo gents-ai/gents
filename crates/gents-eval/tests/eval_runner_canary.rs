@@ -1491,6 +1491,281 @@ async fn freeze_refuses_unrestricted_bash_and_an_oauth_backend_before_creating_a
         );
     }
 }
+
+fn assert_dir_has_no_secret_material(root: &Path, secrets: &[&str]) {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.is_file() {
+                if let Ok(bytes) = std::fs::read(&path) {
+                    for secret in secrets {
+                        let needle = secret.as_bytes();
+                        assert!(
+                            !bytes.windows(needle.len()).any(|window| window == needle),
+                            "retained eval artifact {} leaked OAuth secret material",
+                            path.display()
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[nuclei::test]
+async fn allow_node_oauth_runs_dedicated_and_pooled_trials_without_leaking_credentials() {
+    use gents_eval::runner::cluster::Placement;
+    use gents_eval::runner::embedded::HostDrivenExecutor;
+    use gents_eval::runner::ScopeSelection;
+    use gents_inference::auth::credential::{
+        oauth_credentials_from_response, upsert_oauth_credential_on, OAuthCredential,
+    };
+    use gents_inference::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER;
+    use gents_store::identity::NodeIdentity;
+
+    const ACCESS_SENTINEL: &str = "sentinel-codex-access-e2e-7741";
+    const REFRESH_SENTINEL: &str = "sentinel-codex-refresh-e2e-7741";
+    const ACCOUNT_ID: &str = "acct-eval-canary-7741";
+
+    let backend = ScriptedBackend::builder(MODEL)
+        .require_bearer(Some(ACCESS_SENTINEL))
+        .plans(answering_plans())
+        .start()
+        .unwrap();
+    let (canary, base) = canary_request(backend.endpoint(), "run-oauth-base").await;
+    canary
+        .install(vec![
+            (
+                Collection::InferenceBackend,
+                json!({
+                    "node_did": canary.owner,
+                    "backend_id": "canary-codex-oauth",
+                    "name": "Eval canary Codex OAuth backend",
+                    "provider_kind": "ChatGptCodex",
+                    "endpoint": backend.endpoint(),
+                    "auth": {"kind": "node_oauth"},
+                    "max_concurrent": 4,
+                    "max_queue_depth": 100,
+                }),
+            ),
+            (
+                Collection::InferenceProfile,
+                profile_document(&canary.owner, "canary-codex", "canary-codex-oauth", MODEL),
+            ),
+        ])
+        .await;
+    let credential = OAuthCredential {
+        doc_id: None,
+        credential_id: format!("{CHATGPT_CODEX_PROVIDER}:{}", canary.owner),
+        node_did: canary.owner.clone(),
+        provider: CHATGPT_CODEX_PROVIDER.to_owned(),
+        access_token: ACCESS_SENTINEL.to_owned(),
+        refresh_token: REFRESH_SENTINEL.to_owned(),
+        id_token: None,
+        account_id: Some(ACCOUNT_ID.to_owned()),
+        chatgpt_plan_type: None,
+        is_fedramp: false,
+        access_token_expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+        last_refresh: None,
+        enabled: true,
+        account_ref: None,
+        connected_at: Some(chrono::Utc::now()),
+        provider_account_key: None,
+        label: Some("canary-codex".to_owned()),
+    };
+    upsert_oauth_credential_on(&canary.access, &credential)
+        .await
+        .unwrap();
+
+    let registry = CheckRegistry::builtin();
+    let capability = canary.evaluator.client_signing_capability().unwrap();
+    let evaluator: Arc<dyn NodeIdentity> = canary.evaluator.clone();
+    let executor = HostDrivenExecutor::in_process(
+        DocumentRuntimeOptions::default(),
+        Placement::pooled_single(),
+        canary.runs_dir(),
+        gents_store::test_support::test_edge(),
+    )
+    .unwrap()
+    .with_core_pack_archives(&[])
+    .with_evaluator_identity(evaluator, capability);
+
+    let mut refused_req = base.clone();
+    refused_req.run_id = "run-oauth-refused-default".into();
+    refused_req.case_ids = Some(vec!["one-stage".into()]);
+    refused_req.cells[0].inference_profile_id = "canary-codex".into();
+    let denied = run(
+        &canary.access,
+        &refused_req,
+        &executor,
+        &registry,
+        CancellationToken::new(),
+        &RunOptions::default(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        freeze_refused(&denied)
+            .expect("expected FreezeRefused")
+            .0
+            .contains("node_oauth"),
+        "{denied:#}"
+    );
+    assert!(!canary.runs_dir().join("run-oauth-refused-default").exists());
+
+    let mut dedicated_req = refused_req.clone();
+    dedicated_req.run_id = "run-oauth-dedicated".into();
+    let dedicated_outcome = run(
+        &canary.access,
+        &dedicated_req,
+        &executor,
+        &registry,
+        CancellationToken::new(),
+        &RunOptions {
+            allow_node_oauth: true,
+            scope: ScopeSelection::Dedicated,
+            ..RunOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (dedicated_outcome.completed, dedicated_outcome.not_evidence),
+        (1, 0),
+        "{dedicated_outcome:#?}"
+    );
+    let dedicated_verdicts = load_verdicts(&canary.access, &canary.owner, "run-oauth-dedicated")
+        .await
+        .unwrap();
+    assert_eq!(dedicated_verdicts.len(), 1);
+    assert_eq!(dedicated_verdicts[0].kind, OutcomeKind::Passed);
+
+    let dedicated_trials = load_trials(&canary.access, &canary.owner, "run-oauth-dedicated")
+        .await
+        .unwrap();
+    let retained_home_dir = canary
+        .runs_dir()
+        .join(locator(&dedicated_trials[0]).home_hint.expect("home hint"))
+        .join("home");
+    let retained_home = EmbeddedHome::open_retained(&retained_home_dir)
+        .await
+        .unwrap();
+    let retained_access = ConfigAccess::local(retained_home.node.clone());
+    let collection = "OAuthCredential";
+    let query = format!("query {{ {collection} {{ credential_id }} }}");
+    let stored_oauth_rows = retained_access.execute(&query).await.unwrap();
+    assert!(
+        oauth_credentials_from_response(&stored_oauth_rows).is_empty()
+            && stored_oauth_rows["data"][collection]
+                .as_array()
+                .is_none_or(Vec::is_empty),
+        "brokered OAuth trial must not persist any OAuthCredential document in the trial home: {stored_oauth_rows}"
+    );
+    drop(retained_access);
+    retained_home.node.shutdown().await.unwrap();
+
+    let dedicated_run_dir = canary.runs_dir().join("run-oauth-dedicated");
+    let dedicated_divs: Vec<Value> = serde_json::from_str(
+        &std::fs::read_to_string(dedicated_run_dir.join("divergences.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        dedicated_divs.iter().any(|d| d["kind"] == "node_oauth"),
+        "{dedicated_divs:#?}"
+    );
+    assert_dir_has_no_secret_material(&dedicated_run_dir, &[ACCESS_SENTINEL, REFRESH_SENTINEL]);
+
+    let pooled_pack = canary.dirs.path().join("pooled-oauth-pack");
+    copy_tree(&canary.pack_dir, &pooled_pack);
+    let pooled_cfg_path = pooled_pack.join("pack_config.json");
+    let mut pooled_cfg: Value =
+        serde_json::from_slice(&std::fs::read(&pooled_cfg_path).unwrap()).unwrap();
+    pooled_cfg["tools"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("host");
+    std::fs::write(
+        &pooled_cfg_path,
+        serde_json::to_vec_pretty(&pooled_cfg).unwrap(),
+    )
+    .unwrap();
+
+    let requests_before_pooled = backend.recorded_requests().len();
+    let mut pooled_req = refused_req.clone();
+    pooled_req.run_id = "run-oauth-pooled".into();
+    pooled_req.cells[0].source = CellSource::Directory(pooled_pack);
+    let pooled_outcome = run(
+        &canary.access,
+        &pooled_req,
+        &executor,
+        &registry,
+        CancellationToken::new(),
+        &RunOptions {
+            allow_node_oauth: true,
+            scope: ScopeSelection::Pooled,
+            ..RunOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (pooled_outcome.completed, pooled_outcome.not_evidence),
+        (1, 0),
+        "{pooled_outcome:#?}"
+    );
+    let pooled_verdicts = load_verdicts(&canary.access, &canary.owner, "run-oauth-pooled")
+        .await
+        .unwrap();
+    assert_eq!(pooled_verdicts.len(), 1);
+    assert_eq!(pooled_verdicts[0].kind, OutcomeKind::Passed);
+
+    let pooled_run_dir = canary.runs_dir().join("run-oauth-pooled");
+    let pooled_divs: Vec<Value> = serde_json::from_str(
+        &std::fs::read_to_string(pooled_run_dir.join("divergences.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        pooled_divs.iter().any(|d| d["kind"] == "node_oauth"),
+        "{pooled_divs:#?}"
+    );
+    assert_dir_has_no_secret_material(&canary.runs_dir(), &[ACCESS_SENTINEL, REFRESH_SENTINEL]);
+    assert!(
+        pooled_run_dir.exists() && dedicated_run_dir.exists(),
+        "both dedicated and pooled run directories must exist and be scanned"
+    );
+
+    let observed = backend.recorded_requests();
+    let completion_calls: Vec<_> = observed
+        .iter()
+        .filter(|req| req.method == "POST" && req.path.ends_with("/responses"))
+        .collect();
+    assert!(
+        completion_calls.len() >= 2,
+        "expected both dedicated and pooled completion calls: {observed:#?}"
+    );
+    assert!(
+        observed[requests_before_pooled..]
+            .iter()
+            .any(|req| req.method == "POST" && req.path.ends_with("/responses")),
+        "expected pooled wave to reach the OAuth backend"
+    );
+    for call in &completion_calls {
+        assert_eq!(
+            call.headers.get("authorization").map(String::as_str),
+            Some(format!("Bearer {ACCESS_SENTINEL}").as_str())
+        );
+        assert_eq!(
+            call.headers.get("chatgpt-account-id").map(String::as_str),
+            Some(ACCOUNT_ID)
+        );
+    }
+}
 #[cfg(feature = "live-e2e")]
 #[nuclei::test]
 async fn live_paired_trials_preserve_the_seed_and_retain_both_answers() {

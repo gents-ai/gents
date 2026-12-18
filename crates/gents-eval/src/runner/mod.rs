@@ -9,6 +9,7 @@ pub mod goal;
 pub mod grade;
 pub mod harness;
 pub(crate) mod liveness;
+mod oauth_broker;
 mod outage;
 pub mod plan;
 pub mod progress;
@@ -76,7 +77,7 @@ use futures::StreamExt;
 use nuclei::sync::CancellationToken;
 
 use crate::checks::CheckRegistry;
-use crate::runner::freeze::{freeze_with_archives, thaw_with_archives};
+use crate::runner::freeze::{freeze_with_archives, thaw_with_archives, FreezeEnv};
 use crate::runner::liveness::{cancel_requested, clear_cancel, marker_poll, refuse_if_held};
 use crate::runner::outage::{breaker_step, ProviderGate};
 use crate::runner::progress::ProgressWriter;
@@ -279,6 +280,7 @@ pub struct RunOptions {
     /// Optional per-trial wall-clock timeout in seconds (`--trial-timeout`).
     /// Absent, a trial runs until its stages finish or the run is cancelled.
     pub trial_timeout_secs: Option<u64>,
+    pub allow_node_oauth: bool,
 }
 
 impl Default for RunOptions {
@@ -293,6 +295,7 @@ impl Default for RunOptions {
             provider_wait_limit: Duration::from_secs(15 * 60),
             provider_probe_gap: Duration::from_secs(10),
             trial_timeout_secs: None,
+            allow_node_oauth: false,
         }
     }
 }
@@ -315,13 +318,29 @@ pub async fn run(
     options: &RunOptions,
 ) -> Result<RunOutcome> {
     refuse_if_held(&run_dir(&request.runs_dir, &request.run_id)?)?;
-    let frozen = freeze_with_archives(
+    let mut frozen = freeze_with_archives(
         access,
         request,
-        executor.isolation(),
-        executor.core_pack_archives(),
+        FreezeEnv {
+            isolation: executor.isolation(),
+            archives: executor.core_pack_archives(),
+            allow_node_oauth: options.allow_node_oauth,
+            containerized: executor.uses_containerized_children(),
+        },
     )
     .await?;
+    let _broker = if frozen.uses_node_oauth() {
+        let broker = oauth_broker::OAuthBrokerServer::start(
+            access.clone(),
+            request.owner.clone(),
+            frozen.broker_allowances(),
+        )
+        .await?;
+        frozen.oauth_broker_file = Some(broker.config_path().to_path_buf());
+        Some(broker)
+    } else {
+        None
+    };
     clear_cancel(&frozen.run_dir)?;
     let recorder = DocumentRecorder::new(access);
     execute_frozen(&frozen, &recorder, executor, registry, cancel, options).await
@@ -341,15 +360,31 @@ pub async fn resume(
     cancel: CancellationToken,
     options: &RunOptions,
 ) -> Result<RunOutcome> {
-    let frozen = thaw_with_archives(
+    let mut frozen = thaw_with_archives(
         access,
         location.owner,
         location.run_id,
         location.runs_dir,
-        executor.isolation(),
-        executor.core_pack_archives(),
+        FreezeEnv {
+            isolation: executor.isolation(),
+            archives: executor.core_pack_archives(),
+            allow_node_oauth: options.allow_node_oauth,
+            containerized: executor.uses_containerized_children(),
+        },
     )
     .await?;
+    let _broker = if frozen.uses_node_oauth() {
+        let broker = oauth_broker::OAuthBrokerServer::start(
+            access.clone(),
+            location.owner.to_owned(),
+            frozen.broker_allowances(),
+        )
+        .await?;
+        frozen.oauth_broker_file = Some(broker.config_path().to_path_buf());
+        Some(broker)
+    } else {
+        None
+    };
     clear_cancel(&frozen.run_dir)?;
     let recorder = DocumentRecorder::new(access);
     execute_frozen(&frozen, &recorder, executor, registry, cancel, options).await

@@ -3,14 +3,12 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use super::documents::inference_binding;
 use super::{refused, CellRequest, CellSource, FrozenCell, RunRequest};
 use crate::runner::executor::Isolation;
 use crate::{CellSpec, SubjectRef};
 use gents_documents::BashMode;
 use gents_documents::PackConfig;
 use gents_pack::pack::{declared_paths, digest_declared_assets, PackInstallOptions, PackManifest};
-use gents_store::config_client::ConfigAccess;
 
 pub(crate) struct LoadedPack {
     pub(crate) digest: String,
@@ -114,14 +112,19 @@ fn copyable_files(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     Ok(files)
 }
 
-pub(super) async fn validate_cell(
-    access: &ConfigAccess,
+pub(super) struct PreparedCellPack<'a> {
+    pub(super) cell: &'a CellRequest,
+    pub(super) pack: LoadedPack,
+    pub(super) tools_unrestricted_bash: bool,
+    pub(super) allows_host_bash: bool,
+}
+
+pub(super) async fn prepare_cell_pack<'a>(
     request: &RunRequest,
-    cell: &CellRequest,
+    cell: &'a CellRequest,
     isolation: Isolation,
     subject_host_bash: bool,
-    run_dir: &Path,
-) -> Result<(FrozenCell, LoadedPack)> {
+) -> Result<PreparedCellPack<'a>> {
     let pack = load_pack(&cell.source, &request.owner)
         .map_err(|error| refused(format!("cell {:?} pack: {error:#}", cell.cell_id)))?;
 
@@ -136,17 +139,30 @@ pub(super) async fn validate_cell(
         )));
     }
 
-    let inference = inference_binding(
-        access,
-        &request.owner,
-        &cell.cell_id,
-        &cell.inference_profile_id,
-    )
-    .await?;
-
     let unrestricted = refuse_host_bash(&pack.config, isolation, subject_host_bash)?;
+    let allows_host_bash = host_bash(&pack.config).is_some() || subject_host_bash;
 
-    Ok((
+    Ok(PreparedCellPack {
+        cell,
+        pack,
+        tools_unrestricted_bash: unrestricted.is_some(),
+        allows_host_bash,
+    })
+}
+
+pub(super) fn finalize_cell(
+    prepared: PreparedCellPack<'_>,
+    inference: crate::runner::executor::InferenceBinding,
+    node_oauth: Option<super::documents::NodeOauthUsage>,
+    run_dir: &Path,
+) -> (FrozenCell, LoadedPack) {
+    let PreparedCellPack {
+        cell,
+        pack,
+        tools_unrestricted_bash,
+        ..
+    } = prepared;
+    (
         FrozenCell {
             spec: CellSpec {
                 cell_id: cell.cell_id.clone(),
@@ -159,10 +175,11 @@ pub(super) async fn validate_cell(
             },
             pack_dir: run_dir.join("cells").join(&cell.cell_id).join("pack"),
             inference,
-            tools_unrestricted_bash: unrestricted.is_some(),
+            node_oauth,
+            tools_unrestricted_bash,
         },
         pack,
-    ))
+    )
 }
 
 /// The values a trial installs a subject pack's plugins with: each install
@@ -278,7 +295,7 @@ pub(super) fn refuse_host_bash(
     Ok(unrestricted_bash(config))
 }
 
-fn host_bash(config: &PackConfig) -> Option<(String, BashMode)> {
+pub(super) fn host_bash(config: &PackConfig) -> Option<(String, BashMode)> {
     config.tools.iter().find_map(|tools| {
         let bash = tools.host.as_ref().and_then(|host| host.bash.as_ref())?;
         (bash.mode != BashMode::Off).then(|| (tools.tools_id.clone(), bash.mode))

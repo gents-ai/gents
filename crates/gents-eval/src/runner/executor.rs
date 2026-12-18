@@ -117,6 +117,8 @@ pub struct TrialSpec {
     pub inference_slots: Vec<String>,
     pub stages: Vec<StageSpec>,
     pub trial_dir: PathBuf,
+    #[serde(default)]
+    pub oauth_broker_file: Option<PathBuf>,
     pub script_key: Option<ScriptKey>,
     #[serde(skip)]
     pub progress: StageProgress,
@@ -156,6 +158,7 @@ impl TrialSpec {
             inference_slots: Vec::new(),
             stages: Vec::new(),
             trial_dir: PathBuf::new(),
+            oauth_broker_file: None,
             script_key: None,
             progress: StageProgress::default(),
             review: Default::default(),
@@ -631,6 +634,12 @@ pub trait TrialExecutor: Send + Sync {
 
     /// Whether this executor supports pooled wave execution on a shared server.
     fn supports_pooled(&self) -> bool {
+        false
+    }
+
+    /// Whether child trial processes run inside containers that cannot reach
+    /// host loopback services such as the launcher-side OAuth broker.
+    fn uses_containerized_children(&self) -> bool {
         false
     }
 

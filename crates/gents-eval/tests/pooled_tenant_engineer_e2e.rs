@@ -782,6 +782,7 @@ async fn pooled_wave_tenant_tools_fixture_survives_bootstrap_close_and_reopen() 
         inference_slots: vec!["primary".to_owned()],
         stages: Vec::new(),
         trial_dir: dirs.path().join(trial_id),
+        oauth_broker_file: None,
         script_key: None,
         progress: Default::default(),
         review: Default::default(),

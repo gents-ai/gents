@@ -74,6 +74,7 @@ async fn usage_wiring_openai_compatible_records_under_the_backend_id() {
             &behavior,
             "sk-TEST",
             Duration::from_secs(1),
+            None,
         )
         .await
         .expect("client");
@@ -109,6 +110,7 @@ async fn usage_wiring_backend_without_id_has_no_reporter() {
         &behavior,
         "sk-TEST",
         Duration::from_secs(1),
+        None,
     )
     .await
     .expect("client");

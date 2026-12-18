@@ -2,6 +2,7 @@ mod account_backend;
 mod accounts;
 mod auth_error;
 mod bearer;
+mod broker;
 mod document;
 mod labels;
 mod resolve;
@@ -33,6 +34,15 @@ pub(crate) use auth_error::{OAuthCredentialAuthError, OAuthCredentialError};
 pub use bearer::{apply_refreshed_tokens, token_is_fresh, BearerSource};
 #[cfg(feature = "embedded-node")]
 pub use bearer::{shared_bearer, DbCredentialBearer};
+#[cfg(feature = "embedded-node")]
+pub use broker::{
+    attach_node_oauth_broker, node_oauth_broker, OAuthBrokerService, OAuthBrokerServiceError,
+};
+pub use broker::{
+    BrokerAllowance, BrokerConfigFile, BrokerPoolRequest, BrokerResolveRequest, BrokerTokenRequest,
+    BrokerTokenResponse, BrokeredAccount, BrokeredCredentialBearer, OAuthBrokerClient,
+    OAuthBrokerError, RuntimeBearer,
+};
 use document::{
     enabled_oauth_credentials_query, oauth_credential_summaries_from_response,
     oauth_credentials_of_provider_query, pick_row_from_value, refresh_update_mutation,

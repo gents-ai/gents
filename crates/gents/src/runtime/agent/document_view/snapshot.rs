@@ -275,6 +275,7 @@ async fn resolve_agent_factories(
                 &inference,
                 backend_admission_configs,
                 measured_health,
+                context.has_oauth_broker,
             )?;
             let (context, compaction, summary, tools, agents) =
                 resolution::agent_context_documents(
@@ -283,6 +284,7 @@ async fn resolve_agent_factories(
                     backend_admission_configs,
                     measured_health,
                     agent_config,
+                    context.has_oauth_broker,
                 )
                 .map_err(|error| {
                     AgentResolutionError::new(
@@ -384,6 +386,7 @@ fn ensure_inference_available(
         String,
         gents_inference::backends::health::BackendHealthSnapshot,
     >,
+    has_oauth_broker: bool,
 ) -> std::result::Result<(), AgentResolutionError> {
     let scope = view.node.value.node_did.as_str();
     let backend = &inference.backend;
@@ -422,17 +425,19 @@ fn ensure_inference_available(
                 ));
             }
         };
-        let pick = gents_inference::auth::credential::account_pick(&backend.auth).unwrap_or(
-            gents_inference::auth::credential::AccountPick::Reference(None),
-        );
-        if !view.resolves_oauth_credential(provider, pick) {
-            return Err(AgentResolutionError::new(
-                AgentReadinessUnavailableReason::CredentialsRequired,
-                anyhow!(
-                    "backend {} requires enabled OAuthCredential for {scope}",
-                    backend.backend_id
-                ),
-            ));
+        if !has_oauth_broker {
+            let pick = gents_inference::auth::credential::account_pick(&backend.auth).unwrap_or(
+                gents_inference::auth::credential::AccountPick::Reference(None),
+            );
+            if !view.resolves_oauth_credential(provider, pick) {
+                return Err(AgentResolutionError::new(
+                    AgentReadinessUnavailableReason::CredentialsRequired,
+                    anyhow!(
+                        "backend {} requires enabled OAuthCredential for {scope}",
+                        backend.backend_id
+                    ),
+                ));
+            }
         }
     }
     if let Some(code) = unavailable {

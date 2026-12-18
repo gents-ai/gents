@@ -862,6 +862,16 @@ pub async fn backend_endpoint_answers(backend: &InferenceBackend) -> bool {
     }) else {
         return false;
     };
+    if backend.provider_kind.is_node_scoped_oauth() {
+        let url = crate::backends::provider::models_discovery_url(
+            backend.provider_kind,
+            &backend.endpoint,
+        );
+        return client.get(&url).send().await.is_ok_and(|response| {
+            let status = response.status();
+            status.is_success() || matches!(status.as_u16(), 401 | 403)
+        });
+    }
     match crate::backends::provider::discover_models(
         &client,
         backend.provider_kind,
@@ -946,10 +956,15 @@ fn discover_runtime_backend_models_boxed<'a>(
                 node: node.clone(),
                 node_did: &backend.node_did,
             };
+            let broker = crate::auth::credential::node_oauth_broker(node);
             Some(
-                crate::backends::health::oauth::oauth_credential_for_probe(&context, backend)
-                    .await
-                    .map_err(|_| anyhow::anyhow!("subscription credential is unavailable"))?,
+                crate::backends::health::oauth::oauth_credential_for_probe(
+                    &context,
+                    backend,
+                    broker.as_ref(),
+                )
+                .await
+                .map_err(|_| anyhow::anyhow!("subscription credential is unavailable"))?,
             )
         } else {
             None

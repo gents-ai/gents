@@ -216,6 +216,17 @@ pub(crate) enum EvalCommand {
     VerifySuites(EvalVerifySuitesArgs),
 }
 
+#[derive(clap::Args, Clone, Debug, Default)]
+pub(crate) struct EvalOauthArgs {
+    #[arg(
+        long,
+        env = "GENTS_EVAL_ALLOW_NODE_OAUTH",
+        value_parser = parse_switch,
+        help = "Opt in to spending the launching home's node_oauth / node_oauth_pool subscription credentials via the launcher broker (refused by default)"
+    )]
+    pub(crate) allow_node_oauth: bool,
+}
+
 impl EvalCommand {
     fn host_bash(&self) -> Option<&EvalHostBashArgs> {
         match self {
@@ -226,8 +237,21 @@ impl EvalCommand {
         }
     }
 
+    fn oauth(&self) -> Option<&EvalOauthArgs> {
+        match self {
+            Self::Run(args) => Some(&args.oauth),
+            Self::Batch(args) => Some(&args.oauth),
+            Self::Resume(args) => Some(&args.oauth),
+            _ => None,
+        }
+    }
+
     pub(crate) fn allows_host_bash(&self) -> bool {
         self.host_bash().is_some_and(|args| args.allow_host_bash)
+    }
+
+    pub(crate) fn allows_node_oauth(&self) -> bool {
+        self.oauth().is_some_and(|args| args.allow_node_oauth)
     }
 
     pub(crate) fn trial_workspace(&self) -> Option<&std::path::Path> {
@@ -638,6 +662,8 @@ pub(crate) struct EvalBatchArgs {
     #[command(flatten)]
     pub(crate) host_bash: EvalHostBashArgs,
     #[command(flatten)]
+    pub(crate) oauth: EvalOauthArgs,
+    #[command(flatten)]
     pub(crate) scope: EvalScopeArgs,
 }
 
@@ -693,6 +719,8 @@ pub(crate) struct EvalRunArgs {
     pub(crate) json: bool,
     #[command(flatten)]
     pub(crate) host_bash: EvalHostBashArgs,
+    #[command(flatten)]
+    pub(crate) oauth: EvalOauthArgs,
     #[command(flatten)]
     pub(crate) scope: EvalScopeArgs,
 }
@@ -756,6 +784,8 @@ pub(crate) struct EvalResumeArgs {
     pub(crate) json: bool,
     #[command(flatten)]
     pub(crate) host_bash: EvalHostBashArgs,
+    #[command(flatten)]
+    pub(crate) oauth: EvalOauthArgs,
     #[command(flatten)]
     pub(crate) scope: EvalScopeArgs,
 }

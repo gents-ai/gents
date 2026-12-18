@@ -408,6 +408,80 @@ elif args[:2] != ["config", "apply"]:
         self.assertIn("--trial-timeout", result.stderr)
         self.assertFalse(self.log.exists())
 
+    def test_allow_node_oauth_defaults_off_forwards_when_enabled_and_rejects_invalid(self):
+        result = self.run_ladder("all", "--concurrency", "3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        batch = next(call for call in calls if call[:3] == ["utils", "eval", "batch"])
+        self.assertNotIn("--allow-node-oauth", batch)
+
+        for label, arguments, env in (
+            ("flag", ("all", "--concurrency", "3", "--allow-node-oauth"), {}),
+            ("env", ("all", "--concurrency", "3"), {"GENTS_EVAL_ALLOW_NODE_OAUTH": "1"}),
+        ):
+            with self.subTest(label=label):
+                self.log.unlink()
+                result = self.run_ladder(*arguments, **env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+                batch = next(call for call in calls if call[:3] == ["utils", "eval", "batch"])
+                self.assertIn("--allow-node-oauth", batch)
+                self.assertIn("--allow-node-oauth", result.stderr)
+
+        self.log.unlink()
+        result = self.run_ladder("all", "--concurrency", "3", GENTS_EVAL_ALLOW_NODE_OAUTH="maybe")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("GENTS_EVAL_ALLOW_NODE_OAUTH", result.stderr)
+        self.assertFalse(self.log.exists())
+
+        result = self.run_ladder(
+            "all",
+            "--concurrency",
+            "3",
+            "--allow-node-oauth",
+            GENTS_EVAL_COMMAND_EXECUTION="unrestricted",
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("host bash", result.stderr)
+        self.assertFalse(self.log.exists())
+
+    def test_target_home_preserves_existing_home_profile_and_requires_init(self):
+        stub = self.bin / "gents"
+        stub.write_text(stub.read_text().replace("assert len(applied) == 3, applied", "assert len(applied) in (2, 3), applied"))
+        self.env.pop("GENTS_EVAL_PER_TRIAL", None)
+        result = self.run_ladder("all", "--target", "home", "--concurrency", "3", "--allow-node-oauth")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        applied = [call[call.index("--root") + 1] for call in calls if call[:2] == ["config", "apply"]]
+        self.assertEqual(len(applied), 2, "only suite definitions should be applied for --target home")
+        batch = next(call for call in calls if call[:3] == ["utils", "eval", "batch"])
+        self.assertIn("--allow-node-oauth", batch)
+        plan = json.loads(pathlib.Path(batch[batch.index("--plan") + 1]).read_text())
+        for run in plan["runs"]:
+            args = run["args"]
+            self.assertNotIn("--profile", args)
+
+        for conflict_env in (
+            {"GENTS_EVAL_TARGET_FILE": str(self.scripts / "targets/workstation-1.json")},
+            {"GENTS_EVAL_PER_TRIAL": "3"},
+            {"GENTS_EVAL_REASONING": "high"},
+            {"GENTS_EVAL_TEMPERATURE": "0.7"},
+            {"GENTS_EVAL_TOP_P": "0.9"},
+        ):
+            with self.subTest(conflict_env=conflict_env):
+                self.log.unlink(missing_ok=True)
+                result = self.run_ladder("all", "--target", "home", "--concurrency", "3", **conflict_env)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--target home", result.stderr)
+                self.assertFalse(self.log.exists())
+
+        self.log.unlink(missing_ok=True)
+        uninitialized = self.root / "uninitialized-home"
+        result = self.run_ladder("all", "--target", "home", "--concurrency", "3", GENTS_EVAL_HOME=str(uninitialized))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("requires an initialized GENTS_EVAL_HOME with init.json", result.stderr)
+        self.assertFalse(self.log.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

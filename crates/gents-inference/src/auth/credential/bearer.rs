@@ -126,6 +126,50 @@ enum RefreshPersist {
     Superseded,
 }
 
+#[cfg(feature = "embedded-node")]
+async fn persist_client_signed_refresh(
+    access: &gents_store::config_client::ConfigAccess,
+    credential: &OAuthCredential,
+    stored_refresh_token: &str,
+    key_filled: bool,
+) -> Result<RefreshPersist> {
+    let mut patch = rows::credential_input(credential, &[])?;
+    if let Some(map) = patch.as_object_mut() {
+        map.retain(|name, _| {
+            document::REFRESH_FIELDS.contains(&name.as_str())
+                || (key_filled && name == "provider_account_key")
+        });
+    }
+    let query = match &credential.doc_id {
+        Some(doc_id) => oauth_credential_by_doc_id_query(doc_id),
+        None => oauth_credential_by_id_query(&credential.credential_id),
+    };
+    access
+        .transact_signed_conflict_rebuild("oauth_credential.refresh", |txn| {
+            let query = &query;
+            let patch = &patch;
+            Box::pin(async move {
+                let response = txn.execute(query).await?;
+                let Some(current) = oauth_credentials_from_response(&response)
+                    .into_iter()
+                    .next()
+                    .transpose()?
+                else {
+                    return Ok(RefreshPersist::Superseded);
+                };
+                if current.refresh_token != stored_refresh_token {
+                    return Ok(RefreshPersist::Superseded);
+                }
+                let Some(doc_id) = current.doc_id.as_deref() else {
+                    return Ok(RefreshPersist::Superseded);
+                };
+                rows::update_credential_patch_in_txn(txn, doc_id, patch.clone()).await?;
+                Ok(RefreshPersist::Written)
+            })
+        })
+        .await
+}
+
 /// Bounds each token-endpoint exchange, not the persist that follows it: a hung endpoint must
 /// fail refresh instead of stalling callers, while cancelling after a response could lose a
 /// rotated refresh token.
@@ -137,8 +181,14 @@ const REFRESH_REQUEST_TIMEOUT: std::time::Duration = if cfg!(test) {
 };
 
 #[cfg(feature = "embedded-node")]
+enum BearerAccess {
+    Node(Arc<EmbeddedNode>),
+    Config(gents_store::config_client::ConfigAccess),
+}
+
+#[cfg(feature = "embedded-node")]
 pub struct DbCredentialBearer {
-    node: Arc<EmbeddedNode>,
+    access: BearerAccess,
     node_did: String,
     provider: String,
     credential_id: String,
@@ -164,8 +214,48 @@ impl DbCredentialBearer {
         refresh_kind: OAuthRefreshKind,
         product: OAuthProduct,
     ) -> Self {
+        Self::from_access(
+            BearerAccess::Node(node),
+            node_did,
+            provider,
+            credential_id,
+            is_owner,
+            refresh_kind,
+            product,
+        )
+    }
+
+    pub(super) fn with_access(
+        access: gents_store::config_client::ConfigAccess,
+        node_did: impl Into<String>,
+        provider: impl Into<String>,
+        credential_id: impl Into<String>,
+        is_owner: bool,
+        refresh_kind: OAuthRefreshKind,
+        product: OAuthProduct,
+    ) -> Self {
+        Self::from_access(
+            BearerAccess::Config(access),
+            node_did,
+            provider,
+            credential_id,
+            is_owner,
+            refresh_kind,
+            product,
+        )
+    }
+
+    fn from_access(
+        access: BearerAccess,
+        node_did: impl Into<String>,
+        provider: impl Into<String>,
+        credential_id: impl Into<String>,
+        is_owner: bool,
+        refresh_kind: OAuthRefreshKind,
+        product: OAuthProduct,
+    ) -> Self {
         Self {
-            node,
+            access,
             node_did: node_did.into(),
             provider: provider.into(),
             credential_id: credential_id.into(),
@@ -180,6 +270,23 @@ impl DbCredentialBearer {
             product,
             #[cfg(test)]
             token_url: None,
+        }
+    }
+
+    pub(super) fn provider(&self) -> &str {
+        &self.provider
+    }
+
+    pub(super) async fn load_enabled_credential(
+        &self,
+    ) -> std::result::Result<OAuthCredential, OAuthCredentialError> {
+        self.load_credential().await
+    }
+
+    fn config_access(&self) -> Result<gents_store::config_client::ConfigAccess> {
+        match &self.access {
+            BearerAccess::Node(node) => runtime_credential_access(node, &self.node_did),
+            BearerAccess::Config(access) => Ok(access.clone()),
         }
     }
 
@@ -210,7 +317,7 @@ impl DbCredentialBearer {
     }
 
     async fn load_credential(&self) -> std::result::Result<OAuthCredential, OAuthCredentialError> {
-        let access = runtime_credential_access(&self.node, &self.node_did)?;
+        let access = self.config_access()?;
         let Some(credential) =
             lookup_oauth_credential_by_id_on(&access, &self.credential_id).await?
         else {
@@ -281,23 +388,38 @@ impl DbCredentialBearer {
         stored_refresh_token: &str,
         key_filled: bool,
     ) -> Result<RefreshPersist> {
-        let mutation = refresh_update_mutation(credential, stored_refresh_token, key_filled);
-        let access = runtime_credential_access(&self.node, &self.node_did)?;
+        let access = self.config_access()?;
+        let is_config_access = matches!(self.access, BearerAccess::Config(_));
+        let mutation = (!is_config_access)
+            .then(|| refresh_update_mutation(credential, stored_refresh_token, key_filled));
         let mut last_error = None;
         let mut delay_ms = 200u64;
         for attempt in 0..3u32 {
-            match access.write("oauth_credential.refresh", &mutation).await {
-                Ok(response) => {
-                    let written = response
-                        .get("data")
-                        .and_then(|data| data.get("update_OAuthCredential"))
-                        .is_some_and(gents_store::graphql::response_has_documents);
-                    return Ok(if written {
-                        RefreshPersist::Written
-                    } else {
-                        RefreshPersist::Superseded
-                    });
-                }
+            let result = if is_config_access {
+                persist_client_signed_refresh(&access, credential, stored_refresh_token, key_filled)
+                    .await
+            } else {
+                access
+                    .write(
+                        "oauth_credential.refresh",
+                        mutation.as_deref().expect("node mutation built"),
+                    )
+                    .await
+                    .map(|response| {
+                        let written = response
+                            .get("data")
+                            .and_then(|data| data.get("update_OAuthCredential"))
+                            .is_some_and(gents_store::graphql::response_has_documents);
+                        if written {
+                            RefreshPersist::Written
+                        } else {
+                            RefreshPersist::Superseded
+                        }
+                    })
+                    .map_err(anyhow::Error::from)
+            };
+            match result {
+                Ok(persisted) => return Ok(persisted),
                 Err(error) => {
                     last_error = Some(error);
                     if attempt + 1 < 3 {
@@ -307,9 +429,7 @@ impl DbCredentialBearer {
                 }
             }
         }
-        Err(last_error
-            .expect("persist_with_retry ran at least one failing attempt")
-            .into())
+        Err(last_error.expect("persist_with_retry ran at least one failing attempt"))
     }
 
     fn auth_error(
@@ -380,22 +500,44 @@ impl DbCredentialBearer {
 
 #[cfg(feature = "embedded-node")]
 impl DbCredentialBearer {
+    pub(super) async fn current_credential_and_token_for_broker(
+        &self,
+        rejected_token: Option<&str>,
+        force: bool,
+    ) -> std::result::Result<(OAuthCredential, String), OAuthCredentialError> {
+        if force && rejected_token.is_none() {
+            self.force_refresh.store(true, Ordering::SeqCst);
+        }
+        let token = self
+            .current_bearer_typed_boxed(rejected_token.map(str::to_owned))
+            .await?;
+        let credential = match self.cached().await {
+            Some(cached) => cached,
+            None => self.load_credential().await?,
+        };
+        Ok((credential, token))
+    }
+
     pub(crate) async fn current_bearer_typed(
         &self,
     ) -> std::result::Result<String, OAuthCredentialError> {
-        self.current_bearer_typed_boxed().await
+        self.current_bearer_typed_boxed(None).await
     }
 
     #[inline(never)]
     fn current_bearer_typed_boxed(
         &self,
+        rejected_token: Option<String>,
     ) -> BoxFuture<'_, std::result::Result<String, OAuthCredentialError>> {
         Box::pin(async move {
+            let rejected = rejected_token.as_deref();
             let forced = self.force_refresh.load(Ordering::SeqCst);
 
             if !forced {
                 if let Some(cred) = self.cached().await {
-                    if token_is_fresh(cred.access_token_expires_at) {
+                    if token_is_fresh(cred.access_token_expires_at)
+                        && rejected != Some(cred.access_token.as_str())
+                    {
                         return Ok(cred.access_token);
                     }
                 }
@@ -407,7 +549,9 @@ impl DbCredentialBearer {
 
             if !forced {
                 if let Some(cred) = self.cached().await {
-                    if token_is_fresh(cred.access_token_expires_at) {
+                    if token_is_fresh(cred.access_token_expires_at)
+                        && rejected != Some(cred.access_token.as_str())
+                    {
                         return Ok(cred.access_token);
                     }
                 }
@@ -421,23 +565,34 @@ impl DbCredentialBearer {
                     cred
                 }
             };
-            if !forced && token_is_fresh(credential.access_token_expires_at) {
+            if !forced
+                && token_is_fresh(credential.access_token_expires_at)
+                && rejected != Some(credential.access_token.as_str())
+            {
                 return Ok(credential.access_token);
             }
 
             if !self.is_owner {
+                let db_credential = self.load_credential().await?;
+                self.cache_credential(&db_credential).await;
                 self.force_refresh.store(false, Ordering::SeqCst);
-                return Ok(credential.access_token);
+                return Ok(db_credential.access_token);
             }
 
             let db_credential = self.load_credential().await?;
             let stored_refresh_token = db_credential.refresh_token.clone();
-            if db_credential.doc_id != credential.doc_id
-                || db_credential.access_token_expires_at >= credential.access_token_expires_at
-            {
+            let db_rotated = db_credential.doc_id != credential.doc_id
+                || db_credential.refresh_token != credential.refresh_token
+                || db_credential.access_token_expires_at >= credential.access_token_expires_at;
+            if db_rotated {
+                let rotated_elsewhere = db_credential.refresh_token != credential.refresh_token;
                 credential = db_credential;
-                if !forced && token_is_fresh(credential.access_token_expires_at) {
+                if (!forced || rotated_elsewhere)
+                    && token_is_fresh(credential.access_token_expires_at)
+                    && rejected != Some(credential.access_token.as_str())
+                {
                     self.cache_credential(&credential).await;
+                    self.force_refresh.store(false, Ordering::SeqCst);
                     return Ok(credential.access_token);
                 }
             }
@@ -451,6 +606,16 @@ impl DbCredentialBearer {
             let refreshed = match self.refresh_tokens(&credential).await {
                 Ok(refreshed) => refreshed,
                 Err(problem) => {
+                    if let Ok(reloaded) = self.load_credential().await {
+                        if reloaded.refresh_token != stored_refresh_token
+                            && rejected != Some(reloaded.access_token.as_str())
+                        {
+                            *last_failure = None;
+                            self.cache_credential(&reloaded).await;
+                            self.force_refresh.store(false, Ordering::SeqCst);
+                            return Ok(reloaded.access_token);
+                        }
+                    }
                     let error = self.auth_error(&credential, &problem);
                     *last_failure = Some((std::time::Instant::now(), problem));
                     return Err(error.into());
@@ -775,6 +940,90 @@ mod native_access_tests {
             Ok(RefreshPersist::Written)
         ));
         restarted.shutdown().await?;
+        Ok(())
+    }
+
+    #[nuclei::test]
+    async fn broker_rejected_token_deduplicates_refresh_and_non_owner_reloads_without_refreshing(
+    ) -> Result<()> {
+        let home = gents_documents::test_support::SignedHome::start(
+            "broker-refresh-dedup",
+            gents_store::node_extension::Extensions::none(),
+        )
+        .await;
+        let access = home.user_access.clone();
+        let node_did = home.node_identity.did().to_owned();
+        let credential = OAuthCredential {
+            doc_id: None,
+            credential_id: "claude:dedup".into(),
+            node_did: node_did.clone(),
+            provider: crate::auth::claude::CLAUDE_OAUTH_PROVIDER.into(),
+            access_token: "access-v1".into(),
+            refresh_token: "refresh-v1".into(),
+            id_token: None,
+            account_id: None,
+            chatgpt_plan_type: None,
+            is_fedramp: false,
+            access_token_expires_at: Utc::now() + Duration::hours(4),
+            last_refresh: None,
+            enabled: true,
+            account_ref: None,
+            connected_at: Some(Utc::now()),
+            provider_account_key: None,
+            label: None,
+        };
+        upsert_oauth_credential_on(&access, &credential).await?;
+
+        let (token_url, handle) = crate::auth::credential::test_support::one_shot_token_server(
+            200,
+            r#"{"access_token":"access-v2","refresh_token":"refresh-v2","expires_in":28800}"#,
+        )
+        .await;
+        let owner_bearer = DbCredentialBearer::with_access(
+            access.clone(),
+            &node_did,
+            crate::auth::claude::CLAUDE_OAUTH_PROVIDER,
+            "claude:dedup",
+            true,
+            OAuthRefreshKind::Claude,
+            crate::auth::claude::CLAUDE_OAUTH_PRODUCT,
+        )
+        .with_cache_seed(credential.clone())
+        .with_token_url(token_url);
+
+        let (_, first) = owner_bearer
+            .current_credential_and_token_for_broker(Some("access-v1"), false)
+            .await?;
+        assert_eq!(first, "access-v2");
+        let _ = handle.join().await.expect("token server received one call");
+
+        let (_, second) = owner_bearer
+            .current_credential_and_token_for_broker(Some("access-v1"), false)
+            .await?;
+        assert_eq!(
+            second, "access-v2",
+            "second caller reporting the same rejected token must reuse the already-refreshed token"
+        );
+
+        let non_owner = DbCredentialBearer::with_access(
+            access.clone(),
+            &node_did,
+            crate::auth::claude::CLAUDE_OAUTH_PROVIDER,
+            "claude:dedup",
+            false,
+            OAuthRefreshKind::Claude,
+            crate::auth::claude::CLAUDE_OAUTH_PRODUCT,
+        )
+        .with_cache_seed(credential)
+        .with_token_url("http://127.0.0.1:1/unreachable-refresh");
+
+        let (_, reloaded) = non_owner
+            .current_credential_and_token_for_broker(Some("access-v1"), false)
+            .await?;
+        assert_eq!(
+            reloaded, "access-v2",
+            "non-owner bearer must reload the persisted token instead of hitting the refresh endpoint"
+        );
         Ok(())
     }
 }

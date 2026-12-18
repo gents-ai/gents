@@ -14,7 +14,7 @@ use crate::runner::cluster::{
     ClusterError, EligibilityContext, PooledWaveSpec, PooledWorkload, ResolvedScope,
     ScopeSelection, WaveAttempt, WaveDensityBudget,
 };
-use crate::runner::freeze::freeze_with_archives;
+use crate::runner::freeze::{check_batch_node_oauth_isolation, freeze_with_archives, FreezeEnv};
 use crate::runner::liveness::{
     cancel_requested, clear_cancel, marker_poll, refuse_if_held, run_dir, slots_owed,
 };
@@ -61,18 +61,54 @@ pub async fn run_batch(
         );
     }
 
+    let containerized = executor.uses_containerized_children();
+    let env = FreezeEnv {
+        isolation: executor.isolation(),
+        archives: executor.core_pack_archives(),
+        allow_node_oauth: options.allow_node_oauth,
+        containerized,
+    };
     let mut frozen_runs = Vec::with_capacity(requests.len());
     for request in requests {
         refuse_if_held(&run_dir(&request.runs_dir, &request.run_id)?)?;
-        let frozen = freeze_with_archives(
-            access,
-            request,
-            executor.isolation(),
-            executor.core_pack_archives(),
-        )
-        .await?;
+        let frozen = freeze_with_archives(access, request, env).await?;
         frozen_runs.push(frozen);
     }
+    check_batch_node_oauth_isolation(&frozen_runs, options.allow_node_oauth, containerized)?;
+    let mut allowances_by_owner: BTreeMap<
+        String,
+        Vec<gents_inference::auth::credential::BrokerAllowance>,
+    > = BTreeMap::new();
+    for frozen in &frozen_runs {
+        if frozen.uses_node_oauth() {
+            let entry = allowances_by_owner
+                .entry(frozen.record.owner.clone())
+                .or_default();
+            for allowance in frozen.broker_allowances() {
+                if !entry.contains(&allowance) {
+                    entry.push(allowance);
+                }
+            }
+        }
+    }
+    let mut brokers = Vec::new();
+    let mut broker_paths: BTreeMap<String, std::path::PathBuf> = BTreeMap::new();
+    for (owner, allowances) in allowances_by_owner {
+        let broker = crate::runner::oauth_broker::OAuthBrokerServer::start(
+            access.clone(),
+            owner.clone(),
+            allowances,
+        )
+        .await?;
+        broker_paths.insert(owner, broker.config_path().to_path_buf());
+        brokers.push(broker);
+    }
+    for frozen in &mut frozen_runs {
+        if frozen.uses_node_oauth() {
+            frozen.oauth_broker_file = broker_paths.get(&frozen.record.owner).cloned();
+        }
+    }
+    let _brokers = brokers;
     for frozen in &frozen_runs {
         clear_cancel(&frozen.run_dir)?;
     }

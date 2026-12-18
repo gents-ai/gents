@@ -47,6 +47,7 @@ pub struct BackendProberOptions {
     pub probe_interval: Duration,
     pub probe_timeout: Duration,
     pub failure_threshold_k: u32,
+    pub oauth_broker: Option<crate::auth::credential::OAuthBrokerClient>,
 }
 
 impl Default for BackendProberOptions {
@@ -55,6 +56,7 @@ impl Default for BackendProberOptions {
             probe_interval: Duration::from_secs(60),
             probe_timeout: Duration::from_secs(10),
             failure_threshold_k: 3,
+            oauth_broker: None,
         }
     }
 }

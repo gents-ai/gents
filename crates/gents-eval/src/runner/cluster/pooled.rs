@@ -345,6 +345,10 @@ impl PooledServerGeneration {
         );
         config.denied_read_paths =
             wave_denied_read_paths(runs_dir, &home_dir, &workspace_dir, &spec.trials);
+        config.oauth_broker_file = spec
+            .trials
+            .iter()
+            .find_map(|trial| trial.oauth_broker_file.clone());
         let control = ChildProcessNodeControl::spawn(config).await?;
         let graphql_url = control.graphql_url();
         let endpoint = GraphqlEndpoint::anonymous(graphql_url.clone());
@@ -469,7 +473,14 @@ impl PooledServerGeneration {
         }
 
         let (ready_tx, ready_rx) = watch::channel(None);
-        let mut options = runtime_options.clone();
+        let oauth_broker = spec
+            .trials
+            .iter()
+            .find_map(|trial| trial.oauth_broker_file.as_deref())
+            .map(gents_inference::auth::credential::OAuthBrokerClient::from_file)
+            .transpose()
+            .context("loading pooled wave OAuth broker config")?;
+        let mut options = runtime_options.clone().with_oauth_broker(oauth_broker);
         options.plugin_home = Some(home.path().to_path_buf());
         options.runtime_snapshot_observer = Some(Arc::new(EventSourcesReadyObserver(ready_tx)));
         options.tool_ceiling = gents_tools::surface::ToolCeiling::readwrite(&workspace_dir)

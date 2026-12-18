@@ -455,6 +455,7 @@ async fn next_turns_use_the_target_credentials() {
             &behavior,
             "key",
             std::time::Duration::from_secs(5),
+            None,
         )
         .await
         .unwrap_or_else(|error| panic!("{agent_did}: {error:#}"));

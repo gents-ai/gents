@@ -26,14 +26,14 @@ pub enum BackendClient {
     ChatGptCodex(
         OpenAiResponsesClient<
             crate::clients::chatgpt_codex::ChatGptCodexHttpClient<
-                crate::auth::credential::DbCredentialBearer,
+                crate::auth::credential::RuntimeBearer,
                 Captured,
             >,
         >,
     ),
     XaiGrokChatCompletions(OpenAiChatClient<CapturingXaiGrokOAuthHttpClient>),
     XaiGrokResponses(OpenAiResponsesClient<CapturingXaiGrokOAuthHttpClient>),
-    ClaudeSubscription(ClaudeSubscriptionClient<crate::auth::credential::DbCredentialBearer>),
+    ClaudeSubscription(ClaudeSubscriptionClient<crate::auth::credential::RuntimeBearer>),
     /// A Messages client with a static credential: the Anthropic API key, or a
     /// Claude platform backend, whose route names its provider kind.
     AnthropicApiKey(ClaudeSubscriptionClient<ApiKeyBearer>),
@@ -112,14 +112,16 @@ fn api_key_http(
     )
 }
 
-/// OAuth-branch construction hits DefraDB for the agent's `OAuthCredential`
-/// and is bounded by `build_timeout` so a wedged lookup cannot hang startup.
+/// OAuth-branch construction hits DefraDB (or the explicit OAuth broker) for
+/// the agent's credential and is bounded by `build_timeout` so a wedged lookup
+/// cannot hang startup.
 pub async fn build_backend_client(
     cache: Arc<crate::usage_observation::UsageCache>,
     node: Arc<EmbeddedNode>,
     agent: &ResolvedAgent,
     api_key: &str,
     build_timeout: Duration,
+    oauth_broker: Option<&crate::auth::credential::OAuthBrokerClient>,
 ) -> Result<BackendClient> {
     let resolved_auth = crate::auth::credential::resolve_runtime_backend_auth(
         &node,
@@ -194,11 +196,14 @@ pub async fn build_backend_client(
                 crate::clients::chatgpt_codex::build_responses_client(
                     cache.clone(),
                     node,
-                    agent.node_did(),
-                    agent.backend_auth.oauth_account_ref(),
-                    &agent.backend_endpoint,
-                    agent.service_tier,
-                    agent.client_version.as_deref(),
+                    crate::clients::chatgpt_codex::CodexClientParams {
+                        node_did: agent.node_did(),
+                        account_ref: agent.backend_auth.oauth_account_ref(),
+                        endpoint: &agent.backend_endpoint,
+                        service_tier: agent.service_tier,
+                        client_version: agent.client_version.as_deref(),
+                        oauth_broker,
+                    },
                 ),
             )
             .await
@@ -235,6 +240,7 @@ pub async fn build_backend_client(
                         agent.backend_auth.oauth_account_ref(),
                         &agent.backend_endpoint,
                         agent.client_version.as_deref(),
+                        oauth_broker,
                     ),
                 )
                 .await
@@ -251,6 +257,7 @@ pub async fn build_backend_client(
                         agent.backend_auth.oauth_account_ref(),
                         &agent.backend_endpoint,
                         agent.client_version.as_deref(),
+                        oauth_broker,
                     ),
                 )
                 .await
@@ -269,6 +276,7 @@ pub async fn build_backend_client(
                             node,
                             agent.node_did(),
                             *allow_overage,
+                            oauth_broker,
                         )
                         .await
                     }
@@ -278,6 +286,7 @@ pub async fn build_backend_client(
                             node,
                             agent.node_did(),
                             auth.oauth_account_ref(),
+                            oauth_broker,
                         )
                         .await
                     }
@@ -366,16 +375,33 @@ pub async fn build_backend_client(
                     .map_err(anyhow::Error::from)
                 }
                 gents_documents::BackendAuth::NodeOAuth { account_ref } => {
-                    // A gateway signed in with `gents accounts login claude-gateway`.
-                    let (bearer, _) = crate::auth::http::bootstrap_oauth_client_typed(
-                        node.clone(),
-                        agent.node_did(),
-                        crate::claude_gateway_login::CLAUDE_GATEWAY_PROVIDER,
-                        crate::auth::credential::OAuthRefreshKind::Gateway,
-                        crate::claude_gateway_login::CLAUDE_GATEWAY_PRODUCT,
-                        crate::auth::credential::AccountPick::Reference(account_ref.as_deref()),
-                    )
-                    .await?;
+                    let bearer = match oauth_broker {
+                        Some(broker) => {
+                            let account = broker
+                                .resolve_account(
+                                    crate::claude_gateway_login::CLAUDE_GATEWAY_PROVIDER,
+                                    account_ref.as_deref(),
+                                )
+                                .await?;
+                            Arc::new(crate::auth::credential::RuntimeBearer::Brokered(
+                                broker.bearer_for(&account),
+                            ))
+                        }
+                        None => {
+                            let (bearer, _) = crate::auth::http::bootstrap_oauth_client_typed(
+                                node.clone(),
+                                agent.node_did(),
+                                crate::claude_gateway_login::CLAUDE_GATEWAY_PROVIDER,
+                                crate::auth::credential::OAuthRefreshKind::Gateway,
+                                crate::claude_gateway_login::CLAUDE_GATEWAY_PRODUCT,
+                                crate::auth::credential::AccountPick::Reference(
+                                    account_ref.as_deref(),
+                                ),
+                            )
+                            .await?;
+                            Arc::new(crate::auth::credential::RuntimeBearer::Local(bearer))
+                        }
+                    };
                     crate::clients::claude_messages::ClaudeRoute::platform(
                         kind, endpoint, settings, "",
                     )
@@ -495,6 +521,7 @@ mod tests {
             &chat,
             "key",
             Duration::from_secs(1),
+            None,
         )
         .await
         .expect("chat completions client builds without I/O");
@@ -518,6 +545,7 @@ mod tests {
             &responses,
             "key",
             Duration::from_secs(1),
+            None,
         )
         .await
         .expect("responses client builds without I/O");
@@ -544,6 +572,7 @@ mod tests {
             &openrouter,
             "key",
             Duration::from_secs(1),
+            None,
         )
         .await
         .expect("openrouter client builds without I/O");
@@ -574,6 +603,7 @@ mod tests {
                 &agent,
                 "key",
                 Duration::from_secs(1),
+                None,
             )
             .await
             .err()
@@ -601,6 +631,7 @@ mod tests {
             &agent,
             "placeholder-key",
             Duration::from_secs(1),
+            None,
         )
         .await
         .expect("key client builds without I/O");
@@ -649,6 +680,7 @@ mod tests {
                 &agent,
                 "placeholder-key",
                 Duration::from_secs(1),
+                None,
             )
             .await
             .unwrap_or_else(|error| panic!("{kind}: {error:#}"));
@@ -754,6 +786,7 @@ mod tests {
                 &agent,
                 "key",
                 Duration::from_secs(5),
+                None,
             )
             .await
             .unwrap_or_else(|error| panic!("{kind:?} {wire:?} with acct-b: {error:#}"));
@@ -828,6 +861,7 @@ mod tests {
                     agent,
                     "key",
                     Duration::from_secs(5),
+                    None,
                 )
                 .await
                 .unwrap_or_else(|error| panic!("{kind:?} {credential_id}: {error:#}"));
@@ -869,6 +903,7 @@ mod tests {
             &codex,
             "key",
             Duration::from_secs(5),
+            None,
         )
         .await
         .err()
@@ -909,6 +944,7 @@ mod tests {
             &codex,
             "key",
             Duration::from_secs(5),
+            None,
         )
         .await
         .expect("Codex client builds from the seeded credential without network I/O");
@@ -936,6 +972,7 @@ mod tests {
             &xai_chat,
             "key",
             Duration::from_secs(5),
+            None,
         )
         .await
         .expect("Grok Chat Completions client builds without network I/O");
@@ -963,6 +1000,7 @@ mod tests {
             &xai_responses,
             "key",
             Duration::from_secs(5),
+            None,
         )
         .await
         .expect("Grok Responses client builds without network I/O");
@@ -985,6 +1023,7 @@ mod tests {
             &claude,
             "key",
             Duration::from_secs(5),
+            None,
         )
         .await
         .expect("Claude subscription client builds without network I/O");
@@ -1026,6 +1065,7 @@ mod tests {
             &gateway,
             "no-key",
             Duration::from_secs(5),
+            None,
         )
         .await
         .err()
@@ -1046,6 +1086,7 @@ mod tests {
             &gateway,
             "no-key",
             Duration::from_secs(5),
+            None,
         )
         .await
         .unwrap_or_else(|error| panic!("{error:#}"));

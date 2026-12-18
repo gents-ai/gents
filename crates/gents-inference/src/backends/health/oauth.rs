@@ -22,6 +22,7 @@ pub(crate) struct OAuthProbeError {
 pub(crate) async fn oauth_credential_for_probe(
     context: &OAuthProbeContext<'_>,
     backend: &InferenceBackend,
+    oauth_broker: Option<&crate::auth::credential::OAuthBrokerClient>,
 ) -> std::result::Result<crate::auth::credential::OAuthCredential, OAuthProbeError> {
     let provider = backend
         .provider_kind
@@ -33,6 +34,76 @@ pub(crate) async fn oauth_credential_for_probe(
             ),
             source: anyhow::anyhow!("backend kind has no OAuth provider").into(),
         })?;
+    if let Some(broker) = oauth_broker {
+        let map_broker_err = |error: crate::auth::credential::OAuthBrokerError| {
+            let source = match &error {
+                crate::auth::credential::OAuthBrokerError::CredentialsUnavailable {
+                    detail,
+                    ..
+                } => crate::auth::credential::OAuthCredentialAuthError {
+                    problem: crate::auth::credential::OAuthAuthProblem::Missing,
+                    message: detail.clone(),
+                }
+                .into(),
+                _ => anyhow::Error::from(error).into(),
+            };
+            OAuthProbeError {
+                context: format!(
+                    "resolving brokered OAuth credential for backend {} provider {provider}",
+                    backend.backend_id
+                ),
+                source,
+            }
+        };
+        let account = if matches!(
+            backend.auth,
+            gents_documents::BackendAuth::NodeOAuthPool { .. }
+        ) {
+            broker
+                .resolve_pool(provider)
+                .await
+                .map_err(map_broker_err)?
+                .into_iter()
+                .next()
+                .ok_or_else(|| OAuthProbeError {
+                    context: format!(
+                        "resolving brokered OAuth pool for backend {} provider {provider}",
+                        backend.backend_id
+                    ),
+                    source: crate::auth::credential::OAuthCredentialAuthError {
+                        problem: crate::auth::credential::OAuthAuthProblem::Missing,
+                        message: format!(
+                            "no enabled OAuth pool credentials for provider {provider}"
+                        ),
+                    }
+                    .into(),
+                })?
+        } else {
+            broker
+                .resolve_account(provider, backend.auth.oauth_account_ref())
+                .await
+                .map_err(map_broker_err)?
+        };
+        return Ok(crate::auth::credential::OAuthCredential {
+            doc_id: None,
+            credential_id: account.credential_id,
+            node_did: account.node_did,
+            provider: account.provider,
+            access_token: account.access_token,
+            refresh_token: String::new(),
+            id_token: None,
+            account_id: account.account_id,
+            chatgpt_plan_type: None,
+            is_fedramp: account.is_fedramp,
+            access_token_expires_at: account.access_token_expires_at,
+            last_refresh: None,
+            enabled: true,
+            account_ref: account.account_ref,
+            connected_at: None,
+            provider_account_key: account.provider_account_key,
+            label: account.label,
+        });
+    }
     let (bearer, mut credential) = crate::auth::http::bootstrap_oauth_client_typed(
         context.node.clone(),
         context.node_did,

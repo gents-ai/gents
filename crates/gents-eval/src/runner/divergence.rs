@@ -95,6 +95,47 @@ pub fn build_divergence(source_commit: &str, source_dirty: bool) -> Option<Diver
     })
 }
 
+pub fn node_oauth_divergence(
+    cell_id: &str,
+    backend_id: &str,
+    provider_kind: gents_loop::backend_provider::BackendProviderKind,
+    auth: &gents_documents::BackendAuth,
+    account_count: usize,
+) -> Option<Divergence> {
+    let auth_mode = match auth {
+        gents_documents::BackendAuth::NodeOAuth {
+            account_ref: Some(account_ref),
+        } => format!("node_oauth (account_ref {account_ref:?})"),
+        gents_documents::BackendAuth::NodeOAuth { account_ref: None } => "node_oauth".to_owned(),
+        gents_documents::BackendAuth::NodeOAuthPool { allow_overage } => {
+            format!(
+                "node_oauth_pool ({account_count} enabled accounts, allow_overage={allow_overage})"
+            )
+        }
+        _ => return None,
+    };
+    Some(
+        Divergence::adds(
+            "node_oauth",
+            format!(
+                "backend {:?} ({}) runs with launcher-brokered {auth_mode} from the launching home (--allow-node-oauth)",
+                backend_id, provider_kind
+            ),
+        )
+        .in_cell(cell_id),
+    )
+}
+
+pub(crate) fn merge_node_oauth_divergences(
+    existing: &mut Vec<Divergence>,
+    oauth_divs: Vec<Divergence>,
+) -> bool {
+    let before = existing.clone();
+    existing.retain(|div| div.kind != "node_oauth");
+    existing.extend(oauth_divs);
+    *existing != before
+}
+
 pub fn read_divergences(run_dir: &Path) -> Option<Vec<Divergence>> {
     serde_json::from_slice(&std::fs::read(run_dir.join(DIVERGENCES_FILE)).ok()?).ok()
 }
