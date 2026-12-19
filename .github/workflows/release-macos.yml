@@ -151,6 +151,7 @@ jobs:
           TIMESTAMP_MODE_VAR: ${{ vars.MACOS_CODESIGN_TIMESTAMP_MODE }}
           MACOS_CODESIGN_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
           MACOS_CODESIGN_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_CODESIGN_KEYCHAIN_PASSWORD }}
+          MACOS_RUNTIME_PROVISION_PROFILE: ${{ secrets.MACOS_RUNTIME_PROVISION_PROFILE }}
           MACOS_NOTARY_API_KEY: ${{ secrets.MACOS_NOTARY_API_KEY }}
           MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
           MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
@@ -190,6 +191,7 @@ jobs:
           missing=()
           [[ -n "${MACOS_CODESIGN_IDENTITY}" ]] || missing+=("MACOS_CODESIGN_IDENTITY")
           [[ -n "${MACOS_CODESIGN_KEYCHAIN_PASSWORD}" ]] || missing+=("MACOS_CODESIGN_KEYCHAIN_PASSWORD")
+          [[ -n "${MACOS_RUNTIME_PROVISION_PROFILE}" ]] || missing+=("MACOS_RUNTIME_PROVISION_PROFILE")
           if [[ "${notarization_enabled}" == "true" ]]; then
             [[ -n "${MACOS_NOTARY_API_KEY}" ]] || missing+=("MACOS_NOTARY_API_KEY")
             [[ -n "${MACOS_NOTARY_ISSUER_ID}" ]] || missing+=("MACOS_NOTARY_ISSUER_ID")
@@ -362,24 +364,33 @@ jobs:
             "${CARGO_TARGET_DIR}/release/gents" \
             "${CARGO_TARGET_DIR}/release/gents.dSYM"
 
-      - name: Sign binary with native macOS identity
+      - name: Package and sign GentsRuntime.app
         env:
           MACOS_CODESIGN_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_CODESIGN_KEYCHAIN_PASSWORD }}
+          MACOS_RUNTIME_PROVISION_PROFILE: ${{ secrets.MACOS_RUNTIME_PROVISION_PROFILE }}
           MACOS_APPLY_SE_ENTITLEMENTS: ${{ vars.MACOS_APPLY_SE_ENTITLEMENTS }}
         run: |
           set -euo pipefail
 
+          binary_path="${CARGO_TARGET_DIR}/release/gents"
+          runtime_app="${CARGO_TARGET_DIR}/release/GentsRuntime.app"
+
           if [[ "${SIGNING_ENABLED}" != "true" ]]; then
-            echo "Skipping certificate import and codesign for unsigned manual dry-run."
+            echo "Packaging ad-hoc GentsRuntime.app for unsigned manual dry-run."
+            bash scripts/package-macos-runtime-app.sh \
+              --binary "${binary_path}" \
+              --output "${runtime_app}" \
+              --version "${RELEASE_VERSION}" \
+              --bundle-id "${MACOS_CODESIGN_IDENTIFIER}" \
+              --sign-identity "-" \
+              --timestamp none
             exit 0
           fi
 
-          binary_path="${CARGO_TARGET_DIR}/release/gents"
           keychain_path="${SIGNING_KEYCHAIN}"
           signing_identity="${SIGNING_IDENTITY_NAME}"
           timestamp_mode="${RELEASE_CODESIGN_TIMESTAMP_MODE:-auto}"
           apple_team_id="$(sed -nE 's/^.*\(([A-Za-z0-9]+)\)$/\1/p' <<< "${signing_identity}" | tail -n 1)"
-          entitlements_path="${RUNNER_TEMP}/entitlements.rendered.plist"
 
           if [[ -z "${keychain_path}" || -z "${signing_identity}" ]]; then
             echo "::error::Native signing keychain preflight did not provide SIGNING_KEYCHAIN/SIGNING_IDENTITY_NAME."
@@ -391,41 +402,9 @@ jobs:
           fi
           echo "APPLE_TEAM_ID=${apple_team_id}" >> "${GITHUB_ENV}"
 
-          # Wasmtime publishes code with mprotect, not MAP_JIT. Keep its runtime
-          # entitlement separate from restricted, provisioned keychain access.
-          cp release/entitlements.plist "${entitlements_path}"
-          apply_entitlements="${MACOS_APPLY_SE_ENTITLEMENTS:-false}"
-          if [[ "${apply_entitlements}" == "true" ]]; then
-            /usr/libexec/PlistBuddy -c 'Add :keychain-access-groups array' \
-              -c "Add :keychain-access-groups:0 string ${apple_team_id}.${MACOS_KEYCHAIN_ACCESS_GROUP_BASE}" \
-              "${entitlements_path}"
-          fi
-          plutil -lint "${entitlements_path}"
-
-          security unlock-keychain -p "${MACOS_CODESIGN_KEYCHAIN_PASSWORD}" "${keychain_path}"
-          echo "Signing with native macOS identity from ${keychain_path}."
-
-          sign_with_timestamp_arg() {
-            local timestamp_arg="$1"
-            codesign \
-              --force \
-              --sign "${signing_identity}" \
-              --identifier "${MACOS_CODESIGN_IDENTIFIER}" \
-              --options runtime \
-              --entitlements "${entitlements_path}" \
-              --generate-entitlement-der \
-              "${timestamp_arg}" \
-              "${binary_path}"
-          }
-
-          codesign --remove-signature "${binary_path}" 2>/dev/null || true
-
           case "${timestamp_mode}" in
-            auto)
-              sign_with_timestamp_arg "--timestamp"
-              ;;
-            enabled)
-              sign_with_timestamp_arg "--timestamp"
+            auto|enabled)
+              package_timestamp="timestamp"
               ;;
             none)
               echo "::error::Signed macOS releases must use --timestamp so notarization can succeed."
@@ -437,7 +416,34 @@ jobs:
               ;;
           esac
 
-      - name: Notarize signed binary
+          umask 077
+          profile_dir="$(mktemp -d "${RUNNER_TEMP}/gents-runtime-profile.XXXXXX")"
+          profile_path="${profile_dir}/GentsRuntime.provisionprofile"
+          trap 'rm -rf "${profile_dir}"' EXIT INT TERM
+          printf '%s' "${MACOS_RUNTIME_PROVISION_PROFILE}" | /usr/bin/base64 -D > "${profile_path}"
+          umask 022
+
+          security unlock-keychain -p "${MACOS_CODESIGN_KEYCHAIN_PASSWORD}" "${keychain_path}"
+          echo "Packaging and signing GentsRuntime.app with native macOS identity from ${keychain_path}."
+
+          package_args=(
+            bash scripts/package-macos-runtime-app.sh
+            --binary "${binary_path}"
+            --output "${runtime_app}"
+            --version "${RELEASE_VERSION}"
+            --bundle-id "${MACOS_CODESIGN_IDENTIFIER}"
+            --sign-identity "${signing_identity}"
+            --team-id "${apple_team_id}"
+            --provision-profile "${profile_path}"
+            --keychain "${keychain_path}"
+            --timestamp "${package_timestamp}"
+          )
+          if [[ "${MACOS_APPLY_SE_ENTITLEMENTS:-false}" == "true" ]]; then
+            package_args+=(--keychain-access-group "${apple_team_id}.${MACOS_KEYCHAIN_ACCESS_GROUP_BASE}")
+          fi
+          "${package_args[@]}"
+
+      - name: Notarize and staple GentsRuntime.app
         if: env.NOTARIZATION_ENABLED == 'true'
         env:
           MACOS_NOTARY_API_KEY: ${{ secrets.MACOS_NOTARY_API_KEY }}
@@ -451,32 +457,44 @@ jobs:
             exit 0
           fi
 
-          binary_path="${CARGO_TARGET_DIR}/release/gents"
+          runtime_app="${CARGO_TARGET_DIR}/release/GentsRuntime.app"
           notary_dir="${RUNNER_TEMP}/gents-notary"
-          staging_dir="${notary_dir}/payload"
-          notary_zip="${notary_dir}/gents-notary.zip"
+          notary_zip="${notary_dir}/GentsRuntime.app.zip"
           notary_key_path="${notary_dir}/AuthKey_${MACOS_NOTARY_KEY_ID}.p8"
+          notary_result="${notary_dir}/submit.json"
 
           rm -rf "${notary_dir}"
-          mkdir -p "${staging_dir}"
-          cp "${binary_path}" "${staging_dir}/gents"
-          chmod 0755 "${staging_dir}/gents"
+          umask 077
+          mkdir -p "${notary_dir}"
+          trap 'rm -rf "${notary_dir}"' EXIT INT TERM
           printf '%s\n' "${MACOS_NOTARY_API_KEY}" > "${notary_key_path}"
-          chmod 0600 "${notary_key_path}"
+          umask 022
 
-          (
-            cd "${staging_dir}"
-            /usr/bin/ditto -c -k --norsrc gents "${notary_zip}"
-          )
+          /usr/bin/ditto -c -k --keepParent --norsrc "${runtime_app}" "${notary_zip}"
 
           xcrun notarytool submit "${notary_zip}" \
             --key "${notary_key_path}" \
             --key-id "${MACOS_NOTARY_KEY_ID}" \
             --issuer "${MACOS_NOTARY_ISSUER_ID}" \
-            --wait
+            --wait \
+            --output-format json > "${notary_result}"
 
-          # Raw CLI binaries are not a stapler-supported file format. The
-          # Verify step keeps spctl as a diagnostic and gates on launch.
+          notary_status="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("status", ""))' "${notary_result}")"
+          notary_id="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("id", ""))' "${notary_result}")"
+          echo "Notarization submission ${notary_id}: status=${notary_status}"
+          if [[ "${notary_status}" != "Accepted" ]]; then
+            echo "::error::Apple notarization did not accept GentsRuntime.app (status=${notary_status}, id=${notary_id})."
+            if [[ -n "${notary_id}" ]]; then
+              xcrun notarytool log "${notary_id}" \
+                --key "${notary_key_path}" \
+                --key-id "${MACOS_NOTARY_KEY_ID}" \
+                --issuer "${MACOS_NOTARY_ISSUER_ID}" || true
+            fi
+            exit 1
+          fi
+
+          xcrun stapler staple "${runtime_app}"
+          xcrun stapler validate "${runtime_app}"
 
       - name: Verify signature
         env:
@@ -484,50 +502,42 @@ jobs:
         run: |
           set -euo pipefail
 
-          binary_path="${CARGO_TARGET_DIR}/release/gents"
+          runtime_app="${CARGO_TARGET_DIR}/release/GentsRuntime.app"
+          binary_path="${runtime_app}/Contents/MacOS/gents"
           if [[ "${SIGNING_ENABLED}" == "true" ]]; then
-            codesign --verify --strict --verbose=2 "${binary_path}"
+            codesign --verify --deep --strict --verbose=2 "${runtime_app}"
 
-            signature_details="$(codesign -d -vv "${binary_path}" 2>&1)"
+            signature_details="$(codesign -d -vv "${runtime_app}" 2>&1)"
             printf '%s\n' "${signature_details}"
             if ! grep -Fxq "Identifier=${MACOS_CODESIGN_IDENTIFIER}" <<< "${signature_details}"; then
-              echo "::error::Signed release artifact does not have identifier ${MACOS_CODESIGN_IDENTIFIER}."
+              echo "::error::Signed release bundle does not have identifier ${MACOS_CODESIGN_IDENTIFIER}."
               exit 1
             fi
             if ! grep -q '^Authority=' <<< "${signature_details}"; then
-              echo "::error::Signed release artifact has no signing authority. This usually means it is still ad-hoc signed."
+              echo "::error::Signed release bundle has no signing authority. This usually means it is still ad-hoc signed."
               exit 1
             fi
 
-            designated_requirement="$(codesign -d -r- "${binary_path}" 2>&1)"
+            designated_requirement="$(codesign -d -r- "${runtime_app}" 2>&1)"
             printf '%s\n' "${designated_requirement}"
             if grep -q 'designated => cdhash' <<< "${designated_requirement}"; then
-              echo "::error::Signed release artifact still has an ad-hoc cdhash designated requirement."
+              echo "::error::Signed release bundle still has an ad-hoc cdhash designated requirement."
               exit 1
             fi
 
-            entitlements_output="$(codesign -d --entitlements - "${binary_path}" 2>&1)"
+            entitlements_output="$(codesign -d --entitlements - --xml "${runtime_app}" 2>/dev/null)"
             printf '%s\n' "${entitlements_output}"
-            # Only require the keychain-access-groups entitlement when it was
-            # actually applied. By default it is intentionally omitted: as a
-            # restricted entitlement with no provisioning profile it makes AMFI
-            # kill the binary at launch. See the signing step's comment.
-            if [[ "${MACOS_APPLY_SE_ENTITLEMENTS:-false}" == "true" ]]; then
-              expected_access_group="${APPLE_TEAM_ID}.${MACOS_KEYCHAIN_ACCESS_GROUP_BASE}"
-              if ! grep -Fq "<string>${expected_access_group}</string>" <<< "${entitlements_output}"; then
-                echo "::error::Signed artifact is missing exact keychain access group ${expected_access_group}."
-                exit 1
-              fi
-            elif grep -q 'keychain-access-groups' <<< "${entitlements_output}"; then
-              echo "::error::Signed artifact carries keychain-access-groups but MACOS_APPLY_SE_ENTITLEMENTS is not true; this binary would be AMFI-killed at launch."
-              exit 1
-            fi
+            python3 -c 'import plistlib, sys; ent = plistlib.loads(sys.argv[1].encode("utf-8")); team_id, bundle_id, apply_se, group_base = sys.argv[2:6]; assert ent.get("com.apple.security.cs.allow-unsigned-executable-memory") is True; assert ent.get("com.apple.developer.team-identifier") == team_id; assert ent.get("com.apple.application-identifier") == f"{team_id}.{bundle_id}"; assert ent.get("com.apple.developer.devicecheck.app-attest-opt-in") == ["CDhash"]; assert (ent.get("keychain-access-groups") == [f"{team_id}.{group_base}"]) if apply_se == "true" else ("keychain-access-groups" not in ent)' \
+              "${entitlements_output}" "${APPLE_TEAM_ID}" "${MACOS_CODESIGN_IDENTIFIER}" \
+              "${MACOS_APPLY_SE_ENTITLEMENTS:-false}" "${MACOS_KEYCHAIN_ACCESS_GROUP_BASE}"
 
-            spctl --assess --type execute --verbose=4 "${binary_path}" || \
-              echo "::warning::spctl assessment rejected the raw CLI binary. This is expected for non-app executables; launch smoke remains authoritative."
+            if [[ "${NOTARIZATION_ENABLED}" == "true" ]]; then
+              xcrun stapler validate "${runtime_app}"
+              spctl --assess --type execute --verbose=4 "${runtime_app}"
+            fi
           else
-            codesign -dv "${binary_path}" || true
-            echo "::warning::Unsigned manual dry-run artifact. Do not deploy this binary to steward agents."
+            codesign -dv "${runtime_app}" || true
+            echo "::warning::Unsigned manual dry-run artifact. Do not deploy this bundle to steward agents."
           fi
 
           version_output="$("${binary_path}" runtime version)"
@@ -561,16 +571,18 @@ jobs:
 
           rm -rf "${package_parent}" "${symbols_parent}" "${dist_dir}"
           mkdir -p "${package_root}" "${symbols_parent}" "${dist_dir}"
-          cp "${CARGO_TARGET_DIR}/release/gents" "${package_root}/gents"
-          chmod 0755 "${package_root}/gents"
+          /usr/bin/ditto --norsrc \
+            "${CARGO_TARGET_DIR}/release/GentsRuntime.app" \
+            "${package_root}/GentsRuntime.app"
+          ln -s "GentsRuntime.app/Contents/MacOS/gents" "${package_root}/gents"
           cp LICENSE "${package_root}/LICENSE"
           chmod 0644 "${package_root}/LICENSE"
           cp -R "${CARGO_TARGET_DIR}/release/gents.dSYM" "${symbols_parent}/${dsym_bundle_basename}"
           cp LICENSE "${symbols_parent}/LICENSE"
           chmod 0644 "${symbols_parent}/LICENSE"
 
-          tar -C "${package_parent}" -czf "${tarball}" "${artifact_basename}"
-          tar -C "${symbols_parent}" -czf "${dsym_tarball}" "${dsym_bundle_basename}" LICENSE
+          COPYFILE_DISABLE=1 tar -C "${package_parent}" -czf "${tarball}" "${artifact_basename}"
+          COPYFILE_DISABLE=1 tar -C "${symbols_parent}" -czf "${dsym_tarball}" "${dsym_bundle_basename}" LICENSE
           (
             cd "${dist_dir}"
             shasum -a 256 "${artifact_basename}.tar.gz" > "${artifact_basename}.tar.gz.sha256"
@@ -604,11 +616,29 @@ jobs:
           )
 
           archive_files="$(tar -tzf "${TARBALL}" | sed '/\/$/d' | LC_ALL=C sort)"
-          expected_binary="${ARTIFACT_BASENAME}/gents"
+          expected_symlink="${ARTIFACT_BASENAME}/gents"
           expected_license="${ARTIFACT_BASENAME}/LICENSE"
-          expected_files="$(printf '%s\n' "${expected_license}" "${expected_binary}")"
+          expected_app="${ARTIFACT_BASENAME}/GentsRuntime.app"
+          expected_binary="${expected_app}/Contents/MacOS/gents"
+          expected_list=(
+            "${expected_license}"
+            "${expected_symlink}"
+            "${expected_app}/Contents/Info.plist"
+            "${expected_binary}"
+            "${expected_app}/Contents/_CodeSignature/CodeResources"
+          )
+          if [[ "${SIGNING_ENABLED}" == "true" ]]; then
+            expected_list+=("${expected_app}/Contents/embedded.provisionprofile")
+            if [[ "${NOTARIZATION_ENABLED}" == "true" ]]; then
+              expected_list+=("${expected_app}/Contents/CodeResources")
+            fi
+          fi
+          expected_files="$(printf '%s\n' "${expected_list[@]}" | LC_ALL=C sort)"
           if [[ "${archive_files}" != "${expected_files}" ]]; then
-            echo "::error::Release archive must contain exactly ${expected_license} and ${expected_binary}; found:"
+            echo "::error::Release archive entries mismatch."
+            echo "Expected:"
+            printf '%s\n' "${expected_files}"
+            echo "Found:"
             printf '%s\n' "${archive_files}"
             exit 1
           fi
@@ -631,13 +661,19 @@ jobs:
           tar -xzf "${TARBALL}" -C "${binary_root}"
           tar -xzf "${DSYM_TARBALL}" -C "${symbols_root}"
 
+          packaged_app="${binary_root}/${expected_app}"
+          packaged_symlink="${binary_root}/${expected_symlink}"
           packaged_binary="${binary_root}/${expected_binary}"
           packaged_license="${binary_root}/${expected_license}"
           packaged_dsym="${symbols_root}/gents.dSYM"
           packaged_dsym_license="${symbols_root}/LICENSE"
           packaged_dwarf="${packaged_dsym}/Contents/Resources/DWARF/gents"
-          if [[ ! -x "${packaged_binary}" || ! -s "${packaged_dwarf}" ]]; then
-            echo "::error::Packaged Gents binary or gents.dSYM DWARF payload is missing."
+          if [[ ! -d "${packaged_app}" || ! -L "${packaged_symlink}" || ! -x "${packaged_binary}" || ! -s "${packaged_dwarf}" ]]; then
+            echo "::error::Packaged GentsRuntime.app, gents symlink, executable, or gents.dSYM DWARF payload is missing."
+            exit 1
+          fi
+          if [[ "$(readlink "${packaged_symlink}")" != "GentsRuntime.app/Contents/MacOS/gents" ]]; then
+            echo "::error::Packaged gents symlink target mismatch: $(readlink "${packaged_symlink}")"
             exit 1
           fi
           if ! cmp -s LICENSE "${packaged_license}" || ! cmp -s LICENSE "${packaged_dsym_license}"; then
@@ -645,7 +681,7 @@ jobs:
             exit 1
           fi
 
-          version_output="$("${packaged_binary}" runtime version)"
+          version_output="$("${packaged_symlink}" runtime version)"
           printf '%s\n' "${version_output}"
           expected_prefix="gents ${RELEASE_VERSION} ("
           if [[ "${version_output}" != "${expected_prefix}"* ]]; then
@@ -661,11 +697,15 @@ jobs:
           fi
 
           if [[ "${SIGNING_ENABLED}" == "true" ]]; then
-            codesign --verify --strict --verbose=2 "${packaged_binary}"
-            signature_details="$(codesign -d -vv "${packaged_binary}" 2>&1)"
+            codesign --verify --deep --strict --verbose=2 "${packaged_app}"
+            signature_details="$(codesign -d -vv "${packaged_app}" 2>&1)"
             if ! grep -Fxq "Identifier=${MACOS_CODESIGN_IDENTIFIER}" <<< "${signature_details}"; then
-              echo "::error::Packaged release artifact does not have identifier ${MACOS_CODESIGN_IDENTIFIER}."
+              echo "::error::Packaged release bundle does not have identifier ${MACOS_CODESIGN_IDENTIFIER}."
               exit 1
+            fi
+            if [[ "${NOTARIZATION_ENABLED}" == "true" ]]; then
+              xcrun stapler validate "${packaged_app}"
+              spctl --assess --type execute --verbose=4 "${packaged_app}"
             fi
           fi
 
@@ -674,7 +714,8 @@ jobs:
         env:
           ARCHIVE_PATH: ${{ steps.package.outputs.tarball }}
           ARTIFACT_BASENAME: ${{ steps.package.outputs.artifact_basename }}
-          BINARY_PATH: ${{ env.CARGO_TARGET_DIR }}/release/gents
+          BINARY_PATH: ${{ env.CARGO_TARGET_DIR }}/release/GentsRuntime.app/Contents/MacOS/gents
+          RUNTIME_APP_PATH: ${{ env.CARGO_TARGET_DIR }}/release/GentsRuntime.app
           SKIP_BUILD: "1"
         run: |
           set -euo pipefail
@@ -685,7 +726,7 @@ jobs:
             OUTPUT_JSON="${metrics_file}" \
             scripts/measure-gents-binary.sh
           python3 scripts/macos_code_directory.py extract \
-            "${BINARY_PATH}" \
+            "${RUNTIME_APP_PATH}" \
             --out "${code_directory_rule_file}"
           cp "${GENTS_BUILD_PROVENANCE_PATH}" "${provenance_file}"
           {
@@ -769,7 +810,7 @@ jobs:
 
       - name: Verify signed WebAssembly execution
         if: env.SIGNING_ENABLED == 'true'
-        run: node scripts/verify-macos-wasm.mjs "$CARGO_TARGET_DIR/release/gents"
+        run: node scripts/verify-macos-wasm.mjs "$CARGO_TARGET_DIR/release/GentsRuntime.app/Contents/MacOS/gents"
 
       - name: Retain verified desktop installer
         if: env.SIGNING_ENABLED == 'true'
