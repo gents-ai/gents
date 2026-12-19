@@ -120,6 +120,7 @@ pub fn apply_session_timeline_page_with_query(
             if matches!(
                 item,
                 crate::types::RenderedTimelineItem::PendingUserTurn { .. }
+                    | crate::types::RenderedTimelineItem::TurnTarget { .. }
             ) {
                 continue;
             }

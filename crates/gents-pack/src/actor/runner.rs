@@ -308,7 +308,17 @@ impl ActorContext {
                     .await
             }
             ActorRequest::Http { requests } => {
-                serve_http(&self.pack_id, &self.manifold, requests).await
+                if self.cancel.is_cancelled() {
+                    self.stop.stopped.store(true, Ordering::Release);
+                    return err_json("actor cancelled");
+                }
+                nuclei::select! {
+                    () = self.cancel.cancelled() => {
+                        self.stop.stopped.store(true, Ordering::Release);
+                        err_json("actor cancelled")
+                    }
+                    response = serve_http(&self.pack_id, &self.manifold, requests) => response,
+                }
             }
             ActorRequest::CallReply {
                 call_id,
@@ -985,10 +995,21 @@ pub async fn run_actor(
         .spawn_pinned(move || async move { run_with_imports(&afb, request, session, false, true) })
         .within(Duration::MAX);
 
-    while let Some(call) = calls_rx.recv().await {
+    loop {
+        let call = nuclei::select! {
+            () = cancel.cancelled() => {
+                ctx.stop.stopped.store(true, Ordering::Release);
+                break;
+            }
+            next = calls_rx.recv() => match next {
+                Some(call) => call,
+                None => break,
+            }
+        };
         let answer = ctx.handle_call(call.bytes).await;
         let _ = call.reply.send(answer);
-        if ctx.stop.stopped.load(Ordering::Acquire) {
+        if ctx.stop.stopped.load(Ordering::Acquire) || cancel.is_cancelled() {
+            ctx.stop.stopped.store(true, Ordering::Release);
             break;
         }
     }

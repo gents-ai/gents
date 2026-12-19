@@ -118,6 +118,8 @@ export type Pacer<E> = {
       while the window is in front, otherwise when the person is back, for
       everything missed until then */
   missed: (events: readonly E[]) => void;
+  /** drops the carried events of a place whose notice was withdrawn */
+  forget: (place: string) => void;
   stop: () => void;
 };
 
@@ -327,6 +329,9 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
           latest(source, [...missed, ...events]),
           MISSED_KEPT,
         );
+    },
+    forget: (place: string) => {
+      standing.delete(place);
     },
     stop: () => {
       teller.stop();

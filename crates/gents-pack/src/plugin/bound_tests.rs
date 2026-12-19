@@ -217,3 +217,36 @@ fn a_pinned_folder_swapped_to_a_fifo_is_not_the_pinned_folder() {
         "a FIFO swapped in as the pinned folder does not name the pinned file"
     );
 }
+
+#[test]
+fn dropping_a_private_binding_removes_its_lock_and_sweep_cleans_orphaned_locks() {
+    let root = tempfile::tempdir().unwrap();
+    let base = root.path().canonicalize().unwrap();
+    let file = base.join("sample.txt");
+    std::fs::write(&file, "hello").unwrap();
+
+    let binding = BoundDir::for_file(&file, BindAccess::Read).unwrap();
+    let shared = binding.dir.parent().unwrap().to_path_buf();
+    let dir_name = binding
+        .dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap()
+        .to_owned();
+    let lock_path = bind_lock_path(&shared, &dir_name);
+    assert!(lock_path.exists(), "live binding holds its sidecar lock");
+
+    drop(binding);
+    assert!(
+        !lock_path.exists(),
+        "dropping PrivateBinding must remove its sidecar lock"
+    );
+
+    let orphan_lock = bind_lock_path(&shared, "b-orphan");
+    std::fs::write(&orphan_lock, b"").unwrap();
+    sweep(&shared);
+    assert!(
+        !orphan_lock.exists(),
+        "sweep must remove an unlocked orphan bind lock whose directory is gone"
+    );
+}

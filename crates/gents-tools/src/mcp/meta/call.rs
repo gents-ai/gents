@@ -185,7 +185,7 @@ impl Tool for CallToolTool {
                     node_did: outbound_node_did,
                     connect_timeout,
                     retry_policy: McpCallRetryPolicy::for_metadata(retry_metadata),
-                    identity: call_identity(context),
+                    identity: outbound_node_did.and_then(|_| call_identity(context)),
                 },
             ),
         )

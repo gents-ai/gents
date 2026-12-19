@@ -309,6 +309,12 @@ impl RuntimeStatusHandle {
     pub(crate) async fn publish_error(&self, error: &str) {
         let error = error.to_string();
         self.update(|row| {
+            let effective_error = self
+                .router_failure
+                .lock()
+                .expect("router failure latch lock")
+                .clone()
+                .unwrap_or(error);
             let mut changed = false;
             if row.reconcile_phase != ReconcilePhase::Idle.as_str() {
                 row.reconcile_phase = ReconcilePhase::Idle.as_str().to_string();
@@ -318,8 +324,8 @@ impl RuntimeStatusHandle {
                 row.last_reconcile_result = ReconcileResult::Error.as_str().to_string();
                 changed = true;
             }
-            if row.last_reconcile_error != error {
-                row.last_reconcile_error = error;
+            if row.last_reconcile_error != effective_error {
+                row.last_reconcile_error = effective_error;
                 changed = true;
             }
             let now = Utc::now().to_rfc3339();

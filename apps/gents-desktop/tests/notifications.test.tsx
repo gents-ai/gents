@@ -1494,6 +1494,30 @@ describe("the notification owner", () => {
     await pass(0);
     expect({ shown, asked, requested }).toEqual({ shown: [], asked: [], requested: 0 });
   });
+
+  it("does not resurrect a withdrawn finished session after it starts a new request", async () => {
+    withdrawable = () => true;
+    const { set } = start([
+      session("a", "running", "r1"),
+      session("b", "running", "r10"),
+    ]);
+    set([session("a", "completed", "r1"), session("b", "running", "r10")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["Session finished: Session a"]);
+
+    shownHere(session("a", "completed", "r1"));
+    await pass(0);
+    expect(withdrawn).toEqual(["Session finished: Session a"]);
+
+    /* a starts a new request and its seen mark advances to r2 */
+    shownHere(session("a", "running", "r2"));
+    set([session("a", "running", "r2"), session("b", "completed", "r10")]);
+    await pass(PACE);
+    expect(shown.map(named)).toEqual([
+      "Session finished: Session a",
+      "Session finished: Session b",
+    ]);
+  });
 });
 
 describe("the notification settings", () => {

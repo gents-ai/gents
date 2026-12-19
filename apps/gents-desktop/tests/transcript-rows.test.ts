@@ -317,4 +317,25 @@ describe("rows held beyond the newest page", () => {
       apply(held, { kind: "tip" }, { ...read([user(1)], 0, null), sessionId: "other" }),
     ).toBe(held);
   });
+
+  it("deduplicates turnTarget rows for a turn spanning held history and the newest page", () => {
+    const target = (sequence: number) =>
+      ({
+        kind: "turnTarget",
+        itemKey: "turn-target-req-1",
+        requestId: "req-1",
+        sequence,
+        backendId: "backend-1",
+        modelName: "claude-sonnet-4-6",
+      }) as RenderedTimelineItem;
+    const held = apply(
+      noRows("s"),
+      { kind: "before", sequence: 20 },
+      read([user(18), reply(19), target(19)], 18, 19),
+    );
+    const drawn = drawnRows(held, [reply(20), target(20)], true);
+    const targets = drawn.items.filter((row) => row.kind === "turnTarget");
+    expect(targets).toHaveLength(1);
+    expect(targets[0]).toMatchObject({ requestId: "req-1", sequence: 20 });
+  });
 });

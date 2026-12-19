@@ -74,6 +74,8 @@ export type WithdrawalDeps = {
   /** calls `then` each time a mark, an opened item or the fleet changes;
       returns how to stop */
   follow: (then: () => void) => () => void;
+  /** called when all announced events in `place` were seen and withdrawn */
+  onWithdrawn?: (place: string) => void;
 };
 
 /** The app's marks, opened items and `fleet`, followed in every window: a
@@ -140,6 +142,9 @@ export function createWithdrawals(deps: WithdrawalDeps) {
     string,
     { watched: Watched[]; withdraw: () => Promise<void> }
   >();
+  /* original baseline marks per place, kept even on platforms without
+     withdrawal so a moved mark still counts a carried event as seen */
+  const baselines = new Map<string, Watched[]>();
   /* by place, how many posts are settling, and the newest the system took
      or left unanswered meanwhile */
   const settling = new Map<string, { posts: number; newest: number }>();
@@ -155,12 +160,26 @@ export function createWithdrawals(deps: WithdrawalDeps) {
       ? { ...about, before: deps.markOf(about.session)?.request ?? null }
       : about;
 
+  const liveItemKeys = () => {
+    const keys = new Set<string>();
+    for (const entry of ledger.values()) {
+      for (const watched of entry.watched) {
+        if ("item" in watched) keys.add(itemKey(watched.item));
+      }
+    }
+    return keys;
+  };
+
   const ask = (item: Item, key: string) => {
     const read = Symbol(key);
     answers.set(key, read);
-    for (const oldest of answers.keys()) {
-      if (answers.size <= ANSWERS_KEPT) break;
-      answers.delete(oldest);
+    if (answers.size > ANSWERS_KEPT) {
+      const pinned = liveItemKeys();
+      for (const oldest of answers.keys()) {
+        if (answers.size <= ANSWERS_KEPT) break;
+        if (oldest === key || pinned.has(oldest)) continue;
+        answers.delete(oldest);
+      }
     }
     const asking = () => !stopped && answers.get(key) === read;
     deps.settledAtNode(item).then(
@@ -210,22 +229,52 @@ export function createWithdrawals(deps: WithdrawalDeps) {
       if (settling.has(place)) continue;
       if (!withdraws(entry.watched.map((w) => isSeen(w, fleet, opened)))) continue;
       ledger.delete(place);
+      baselines.delete(place);
+      deps.onWithdrawn?.(place);
       void entry.withdraw().catch(notShown);
     }
   };
   const stopFollowing = deps.follow(sweep);
 
+  const recordedFor = (about: About, place?: string | null): Watched | undefined => {
+    if (!place) return undefined;
+    const list = ledger.get(place)?.watched ?? baselines.get(place);
+    if (!list) return undefined;
+    return list.find((w) =>
+      "item" in about
+        ? "item" in w &&
+          w.item.nodeDid === about.item.nodeDid &&
+          w.item.itemId === about.item.itemId
+        : "session" in w && w.session === about.session && w.request === about.request,
+    );
+  };
+
   return {
     /** whether what an event announces is seen already as it is told: its
         mark is on its request and done, or its item was opened or its node
-        reported it settled. An item that left its mailbox is asked about
-        here, so its answer may be in by the time the event is read again,
-        or once its notice is posted. */
-    seen(about: About) {
-      return isSeen(watching(about), deps.fleet(), deps.opened());
+        reported it settled. When `place` holds a recorded baseline for
+        `about`, that baseline mark is reused so a moved mark still counts
+        as seen. */
+    seen(about: About, place?: string | null) {
+      return isSeen(
+        recordedFor(about, place) ?? watching(about),
+        deps.fleet(),
+        deps.opened(),
+      );
     },
     posting(place: string, announces: readonly About[]) {
-      const watched = announces.map(watching);
+      const watched = announces.map(
+        (about) => recordedFor(about, place) ?? watching(about),
+      );
+      if (watched.length > 0) {
+        baselines.set(place, watched);
+        for (const oldest of baselines.keys()) {
+          if (baselines.size <= LEDGER_KEPT) break;
+          baselines.delete(oldest);
+        }
+      } else {
+        baselines.delete(place);
+      }
       const post = (count += 1);
       const state = settling.get(place) ?? { posts: 0, newest: 0 };
       state.posts += 1;
@@ -252,6 +301,7 @@ export function createWithdrawals(deps: WithdrawalDeps) {
       stopped = true;
       stopFollowing();
       ledger.clear();
+      baselines.clear();
       settling.clear();
       answers.clear();
     },

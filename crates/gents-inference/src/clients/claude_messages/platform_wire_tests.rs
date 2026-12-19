@@ -572,3 +572,17 @@ async fn anthropic_compatible_sends_only_messages_api_headers_and_classifies_bod
         other => panic!("expected a usage limit, got {other:?}"),
     }
 }
+
+#[test]
+fn compatible_route_strips_trailing_v1_and_marks_non_default_endpoint() {
+    let without_v1 = ClaudeRoute::compatible("https://proxy.example.com");
+    let with_v1 = ClaudeRoute::compatible("https://proxy.example.com/v1");
+    let with_v1_slash = ClaudeRoute::compatible("https://proxy.example.com/v1/");
+    assert_eq!(
+        without_v1.uri,
+        "https://proxy.example.com/v1/messages?beta=true"
+    );
+    assert_eq!(with_v1.uri, without_v1.uri);
+    assert_eq!(with_v1_slash.uri, without_v1.uri);
+    assert!(!with_v1.target.default_endpoint);
+}

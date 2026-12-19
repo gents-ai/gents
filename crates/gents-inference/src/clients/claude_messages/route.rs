@@ -127,9 +127,11 @@ impl ClaudeRoute {
     /// A third-party endpoint speaking the Anthropic Messages wire with a
     /// static API key and no Claude Code or gateway headers.
     pub(crate) fn compatible(endpoint: &str) -> Self {
+        let base = endpoint.trim_end_matches('/');
+        let base = base.strip_suffix("/v1").unwrap_or(base);
         Self {
             platform_kind: Some(BackendProviderKind::AnthropicCompatible),
-            uri: messages_uri(endpoint),
+            uri: messages_uri(base),
             target: ClaudeTarget::FIRST_PARTY.at_default_endpoint(false),
             credential: Credential::ApiKey,
             workspace_id: None,

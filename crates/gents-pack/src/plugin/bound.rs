@@ -27,13 +27,28 @@ fn sweep_decision(older_than_threshold: bool, owner_alive: bool) -> SweepDecisio
 
 #[derive(Debug)]
 struct PrivateBinding {
+    dir: Option<tempfile::TempDir>,
+    lock_path: PathBuf,
     _lock: FileLock,
-    _dir: tempfile::TempDir,
 }
 
 impl PrivateBinding {
     fn path(&self) -> &Path {
-        self._dir.path()
+        self.dir
+            .as_ref()
+            .expect("private bind directory lives until Drop")
+            .path()
+    }
+}
+
+impl Drop for PrivateBinding {
+    fn drop(&mut self) {
+        drop(self.dir.take());
+        if let Err(error) = std::fs::remove_file(&self.lock_path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                tracing::debug!(%error, path = %self.lock_path.display(), "could not remove plugin bind lock");
+            }
+        }
     }
 }
 
@@ -427,8 +442,9 @@ fn private_folder(root: &Path) -> Result<PrivateBinding> {
     let lock =
         FileLock::exclusive(file).with_context(|| format!("locking {}", lock_path.display()))?;
     Ok(PrivateBinding {
+        dir: Some(dir),
+        lock_path,
         _lock: lock,
-        _dir: dir,
     })
 }
 
@@ -444,6 +460,22 @@ fn sweep(shared: &Path) {
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
+        if kind.is_file() {
+            if let Some(dir_name) = name
+                .strip_prefix('.')
+                .and_then(|rest| rest.strip_suffix(".lock"))
+                .filter(|dir_name| dir_name.starts_with("b-"))
+            {
+                if !shared.join(dir_name).exists() && !bind_lock_held(shared, dir_name) {
+                    if let Err(error) = std::fs::remove_file(entry.path()) {
+                        if error.kind() != std::io::ErrorKind::NotFound {
+                            tracing::debug!(%error, "could not remove an orphaned plugin bind lock");
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         if !kind.is_dir() || !name.starts_with("b-") {
             continue;
         }
@@ -472,12 +504,17 @@ fn bind_lock_path(shared: &Path, name: &str) -> PathBuf {
 
 fn bind_lock_held(shared: &Path, name: &str) -> bool {
     let path = bind_lock_path(shared, name);
-    let Ok(file) = std::fs::OpenOptions::new()
+    let file = match std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open(&path)
-    else {
-        return false;
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(error) => {
+            tracing::debug!(%error, path = %path.display(), "could not open plugin bind lock; keeping its folder");
+            return true;
+        }
     };
     match FileLock::try_exclusive(file) {
         Ok(lock) => {

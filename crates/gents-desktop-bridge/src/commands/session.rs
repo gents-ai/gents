@@ -351,21 +351,6 @@ fn resolve_known_session_node(
         return Ok(owner.clone());
     }
 
-    let refused = known
-        .iter()
-        .filter(|node| node.status == Some(RuntimeConnectionStatus::Refused))
-        .map(|node| node.node_did.as_str())
-        .collect::<Vec<_>>();
-    if !refused.is_empty() {
-        return Err(BridgeError::new(
-            BridgeErrorCode::PermissionDenied,
-            format!(
-                "session {session_id} may be on {}, but access from this client was denied",
-                refused.join(", ")
-            ),
-        ));
-    }
-
     let pending = known
         .iter()
         .filter(|node| {
@@ -382,6 +367,21 @@ fn resolve_known_session_node(
             format!(
                 "session {session_id} is not loaded yet; waiting for {}",
                 pending.join(", ")
+            ),
+        ));
+    }
+
+    let refused = known
+        .iter()
+        .filter(|node| node.status == Some(RuntimeConnectionStatus::Refused))
+        .map(|node| node.node_did.as_str())
+        .collect::<Vec<_>>();
+    if !refused.is_empty() {
+        return Err(BridgeError::new(
+            BridgeErrorCode::PermissionDenied,
+            format!(
+                "session {session_id} may be on {}, but access from this client was denied",
+                refused.join(", ")
             ),
         ));
     }
@@ -802,6 +802,17 @@ mod session_node_lookup_tests {
         let known = [node("did:key:node", RuntimeConnectionStatus::Connecting)];
         let pending = resolve_known_session_node("chat", &mut Vec::new(), &known)
             .expect_err("the node has not loaded its sessions");
+        assert_eq!(pending.code, BridgeErrorCode::ProjectionPending);
+    }
+
+    #[test]
+    fn a_refused_node_does_not_mask_a_connecting_node() {
+        let known = [
+            node("did:key:refused", RuntimeConnectionStatus::Refused),
+            node("did:key:loading", RuntimeConnectionStatus::Connecting),
+        ];
+        let pending = resolve_known_session_node("chat", &mut Vec::new(), &known)
+            .expect_err("a loading node may still hold the session");
         assert_eq!(pending.code, BridgeErrorCode::ProjectionPending);
     }
 

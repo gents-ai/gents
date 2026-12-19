@@ -284,9 +284,11 @@ fn tool_activity(name: &str, tool: &AgentToolCallRow, arguments: &Value) -> Stri
         }
     }
     let text = |key: &str| arguments[key].as_str().unwrap_or_default();
+    if FILE_TOOLS.contains(&short) {
+        return with("editing", text("path"));
+    }
     match short {
         "read" => with("reading", text("path")),
-        "write" | "edit" => with("editing", text("path")),
         "list_files" => with("listing", text("path")),
         "glob" => with("finding", text("pattern")),
         "grep" => with("searching", text("pattern")),

@@ -147,12 +147,15 @@ export function watchNotifications(
     return e.session.nodeDid === nodeDid && e.session.sessionId === sessionId;
   };
 
-  const withdrawals = createWithdrawals(
-    withdrawalDefaults(stores.fleet, stores.settledAtNode),
-  );
+  let onPlaceWithdrawn: ((place: string) => void) | null = null;
+  const withdrawals = createWithdrawals({
+    ...withdrawalDefaults(stores.fleet, stores.settledAtNode),
+    onWithdrawn: (place) => onPlaceWithdrawn?.(place),
+  });
   /* what was seen already as it is told is not told, rather than posted and
      withdrawn at once */
-  const unseen = (e: NotifyEvent) => !withdrawals.seen(e.about);
+  const unseen = (e: NotifyEvent) =>
+    !withdrawals.seen(e.about, replacing(e.kind).replaces);
 
   const fleet: Source<NotifyEvent> = {
     noticesFor,
@@ -168,6 +171,7 @@ export function watchNotifications(
     place: (e) => replacing(e.kind).replaces ?? null,
   };
   const pacer = createPacer({ ...deps, posting: withdrawals.posting }, fleet);
+  onPlaceWithdrawn = pacer.forget;
 
   const flush = () => {
     timer = null;

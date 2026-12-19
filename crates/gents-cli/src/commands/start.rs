@@ -132,8 +132,34 @@ async fn chosen_agent(
 fn resolve_agent_handle(agents: &[AgentView], node_did: &str, requested: &str) -> Result<String> {
     let requested = requested.trim();
     let enabled: Vec<&AgentView> = agents.iter().filter(|agent| agent.enabled).collect();
-    if let Some(exact) = enabled.iter().find(|agent| agent.agent_did == requested) {
-        return Ok(exact.agent_did.clone());
+    if let Some(exact) = agents.iter().find(|agent| agent.agent_did == requested) {
+        if exact.enabled {
+            return Ok(exact.agent_did.clone());
+        }
+        let name = exact.display_name.trim();
+        let replacements: Vec<&AgentView> = enabled
+            .iter()
+            .copied()
+            .filter(|agent| agent.display_name.trim().eq_ignore_ascii_case(name))
+            .collect();
+        if !name.is_empty() && !replacements.is_empty() {
+            let suggestion = if replacements.len() == 1 {
+                format!("Pass `--agent {}`.", crate::shell_word(Path::new(name)))
+            } else {
+                "Pass `--agent` with one of those DIDs or run `gents config agent list`."
+                    .to_string()
+            };
+            anyhow::bail!(
+                "agent {requested} is no longer enabled on node {node_did}; enabled agent{} {} {} the same name {name:?}. {suggestion}",
+                if replacements.len() == 1 { "" } else { "s" },
+                agent_list(&replacements),
+                if replacements.len() == 1 { "has" } else { "have" },
+            )
+        }
+        anyhow::bail!(
+            "agent {requested} is not one enabled Agent of node {node_did}; enabled agents: {}. Pass `--agent` with one of those names or run `gents config agent list`.",
+            agent_list(&enabled)
+        )
     }
     let named: Vec<&AgentView> = enabled
         .iter()
@@ -149,22 +175,6 @@ fn resolve_agent_handle(agents: &[AgentView], node_did: &str, requested: &str) -
             )
         }
         _ => {}
-    }
-    if let Some(previous) = agents.iter().find(|agent| agent.agent_did == requested) {
-        let name = previous.display_name.trim();
-        let replacements: Vec<&AgentView> = enabled
-            .iter()
-            .copied()
-            .filter(|agent| agent.display_name.trim().eq_ignore_ascii_case(name))
-            .collect();
-        if !name.is_empty() && !replacements.is_empty() {
-            anyhow::bail!(
-                "agent {requested} is no longer enabled on node {node_did}; enabled agent{} {} {} the same name {name:?}. Pass `--agent {name}`.",
-                if replacements.len() == 1 { "" } else { "s" },
-                agent_list(&replacements),
-                if replacements.len() == 1 { "has" } else { "have" },
-            )
-        }
     }
     anyhow::bail!(
         "agent {requested} is not one enabled Agent of node {node_did}; enabled agents: {}. Pass `--agent` with one of those names or run `gents config agent list`.",
@@ -1120,5 +1130,31 @@ mod tests {
         ] {
             assert!(missing.contains(expected), "{missing}");
         }
+    }
+
+    #[test]
+    fn a_disabled_did_never_matches_another_agents_display_name_and_ambiguous_replacements_suggest_dids(
+    ) {
+        let agents = [
+            agent_view("did:key:disabled-old", "Code Reviewer", false),
+            agent_view("did:key:other", "did:key:disabled-old", true),
+            agent_view("did:key:replacement-1", "Code Reviewer", true),
+        ];
+        let err = resolve_agent_handle(&agents, "did:key:node", "did:key:disabled-old")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("no longer enabled"), "{err}");
+        assert!(err.contains("'Code Reviewer'"), "{err}");
+
+        let ambiguous = [
+            agent_view("did:key:disabled-old", "Coder", false),
+            agent_view("did:key:coder-1", "Coder", true),
+            agent_view("did:key:coder-2", "Coder", true),
+        ];
+        let err = resolve_agent_handle(&ambiguous, "did:key:node", "did:key:disabled-old")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("one of those DIDs"), "{err}");
+        assert!(!err.contains("--agent Coder"), "{err}");
     }
 }

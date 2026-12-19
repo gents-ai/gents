@@ -247,13 +247,8 @@ pub(crate) fn text_rows(panel: &Panel, area: Rect) -> Vec<String> {
         layout.room.saturating_sub(right_x),
     );
     let body = &layout.rows.body[layout.scroll..];
-    for (text, _) in body.iter().take(layout.kept) {
-        canvas.put(
-            usize::from(layout.shown.start - layout.inner.y),
-            0,
-            text,
-            layout.room,
-        );
+    for ((text, _), y) in body.iter().take(layout.kept).zip(layout.shown.clone()) {
+        canvas.put(usize::from(y - layout.inner.y), 0, text, layout.room);
     }
     if let Some(marker) = layout
         .marker
@@ -680,5 +675,28 @@ mod tests {
             assert_eq!(bound, Some("q1"), "{set:?}");
             assert!(app.tabs[0].input.is_empty(), "{set:?}");
         }
+    }
+
+    #[test]
+    fn text_rows_places_each_body_line_on_its_own_row() {
+        let panel = Panel {
+            title: "Question".to_string(),
+            meta: String::new(),
+            right: String::new(),
+            body: vec![
+                ("first body line".to_string(), Tone::Plain),
+                ("second body line".to_string(), Tone::Plain),
+                ("third body line".to_string(), Tone::Plain),
+            ],
+            choices: Vec::new(),
+            selected: 0,
+            scroll: 0,
+        };
+        let area = ratatui::layout::Rect::new(0, 0, 100, 20);
+        let rows = super::text_rows(&panel, area);
+        let joined = rows.join("\n");
+        assert!(joined.contains("first body line"), "{joined}");
+        assert!(joined.contains("second body line"), "{joined}");
+        assert!(joined.contains("third body line"), "{joined}");
     }
 }
