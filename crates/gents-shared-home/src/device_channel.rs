@@ -7,7 +7,8 @@
 //! for, a fresh nonce and the time it was written. A device acts only on a
 //! letter a listed device signed for it within the window, under a nonce it
 //! has not accepted before, and approves or takes over only for a change or
-//! certificate that names the sender or itself as the holder. An answer
+//! certificate that names the sender, itself, or a successor nominated by
+//! the incumbent (the last only for approvals). An answer
 //! names the letter it answers and is signed by the device asked.
 //!
 //! Devices ask each other where they stand, request term approval or a
@@ -26,6 +27,7 @@ mod letter;
 mod remote;
 mod serve;
 
+pub(crate) use admission::approval_names;
 pub use admission::{admit, fresh, remembered, takes_answer, AskKind, Verdict};
 pub use announce::announce_peer_address;
 pub use desk::Desk;
@@ -33,8 +35,9 @@ pub use letter::{Answer, Ask};
 pub use remote::{ChannelError, RemoteDevice};
 pub use serve::DeviceChannelHandler;
 
-/// The largest letter either side reads: a term certificate is at most 32
-/// KiB, and the letter around it and its signature are far less.
+/// The largest letter either side reads. A majority of the maximum sixteen
+/// listed devices contributes at most nine hybrid approvals; their compact
+/// certificate fits with the signed envelope. Each node reads its evidence locally.
 pub const MAX_LETTER: usize = 64 * 1024;
 
 /// The stream protocol the channel's letters travel on.

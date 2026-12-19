@@ -2,15 +2,15 @@
 //! deployment's state, once however often a change is sent, and the home's
 //! devices are the stored ones the state counts.
 
+use gents_store::local::document_acp::administration::{
+    administer_outcome, after_administer, AdministerNext, AdministerOutcome,
+};
 use gents_store::local::document_acp::embedded_vera::device_key;
 use gents_store::local::document_acp::recorded_deployment;
 use gents_store::schema::catalog::SharedTransportHome;
 use vera_embedded::{DeviceChange, DeviceKey, HostError};
 
-use super::{
-    administer, administer_outcome, after_administer, approved, counts, removes_earlier,
-    AdministerNext, AdministerOutcome, Earlier, StateRecord,
-};
+use super::{administer, approved, counts, removes_earlier, Earlier, StateRecord};
 use crate::devices::DeviceList;
 use crate::pairing::tests::{request, Paired};
 use crate::test_support::shared_home::free_listen;
@@ -43,19 +43,19 @@ fn a_nodes_answer_is_read_as_what_the_request_may_have_done() {
     for (answer, outcome) in [
         (Ok(()), AdministerOutcome::Applied),
         (
-            Err(HostError::AdministrationRefused("sequence".into()).into()),
+            Err(HostError::AdministrationRefused("sequence".into())),
             AdministerOutcome::Refused,
         ),
         (
-            Err(HostError::Administration("no receipt".into()).into()),
+            Err(HostError::Administration("no receipt".into())),
             AdministerOutcome::Unanswered,
         ),
-        (
-            Err(HostError::NotRunning.into()),
-            AdministerOutcome::Stopped,
-        ),
+        (Err(HostError::NotRunning), AdministerOutcome::Stopped),
     ] {
-        assert_eq!(administer_outcome(&answer), outcome);
+        assert_eq!(
+            administer_outcome(&answer.map_err(vera_embedded::Error::Host)),
+            outcome
+        );
     }
 }
 

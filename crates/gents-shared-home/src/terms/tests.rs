@@ -69,23 +69,26 @@ async fn two_listed_devices_approve_a_handover_between_them() -> anyhow::Result<
     let paired = Paired::start().await?;
     let backup_key = paired.key_of(&paired.backup_home)?;
     paired.connected().await?;
-    let certificate = hand_over(
+    let vera_embedded::TermAuthorization::Classical(certificate) = hand_over(
         &paired.active,
         &backup_key,
-        paired
+        &[paired
             .backup
             .embedded_vera()
-            .expect("the backup runs its node"),
+            .expect("the backup runs its node") as &dyn crate::TermApprover],
         None,
     )
-    .await?;
+    .await?
+    else {
+        anyhow::bail!("expected a classical fixture certificate")
+    };
     assert_eq!(certificate.devices.len(), 2, "{certificate:?}");
     assert!(certificate.approvals.is_empty(), "no account approval");
     assert_eq!(certificate.change.term, 1);
 
     paired
         .backup
-        .take_over_embedded_vera(paired.backup_keys()?, certificate.clone())
+        .take_over_embedded_vera(certificate.clone())
         .await?;
     let discarded = paired
         .active
@@ -118,13 +121,7 @@ async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_on
     let certificate = take_over_alone(&paired.backup, (&paired.owner, &account)).await?;
     assert!(certificate.devices.is_empty(), "no device approval");
     assert_eq!(certificate.approvals.len(), 1, "{certificate:?}");
-    super::super::switch::take_over(
-        &paired.backup_home.data,
-        &paired.backup,
-        &paired.backup_home.key,
-        certificate,
-    )
-    .await?;
+    super::super::switch::take_over(&paired.backup_home.data, &paired.backup, certificate).await?;
     assert!(is_active(&paired.backup).await);
 
     remove_device(
@@ -215,21 +212,24 @@ async fn a_successor_that_approved_another_change_is_moved_to_the_next_term_by_t
     let other = approved_elsewhere(&paired).await?;
 
     paired.connected().await?;
-    let certificate = hand_over(
+    let vera_embedded::TermAuthorization::Classical(certificate) = hand_over(
         &paired.active,
         &backup_key,
-        paired
+        &[paired
             .backup
             .embedded_vera()
-            .expect("the backup runs its node"),
+            .expect("the backup runs its node") as &dyn crate::TermApprover],
         Some((&paired.owner, &account)),
     )
-    .await?;
+    .await?
+    else {
+        anyhow::bail!("expected a classical fixture certificate")
+    };
     assert_eq!(certificate.change.term, other.term + 1, "{certificate:?}");
     assert_eq!(certificate.approvals.len(), 1, "the account approves it");
     paired
         .backup
-        .take_over_embedded_vera(paired.backup_keys()?, certificate.clone())
+        .take_over_embedded_vera(certificate.clone())
         .await?;
     paired
         .active
@@ -252,10 +252,10 @@ async fn without_the_account_a_refused_handover_leaves_the_home_where_it_was() -
     let refused = hand_over(
         &paired.active,
         &backup_key,
-        paired
+        &[paired
             .backup
             .embedded_vera()
-            .expect("the backup runs its node"),
+            .expect("the backup runs its node") as &dyn crate::TermApprover],
         None,
     )
     .await;
@@ -279,4 +279,11 @@ async fn without_the_account_a_refused_handover_leaves_the_home_where_it_was() -
         .await
         .map_err(anyhow::Error::msg)?;
     paired.stop().await
+}
+
+#[test]
+fn the_majority_requirement_matches_the_lean_model() {
+    gents_lean_vocab::families::term_approval_enough_approvals::replay(|input| {
+        super::enough_approvals(input.required as usize, input.received as usize)
+    });
 }

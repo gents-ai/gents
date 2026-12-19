@@ -1,6 +1,6 @@
 //! A device acts on a letter only when a listed device signed it for this
 //! device and home, within the window and under a new nonce, and approves
-//! only a change that names the sender or itself; a forged, replayed, stale
+//! only a change that names the sender, itself or a listed incumbent nominee; a forged, replayed, stale
 //! or misdirected letter is refused, on its own and over the peer transport
 //! two nodes share.
 
@@ -31,6 +31,18 @@ fn which_letters_act_matches_the_lean_model() {
             input.seen,
             input.named,
             input.ask,
+        )
+    });
+}
+
+#[test]
+fn who_may_nominate_matches_the_lean_model() {
+    gents_lean_vocab::families::device_channel_approval_names::replay(|input| {
+        super::approval_names(
+            input.sender,
+            input.recipient,
+            input.incumbent,
+            input.listed_successor,
         )
     });
 }
@@ -219,7 +231,40 @@ async fn a_forged_stale_misdirected_or_unconcerned_letter_is_refused() {
     assert_eq!(asked.takeovers.load(Ordering::SeqCst), 0);
 }
 
+#[nuclei::test]
+async fn transport_requests_for_another_device_are_refused() {
+    let (asked, asking, stranger) = devices();
+    let handler = DeviceChannelHandler::new(asked.clone());
+    let context = vera_embedded::DeviceTransportEnrollmentContext {
+        genesis_id: [0; 32],
+        device: hex::decode(stranger.own_key()).unwrap().try_into().unwrap(),
+        admission: 1,
+        sequence: 1,
+    };
+    let now = now();
+    for ask in [
+        Ask::TransportEnrollment {
+            context: context.clone(),
+            retained: None,
+        },
+        Ask::TransportBinding {
+            context,
+            evidence: Box::new(serde_json::Value::Null),
+        },
+    ] {
+        let sent = letter(&asking, &asked.own_key(), ask, now);
+        let bytes = sealed(&sent, &asking);
+        assert_eq!(
+            answered(handler.answer(&bytes, now, "peer").await, &asked, &sent),
+            Answer::Refused {
+                verdict: Verdict::NotNamed
+            },
+        );
+    }
+}
+
 async fn serving(directory: &std::path::Path, desk: Arc<MemoryDesk>) -> Arc<Node> {
+    std::fs::create_dir_all(directory).expect("channel node directory");
     Arc::new(
         Node::builder()
             .data_path(directory)
@@ -229,6 +274,171 @@ async fn serving(directory: &std::path::Path, desk: Arc<MemoryDesk>) -> Arc<Node
             .await
             .expect("a node with the channel"),
     )
+}
+
+#[nuclei::test(threads = 4)]
+async fn an_incumbent_nominates_a_successor_to_three_other_devices_over_the_channel(
+) -> anyhow::Result<()> {
+    use crate::{DevicePeer as _, TermApprover as _};
+    let directory = tempfile::tempdir()?;
+    let incumbent = Arc::new(MemoryDesk::new(1, HOME));
+    let successor = Arc::new(MemoryDesk::new(2, HOME));
+    let third = Arc::new(MemoryDesk::new(3, HOME));
+    let fourth = Arc::new(MemoryDesk::new(4, HOME));
+    let devices = [&incumbent, &successor, &third, &fourth];
+    for device in devices {
+        device.set_incumbent(&incumbent.own_key());
+        for other in devices {
+            device.list(&other.own_key());
+        }
+    }
+    let sending = serving(&directory.path().join("incumbent"), incumbent.clone()).await;
+    let change = change(&successor.own_key());
+    let mut approvals = vec![vera_embedded::DeviceApproval::sign(
+        &incumbent.seed(),
+        &change,
+    )];
+    let mut hybrid_approvals = vec![
+        incumbent
+            .approve_hybrid_term(&incumbent.own_key(), &change)
+            .await?,
+    ];
+    let mut nodes = vec![sending.clone()];
+    for (name, receiver) in [
+        ("successor", successor.clone()),
+        ("third", third.clone()),
+        ("fourth", fourth.clone()),
+    ] {
+        let asked = serving(&directory.path().join(name), receiver.clone()).await;
+        let address = wait_for_listen_addr(&asked).await;
+        let remote = RemoteDevice::new(&sending, incumbent.clone(), receiver.own_key(), address);
+        approvals.push(remote.approve_term(&change).await?);
+        hybrid_approvals.push(remote.approve_hybrid_term(&change).await?);
+        nodes.push(asked);
+    }
+    assert_eq!(approvals.len(), 4);
+    for (approval, device) in approvals.iter().zip(devices) {
+        assert_eq!(hex::encode(approval.device.as_slice()), device.own_key());
+    }
+    assert_eq!(hybrid_approvals.len(), 4);
+    for (approval, device) in hybrid_approvals.iter().zip(devices) {
+        assert_eq!(hex::encode(approval.device.as_slice()), device.own_key());
+        assert_eq!(approval.admission, 1);
+    }
+    hybrid_approvals.sort_unstable_by_key(|approval| approval.device);
+    let successor_address = wait_for_listen_addr(&nodes[1]).await;
+    let successor_remote = RemoteDevice::new(
+        &sending,
+        incumbent.clone(),
+        successor.own_key(),
+        successor_address,
+    );
+    let certificate = vera_embedded::HybridTermCertificate {
+        change,
+        devices: hybrid_approvals,
+    };
+    successor_remote.take_over_hybrid(&certificate).await?;
+    assert_eq!(successor.takeovers.load(Ordering::SeqCst), 1);
+    let route = successor_remote.hybrid_route([0x43; 32]).await?;
+    assert_eq!(serde_json::to_value(route)?["address"], "127.0.0.1:4200");
+    assert!(matches!(
+        successor_remote.hybrid_route([0; 32]).await,
+        Err(crate::ApprovalError::Refused(_))
+    ));
+    let unlisted = MemoryDesk::new(5, HOME);
+    let third_address = wait_for_listen_addr(&nodes[2]).await;
+    let third_remote =
+        RemoteDevice::new(&sending, incumbent.clone(), third.own_key(), third_address);
+    assert!(matches!(
+        third_remote
+            .ask(Ask::ApproveTerm {
+                change: self::change(&unlisted.own_key())
+            })
+            .await,
+        Err(super::ChannelError::Refused(Verdict::NotNamed))
+    ));
+    assert!(matches!(
+        third_remote
+            .ask(Ask::ApproveHybridTerm {
+                change: self::change(&unlisted.own_key())
+            })
+            .await,
+        Err(super::ChannelError::Refused(Verdict::NotNamed))
+    ));
+    assert!(matches!(
+        third_remote.take_over_hybrid(&certificate).await,
+        Err(crate::TakeOverError::Unconfirmed(_))
+    ));
+    let bystander = RemoteDevice::new(
+        &nodes[2],
+        third,
+        fourth.own_key(),
+        wait_for_listen_addr(&nodes[3]).await,
+    );
+    assert!(matches!(
+        bystander.ask(Ask::ApproveTerm { change }).await,
+        Err(super::ChannelError::Refused(Verdict::NotNamed))
+    ));
+    assert!(matches!(
+        bystander.ask(Ask::ApproveHybridTerm { change }).await,
+        Err(super::ChannelError::Refused(Verdict::NotNamed))
+    ));
+    for node in nodes {
+        node.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[nuclei::test(threads = 4)]
+async fn the_largest_hybrid_quorum_certificate_fits_the_signed_device_channel() -> anyhow::Result<()>
+{
+    use crate::DevicePeer as _;
+    let (asked, asking, _) = devices();
+    let change = vera_embedded::TermChange {
+        term: u64::MAX,
+        ..change(&asked.own_key())
+    };
+    let required = vera_embedded::term_device_quorum(vera_embedded::MAX_TERM_DEVICE_APPROVALS);
+    let mut approvals = Vec::new();
+    for seed in 1..=required {
+        let seed = [u8::try_from(seed)?; 32];
+        let pq = vera_crypto::mldsa65::SigningKey::from_seed(&seed);
+        approvals.push(vera_embedded::HybridDeviceApproval::sign(
+            &seed,
+            &change,
+            u64::MAX,
+            &pq,
+            &mut rand::rngs::SysRng,
+        )?);
+    }
+    approvals.sort_unstable_by_key(|approval| approval.device);
+    let certificate = vera_embedded::HybridTermCertificate {
+        change,
+        devices: approvals,
+    };
+    let request = letter(
+        &asking,
+        &asked.own_key(),
+        Ask::TakeOverHybrid {
+            certificate: Box::new(certificate.clone()),
+        },
+        now(),
+    );
+    assert!(sealed(&request, &asking).len() <= super::MAX_LETTER);
+    let (asked_dir, asking_dir) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let asked_node = serving(asked_dir.path(), asked.clone()).await;
+    let asking_node = serving(asking_dir.path(), asking.clone()).await;
+    let remote = RemoteDevice::new(
+        &asking_node,
+        asking,
+        asked.own_key(),
+        wait_for_listen_addr(&asked_node).await,
+    );
+    remote.take_over_hybrid(&certificate).await?;
+    assert_eq!(asked.takeovers.load(Ordering::SeqCst), 1);
+    asked_node.shutdown().await?;
+    asking_node.shutdown().await?;
+    Ok(())
 }
 
 #[nuclei::test(threads = 4)]

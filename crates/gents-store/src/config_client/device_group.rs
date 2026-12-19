@@ -8,6 +8,16 @@ use super::assignments::AssignmentReadError;
 use super::{ConfigAccess, ConfigClientError};
 use crate::acp_telemetry::AcpOpTimer;
 
+#[derive(Debug, thiserror::Error)]
+pub enum AccountSigningError {
+    #[error("the account signer is unavailable")]
+    MissingSigner,
+    #[error("the signer does not own this home")]
+    WrongSigner,
+    #[error(fmt = gents_protocol::error_chain::held)]
+    Client(#[from] ConfigClientError),
+}
+
 #[cfg(feature = "embedded-node")]
 #[derive(Debug, thiserror::Error)]
 pub enum DeviceGroupReadError {

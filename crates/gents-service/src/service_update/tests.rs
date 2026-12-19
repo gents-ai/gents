@@ -440,6 +440,36 @@ fn cold_backup_copies_the_claimed_store_even_when_its_directory_is_a_symlink() {
 
 #[cfg(unix)]
 #[test]
+fn cold_backup_keeps_device_voter_seed_private_for_same_device_restore() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let home = tempfile::tempdir().unwrap();
+    let relative = std::path::Path::new("data/vera/node/mldsa65-voters/voter.seed");
+    let seed = home.path().join(relative);
+    std::fs::create_dir_all(seed.parent().unwrap()).unwrap();
+    std::fs::write(&seed, [0x42; 32]).unwrap();
+    std::fs::set_permissions(&seed, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let plan = fixture_plan(home.path());
+    let directory = operation_dir(home.path(), plan.id);
+    let _store = gents_store::local::home::lock_home_store(home.path()).unwrap();
+    files::cold_backup(&plan, &directory).unwrap();
+
+    let snapshot = directory.join("backup");
+    assert_eq!(
+        std::fs::metadata(&snapshot).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    let retained = snapshot.join(relative);
+    assert_eq!(
+        std::fs::metadata(&retained).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(std::fs::read(retained).unwrap(), [0x42; 32]);
+    assert_eq!(std::fs::read(seed).unwrap(), [0x42; 32]);
+}
+
+#[cfg(unix)]
+#[test]
 fn cold_backup_omits_transient_plugin_workers_without_touching_other_state() {
     use std::os::unix::fs::symlink;
 

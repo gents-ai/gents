@@ -2,6 +2,8 @@
 //!
 //! Lean models live in `crates/gents/proofs/Proofs/Clients/`; unit test helpers live in `src/test_support.rs`.
 
+#![recursion_limit = "256"]
+
 #[cfg(test)]
 use gents_service::home_state::default_data_dir;
 #[cfg(test)]
@@ -526,7 +528,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             RuntimeCommand::Provision(args) => commands::provision::provision(args).await,
             RuntimeCommand::Reset(args) => commands::reset::reset(args).await,
             RuntimeCommand::Diagnose(args) => commands::diagnose::diagnose(args).await,
-            RuntimeCommand::P2p { command } => commands::p2p::dispatch(command).await,
+            RuntimeCommand::P2p { command } => commands::p2p::dispatch(command, &runtime).await,
             RuntimeCommand::Desktop { command } => commands::desktop::run(command).await,
             RuntimeCommand::Version => {
                 print!("{}", version::version_text());
@@ -550,6 +552,8 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                 }
                 DebugCommand::Fleet { command } => commands::fleet::dispatch(command).await,
             },
+            #[cfg(feature = "vera")]
+            UtilsCommand::Bulletin(args) => commands::bulletin::run(args).await,
             UtilsCommand::Eval { command } => commands::eval::dispatch(command, runtime).await,
             UtilsCommand::Optimization { command } => {
                 commands::optimization::dispatch(command, runtime).await

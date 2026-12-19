@@ -68,7 +68,7 @@ pub fn state_reach(data: &Path, own_node: &str, stated: StatedReach) -> Result<(
 fn runs_shared_node(connection: &VeraConnection) -> bool {
     match connection {
         VeraConnection::Shared { device, .. } => !device.is_external(),
-        VeraConnection::Solo => false,
+        VeraConnection::Solo { .. } => false,
     }
 }
 
@@ -275,19 +275,22 @@ const WATCH_SLICE: std::time::Duration = std::time::Duration::from_secs(1);
 /// dials it (`HostedNode::active_moved`). The home's own record keeps the
 /// address it was paired with, which the node's record is kept for.
 #[cfg(feature = "vera")]
-pub(crate) fn keep_moved_active(node: &std::sync::Arc<defra_node::Node>) {
+pub(crate) fn keep_moved_active(
+    node: &std::sync::Arc<defra_node::Node>,
+    kept: impl Fn(SocketAddr) + Send + 'static,
+) {
     if node.embedded_vera().is_none() {
         return;
     }
     let cleanup = gents_store::drop_cleanup::DropCleanup::for_node(node);
     let node = std::sync::Arc::downgrade(node);
-    cleanup.spawn_unsendable(move || watch_moved_active(node));
+    cleanup.spawn_unsendable(move || watch_moved_active(node, kept));
 }
 
 /// Watch `node` until it is shut down or dropped, holding it one
 /// [`WATCH_SLICE`] at a time.
 #[cfg(feature = "vera")]
-async fn watch_moved_active(node: std::sync::Weak<defra_node::Node>) {
+async fn watch_moved_active(node: std::sync::Weak<defra_node::Node>, kept: impl Fn(SocketAddr)) {
     loop {
         let Some(node) = node.upgrade() else {
             return;
@@ -302,6 +305,7 @@ async fn watch_moved_active(node: std::sync::Weak<defra_node::Node>) {
         match moved {
             None => return,
             Some(Ok(address)) => {
+                kept(address);
                 tracing::info!(%address, "the home's active device moved; this device dials it there");
             }
             Some(Err(error)) => {

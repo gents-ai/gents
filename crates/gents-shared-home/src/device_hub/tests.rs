@@ -8,7 +8,7 @@ use defra_node::Node;
 use gents_store::local::document_acp::{DevicePart, HomeDevice};
 use gents_store::test_support::found_on_node;
 
-use super::{node_hubs, run_device_hub, DeviceHubError, MAX_HUBS};
+use super::{device_peer_id, node_hubs, run_device_hub, DeviceHubError, MAX_HUBS};
 use gents_store::test_support::transport::{
     test_p2p_config, wait_for_connected_peer, wait_for_listen_addr, TestP2pAdmission,
 };
@@ -153,8 +153,7 @@ struct Exchange {
 }
 
 impl Exchange {
-    async fn start(hubs: Vec<String>) -> Self {
-        let directory = tempfile::tempdir().expect("tempdir");
+    async fn start(directory: tempfile::TempDir, hubs: Vec<String>) -> Self {
         let laptop = device_node(&directory.path().join("laptop"), hubs.clone()).await;
         let phone = device_node(&directory.path().join("phone"), hubs).await;
         for node in [&laptop, &phone] {
@@ -200,12 +199,35 @@ impl Exchange {
 async fn two_devices_exchange_document_keys_through_the_always_on_devices_hub() {
     let directory = tempfile::tempdir().expect("tempdir");
     let edge = gents_store::test_support::test_edge();
-    let hub = run_device_hub(&edge, &directory.path().join("hub.key"), loopback())
-        .await
-        .expect("the desktop runs its hub");
-    let again = run_device_hub(&edge, &directory.path().join("hub.key"), loopback())
-        .await
-        .expect("a second hub under the same key");
+    let members = {
+        let mut members = Vec::new();
+        for device in ["laptop", "phone"] {
+            let path = directory.path().join(device);
+            std::fs::create_dir(&path).expect("device directory");
+            members.push(
+                device_peer_id(&edge, &path.join("p2p.key"))
+                    .await
+                    .expect("device key"),
+            );
+        }
+        members
+    };
+    let hub = run_device_hub(
+        &edge,
+        &directory.path().join("hub.key"),
+        loopback(),
+        members.clone(),
+    )
+    .await
+    .expect("the desktop runs its hub");
+    let again = run_device_hub(
+        &edge,
+        &directory.path().join("hub.key"),
+        loopback(),
+        members,
+    )
+    .await
+    .expect("a second hub under the same key");
     assert_eq!(
         hub.ticket().split_once('@').map(|(peer, _)| peer),
         again.ticket().split_once('@').map(|(peer, _)| peer),
@@ -224,7 +246,7 @@ async fn two_devices_exchange_document_keys_through_the_always_on_devices_hub() 
     let hubs = node_hubs(&[], &listed);
     assert_eq!(hubs, vec![hub.ticket().to_owned()]);
 
-    let exchange = Exchange::start(hubs).await;
+    let exchange = Exchange::start(directory, hubs).await;
     exchange.write().await;
     found_on_node(
         &exchange.phone,
@@ -237,7 +259,7 @@ async fn two_devices_exchange_document_keys_through_the_always_on_devices_hub() 
 
 #[nuclei::test(threads = 4)]
 async fn without_a_hub_two_devices_exchange_no_document_keys() {
-    let exchange = Exchange::start(Vec::new()).await;
+    let exchange = Exchange::start(tempfile::tempdir().expect("tempdir"), Vec::new()).await;
     exchange.write().await;
     exchange.write_plaintext_sentinel().await;
     found_on_node(
@@ -258,9 +280,41 @@ async fn stopping_a_hub_closes_its_scope_and_finishes_its_task() {
     let directory = tempfile::tempdir().expect("tempdir");
     let key = directory.path().join("hub.key");
     let edge = gents_store::test_support::test_edge();
-    let hub = run_device_hub(&edge, &key, loopback())
+    let hub = run_device_hub(&edge, &key, loopback(), [])
         .await
         .expect("first hub");
     assert!(hub.is_running(), "newly started hub should be running");
     hub.stop().await;
+}
+
+#[nuclei::test(threads = 4)]
+async fn a_running_hub_admits_a_new_member_and_revokes_it_on_removal() -> anyhow::Result<()> {
+    use defra_node::defra_pinc::{
+        generate_seed, peer_id_from_seed, spawn_endpoint, PincEndpointConfig,
+    };
+    use p2p::topics::DefraTopic;
+    use p2p::transport::P2PTransport;
+    let directory = tempfile::tempdir()?;
+    let edge = gents_store::test_support::test_edge();
+    let mut hub = run_device_hub(&edge, &directory.path().join("hub.key"), loopback(), []).await?;
+    let ticket = hub.ticket().to_owned();
+    let seed = generate_seed()?;
+    let member = peer_id_from_seed(&seed)?.as_str().to_owned();
+    hub.refresh([member.clone()]).await?;
+    assert_eq!(hub.ticket(), ticket);
+    let scope = edge.scope();
+    let mut config = PincEndpointConfig::new(seed, loopback());
+    config.hubs = vec![ticket.clone()];
+    let (transport, _, _, task) = spawn_endpoint(config, scope.edge().clone()).await?;
+    assert!(transport.subscribe(DefraTopic::collection("first")).await?);
+    hub.refresh([]).await?;
+    assert_eq!(hub.ticket(), ticket);
+    assert!(transport
+        .subscribe(DefraTopic::collection("after-removal"))
+        .await
+        .is_err());
+    scope.close();
+    task.await?;
+    hub.stop().await;
+    Ok(())
 }

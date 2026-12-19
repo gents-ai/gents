@@ -84,6 +84,21 @@ pub(crate) enum P2pNetworkCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum P2pEnrollmentCommand {
+    /// Pair an intended new device with a stopped shared Vera home.
+    #[cfg(feature = "vera")]
+    #[command(
+        after_help = "Start join-shared on the new device first and use the candidate DID it prints. Copy the offer JSON line to join-shared, then copy each subsequent JSON line to the other command when it appears. Keep both commands running until they confirm completion."
+    )]
+    PairShared(PairSharedArgs),
+    /// Join a fresh home through the account-approved sealed pairing exchange.
+    #[cfg(feature = "vera")]
+    #[command(
+        after_help = "Give the printed candidate DID to the active home's pair-shared command. Copy each subsequent JSON line to the other command when it appears. Keep the joining command running so its one-time sealing key stays in memory."
+    )]
+    JoinShared(JoinSharedArgs),
+    /// Certify a hybrid transport key and, for a backup, its voter key.
+    #[cfg(feature = "vera")]
+    CertifyValidator(CertifyValidatorArgs),
     /// Grant a device membership in the account's Vera transport group.
     AdmitDevice(DeviceGroupMemberArgs),
     /// Withdraw a device's membership in the account's Vera transport group.
@@ -102,6 +117,53 @@ pub(crate) enum P2pEnrollmentCommand {
 
 #[cfg(feature = "vera")]
 #[derive(clap::Args)]
+pub(crate) struct PairSharedArgs {
+    /// The stopped active home whose account key is held by this client.
+    #[arg(long)]
+    pub(crate) home: PathBuf,
+    /// The joining device's Node DID, obtained through a trusted channel.
+    #[arg(long)]
+    pub(crate) candidate: identity::Did,
+    /// The active device's reachable PINC address, with a fixed port.
+    #[arg(long)]
+    pub(crate) p2p_listen: std::net::SocketAddr,
+}
+
+#[cfg(feature = "vera")]
+#[derive(clap::Args)]
+pub(crate) struct JoinSharedArgs {
+    /// A new or empty directory for the joining home.
+    #[arg(long)]
+    pub(crate) home: PathBuf,
+    /// The intended home's account DID, obtained through a trusted channel.
+    #[arg(long)]
+    pub(crate) account: identity::Did,
+    /// The intended active device's Node DID, obtained through a trusted channel.
+    #[arg(long)]
+    pub(crate) active: identity::Did,
+    /// The joining device's reachable PINC address, with a fixed port.
+    #[arg(long)]
+    pub(crate) p2p_listen: std::net::SocketAddr,
+    /// The joining device's reachable Vera consensus listen address.
+    #[arg(long)]
+    pub(crate) vera_listen: std::net::SocketAddr,
+    /// Custody of the new home's persistent encryption key.
+    #[arg(long, value_enum)]
+    pub(crate) store_key_custody: Option<gents_host::args::StoreKeyCustodyArg>,
+}
+
+#[cfg(feature = "vera")]
+#[derive(clap::Args)]
+pub(crate) struct CertifyValidatorArgs {
+    /// Active device or paired backup's Vera transport identity in hexadecimal.
+    pub(crate) device: String,
+    /// Active Vera home to open locally.
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+}
+
+#[cfg(feature = "vera")]
+#[derive(clap::Args)]
 pub(crate) struct RecoverDeviceArgs {
     /// Choose the client home holding the account key.
     #[arg(long)]
@@ -109,6 +171,9 @@ pub(crate) struct RecoverDeviceArgs {
     /// Connect to the surviving backup's GraphQL endpoint.
     #[arg(long)]
     pub(crate) graphql: Option<String>,
+    /// Recover a stopped backup on this machine without starting the app.
+    #[arg(long, conflicts_with = "graphql")]
+    pub(crate) offline: bool,
     /// Expected deployment genesis digest (hex, optional 0x prefix) to verify before signing.
     #[arg(long)]
     pub(crate) expected_genesis: Option<String>,

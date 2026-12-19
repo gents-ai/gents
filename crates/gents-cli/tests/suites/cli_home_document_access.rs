@@ -1,3 +1,7 @@
+#[cfg(feature = "vera")]
+#[path = "cli_bulletin_operator.rs"]
+mod cli_bulletin_operator;
+
 use crate::support::*;
 
 #[cfg(feature = "vera")]
@@ -482,15 +486,19 @@ async fn kill_unclean(mut serve: ServeProcess) -> Result<()> {
 #[nuclei::test(threads = 4)]
 async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_approval(
 ) -> Result<()> {
+    use acp::RemotePolicies as _;
     use gents_protocol::enrollment::{
         derive_decision_id, encode_offer, EnrollmentDecisionKind, EnrollmentDecisionRecord,
         EnrollmentOfferRecord, EnrollmentRequestRecord, ENROLLMENT_PROTOCOL_VERSION,
     };
+    use gents_shared_home::test_support::device_peers::HomePeer;
+    use gents_shared_home::{enroll_voter, HomeDesk};
     use gents_shared_home::{open_pairing, pair_and_seal_device, recorded_devices, PairingKey};
     use gents_store::config_client::OwnerStagedRoute;
     use gents_store::identity::{KeyIdentity, NodeIdentity};
     use gents_store::local::backend_protection::{FreshBackendStore, ProtectedBackendStore};
     use gents_store::local::document_acp::DocumentAcp;
+    use gents_store::test_support::found_on_node;
     use std::sync::Arc;
 
     let active_root = tempfile::tempdir()?;
@@ -641,7 +649,7 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
         active_node_id.clone(),
         Some(http),
         None,
-        active_ceiling,
+        active_ceiling.clone(),
         active_home,
     )
     .await?;
@@ -797,6 +805,66 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     let backup_lock = gents_store::local::home::lock_store(backup_home, &backup_data)?;
     let fresh = FreshBackendStore::observe(&backup_data, &backup_lock).await?;
     gents_shared_home::initialize_paired(fresh, &backup_key, &backup_node_id, pairing).await?;
+
+    let backup_preflight = ProtectedBackendStore::open(&backup_data, &backup_key, &backup_lock)
+        .await?
+        .with_shared_home(gents_shared_home::lifecycle())
+        .preflight(&backup_key, &backup_node_id, DocumentAcp::Vera)
+        .await?;
+    let (temp_backup, _) = gents::runtime::node_start::start_node(
+        backup_preflight,
+        &backup_key,
+        backup_node_id.clone(),
+        None,
+        None,
+        active_ceiling,
+        backup_home,
+    )
+    .await?;
+    let backup_desk = HomeDesk::open(&backup_data, &backup_key)?.context("paired backup desk")?;
+    backup_desk.attach(&temp_backup);
+    enroll_voter(
+        &temp_active,
+        &owner_access,
+        &account_did,
+        &HomePeer::new(backup_desk),
+    )
+    .await?;
+
+    let hosted = temp_active.embedded_vera().context("active Vera node")?;
+    let epoch_length = hosted.home_trust_root()?.epoch_length.get();
+    let provider = temp_active.vera_acp().context("active Vera ACP")?;
+    let owner = provider.self_did().context("active Vera worker")?;
+    let height = || provider.light_client_status().map(|status| status.height);
+    let next_epoch = (height()? / epoch_length + 1) * epoch_length;
+    let policy = r#"name: switch-fixture
+resources:
+  - name: devices
+    permissions:
+      - name: read
+        expr: reader
+    relations:
+      - name: reader
+        types: [actor]
+"#;
+    for _ in 0..=epoch_length {
+        if height()? > next_epoch {
+            break;
+        }
+        provider.add_policy(&owner, policy, None).await?;
+    }
+    let enrolled_height = height()?;
+    anyhow::ensure!(
+        enrolled_height > next_epoch,
+        "active Vera node did not finalize the backup's voter epoch"
+    );
+    found_on_node(&temp_backup, "backup reaches its voter epoch", async || {
+        let status = temp_backup.vera_acp()?.light_client_status().ok()?;
+        (status.height >= enrolled_height).then_some(())
+    })
+    .await;
+    temp_backup.shutdown().await?;
+    drop(temp_backup);
     drop(backup_lock);
 
     temp_active.shutdown().await?;
@@ -1112,4 +1180,167 @@ fn held_term(data: &Path) -> Result<(u64, String)> {
         .map(|holder| holder.trim_start_matches("0x").to_owned())
         .with_context(|| format!("{} names no holder: {record}", path.display()))?;
     Ok((term, holder))
+}
+
+#[cfg(feature = "vera")]
+#[nuclei::test(threads = 4)]
+async fn shared_pairing_cli_initializes_a_fresh_backup_through_signed_messages() -> Result<()> {
+    use nuclei::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+    use nuclei::process::{Child, Command};
+    use std::process::Stdio;
+
+    async fn line(reader: &mut BufReader<nuclei::process::ChildStdout>) -> Result<String> {
+        let mut message = String::new();
+        let bytes = nuclei::time::timeout(
+            gents_store::test_support::STALL_CEILING,
+            reader.read_line(&mut message),
+        )
+        .await??;
+        anyhow::ensure!(bytes > 0, "pairing command stopped before its next message");
+        Ok(message)
+    }
+
+    fn spawn(root: &Path, args: &[&str]) -> Result<Child> {
+        Ok(Command::new(cli_bin())
+            .env("HOME", root)
+            .env("RUST_LOG", "warn")
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .kill_on_drop(true)
+            .spawn()?)
+    }
+
+    let active_root = tempfile::tempdir()?;
+    let joining_root = tempfile::tempdir()?;
+    let model =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder("shared-pairing")
+            .replies(REPLY)
+            .start()?;
+    let init = run_init_json(
+        active_root.path(),
+        &[
+            "--model-name",
+            "shared-pairing",
+            "--inference-url",
+            model.endpoint(),
+            "--tool-package",
+            "minimal",
+            "--document-acp",
+            "vera",
+            "--shared",
+        ],
+    )?;
+    let active_home = init["home"].as_str().context("active home")?;
+    let account = init["transport_group"]["account"]
+        .as_str()
+        .context("shared account")?;
+    let admin = init["node_did"].as_str().context("active Node DID")?;
+    let joining_home = joining_root.path().join("joined");
+    let joining_home_arg = joining_home.to_str().context("joining home")?;
+    let a = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let b = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let consensus = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let active_listen = a.local_addr()?.to_string();
+    let joining_listen = b.local_addr()?.to_string();
+    let vera_listen = consensus.local_addr()?.to_string();
+    drop((a, b, consensus));
+
+    let mut candidate = spawn(
+        joining_root.path(),
+        &[
+            "runtime",
+            "p2p",
+            "enrollment",
+            "join-shared",
+            "--home",
+            joining_home_arg,
+            "--account",
+            account,
+            "--active",
+            admin,
+            "--p2p-listen",
+            &joining_listen,
+            "--vera-listen",
+            &vera_listen,
+            "--store-key-custody",
+            "file",
+        ],
+    )?;
+    let mut candidate_out = BufReader::new(candidate.stdout.take().context("candidate stdout")?);
+    let mut candidate_in = candidate.stdin.take().context("candidate stdin")?;
+    let identity: Value = serde_json::from_str(&line(&mut candidate_out).await?)?;
+    let did = identity["candidate"].as_str().context("joining Node DID")?;
+    let mut active = spawn(
+        active_root.path(),
+        &[
+            "runtime",
+            "p2p",
+            "enrollment",
+            "pair-shared",
+            "--home",
+            active_home,
+            "--candidate",
+            did,
+            "--p2p-listen",
+            &active_listen,
+        ],
+    )?;
+    let mut active_out = BufReader::new(active.stdout.take().context("active stdout")?);
+    let mut active_in = active.stdin.take().context("active stdin")?;
+    for actor in [
+        "active",
+        "candidate",
+        "active",
+        "candidate",
+        "active",
+        "candidate",
+        "active",
+    ] {
+        if actor == "active" {
+            candidate_in
+                .write_all(line(&mut active_out).await?.as_bytes())
+                .await?;
+            candidate_in.flush().await?;
+        } else {
+            active_in
+                .write_all(line(&mut candidate_out).await?.as_bytes())
+                .await?;
+            active_in.flush().await?;
+        }
+    }
+    let joined: Value = serde_json::from_str(&line(&mut candidate_out).await?)?;
+    assert_eq!(joined["joined"], true);
+    assert!(matches!(
+        joined["activation"].as_str(),
+        Some("pending" | "eligible")
+    ));
+    drop((active_in, candidate_in));
+    assert!(active.wait().await?.success());
+    assert!(candidate.wait().await?.success());
+    let data = gents_store::local::home::default_data_dir(&joining_home);
+    let deployment = gents_store::local::document_acp::recorded_deployment(&data)?
+        .context("joined deployment")?;
+    assert_eq!(
+        deployment
+            .connection
+            .shared_account()
+            .map(|did| did.as_str()),
+        Some(account)
+    );
+    assert!(matches!(
+        deployment.connection,
+        gents_store::local::document_acp::VeraConnection::Shared {
+            device: gents_store::local::document_acp::SharedDevice::Backup { .. },
+            ..
+        }
+    ));
+    assert!(
+        gents_shared_home::recorded_devices(&data)?
+            .iter()
+            .any(|device| device.node == did
+                && Some(device.key.as_str()) == joined["device"].as_str())
+    );
+    Ok(())
 }

@@ -119,8 +119,10 @@ fn copy_in_child(source: &Path, target: &Path) -> Result<()> {
 
 /// Copies the existing owned home inventory only, while the caller holds the
 /// real store lock. Symlinks are retained as links, never followed into other
-/// homes; key permissions remain unchanged. Runtime locks and updater receipts
-/// are excluded by the existing home inventory owner.
+/// homes; key permissions remain unchanged. The private snapshot retains
+/// device-local voter seeds for restoration of this same device, because its
+/// certified voter key cannot be regenerated or moved to a paired device.
+/// Runtime locks and updater receipts are excluded by the existing home inventory owner.
 pub(super) fn cold_backup(plan: &Plan, directory: &Path) -> Result<()> {
     backup_snapshot(
         &plan.home,
@@ -144,6 +146,7 @@ pub(super) fn backup_snapshot(
     let temp = tempfile::Builder::new()
         .prefix("backup-")
         .tempdir_in(directory)?;
+    private_dir(temp.path())?;
     for path in backup_inventory(home)? {
         // The claimed store may live on another volume via a data-directory
         // symlink. Back up its bytes, not only the pointer to the live store.

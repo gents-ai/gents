@@ -35,10 +35,16 @@ if [[ -z "${packages}" ]]; then
 fi
 echo "missing system packages: $(tr '\n' ' ' <<< "${packages}")"
 
-sudo apt-get update -qq
+# Browser libraries come from Ubuntu. Hosted images also list unrelated
+# vendor feeds whose outages can prevent apt from updating.
+apt=(sudo apt-get)
+if [[ -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
+  apt+=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+fi
+"${apt[@]}" update -qq
 mapfile -t names <<< "${packages}"
 # Each line: 'URI' file size checksum. A package already installed is not listed.
-sudo apt-get install -y --no-install-recommends --print-uris -qq "${names[@]}" \
+"${apt[@]}" install -y --no-install-recommends --print-uris -qq "${names[@]}" \
   | sed -n "s/^'\([^']*\)' \([^ ]*\) .*/\1 \2/p" > "${archives}/uris.txt"
 echo "$(wc -l < "${archives}/uris.txt") packages to fetch for $(wc -l <<< "${packages}") listed"
 
@@ -66,4 +72,4 @@ export archives
 # shellcheck disable=SC2016 # expanded by the inner bash
 xargs -r -P 16 -n 2 bash -c 'fetch "$1" "$2"' _ < "${archives}/uris.txt"
 
-sudo apt-get install -y --no-install-recommends -o "Dir::Cache::Archives=${archives}" "${names[@]}"
+"${apt[@]}" install -y --no-install-recommends -o "Dir::Cache::Archives=${archives}" "${names[@]}"

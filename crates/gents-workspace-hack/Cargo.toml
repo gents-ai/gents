@@ -44,7 +44,7 @@ digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["o
 digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "zeroize"] }
 ed25519 = { version = "3", default-features = false, features = ["alloc", "serde"] }
 ed25519-dalek = { version = "3", features = ["alloc", "serde"] }
-edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf", default-features = false, features = ["testing"] }
+edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "faaa4ebf00e42f7384b4c9da4b537bb0e009aa3f", default-features = false, features = ["testing"] }
 either = { version = "1", features = ["use_std"] }
 fastrand = { version = "2" }
 foldhash = { version = "0.2" }
@@ -109,6 +109,7 @@ toml_datetime = { version = "1", default-features = false, features = ["serde", 
 toml_parser = { version = "1", default-features = false, features = ["std"] }
 tracing = { version = "0.1", features = ["log"] }
 tracing-core = { version = "0.1" }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "10", default-features = false, features = ["chrono-impl", "no-serde-warnings", "serde-compat", "serde-json-impl"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
@@ -134,7 +135,6 @@ hashbrown-9067fe90e8c1f593 = { package = "hashbrown", version = "0.17", default-
 icu_properties = { version = "2" }
 idna = { version = "1", default-features = false, features = ["compiled_data", "std"] }
 indexmap = { version = "2", features = ["serde"] }
-itertools = { version = "0.14" }
 memchr = { version = "2" }
 miniz_oxide = { version = "0.8", features = ["simd"] }
 percent-encoding = { version = "2", default-features = false, features = ["std"] }
@@ -199,6 +199,7 @@ winnow-ca01ad9e24f5d932 = { package = "winnow", version = "0.7" }
 [target.x86_64-unknown-linux-gnu.build-dependencies]
 libc = { version = "0.2" }
 once_cell = { version = "1", default-features = false, features = ["alloc"] }
+syn-dff4ba8e3ae991db = { package = "syn", version = "1", default-features = false, features = ["parsing", "proc-macro"] }
 winnow-ca01ad9e24f5d932 = { package = "winnow", version = "0.7" }
 
 ### END HAKARI SECTION

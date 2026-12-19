@@ -10,7 +10,7 @@ use defra_node::Node;
 
 use super::{
     active_gone, after_delivery, chosen, leads, leave, on_leave, take_over_when_gone,
-    AfterDelivery, Candidate, Delivery, Leave, Moved,
+    with_transport, AfterDelivery, Candidate, Delivery, Eligibility, Leave, Moved,
 };
 use crate::pairing::tests::{request, Paired};
 use crate::test_support::device_peers::{GonePeer, HomePeer};
@@ -25,33 +25,47 @@ fn the_decisions_of_a_switch_nobody_asked_for_match_the_lean_model() {
     f::device_switch_after_delivery::replay::<AfterDelivery, Delivery>(|input| {
         after_delivery(input.delivery)
     });
+    f::device_switch_transport_ready::replay(|input| {
+        crate::terms::transport_ready(input.binding_certified, input.credential_loaded)
+    });
+    f::device_switch_with_transport::replay::<Eligibility>(|input| {
+        with_transport(input.eligibility, input.transport_ready)
+    });
 }
 
-fn candidate(key: u64, height: u64) -> Candidate<u64> {
-    Candidate { key, height }
+fn candidate(key: u64, height: u64, eligibility: Eligibility) -> Candidate<u64> {
+    Candidate {
+        key,
+        height,
+        eligibility,
+    }
 }
 
 #[test]
 fn the_device_a_switch_moves_to_matches_the_lean_model() {
     use gents_lean_vocab::families as f;
-    f::device_switch_chosen::replay(|input| {
+    f::device_switch_chosen::replay::<Eligibility>(|input| {
         let candidates: Vec<_> = input
             .candidates
             .iter()
-            .map(|c| candidate(c.key, c.height))
+            .map(|c| candidate(c.key, c.height, c.eligibility))
             .collect();
         chosen(&candidates).map(|c| f::device_switch_chosen::Candidate {
             key: c.key,
             height: c.height,
+            eligibility: c.eligibility,
         })
     });
-    f::device_switch_leads::replay(|input| {
+    f::device_switch_leads::replay::<Eligibility>(|input| {
         let others: Vec<_> = input
             .others
             .iter()
-            .map(|c| candidate(c.key, c.height))
+            .map(|c| candidate(c.key, c.height, c.eligibility))
             .collect();
-        leads(&candidate(input.own.key, input.own.height), &others)
+        leads(
+            &candidate(input.own.key, input.own.height, input.own.eligibility),
+            &others,
+        )
     });
 }
 
@@ -73,6 +87,47 @@ async fn quitting_hands_the_home_to_a_backup_that_answers() -> anyhow::Result<()
     let paired = Paired::start().await?;
     paired.connected().await?;
     let backup = peer(&paired.backup_home, &paired.backup)?;
+    let moved = leave(
+        &paired.active_home.data,
+        &paired.active,
+        std::slice::from_ref(&backup),
+        None,
+    )
+    .await?;
+    assert_eq!(moved, Moved::To(backup.key().to_owned()));
+    assert!(is_active(&paired.backup).await && !is_active(&paired.active).await);
+    let paired = paired.restart(true).await?;
+    assert!(is_active(&paired.backup).await && !is_active(&paired.active).await);
+    paired.stop().await
+}
+
+#[nuclei::test(threads = 4)]
+async fn a_certified_backup_needs_to_load_its_transport_before_it_can_take_over(
+) -> anyhow::Result<()> {
+    let paired = Paired::start().await?;
+    let backup = peer(&paired.backup_home, &paired.backup)?;
+    assert!(backup.standing().await?.takeover_ready);
+    paired.enroll_transport().await?;
+    assert!(!backup.standing().await?.takeover_ready);
+    assert_eq!(
+        leave(&paired.active_home.data, &paired.active, &[backup], None).await?,
+        Moved::Stayed
+    );
+    assert!(is_active(&paired.active).await);
+    assert!(matches!(
+        crate::terms::account_takeover_change(&paired.backup).await,
+        Err(crate::DocumentAcpError::NotMoved(_))
+    ));
+    let hosted = paired.backup.embedded_vera().expect("backup Vera");
+    let change = hosted.takeover_change().await?;
+    let backup = peer(&paired.backup_home, &paired.backup)?;
+    assert!(matches!(
+        backup.approve_term(&change).await,
+        Err(crate::ApprovalError::Refused(_))
+    ));
+    let paired = paired.restart(false).await?;
+    let backup = peer(&paired.backup_home, &paired.backup)?;
+    assert!(backup.standing().await?.takeover_ready);
     let moved = leave(
         &paired.active_home.data,
         &paired.active,
@@ -214,6 +269,7 @@ async fn two_backups_take_over_a_home_whose_active_device_is_gone() -> anyhow::R
     third_home.create_paired(pairing).await?;
     let (third, _) = third_home.serve().await?;
     paired.lists(&paired.backup, &third_key).await;
+    paired.enrolls_backup(&third_home, &third).await?;
     let gone = GonePeer(paired.key_of(&paired.active_home)?);
     paired.active.shutdown().await?;
 

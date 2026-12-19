@@ -12,6 +12,14 @@ pub struct P2pSyncStatusSnapshot {
     pub push_updates_coalesced_total: u64,
     pub gossip_direction_filtered_total: u64,
     pub gossip_unfollowed_dropped_total: u64,
+    #[serde(default)]
+    pub gossip_hints_parked_total: u64,
+    #[serde(default)]
+    pub gossip_hints_replayed_total: u64,
+    #[serde(default)]
+    pub gossip_hints_evicted_total: u64,
+    #[serde(default)]
+    pub gossip_hints_oversized_total: u64,
     pub doc_sync_continuations_dropped_total: u64,
     pub doc_sync_requests_evicted_total: u64,
     pub receive_gate_refusals: u64,
@@ -52,6 +60,7 @@ pub struct P2pSyncStatusSnapshot {
     pub single_flight_suppressed: u64,
     pub already_merged_fast_path: u64,
     pub pending_dag_capacity_shed: u64,
+    pub pending_dag_lookup_inconclusive: u64,
     pub gossip_heads_deferred: u64,
     pub gossip_heads_shed: u64,
     pub unsigned_documents_refused: u64,
@@ -211,9 +220,13 @@ pub struct P2pRequestDispatchSnapshot {
     pub recovery_capacity: usize,
     pub active_recovery: usize,
     pub active_recovery_high_water: usize,
+    #[serde(default)]
     pub waiting_recovery: usize,
+    #[serde(default)]
     pub waiting_recovery_high_water: usize,
+    #[serde(default)]
     pub recovery_waited_total: u64,
+    #[serde(default)]
     pub recovery_wait_expired_total: u64,
     pub rejection_capacity: usize,
     pub active_rejections: usize,
@@ -421,6 +434,10 @@ mod tests {
             push_updates_coalesced_total: 43,
             gossip_direction_filtered_total: 47,
             gossip_unfollowed_dropped_total: 48,
+            gossip_hints_parked_total: 52,
+            gossip_hints_replayed_total: 53,
+            gossip_hints_evicted_total: 54,
+            gossip_hints_oversized_total: 55,
             doc_sync_continuations_dropped_total: 49,
             doc_sync_requests_evicted_total: 50,
             receive_gate_refusals: 51,
@@ -557,6 +574,7 @@ mod tests {
             single_flight_suppressed: 37,
             already_merged_fast_path: 53,
             pending_dag_capacity_shed: 59,
+            pending_dag_lookup_inconclusive: 83,
             gossip_heads_deferred: 83,
             gossip_heads_shed: 89,
             unsigned_documents_refused: 91,
@@ -676,6 +694,10 @@ mod tests {
                 push_updates_coalesced_total: 43,
                 gossip_direction_filtered_total: 47,
                 gossip_unfollowed_dropped_total: 48,
+                gossip_hints_parked_total: 52,
+                gossip_hints_replayed_total: 53,
+                gossip_hints_evicted_total: 54,
+                gossip_hints_oversized_total: 55,
                 doc_sync_continuations_dropped_total: 49,
                 doc_sync_requests_evicted_total: 50,
                 receive_gate_refusals: 51,
@@ -812,6 +834,7 @@ mod tests {
                 single_flight_suppressed: 37,
                 already_merged_fast_path: 53,
                 pending_dag_capacity_shed: 59,
+                pending_dag_lookup_inconclusive: 83,
                 gossip_heads_deferred: 83,
                 gossip_heads_shed: 89,
                 unsigned_documents_refused: 91,

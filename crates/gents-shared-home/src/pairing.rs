@@ -1,13 +1,17 @@
 //! Pairing a device with a shared home: the active device gives the joining
-//! device its device key, the deployment's export, the home's device list and
-//! where to reach the active device, and the joining device creates its home
-//! from them (`FreshBackendStore::initialize_paired`, from [`paired_home`])
-//! and starts as a backup.
+//! device its device key, the home's genesis record, the home's device list
+//! and where to reach the active device, and the joining device creates its
+//! home from them (`initialize_paired`, from
+//! [`paired_home`]) and starts as a backup.
 //!
-//! The joining device's key is generated on the active device, so it exists
-//! on both devices until the pairing ends; the active device keeps no copy:
-//! it lists only the key's public half, and the private half leaves with the
-//! [`Pairing`] and is erased when that is dropped.
+//! No signing material of the home travels: the genesis record is public,
+//! and the joining device votes under the voter key its own node generates,
+//! which the account enrols once the device follows the home
+//! (`complete_pairing`). The joining device's transport key is
+//! generated on the active device, so it exists on both devices until the
+//! pairing ends; the active device keeps no copy: it lists only the key's
+//! public half, and the private half leaves with the [`Pairing`] and is
+//! erased when that is dropped.
 //!
 //! The active device holds the account's key, through the account's own
 //! client ([`pair_device`]'s `owner`): it registers the joining device's
@@ -57,11 +61,12 @@ use gents_store::local::document_acp::{
 };
 use gents_store::local::store_key::StoreKey;
 use gents_store::schema::catalog::SharedTransportHome;
-use vera_embedded::{DeviceChange, DeviceKey, SoloDeployment};
+use vera_embedded::{DeviceChange, DeviceKey};
 
-use super::device_state::{self, AdministerNext};
+use super::device_state;
 use super::devices::DeviceList;
 use super::{device_sync, reach, Result};
+use gents_store::local::document_acp::administration::AdministerNext;
 
 mod encoding;
 mod sealed;
@@ -92,14 +97,15 @@ impl JoiningDevice {
 }
 
 /// What the active device gives a device it pairs with: everything the
-/// device needs to follow the home and, later, to take it over. It holds the
-/// device's private key and the home's signing material, which are erased
-/// when it is dropped.
+/// device needs to follow the home. It holds the device's private transport
+/// key, which is erased when it is dropped, and none of the home's signing
+/// material.
 pub struct Pairing {
     account: identity::Did,
     consensus_key: String,
     device: DeviceKey,
-    deployment: SoloDeployment,
+    /// The home's genesis record.
+    record: Vec<u8>,
     devices: Vec<HomeDevice>,
     active: SocketAddr,
     /// The account-signed registration of the joining device's Node.
@@ -142,6 +148,11 @@ impl Pairing {
     /// The account whose home the pairing joins.
     pub fn account(&self) -> &identity::Did {
         &self.account
+    }
+
+    /// The home this pairing joins, as named in device-channel letters.
+    pub fn consensus_key(&self) -> &str {
+        &self.consensus_key
     }
 
     /// The Node document the account registered for the joining device.
@@ -212,6 +223,7 @@ pub async fn pair_device(
             let _changing = changes.0.lock().await;
             let (pairing, rollback) = pair_device_inner(&data, &node, &owner, &request).await?;
             device_state::remove_replaced(&node, &owner, &rollback.account, &rollback.listed).await;
+            complete_when_reached(&node, &owner, &rollback);
             Ok::<_, DocumentAcpError>(pairing)
         }
         .await;
@@ -224,6 +236,69 @@ pub async fn pair_device(
         )))
     })??;
     Ok(pairing)
+}
+
+/// Finish admitting the backup's own validator keys once it has joined and
+/// can answer the channel. The account authority is supplied by the pairing
+/// client, and never written to the home's store.
+pub async fn complete_pairing(
+    node: &defra_node::Node,
+    owner: &ConfigAccess,
+    account: &identity::Did,
+    desk: &super::HomeDesk,
+    device: &dyn super::DevicePeer,
+) -> Result<gents_store::local::document_acp::device_transport::StagedDeviceTransport> {
+    super::device_transport::enroll_local_validator_transport(node, owner, account, desk).await?;
+    let staged =
+        super::device_transport::enroll_validator_transport(node, owner, account, device).await?;
+    super::enroll_voter(node, owner, account, device).await?;
+    Ok(staged)
+}
+
+/// The joining device can only create its home after the pairing is returned.
+/// Keep the account's existing authority within the bounded pairing window to
+/// finish its enrollment when the device starts answering.
+fn complete_when_reached(
+    node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    rollback: &PairedRollback,
+) {
+    let Some(desk) = gents_store::node_extension::attached::<super::HomeDesk>(node) else {
+        return;
+    };
+    let node = Arc::downgrade(node);
+    let owner = owner.clone();
+    let account = rollback.account.clone();
+    let key = rollback.key.clone();
+    nuclei::spawn(async move {
+        let task = async {
+            let mut probe = nuclei::time::interval(std::time::Duration::from_secs(2));
+            loop {
+                probe.tick().await;
+                let Some(node) = node.upgrade() else { return; };
+                if !desk.standing().await.is_ok_and(|standing| standing.active) || !desk.listed(&key).await {
+                    return;
+                }
+                let Ok(peers) = desk.listed_peers_with_addresses().await else { continue; };
+                let Some(address) = peers.into_iter().find(|device| device.key == key).and_then(|device| device.peer_address) else { continue; };
+                let peer = super::device_channel::RemoteDevice::new(&node, desk.clone(), key.clone(), address);
+                use super::DevicePeer as _;
+                if peer.standing().await.is_err() {
+                    continue;
+                }
+                let changes = device_state::membership_changes(&node);
+                let _changing = changes.0.lock().await;
+                if !desk.listed(&key).await { return; }
+                match complete_pairing(&node, &owner, &account, &desk, &peer).await {
+                    Ok(_) => return,
+                    Err(error) => tracing::debug!(%error, %key, "paired validator enrollment has not settled"),
+                }
+            }
+        };
+        if nuclei::time::timeout(device_state::REQUEST_LIFETIME, task).await.is_err() {
+            tracing::warn!(%key, "paired validator enrollment did not finish within the pairing window");
+        }
+    }).detach();
 }
 
 struct PairedRollback {
@@ -260,7 +335,7 @@ async fn pair_device_inner(
             device: SharedDevice::ExternalHost { .. } | SharedDevice::ExternalFollower { .. },
             ..
         } => return Err(DocumentAcpError::OnExternalCluster),
-        VeraConnection::Solo => return Err(DocumentAcpError::NotShared),
+        VeraConnection::Solo { .. } => return Err(DocumentAcpError::NotShared),
     };
     let scope = record
         .transport
@@ -306,10 +381,7 @@ async fn pair_device_inner(
     }
     let candidate =
         identity::Did::new(&joining.node).map_err(|_| DocumentAcpError::PairingMismatch)?;
-    let deployment = hosted
-        .export()
-        .await
-        .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
+    let genesis = hosted.record().to_vec();
     let device = embedded_vera::new_device()?;
     let key = embedded_vera::transport_key(&device);
     let device_node = owner
@@ -375,7 +447,7 @@ async fn pair_device_inner(
             account: account.clone(),
             consensus_key: record.consensus_key,
             device,
-            deployment,
+            record: genesis,
             devices,
             active,
             registration,
@@ -433,6 +505,7 @@ pub async fn pair_and_seal_device(
                         &rollback.listed,
                     )
                     .await;
+                    complete_when_reached(&node, &owner, &rollback);
                     Ok(sealed)
                 }
                 Err(error) => {
@@ -556,11 +629,10 @@ async fn rollback_admit(
 }
 
 /// A paired device's new home before it is recorded: its record, and the
-/// device key and signing material it keeps once its node runs.
+/// device key it keeps once its node runs.
 pub(crate) struct PairedHome {
     deployment: Deployment,
     device: DeviceKey,
-    takeover: SoloDeployment,
 }
 
 /// On the joining device, whose Node is `node` and whose new home is at
@@ -568,7 +640,7 @@ pub(crate) struct PairedHome {
 /// and return the home as a backup of the active device the pairing names,
 /// with the account-signed registration of its Node and its transport
 /// scope. Nothing is written; the caller creates the home
-/// (`FreshBackendStore::initialize_paired`).
+/// (`initialize_paired`).
 pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<PairedHome> {
     let own = embedded_vera::transport_key(&pairing.device);
     let listen = pairing
@@ -586,8 +658,7 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
     {
         return Err(DocumentAcpError::PairingDamaged);
     }
-    let record = String::from_utf8(pairing.deployment.record().to_vec())
-        .map_err(|_| DocumentAcpError::PairingDamaged)?;
+    let record = String::from_utf8(pairing.record).map_err(|_| DocumentAcpError::PairingDamaged)?;
     if recorded_deployment(data)?.is_some() {
         return Err(DocumentAcpError::DeploymentReplaced {
             path: data.join(DEPLOYMENT_RECORD),
@@ -612,11 +683,11 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
                 record,
                 registration: pairing.registration,
             }),
+            joined: true,
             pending: None,
             pending_handover: None,
         },
         device: pairing.device,
-        takeover: pairing.deployment,
     })
 }
 
@@ -642,11 +713,7 @@ pub async fn initialize_paired(
     }
     let data = fresh.data_path().to_path_buf();
     let paired = paired_home(&data, pairing, did)?;
-    let PairedHome {
-        deployment,
-        device,
-        takeover,
-    } = paired;
+    let PairedHome { deployment, device } = paired;
     let keep_device = device.clone();
     let keep_key = key.duplicate();
     let hooks = crate::lifecycle();
@@ -662,13 +729,8 @@ pub async fn initialize_paired(
             hooks.as_ref(),
             move |deployment, started| {
                 async move {
-                    let keys = embedded_vera::keep_paired(
-                        keep_device,
-                        takeover,
-                        &keep_key,
-                        &vera_dir(&data),
-                    )
-                    .await?;
+                    let keys = embedded_vera::keep_device(keep_device, &keep_key, &vera_dir(&data))
+                        .await?;
                     let mut deployment = Deployment {
                         keys: Some(keys),
                         ..deployment
