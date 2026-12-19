@@ -82,6 +82,26 @@ impl WriteToolFieldFill {
         })
     }
 
+    /// Like [`Self::resolve`], but also rejects empty or whitespace-only
+    /// captured values so required runtime-filled write fields fail closed.
+    pub fn resolve_non_empty(
+        &self,
+        call: &gents_loop::tool::ToolCallEnvelope,
+        field_name: &str,
+    ) -> Result<String> {
+        let value = self.resolve(call, field_name)?;
+        if value.trim().is_empty() {
+            let source = match self {
+                Self::Correlation => "correlation",
+                Self::SourceField(source_field) => source_field,
+            };
+            anyhow::bail!(
+                "runtime-filled field `{field_name}` requires non-empty source field `{source}` in trigger context"
+            );
+        }
+        Ok(value)
+    }
+
     /// Like [`Self::resolve`], but a source field the trigger did not capture
     /// (absent or null on the source document) resolves to `None`. Bounded
     /// writes use this to omit an unset optional fill; query filters and
@@ -337,7 +357,7 @@ impl WriteToolDecl {
                     crate::SIGNER_FIELD
                 );
             }
-            if field.fill.is_some() && field.required {
+            if matches!(field.fill, Some(WriteToolFieldFill::Correlation)) && field.required {
                 anyhow::bail!(
                     "field[{index}] {:?} is runtime-filled and cannot be required",
                     field.name
