@@ -345,7 +345,7 @@ async fn scripted_daemon(
     node: &Arc<defra_node::Node>,
     agent_config: &Arc<ResolvedAgent>,
     model: &ScriptedProvider,
-) -> AgentDaemon<ScriptedProvider> {
+) -> AgentDaemon {
     AgentDaemon::new(AgentDaemonInit::for_test(
         node,
         agent_config.clone(),

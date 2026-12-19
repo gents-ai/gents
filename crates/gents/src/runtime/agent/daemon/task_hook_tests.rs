@@ -383,15 +383,11 @@ impl TaskHookEnv {
         .unwrap()
     }
 
-    fn daemon(&self, fail: bool) -> AgentDaemon<ScriptedProvider> {
+    fn daemon(&self, fail: bool) -> AgentDaemon {
         self.daemon_model(fail, false, BackgroundExecutionRegistry::default())
     }
 
-    fn daemon_with(
-        &self,
-        fail: bool,
-        executions: BackgroundExecutionRegistry,
-    ) -> AgentDaemon<ScriptedProvider> {
+    fn daemon_with(&self, fail: bool, executions: BackgroundExecutionRegistry) -> AgentDaemon {
         self.daemon_model(fail, false, executions)
     }
 
@@ -400,7 +396,7 @@ impl TaskHookEnv {
         fail: bool,
         hang: bool,
         executions: BackgroundExecutionRegistry,
-    ) -> AgentDaemon<ScriptedProvider> {
+    ) -> AgentDaemon {
         let model = hook_model(fail, hang);
         self.models.lock().unwrap().push(model.clone());
         AgentDaemon::new(AgentDaemonInit {
