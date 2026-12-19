@@ -19,7 +19,7 @@ use super::process::{
     run_init_json, spawn_server, spawn_server_with_ready_json_recovering, wait_for_port,
     ServeProcess,
 };
-use super::waits::wait_for_runtime_ready;
+use super::waits::{wait_for_runtime_ready, wait_for_runtime_state_graphql};
 use super::{allocate_port, graphql_url, node_did_from_init};
 
 /// The readiness budget the repeated boot preambles waited on.
@@ -185,6 +185,13 @@ impl CliInitializedMockHome {
             .capturing(wait_for_runtime_ready(&graphql, &node_did, READY_TIMEOUT))
             .await
             .context("runtime readiness")?;
+        wait_for_runtime_state_graphql(
+            &home_dir,
+            &graphql,
+            gents_store::test_support::STALL_CEILING,
+        )
+        .await
+        .context("published runtime endpoint")?;
         Ok(CliServedMockHome {
             _tempdir,
             home_dir,
