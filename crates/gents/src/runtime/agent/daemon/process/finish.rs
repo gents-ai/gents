@@ -2,7 +2,6 @@ use anyhow::Result;
 
 use super::super::terminal::{finalize_request_failure, terminalize_request};
 use super::{request_failure_reason, AgentDaemon, AgentRequest, RequestInterruptionSource};
-use gents_loop::provider::ProviderModel;
 use gents_observe::observe::runtime_trace::{
     record_current_failure_class, record_current_request_outcome,
 };
@@ -16,10 +15,7 @@ pub(super) struct OwnedWorkEnd {
     pub(super) skipped_before_work: bool,
 }
 
-impl<M> AgentDaemon<M>
-where
-    M: ProviderModel,
-{
+impl AgentDaemon {
     pub(super) async fn finish_task_hooks(
         &mut self,
         request: &AgentRequest,

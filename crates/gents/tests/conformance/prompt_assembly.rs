@@ -125,6 +125,8 @@ fn owned_loop_entry_points_are_registered() {
         "run_loop_stream(",
         "run_loop_stream::<",
         "run_loop_stream_dyn(",
+        "run_loop_stream_dyn::<",
+        "run_loop_stream_erased(",
         "run_loop_to_text(",
         "run_loop_to_text::<",
         "run_loop_to_text_dyn(",

@@ -5,7 +5,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use gents_protocol::mcp::{CallToolRequestParams, CallToolResult, ListToolsResult};
+use gents_protocol::mcp::{CallToolRequestParams, CallToolResponse, ListToolsResult};
 use net::http::{HeaderName, HeaderValue};
 use nuclei::sync::RwLock;
 use tracing::Instrument;
@@ -22,12 +22,16 @@ mod retry;
 
 pub use auth_refusal::{auth_refusal_of, McpAuthRefusal, McpHandshakeRefused};
 
+pub use crate::mcp::protocol::{
+    decide_mcp_call_response, McpCallResponseAction, McpCallResponseKind,
+};
 pub use resume::McpResumeStats;
 use resume::SessionResumePolicy;
-use retry::{decide_mcp_call_retry, McpCallFailure};
+use retry::McpCallFailure;
 pub use retry::{
-    McpCallFailureClass, McpCallRetryDecision, McpCallRetryPolicy, McpToolRetryMetadata,
-    DEFAULT_MCP_CALL_MAX_RETRIES, MAX_ALLOWED_MCP_CALL_RETRIES,
+    decide_mcp_call_retry_in_phase, decide_mcp_call_retry_step, McpCallFailureClass, McpCallPhase,
+    McpCallRetryDecision, McpCallRetryPolicy, McpToolRetryMetadata, DEFAULT_MCP_CALL_MAX_RETRIES,
+    MAX_ALLOWED_MCP_CALL_RETRIES,
 };
 
 pub struct McpCallOptions<'a> {
@@ -52,11 +56,14 @@ const MCP_LIST_TOOLS_TIMEOUT: std::time::Duration =
 
 type ListToolsFuture = Pin<Box<dyn Future<Output = Result<ListToolsResult>> + Send + 'static>>;
 type CallToolFuture = Pin<
-    Box<dyn Future<Output = std::result::Result<CallToolResult, McpCallFailure>> + Send + 'static>,
+    Box<
+        dyn Future<Output = std::result::Result<CallToolResponse, McpCallFailure>> + Send + 'static,
+    >,
 >;
 type ConnectFuture = Pin<Box<dyn Future<Output = Result<McpConnection>> + Send + 'static>>;
 type ListToolsFn = dyn Fn() -> ListToolsFuture + Send + Sync;
-type CallToolFn = dyn Fn(CallToolRequestParams) -> CallToolFuture + Send + Sync;
+type CallToolFn =
+    dyn Fn(CallToolRequestParams, Option<Arc<[(String, String)]>>) -> CallToolFuture + Send + Sync;
 type ConnectFn = dyn Fn(String, String, Option<String>, RapidHashMap<String, String>) -> ConnectFuture
     + Send
     + Sync;
@@ -64,6 +71,7 @@ type TraceContextHeadersFn = dyn Fn() -> RapidHashMap<String, String> + Send + S
 
 struct McpConnection {
     catalog: Arc<super::catalog::Catalog>,
+    is_modern: bool,
     endpoint: String,
     node_did_header: Option<String>,
     trace_context_headers: RapidHashMap<String, String>,
@@ -102,6 +110,7 @@ fn wrap_connection(
 
     McpConnection {
         catalog: client.catalog(),
+        is_modern: client.is_modern(),
         endpoint,
         node_did_header: None,
         trace_context_headers: RapidHashMap::new(),
@@ -111,10 +120,10 @@ fn wrap_connection(
             let c = Arc::clone(&c1);
             Box::pin(async move { c.list_tools().await.context("list_tools") })
         }),
-        call_tool_fn: Box::new(move |params| {
+        call_tool_fn: Box::new(move |params, param_headers| {
             let c = Arc::clone(&c2);
             Box::pin(async move {
-                c.call_tool(params)
+                c.call_tool_with_param_headers(params, param_headers.as_deref())
                     .await
                     .map_err(McpCallFailure::from_client_error)
             })
@@ -389,17 +398,18 @@ impl McpPool {
         Fut: Future<Output = Result<ListToolsResult>> + Send + 'static,
     {
         Self::new_with_tool_handlers(handler, |_| async {
-            anyhow::bail!("call_tool was not expected")
+            Err::<CallToolResponse, _>(anyhow::anyhow!("call_tool was not expected"))
         })
     }
 
     #[cfg(any(test, feature = "test-fixtures"))]
-    pub fn new_with_tool_handlers<F, Fut, C, CFut>(handler: F, call: C) -> Self
+    pub fn new_with_tool_handlers<F, Fut, C, CFut, R>(handler: F, call: C) -> Self
     where
         F: Fn(String, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<ListToolsResult>> + Send + 'static,
         C: Fn(CallToolRequestParams) -> CFut + Send + Sync + 'static,
-        CFut: Future<Output = Result<CallToolResult>> + Send + 'static,
+        CFut: Future<Output = Result<R>> + Send + 'static,
+        R: Into<CallToolResponse> + 'static,
     {
         let call = Arc::new(call);
         let handler = Arc::new(handler);
@@ -412,6 +422,7 @@ impl McpPool {
                     let endpoint_for_list = endpoint.clone();
                     Ok(McpConnection {
                         catalog: Default::default(),
+                        is_modern: false,
                         endpoint,
                         node_did_header,
                         trace_context_headers: trace_headers,
@@ -423,10 +434,10 @@ impl McpPool {
                             let endpoint = endpoint_for_list.clone();
                             Box::pin(async move { handler(service_id, endpoint).await })
                         }),
-                        call_tool_fn: Box::new(move |params| {
+                        call_tool_fn: Box::new(move |params, _param_headers| {
                             let call = Arc::clone(&call);
                             Box::pin(async move {
-                                call(params).await.map_err(|error| {
+                                call(params).await.map(Into::into).map_err(|error| {
                                     McpCallFailure::new(
                                         McpCallFailureClass::TransportDropped,
                                         format!("{error:#}"),
@@ -531,7 +542,7 @@ impl McpPool {
         endpoint: &str,
         tool_name: &str,
         arguments: serde_json::Value,
-    ) -> Result<CallToolResult> {
+    ) -> Result<CallToolResponse> {
         self.call_tool_with_node_did(service_id, endpoint, tool_name, arguments, None)
             .await
     }
@@ -543,7 +554,7 @@ impl McpPool {
         tool_name: &str,
         arguments: serde_json::Value,
         node_did: Option<&str>,
-    ) -> Result<CallToolResult> {
+    ) -> Result<CallToolResponse> {
         self.call_tool_with_connect_timeout(
             service_id,
             endpoint,
@@ -563,7 +574,7 @@ impl McpPool {
         arguments: serde_json::Value,
         node_did: Option<&str>,
         connect_timeout: std::time::Duration,
-    ) -> Result<CallToolResult> {
+    ) -> Result<CallToolResponse> {
         self.call_tool_with_options(
             service_id,
             endpoint,
@@ -585,12 +596,30 @@ impl McpPool {
         tool_name: &str,
         arguments: serde_json::Value,
         options: McpCallOptions<'_>,
-    ) -> Result<CallToolResult> {
-        let argument_count = argument_count(&arguments);
+    ) -> Result<CallToolResponse> {
         let params = build_call_tool_params(tool_name, arguments);
+        self.call_tool_params_with_options(service_id, endpoint, params, options)
+            .await
+    }
+
+    pub async fn call_tool_params_with_options(
+        &self,
+        service_id: &str,
+        endpoint: &str,
+        params: CallToolRequestParams,
+        options: McpCallOptions<'_>,
+    ) -> Result<CallToolResponse> {
+        let argument_count = params.arguments.as_ref().map_or(0, serde_json::Map::len);
+        let tool_name = params.name.clone();
+        let phase = if params.is_mrtr_continuation() {
+            McpCallPhase::InputRequiredContinuation
+        } else {
+            McpCallPhase::InitialCall
+        };
         async {
             let mut retries_used = 0usize;
             let mut admission = ParkAdmission::Normal;
+            let mut cached_param_headers: Option<Arc<[(String, String)]>> = None;
             loop {
                 let connection = match self
                     .get_or_connect(
@@ -610,24 +639,48 @@ impl McpPool {
                             McpCallFailureClass::ConnectFailed
                         };
                         debug_assert_eq!(
-                            decide_mcp_call_retry(
+                            decide_mcp_call_retry_in_phase(
+                                phase,
                                 options.retry_policy,
                                 failure_class,
-                                retries_used
+                                retries_used,
                             ),
                             McpCallRetryDecision::FailFinal
                         );
                         return Err(error);
                     }
                 };
-                match self.call_tool_once(&connection, params.clone()).await {
-                    Ok(result) => {
-                        tracing::Span::current()
-                            .record("mcp_result_is_error", result.is_error.unwrap_or(false));
-                        return Ok(result);
+                if cached_param_headers.is_none() && connection.is_modern {
+                    if let Some(tool) = connection.catalog.latest_tool(&tool_name).await {
+                        let headers = gents_protocol::mcp::extract_mcp_param_headers(
+                            &tool.input_schema,
+                            params.arguments.as_ref(),
+                        )
+                        .map_err(|err| {
+                            anyhow::Error::new(McpCallFailure::from_client_error(
+                                McpClientError::Protocol(err.to_string()),
+                            ))
+                        })?;
+                        cached_param_headers = Some(Arc::from(headers));
+                    }
+                }
+                match self
+                    .call_tool_once(&connection, params.clone(), cached_param_headers.clone())
+                    .await
+                {
+                    Ok(response) => {
+                        tracing::Span::current().record(
+                            "mcp_result_is_error",
+                            response
+                                .as_complete()
+                                .and_then(|result| result.is_error)
+                                .unwrap_or(false),
+                        );
+                        return Ok(response);
                     }
                     Err(failure) => {
-                        match decide_mcp_call_retry(
+                        match decide_mcp_call_retry_in_phase(
+                            phase,
                             options.retry_policy,
                             failure.class,
                             retries_used,
@@ -710,8 +763,9 @@ impl McpPool {
         &self,
         connection: &McpConnection,
         params: CallToolRequestParams,
-    ) -> std::result::Result<CallToolResult, McpCallFailure> {
-        (connection.call_tool_fn)(params).await
+        param_headers: Option<Arc<[(String, String)]>>,
+    ) -> std::result::Result<CallToolResponse, McpCallFailure> {
+        (connection.call_tool_fn)(params, param_headers).await
     }
 
     async fn get_or_connect(
@@ -944,14 +998,6 @@ impl McpPool {
 impl Default for McpPool {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-fn argument_count(arguments: &serde_json::Value) -> usize {
-    match arguments {
-        serde_json::Value::Object(map) => map.len(),
-        serde_json::Value::Null => 0,
-        _ => 1,
     }
 }
 

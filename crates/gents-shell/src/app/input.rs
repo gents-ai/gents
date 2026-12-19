@@ -38,6 +38,17 @@ impl LineInput {
         &self.text
     }
 
+    /// The text from the start of the line to the cursor.
+    pub fn before_cursor(&self) -> &str {
+        &self.text[..self.cursor]
+    }
+
+    /// Takes `len` bytes ending at the cursor off the line, leaving the cursor at its start.
+    pub fn take_before_cursor(&mut self, len: usize) {
+        let start = self.cursor - len;
+        self.remove(start..self.cursor);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
@@ -301,6 +312,16 @@ impl Lines {
 
     pub fn current(&self) -> &LineInput {
         &self.lines[self.row]
+    }
+
+    /// The current line's text before the cursor.
+    pub fn before_cursor(&self) -> &str {
+        self.current().before_cursor()
+    }
+
+    /// Takes `len` bytes ending at the cursor off the current line.
+    pub fn take_before_cursor(&mut self, len: usize) {
+        self.lines[self.row].take_before_cursor(len);
     }
 
     /// The rows shown, which keep the cursor's in view.

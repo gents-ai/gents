@@ -25,7 +25,7 @@ ts-rs = { version = "10.1", optional = true, default-features = false, features 
 anyhow.workspace = true
 async-trait = "0.1"
 chrono.workspace = true
-chrono-tz.workspace = true
+jiff.workspace = true
 defra-core.workspace = true
 gents-loop.workspace = true
 gents-protocol.workspace = true

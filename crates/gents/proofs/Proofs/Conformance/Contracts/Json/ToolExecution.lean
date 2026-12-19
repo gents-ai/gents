@@ -141,9 +141,17 @@ def toolRetryCall : Family ToolRetryInput ToolExecution.RetryDisposition where
 
 deriving instance Lean.ToJson for ToolExecution.McpRetry.HintValue,
   ToolExecution.McpRetry.RetryMetadata, ToolExecution.McpRetry.CallFailure,
-  ToolExecution.McpRetry.McpCallRetryDecision
+  ToolExecution.McpRetry.McpCallRetryDecision, ToolExecution.McpRetry.CallPhase,
+  ToolExecution.McpProtocol.CallResponseKind, ToolExecution.McpProtocol.CallResponseAction,
+  ToolExecution.McpProtocol.LegacyProtocolVersion,
+  ToolExecution.McpProtocol.RequestedProtocolVersion,
+  ToolExecution.McpProtocol.ModernProbeOutcome, ToolExecution.McpProtocol.ClientEraDecision
 
 attribute [conformance_function] ToolExecution.McpRetry.classifyAnnotations
+attribute [conformance_function] ToolExecution.McpRetry.decideMcpCallRetryStep
+attribute [conformance_function] ToolExecution.McpProtocol.decideMcpCallResponse
+attribute [conformance_function] ToolExecution.McpProtocol.negotiateLegacyInitializeVersion
+attribute [conformance_function] ToolExecution.McpProtocol.decideClientEra
 
 structure McpCallRetryInput where
   name : String

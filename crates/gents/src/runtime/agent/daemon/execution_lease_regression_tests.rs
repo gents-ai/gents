@@ -39,7 +39,7 @@ impl LeaseDaemonEnv {
         &self,
         model: ScriptedProvider,
         loop_tools: Vec<Box<dyn gents_loop::tool::ToolDyn>>,
-    ) -> AgentDaemon<ScriptedProvider> {
+    ) -> AgentDaemon {
         AgentDaemon::new(AgentDaemonInit {
             loop_tools: Arc::new(loop_tools),
             ..AgentDaemonInit::for_test(&self.node, self.agent_config.clone(), model)

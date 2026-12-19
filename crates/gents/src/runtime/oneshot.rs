@@ -5,7 +5,7 @@ use defra_node::Node as EmbeddedNode;
 use gents_inference::llm::message::Message;
 use gents_loop::loop_stream::TaggedMessage;
 use gents_loop::output_obligation::OutputObligationCheck;
-use gents_loop::provider::{ProviderClient, ProviderModel};
+use gents_loop::provider::{DynProviderModel, ProviderClient};
 use gents_loop::tool::ToolDyn;
 
 use crate::runtime::agent::stream_processor::{StreamAction, StreamProcessor};
@@ -89,25 +89,28 @@ pub async fn run_openai_oneshot_with_tools_admitted(
     let provider_family = Some(client.provider_family().to_owned());
     let replay_issuer = client.replay_issuer()?;
 
-    gents_inference::llm::backend_client::with_backend_client!(client, |client| {
-        run_oneshot_with_completion_client(
-            node,
-            agent,
-            OneshotInputs {
-                tool_config,
-                provider_family,
-                prompt,
-                prompt_builder,
-                output_obligations: &output_obligations,
-                tools,
-                background_tool_registry,
-                lsp_pool: lsp_pool.clone(),
-            },
-            replay_issuer,
-            client,
-        )
-        .await
-    })
+    let model: Arc<dyn DynProviderModel> =
+        gents_inference::llm::backend_client::with_backend_client!(client, |client| {
+            Arc::new(client.completion_model(&agent.model_name))
+        });
+
+    run_oneshot_with_model(
+        node,
+        agent,
+        OneshotInputs {
+            tool_config,
+            provider_family,
+            prompt,
+            prompt_builder,
+            output_obligations: &output_obligations,
+            tools,
+            background_tool_registry,
+            lsp_pool: lsp_pool.clone(),
+        },
+        replay_issuer,
+        model,
+    )
+    .await
 }
 
 struct OneshotInputs<'a> {
@@ -121,17 +124,13 @@ struct OneshotInputs<'a> {
     lsp_pool: gents_tools::native::lsp::LspPool,
 }
 
-async fn run_oneshot_with_completion_client<C>(
+async fn run_oneshot_with_model(
     node: Arc<EmbeddedNode>,
     agent: &ResolvedAgent,
     inputs: OneshotInputs<'_>,
     replay_issuer: Option<gents_loop::claude_messages_body::ReplayIssuer>,
-    client: C,
-) -> Result<OneshotRunResult>
-where
-    C: ProviderClient,
-{
-    let model = client.completion_model(&agent.model_name);
+    model: Arc<dyn DynProviderModel>,
+) -> Result<OneshotRunResult> {
     let mut config = loop_config(
         agent,
         inputs.prompt_builder.preamble().to_owned(),
@@ -173,16 +172,13 @@ async fn persist_oneshot_failure(lifecycle: &mut RequestLifecycle, reason: &str)
     Ok(())
 }
 
-async fn run_oneshot_owned<M>(
+async fn run_oneshot_owned(
     node: Arc<EmbeddedNode>,
     agent: &ResolvedAgent,
     inputs: OneshotInputs<'_>,
-    model: M,
+    model: Arc<dyn DynProviderModel>,
     mut config: crate::runtime::agent::loop_stream::LoopConfig,
-) -> Result<OneshotRunResult>
-where
-    M: ProviderModel,
-{
+) -> Result<OneshotRunResult> {
     let OneshotInputs {
         tool_config,
         provider_family,
@@ -341,7 +337,7 @@ where
     .call();
     config.provider_call.capture = capture_scope.clone();
     let inference = async {
-        let mut stream = Box::pin(crate::runtime::agent::loop_stream::run_loop_stream(
+        let mut stream = Box::pin(crate::runtime::agent::loop_stream::run_loop_stream_dyn(
             model,
             Some(hook.clone()),
             TaggedMessage::unassociated(Message::user(prompt)),

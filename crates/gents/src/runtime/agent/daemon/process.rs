@@ -10,7 +10,6 @@ use super::{
     RequestInterruptionSource,
 };
 use crate::runtime::agent::worker_capacity::RequestGuard;
-use gents_loop::provider::ProviderModel;
 use gents_observe::observe::runtime_trace::record_current_failure_class;
 use gents_protocol::row::AgentRequest;
 use gents_session::request::lifecycle::RequestLifecycle;
@@ -20,10 +19,7 @@ mod claim;
 mod finish;
 mod sealed;
 
-impl<M> AgentDaemon<M>
-where
-    M: ProviderModel,
-{
+impl AgentDaemon {
     #[cfg(test)]
     pub(in crate::runtime::agent) async fn process_request(
         &mut self,

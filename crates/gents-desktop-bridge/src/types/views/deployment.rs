@@ -204,13 +204,15 @@ pub struct SkillView {
     pub tags: Vec<String>,
 }
 
-/// What a `SKILL.md` file says about a skill: its frontmatter and its body.
+/// What a `SKILL.md` file says about a skill: its frontmatter, its body, and
+/// where it departs from the skill format.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillFileView {
     pub name: Option<String>,
     pub description: Option<String>,
     pub instructions: String,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

@@ -2,6 +2,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
+use gents_loop::provider::DynProviderModel;
+#[cfg(test)]
 use gents_loop::provider::ProviderModel;
 use nuclei::task::JoinError;
 
@@ -128,10 +130,7 @@ pub(crate) async fn verify_request_at_claim_boundary(
     }
 }
 
-pub(super) struct AgentDaemon<M>
-where
-    M: ProviderModel,
-{
+pub(super) struct AgentDaemon {
     node: Arc<defra_node::Node>,
     backend_health: Option<gents_inference::backends::health::BackendHealthMap>,
     agent_config: Arc<ResolvedAgent>,
@@ -140,7 +139,7 @@ where
     replay_issuer: Option<gents_loop::claude_messages_body::ReplayIssuer>,
     account_hops: u32,
     compaction_provider_family: Option<String>,
-    model: Arc<M>,
+    model: Arc<dyn DynProviderModel>,
     preamble: String,
     loop_tools: Arc<Vec<Box<dyn gents_loop::tool::ToolDyn>>>,
     prompt_builder: LayeredPromptBuilder,
@@ -231,15 +230,12 @@ fn managed_agent_access(
     )
 }
 
-pub(super) struct AgentDaemonInit<M>
-where
-    M: ProviderModel,
-{
+pub(super) struct AgentDaemonInit {
     pub(super) node: Arc<defra_node::Node>,
     pub(super) agent_config: Arc<ResolvedAgent>,
     pub(super) tool_config: Arc<gents_tools::surface::AgentToolSurfaceConfig>,
     pub(super) provider_family: Option<String>,
-    pub(super) model: Arc<M>,
+    pub(super) model: Arc<dyn DynProviderModel>,
     pub(super) preamble: String,
     pub(super) loop_tools: Arc<Vec<Box<dyn gents_loop::tool::ToolDyn>>>,
     pub(super) prompt_builder: LayeredPromptBuilder,
@@ -256,15 +252,15 @@ where
 }
 
 #[cfg(test)]
-impl<M> AgentDaemonInit<M>
-where
-    M: ProviderModel,
-{
-    pub(super) fn for_test(
+impl AgentDaemonInit {
+    pub(super) fn for_test<M>(
         node: &Arc<defra_node::Node>,
         agent_config: Arc<ResolvedAgent>,
         model: M,
-    ) -> Self {
+    ) -> Self
+    where
+        M: ProviderModel,
+    {
         let prompt_builder = LayeredPromptBuilder::for_agent(
             &agent_config.system_prompt,
             &agent_config.agent_did,

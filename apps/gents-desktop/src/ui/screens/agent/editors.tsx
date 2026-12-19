@@ -361,7 +361,10 @@ export function MarkdownRow({
   empty: string;
   rows?: number;
   /** a local file whose text the caller takes in, of the `accept` types */
-  importFile?: { accept: string; onLoad: (text: string) => Promise<void> | void };
+  importFile?: {
+    accept: string;
+    onLoad: (text: string, fileName: string) => Promise<void> | void;
+  };
   clearable?: boolean;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
@@ -389,9 +392,9 @@ export function MarkdownRow({
             <ImportTextButton
               label={label}
               accept={importFile.accept}
-              onLoad={async (text) => {
+              onLoad={async (text, fileName) => {
                 setImportError(null);
-                await importFile.onLoad(text);
+                await importFile.onLoad(text, fileName);
               }}
               onError={setImportError}
             />
@@ -490,7 +493,7 @@ export function ImportTextButton({
 }: {
   label: ReactNode;
   accept: string;
-  onLoad: (text: string) => Promise<void> | void;
+  onLoad: (text: string, fileName: string) => Promise<void> | void;
   onError: (message: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -516,7 +519,7 @@ export function ImportTextButton({
           e.currentTarget.value = "";
           if (!file) return;
           try {
-            await onLoad(await readText(file));
+            await onLoad(await readText(file), file.name);
           } catch (failure) {
             onError(`Could not import ${file.name}: ${errorText(failure)}`);
           }

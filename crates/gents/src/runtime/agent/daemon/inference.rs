@@ -220,10 +220,7 @@ where
     Box::pin(branch())
 }
 
-impl<M> AgentDaemon<M>
-where
-    M: gents_loop::provider::ProviderModel,
-{
+impl AgentDaemon {
     pub(super) async fn run_inference(
         &mut self,
         lifecycle: &mut gents_session::request::lifecycle::RequestLifecycle,
@@ -449,14 +446,16 @@ where
                                 }
                                 Err(anyhow!("request interrupted during inference"))
                             }
-                            stream = std::future::ready(Box::pin(crate::runtime::agent::loop_stream::run_loop_stream(
-                                model,
-                                Some(hook),
-                                loop_prompt,
-                                loop_history,
-                                loop_tools,
-                                loop_config,
-                            ))) => Ok(stream)
+                            stream = std::future::ready(Box::pin(
+                                crate::runtime::agent::loop_stream::run_loop_stream_dyn(
+                                    model,
+                                    Some(hook),
+                                    loop_prompt,
+                                    loop_history,
+                                    loop_tools,
+                                    loop_config,
+                                ),
+                            )) => Ok(stream)
                         }
                     }
                 .await?;

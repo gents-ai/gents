@@ -5,13 +5,9 @@ use anyhow::Result;
 
 use super::{auxiliary_tasks, AgentDaemon, AgentDaemonInit};
 use gents_inference::compaction::{ProviderReductionEngine, ReductionEngine, ReductionOptions};
-use gents_loop::provider::ProviderModel;
 
-impl<M> AgentDaemon<M>
-where
-    M: ProviderModel,
-{
-    pub(in crate::runtime::agent) fn new(init: AgentDaemonInit<M>) -> Result<Self> {
+impl AgentDaemon {
+    pub(in crate::runtime::agent) fn new(init: AgentDaemonInit) -> Result<Self> {
         let AgentDaemonInit {
             node,
             agent_config,
