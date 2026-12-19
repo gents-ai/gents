@@ -123,9 +123,38 @@ pub async fn freeze(
     freeze_with_archives(access, request, isolation, gents_core_packs::archives()).await
 }
 
+/// Freeze `request` against an already-loaded and validated `definition`
+/// snapshot so caller validation and freeze cannot observe different versions.
+pub async fn freeze_with_definition(
+    access: &ConfigAccess,
+    request: &RunRequest,
+    definition: EvalDefinition,
+    isolation: Isolation,
+) -> Result<FrozenRun> {
+    freeze_definition_with_archives(
+        access,
+        request,
+        definition,
+        isolation,
+        gents_core_packs::archives(),
+    )
+    .await
+}
+
 pub(crate) async fn freeze_with_archives(
     access: &ConfigAccess,
     request: &RunRequest,
+    isolation: Isolation,
+    archives: gents::core_packs::Archives<'_>,
+) -> Result<FrozenRun> {
+    let definition = load_definition(access, &request.owner, &request.definition_id).await?;
+    freeze_definition_with_archives(access, request, definition, isolation, archives).await
+}
+
+async fn freeze_definition_with_archives(
+    access: &ConfigAccess,
+    request: &RunRequest,
+    definition: EvalDefinition,
     isolation: Isolation,
     archives: gents::core_packs::Archives<'_>,
 ) -> Result<FrozenRun> {
@@ -133,7 +162,18 @@ pub(crate) async fn freeze_with_archives(
     validate_evaluator(&request.evaluator_did)?;
     validate_cell_identity(request)?;
     validate_seed_range(request)?;
-    let definition = load_definition(access, &request.owner, &request.definition_id).await?;
+    if definition.definition_id != request.definition_id {
+        return Err(refused(format!(
+            "definition snapshot {:?} does not match requested {:?}",
+            definition.definition_id, request.definition_id
+        )));
+    }
+    definition.validate().map_err(|error| {
+        refused(format!(
+            "eval definition {:?}: {error:#}",
+            definition.definition_id
+        ))
+    })?;
     validate_core_packs(&definition, archives)?;
     validate_harness(&definition)?;
     let case_ids = select_cases(request, &definition)?;

@@ -4,6 +4,7 @@ pub mod account_recovery;
 mod agent_identity;
 pub mod client_access;
 pub mod enrollment;
+pub mod eval;
 pub mod explorer;
 pub mod file_inventory;
 pub mod fleet;

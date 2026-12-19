@@ -17,9 +17,9 @@ use gents_documents::{
     read_desired_state_record_in_txn, DesiredStateApplyDocument, DesiredStateApplyPlan,
 };
 use gents_documents::{
-    Agent, AgentContext, AgentTargetDocument, AgentTools, BackendAuth, BashTools, BuiltInTools,
+    Agent, AgentContext, AgentTargetDocument, BackendAuth, BashTools, BuiltInTools,
     DatastoreToolSurfaceDocument, DatastoreTools, FileTools, HostTools, InferenceBackend,
-    InferenceExecution, InferenceSampling, SurfaceToolDecl, Tools,
+    InferenceExecution, InferenceSampling, Tools,
 };
 use gents_pack::pack::core_packs::StarterBundle;
 use gents_session::command_policy::CommandExecutionMode;
@@ -119,8 +119,6 @@ Work like a strong command-line operator:
 You have write-capable local tools. When the user asks you to make a change, you may edit files and use write-capable shell actions deliberately. Read the relevant state first, make the smallest effective change, and report the concrete outcome.
 
 For long-running commands such as builds, test suites, installs, servers, and log tails, prefer `process` (`argv: ["spawn", "bash"]`, `options: {"arguments": {...}}`) instead of shell backgrounding with "&". Use `process` verbs `list`, `read`, `wait`, or `cancel` to inspect, finish, or stop backgrounded work."#;
-
-const ENGINEER_TARGET_ID: &str = "engineer";
 
 const YOLO_WARNING: &str = "\
 WARNING: --yolo bootstraps UNRESTRICTED tools. The agent can run any command\n\
@@ -1797,6 +1795,26 @@ pub fn default_agent_documents(
     ids: &DefaultAgentIds<'_>,
     pinned_tool_root: Option<PathBuf>,
 ) -> DefaultAgentDocuments {
+    if args.engineer && tool_package == ToolPackageArg::Write {
+        let defaults =
+            gents_tools::builtin::self_config::engineer_defaults::default_engineer_documents_with_options(
+                ids.node_did,
+                ids.agent_did,
+                ids.tools_id,
+                ids.context_id,
+                pinned_tool_root,
+                !args.disable_defra_query,
+                args.defra_query_collections.clone(),
+            );
+        return DefaultAgentDocuments {
+            tools: defaults.tools,
+            context: defaults.context,
+            display_name: defaults.display_name,
+            description: Some(defaults.description),
+            tags: defaults.tags,
+            engineer: Some((defaults.surface, defaults.own_target)),
+        };
+    }
     let mut tools = tools_for_package(
         ids.node_did,
         ids.tools_id,
@@ -1811,7 +1829,7 @@ pub fn default_agent_documents(
     );
     tools.self_config = Some(engineer_self_config());
     let engineer = args.engineer.then(|| {
-        engineer_tools(
+        gents_tools::builtin::self_config::engineer_defaults::engineer_tools(
             &mut tools,
             ids.node_did,
             ids.agent_did,
@@ -1819,7 +1837,7 @@ pub fn default_agent_documents(
         )
     });
     let display_name = if args.engineer {
-        "The Engineer"
+        gents_tools::builtin::self_config::engineer_defaults::ENGINEER_DISPLAY_NAME
     } else {
         "Default"
     };
@@ -1844,7 +1862,7 @@ pub fn default_agent_documents(
         context,
         display_name: display_name.to_owned(),
         description: args.engineer.then(|| {
-            "Builds what you need on this node: apps, automations and teams of agents.".to_owned()
+            gents_tools::builtin::self_config::engineer_defaults::ENGINEER_DESCRIPTION.to_owned()
         }),
         tags: if args.engineer {
             vec![gents_tools::builtin::self_config::ENGINEER_AGENT_TAG.to_string()]
@@ -1959,69 +1977,11 @@ fn tools_for_package(
 }
 
 pub fn wide_open_tools_document(node_did: &str) -> Tools {
-    Tools {
-        tools_id: wide_open_tools_id_for_node(node_did),
-        node_did: node_did.to_string(),
-        display_name: Some("Database queries and context budget".to_string()),
-        built_ins: Some(BuiltInTools {
-            enable_context_budget: Some(true),
-            ..Default::default()
-        }),
-        datastore: Some(DatastoreTools {
-            enable_defra_query: Some(true),
-            ..Default::default()
-        }),
-        ..Default::default()
-    }
-}
-
-fn engineer_tools(
-    tools: &mut Tools,
-    node_did: &str,
-    agent_did: &str,
-    enable_defra_query: bool,
-) -> (DatastoreToolSurfaceDocument, AgentTargetDocument) {
-    let surface_id = "engineer-mailbox".to_string();
-    let own_target = AgentTargetDocument {
-        target_id: ENGINEER_TARGET_ID.to_string(),
-        node_did: node_did.to_string(),
-        target_node_did: node_did.to_string(),
-        agent_did: agent_did.to_string(),
-        name: ENGINEER_TARGET_ID.to_string(),
-        description: Some(
-            "Spawn an Engineer subagent in its own session for a focused standalone subtask (research, plugin, page, verification) and return its result."
-                .to_string(),
-        ),
-        tags: Vec::new(),
-    };
-    tools.agents = Some(AgentTools {
-        target_ids: vec![own_target.target_id.clone()],
-        enabled: Some(true),
-    });
-    let built_ins = tools.built_ins.get_or_insert_with(Default::default);
-    built_ins.enable_session_history_tool = Some(true);
-    built_ins.enable_schema_tool = Some(true);
-    built_ins.enable_p2p_tool = Some(true);
-    built_ins.enable_p2p_mutations = Some(true);
-    let datastore = tools.datastore.get_or_insert_with(Default::default);
-    datastore.enable_defra_query = Some(enable_defra_query);
-    datastore.datastore_tool_surface_ids = Some(vec![surface_id.clone()]);
-    let surface = DatastoreToolSurfaceDocument {
-        surface_id,
-        node_did: node_did.to_string(),
-        display_name: Some("Engineer escalations".to_string()),
-        enabled: true,
-        entries: Some(vec![SurfaceToolDecl::Create(
-            gents_documents::mailbox_write_decl::canonical_mailbox_write_decl(),
-        )]),
-        created_at: None,
-        tags: Vec::new(),
-    };
-    (surface, own_target)
+    gents_tools::builtin::self_config::engineer_defaults::wide_open_tools_document(node_did)
 }
 
 fn wide_open_tools_id_for_node(node_did: &str) -> String {
-    format!("{node_did}:wide-open")
+    gents_tools::builtin::self_config::engineer_defaults::wide_open_tools_id_for_node(node_did)
 }
 
 fn backend_auth_for_init(backend: &ResolvedBackendConfig) -> Result<BackendAuth> {
@@ -2340,7 +2300,12 @@ mod tests {
                 "package {package:?} must resolve enable_memory_tool=true"
             );
             let (mailbox_surface, own_target) =
-                engineer_tools(&mut tools, "did:key:node", "did:key:agent", false);
+                gents_tools::builtin::self_config::engineer_defaults::engineer_tools(
+                    &mut tools,
+                    "did:key:node",
+                    "did:key:agent",
+                    false,
+                );
             assert_eq!(
                 tools.built_ins.as_ref().and_then(|b| b.enable_memory_tool),
                 None,

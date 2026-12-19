@@ -5791,6 +5791,7 @@ dependencies = [
  "gents",
  "gents-automation",
  "gents-documents",
+ "gents-eval",
  "gents-host",
  "gents-inference",
  "gents-lean-contract",

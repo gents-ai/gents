@@ -35,7 +35,7 @@ where
         .transpose()
 }
 
-pub(crate) async fn load_definition(
+pub async fn load_definition(
     access: &ConfigAccess,
     owner: &str,
     definition_id: &str,
@@ -53,7 +53,7 @@ pub(crate) async fn load_definition(
     Ok(definition)
 }
 
-pub(crate) fn definition_ref(definition: &EvalDefinition) -> Result<DefinitionRef> {
+pub fn definition_ref(definition: &EvalDefinition) -> Result<DefinitionRef> {
     Ok(DefinitionRef {
         definition_id: definition.definition_id.clone(),
         comparability_version: definition.comparability_version,

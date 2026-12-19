@@ -17,6 +17,26 @@ pub const MAX_PAGE_SOURCE_BYTES: usize = 1024 * 1024;
 /// manifest declares them one by one.
 pub const PAGE_AREAS: &[&str] = &["nav", "plugin.pages"];
 
+pub const PAGE_CAPABILITY_EVAL: &str = "eval";
+
+pub const PAGE_CAPABILITIES: &[&str] = &[PAGE_CAPABILITY_EVAL];
+
+pub fn validate_page_capabilities(what: &str, name: &str, capabilities: &[String]) -> Result<()> {
+    let mut seen = BTreeSet::new();
+    for capability in capabilities {
+        anyhow::ensure!(
+            PAGE_CAPABILITIES.contains(&capability.as_str()),
+            "{what} {name:?} declares unknown capability {capability:?}; supported capabilities are {:?}",
+            PAGE_CAPABILITIES
+        );
+        anyhow::ensure!(
+            seen.insert(capability.as_str()),
+            "{what} {name:?} declares capability {capability:?} twice"
+        );
+    }
+    Ok(())
+}
+
 /// `[a-z][a-z0-9_]*`: the shape of a pack, plugin, page and datastore tool
 /// name, each of which lands in a path or an identifier.
 pub fn is_snake_case_name(name: &str) -> bool {
@@ -143,6 +163,14 @@ pub struct PageDocument {
     #[schemars(schema_with = "data_schema")]
     pub data: Option<Vec<UxDataSurface>>,
     #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
+    pub capabilities: Vec<String>,
+    #[serde(
         default = "super::serde_helpers::default_enabled",
         deserialize_with = "super::serde_helpers::deserialize_enabled",
         skip_serializing_if = "super::serde_helpers::is_enabled"
@@ -229,6 +257,10 @@ impl PageDocument {
         self.data.as_deref().unwrap_or_default()
     }
 
+    pub fn has_capability(&self, capability: &str) -> bool {
+        self.capabilities.iter().any(|entry| entry == capability)
+    }
+
     /// The id, size and data-grant rules. The grant rules are the ones a
     /// pack page's manifest satisfies ([`validate_ux_data`]), so both doors
     /// admit the same declarations.
@@ -255,7 +287,8 @@ impl PageDocument {
             !self.module.trim().is_empty(),
             "page {id:?} needs a module: one ES module whose default export is {{id, name, register}}"
         );
-        validate_ux_data("page", id, self.data())
+        validate_ux_data("page", id, self.data())?;
+        validate_page_capabilities("page", id, &self.capabilities)
     }
 }
 
@@ -347,5 +380,25 @@ mod tests {
             assert!(error.contains(expected), "{field}: {error}");
             assert!(!error.contains("ux plugin"), "{error}");
         }
+    }
+
+    #[test]
+    fn page_capabilities_validate_closed_vocabulary_and_uniqueness() {
+        let base = json!({"page_id":"bench","node_did":"did:key:n","module":"export default {}"});
+        let mut with_eval = base.clone();
+        with_eval["capabilities"] = json!(["eval"]);
+        let parsed = page(with_eval);
+        parsed.validate().unwrap();
+        assert!(parsed.has_capability(PAGE_CAPABILITY_EVAL));
+
+        let mut unknown = base.clone();
+        unknown["capabilities"] = json!(["shell"]);
+        let err = format!("{:#}", page(unknown).validate().unwrap_err());
+        assert!(err.contains("unknown capability"), "{err}");
+
+        let mut duplicate = base;
+        duplicate["capabilities"] = json!(["eval", "eval"]);
+        let err = format!("{:#}", page(duplicate).validate().unwrap_err());
+        assert!(err.contains("twice"), "{err}");
     }
 }

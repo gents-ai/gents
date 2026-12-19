@@ -153,12 +153,34 @@ pub struct EligibilityContext {
 impl EligibilityContext {
     /// Reads pack metadata and declared pack SDLs from a materialized subject pack directory.
     pub fn from_pack_dir(pack_dir: &Path, tools_unrestricted_bash: bool) -> Self {
+        Self::from_reader(tools_unrestricted_bash, |relative| {
+            std::fs::read(pack_dir.join(relative)).map_err(|err| err.to_string())
+        })
+    }
+
+    /// Reads pack metadata and declared pack SDLs from in-memory subject pack files.
+    pub fn from_subject_files(
+        files: &std::collections::BTreeMap<String, Vec<u8>>,
+        tools_unrestricted_bash: bool,
+    ) -> Self {
+        Self::from_reader(tools_unrestricted_bash, |relative| {
+            let key = relative.strip_prefix("./").unwrap_or(relative);
+            files
+                .get(key)
+                .cloned()
+                .ok_or_else(|| format!("missing subject file {key:?}"))
+        })
+    }
+
+    fn from_reader<F>(tools_unrestricted_bash: bool, read_file: F) -> Self
+    where
+        F: Fn(&str) -> Result<Vec<u8>, String>,
+    {
         let mut ctx = Self {
             tools_unrestricted_bash,
             ..Self::default()
         };
-        let manifest_path = pack_dir.join("manifest.json");
-        let bytes = match std::fs::read(&manifest_path) {
+        let bytes = match read_file("manifest.json") {
             Ok(bytes) => bytes,
             Err(err) => {
                 ctx.subject_tenant_ceiling_blockers
@@ -176,16 +198,16 @@ impl EligibilityContext {
         };
         ctx.subject_pack_has_plugins = !manifest.metadata.plugins.is_empty();
         for relative in &manifest.schemas {
-            if let Ok(sdl) = std::fs::read_to_string(pack_dir.join(relative)) {
-                ctx.pack_schemas.push(sdl);
+            if let Ok(raw) = read_file(relative) {
+                if let Ok(sdl) = String::from_utf8(raw) {
+                    ctx.pack_schemas.push(sdl);
+                }
             }
         }
         if let Some(config_path) = manifest.config.as_deref() {
-            match std::fs::read(pack_dir.join(config_path))
-                .map_err(|err| err.to_string())
-                .and_then(|config_bytes| {
-                    serde_json::from_slice::<Value>(&config_bytes).map_err(|err| err.to_string())
-                }) {
+            match read_file(config_path).and_then(|config_bytes| {
+                serde_json::from_slice::<Value>(&config_bytes).map_err(|err| err.to_string())
+            }) {
                 Ok(config) => {
                     ctx.subject_agent_count = config
                         .get("agents")

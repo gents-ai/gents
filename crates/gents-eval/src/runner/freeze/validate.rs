@@ -31,7 +31,7 @@ pub(super) fn validate_evaluator(evaluator_did: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn directory_name(kind: &str, value: &str) -> Result<()> {
+pub fn directory_name(kind: &str, value: &str) -> Result<()> {
     let mut components = Path::new(value).components();
     let one_normal = matches!(components.next(), Some(std::path::Component::Normal(_)))
         && components.next().is_none();

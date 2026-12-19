@@ -8,9 +8,8 @@ use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
 
 pub(crate) use gents_client_ops::init::{
-    default_agent_documents, default_engineer_init, lock_init_store, wide_open_tools_document,
-    write_identity_only_home_metadata, DefaultAgentDocuments, DefaultAgentIds,
-    IdentityOnlyHomeOptions, IdentityOnlyHomeSummary,
+    lock_init_store, write_identity_only_home_metadata, IdentityOnlyHomeOptions,
+    IdentityOnlyHomeSummary,
 };
 
 pub(crate) mod default_packs {

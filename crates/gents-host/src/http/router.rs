@@ -62,6 +62,7 @@ pub struct RuntimeHttpState {
     /// holds it too has started.
     pub node_identity: Option<Arc<dyn gents_store::identity::NodeIdentity>>,
     pub pack_watch_slots: Arc<nuclei::sync::Semaphore>,
+    pub eval_supervisor: Arc<crate::eval_supervisor::EvalRunSupervisor>,
 }
 
 impl RuntimeHttpState {
@@ -203,6 +204,11 @@ pub fn runtime_contract_router(
     } = activation;
     let operator_did = node_did.clone();
     let graphql_for_mcp = graphql.clone();
+    let eval_runs_dir = home.as_deref().map(|dir| {
+        std::path::PathBuf::from(dir)
+            .join(gents_store::local::home::EVAL_DIR_NAME)
+            .join("runs")
+    });
     let state = RuntimeHttpState {
         client_access_decisions: Arc::new(nuclei::sync::Mutex::new(())),
         p2p_graphql,
@@ -230,6 +236,9 @@ pub fn runtime_contract_router(
         document_acp,
         node_identity,
         pack_watch_slots: Arc::new(nuclei::sync::Semaphore::new(pack_watch_limit as usize)),
+        eval_supervisor: Arc::new(crate::eval_supervisor::EvalRunSupervisor::new(
+            eval_runs_dir,
+        )),
     };
 
     let operator_routes = Router::new()
@@ -319,6 +328,42 @@ pub fn runtime_contract_router(
         .route(
             gents_protocol::file_inventory::FILE_INVENTORY_OPERATOR_PATH,
             post(crate::http::file_inventory::operator_inventory_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_CATALOG_PATH,
+            get(crate::http::eval::catalog_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_CASE_DETAIL_PATH,
+            get(crate::http::eval::case_detail_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_LAUNCH_PATH,
+            post(crate::http::eval::launch_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_LAUNCH_BATCH_PATH,
+            post(crate::http::eval::launch_batch_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_CANCEL_PATH,
+            post(crate::http::eval::cancel_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_RUNS_PATH,
+            get(crate::http::eval::runs_list_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_RUN_DETAIL_PATH,
+            get(crate::http::eval::run_detail_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_RUN_STREAM_PATH,
+            get(crate::http::eval::run_stream_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_TRIAL_DETAIL_PATH,
+            get(crate::http::eval::trial_detail_handler),
         )
         .merge(operator_routes);
 
