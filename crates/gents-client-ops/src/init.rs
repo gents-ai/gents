@@ -267,7 +267,7 @@ pub async fn init_home_with_core_packs(
         );
     };
     let home_dir = resolve_home_dir(args.home.as_deref());
-    let client_identity = InitClientIdentity::choose(&home_dir, args.desktop_home.clone())?;
+    let client_identity = InitClientIdentity::choose(&home_dir, args.desktop_home.clone(), entry)?;
     let tool_package = resolve_initial_tool_package(&args)?;
     validate_init_tool_flags(&args, tool_package)?;
     let requested_acp = admit_document_acp(
@@ -992,16 +992,22 @@ pub struct IdentityOnlyHomeOptions<'a> {
     pub registry: Option<String>,
 }
 
-/// The CLI client identity `init` sets a home up with: `--desktop-home`'s
-/// `cli` folder, recorded in the home so every later command given that home
-/// signs with it; else what the home already records, else the default.
+/// The client identity `init` sets a home up with: for desktop onboarding,
+/// `--desktop-home` itself (so Desktop is the Node's owner and native admin,
+/// and CLI commands targeting this home share that same User DID through
+/// `cli_identity_paths`); for CLI `init --desktop-home`, its `cli` folder;
+/// else what the home already records, else the default CLI folder.
 struct InitClientIdentity {
     paths: gents_store::client_journal::paths::DesktopPaths,
     recorded: Option<String>,
 }
 
 impl InitClientIdentity {
-    fn choose(home: &Path, desktop_home: Option<PathBuf>) -> Result<Self> {
+    fn choose(
+        home: &Path,
+        desktop_home: Option<PathBuf>,
+        entry: default_packs::InitEntryPoint,
+    ) -> Result<Self> {
         let recorded = gents_store::local::home::recorded_client_identity(home);
         let Some(desktop_home) = desktop_home else {
             return Ok(Self {
@@ -1009,9 +1015,14 @@ impl InitClientIdentity {
                 recorded: recorded.map(|path| path.to_string_lossy().into_owned()),
             });
         };
-        let paths =
-            gents_store::client_journal::paths::DesktopPaths::from_root(absolutize(desktop_home)?)
-                .cli_client();
+        let desktop =
+            gents_store::client_journal::paths::DesktopPaths::from_root(absolutize(desktop_home)?);
+        let paths = match entry {
+            default_packs::InitEntryPoint::Desktop => desktop,
+            default_packs::InitEntryPoint::Cli | default_packs::InitEntryPoint::Start => {
+                desktop.cli_client()
+            }
+        };
         if let Some(recorded) = recorded.filter(|recorded| recorded != paths.root()) {
             anyhow::bail!(
                 "{} is administered by the client identity in {}, not {}; pass the --desktop-home it was set up with, or none. Nothing was changed.",

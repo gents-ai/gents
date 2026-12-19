@@ -603,12 +603,16 @@ async fn desktop_first_run_without_inference_sets_up_the_engineer() -> Result<()
         user_home.join("selected-desktop"),
     );
     anyhow::ensure!(
-        desktop.cli_client().identity_key_path().is_file(),
+        desktop.identity_key_path().is_file(),
         "the selected desktop root has no administrator key"
     );
     anyhow::ensure!(
-        stored.client_identity.as_deref().map(Path::new) == Some(desktop.cli_client().root()),
-        "the home does not record the client identity that administers it: {:?}",
+        !desktop.cli_client().identity_key_path().exists(),
+        "desktop first-run must not split into a separate cli principal"
+    );
+    anyhow::ensure!(
+        stored.client_identity.as_deref().map(Path::new) == Some(desktop.root()),
+        "the home does not record the desktop client identity that administers it: {:?}",
         stored.client_identity
     );
     let fallback = if cfg!(target_os = "macos") {
@@ -707,11 +711,11 @@ async fn desktop_first_run_in_fixture_home() -> Result<()> {
     let user = gents_service::home_state::client_identity_for(&home).await?;
     let desktop_user =
         gents_store::client_journal::principal_identity::PrincipalIdentity::load_existing(
-            &selected.cli_client(),
+            &selected,
         )?;
     anyhow::ensure!(
         desktop_user.did() == user.did(),
-        "the status signer differs from the provisioned administrator"
+        "the desktop principal differs from the provisioned administrator"
     );
     let access = gents_store::config_client::ConfigAccess::Graphql(
         gents_store::config_client::GraphqlEndpoint::as_principal(graphql, user.did())

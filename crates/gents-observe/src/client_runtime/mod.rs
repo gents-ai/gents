@@ -182,6 +182,41 @@ pub async fn hosted_status_signer(
     desktop: &DesktopPaths,
     running: Option<gents_store::config_client::ClientSigningCapability>,
 ) -> Option<gents_store::config_client::ClientSigningCapability> {
+    hosted_status_signer_for_home(None, desktop, running).await
+}
+
+pub async fn hosted_status_signer_for_home(
+    node_home: Option<&Path>,
+    desktop: &DesktopPaths,
+    running: Option<gents_store::config_client::ClientSigningCapability>,
+) -> Option<gents_store::config_client::ClientSigningCapability> {
+    if let Some(home) = node_home.map(Path::to_path_buf) {
+        let desktop_root = desktop.root().to_path_buf();
+        let recorded = nuclei::task::spawn_blocking(move || {
+            let recorded = gents_store::local::home::recorded_client_identity(&home)?;
+            let same_as_desktop = recorded == desktop_root
+                || std::fs::canonicalize(&recorded)
+                    .ok()
+                    .zip(std::fs::canonicalize(&desktop_root).ok())
+                    .is_some_and(|(a, b)| a == b);
+            Some((recorded, same_as_desktop))
+        })
+        .join()
+        .await
+        .ok()
+        .flatten();
+        if let Some((recorded, same_as_desktop)) = recorded {
+            if same_as_desktop {
+                if let Some(running) = running.as_ref() {
+                    return Some(running.clone());
+                }
+            }
+            if let Some(administrator) = load_status_signer(DesktopPaths::from_root(recorded)).await
+            {
+                return Some(administrator);
+            }
+        }
+    }
     if let Some(administrator) = load_status_signer(desktop.cli_client()).await {
         return Some(administrator);
     }

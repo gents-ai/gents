@@ -37,7 +37,12 @@ pub(super) async fn user_status_signer(state: &DesktopAppState) -> Option<Client
     use gents_store::identity::NodeIdentity as _;
     let running = crate::state::current_core(state)
         .and_then(|core| core.node_identity().client_signing_capability().ok());
-    gents_observe::client_runtime::hosted_status_signer(&state.policy.desktop_paths, running).await
+    gents_observe::client_runtime::hosted_status_signer_for_home(
+        state.policy.node_home.as_deref(),
+        &state.policy.desktop_paths,
+        running,
+    )
+    .await
 }
 
 pub(super) fn status_unreadable_error(cause: &HostedRuntimeStatusError) -> BridgeError {

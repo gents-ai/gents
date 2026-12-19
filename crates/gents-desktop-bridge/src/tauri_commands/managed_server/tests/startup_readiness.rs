@@ -303,6 +303,39 @@ async fn managed_readiness_after_desktop_enrollment_reads_the_private_status() {
     assert!(validate_ready_runtime(&unauthorized, &authority, &home).is_err());
 }
 
+#[tokio::test]
+async fn desktop_owned_home_uses_desktop_principal_for_status_even_with_stale_cli_key() {
+    use gents_store::client_journal::paths::DesktopPaths;
+    use gents_store::client_journal::principal_identity::PrincipalIdentity;
+
+    let (temp, state) = orchestration_state();
+    let home = temp.path().join("agent");
+    std::fs::create_dir_all(&home).unwrap();
+    let desktop: DesktopPaths = state.policy.desktop_paths.clone();
+    desktop.ensure_root_dirs().await.unwrap();
+    let stale_cli = desktop.cli_client();
+    stale_cli.ensure_root_dirs().await.unwrap();
+    let stale = PrincipalIdentity::load_or_create(&stale_cli).await.unwrap();
+    let owner = PrincipalIdentity::load_or_create(&desktop).await.unwrap();
+    assert_ne!(stale.did(), owner.did());
+
+    std::fs::write(
+        home.join("init.json"),
+        serde_json::json!({
+            "node_name": "Mandrake",
+            "node_did": "did:key:z6MkNode",
+            "client_identity": desktop.root(),
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let signer = user_status_signer(&state)
+        .await
+        .expect("recorded desktop identity signs private status");
+    assert_eq!(signer.did(), owner.did());
+}
+
 fn signed_public(
     public: serde_json::Value,
     key_path: &std::path::Path,
