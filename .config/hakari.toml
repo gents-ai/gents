@@ -24,25 +24,32 @@ third-party = [
     { name = "net", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf" },
     { name = "p2p", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf" },
     { name = "pinc-crypto" },
-    { name = "afterburner", git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" },
-    { name = "afterburner-wasi", git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" },
     { name = "cranelift-bitset" },
+    { name = "gimli" },
+    { name = "object" },
     { name = "pulley-interpreter" },
     { name = "wasm-encoder" },
     { name = "wasmparser" },
+    { name = "wasmtime" },
     { name = "wasmtime-environ" },
     { name = "wasmtime-internal-core" },
     { name = "oxc_data_structures" },
 ]
 
-# The Vera crates behind the opt-in `vera` feature, and vera-modules, which
-# gents-store's tests also take for the creator Vera seeds genesis policies
-# under. Left in, their feature sets would be unified into every test build.
-# The revision is the DefraDB pin in Cargo.toml.
+# Crates whose dependency subgraphs must not leak into gents-workspace-hack:
+# - Vera crates behind the opt-in `vera` feature (plus vera-modules, used by
+#   gents-store tests for the creator Vera seeds genesis policies under); the
+#   revision is the DefraDB pin in Cargo.toml.
+# - Afterburner (pinned in gents-pack and gents-client-ops), whose ureq
+#   dependency otherwise leaks rustls/ring and rustls-webpki/ring into every
+#   non-afterburner test build.
+# - schemars 0.8 (Tauri build-dependency only; workspace crates use schemars 1).
 [traversal-excludes]
 third-party = [
     { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf" },
     { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf" },
     { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "3a4880b4b285bd5d41294448d3b1a9599b6097f8" },
     { name = "vera-modules", version = "0.2.1" },
+    { name = "afterburner", git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" },
+    { name = "schemars", version = "0.8" },
 ]

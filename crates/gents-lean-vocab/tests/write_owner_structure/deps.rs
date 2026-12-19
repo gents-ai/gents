@@ -122,7 +122,7 @@ const RING_LOCK_CALLERS: &[(&str, usize, &str)] = &[
     ),
 ];
 
-const RUSTLS_CRATES: &[&str] = &["rustls", "futures-rustls", "tokio-rustls"];
+const RUSTLS_CRATES: &[&str] = &["rustls", "rustls-webpki", "futures-rustls", "tokio-rustls"];
 const FORBIDDEN_RUSTLS_FEATURES: &[&str] = &["ring"];
 
 fn lock_packages(lock: &toml::Table) -> &[toml::Value] {
@@ -221,10 +221,7 @@ fn workspace_ring_violations(workspace: &Workspace, root_manifest: &toml::Table)
         workspace.entries(root_manifest, "workspace.dependencies"),
         &mut violations,
     );
-    for (name, (member, manifest)) in &workspace.members {
-        if name == "gents-workspace-hack" {
-            continue;
-        }
+    for (member, manifest) in workspace.members.values() {
         for kind in ["dependencies", "build-dependencies", "dev-dependencies"] {
             check(
                 &format!("{member}/Cargo.toml [{kind}]"),
@@ -342,6 +339,7 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
         [dependencies]
         ring = "0.17"
         futures-rustls = { version = "0.26", features = ["ring"] }
+        rustls-webpki = { version = "0.103", features = ["ring"] }
     "#
     .parse()
     .expect("parse synthetic member manifest");
@@ -353,7 +351,7 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
         )]),
     };
     let violations = workspace_ring_violations(&workspace, &root_manifest);
-    assert_eq!(violations.len(), 2, "{violations:?}");
+    assert_eq!(violations.len(), 3, "{violations:?}");
 }
 
 const DESKTOP_TRANSITIVE_BANNED_CRATES: &[&str] = &[
