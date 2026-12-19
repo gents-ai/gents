@@ -173,7 +173,7 @@ fn tool_definition() -> ToolDefinition {
                 },
                 "sources": {
                     "type": "array",
-                    "items": { "type": "string", "enum": ["claude", "codex", "agy"] }
+                    "items": { "type": "string", "enum": supported_source_names() }
                 },
                 "include_env": { "type": "boolean" },
                 "include_history": { "type": "boolean" },
@@ -192,6 +192,13 @@ fn tool_definition() -> ToolDefinition {
             }
         }),
     }
+}
+
+fn supported_source_names() -> Vec<&'static str> {
+    super::registered_adapters()
+        .iter()
+        .map(|adapter| adapter.source().as_str())
+        .collect()
 }
 
 impl Tool for ExternalImportTool {
@@ -257,5 +264,28 @@ impl Tool for ExternalImportTool {
         };
 
         serde_json::to_string(&value).map_err(|error| ExternalImportError::failed(&error.into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::registered_adapters;
+    use super::tool_definition;
+
+    #[test]
+    fn schema_sources_match_registered_adapters() {
+        let schema = tool_definition().parameters;
+        let offered = schema["properties"]["sources"]["items"]["enum"]
+            .as_array()
+            .expect("sources enum is an array")
+            .iter()
+            .map(|name| name.as_str().expect("source name is a string"))
+            .collect::<Vec<_>>();
+        let registered = registered_adapters()
+            .iter()
+            .map(|adapter| adapter.source().as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(offered, registered);
+        assert!(offered.contains(&"grok"));
     }
 }
