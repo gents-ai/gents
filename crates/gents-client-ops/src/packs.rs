@@ -536,12 +536,11 @@ mod tests {
     #[nuclei::test]
     async fn home_initialized_with_non_default_registry_resolves_packs_through_in_app_routes() {
         use clap::Parser as _;
-        use sha2::Digest as _;
         use std::sync::atomic::Ordering;
 
         let dir = crate::pack::test_support::assets_pack_dir("acme", "demo", "1.0.0");
         let (bytes, _) = gents_pack::pack::archive::pack_dir(dir.path()).unwrap();
-        let digest = format!("{:x}", sha2::Sha256::digest(&bytes));
+        let digest = gents_protocol::digest::sha256_hex(&bytes);
         let (base_url, state) =
             crate::pack::registry::tests::serve_fake_pack("demo", "1.0.0", bytes, digest).await;
 

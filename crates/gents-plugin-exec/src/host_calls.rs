@@ -359,12 +359,11 @@ mod tests {
     #[nuclei::test]
     #[ignore = "set GENTS_SCRIPT_WASM to the script pack's compiled WASM"]
     async fn script_pack_runs_javascript_through_the_wasm_host_bridge() {
-        use sha2::Digest;
         let wasm = std::fs::read(std::env::var_os("GENTS_SCRIPT_WASM").expect("GENTS_SCRIPT_WASM"))
             .unwrap();
         let bytes = gents_pack::plugin::test_fixtures::build_plugin_afb_bytes(&wasm);
         let (home, mut record) = gents_pack::plugin::test_fixtures::installed_echo();
-        let digest = format!("{:x}", sha2::Sha256::digest(&bytes));
+        let digest = gents_protocol::digest::sha256_hex(&bytes);
         gents_pack::plugin::store::store_bytes(home.path(), &digest, &bytes).unwrap();
         record.digest = format!("sha256:{digest}");
         record.declaration.host_imports = vec![gents_pack::pack::HostImport::HostCall];

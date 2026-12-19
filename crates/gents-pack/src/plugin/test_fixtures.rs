@@ -288,7 +288,7 @@ pub fn installed_plugin(
         write_fields: Vec::new(),
     });
     let home = tempfile::tempdir().unwrap();
-    let hex = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&bytes));
+    let hex = gents_protocol::digest::sha256_hex(&bytes);
     store::store_bytes(home.path(), &hex, &bytes).unwrap();
     let record = InstalledPlugin {
         namespace: "team".into(),

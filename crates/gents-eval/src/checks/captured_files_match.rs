@@ -2,7 +2,6 @@ use gents_documents::{EvalCapture, EvalStage};
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::checks::captured_fields_match::{some, Test};
 use crate::checks::{
@@ -180,7 +179,7 @@ impl Expectation {
                 Ok(Assertion::Json { pointer, test })
             }
             (None, Test::Equals(Value::String(text))) => Ok(Assertion::TextEquals {
-                sha256: format!("{:x}", Sha256::digest(text.as_bytes())),
+                sha256: gents_protocol::digest::sha256_hex(text.as_bytes()),
                 text,
             }),
             (None, Test::Equals(other)) => Err(format!(

@@ -17,7 +17,6 @@ use gents_store::identity::NodeIdentity;
 use gents_toolcalls::call::lifecycle::admission_fixture::{
     published_admission_with_owner, PublishedAdmissionOptions,
 };
-use sha2::{Digest as _, Sha256};
 
 mod readers;
 mod turn_chronology;
@@ -259,7 +258,7 @@ async fn generated_projection_cases_use_native_owners_and_scopes() {
         };
         let root = fixture.path.to_str().unwrap().to_owned();
         let image = |bytes: &[u8]| FileImage::File {
-            content_hash: format!("sha256:{:x}", Sha256::digest(bytes)),
+            content_hash: gents_protocol::digest::sha256_digest(bytes),
             data: base64::engine::general_purpose::STANDARD.encode(bytes),
             permissions: FilePermissions {
                 readonly: false,
@@ -482,7 +481,7 @@ async fn retain_fork_fixture_capture(
         path: path.into(),
         before: FileImage::Missing,
         after: FileImage::File {
-            content_hash: format!("sha256:{:x}", Sha256::digest(bytes)),
+            content_hash: gents_protocol::digest::sha256_digest(bytes),
             data: base64::engine::general_purpose::STANDARD.encode(bytes),
             permissions: FilePermissions {
                 readonly: false,

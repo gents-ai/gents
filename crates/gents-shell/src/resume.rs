@@ -82,7 +82,10 @@ impl Reporter {
 }
 
 fn mac(body: &str, token: &str) -> String {
-    format!("{:x}", Sha256::digest(format!("{body}:{token}")))
+    Sha256::digest(format!("{body}:{token}"))
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 #[cfg(test)]

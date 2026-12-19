@@ -315,7 +315,7 @@ pub fn store_bytes(home: &Path, digest_hex: &str, bytes: &[u8]) -> Result<()> {
 }
 
 pub fn content_digest_hex(bytes: &[u8]) -> String {
-    format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(bytes))
+    gents_protocol::digest::sha256_hex(bytes)
 }
 
 impl InstalledPlugin {

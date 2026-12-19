@@ -123,7 +123,7 @@ mod tests {
             namespace: "gents".to_owned(),
             name: "echo".to_owned(),
             version: "0.1.0".to_owned(),
-            digest: format!("sha256:{:x}", <sha2::Sha256 as sha2::Digest>::digest(bytes)),
+            digest: gents_protocol::digest::sha256_digest(bytes),
             language: "rust".to_owned(),
             granted: None,
             instructions: None,

@@ -7,7 +7,6 @@ use gents_protocol::plugin::{
     PluginExecutionReceipt, PluginExecutionVerdict, PluginFilesystemGrant, PluginFilesystemScope,
     PluginHttpGrant,
 };
-use sha2::{Digest, Sha256};
 
 use super::actor_calls;
 use super::data::{self, DataCaller};
@@ -214,7 +213,7 @@ impl PluginResolutionError {
 fn json_digest(value: &serde_json::Value) -> String {
     let canonical = gents_session::workspace::canonical_json_string(value)
         .expect("JSON value has a canonical encoding");
-    format!("sha256:{:x}", Sha256::digest(canonical.as_bytes()))
+    gents_protocol::digest::sha256_digest(canonical.as_bytes())
 }
 
 pub fn initial_receipt(

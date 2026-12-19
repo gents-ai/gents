@@ -243,7 +243,6 @@ async fn bundled_workspace_owned_files_remain_immutable_on_fresh_install_and_upg
 #[test]
 fn export_and_paged_query_preserve_long_values() -> Result<()> {
     use serde_json::json;
-    use sha2::{Digest, Sha256};
 
     let tempdir = tempfile::tempdir()?;
     let home = tempdir.path().join("home");
@@ -366,7 +365,7 @@ fn export_and_paged_query_preserve_long_values() -> Result<()> {
     let bytes = fs::read(output.join("ExportRecord.jsonl"))?;
     let row: Value = serde_json::from_slice(&bytes)?;
     assert_eq!(row["body"], original);
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = gents_protocol::digest::sha256_hex(&bytes);
     assert_eq!(
         fs::read_to_string(output.join("MANIFEST.tsv"))?,
         format!(

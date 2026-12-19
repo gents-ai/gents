@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use super::export::{publish, stage_export};
 
@@ -66,7 +65,7 @@ async fn native_export_keeps_long_fields_and_all_cursor_pages() {
         assert_eq!(row["group"], "keep");
         assert!(row["_docID"].as_str().is_some());
     }
-    let hash = format!("{:x}", Sha256::digest(&bytes));
+    let hash = gents_protocol::digest::sha256_hex(&bytes);
     assert_eq!(
         std::fs::read_to_string(output.path().join("MANIFEST.tsv")).unwrap(),
         format!(

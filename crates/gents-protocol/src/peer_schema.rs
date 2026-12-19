@@ -107,7 +107,6 @@ pub fn replicated_schema_digest(
     expected: &[&str],
     schema: &ReplicatedSchema,
 ) -> Result<String, ReplicatedSchemaDigestError> {
-    use sha2::{Digest, Sha256};
     let names: BTreeSet<_> = expected.iter().copied().collect();
     if names.is_empty() {
         return Err(ReplicatedSchemaDigestError::EmptySelection);
@@ -124,7 +123,7 @@ pub fn replicated_schema_digest(
         "gents-live-replicated-schema-v1",
         [encoded.as_str()],
     );
-    Ok(format!("sha256:{:x}", Sha256::digest(framed)))
+    Ok(crate::digest::sha256_digest(framed))
 }
 
 #[cfg(test)]
