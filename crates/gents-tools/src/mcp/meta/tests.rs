@@ -646,7 +646,9 @@ async fn call_tool_retries_only_when_preflight_annotations_certify_replay_safety
             let calls = Arc::clone(&unannotated_calls_for_fn);
             async move {
                 calls.fetch_add(1, Ordering::SeqCst);
-                anyhow::bail!("connection reset by peer");
+                Err::<gents_protocol::mcp::CallToolResponse, _>(anyhow::anyhow!(
+                    "connection reset by peer"
+                ))
             }
         },
     );
@@ -664,6 +666,100 @@ async fn call_tool_retries_only_when_preflight_annotations_certify_replay_safety
         .expect_err("tool without retry annotations must fail permanently");
     assert!(format!("{error:#}").contains("connection reset"));
     assert_eq!(unannotated_calls.load(Ordering::SeqCst), 1);
+
+    node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn call_tool_end_to_end_fails_closed_for_input_required_and_unsolicited_task() {
+    use gents_loop::tool_call_lifecycle::{FailureClass, ToolOutcome};
+    use gents_protocol::mcp::{
+        CallToolResponse, CreateTaskResult, InputRequiredResult, TaskStatus, TASKS_EXTENSION_ID,
+    };
+
+    let (db, _runtime) = test_node().await;
+    let node = db.node.clone();
+    seed_registry_service(&node, "shared", "127.0.0.1", 9200).await;
+
+    let mut input_requests = serde_json::Map::new();
+    input_requests.insert(
+        "approve".to_owned(),
+        serde_json::json!({ "method": "elicitation/create" }),
+    );
+    let mrtr_pool = crate::mcp::pool::McpPool::new_with_tool_handlers(
+        |_, _| async { Ok(catalog()) },
+        move |_| {
+            let input_requests = input_requests.clone();
+            async move {
+                Ok(CallToolResponse::InputRequired(InputRequiredResult {
+                    result_type: "input_required".to_owned(),
+                    input_requests: Some(input_requests),
+                    request_state: Some("opaque-secret-token".to_owned()),
+                    meta: None,
+                }))
+            }
+        },
+    );
+    let mrtr_err = CallToolTool::new(remote_context(node.clone(), mrtr_pool))
+        .call(
+            CallToolArgs {
+                service_id: "shared".into(),
+                tool_name: "selected".into(),
+                arguments: serde_json::json!({"value": 1}),
+            },
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("input_required must fail closed through CallToolTool");
+    match ToolOutcome::from_dispatch("call_tool", Err(mrtr_err.into_dispatch_error())) {
+        ToolOutcome::Failed { class, text, .. } => {
+            assert_eq!(class, FailureClass::External);
+            assert!(text.contains("mcp_input_required_unsupported"), "{text}");
+            assert!(text.contains("approve"), "{text}");
+            assert!(!text.contains("opaque-secret-token"), "{text}");
+        }
+        other => panic!("expected Failed outcome, got {other:?}"),
+    }
+
+    let task_pool = crate::mcp::pool::McpPool::new_with_tool_handlers(
+        |_, _| async { Ok(catalog()) },
+        |_| async {
+            Ok(CallToolResponse::Task(CreateTaskResult {
+                result_type: "task".to_owned(),
+                task_id: "task-unsolicited-1".to_owned(),
+                status: TaskStatus::Working,
+                status_message: None,
+                created_at: "2026-07-28T10:00:00Z".to_owned(),
+                last_updated_at: "2026-07-28T10:00:00Z".to_owned(),
+                ttl_ms: None,
+                poll_interval_ms: Some(1000),
+                input_requests: None,
+                result: None,
+                error: None,
+                meta: None,
+            }))
+        },
+    );
+    let task_err = CallToolTool::new(remote_context(node.clone(), task_pool))
+        .call(
+            CallToolArgs {
+                service_id: "shared".into(),
+                tool_name: "selected".into(),
+                arguments: serde_json::json!({"value": 1}),
+            },
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("unsolicited task must fail closed through CallToolTool");
+    match ToolOutcome::from_dispatch("call_tool", Err(task_err.into_dispatch_error())) {
+        ToolOutcome::Failed { class, text, .. } => {
+            assert_eq!(class, FailureClass::External);
+            assert!(text.contains("mcp_unsolicited_task"), "{text}");
+            assert!(text.contains("task-unsolicited-1"), "{text}");
+            assert!(text.contains(TASKS_EXTENSION_ID), "{text}");
+        }
+        other => panic!("expected Failed outcome, got {other:?}"),
+    }
 
     node.shutdown().await.unwrap();
 }

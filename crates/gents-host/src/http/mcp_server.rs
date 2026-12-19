@@ -192,6 +192,266 @@ mod tests {
         assert!(read_only.has_tool("query"));
         assert!(!read_only.has_tool("write"));
     }
+
+    #[nuclei::test]
+    async fn mcp_router_enforces_2026_07_28_contract_and_legacy_initialize_fallback() {
+        use gents_protocol::mcp::{
+            JSONRPC_HEADER_MISMATCH_CODE, JSONRPC_METHOD_NOT_FOUND_CODE,
+            JSONRPC_UNSUPPORTED_PROTOCOL_VERSION_CODE, LEGACY_PROTOCOL_VERSION_2025_06_18,
+            LEGACY_PROTOCOL_VERSION_2025_11_25, MCP_METHOD_HEADER, MCP_NAME_HEADER,
+            MCP_PROTOCOL_VERSION_HEADER, PROTOCOL_VERSION,
+        };
+
+        let router = defra_query_mcp_service(
+            GRAPHQL.to_owned(),
+            McpServiceOptions {
+                scope: CollectionScope::all(),
+                write_collections: BTreeSet::new(),
+            },
+        );
+        let (addr, server_task) = gents_store::test_support::spawn_test_router(router).await;
+        let url = format!("http://{addr}/");
+        let client = net::http::Client::builder(gents_store::test_support::test_edge())
+            .build()
+            .expect("http client");
+
+        let init_modern_request: Value = client
+            .post(&url)
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "capabilities": {},
+                    "clientInfo": { "name": "test", "version": "1" }
+                }
+            }))
+            .send()
+            .await
+            .expect("initialize")
+            .json()
+            .await
+            .expect("initialize json");
+        assert_eq!(
+            init_modern_request["result"]["protocolVersion"],
+            LEGACY_PROTOCOL_VERSION_2025_11_25
+        );
+
+        let legacy: Value = client
+            .post(&url)
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": LEGACY_PROTOCOL_VERSION_2025_06_18,
+                    "capabilities": {},
+                    "clientInfo": { "name": "legacy-client", "version": "1" }
+                }
+            }))
+            .send()
+            .await
+            .expect("legacy initialize")
+            .json()
+            .await
+            .expect("legacy json");
+        assert_eq!(
+            legacy["result"]["protocolVersion"],
+            LEGACY_PROTOCOL_VERSION_2025_06_18
+        );
+
+        let missing_meta = client
+            .post(&url)
+            .header(MCP_PROTOCOL_VERSION_HEADER, PROTOCOL_VERSION)
+            .header(MCP_METHOD_HEADER, "server/discover")
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "server/discover",
+                "params": {}
+            }))
+            .send()
+            .await
+            .expect("missing meta");
+        assert_eq!(missing_meta.status().as_u16(), 400);
+        let missing_meta_body: Value = missing_meta.json().await.expect("missing meta json");
+        assert_eq!(missing_meta_body["error"]["code"], -32602);
+
+        let header_mismatch = client
+            .post(&url)
+            .header(MCP_PROTOCOL_VERSION_HEADER, PROTOCOL_VERSION)
+            .header(MCP_METHOD_HEADER, "tools/list")
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "server/discover",
+                "params": {
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                    }
+                }
+            }))
+            .send()
+            .await
+            .expect("header mismatch");
+        assert_eq!(header_mismatch.status().as_u16(), 400);
+        let mismatch_body: Value = header_mismatch.json().await.expect("mismatch json");
+        assert_eq!(mismatch_body["error"]["code"], JSONRPC_HEADER_MISMATCH_CODE);
+
+        let unsupported_version = client
+            .post(&url)
+            .header(MCP_PROTOCOL_VERSION_HEADER, "2099-01-01")
+            .header(MCP_METHOD_HEADER, "server/discover")
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "server/discover",
+                "params": {
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": "2099-01-01",
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                    }
+                }
+            }))
+            .send()
+            .await
+            .expect("unsupported version");
+        assert_eq!(unsupported_version.status().as_u16(), 400);
+        let unsupported_body: Value = unsupported_version.json().await.expect("unsupported json");
+        assert_eq!(
+            unsupported_body["error"]["code"],
+            JSONRPC_UNSUPPORTED_PROTOCOL_VERSION_CODE
+        );
+        assert_eq!(unsupported_body["error"]["data"]["requested"], "2099-01-01");
+
+        let unsupported_without_meta = client
+            .post(&url)
+            .header(MCP_PROTOCOL_VERSION_HEADER, "2099-01-01")
+            .header(MCP_METHOD_HEADER, "server/discover")
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 50,
+                "method": "server/discover",
+                "params": {}
+            }))
+            .send()
+            .await
+            .expect("unsupported version without _meta");
+        assert_eq!(unsupported_without_meta.status().as_u16(), 400);
+        let unsupported_without_meta_body: Value = unsupported_without_meta
+            .json()
+            .await
+            .expect("unsupported without meta json");
+        assert_eq!(
+            unsupported_without_meta_body["error"]["code"],
+            JSONRPC_UNSUPPORTED_PROTOCOL_VERSION_CODE
+        );
+        assert_eq!(
+            unsupported_without_meta_body["error"]["data"]["requested"],
+            "2099-01-01"
+        );
+
+        let unknown_method = client
+            .post(&url)
+            .header(MCP_PROTOCOL_VERSION_HEADER, PROTOCOL_VERSION)
+            .header(MCP_METHOD_HEADER, "unknown/method")
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "unknown/method",
+                "params": {
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                    }
+                }
+            }))
+            .send()
+            .await
+            .expect("unknown method");
+        assert_eq!(unknown_method.status().as_u16(), 404);
+        let unknown_body: Value = unknown_method.json().await.expect("unknown json");
+        assert_eq!(unknown_body["error"]["code"], JSONRPC_METHOD_NOT_FOUND_CODE);
+
+        let bad_tool_name_header = client
+            .post(&url)
+            .header(MCP_PROTOCOL_VERSION_HEADER, PROTOCOL_VERSION)
+            .header(MCP_METHOD_HEADER, "tools/call")
+            .header(MCP_NAME_HEADER, "wrong_tool")
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {
+                    "name": "query",
+                    "arguments": {},
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                    }
+                }
+            }))
+            .send()
+            .await
+            .expect("bad Mcp-Name");
+        assert_eq!(bad_tool_name_header.status().as_u16(), 400);
+        let bad_name_body: Value = bad_tool_name_header.json().await.expect("bad name json");
+        assert_eq!(bad_name_body["error"]["code"], JSONRPC_HEADER_MISMATCH_CODE);
+
+        let discover: Value = client
+            .post(&url)
+            .header(MCP_PROTOCOL_VERSION_HEADER, PROTOCOL_VERSION)
+            .header(MCP_METHOD_HEADER, "server/discover")
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "server/discover",
+                "params": {
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                    }
+                }
+            }))
+            .send()
+            .await
+            .expect("discover")
+            .json()
+            .await
+            .expect("discover json");
+        assert_eq!(discover["result"]["resultType"], "complete");
+        assert!(discover["result"]["supportedVersions"]
+            .as_array()
+            .is_some_and(|versions| versions.iter().any(|v| v == PROTOCOL_VERSION)));
+
+        let listed: Value = client
+            .post(&url)
+            .header(MCP_PROTOCOL_VERSION_HEADER, PROTOCOL_VERSION)
+            .header(MCP_METHOD_HEADER, "tools/list")
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "tools/list",
+                "params": {
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                    }
+                }
+            }))
+            .send()
+            .await
+            .expect("tools/list")
+            .json()
+            .await
+            .expect("tools/list json");
+        assert_eq!(listed["result"]["resultType"], "complete");
+        assert_eq!(listed["result"]["cacheScope"], "private");
+
+        server_task.abort();
+    }
 }
 
 #[cfg(test)]
