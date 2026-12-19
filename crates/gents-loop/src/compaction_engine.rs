@@ -220,6 +220,7 @@ impl ProviderReductionEngineInner {
                 let FileActivity {
                     files_read,
                     files_modified,
+                    commands_run,
                 } = FileActivity::merge(options.prior_file_activity.clone(), stripped_activity);
                 return Ok(ReductionResult {
                     state: ReductionResultState::provider_view_repaired(stripped_messages),
@@ -227,6 +228,7 @@ impl ProviderReductionEngineInner {
                     compacted_token_estimate: stripped_token_estimate,
                     files_read,
                     files_modified,
+                    commands_run,
                 });
             }
 
@@ -259,6 +261,7 @@ impl ProviderReductionEngineInner {
                 let FileActivity {
                     files_read,
                     files_modified,
+                    commands_run,
                 } = FileActivity::merge(options.prior_file_activity.clone(), stripped_activity);
                 return Ok(ReductionResult {
                     state,
@@ -266,6 +269,7 @@ impl ProviderReductionEngineInner {
                     compacted_token_estimate: stripped_token_estimate,
                     files_read,
                     files_modified,
+                    commands_run,
                 });
             }
 
@@ -340,6 +344,7 @@ impl ProviderReductionEngineInner {
             let FileActivity {
                 files_read,
                 files_modified,
+                commands_run,
             } = FileActivity::merge(
                 options.prior_file_activity.clone(),
                 extract_file_activity(&old_messages),
@@ -469,15 +474,17 @@ impl ProviderReductionEngineInner {
                     context_window,
                     configured_output,
                 ));
-                let (step_files_read, step_files_modified) = if consumed == old_messages.len() {
-                    (&files_read[..], &files_modified[..])
-                } else {
-                    (&[][..], &[][..])
-                };
+                let (step_files_read, step_files_modified, step_commands_run) =
+                    if consumed == old_messages.len() {
+                        (&files_read[..], &files_modified[..], &commands_run[..])
+                    } else {
+                        (&[][..], &[][..], &[][..])
+                    };
                 rolling_summary = Some(bounded_summary(format_summary(
                     &checkpoint,
                     step_files_read,
                     step_files_modified,
+                    step_commands_run,
                     options
                         .summary_file_list_max
                         .clamp(1, MAX_COMPACTION_SUMMARY_FILE_LIST_MAX),
@@ -534,6 +541,7 @@ impl ProviderReductionEngineInner {
                 compacted_token_estimate,
                 files_read,
                 files_modified,
+                commands_run,
             })
         })
     }

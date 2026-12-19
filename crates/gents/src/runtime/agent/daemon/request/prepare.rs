@@ -592,6 +592,7 @@ where
             let mut prior_file_activity = compaction::FileActivity {
                 files_read: compaction_state.files_read,
                 files_modified: compaction_state.files_modified,
+                ..Default::default()
             };
             let summaries = compaction_state
                 .summaries
@@ -911,6 +912,7 @@ where
             compaction::FileActivity {
                 files_read: result.files_read,
                 files_modified: result.files_modified,
+                commands_run: result.commands_run,
             },
         )))
     }

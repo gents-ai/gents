@@ -11,12 +11,29 @@ def insertSortedUnique (path : String) : List String → List String
 def normalizePaths (paths : List String) : List String :=
   paths.foldl (fun acc path => insertSortedUnique path acc) []
 
-/-- Working-state file inventory carried across compactions: every file read or
+/-- Premise: a model needs the recent shell commands to avoid repeating them,
+and forty is room enough for that without crowding the summary. -/
+def commandLimit : Nat := 40
+
+/-- Keep each command once, at its newest position. -/
+def keepNewest : List String → List String
+  | [] => []
+  | command :: rest => if rest.contains command then keepNewest rest else command :: keepNewest rest
+
+/-- The shell commands carried forward: each once, newest position, and only
+the newest `commandLimit`. -/
+def boundCommands (commands : List String) : List String :=
+  let unique := keepNewest commands
+  unique.drop (unique.length - commandLimit)
+
+/-- Working-state inventory carried across compactions: every file read or
 modified in earlier checkpoints plus every file read or modified in the newly
-compacted prefix, sorted and deduplicated. -/
+compacted prefix, sorted and deduplicated, and the shell commands run, oldest
+first. -/
 structure FileActivity where
   filesRead : List String
   filesModified : List String
+  commandsRun : List String := []
   deriving DecidableEq, Repr
 
 /-- Merge file activity from prior continuation checkpoints with newly observed
@@ -24,7 +41,8 @@ tool calls in the compacted prefix so repeated compactions never drop previously
 read or modified files. -/
 def mergeFileActivity (prior current : FileActivity) : FileActivity :=
   { filesRead := normalizePaths (prior.filesRead ++ current.filesRead)
-  , filesModified := normalizePaths (prior.filesModified ++ current.filesModified) }
+  , filesModified := normalizePaths (prior.filesModified ++ current.filesModified)
+  , commandsRun := boundCommands (prior.commandsRun ++ current.commandsRun) }
 
 private theorem mem_insertSortedUnique (x y : String) (l : List String) :
     x ∈ insertSortedUnique y l ↔ x = y ∨ x ∈ l := by
@@ -168,9 +186,42 @@ theorem mergeFileActivity_preserves_current_modified (prior current : FileActivi
   rw [mergeFileActivity, mem_normalizePaths]
   exact List.mem_append_right _ h
 
+theorem length_boundCommands_le (commands : List String) :
+    (boundCommands commands).length ≤ commandLimit := by
+  simp [boundCommands]
+  omega
+
+theorem mem_keepNewest (x : String) (commands : List String) :
+    x ∈ keepNewest commands ↔ x ∈ commands := by
+  induction commands with
+  | nil => simp [keepNewest]
+  | cons head tail ih =>
+      by_cases h : head ∈ tail
+      · simp only [keepNewest, List.contains_iff_mem, h, if_true, ih, List.mem_cons]
+        constructor
+        · exact Or.inr
+        · rintro (rfl | hx)
+          · exact h
+          · exact hx
+      · simp [keepNewest, h, ih]
+
+theorem keepNewest_nodup (commands : List String) : (keepNewest commands).Nodup := by
+  induction commands with
+  | nil => simp [keepNewest]
+  | cons head tail ih =>
+      by_cases h : head ∈ tail
+      · simp [keepNewest, h, ih]
+      · simp [keepNewest, h, ih, mem_keepNewest]
+
+theorem boundCommands_nodup (commands : List String) : (boundCommands commands).Nodup :=
+  (keepNewest_nodup commands).sublist (List.drop_sublist _ _)
+
 theorem mergeFileActivity_nodup (prior current : FileActivity) :
     (mergeFileActivity prior current).filesRead.Nodup ∧
-      (mergeFileActivity prior current).filesModified.Nodup :=
-  ⟨normalizePaths_nodup _, normalizePaths_nodup _⟩
+      (mergeFileActivity prior current).filesModified.Nodup ∧
+      (mergeFileActivity prior current).commandsRun.Nodup ∧
+      (mergeFileActivity prior current).commandsRun.length ≤ commandLimit :=
+  ⟨normalizePaths_nodup _, normalizePaths_nodup _, boundCommands_nodup _,
+    length_boundCommands_le _⟩
 
 end Compaction.WorkingState

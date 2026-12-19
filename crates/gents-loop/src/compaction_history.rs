@@ -702,6 +702,7 @@ fn extract_file_activity_iter<'a>(messages: impl IntoIterator<Item = &'a Message
 
     dedupe_paths(&mut activity.files_read);
     dedupe_paths(&mut activity.files_modified);
+    activity.commands_run = super::bound_commands(activity.commands_run);
     activity
 }
 
@@ -1102,6 +1103,8 @@ fn push_file_activity(activity: &mut FileActivity, info: &ToolCallInfo) {
         } else if info.is_read {
             activity.files_read.push(path.clone());
         }
+    } else if info.name == SHELL_TOOL {
+        activity.commands_run.extend(info.command_summary.clone());
     }
 }
 
@@ -1141,8 +1144,10 @@ struct ToolCallInfo {
     is_write: bool,
 }
 
+const SHELL_TOOL: &str = "bash";
+
 fn extract_command_summary(name: &str, arguments: &serde_json::Value) -> Option<String> {
-    if name == "bash" {
+    if name == SHELL_TOOL {
         let cmd = arguments
             .get("command")
             .and_then(serde_json::Value::as_str)?;
@@ -1294,6 +1299,49 @@ mod tests {
             let info = db_call(write_argv.clone());
             assert!(!info.is_read && info.is_write, "{write_argv}: {info:?}");
         }
+    }
+
+    #[test]
+    fn shell_commands_are_listed_once_each_at_their_newest_position() {
+        use gents_protocol::message::{
+            AssistantContent, Text, ToolResult, ToolResultContent, UserContent,
+        };
+
+        let pair = |index: usize, command: &str| {
+            let id = format!("call-{index}");
+            [
+                Message::Assistant {
+                    id: None,
+                    request_id: None,
+                    content: vec![AssistantContent::ToolCall(ToolCall {
+                        id: id.clone(),
+                        call_id: Some(id.clone()),
+                        function: ToolFunction {
+                            name: "bash".into(),
+                            arguments: json!({"command": command}),
+                        },
+                        raw_arguments: None,
+                        signature: None,
+                        additional_params: None,
+                    })],
+                },
+                Message::User {
+                    content: vec![UserContent::ToolResult(ToolResult {
+                        id: id.clone(),
+                        call_id: Some(id),
+                        content: vec![ToolResultContent::Text(Text { text: "ok".into() })],
+                    })],
+                },
+            ]
+        };
+        let messages: Vec<Message> = ["ls", "git status", "ls"]
+            .iter()
+            .enumerate()
+            .flat_map(|(index, command)| pair(index, command))
+            .collect();
+        let activity = extract_file_activity(&messages);
+        assert_eq!(activity.commands_run, ["git status", "ls"]);
+        assert!(activity.files_read.is_empty() && activity.files_modified.is_empty());
     }
 
     #[test]

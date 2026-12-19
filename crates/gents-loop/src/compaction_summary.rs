@@ -158,6 +158,7 @@ pub fn format_summary(
     checkpoint: &ContinuationCheckpoint,
     files_read: &[String],
     files_modified: &[String],
+    commands_run: &[String],
     file_list_max: usize,
 ) -> String {
     [
@@ -208,6 +209,7 @@ pub fn format_summary(
         ),
         bullet_section("## Files read", files_read, file_list_max),
         bullet_section("## Files modified", files_modified, file_list_max),
+        bullet_section("## Commands run", commands_run, file_list_max),
     ]
     .into_iter()
     .flatten()

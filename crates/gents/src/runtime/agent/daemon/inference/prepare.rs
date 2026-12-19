@@ -274,6 +274,7 @@ fn compact_turn(
         let updated_file_activity = gents_inference::compaction::FileActivity {
             files_read: result.files_read,
             files_modified: result.files_modified,
+            commands_run: result.commands_run,
         };
         gents_session::session::provider_context_reduction::stage_exact(
             gents_session::session::provider_context_reduction::NewExactProviderContextReduction {

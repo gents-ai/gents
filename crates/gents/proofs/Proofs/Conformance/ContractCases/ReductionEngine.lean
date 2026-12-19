@@ -136,14 +136,21 @@ structure WorkingStateMergeInput where
 def workingStateMergeCases : Conformance.Family WorkingStateMergeInput FileActivity where
   inputs :=
     [ { name := "empty_prior_and_current"
-        prior := ⟨[], []⟩
-        current := ⟨[], []⟩ }
+        prior := { filesRead := [], filesModified := [] }
+        current := { filesRead := [], filesModified := [] } }
     , { name := "carries_prior_checkpoint_files_when_current_has_none"
-        prior := ⟨["docs/brief.md", "src/main.rs"], ["src/lib.rs"]⟩
-        current := ⟨[], []⟩ }
+        prior := { filesRead := ["docs/brief.md", "src/main.rs"], filesModified := ["src/lib.rs"] }
+        current := { filesRead := [], filesModified := [] } }
     , { name := "unions_and_deduplicates_across_repeated_compactions"
-        prior := ⟨["src/b.rs", "src/a.rs"], ["src/x.rs"]⟩
-        current := ⟨["src/c.rs", "src/a.rs"], ["src/y.rs", "src/x.rs"]⟩ }
+        prior := { filesRead := ["src/b.rs", "src/a.rs"], filesModified := ["src/x.rs"] }
+        current := { filesRead := ["src/c.rs", "src/a.rs"], filesModified := ["src/y.rs", "src/x.rs"] } }
+    , { name := "keeps_commands_in_run_order_each_at_its_newest_position"
+        prior := { filesRead := [], filesModified := [], commandsRun := ["ls", "git status", "ls"] }
+        current := { filesRead := [], filesModified := [], commandsRun := ["git status", "cargo test"] } }
+    , { name := "keeps_only_the_newest_commands_within_the_limit"
+        prior := { filesRead := [], filesModified := []
+                   commandsRun := (List.range 45).map fun index => s!"cmd {index}" }
+        current := { filesRead := [], filesModified := [], commandsRun := ["cmd 0"] } }
     ]
   model := fun i => mergeFileActivity i.prior i.current
 
