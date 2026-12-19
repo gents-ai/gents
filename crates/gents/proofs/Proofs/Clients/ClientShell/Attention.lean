@@ -6,11 +6,12 @@ lights while a top-level session failed and that failure has not been on
 screen here, or while an open mailbox item that asks something of the
 person, a question among them, arrived after this device started keeping
 what it opened and has not been opened here. Looking clears it: a session
-on screen is seen (`SessionShown.keepsSeen`), and so are the questions it
-asked and the notices that it failed or finished; an item opened is
-opened. The menu bar menu counts the same things (`count`), a session with its
-own notices once, and the mark is lit exactly while that count is above
-zero. -/
+on screen is seen (`SessionShown.keepsSeen`), and the questions it asked and
+the notices that it failed or finished are opened with it (`shownWithSession`
+in `ui/lib/attention.ts`, called from `keepSeen` in `hooks/desktopApp.ts`); an
+item opened is opened. The menu bar menu counts the same things (`count`), a
+session with its own notices once, and the mark is lit exactly while that count
+is above zero. -/
 
 namespace Attention
 

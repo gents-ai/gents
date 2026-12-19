@@ -830,6 +830,7 @@ fn timeline_page(
         covered: Default::default(),
         requests: Vec::new(),
         result_messages: Vec::new(),
+        turn_targets: Vec::new(),
     }
 }
 
@@ -844,6 +845,7 @@ fn timeline_keys(snapshot: &DesktopSessionSnapshot) -> Vec<&str> {
             | RenderedTimelineItem::ToolGroup { item_key, .. }
             | RenderedTimelineItem::RequestContextReductionSummary { item_key, .. }
             | RenderedTimelineItem::SessionCompaction { item_key, .. }
+            | RenderedTimelineItem::TurnTarget { item_key, .. }
             | RenderedTimelineItem::PendingUserTurn { item_key, .. }
             | RenderedTimelineItem::LiveAssistant { item_key, .. } => item_key.as_str(),
         })

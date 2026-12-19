@@ -22,6 +22,7 @@ export function sequenceOf(item: RenderedTimelineItem): number | null {
     case "automatedInput":
     case "sessionCompaction":
     case "requestContextReductionSummary":
+    case "turnTarget":
       return item.sequence ?? null;
     default:
       return null;
@@ -35,6 +36,7 @@ const RANK: Partial<Record<RenderedTimelineItem["kind"], number>> = {
   toolGroup: 1,
   sessionCompaction: 2,
   requestContextReductionSummary: 3,
+  turnTarget: 4,
 };
 const rank = (item: RenderedTimelineItem) => RANK[item.kind] ?? 0;
 
@@ -64,7 +66,19 @@ export const noRows = (sessionId: string | null): HeldRows => ({
 function ordered(rows: RenderedTimelineItem[]): RenderedTimelineItem[] {
   const byIdentity = new Map<string, RenderedTimelineItem>();
   for (const row of rows) {
-    if (sequenceOf(row) !== null) byIdentity.set(identity(row), row);
+    const seq = sequenceOf(row);
+    if (seq === null) continue;
+    const key = identity(row);
+    const existing = byIdentity.get(key);
+    if (
+      row.kind === "turnTarget" &&
+      existing &&
+      sequenceOf(existing) !== null &&
+      sequenceOf(existing)! > seq
+    ) {
+      continue;
+    }
+    byIdentity.set(key, row);
   }
   return [...byIdentity.values()].sort(
     (a, b) => sequenceOf(a)! - sequenceOf(b)! || rank(a) - rank(b),
@@ -149,7 +163,14 @@ export function drawnRows(
       newerAfter: held.through,
     };
   }
-  const before = held.rows.filter((row) => first === null || sequenceOf(row)! < first);
+  const newestTurnTargetRequests = new Set(
+    newest.flatMap((row) => (row.kind === "turnTarget" ? [row.requestId] : [])),
+  );
+  const before = held.rows.filter(
+    (row) =>
+      (first === null || sequenceOf(row)! < first) &&
+      !(row.kind === "turnTarget" && newestTurnTargetRequests.has(row.requestId)),
+  );
   const top =
     held.from !== null && (first === null || held.from < first) ? held.from : first;
   const hasOlder = held.from !== null ? held.hasOlder : newestHasOlder;

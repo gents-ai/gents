@@ -358,7 +358,8 @@ pub(super) const CHAT: [&str; 6] = [
 /// What a change to `collection` on `node` makes stale: a request's or a session's `change`
 /// the scopes it names, which hold the list, the running turns and the subagents, or the whole
 /// node when it names none or the feed was renewed; messages and tool calls the transcripts, and
-/// inference calls the context meter. A running turn's live text is read on every change.
+/// inference calls the context meter and served targets. A running turn's live text is read on
+/// every change.
 fn stale(node: &str, collection: &str, change: Option<&Value>) -> Stale {
     match collection {
         "AgentRequest" | "AgentSession" => {
@@ -373,11 +374,17 @@ fn stale(node: &str, collection: &str, change: Option<&Value>) -> Stale {
                 },
             }
         }
-        "AgentMessage" | "AgentToolCall" => Stale {
+        "AgentMessage" => Stale {
             transcripts: true,
             ..Default::default()
         },
+        "AgentToolCall" => Stale {
+            transcripts: true,
+            activities: true,
+            ..Default::default()
+        },
         "InferenceCall" => Stale {
+            transcripts: true,
             context: true,
             ..Default::default()
         },
@@ -391,6 +398,7 @@ struct Stale {
     node: bool,
     scopes: PartialRead,
     transcripts: bool,
+    activities: bool,
     context: bool,
 }
 
@@ -399,6 +407,7 @@ impl Stale {
         self.node |= other.node;
         self.scopes.extend(other.scopes);
         self.transcripts |= other.transcripts;
+        self.activities |= other.activities;
         self.context |= other.context;
         self
     }
@@ -406,6 +415,10 @@ impl Stale {
     /// Whether the sessions, the running turns and the subagents are read.
     fn sessions(&self) -> bool {
         self.node || !self.scopes.is_empty()
+    }
+
+    fn activities(&self) -> bool {
+        self.activities || self.sessions()
     }
 }
 
@@ -615,6 +628,8 @@ struct Asking {
     next: u32,
     /// Whether its tab was last told queued messages; none before it was told a queue.
     told: Option<bool>,
+    /// Working child scopes whose latest tool calls this read refreshes.
+    children: Vec<SessionScope>,
 }
 
 struct SessionRead {
@@ -625,6 +640,7 @@ struct SessionRead {
     edits: Vec<(String, Option<Vec<Change>>)>,
     live: Result<Vec<ChatLine>, String>,
     children: Option<Result<Vec<CausedSession>, String>>,
+    activities: RapidHashMap<String, Option<String>>,
     /// The latest accounting, read with the transcript; none when there is none to tell.
     context: Option<gents_shell::source::Context>,
     queue: Option<Result<queue::Read, String>>,
@@ -756,6 +772,7 @@ async fn read_session(
         opened,
         mut next,
         told,
+        children: known_children,
     } = asked;
     let requester = requester.as_deref();
     let (transcript, edits) = match stale.transcripts {
@@ -815,6 +832,47 @@ async fn read_session(
         }
         false => None,
     };
+    let child_scopes = match &children {
+        Some(Ok(caused)) => caused
+            .iter()
+            .filter(|child| {
+                child.caused_by_scope.session_id == session
+                    && !child
+                        .latest
+                        .lifecycle_state
+                        .is_some_and(RequestLifecycleState::is_terminal)
+            })
+            .map(|child| child.scope.clone())
+            .collect::<Vec<_>>(),
+        _ if stale.activities() => known_children,
+        _ => Vec::new(),
+    };
+    let mut activities = RapidHashMap::new();
+    if stale.activities() {
+        for scope in child_scopes {
+            let page = load_session_transcript_window_on(
+                access,
+                &scope.session_id,
+                Some(node),
+                scope.requester_did.as_deref(),
+                TranscriptWindow::Tip,
+                None,
+            )
+            .await;
+            let activity = match page {
+                Ok(page) => items::activity(&page, &scope.session_id),
+                Err(error) => {
+                    tracing::debug!(
+                        session = %scope.session_id,
+                        %error,
+                        "reading a child session's activity failed"
+                    );
+                    None
+                }
+            };
+            activities.insert(scope.session_id, activity);
+        }
+    }
     let queue = queue::read(
         access,
         node,
@@ -832,6 +890,7 @@ async fn read_session(
         edits,
         live,
         children,
+        activities,
         context,
         queue,
     }
@@ -952,6 +1011,8 @@ struct Source {
     parents: RapidHashMap<String, String>,
     /// Each listed session's subagent rows, which its running rows lead with.
     children: RapidHashMap<String, Vec<Running>>,
+    /// Each active child's latest running tool activity, in row wording.
+    activities: RapidHashMap<String, String>,
     work: Result<Work, String>,
     /// This home, whose installed workflows a menu lists even when `work` is off.
     home: PathBuf,
@@ -1050,6 +1111,7 @@ impl Source {
             interrupted: RapidHashSet::new(),
             parents: RapidHashMap::new(),
             children: RapidHashMap::new(),
+            activities: RapidHashMap::new(),
             work,
             home,
             tree: None,
@@ -2316,13 +2378,23 @@ impl Source {
     /// The session's subagents, each waiting on the user saying so, then its jobs.
     fn running(&self, session: &str) -> Vec<Running> {
         let children = self.children.get(session).into_iter().flatten();
-        let children = children.map(|row| match &row.opens {
-            Opens::Agent(child) if self.waiting.contains(child) => Running {
-                status: "waiting for you".to_string(),
-                state: RunState::Waiting,
-                ..row.clone()
-            },
-            _ => row.clone(),
+        let children = children.map(|row| {
+            let mut row = match &row.opens {
+                Opens::Agent(child) if self.waiting.contains(child) => Running {
+                    status: "waiting for you".to_string(),
+                    state: RunState::Waiting,
+                    ..row.clone()
+                },
+                _ => row.clone(),
+            };
+            if row.state == RunState::Working {
+                if let Opens::Agent(child) = &row.opens {
+                    if let Some(activity) = self.activities.get(child) {
+                        row.status = activity.clone();
+                    }
+                }
+            }
+            row
         });
         let jobs = self.jobs.rows.iter();
         let jobs = jobs.filter(|job| job.session == session && job.ended.is_none());
@@ -2334,6 +2406,57 @@ impl Source {
             opens: Opens::Workflow(job.address.clone()),
         });
         children.chain(jobs).collect()
+    }
+
+    fn child_scopes(&self, session: &str) -> Vec<SessionScope> {
+        let store = self.store.snapshot();
+        self.children
+            .get(session)
+            .into_iter()
+            .flatten()
+            .filter_map(|row| match (&row.opens, row.state) {
+                (Opens::Agent(child), RunState::Working) => {
+                    let requester_did = store
+                        .sessions
+                        .iter()
+                        .find(|listed| {
+                            listed.node_did == self.principal && listed.session_id == *child
+                        })
+                        .and_then(|listed| listed.requester_did.clone());
+                    Some(SessionScope {
+                        node_did: self.principal.clone(),
+                        session_id: child.clone(),
+                        requester_did,
+                    })
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Stores the latest child activities and returns the parents whose row changed.
+    fn apply_activities(
+        &mut self,
+        activities: RapidHashMap<String, Option<String>>,
+    ) -> RapidHashSet<String> {
+        let mut parents = RapidHashSet::new();
+        for (child, activity) in activities {
+            let previous = self.activities.get(&child).cloned();
+            let changed = match activity {
+                Some(activity) if previous.as_deref() != Some(activity.as_str()) => {
+                    self.activities.insert(child.clone(), activity);
+                    true
+                }
+                Some(_) => false,
+                None => self.activities.remove(&child).is_some(),
+            };
+            if changed {
+                if let Some(parent) = self.parents.get(&child) {
+                    parents.insert(parent.clone());
+                }
+            }
+        }
+        parents
     }
 
     /// A chat subscription opened for `collection` goes live; why one failed is returned to tell.
@@ -2375,7 +2498,7 @@ impl Source {
                 scopes,
                 ..Default::default()
             });
-            if !stale.transcripts && !stale.context {
+            if !stale.transcripts && !stale.activities && !stale.context {
                 return;
             }
         }
@@ -2396,6 +2519,7 @@ impl Source {
             opened: chat.opened,
             next: chat.next,
             told: chat.queued.as_ref().map(|told| !told.is_empty()),
+            children: self.child_scopes(session),
         });
         let asking = asking.collect();
         let (node, store) = (self.principal.clone(), self.store.clone());
@@ -2514,6 +2638,7 @@ impl Source {
             edits,
             live,
             children,
+            activities,
             context,
             queue,
         } = read;
@@ -2544,6 +2669,14 @@ impl Source {
             Some(Ok(children)) => self.tell_children(&session, &children, false),
             Some(Err(error)) => self.tell(Update::Notice(error)),
             None => {}
+        }
+        let changed = self.apply_activities(activities);
+        if changed.contains(&session) {
+            let rows = self.running(&session);
+            self.tell(Update::Running {
+                session: session.clone(),
+                rows,
+            });
         }
         self.tell_queue(&session, queue);
     }
@@ -2758,6 +2891,7 @@ impl Source {
             opened: 0,
             next: 0,
             told: None,
+            children: Vec::new(),
         };
         let every = Stale {
             node: true,
@@ -2820,6 +2954,14 @@ impl Source {
                 self.tell(Update::Running { session, rows });
             }
             None => {}
+        }
+        let changed = self.apply_activities(read.activities);
+        if changed.contains(&session) {
+            let rows = self.running(&session);
+            self.tell(Update::Running {
+                session: session.clone(),
+                rows,
+            });
         }
         self.tell_queue(&session, read.queue);
         // A new tab shows no prompts until it is told them.
@@ -3559,6 +3701,57 @@ mod tests {
         mpsc::UnboundedReceiver<Watched>,
     ) {
         idle_source_on(gents_store::test_support::test_edge())
+    }
+
+    #[test]
+    fn a_tool_call_change_refreshes_child_activity() {
+        let changed = stale("node", "AgentToolCall", None);
+        assert!(changed.activities());
+        assert!(!stale("node", "AgentMessage", None).activities());
+    }
+
+    #[nuclei::test]
+    async fn running_child_rows_show_and_clear_tool_activity() {
+        let (mut source, _told, _watched) = idle_source();
+        source.children.insert(
+            "parent".to_string(),
+            vec![Running {
+                name: "Reviewer".to_string(),
+                job: "review the change".to_string(),
+                status: "working".to_string(),
+                state: RunState::Working,
+                opens: Opens::Agent("child".to_string()),
+            }],
+        );
+        source
+            .parents
+            .insert("child".to_string(), "parent".to_string());
+
+        let mut activity = RapidHashMap::new();
+        activity.insert(
+            "child".to_string(),
+            Some("reading crates/gents-cli".to_string()),
+        );
+        let changed = source.apply_activities(activity);
+        assert!(changed.contains("parent"));
+        assert_eq!(
+            source.running("parent")[0].status,
+            "reading crates/gents-cli"
+        );
+
+        let mut clear = RapidHashMap::new();
+        clear.insert("child".to_string(), None);
+        let changed = source.apply_activities(clear);
+        assert!(changed.contains("parent"));
+        assert_eq!(source.running("parent")[0].status, "working");
+
+        let child = &mut source.children.get_mut("parent").unwrap()[0];
+        child.status = "done".to_string();
+        child.state = RunState::Done;
+        let mut activity = RapidHashMap::new();
+        activity.insert("child".to_string(), Some("reading README.md".to_string()));
+        source.apply_activities(activity);
+        assert_eq!(source.running("parent")[0].status, "done");
     }
 
     fn sign_in() -> Intent {

@@ -4,7 +4,7 @@ use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, AnyThread, DefinedClass};
-use objc2_foundation::{NSBundle, NSError, NSString};
+use objc2_foundation::{NSArray, NSBundle, NSError, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
     UNNotificationDefaultActionIdentifier, UNNotificationPresentationOptions,
@@ -200,6 +200,12 @@ fn validate(title: &str, body: Option<&str>, id: &str) -> Result<(), String> {
     if body.is_some_and(|body| body.len() > 1024) {
         return Err("a notification's body is at most 1024 bytes".into());
     }
+    validate_id(id)
+}
+
+/// A view's own id for a notice: no `:`, so with the view's label in front
+/// it names only that view's notices.
+fn validate_id(id: &str) -> Result<(), String> {
     if id.is_empty()
         || id.len() > 64
         || !id
@@ -228,13 +234,7 @@ fn show_posting_window(app: &AppHandle, label: &str, id: &str) {
         .get("main")
         .is_some_and(|main| super::main_closed_out_of_sight(app, main));
     let target = super::focus::click_target(label, last.as_deref(), &open, main_hidden);
-    if target == "main" {
-        super::show_main_window(app);
-    } else if let Some(window) = windows.get(target) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    super::show_view(app, target);
     let clicked = Clicked { id, window: target };
     if let Err(error) = app.emit_to(label, CLICKED, clicked) {
         tracing::warn!(%error, "could not tell a view its notification was clicked");
@@ -285,6 +285,44 @@ pub async fn desktop_post_notification(
     })
 }
 
+const WITHDRAWN_AT_ONCE: usize = 64;
+
+/// The system's identifiers of the notices `ids` the view labelled `label`
+/// posted.
+fn identifiers(label: &str, ids: &[String]) -> Result<Vec<String>, String> {
+    if ids.len() > WITHDRAWN_AT_ONCE {
+        return Err(format!(
+            "at most {WITHDRAWN_AT_ONCE} notifications are withdrawn at once"
+        ));
+    }
+    ids.iter()
+        .map(|id| validate_id(id).map(|()| format!("{label}:{id}")))
+        .collect()
+}
+
+/// Removes the view's own notices `ids` from the system's notification
+/// centre, delivered or still pending: a post the centre took is pending until
+/// the centre moves it to its delivered list, and a removal of delivered
+/// notices alone misses it then. External premise: the centre applies the
+/// app's requests in the order it made them, so a removal made before a post
+/// under the same id leaves that post shown.
+#[tauri::command]
+pub async fn desktop_withdraw_notifications(
+    app: AppHandle,
+    window: WebviewWindow,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    let identifiers: Vec<Retained<NSString>> = identifiers(window.label(), &ids)?
+        .iter()
+        .map(|identifier| NSString::from_str(identifier))
+        .collect();
+    let identifiers = NSArray::from_retained_slice(&identifiers);
+    let center = center(&app).map_err(|error| error.to_string())?;
+    center.removePendingNotificationRequestsWithIdentifiers(&identifiers);
+    center.removeDeliveredNotificationsWithIdentifiers(&identifiers);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,5 +349,23 @@ mod tests {
         assert!(validate("t", None, "").is_err());
         assert!(validate("t", None, "a:b").is_err());
         assert!(validate("t", None, &"a".repeat(65)).is_err());
+    }
+
+    #[test]
+    fn withdraws_only_the_views_own_notices() {
+        let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            identifiers("main", &ids(&["finished", "a1-b2_c3"])),
+            Ok(vec![
+                "main:finished".to_string(),
+                "main:a1-b2_c3".to_string()
+            ])
+        );
+        assert!(identifiers("main", &ids(&["gents-view-2:finished"])).is_err());
+        assert!(identifiers("main", &ids(&["finished", ""])).is_err());
+        let most = vec!["a".to_string(); WITHDRAWN_AT_ONCE];
+        assert_eq!(identifiers("main", &most).map(|all| all.len()), Ok(64));
+        let more = vec!["a".to_string(); WITHDRAWN_AT_ONCE + 1];
+        assert!(identifiers("main", &more).is_err());
     }
 }

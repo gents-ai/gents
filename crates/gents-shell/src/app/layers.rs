@@ -406,6 +406,9 @@ impl App {
     }
 
     pub(super) fn act_on_layer(&mut self, action: Action) {
+        if !matches!(action, Action::None | Action::Choose(_) | Action::Submit) {
+            self.clear_question_number();
+        }
         let took = match self.layers.last().map(|top| top.kind) {
             Some(LayerKind::Setup) => self.act_on_setup(action),
             Some(LayerKind::Form) => self.act_on_form(action),
@@ -430,7 +433,7 @@ impl App {
                 }
             }
             Action::Submit if answers => self.enter_panel(),
-            Action::Choose(n) if answers => self.choose(usize::from(n)),
+            Action::Choose(n) if answers => self.choose_digit(n),
             Action::Submit => self.submit_layer(),
             Action::Back => self.back(),
             Action::Interrupt => {

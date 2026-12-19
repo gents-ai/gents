@@ -41,6 +41,222 @@ fn failed_credential_inspection_records_failure_and_stays_closed() {
     assert!(after > before);
 }
 
+fn default_desktop_state(account: &Path) -> DesktopPaths {
+    let data = if cfg!(target_os = "macos") {
+        account.join("Library/Application Support")
+    } else {
+        let below_home = dirs::home_dir()
+            .zip(dirs::data_local_dir())
+            .and_then(|(home, data)| data.strip_prefix(home).map(Path::to_owned).ok());
+        account.join(below_home.unwrap_or_else(|| PathBuf::from(".local/share")))
+    };
+    DesktopPaths::from_root(data.join("gents").join("desktop"))
+}
+
+fn default_cli_client_state(account: &Path) -> DesktopPaths {
+    default_desktop_state(account).cli_client()
+}
+
+fn assert_each_is_listed(records: [&Path; 5], exclusions: &[PathBuf]) {
+    for record in records {
+        assert!(
+            exclusions.iter().any(|excluded| excluded == record),
+            "{} is not a credential exclusion of its account: {exclusions:?}",
+            record.display()
+        );
+    }
+}
+
+#[test]
+fn account_credentials_cover_the_cli_client_records() {
+    let account = Path::new("/tmp/gents-account");
+    assert_each_is_listed(
+        default_cli_client_state(account).client_records(),
+        &account_credentials(account),
+    );
+}
+
+#[test]
+fn account_credentials_cover_the_desktop_client_records() {
+    let account = Path::new("/tmp/gents-account");
+    assert_each_is_listed(
+        default_desktop_state(account).client_records(),
+        &account_credentials(account),
+    );
+}
+
+#[test]
+fn account_data_dirs_adds_the_default_folder_only_on_linux() {
+    let account = Path::new("/home/gents-account");
+    let custom = account.join("custom-data");
+    let default = account.join(".local/share");
+    let mut expected = vec![custom.clone()];
+    if cfg!(target_os = "linux") {
+        expected.push(default.clone());
+    }
+    assert_eq!(account_data_dirs(account, custom), expected);
+    assert_eq!(account_data_dirs(account, default.clone()), [default]);
+}
+
+#[test]
+fn capture_native_in_denies_the_client_state_under_a_custom_data_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let data = root.join("data");
+    let snapshot = capture_native_in(vec![home.clone()], Some(data.clone()), None, None)
+        .unwrap()
+        .snapshot();
+    let custom = DesktopPaths::from_root(data.join("gents").join("desktop"));
+    for desktop in [custom, default_desktop_state(&home)] {
+        let cli = desktop.cli_client();
+        for record in desktop
+            .client_records()
+            .into_iter()
+            .chain(cli.client_records())
+        {
+            assert!(
+                snapshot.iter().any(|excluded| excluded == record),
+                "{} is not protected: {snapshot:?}",
+                record.display()
+            );
+        }
+        for directory in [desktop.root(), cli.root()] {
+            assert!(
+                snapshot.iter().all(|excluded| excluded != directory),
+                "{} is excluded as a whole directory: {snapshot:?}",
+                directory.display()
+            );
+        }
+    }
+}
+
+#[test]
+fn capture_native_protects_the_real_default_client_state() {
+    let desktop = dirs::data_local_dir().unwrap().join("gents/desktop");
+    let snapshot = capture_native(None, None).unwrap().snapshot();
+    for client in [desktop.clone(), desktop.join("cli")] {
+        for name in [
+            "principal.json",
+            "principal.ed25519.key",
+            "store-encryption.json",
+            "store.key",
+            "connections.json",
+        ] {
+            let record = client.join(name);
+            assert!(
+                snapshot.contains(&record),
+                "{} is not protected by capture_native: {snapshot:?}",
+                record.display()
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+const XDG_CHILD: &str = "GENTS_B63_XDG_CHILD";
+
+#[cfg(target_os = "linux")]
+fn rerun_with_xdg_data_home(test: &str, data: &Path) {
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let test = format!("{module}::{test}");
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &test, "--nocapture", "--test-threads=1"])
+        .env("XDG_DATA_HOME", data)
+        .env(XDG_CHILD, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn assert_client_records_are_protected(snapshot: &[PathBuf], data: &Path) {
+    let desktop = DesktopPaths::from_root(data.join("gents").join("desktop"));
+    let cli = desktop.cli_client();
+    for record in desktop
+        .client_records()
+        .into_iter()
+        .chain(cli.client_records())
+    {
+        assert!(
+            snapshot.iter().any(|excluded| excluded == record),
+            "{} is not protected by capture_native: {snapshot:?}",
+            record.display()
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn capture_native_denies_the_process_data_folder_outside_every_home() {
+    let data = Path::new("/nonexistent/b63-xdg-data");
+    if std::env::var_os(XDG_CHILD).is_none() {
+        rerun_with_xdg_data_home(
+            "capture_native_denies_the_process_data_folder_outside_every_home",
+            data,
+        );
+        return;
+    }
+    assert_eq!(
+        dirs::data_local_dir().as_deref(),
+        Some(data),
+        "dirs did not take the data folder from XDG_DATA_HOME"
+    );
+    for home in [Some(account_home().unwrap()), dirs::home_dir()]
+        .into_iter()
+        .flatten()
+    {
+        assert!(
+            !data.starts_with(&home),
+            "{} is under the home {}",
+            data.display(),
+            home.display()
+        );
+    }
+    let snapshot = capture_native(None, None).unwrap().snapshot();
+    assert_client_records_are_protected(&snapshot, data);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn capture_native_denies_the_default_data_folder_when_xdg_differs() {
+    let process_home = dirs::home_dir().expect("the process has no home folder");
+    let data = process_home.join(".b63-xdg-data");
+    if std::env::var_os(XDG_CHILD).is_none() {
+        rerun_with_xdg_data_home(
+            "capture_native_denies_the_default_data_folder_when_xdg_differs",
+            &data,
+        );
+        return;
+    }
+    let derived = dirs::data_local_dir().expect("dirs reports no data folder");
+    assert_eq!(
+        derived, data,
+        "dirs did not take the data folder from XDG_DATA_HOME"
+    );
+    assert!(
+        derived.starts_with(&process_home),
+        "{} is not under the home {}",
+        derived.display(),
+        process_home.display()
+    );
+    assert_ne!(
+        derived,
+        process_home.join(".local/share"),
+        "the data folder is the default one"
+    );
+    let snapshot = capture_native(None, None).unwrap().snapshot();
+    for home in [account_home().unwrap(), process_home] {
+        assert_client_records_are_protected(&snapshot, &home.join(".local/share"));
+        assert_client_records_are_protected(&snapshot, &home.join(".b63-xdg-data"));
+    }
+}
+
 #[cfg(target_os = "macos")]
 async fn run(
     profile: String,
@@ -243,6 +459,68 @@ print('protected hard-link aliases denied')
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("protected hard-link aliases denied"));
+}
+
+#[cfg(target_os = "macos")]
+#[nuclei::test]
+async fn a_workspace_write_command_cannot_read_the_client_state_records() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let account = root.join("user");
+    let workspace = root.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let listed = account.join(USER_CREDENTIALS[0]).join("fixture-key");
+    let desktop = default_desktop_state(&account);
+    let cli = desktop.cli_client();
+    let records = desktop
+        .client_records()
+        .into_iter()
+        .chain(cli.client_records())
+        .map(Path::to_owned)
+        .collect::<Vec<_>>();
+    for path in std::iter::once(&listed).chain(&records) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "fixture credential").unwrap();
+    }
+
+    let exclusions = host_exclusions(std::slice::from_ref(&account), None);
+    let protection = CredentialProtection::capture(exclusions).unwrap();
+    let mut profile = macos_workspace_write_policy(CommandNetworkMode::Disabled);
+    let mut parameters = vec![format!("-DWRITABLE_ROOT={}", workspace.display())];
+    protection.apply(&mut profile, &mut parameters).unwrap();
+    let script = r#"import pathlib, sys
+listed, *records = sys.argv[1:]
+try:
+    pathlib.Path(listed).read_bytes()
+except PermissionError:
+    pass
+else:
+    raise AssertionError('the sandbox did not deny a listed credential: ' + listed)
+for record in records:
+    try:
+        pathlib.Path(record).read_bytes()
+    except PermissionError:
+        continue
+    print(record)
+"#;
+    let targets = std::iter::once(&listed)
+        .chain(&records)
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    let output = run(profile, parameters, &workspace, script, &targets).await;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let readable = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    assert!(
+        readable.is_empty(),
+        "client state records readable inside the sandbox: {readable:#?}"
+    );
 }
 
 #[cfg(target_os = "macos")]

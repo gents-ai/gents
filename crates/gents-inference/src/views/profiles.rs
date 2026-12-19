@@ -68,6 +68,7 @@ impl View for ProfileList {
             .field(inference_profile::MODEL_NAME)
             .field(inference_profile::REASONING_EFFORT)
             .field(inference_profile::SERVICE_TIER)
+            .field(inference_profile::NOTIFY_ON_SWITCH)
             .field(inference_profile::CONTEXT_WINDOW)
             .field(inference_profile::MAX_OUTPUT_TOKENS)
             .field(inference_profile::SAMPLING_ID)

@@ -1,5 +1,6 @@
 import Proofs.Conformance.Contracts.Json.Vocabularies
 import Proofs.Conformance.BackgroundWaitChange
+import Proofs.Conformance.ClientViewForward
 import Proofs.Conformance.CommandIsolation
 import Proofs.Conformance.CompletionBudget
 import Proofs.Conformance.CompletionWrapUp

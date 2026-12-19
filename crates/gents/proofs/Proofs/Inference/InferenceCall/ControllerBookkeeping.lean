@@ -113,5 +113,124 @@ theorem nonterminal_reaches_terminal
   | rejected => exact absurd (by simp [isTerminalPhase]) h_live
   | released => exact absurd (by simp [isTerminalPhase]) h_live
 
+structure ServedTarget where
+  backendId : String
+  modelName : String
+  deriving DecidableEq, Repr, Lean.ToJson
+
+structure TurnAttempt where
+  target : Option ServedTarget
+  reachedProvider : Bool
+  usageLimited : Bool
+  resetsAt : Option String
+  deriving Repr, Lean.ToJson
+
+namespace TurnAttempt
+
+def serves (attempt : TurnAttempt) : Bool :=
+  attempt.reachedProvider && attempt.target.isSome
+
+end TurnAttempt
+
+structure TurnAttempts where
+  attempts : List TurnAttempt
+  notifyOnSwitch : Bool
+  deriving Repr, Lean.ToJson
+
+inductive SwitchReasonKind where
+  | usageLimit
+  | targetChanged
+  deriving DecidableEq, Repr, Lean.ToJson
+
+structure SwitchReason where
+  kind : SwitchReasonKind
+  backendId : String
+  resetsAt : Option String
+  deriving Repr, Lean.ToJson
+
+structure TurnTargetProjection where
+  served : Option ServedTarget
+  switchedFrom : Option ServedTarget
+  reason : Option SwitchReason
+  showNotice : Bool
+  deriving Repr, Lean.ToJson
+
+structure TurnTargetInput where
+  turns : List TurnAttempts
+  deriving Repr, Lean.ToJson
+
+/-- The served target of a turn is the last attempt that reached the provider
+and carries a backend/model pair. -/
+def servedTarget (attempts : List TurnAttempt) : Option ServedTarget :=
+  match attempts with
+  | [] => none
+  | attempt :: rest =>
+      match servedTarget rest with
+      | some target => some target
+      | none => if attempt.serves then attempt.target else none
+
+def lastOutcomeOn (served : ServedTarget) : List TurnAttempt → Option TurnAttempt
+  | [] => none
+  | attempt :: rest =>
+      match lastOutcomeOn served rest with
+      | some found => some found
+      | none =>
+          if (attempt.serves || attempt.usageLimited) && attempt.target = some served then
+            some attempt
+          else
+            none
+
+def switchReason (previous : ServedTarget) (history : List TurnAttempt) : SwitchReason :=
+  match lastOutcomeOn previous history with
+  | some attempt =>
+      if attempt.usageLimited then
+        { kind := .usageLimit, backendId := previous.backendId, resetsAt := attempt.resetsAt }
+      else
+        { kind := .targetChanged, backendId := previous.backendId, resetsAt := none }
+  | none => { kind := .targetChanged, backendId := previous.backendId, resetsAt := none }
+
+def projectTurns
+    : Option ServedTarget → List TurnAttempt → List TurnAttempts → List TurnTargetProjection
+  | _, _, [] => []
+  | previous, history, turn :: rest =>
+      let history := history ++ turn.attempts
+      match servedTarget turn.attempts with
+      | none =>
+          { served := none, switchedFrom := none, reason := none, showNotice := false } ::
+            projectTurns previous history rest
+      | some current =>
+          let switched :=
+            match previous with
+            | none => (none, none, false)
+            | some before =>
+                if before = current then
+                  (none, none, false)
+                else
+                  (some before, some (switchReason before history),
+                    turn.notifyOnSwitch)
+          { served := some current,
+            switchedFrom := switched.1,
+            reason := switched.2.1,
+            showNotice := switched.2.2 } ::
+            projectTurns (some current) history rest
+
+/-- A switch is exactly a change from the previous consecutive served target.
+Unserved turns do not replace the previous target. -/
+def projectTurnTargets (input : TurnTargetInput) : List TurnTargetProjection :=
+  projectTurns none [] input.turns
+
+theorem unserved_turn_has_no_target
+    (attempts : List TurnAttempt)
+    (h : ∀ attempt ∈ attempts, attempt.serves = false) :
+    servedTarget attempts = none := by
+  induction attempts with
+  | nil => rfl
+  | cons attempt rest ih =>
+      have h_rest : ∀ member ∈ rest, member.serves = false := by
+        intro member membership
+        exact h member (List.mem_cons_of_mem attempt membership)
+      have h_attempt : attempt.serves = false := h attempt (List.mem_cons_self _ _)
+      simp [servedTarget, ih h_rest, h_attempt]
+
 end ControllerBookkeeping
 end InferenceCall

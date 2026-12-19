@@ -107,6 +107,23 @@
     "node_did": {
       "type": "string"
     },
+    "notify_on_switch": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Render a notice when consecutive served targets differ; unset means\ntrue. The call rows keep their backend and model either way.",
+      "x-gents-substitution-kind": "boolean"
+    },
     "profile_id": {
       "type": "string"
     },

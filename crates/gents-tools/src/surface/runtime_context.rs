@@ -51,13 +51,16 @@ impl ToolRuntimeContext {
 
     pub fn new_with_node_did(
         node: Arc<EmbeddedNode>,
-        mcp_pool: McpPool,
+        mut mcp_pool: McpPool,
         health_map: ServiceHealthMap,
         local_hostname: impl Into<String>,
         local_subnet: Option<String>,
         node_did: impl Into<String>,
         identity: Option<Arc<dyn NodeIdentity>>,
     ) -> Self {
+        if let Some(identity) = identity.as_ref() {
+            mcp_pool = mcp_pool.with_node_identity(identity.clone());
+        }
         let lsp_pool = LspPool::for_node(&node);
         Self {
             usage_cache: Arc::default(),
@@ -119,6 +122,9 @@ impl ToolRuntimeContext {
         runtime.node_did = agent.node_did().to_owned();
         runtime.identity = Some(agent.node_identity().clone());
         runtime.agent_identity = Some(agent.agent_identity().clone());
+        runtime.mcp_pool = runtime
+            .mcp_pool
+            .with_node_identity(agent.node_identity().clone());
         runtime.configuration = agent.configuration.clone();
         runtime.skills = agent.skills.clone();
         runtime

@@ -296,7 +296,7 @@ export function createPluginNotifier(deps: PluginNotifyDeps) {
       pacer.tell([notice]);
       return { status: "sent", via: "system" };
     }
-    if (due === "offer") pacer.missed(source.noticesFor([notice])[0]!);
+    if (due === "offer") pacer.missed([notice]);
     return { status: "blocked" };
   };
 }

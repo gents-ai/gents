@@ -86,6 +86,8 @@ private def cases : List Input := [
   caseInput "gateway_region" "ClaudeGateway" (some [.region]) aws false,
   caseInput "subscription_absent" "ClaudeCliSubscription" none {} false,
   caseInput "subscription_settings" "ClaudeCliSubscription" (some [.region]) aws false,
+  caseInput "anthropic_compatible_absent" "AnthropicCompatible" none {} false,
+  caseInput "anthropic_compatible_settings" "AnthropicCompatible" (some [.region]) aws false,
   caseInput "openai_empty_settings" "OpenAiCompatible" (some []) {} false
 ]
 

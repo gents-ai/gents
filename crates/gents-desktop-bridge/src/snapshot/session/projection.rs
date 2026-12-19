@@ -354,6 +354,7 @@ pub(super) struct SessionProjection<'a> {
     pub context_totals_exact: bool,
     pub pending_owner_known: bool,
     pub include_live_tail: bool,
+    pub turn_targets: &'a [gents_protocol::served_target::ServedTurn],
 }
 
 pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
@@ -373,6 +374,7 @@ pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
         context_totals_exact,
         pending_owner_known,
         include_live_tail,
+        turn_targets,
     } = projection;
     let session_row = store.sessions.iter().find(|row| {
         row.session_id == session_id && node_did.is_none_or(|node_did| row.node_did == node_did)
@@ -682,6 +684,7 @@ pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
         })
         .collect::<Vec<_>>();
     let mut timeline_items = build_rendered_timeline(&messages, &tool_calls, &pending_turns);
+    insert_turn_targets(&mut timeline_items, &messages, turn_targets);
 
     let mut live_cursor = None;
     if include_live_tail {
@@ -1311,6 +1314,7 @@ mod tests {
                     context_totals_exact: false,
                     pending_owner_known: false,
                     include_live_tail: true,
+                    turn_targets: &[],
                 },
                 Some("did:test:amy"),
                 "session-1",
@@ -1454,6 +1458,7 @@ mod tests {
                     context_totals_exact: false,
                     pending_owner_known: false,
                     include_live_tail: tip,
+                    turn_targets: &[],
                 },
                 Some("did:test:amy"),
                 "session-1",
@@ -1589,6 +1594,7 @@ mod tests {
                 context_totals_exact: false,
                 pending_owner_known: false,
                 include_live_tail: true,
+                turn_targets: &[],
             },
             Some("did:test:amy"),
             "session-1",
@@ -1709,6 +1715,7 @@ mod tests {
                     context_totals_exact: false,
                     pending_owner_known: false,
                     include_live_tail: sequence == 2,
+                    turn_targets: &[],
                 },
                 Some("did:test:amy"),
                 "session-1",
@@ -1770,6 +1777,7 @@ mod tests {
                 context_totals_exact: false,
                 pending_owner_known: false,
                 include_live_tail: false,
+                turn_targets: &[],
             },
             Some("did:test:amy"),
             "session-1",
@@ -1803,6 +1811,7 @@ mod tests {
                 context_totals_exact: true,
                 pending_owner_known: true,
                 include_live_tail: true,
+                turn_targets: &[],
             },
             Some("did:test:amy"),
             "session-1",
@@ -2260,7 +2269,9 @@ pub(crate) fn render_transcript_rows(
     session_id: &str,
 ) -> Vec<RenderedTimelineItem> {
     let (messages, tools) = transcript_row_parts(store, page, session_id);
-    super::super::timeline::build_rendered_timeline(&messages, &tools, &[])
+    let mut items = super::super::timeline::build_rendered_timeline(&messages, &tools, &[]);
+    super::super::timeline::insert_turn_targets(&mut items, &messages, &page.turn_targets);
+    items
 }
 
 pub(crate) async fn render_transcript_rows_with_provenance(
@@ -2280,11 +2291,9 @@ pub(crate) async fn render_transcript_rows_with_provenance(
         &mut messages,
     )
     .await?;
-    Ok(super::super::timeline::build_rendered_timeline(
-        &messages,
-        &tools,
-        &[],
-    ))
+    let mut items = super::super::timeline::build_rendered_timeline(&messages, &tools, &[]);
+    super::super::timeline::insert_turn_targets(&mut items, &messages, &page.turn_targets);
+    Ok(items)
 }
 
 #[cfg(test)]

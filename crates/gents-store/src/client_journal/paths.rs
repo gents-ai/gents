@@ -2,6 +2,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
 
+#[cfg(unix)]
+const LINUX_DEFAULT_DATA_REL: &str = ".local/share";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopPaths {
     root: PathBuf,
@@ -27,14 +30,32 @@ impl DesktopPaths {
     /// refuses it outside the temporary directory, so a test passes its
     /// desktop home explicitly.
     pub fn platform_default() -> Result<Self> {
-        let root = dirs::data_local_dir()
-            .ok_or_else(|| {
-                anyhow!("unable to resolve a local application data directory; pass --desktop-home")
-            })?
-            .join("gents")
-            .join("desktop");
+        let root = Self::root_under(&dirs::data_local_dir().ok_or_else(|| {
+            anyhow!("unable to resolve a local application data directory; pass --desktop-home")
+        })?);
         crate::local::home::refuse_real_gents_home(&root, "--desktop-home");
         Ok(Self::from_root(root))
+    }
+
+    pub fn root_under(data_local_dir: &Path) -> PathBuf {
+        data_local_dir.join("gents").join("desktop")
+    }
+
+    pub fn for_data_dir(data_local_dir: &Path) -> Self {
+        Self::from_root(Self::root_under(data_local_dir))
+    }
+
+    #[cfg(unix)]
+    pub fn account_data_dir(home: &Path) -> PathBuf {
+        home.join(data_dir_below_home(
+            dirs::home_dir(),
+            dirs::data_local_dir(),
+        ))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn default_account_data_dir(account: &Path) -> PathBuf {
+        account.join(LINUX_DEFAULT_DATA_REL)
     }
 
     pub fn from_root(root: impl Into<PathBuf>) -> Self {
@@ -148,6 +169,14 @@ impl DesktopPaths {
     }
 }
 
+/// `.local/share` is where `dirs` puts the Linux data folder when `XDG_DATA_HOME` names none.
+#[cfg(unix)]
+fn data_dir_below_home(home: Option<PathBuf>, data: Option<PathBuf>) -> PathBuf {
+    home.zip(data)
+        .and_then(|(home, data)| data.strip_prefix(home).map(Path::to_owned).ok())
+        .unwrap_or_else(|| PathBuf::from(LINUX_DEFAULT_DATA_REL))
+}
+
 #[cfg(target_os = "ios")]
 fn protect_journal_directory(folder: &Path) -> anyhow::Result<()> {
     use objc2_foundation::{
@@ -203,5 +232,33 @@ mod tests {
         std::fs::write(paths.identity_key_path(), [0_u8; 64]).expect("principal key");
 
         assert!(paths.client_state_exists());
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn account_data_dir_follows_the_platform_data_folder() {
+        let account = Path::new("/home/gents-account");
+        let outside = Path::new("/srv/gents-data");
+        assert_eq!(
+            account.join(data_dir_below_home(
+                Some(account.to_owned()),
+                Some(outside.to_owned())
+            )),
+            account.join(".local/share")
+        );
+        assert_eq!(data_dir_below_home(None, None), Path::new(".local/share"));
+        let home = dirs::home_dir().unwrap();
+        let data = dirs::data_local_dir().unwrap();
+        if cfg!(target_os = "linux")
+            && std::env::var_os("XDG_DATA_HOME").is_some()
+            && !data.starts_with(&home)
+        {
+            return;
+        }
+        assert_eq!(DesktopPaths::account_data_dir(&home), data);
+        assert_eq!(
+            DesktopPaths::for_data_dir(&data).root(),
+            data.join("gents").join("desktop")
+        );
     }
 }

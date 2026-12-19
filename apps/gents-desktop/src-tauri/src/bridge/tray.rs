@@ -15,7 +15,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
 
-use super::{open_in_main, show_main_window, TrayRuntimeState};
+use super::{open_in_main, show_last_view, TrayRuntimeState};
 
 const TRAY_ID: &str = "gents-managed-server";
 
@@ -281,7 +281,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
             NODE_SETTINGS => open_place(app, "/local-node/settings"),
             WAITING => open_place(app, "/mailbox"),
             NEW_SESSION => open_place(app, "/sessions/new"),
-            OPEN => show_main_window(app),
+            OPEN => show_last_view(app),
             SETTINGS => open_place(app, "/settings"),
             QUIT => app.exit(0),
             _ => {}

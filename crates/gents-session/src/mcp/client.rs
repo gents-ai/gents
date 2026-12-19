@@ -471,13 +471,15 @@ impl StreamableHttpClient {
         &self,
         params: CallToolRequestParams,
     ) -> Result<CallToolResponse, McpClientError> {
-        self.call_tool_with_param_headers(params, None).await
+        self.call_tool_with_headers(params, None, &RapidHashMap::default())
+            .await
     }
 
-    pub(super) async fn call_tool_with_param_headers(
+    pub(super) async fn call_tool_with_headers(
         &self,
         params: CallToolRequestParams,
         precomputed_param_headers: Option<&[(String, String)]>,
+        extra_headers: &RapidHashMap<HeaderName, HeaderValue>,
     ) -> Result<CallToolResponse, McpClientError> {
         let tool_name = params.name.clone();
         let extracted_headers;
@@ -499,11 +501,12 @@ impl StreamableHttpClient {
         };
         let params = serde_json::to_value(params)
             .map_err(|error| McpClientError::Protocol(error.to_string()))?;
-        self.rpc_call(
+        self.rpc_call_with_headers(
             "tools/call",
             Some(params),
             Some(tool_name.as_str()),
             param_headers,
+            extra_headers,
         )
         .await
     }
@@ -550,6 +553,27 @@ impl StreamableHttpClient {
     where
         T: DeserializeOwned,
     {
+        self.rpc_call_with_headers(
+            method,
+            params,
+            target_name,
+            param_headers,
+            &RapidHashMap::default(),
+        )
+        .await
+    }
+
+    async fn rpc_call_with_headers<T>(
+        &self,
+        method: &str,
+        params: Option<serde_json::Value>,
+        target_name: Option<&str>,
+        param_headers: &[(String, String)],
+        extra_headers: &RapidHashMap<HeaderName, HeaderValue>,
+    ) -> Result<T, McpClientError>
+    where
+        T: DeserializeOwned,
+    {
         let params = if self.shared.is_modern {
             Some(attach_2026_request_meta(
                 params,
@@ -561,18 +585,20 @@ impl StreamableHttpClient {
         };
         let id = RequestId::Number(self.shared.next_id.fetch_add(1, Ordering::Relaxed));
         let request = JsonRpcRequest::new(id.clone(), method, params);
-        let response = self
-            .shared
-            .apply_request_headers(
-                self.shared
-                    .http
-                    .post(&self.shared.uri)
-                    .header(header::ACCEPT, MCP_ACCEPT_HEADER)
-                    .json(&request),
-                method,
-                target_name,
-                param_headers,
-            )
+        let mut http_request = self.shared.apply_request_headers(
+            self.shared
+                .http
+                .post(&self.shared.uri)
+                .header(header::ACCEPT, MCP_ACCEPT_HEADER)
+                .json(&request),
+            method,
+            target_name,
+            param_headers,
+        );
+        for (name, value) in extra_headers {
+            http_request = http_request.header(name.clone(), value.clone());
+        }
+        let response = http_request
             .send()
             .await
             .map_err(McpClientError::from_net)?;

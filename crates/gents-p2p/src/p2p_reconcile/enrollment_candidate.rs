@@ -139,7 +139,28 @@ pub async fn request_enrollment(
     identity: &dyn NodeIdentity,
     offer_token: &str,
 ) -> Result<EnrollmentRequestRecord> {
-    request_enrollment_sealed_to(node, identity, offer_token, None, None).await
+    request_enrollment_named(node, identity, offer_token, None).await
+}
+
+/// [`request_enrollment`] carrying `candidate_name`, the display name the
+/// candidate shows its approver. The name is bound into the request digest and
+/// signature.
+pub async fn request_enrollment_named(
+    node: &Arc<EmbeddedNode>,
+    identity: &dyn NodeIdentity,
+    offer_token: &str,
+    candidate_name: Option<String>,
+) -> Result<EnrollmentRequestRecord> {
+    request_enrollment_fields(
+        node,
+        identity,
+        offer_token,
+        CandidateFields {
+            name: candidate_name,
+            ..Default::default()
+        },
+    )
+    .await
 }
 
 /// [`request_enrollment`] naming `sealing_key`, the public half of a
@@ -155,7 +176,28 @@ pub async fn request_enrollment_sealed_to(
     sealing_key: Option<EnrollmentSealingKeys>,
     listen: Option<std::net::SocketAddr>,
 ) -> Result<EnrollmentRequestRecord> {
-    let listen = listen.map(|address| address.to_string());
+    request_enrollment_fields(
+        node,
+        identity,
+        offer_token,
+        CandidateFields {
+            sealing_key,
+            listen: listen.map(|address| address.to_string()),
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+async fn request_enrollment_fields(
+    node: &Arc<EmbeddedNode>,
+    identity: &dyn NodeIdentity,
+    offer_token: &str,
+    fields: CandidateFields,
+) -> Result<EnrollmentRequestRecord> {
+    let name = fields.name.clone();
+    let sealing_key = fields.sealing_key.clone();
+    let listen = fields.listen.clone();
     let p2p =
         gents_store::node_access::operations(node).context("this node has no P2P transport")?;
     let offer = decode_offer(offer_token).context("decoding server enrollment offer")?;
@@ -190,6 +232,10 @@ pub async fn request_enrollment_sealed_to(
                 listen.is_none() || existing.0.candidate_listen == listen,
                 "this invitation was already answered under another listen address; ask for a new invitation"
             );
+            anyhow::ensure!(
+                name.is_none() || existing.0.candidate_name == name,
+                "this invitation was already answered under another name; ask for a new invitation"
+            );
             existing
         }
         None => {
@@ -199,11 +245,7 @@ pub async fn request_enrollment_sealed_to(
                 offer_token,
                 candidate_peer,
                 candidate_ticket,
-                CandidateFields {
-                    name: None,
-                    sealing_key,
-                    listen,
-                },
+                fields,
             )
             .await?;
             let document_id = match write_enrollment_request(node, &request).await {

@@ -350,7 +350,8 @@ impl Keymap {
     fn character(&mut self, ctx: KeyCtx, c: char) -> Action {
         match (ctx, c) {
             (KeyCtx::Input | KeyCtx::Filter | KeyCtx::SearchLine, _) => Action::Insert(c),
-            (KeyCtx::Panel | KeyCtx::Menu, '1'..='9') => Action::Choose(c as u8 - b'0'),
+            (KeyCtx::Panel, '0'..='9') => Action::Choose(c as u8 - b'0'),
+            (KeyCtx::Menu, '1'..='9') => Action::Choose(c as u8 - b'0'),
             (KeyCtx::Panel, _) if self.set == KeySet::Vim => self.character(KeyCtx::Normal, c),
             (KeyCtx::Panel, _) => Action::Insert(c),
             (KeyCtx::Normal, 'i') => Action::EnterInput,
@@ -519,7 +520,7 @@ mod tests {
         (SearchLine, "shift-enter", A::Submit), (SearchLine, "ctrl-m", A::Submit),
         (Panel, "j", A::Next), (Panel, "k", A::Prev), (Panel, "1", A::Choose(1)), (Panel, "9", A::Choose(9)), (Panel, "d", A::SecondAct), (Panel, "o", A::OpenSession),
         (Panel, "]", A::Bracket(true)), (Panel, "[", A::Bracket(false)), (Panel, "i", A::EnterInput), (Panel, "y", A::None), (Panel, "esc", A::Back), (Panel, "enter", A::Submit),
-        (Panel, "g t", A::NextSession), (Panel, "ctrl-w l", A::MoveFocus(Dir::Right)), (Panel, "ctrl-p", A::Palette), (Panel, "0", A::None),
+        (Panel, "g t", A::NextSession), (Panel, "ctrl-w l", A::MoveFocus(Dir::Right)), (Panel, "ctrl-p", A::Palette), (Panel, "0", A::Choose(0)),
     ];
 
     /// The message box's line breaks, every line's text-editing keys and the fold key, the same in

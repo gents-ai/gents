@@ -87,6 +87,7 @@ def providerTtlCases : Conformance.Family ProviderTtlInput Nat where
     , ⟨"ClaudeCliSubscription", true, true, true, .unknown, none⟩
     , ⟨"ClaudeCliSubscription", true, false, false, .unknown, none⟩
     , ⟨"AnthropicApiKey", false, true, false, .unknown, none⟩
+    , ⟨"AnthropicCompatible", false, true, false, .unknown, none⟩
     , ⟨"ClaudeBedrock", false, true, false, .unknown, none⟩
     , ⟨"ChatGptCodex", false, true, false, .legacyInMemory, none⟩
     , ⟨"ChatGptCodex", false, true, false, .default30m, none⟩

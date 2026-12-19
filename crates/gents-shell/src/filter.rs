@@ -47,15 +47,21 @@ mod tests {
     fn rank_prefers_an_exact_label_or_alias() {
         assert_eq!(rank("q", "Quit", &["q"]), Some(Rank::Exact));
         assert_eq!(rank("QUIT", "Quit", &[]), Some(Rank::Exact));
-        assert_eq!(rank("tabn", "New tab", &["tabnew"]), Some(Rank::Match));
-        assert_eq!(rank("x", "New tab", &["tabnew"]), None);
-        assert_eq!(rank("", "New tab", &[]), Some(Rank::Match));
+        assert_eq!(
+            rank("sessn", "New session", &["sessionnew"]),
+            Some(Rank::Match)
+        );
+        assert_eq!(rank("x", "New session", &["sessionnew"]), None);
+        assert_eq!(rank("", "New session", &[]), Some(Rank::Match));
         assert!(Rank::Exact < Rank::Match);
     }
 
     #[test]
     fn aliases_match_by_prefix_and_labels_by_subsequence() {
-        assert_eq!(rank("TABN", "New tab", &["tabnew"]), Some(Rank::Match));
+        assert_eq!(
+            rank("SESSN", "New session", &["sessionnew"]),
+            Some(Rank::Match)
+        );
         assert_eq!(rank("!", "Quit", &["q!"]), None);
         assert_eq!(rank("a", "Quit", &["qa"]), None);
         assert_eq!(rank("q!", "Quit", &["q!"]), Some(Rank::Exact));

@@ -11,6 +11,7 @@ export function providerLogo(
       return "/logos/openrouter.svg";
     case "ClaudeCliSubscription":
     case "AnthropicApiKey":
+    case "AnthropicCompatible":
       return "/logos/claude.svg";
     default: {
       const url = endpoint ?? "";

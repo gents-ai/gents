@@ -1062,14 +1062,14 @@ fn menu_rows(id: MenuId) -> Vec<MenuRow> {
         MenuId::Packs => {
             let search = Some(MenuAct::Open(FormRef::PackSearch));
             vec![
-                row(" Installed", Tone::Label, None),
+                row(" INSTALLED", Tone::Label, None),
                 row(" acme/git   1.0.0, 1.1.0 available", Tone::Plain, None),
                 row("   Adds 2 agents · 1 skill", Tone::Label, None),
-                row(" Registry", Tone::Label, None),
+                row(" REGISTRY", Tone::Label, None),
                 row(" Search   Packs and plugins", Tone::Plain, search),
                 row(" acme/git   Git tools · Installed", Tone::Label, None),
                 row(" acme/ocr   Reads the text in an image", Tone::Plain, None),
-                row(" Account", Tone::Label, None),
+                row(" ACCOUNT", Tone::Label, None),
                 row(
                     " Sign in   A token from your registry dashboard",
                     Tone::Plain,

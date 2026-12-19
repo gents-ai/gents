@@ -45,6 +45,11 @@ pub struct InferenceProfile {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub replay_plaintext_reasoning: Option<bool>,
+    /// Render a notice when consecutive served targets differ; unset means
+    /// true. The call rows keep their backend and model either way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub notify_on_switch: Option<bool>,
     /// Model-specific context budget override; resolution uses the selected
     /// model's capabilities.
     #[serde(skip_serializing_if = "Option::is_none")]

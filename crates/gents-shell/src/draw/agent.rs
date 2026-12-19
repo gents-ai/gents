@@ -14,7 +14,7 @@ use crate::app::bang::{SHELL_VERB, STOP_KEY};
 use crate::app::input::wrap::{columns, Row};
 use crate::app::input::{LineInput, TAB};
 use crate::app::markdown::Marks;
-use crate::app::selection::Selection;
+use crate::app::selection::{Selection, SelectionSurface};
 use crate::app::strip::StripRow;
 use crate::app::transcript::{clip, Tab, Tool, ToolState};
 use crate::app::{App, Pane};
@@ -53,7 +53,10 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         let stops = app.esc_stops() && app.size.0 >= NARROW_W;
         let stop = stops.then(|| in_key_set(app.keymap.set(), "esc"));
         running_tools(app, &tools, stop.as_deref(), first, rows, buf);
-        if let Some(selection) = app.selection {
+        if let Some(selection) = app
+            .selection
+            .filter(|selection| selection.surface == SelectionSurface::Transcript)
+        {
             selected(selection, shown.len(), tab.scroll, rows, buf);
         }
     }
@@ -62,6 +65,12 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     if let Some((shown, rect)) = app.panel_area(area) {
         let focused = app.focus == Pane::Panel && app.ctx() != KeyCtx::SearchLine && !typing;
         panel::draw(buf, rect, &shown, focused);
+        if let Some(selection) = app
+            .selection
+            .filter(|selection| selection.surface == SelectionSurface::Panel)
+        {
+            panel::highlight_selection(buf, rect, selection);
+        }
     }
     if !app.panel_takes_box() {
         message_box(app, message, focused || typing, buf);

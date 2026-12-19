@@ -2141,6 +2141,7 @@ fn standard_inference_profile(
         reasoning_effort: None,
         service_tier: None,
         replay_plaintext_reasoning: None,
+        notify_on_switch: None,
         context_window: None,
         max_output_tokens: None,
         sampling_id: None,

@@ -17,6 +17,8 @@ mod documents_transactions;
 #[cfg(feature = "test-fixtures")]
 #[path = "inference_views_conformance.rs"]
 mod inference_views_conformance;
+#[path = "served_targets.rs"]
+mod served_targets;
 #[cfg(feature = "test-fixtures")]
 #[path = "shared_views.rs"]
 mod shared_views;

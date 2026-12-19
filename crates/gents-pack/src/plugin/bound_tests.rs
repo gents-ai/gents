@@ -54,6 +54,35 @@ fn a_stale_private_folder_is_swept_and_a_fresh_one_kept() {
     std::fs::remove_dir_all(&fresh).unwrap();
 }
 
+#[test]
+fn a_live_private_folder_older_than_the_threshold_is_kept() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().canonicalize().unwrap();
+    std::fs::write(work.join("a.txt"), "a").unwrap();
+    let live = BoundDir::for_file(&work.join("a.txt"), BindAccess::Read).unwrap();
+    File::open(live.path())
+        .unwrap()
+        .set_modified(SystemTime::now() - 2 * STALE)
+        .unwrap();
+
+    let _next = BoundDir::for_file(&work.join("a.txt"), BindAccess::Read).unwrap();
+
+    assert!(
+        live.path().exists(),
+        "a binding whose owner still holds its lock must survive the age threshold"
+    );
+}
+
+#[test]
+fn sweep_decisions_match_the_lean_owner() {
+    gents_lean_vocab::families::pack_bind_liveness_sweep::replay(|input| {
+        match sweep_decision(input.older_than_threshold, input.owner_alive) {
+            SweepDecision::Keep => "keep".to_owned(),
+            SweepDecision::Remove => "remove".to_owned(),
+        }
+    });
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_path_that_is_not_the_one_the_scope_checked_is_refused() {
@@ -186,5 +215,38 @@ fn a_pinned_folder_swapped_to_a_fifo_is_not_the_pinned_folder() {
     assert!(
         !named_in_pinned_folder(&base.join("folderpipe/x.txt"), identity),
         "a FIFO swapped in as the pinned folder does not name the pinned file"
+    );
+}
+
+#[test]
+fn dropping_a_private_binding_removes_its_lock_and_sweep_cleans_orphaned_locks() {
+    let root = tempfile::tempdir().unwrap();
+    let base = root.path().canonicalize().unwrap();
+    let file = base.join("sample.txt");
+    std::fs::write(&file, "hello").unwrap();
+
+    let binding = BoundDir::for_file(&file, BindAccess::Read).unwrap();
+    let shared = binding.dir.parent().unwrap().to_path_buf();
+    let dir_name = binding
+        .dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap()
+        .to_owned();
+    let lock_path = bind_lock_path(&shared, &dir_name);
+    assert!(lock_path.exists(), "live binding holds its sidecar lock");
+
+    drop(binding);
+    assert!(
+        !lock_path.exists(),
+        "dropping PrivateBinding must remove its sidecar lock"
+    );
+
+    let orphan_lock = bind_lock_path(&shared, "b-orphan");
+    std::fs::write(&orphan_lock, b"").unwrap();
+    sweep(&shared);
+    assert!(
+        !orphan_lock.exists(),
+        "sweep must remove an unlocked orphan bind lock whose directory is gone"
     );
 }
