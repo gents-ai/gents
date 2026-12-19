@@ -85,6 +85,8 @@ private def cases : List Input :=
    { calls := [done], maxTurns := 1, summaryAtLimit := true }] ++
   [{ calls := [{ tool := true }, { tool := true }, { tool := true }, { tool := true }, done],
      maxTurns := 10, noProgressStop := true },
+   { calls := List.replicate 7 { tool := true } ++ [done], maxTurns := 10, noProgressStop := true },
+   { calls := List.replicate 8 { tool := true } ++ [done], maxTurns := 10, noProgressStop := true },
    { calls := [{ tool := true }, { tool := true }, { tool := true }, done],
      maxTurns := 10, noProgressStop := true },
    { calls := [{ tool := true, poison := false }, { tool := true, poison := false }, done],

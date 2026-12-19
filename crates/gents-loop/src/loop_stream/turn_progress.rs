@@ -1,6 +1,13 @@
-//! Lean `Runtime.TurnProgress`: the streak of provider turns that made no
-//! progress, and the limit after which the loop ends the request as
-//! `noProgress` instead of paying for more of the same turns.
+//! Lean `Runtime.TurnProgress`: the streak of provider turns that only repeat
+//! earlier calls, the reminder and the stop it leads to, and the nudge after
+//! many calls without a write.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use rapidhash::v3::rapidhash_v3;
+
+use crate::compaction::history::is_write_tool;
 
 /// Lean `Runtime.TurnProgress.Print`: one tool call a turn made, as the loop
 /// observed it, with the text the call returned.
@@ -11,24 +18,47 @@ pub(super) struct Print {
     pub result: String,
 }
 
-/// Lean `Runtime.TurnProgress.progressed`: committing to the request's state,
-/// staging the tools it uses, or calling something the previous turn did not
-/// call is progress. A call repeats only when its tool, its arguments and its
-/// result all match, so re-reading a source whose content changed is progress;
-/// a turn's prose never is.
-pub(super) fn progressed(previous: &[Print], calls: &[Print], committed: bool) -> bool {
-    committed || calls.iter().any(|call| !previous.contains(call))
+/// Lean `Runtime.TurnProgress.noProgressLimit`.
+pub(super) const NO_PROGRESS_LIMIT: usize = 3;
+/// Lean `Runtime.TurnProgress.stopLimit`.
+pub(super) const STOP_LIMIT: usize = 2 * NO_PROGRESS_LIMIT;
+/// Lean `Runtime.TurnProgress.seenLimit`.
+const SEEN_LIMIT: usize = 512;
+/// Lean `Runtime.TurnProgress.waitingMillis`.
+const WAITING_MILLIS: u64 = 60_000;
+/// Lean `Runtime.TurnProgress.waitingCapMillis`.
+const WAITING_CAP_MILLIS: u64 = 1_800_000;
+/// Lean `Runtime.TurnProgress.nudgeEvery`.
+pub(super) const NUDGE_EVERY: usize = 150;
+
+/// Lean `Runtime.TurnProgress.canonicalText`.
+fn canonical_text(text: &str) -> String {
+    text.split([' ', '\t', '\r', '\n'])
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
-/// Lean `Runtime.TurnProgress.noProgressLimit`, fixed by the model.
-pub(super) const NO_PROGRESS_LIMIT: usize = 3;
+/// Lean `Runtime.TurnProgress.Print.key`, kept as a digest.
+fn key(print: &Print) -> u64 {
+    let text = format!(
+        "{}\0{}\0{}",
+        print.tool,
+        canonical_text(&print.arguments),
+        canonical_text(&print.result)
+    );
+    rapidhash_v3(text.as_bytes())
+}
 
-/// Lean `Runtime.TurnProgress.Streak`: the prints of the turn just finished and
-/// how many turns in a row made no progress.
+/// Lean `Runtime.TurnProgress.Streak`.
 #[derive(Default)]
 pub(super) struct TurnProgress {
-    previous: Vec<Print>,
+    seen: VecDeque<u64>,
     without: usize,
+    waited: u64,
+    calls: usize,
+    reminded: bool,
+    nudged: bool,
 }
 
 impl TurnProgress {
@@ -36,17 +66,54 @@ impl TurnProgress {
         Self::default()
     }
 
-    /// Lean `Runtime.TurnProgress.Streak.record`: a turn that made progress
-    /// clears the streak, so only an unbroken run of turns can end the request.
-    pub(super) fn record(&mut self, calls: Vec<Print>, committed: bool) {
-        let progressed = progressed(&self.previous, &calls, committed);
-        self.previous = calls;
-        self.without = if progressed { 0 } else { self.without + 1 };
+    /// Lean `Runtime.TurnProgress.Streak.record`.
+    pub(super) fn record(&mut self, calls: Vec<Print>, committed: bool, elapsed: Duration) {
+        if committed || calls.iter().any(|call| is_write_tool(&call.tool)) {
+            *self = Self::default();
+            return;
+        }
+        let keys: Vec<u64> = calls.iter().map(key).collect();
+        let repeating = keys.iter().all(|key| self.seen.contains(key));
+        let millis = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+        let waiting = repeating
+            && WAITING_MILLIS <= millis
+            && self.waited.saturating_add(millis) <= WAITING_CAP_MILLIS;
+        let without = if !repeating {
+            0
+        } else if waiting {
+            self.without
+        } else {
+            self.without + 1
+        };
+        for key in keys {
+            if !self.seen.contains(&key) {
+                self.seen.push_back(key);
+            }
+        }
+        while self.seen.len() > SEEN_LIMIT {
+            self.seen.pop_front();
+        }
+        let total = self.calls + calls.len();
+        self.reminded = without == NO_PROGRESS_LIMIT && without != self.without;
+        self.nudged = self.calls / NUDGE_EVERY < total / NUDGE_EVERY;
+        if waiting {
+            self.waited += millis;
+        }
+        self.without = without;
+        self.calls = total;
     }
 
     /// Lean `Runtime.TurnProgress.Streak.stopped`.
     pub(super) fn stopped(&self) -> bool {
-        NO_PROGRESS_LIMIT <= self.without
+        STOP_LIMIT <= self.without
+    }
+
+    /// The reminder and the nudge the last turn made due, each given once.
+    pub(super) fn take_notices(&mut self) -> (bool, bool) {
+        (
+            std::mem::take(&mut self.reminded),
+            std::mem::take(&mut self.nudged),
+        )
     }
 }
 
@@ -62,76 +129,51 @@ mod tests {
         }
     }
 
-    /// The one place the streak's rule meets the loop: every turn the family
+    /// The one place the streak's rule meets the loop: every run the family
     /// emits, run through the owner the loop records with.
     #[test]
     fn generated_turn_progress_matches_the_lean_owner() {
-        use gents_lean_vocab::families::turn_progress_streak::{
-            self as family, Print as WirePrint,
-        };
+        use gents_lean_vocab::families::turn_progress_streak::{self as family, Step, Turn};
 
-        let observe = |prints: &[WirePrint]| {
-            prints
+        family::replay(|turns: &Vec<Turn>| {
+            let mut progress = TurnProgress::new();
+            turns
                 .iter()
-                .map(|print| Print {
-                    tool: print.tool.clone(),
-                    arguments: print.arguments.clone(),
-                    result: print.result.clone(),
+                .map(|turn| {
+                    let calls = turn
+                        .calls
+                        .iter()
+                        .map(|print| Print {
+                            tool: print.tool.clone(),
+                            arguments: print.arguments.clone(),
+                            result: print.result.clone(),
+                        })
+                        .collect();
+                    progress.record(
+                        calls,
+                        turn.committed,
+                        Duration::from_millis(turn.millis as u64),
+                    );
+                    let (reminded, nudged) = (progress.reminded, progress.nudged);
+                    Step {
+                        without: progress.without as u64,
+                        reminded,
+                        nudged,
+                        stopped: progress.stopped(),
+                    }
                 })
-                .collect::<Vec<_>>()
-        };
-        family::replay(|turn: &family::Turn| {
-            progressed(
-                &observe(&turn.previous),
-                &observe(&turn.calls),
-                turn.committed,
-            )
+                .collect()
         });
     }
 
     #[test]
-    fn a_turn_without_progress_advances_the_streak_by_exactly_one() {
+    fn notices_are_given_once() {
         let mut progress = TurnProgress::new();
-        let same = vec![call("read", "{\"path\":\"a\"}", "1")];
-        // The start has no previous prints, so a first call is new by
-        // construction; only the turns after it can be a repeat.
-        progress.record(same.clone(), false);
-        assert!(!progress.stopped());
-        for _ in 0..NO_PROGRESS_LIMIT - 1 {
-            progress.record(same.clone(), false);
-            assert!(!progress.stopped());
+        let same = vec![call("read", "{}", "1")];
+        for _ in 0..=NO_PROGRESS_LIMIT {
+            progress.record(same.clone(), false, Duration::ZERO);
         }
-        progress.record(same, false);
-        assert!(progress.stopped());
-    }
-
-    #[test]
-    fn a_turn_that_committed_or_called_something_new_clears_the_streak() {
-        let mut progress = TurnProgress::new();
-        let same = vec![call("read", "{\"path\":\"a\"}", "1")];
-        for _ in 0..NO_PROGRESS_LIMIT {
-            progress.record(same.clone(), false);
-        }
-        progress.record(same.clone(), true);
-        assert!(!progress.stopped());
-        progress.record(same.clone(), false);
-        progress.record(same.clone(), false);
-        assert!(!progress.stopped());
-        progress.record(vec![call("read", "{\"path\":\"b\"}", "1")], false);
-        assert!(!progress.stopped());
-    }
-
-    /// Polling a job that is advancing is not re-reading a still one: the same
-    /// call returning a different result is progress.
-    #[test]
-    fn a_repeated_call_whose_result_changed_clears_the_streak() {
-        let mut progress = TurnProgress::new();
-        for index in 0..=NO_PROGRESS_LIMIT {
-            progress.record(
-                vec![call("poll", "{\"job\":\"a\"}", &index.to_string())],
-                false,
-            );
-        }
-        assert!(!progress.stopped());
+        assert_eq!(progress.take_notices(), (true, false));
+        assert_eq!(progress.take_notices(), (false, false));
     }
 }

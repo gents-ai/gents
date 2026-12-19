@@ -120,6 +120,23 @@ pub const NO_VISIBLE_OUTPUT_PREFIX: &str = "completion produced no visible outpu
 /// owners beside it render theirs.
 pub const NO_PROGRESS_PREFIX: &str = "no_progress: ";
 
+fn no_progress_reminder() -> String {
+    format!(
+        "Your last {} turns repeated calls you had already made and changed nothing. If you \
+         are waiting on a running process, say what you are waiting for and wait with fewer, \
+         longer checks. Otherwise change approach.",
+        turn_progress::NO_PROGRESS_LIMIT
+    )
+}
+
+fn no_write_reminder() -> String {
+    format!(
+        "You have made {} tool calls without writing anything. If you already have what you \
+         need, write your result now; if you are stuck, say what is blocking you.",
+        turn_progress::NUDGE_EVERY
+    )
+}
+
 /// The wrap-up turn's instruction: the run reports what it did, with no tool
 /// offered, so its budget's last turn is a reply rather than a failed call.
 pub const WRAP_UP_REMINDER: &str = "This request has spent its turn budget. Do not call any tool. \
@@ -383,11 +400,24 @@ fn owned_loop_stream(
                     format!(
                         "{NO_PROGRESS_PREFIX}{} provider turns in a row made no progress; \
                          limit={}",
-                        turn_progress::NO_PROGRESS_LIMIT, turn_progress::NO_PROGRESS_LIMIT
+                        turn_progress::STOP_LIMIT, turn_progress::STOP_LIMIT
                     ),
                 ))?;
             }
             let wrap_up = wrap_up_turn.is_some_and(|wrap_up| wrap_up == current_turn);
+            if config.no_progress_stop {
+                let (reminded, nudged) = turn_progress.take_notices();
+                if reminded {
+                    new_messages.push(TaggedMessage::unassociated(crate::prompt::system_reminder(
+                        &no_progress_reminder(),
+                    )));
+                }
+                if nudged {
+                    new_messages.push(TaggedMessage::unassociated(crate::prompt::system_reminder(
+                        &no_write_reminder(),
+                    )));
+                }
+            }
             current_turn += 1;
 
             let turn_index = current_turn - 1;
@@ -1545,6 +1575,7 @@ fn owned_loop_stream(
             // Lean `TurnProgress.Print`, read after dispatch because a skipped or
             // denied call still counts.
             let mut dispatched: Vec<turn_progress::Print> = Vec::new();
+            let dispatch_started = std::time::Instant::now();
             let mut pending_calls: std::collections::VecDeque<_> = pending_calls.into();
             while let Some((first_call, _)) = pending_calls.front() {
                 let first_args = value_to_json_string(&first_call.function.arguments);
@@ -1847,7 +1878,7 @@ fn owned_loop_stream(
                                 covered_by_prune_cursor: false,
                             });
                         }
-                        turn_progress.record(Vec::new(), true);
+                        turn_progress.record(Vec::new(), true, std::time::Duration::ZERO);
                         new_messages.extend(committed);
                         continue 'turns;
                     }
@@ -1873,7 +1904,7 @@ fn owned_loop_stream(
                                 covered_by_prune_cursor: false,
                             });
                         }
-                        turn_progress.record(Vec::new(), rebound_now || turn_repaired || steered_now);
+                        turn_progress.record(Vec::new(), rebound_now || turn_repaired || steered_now, std::time::Duration::ZERO);
                         let reminder = Message::user(
                             crate::output_obligation::continuation_message(&unmet),
                         );
@@ -1914,7 +1945,7 @@ fn owned_loop_stream(
                                     covered_by_prune_cursor: false,
                                 });
                             }
-                            turn_progress.record(Vec::new(), true);
+                            turn_progress.record(Vec::new(), true, std::time::Duration::ZERO);
                             new_messages.extend(inputs);
                             continue 'turns;
                         }
@@ -1934,7 +1965,7 @@ fn owned_loop_stream(
                     .then_with(|| left.arguments.cmp(&right.arguments))
                     .then_with(|| left.result.cmp(&right.result))
             });
-            turn_progress.record(prints, rebound_now || turn_repaired || steered_now);
+            turn_progress.record(prints, rebound_now || turn_repaired || steered_now, dispatch_started.elapsed());
             for item in close_streaming_turn(
                 &mut new_messages,
                 &mut accumulator,
