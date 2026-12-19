@@ -8,13 +8,6 @@ struct Admitted {
 }
 
 impl EffectDispatcher {
-    async fn record_fatal(&self, reason: &str) {
-        self.fatal
-            .lock()
-            .await
-            .get_or_insert_with(|| reason.to_owned());
-    }
-
     async fn finish_effect(&self, internal_id: &str, result: EffectResult) -> EffectResult {
         let interruption = result.as_ref().err().map(|_| &ToolOutcome::Cancelled);
         let result = match self
@@ -105,26 +98,51 @@ impl EffectDispatcher {
             .foreground_live_output_writer(&admitted.internal_id)
             .await;
         let session = self.hook.session_id().await;
+        let child_dispatcher = child_dispatcher_at(self.depth).then(|| {
+            let mut ancestor_fatals = self.ancestor_fatals.clone();
+            ancestor_fatals.push(Arc::clone(&self.fatal));
+            Arc::new(EffectDispatcher {
+                tools: self.tools.clone(),
+                hook: self.hook.clone(),
+                parent_internal_id: admitted.internal_id.clone(),
+                depth: self.depth + 1,
+                fatal: Default::default(),
+                ancestor_fatals,
+                composed: Default::default(),
+            })
+        });
+        let child_call = match &child_dispatcher {
+            Some(dispatcher) => child.clone().with_effects(Some(dispatcher.clone())),
+            None => child.clone(),
+        };
         let outcome = dispatch_tool(
             self.tools.as_slice(),
             &call.name,
             call.arguments.clone(),
             Some(writer),
             session,
-            child,
+            &child_call,
         )
         .await;
-        let result = match self
-            .hook
-            .on_tool_result(
-                &call.name,
-                None,
-                &admitted.internal_id,
-                &call.arguments,
-                &outcome,
-            )
-            .await
-        {
+        let action = match &child_dispatcher {
+            Some(dispatcher) => {
+                dispatcher
+                    .settle_parent_result(&call.name, None, &call.arguments, &outcome)
+                    .await
+            }
+            None => {
+                self.hook
+                    .on_tool_result(
+                        &call.name,
+                        None,
+                        &admitted.internal_id,
+                        &call.arguments,
+                        &outcome,
+                    )
+                    .await
+            }
+        };
+        let result = match action {
             crate::ToolResultHookAction::Continue => Ok(outcome),
             crate::ToolResultHookAction::ReplaceOutcome(replaced) => Ok(*replaced),
             crate::ToolResultHookAction::Terminate { reason } => {
@@ -199,7 +217,7 @@ impl EffectDispatcher {
         let mut results = Vec::with_capacity(calls.len());
         while results.len() < calls.len() {
             let token = scope.cancellation_token.child_token();
-            let child = child_envelope_under(parent, &scope, token.clone());
+            let child = child_envelope_under(parent, &scope, token.clone(), None);
             let rest = &calls[results.len()..];
             let group = &rest[..crate::tool_effects::parallel::effect_width(
                 rest,

@@ -87,6 +87,13 @@ fn default_hidden_tools_conform_to_lean() {
     }
 }
 
+#[test]
+fn default_hidden_plugins_conform_to_lean() {
+    for case in gents_lean_vocab::families::tool_presentation_plugin_defaults::cases() {
+        case.check(default_hidden_plugin(&case.input));
+    }
+}
+
 #[nuclei::test]
 async fn hiding_keeps_the_tool_callable_and_script_description_is_cache_invariant() {
     let expected_script_desc = format!("contract\n{}", script_hint());

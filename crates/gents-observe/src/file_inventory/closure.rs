@@ -307,10 +307,15 @@ fn collect_effect_children(
             .map(|binding| (binding, row))
         })
         .collect::<Vec<_>>();
-    let effects = decoded
+    let effect_parent_by_id = decoded
         .iter()
-        .map(|(_, row)| row.document.doc_id.as_str())
-        .collect::<BTreeSet<_>>();
+        .map(|(binding, row)| {
+            (
+                row.document.doc_id.as_str(),
+                binding.parent_tool_call_doc_id.as_str(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
     let parents = selected
         .iter()
         .filter(|document| document.collection == SessionCollection::AgentToolCall)
@@ -319,8 +324,14 @@ fn collect_effect_children(
     let children = decoded
         .iter()
         .filter(|(binding, _)| {
-            !effects.contains(binding.parent_tool_call_doc_id.as_str())
-                && parents.contains(&binding.parent_tool_call_doc_id)
+            let mut cursor = binding.parent_tool_call_doc_id.as_str();
+            for _ in 0..gents_protocol::plugin_tool_call_limits::MAX_COMPOSITION_DEPTH {
+                match effect_parent_by_id.get(cursor) {
+                    None => return parents.contains(cursor),
+                    Some(parent) => cursor = parent,
+                }
+            }
+            false
         })
         .collect::<Vec<_>>();
     let mut slots = BTreeMap::new();
