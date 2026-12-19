@@ -93,6 +93,9 @@ impl GrantSet {
                 direct: &[Self::OperatorUser],
                 projected: &[],
             },
+            // Only the default Agent receives `PolicyDelegate` directly so it can
+            // project newly created managed Agents; non-default Agents never receive
+            // `PolicyDelegate` by default (bounded by held-permission checks in NAC).
             Recipient::DefaultAgent => RecipientGrants {
                 direct: &[Self::PolicyDelegate],
                 projected: &[Self::AgentBaseline],
