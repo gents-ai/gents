@@ -643,4 +643,86 @@ mod tests {
             "expected node PackInstallation version 2.0.0 to take precedence over filesystem version 1.0.0, got: {packs:?}"
         );
     }
+
+    #[nuclei::test]
+    async fn desktop_onboarding_owns_local_runtime_as_native_admin_even_with_stale_cli_key() {
+        let edge = gents_store::test_support::test_edge();
+        let home = tempfile::tempdir().unwrap();
+        let desktop_root = tempfile::tempdir().unwrap();
+        let desktop_paths =
+            gents_store::client_journal::paths::DesktopPaths::from_root(desktop_root.path());
+        let stale_cli_paths = desktop_paths.cli_client();
+        stale_cli_paths.ensure_root_dirs().await.unwrap();
+        let stale_cli =
+            gents_store::client_journal::principal_identity::PrincipalIdentity::load_or_create(
+                &stale_cli_paths,
+            )
+            .await
+            .unwrap();
+
+        let response = execute(
+            &edge,
+            DesktopOpRequest::EnsureStandardHome {
+                home: home.path().to_path_buf(),
+                desktop_root: desktop_root.path().to_path_buf(),
+                node_name: "Mandrake".into(),
+                tool_ceiling: "readonly".into(),
+                tool_root: None,
+                store_key_custody: "file".into(),
+                default_packs: false,
+                registry: None,
+            },
+        )
+        .await;
+        assert!(
+            matches!(response, DesktopOpResponse::Ok { .. }),
+            "expected Ok from EnsureStandardHome, got {response:?}"
+        );
+
+        let recorded = gents_store::local::home::recorded_client_identity(home.path())
+            .expect("init.json must record client_identity");
+        assert_eq!(
+            std::fs::canonicalize(&recorded).unwrap(),
+            std::fs::canonicalize(desktop_paths.root()).unwrap()
+        );
+        let desktop_identity =
+            gents_store::client_journal::principal_identity::PrincipalIdentity::load_existing(
+                &desktop_paths,
+            )
+            .expect("Desktop principal must be created by onboarding");
+        assert_ne!(desktop_identity.did(), stale_cli.did());
+        let resolved_cli = gents_service::home_state::client_identity_for(home.path())
+            .await
+            .unwrap();
+        assert_eq!(
+            resolved_cli.did(),
+            desktop_identity.did(),
+            "CLI commands targeting this home must share Desktop's User DID"
+        );
+
+        let scope = crate::args::ScopeArgs {
+            home: Some(home.path().to_path_buf()),
+            graphql: None,
+            node_did: None,
+        };
+        let (access, _owner) = crate::pack::resolve_scope_owner(&scope).await.unwrap();
+        assert_eq!(access.actor_did().as_deref(), Some(desktop_identity.did()));
+        let node = access.local_node().expect("local home node");
+        let desktop_did = identity::Did::new(desktop_identity.did()).unwrap();
+        let stale_cli_did = identity::Did::new(stale_cli.did()).unwrap();
+        assert_eq!(
+            node.nac_manager().owner().await.as_ref(),
+            Some(&desktop_did),
+            "Desktop principal must be the NAC owner of the local runtime it created"
+        );
+        assert!(
+            node.nac_manager().is_admin(&desktop_did).await.unwrap(),
+            "Desktop principal must be NAC admin of the local runtime it created"
+        );
+        assert!(
+            !node.nac_manager().is_admin(&stale_cli_did).await.unwrap(),
+            "stale desktop/cli principal must not own the new runtime"
+        );
+        node.shutdown().await.unwrap();
+    }
 }

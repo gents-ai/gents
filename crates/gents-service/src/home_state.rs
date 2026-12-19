@@ -308,11 +308,12 @@ pub async fn remote_graphql_endpoint(
     client_signed_endpoint(graphql, &identity, node_did)
 }
 
-/// The CLI client identity that administers `home`: the folder its settings
-/// record (`init --desktop-home`), else the default desktop home's `cli`
-/// folder. The CLI is a separate client principal, even when desktop and CLI
-/// share a user home. The identity follows the home, never the environment, so
-/// a command given `--home` signs with the key that home was set up with.
+/// The User client identity that administers `home`: the folder its settings
+/// record (`client_identity` in `init.json` — the desktop root for
+/// desktop-onboarded homes, or `<desktop-home>/cli` for CLI
+/// `init --desktop-home`), else the default desktop home's `cli` folder. The
+/// identity follows the home, never the environment, so a command given
+/// `--home` signs with the key that home was set up with.
 pub fn cli_identity_paths(home: &Path) -> Result<gents_store::client_journal::paths::DesktopPaths> {
     match gents_store::local::home::recorded_client_identity(home) {
         Some(recorded) => Ok(gents_store::client_journal::paths::DesktopPaths::from_root(

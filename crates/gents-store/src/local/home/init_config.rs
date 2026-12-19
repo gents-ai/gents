@@ -28,9 +28,10 @@ pub struct StoredInitConfig<ToolPackage = String, ToolCeiling = String> {
     pub store_encryption: Option<crate::local::store_key::StoreEncryption>,
     #[serde(default, skip_serializing_if = "DocumentAcp::is_local")]
     pub document_acp: DocumentAcp,
-    /// The folder holding the CLI client identity that administers this home,
-    /// when `init` was given `--desktop-home`; unset is the platform's default
-    /// desktop home's `cli` folder.
+    /// The folder holding the User client identity that administers this home
+    /// (`<desktop-home>` for desktop onboarding, `<desktop-home>/cli` for CLI
+    /// `init --desktop-home`); unset is the platform's default desktop home's
+    /// `cli` folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_identity: Option<String>,
     /// The pack registry base URL this home was set up with (`init --registry`);

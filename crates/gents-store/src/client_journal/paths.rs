@@ -76,7 +76,8 @@ impl DesktopPaths {
     }
 
     /// The CLI's own client principal under this desktop root: a separate User
-    /// key, which `gents init` makes the native admin of the homes it provisions.
+    /// key which terminal `gents init` makes the native admin of homes it
+    /// provisions (whereas desktop onboarding uses the desktop root itself).
     pub fn cli_client(&self) -> Self {
         Self::from_root(self.root.join("cli"))
     }

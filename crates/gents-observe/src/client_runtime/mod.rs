@@ -179,36 +179,65 @@ pub async fn fetch_hosted_runtime_status(
 }
 
 pub async fn hosted_status_signer(
+    node_home: Option<&Path>,
     desktop: &DesktopPaths,
     running: Option<gents_store::config_client::ClientSigningCapability>,
 ) -> Option<gents_store::config_client::ClientSigningCapability> {
-    if let Some(administrator) = load_status_signer(desktop.cli_client()).await {
-        return Some(administrator);
-    }
-    if running.is_some() {
-        return running;
-    }
-    load_status_signer(desktop.clone()).await
-}
-
-async fn load_status_signer(
-    paths: DesktopPaths,
-) -> Option<gents_store::config_client::ClientSigningCapability> {
-    use gents_store::identity::NodeIdentity as _;
+    let node_home = node_home.map(Path::to_path_buf);
+    let desktop = desktop.clone();
     match nuclei::task::spawn_blocking(move || {
-        gents_store::client_journal::principal_identity::PrincipalIdentity::load_existing(&paths)
-            .and_then(|user| Ok(user.client_signing_capability()?))
+        if let Some(recorded) = node_home
+            .as_deref()
+            .and_then(gents_store::local::home::recorded_client_identity)
+        {
+            let recorded_paths = DesktopPaths::from_root(recorded);
+            return load_status_signer_sync(&recorded_paths, running);
+        }
+        if let Some(administrator) = load_status_signer_sync(&desktop.cli_client(), None) {
+            return Some(administrator);
+        }
+        if running.is_some() {
+            return running;
+        }
+        load_status_signer_sync(&desktop, None)
     })
     .join()
     .await
     {
-        Ok(Ok(capability)) => Some(capability),
-        Ok(Err(error)) => {
-            tracing::debug!(error = %format!("{error:#}"), "no administering User key to read hosted runtime status");
-            None
-        }
+        Ok(signer) => signer,
         Err(error) => {
             tracing::warn!(error = %error, "loading the hosted runtime status signer failed");
+            None
+        }
+    }
+}
+
+fn load_status_signer_sync(
+    paths: &DesktopPaths,
+    running: Option<gents_store::config_client::ClientSigningCapability>,
+) -> Option<gents_store::config_client::ClientSigningCapability> {
+    use gents_store::identity::NodeIdentity as _;
+    match gents_store::client_journal::principal_identity::PrincipalIdentity::load_existing(paths) {
+        Ok(user) => {
+            if let Some(running) = running.filter(|running| running.did() == user.did()) {
+                return Some(running);
+            }
+            match user.client_signing_capability() {
+                Ok(capability) => Some(capability),
+                Err(error) => {
+                    tracing::debug!(
+                        error = %format!("{error:#}"),
+                        "converting administering User key for hosted runtime status failed"
+                    );
+                    None
+                }
+            }
+        }
+        Err(error) => {
+            tracing::debug!(
+                error = %format!("{error:#}"),
+                "no administering User key to read hosted runtime status"
+            );
             None
         }
     }
