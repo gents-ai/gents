@@ -97,12 +97,12 @@ pub struct MetaToolError(MetaToolErrorKind);
 #[derive(Debug)]
 enum MetaToolErrorKind {
     Other(anyhow::Error),
-    Structured(StructuredToolError),
+    Structured(Box<StructuredToolError>),
 }
 
 impl MetaToolError {
     pub(super) fn structured(error: StructuredToolError) -> Self {
-        Self(MetaToolErrorKind::Structured(error))
+        Self(MetaToolErrorKind::Structured(Box::new(error)))
     }
 
     pub(super) fn into_dispatch_error(self) -> gents_loop::tool::ToolError {
@@ -173,7 +173,10 @@ impl StructuredToolError {
             "tool_timeout"
             | "deadline_or_inference_failure"
             | "mcp_input_required_unsupported"
-            | "mcp_unsolicited_task" => FailureClass::External,
+            | "mcp_unsolicited_task"
+            | "mcp_task_invalid_result"
+            | "mcp_task_id_mismatch"
+            | "mcp_task_unexpected_status" => FailureClass::External,
             _ => FailureClass::ToolReturnedError,
         }
     }

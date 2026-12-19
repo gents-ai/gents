@@ -110,20 +110,27 @@ impl McpCallFailureClass {
 
 #[derive(Debug, thiserror::Error)]
 #[error("{message}")]
-pub(crate) struct McpCallFailure {
+pub struct McpCallFailure {
     pub(crate) class: McpCallFailureClass,
     pub(crate) message: String,
 }
 
 impl McpCallFailure {
+    pub const fn class(&self) -> McpCallFailureClass {
+        self.class
+    }
+
     pub(crate) fn from_client_error(error: McpClientError) -> Self {
+        Self::from_client_error_for("call_tool", error)
+    }
+
+    pub(crate) fn from_client_error_for(operation: &str, error: McpClientError) -> Self {
         Self {
             class: McpCallFailureClass::from_client_error(&error),
-            message: format!("call_tool: {error}"),
+            message: format!("{operation}: {error}"),
         }
     }
 
-    #[cfg(any(test, feature = "test-fixtures"))]
     pub(crate) fn new(class: McpCallFailureClass, message: impl Into<String>) -> Self {
         Self {
             class,
@@ -181,4 +188,53 @@ pub const fn decide_mcp_call_retry_in_phase(
         failure,
         retries_used < policy.effective_budget(),
     )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpTaskOperation {
+    TasksGet,
+    TasksCancel,
+}
+
+impl McpTaskOperation {
+    pub const fn retry_metadata(self) -> McpToolRetryMetadata {
+        match self {
+            Self::TasksGet => McpToolRetryMetadata::ReadOnly,
+            Self::TasksCancel => McpToolRetryMetadata::Idempotent,
+        }
+    }
+}
+
+pub const fn decide_mcp_task_operation_retry(
+    operation: McpTaskOperation,
+    failure: McpCallFailureClass,
+    budget_available: bool,
+) -> McpCallRetryDecision {
+    decide_mcp_call_retry_step(
+        McpCallPhase::InitialCall,
+        operation.retry_metadata(),
+        failure,
+        budget_available,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mcp_task_operation_retry_matches_lean() {
+        gents_lean_vocab::families::tool_execution_mcp_retry_decide_mcp_task_operation_retry::replay::<
+            McpCallFailureClass,
+            McpCallRetryDecision,
+            McpTaskOperation,
+        >(|input| {
+            decide_mcp_task_operation_retry(
+                input.operation,
+                input.failure,
+                input.budget_available,
+            )
+        });
+    }
 }

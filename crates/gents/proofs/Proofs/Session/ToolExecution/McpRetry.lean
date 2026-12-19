@@ -573,5 +573,46 @@ theorem phase_retry_requires_initial_call
       rw [mrtr_continuation_never_retries] at h_retry
       cases h_retry
 
+/-- SEP-2663 task control operations over Streamable HTTP MCP.
+
+External replay premises (SEP-2663 `io.modelcontextprotocol/tasks`):
+- `tasks/get` is a pure status/result read with no external side effects (`.readOnly`).
+- `tasks/cancel` is idempotent: repeating a cancel on an already-cancelled or
+  terminal task produces no duplicate side effects (`.idempotent`). -/
+inductive McpTaskOperation where
+  | tasksGet
+  | tasksCancel
+  deriving DecidableEq, Repr
+
+def taskOperationRetryMetadata : McpTaskOperation → RetryMetadata
+  | .tasksGet => .readOnly
+  | .tasksCancel => .idempotent
+
+def decideMcpTaskOperationRetry
+    (operation : McpTaskOperation)
+    (failure : CallFailure)
+    (budgetAvailable : Bool) : McpCallRetryDecision :=
+  decideMcpCallRetryStep .initialCall (taskOperationRetryMetadata operation) failure budgetAvailable
+
+theorem tasks_get_is_read_only_retry_safe :
+    (taskOperationRetryMetadata .tasksGet).allowsReplay = true := rfl
+
+theorem tasks_cancel_is_idempotent_retry_safe :
+    (taskOperationRetryMetadata .tasksCancel).allowsReplay = true := rfl
+
+theorem task_operation_transient_transport_retries (operation : McpTaskOperation) :
+    decideMcpTaskOperationRetry operation .transportDropped true = .evictAndRetry := by
+  cases operation <;> rfl
+
+theorem task_operation_non_transient_fails_final
+    (operation : McpTaskOperation)
+    (failure : CallFailure)
+    (budgetAvailable : Bool)
+    (h_non_transient : failure.isTransientTransport = false) :
+    decideMcpTaskOperationRetry operation failure budgetAvailable = .failFinal := by
+  cases operation <;>
+    simp [decideMcpTaskOperationRetry, decideMcpCallRetryStep, taskOperationRetryMetadata,
+      CallPhase.allowsInitialReplay, RetryMetadata.allowsReplay, h_non_transient]
+
 end McpRetry
 end ToolExecution

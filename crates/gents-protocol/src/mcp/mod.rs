@@ -282,6 +282,16 @@ pub struct ClientCapabilities {
     pub extensions: Option<Map<String, Value>>,
 }
 
+impl ClientCapabilities {
+    pub fn with_tasks() -> Self {
+        let mut extensions = Map::new();
+        extensions.insert(TASKS_EXTENSION_ID.to_owned(), Value::Object(Map::new()));
+        Self {
+            extensions: Some(extensions),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerCapabilities {
@@ -672,6 +682,35 @@ pub enum TaskStatus {
     Cancelled,
 }
 
+impl TaskStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Working => "working",
+            Self::InputRequired => "input_required",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum McpTaskResultDecodeError {
+    #[error("MCP task '{task_id}' completed without a result payload")]
+    MissingResult { task_id: String },
+    #[error("MCP task '{task_id}' returned unexpected nested resultType '{result_type}'")]
+    UnexpectedResultType {
+        task_id: String,
+        result_type: String,
+    },
+    #[error("MCP task '{task_id}' returned an invalid tool result: {source}")]
+    InvalidResult {
+        task_id: String,
+        #[source]
+        source: serde_json::Error,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateTaskResult {
@@ -695,6 +734,143 @@ pub struct CreateTaskResult {
     pub error: Option<JsonRpcError>,
     #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<Map<String, Value>>,
+}
+
+impl CreateTaskResult {
+    pub fn decode_call_tool_result(&self) -> Result<CallToolResult, McpTaskResultDecodeError> {
+        decode_task_call_tool_result(&self.task_id, self.result.as_ref())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetTaskParams {
+    pub task_id: String,
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<Map<String, Value>>,
+}
+
+impl GetTaskParams {
+    pub fn new(task_id: impl Into<String>) -> Self {
+        Self {
+            task_id: task_id.into(),
+            meta: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetTaskResult {
+    #[serde(
+        default = "default_complete_result_type",
+        deserialize_with = "deserialize_complete_result_type"
+    )]
+    pub result_type: String,
+    pub task_id: String,
+    pub status: TaskStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_message: Option<String>,
+    pub created_at: String,
+    pub last_updated_at: String,
+    #[serde(default)]
+    pub ttl_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll_interval_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_requests: Option<Map<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Map<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<JsonRpcError>,
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<Map<String, Value>>,
+}
+
+impl GetTaskResult {
+    pub fn decode_call_tool_result(&self) -> Result<CallToolResult, McpTaskResultDecodeError> {
+        decode_task_call_tool_result(&self.task_id, self.result.as_ref())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelTaskParams {
+    pub task_id: String,
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<Map<String, Value>>,
+}
+
+impl CancelTaskParams {
+    pub fn new(task_id: impl Into<String>) -> Self {
+        Self {
+            task_id: task_id.into(),
+            meta: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelTaskResult {
+    #[serde(
+        default = "default_complete_result_type",
+        deserialize_with = "deserialize_complete_result_type"
+    )]
+    pub result_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<TaskStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_updated_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll_interval_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_requests: Option<Map<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Map<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<JsonRpcError>,
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<Map<String, Value>>,
+}
+
+fn decode_task_call_tool_result(
+    task_id: &str,
+    result: Option<&Map<String, Value>>,
+) -> Result<CallToolResult, McpTaskResultDecodeError> {
+    let payload = result.ok_or_else(|| McpTaskResultDecodeError::MissingResult {
+        task_id: task_id.to_owned(),
+    })?;
+    match payload.get("resultType") {
+        None => {}
+        Some(Value::String(kind)) if kind == RESULT_TYPE_COMPLETE => {}
+        Some(Value::String(other)) => {
+            return Err(McpTaskResultDecodeError::UnexpectedResultType {
+                task_id: task_id.to_owned(),
+                result_type: other.clone(),
+            });
+        }
+        Some(other) => {
+            return Err(McpTaskResultDecodeError::UnexpectedResultType {
+                task_id: task_id.to_owned(),
+                result_type: other.to_string(),
+            });
+        }
+    }
+    serde_json::from_value::<CallToolResult>(Value::Object(payload.clone())).map_err(|source| {
+        McpTaskResultDecodeError::InvalidResult {
+            task_id: task_id.to_owned(),
+            source,
+        }
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1199,6 +1375,102 @@ mod tests {
                 "resultType": "unknown_future_variant"
             }))
             .is_err()
+        );
+    }
+
+    #[test]
+    fn task_get_and_cancel_wire_types_and_capabilities_round_trip() {
+        let caps = ClientCapabilities::with_tasks();
+        assert_eq!(
+            serde_json::to_value(&caps).expect("serialize caps"),
+            serde_json::json!({
+                "extensions": {
+                    TASKS_EXTENSION_ID: {}
+                }
+            })
+        );
+
+        let get_params = GetTaskParams::new("task-99");
+        assert_eq!(
+            serde_json::to_value(&get_params).expect("serialize get_params"),
+            serde_json::json!({ "taskId": "task-99" })
+        );
+        let cancel_params = CancelTaskParams::new("task-99");
+        assert_eq!(
+            serde_json::to_value(&cancel_params).expect("serialize cancel_params"),
+            serde_json::json!({ "taskId": "task-99" })
+        );
+
+        let get_json = serde_json::json!({
+            "resultType": "complete",
+            "taskId": "task-99",
+            "status": "completed",
+            "statusMessage": "Approved and deployed",
+            "createdAt": "2026-07-28T10:00:00Z",
+            "lastUpdatedAt": "2026-07-28T10:00:05Z",
+            "ttlMs": 60000,
+            "pollIntervalMs": 500,
+            "result": {
+                "resultType": "complete",
+                "content": [{ "type": "text", "text": "deployed" }],
+                "isError": false
+            }
+        });
+        let decoded_get: GetTaskResult =
+            serde_json::from_value(get_json.clone()).expect("decode GetTaskResult");
+        assert_eq!(decoded_get.status, TaskStatus::Completed);
+        assert_eq!(decoded_get.ttl_ms, Some(60_000));
+        let tool_result = decoded_get
+            .decode_call_tool_result()
+            .expect("decode CallToolResult from GetTaskResult");
+        assert_eq!(tool_result.content[0].as_text(), Some("deployed"));
+        assert_eq!(
+            serde_json::to_value(&decoded_get).expect("encode"),
+            get_json
+        );
+
+        let mut bad_nested = decoded_get.clone();
+        bad_nested.result = Some(
+            serde_json::json!({ "resultType": "input_required", "requestState": "tok" })
+                .as_object()
+                .unwrap()
+                .clone(),
+        );
+        assert!(matches!(
+            bad_nested.decode_call_tool_result(),
+            Err(McpTaskResultDecodeError::UnexpectedResultType { ref result_type, .. })
+                if result_type == "input_required"
+        ));
+
+        let empty_cancel_json = serde_json::json!({
+            "resultType": "complete"
+        });
+        let decoded_empty_cancel: CancelTaskResult =
+            serde_json::from_value(empty_cancel_json.clone())
+                .expect("decode empty CancelTaskResult");
+        assert_eq!(decoded_empty_cancel.result_type, RESULT_TYPE_COMPLETE);
+        assert_eq!(decoded_empty_cancel.task_id, None);
+        assert_eq!(decoded_empty_cancel.status, None);
+        assert_eq!(
+            serde_json::to_value(&decoded_empty_cancel).expect("encode empty cancel"),
+            empty_cancel_json
+        );
+
+        let cancel_json = serde_json::json!({
+            "resultType": "complete",
+            "taskId": "task-99",
+            "status": "cancelled",
+            "statusMessage": "Cancelled by client",
+            "createdAt": "2026-07-28T10:00:00Z",
+            "lastUpdatedAt": "2026-07-28T10:00:02Z"
+        });
+        let decoded_cancel: CancelTaskResult =
+            serde_json::from_value(cancel_json.clone()).expect("decode CancelTaskResult");
+        assert_eq!(decoded_cancel.status, Some(TaskStatus::Cancelled));
+        assert_eq!(TaskStatus::InputRequired.as_str(), "input_required");
+        assert_eq!(
+            serde_json::to_value(&decoded_cancel).expect("encode"),
+            cancel_json
         );
     }
 }

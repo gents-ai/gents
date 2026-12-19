@@ -1,6 +1,7 @@
 import Proofs.Conformance.Contracts.Json.Helpers
 import Proofs.Conformance.Family
 import Proofs.Conformance.Functions.Tools
+import Proofs.Conformance.Functions.ToolCalls
 import Proofs.Conformance.ContractCases
 import Proofs.Session.ToolExecution
 import Proofs.Session.ManagedExec.Composed
@@ -139,19 +140,68 @@ def toolRetryCall : Family ToolRetryInput ToolExecution.RetryDisposition where
   inputs := toolRetryInputs .mcpCall
   model := fun i => ToolExecution.retryDisposition i.operation
 
-deriving instance Lean.ToJson for ToolExecution.McpRetry.HintValue,
+deriving instance Lean.ToJson for ToolExecution.FailureClass, ToolExecution.McpRetry.HintValue,
   ToolExecution.McpRetry.RetryMetadata, ToolExecution.McpRetry.CallFailure,
   ToolExecution.McpRetry.McpCallRetryDecision, ToolExecution.McpRetry.CallPhase,
+  ToolExecution.McpRetry.McpTaskOperation,
   ToolExecution.McpProtocol.CallResponseKind, ToolExecution.McpProtocol.CallResponseAction,
+  ToolExecution.McpProtocol.McpTaskStatus, ToolExecution.McpProtocol.McpTaskCreationAction,
+  ToolExecution.McpProtocol.McpTaskPollObservation, ToolExecution.McpProtocol.McpTaskPollAction,
   ToolExecution.McpProtocol.LegacyProtocolVersion,
   ToolExecution.McpProtocol.RequestedProtocolVersion,
   ToolExecution.McpProtocol.ModernProbeOutcome, ToolExecution.McpProtocol.ClientEraDecision
 
 attribute [conformance_function] ToolExecution.McpRetry.classifyAnnotations
 attribute [conformance_function] ToolExecution.McpRetry.decideMcpCallRetryStep
+attribute [conformance_function] ToolExecution.McpRetry.decideMcpTaskOperationRetry
 attribute [conformance_function] ToolExecution.McpProtocol.decideMcpCallResponse
+attribute [conformance_function] ToolExecution.McpProtocol.mcpTaskStatusToToolCallState
+attribute [conformance_function] ToolExecution.McpProtocol.decideMcpTaskCreation
+attribute [conformance_function] ToolExecution.McpProtocol.decideMcpTaskPollStep
+attribute [conformance_function] ToolExecution.McpProtocol.classifyPollFailure
+attribute [conformance_function] ToolExecution.McpProtocol.pollFailureToFailureClass
 attribute [conformance_function] ToolExecution.McpProtocol.negotiateLegacyInitializeVersion
 attribute [conformance_function] ToolExecution.McpProtocol.decideClientEra
+
+structure McpTaskPollIntervalInput where
+  name : String
+  serverPollMs : Option Nat
+  deriving Lean.ToJson
+
+def mcpTaskPollIntervalInputs : List McpTaskPollIntervalInput :=
+  [ { name := "default_when_omitted", serverPollMs := none }
+  , { name := "zero_clamped_to_min", serverPollMs := some 0 }
+  , { name := "below_min_clamped", serverPollMs := some 50 }
+  , { name := "exact_min", serverPollMs := some ToolExecution.McpProtocol.minPollIntervalMs }
+  , { name := "nominal_one_second", serverPollMs := some 1000 }
+  , { name := "exact_max", serverPollMs := some ToolExecution.McpProtocol.maxPollIntervalMs }
+  , { name := "above_max_clamped", serverPollMs := some 120000 }
+  ]
+
+@[conformance_family]
+def mcpTaskPollInterval : Family McpTaskPollIntervalInput Nat where
+  inputs := mcpTaskPollIntervalInputs
+  model := fun i => ToolExecution.McpProtocol.clampPollIntervalMs i.serverPollMs
+
+structure McpTaskEffectiveLifetimeInput where
+  name : String
+  backgroundLifetimeMs : Nat
+  taskTtlMs : Option Nat
+  deriving Lean.ToJson
+
+def mcpTaskEffectiveLifetimeInputs : List McpTaskEffectiveLifetimeInput :=
+  [ { name := "unlimited_ttl_keeps_background", backgroundLifetimeMs := 300000, taskTtlMs := none }
+  , { name := "zero_ttl_keeps_background", backgroundLifetimeMs := 300000, taskTtlMs := some 0 }
+  , { name := "shorter_ttl_tightens_deadline", backgroundLifetimeMs := 300000, taskTtlMs := some 45000 }
+  , { name := "equal_ttl_matches_background", backgroundLifetimeMs := 300000, taskTtlMs := some 300000 }
+  , { name := "longer_ttl_capped_by_background", backgroundLifetimeMs := 300000, taskTtlMs := some 900000 }
+  ]
+
+@[conformance_family]
+def mcpTaskEffectiveLifetime : Family McpTaskEffectiveLifetimeInput Nat where
+  inputs := mcpTaskEffectiveLifetimeInputs
+  model := fun i =>
+    ToolExecution.McpProtocol.effectiveTaskLifetimeMs i.backgroundLifetimeMs i.taskTtlMs
 
 structure McpCallRetryInput where
   name : String
