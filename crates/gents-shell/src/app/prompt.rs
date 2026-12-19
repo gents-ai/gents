@@ -460,7 +460,9 @@ impl App {
         };
         let (item, several) = (prompt.item.clone(), several(prompt));
         let answer = prompt.answer.clone();
-        self.picks_for(&item).selected = n - 1;
+        let picks = self.picks_for(&item);
+        picks.selected = n - 1;
+        picks.number.clear();
         match choice {
             Choice::Acknowledge => {
                 self.notice = Some("acknowledged".to_string());
@@ -487,9 +489,64 @@ impl App {
         }
     }
 
+    /// A digit starts or extends a question's number when it has more than nine choices. Shorter
+    /// questions keep picking on the first digit, as their status row names.
+    pub(super) fn choose_digit(&mut self, digit: u8) {
+        let Some(prompt) = self.answered() else {
+            return;
+        };
+        let count = choices(prompt).len();
+        if count <= 9 {
+            if digit != 0 {
+                self.choose(usize::from(digit));
+            }
+            return;
+        }
+        let item = prompt.item.clone();
+        let picks = self.picks_for(&item);
+        picks.number.push(char::from(b'0' + digit));
+        if picks
+            .number
+            .parse::<usize>()
+            .ok()
+            .is_none_or(|number| !(1..=count).contains(&number))
+        {
+            picks.number = match digit {
+                0 => String::new(),
+                digit => char::from(b'0' + digit).to_string(),
+            };
+        }
+        if let Some(number) = picks
+            .number
+            .parse::<usize>()
+            .ok()
+            .filter(|number| (1..=count).contains(number))
+        {
+            picks.selected = number - 1;
+        }
+    }
+
+    pub(super) fn clear_question_number(&mut self) {
+        let Some(item) = self.answered().map(|prompt| prompt.item.clone()) else {
+            return;
+        };
+        if !self.picks_of(&item).number.is_empty() {
+            self.picks_for(&item).number.clear();
+        }
+    }
+
+    fn numbered_choice(&self) -> Option<usize> {
+        let prompt = self.answered()?;
+        self.picks_of(&prompt.item).number.parse().ok()
+    }
+
     /// Enter on the focused panel picks its selected choice; on an option where several are sent
     /// together it sends the ticked ones.
     pub(super) fn enter_panel(&mut self) {
+        if let Some(number) = self.numbered_choice() {
+            self.choose(number);
+            return;
+        }
         let Some(prompt) = self.answered() else {
             return;
         };
@@ -516,8 +573,18 @@ impl App {
     /// Enter on the right pane's question sends the ticks where several are sent together, as
     /// its status row says, and does nothing else there.
     pub(super) fn enter_subagent(&mut self) {
-        if self.answered().is_some_and(several) {
+        if let Some(number) = self.numbered_choice() {
+            self.choose(number);
+            return;
+        }
+        let Some(prompt) = self.answered() else {
+            return;
+        };
+        let selected = self.picks_of(&prompt.item).selected;
+        if several(prompt) {
             self.send_ticks();
+        } else if choices(prompt).len() > 9 {
+            self.choose(selected + 1);
         }
     }
 

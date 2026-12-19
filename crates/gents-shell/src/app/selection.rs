@@ -1,13 +1,21 @@
 use ratatui::style::Style;
 use ratatui::text::Span;
 
+use super::transcript::COPY_SKIP;
 use crate::draw::agent::bubble_edges;
 use crate::sample::Tone;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionSurface {
+    Transcript,
+    Panel,
+}
 
 /// A drag in the conversation, each end a (row index, display column) of its rows, so
 /// scrolling keeps it on its text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Selection {
+    pub surface: SelectionSurface,
     pub anchor: (usize, u16),
     pub end: (usize, u16),
 }
@@ -26,10 +34,16 @@ impl Selection {
         let edges = bubble_edges(rows);
         let shown = rows.iter().enumerate().take(end.0 + 1).skip(start.0);
         let mut text = String::new();
+        let mut skipped = false;
         for (at, (row, _)) in shown {
-            if at > start.0 {
+            if joins.get(at).copied() == Some(COPY_SKIP) {
+                skipped = true;
+                continue;
+            }
+            if at > start.0 && !(skipped && text.is_empty()) {
                 text.push_str(joins.get(at).copied().unwrap_or("\n"));
             }
+            skipped = false;
             let edge = u16::try_from(edges[at]).unwrap_or(u16::MAX);
             let from = if at == start.0 { start.1 } else { 0 }.max(edge);
             let to = if at == end.0 { end.1 + 1 } else { u16::MAX };
@@ -78,16 +92,19 @@ mod tests {
             ("three".to_string(), Tone::Reply),
         ];
         let down = Selection {
+            surface: SelectionSurface::Transcript,
             anchor: (0, 4),
             end: (1, 2),
         };
         let up = Selection {
+            surface: SelectionSurface::Transcript,
             anchor: (1, 2),
             end: (0, 4),
         };
         assert_eq!(down.text(&rows, &[]), "two\nthr");
         assert_eq!(up.text(&rows, &[]), down.text(&rows, &[]));
         let past = Selection {
+            surface: SelectionSurface::Transcript,
             anchor: (0, 0),
             end: (9, 0),
         };
@@ -103,6 +120,7 @@ mod tests {
             ("def".to_string(), Tone::Reply),
         ];
         let all = Selection {
+            surface: SelectionSurface::Transcript,
             anchor: (0, 0),
             end: (3, 9),
         };
@@ -121,9 +139,25 @@ mod tests {
             ("      under one.".to_string(), Tone::You),
         ];
         let all = Selection {
+            surface: SelectionSurface::Transcript,
             anchor: (0, 0),
             end: (2, 20),
         };
         assert_eq!(all.text(&rows, &[]), "Group the\n  indented\nunder one.");
+    }
+
+    #[test]
+    fn fenced_code_copies_without_its_language_label() {
+        let rows = [
+            ("        rust".to_string(), Tone::Code),
+            ("fn main()".to_string(), Tone::Code),
+            ("}".to_string(), Tone::Code),
+        ];
+        let all = Selection {
+            surface: SelectionSurface::Transcript,
+            anchor: (0, 0),
+            end: (2, 1),
+        };
+        assert_eq!(all.text(&rows, &[COPY_SKIP, "\n", "\n"]), "fn main()\n}");
     }
 }

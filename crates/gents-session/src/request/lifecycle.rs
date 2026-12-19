@@ -92,7 +92,8 @@ pub(crate) mod pending_settlement;
 mod session_message_presentation;
 pub(crate) use session_message_presentation::session_message_display_body_with_content;
 pub use session_message_presentation::{
-    session_message_display_body, signed_session_message_display_body,
+    session_message_display, session_message_display_body, signed_session_message_display_body,
+    SessionMessageDisplay,
 };
 #[cfg(feature = "embedded-node")]
 pub mod query;
