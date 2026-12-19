@@ -205,7 +205,7 @@ mod tests {
     fn state() -> RuntimeHttpState {
         let (activation_runtime, activation_observation) =
             crate::http::router::empty_activation_state();
-        RuntimeHttpState {
+        RuntimeHttpState::new(crate::http::router::RuntimeHttpStateInner {
             client_access_decisions: Default::default(),
             graphql: gents_store::config_client::GraphqlEndpoint::anonymous(
                 "http://localhost:9181/api/v0/graphql",
@@ -239,7 +239,7 @@ mod tests {
             eval_supervisor: std::sync::Arc::new(crate::eval_supervisor::EvalRunSupervisor::new(
                 None,
             )),
-        }
+        })
     }
 
     fn ready_runtime() -> MetricsRuntimeRow {

@@ -53,15 +53,12 @@ pub fn stands(
 
 /// The standing refusals on the backends and models `profiles` select, read
 /// as `reader` sees the calls.
-pub async fn standing_refusals<R>(
-    reader: &R,
+pub async fn standing_refusals(
+    reader: &dyn ConfigRead,
     node_did: &str,
     profiles: &[InferenceProfile],
     now: DateTime<Utc>,
-) -> Result<Vec<UsageRefusal>, UsageRefusalError>
-where
-    R: ConfigRead + ?Sized,
-{
+) -> Result<Vec<UsageRefusal>, UsageRefusalError> {
     let mut keys: Vec<(&str, &str)> = profiles
         .iter()
         .map(|profile| (profile.backend_id.as_str(), profile.model_name.as_str()))

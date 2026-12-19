@@ -30,8 +30,8 @@ mod metrics;
 mod status;
 mod views;
 
-#[derive(Clone)]
-pub struct RuntimeHttpState {
+#[cfg_attr(test, derive(Clone))]
+pub struct RuntimeHttpStateInner {
     /// Address-only endpoint for public connection metadata.
     pub graphql: GraphqlEndpoint,
     /// Served principal; the node's P2P access control admits only it.
@@ -65,7 +65,27 @@ pub struct RuntimeHttpState {
     pub eval_supervisor: Arc<crate::eval_supervisor::EvalRunSupervisor>,
 }
 
+#[derive(Clone)]
+pub struct RuntimeHttpState(Arc<RuntimeHttpStateInner>);
+
+impl std::ops::Deref for RuntimeHttpState {
+    type Target = RuntimeHttpStateInner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 impl RuntimeHttpState {
+    pub fn new(inner: RuntimeHttpStateInner) -> Self {
+        Self(Arc::new(inner))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inner_mut(&mut self) -> &mut RuntimeHttpStateInner {
+        Arc::make_mut(&mut self.0)
+    }
+
     pub(crate) fn storage_observation(
         &self,
     ) -> gents_protocol::node_readiness::RuntimeStorageObservation {
@@ -209,7 +229,7 @@ pub fn runtime_contract_router(
             .join(gents_store::local::home::EVAL_DIR_NAME)
             .join("runs")
     });
-    let state = RuntimeHttpState {
+    let state = RuntimeHttpState::new(RuntimeHttpStateInner {
         client_access_decisions: Arc::new(nuclei::sync::Mutex::new(())),
         p2p_graphql,
         graphql: GraphqlEndpoint::anonymous(graphql),
@@ -239,7 +259,7 @@ pub fn runtime_contract_router(
         eval_supervisor: Arc::new(crate::eval_supervisor::EvalRunSupervisor::new(
             eval_runs_dir,
         )),
-    };
+    });
 
     let operator_routes = Router::new()
         .route("/metrics", get(metrics_handler))
@@ -424,7 +444,7 @@ async fn wait_for_activation(state: RuntimeHttpState) -> Response {
         )
             .into_response();
     };
-    let mut observed = state.activation_observation;
+    let mut observed = state.activation_observation.clone();
     loop {
         drop(observed.borrow_and_update());
         let expected = match runtime.document_runtime_configuration_fingerprint().await {

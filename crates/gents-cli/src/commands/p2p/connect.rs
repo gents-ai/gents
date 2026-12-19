@@ -19,7 +19,7 @@ pub(super) async fn p2p_connect(args: P2pConnectArgs) -> Result<()> {
     let api_base = crate::graphql_access::graphql_api_base(graphql.url())?;
     let url = format!("{api_base}/p2p/connect");
     let peers = vec![args.peer.clone()];
-    endpoint_send(&graphql, |graphql| {
+    endpoint_send(&graphql, &|graphql| {
         graphql.authorize(client.post(&url).json(&peers))
     })
     .await?;
