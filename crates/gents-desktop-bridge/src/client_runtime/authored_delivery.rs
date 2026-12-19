@@ -27,7 +27,8 @@ impl SavedForDelivery {
 }
 
 /// What became of a saved submission the person took back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum SubmissionWithdrawal {
     /// Taken back; the runtime was asked and does not have it.

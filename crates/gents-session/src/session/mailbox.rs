@@ -417,6 +417,45 @@ pub async fn stamp_create_with_access(
 }
 
 #[cfg(feature = "embedded-node")]
+pub async fn stamp_condition_with_access(
+    node: &Arc<EmbeddedNode>,
+    access: &gents_store::config_client::ConfigAccess,
+    context: &MailboxStampContext,
+    args: FileMailboxItemArgs,
+    condition_key: impl Into<String>,
+) -> Result<MailboxWriteReceipt> {
+    anyhow::ensure!(
+        access
+            .local_node()
+            .is_some_and(|owner| Arc::ptr_eq(owner, node)),
+        "mailbox access belongs to another node"
+    );
+    stamp_notification(
+        node,
+        access,
+        context,
+        args,
+        &NotificationIdentity::Condition {
+            key: condition_key.into(),
+        },
+        MAILBOX_CLOSE_COLLECTIONS,
+    )
+    .await
+}
+
+#[cfg(feature = "embedded-node")]
+pub async fn resolve_tool_call_recipient(
+    node: &Arc<EmbeddedNode>,
+    access: &gents_store::config_client::ConfigAccess,
+    request_doc_id: &str,
+    node_did: &str,
+    agent_did: &str,
+) -> Result<Option<String>> {
+    recipient::observed_recipient_for_request_doc(node, access, request_doc_id, node_did, agent_did)
+        .await
+}
+
+#[cfg(feature = "embedded-node")]
 async fn stamp_notification(
     node: &std::sync::Arc<EmbeddedNode>,
     access: &gents_store::config_client::ConfigAccess,

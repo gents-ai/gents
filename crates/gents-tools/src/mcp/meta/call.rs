@@ -6,21 +6,23 @@ use serde_json::{Map, Value};
 
 use crate::mcp::health::HealthStatus;
 use crate::mcp::pool::{
-    decide_mcp_call_response, McpCallOptions, McpCallResponseAction, McpCallResponseKind,
-    McpCallRetryPolicy, McpToolRetryMetadata,
+    decide_mcp_call_response, decide_mcp_task_creation, McpCallOptions, McpCallResponseAction,
+    McpCallResponseKind, McpCallRetryPolicy, McpTaskCreationAction, McpToolRetryMetadata,
 };
-use gents_loop::truncation::{truncate_text, TruncationLimits, TruncationMode};
-use gents_protocol::mcp::{CallToolResponse, CallToolResult, TASKS_EXTENSION_ID};
+use gents_protocol::mcp::{CallToolResponse, CallToolResult, CreateTaskResult, TASKS_EXTENSION_ID};
 
 use super::shared::{
-    enforce_health_gate, extract_text, lookup_service, MetaToolContext, MetaToolError,
-    StructuredToolError,
+    enforce_health_gate, lookup_service, MetaToolContext, MetaToolError, StructuredToolError,
+};
+use super::task::{
+    format_call_tool_result, mcp_task_handoff, run_inline_mcp_task, settle_inline_task,
+    InlineTaskTarget, McpTaskPromotion,
 };
 
 /// Bound a delegated tool result before it enters the caller's provider context.
-const CALL_TOOL_MAX_BYTES: usize = 50 * 1024;
-const CALL_TOOL_MAX_LINES: usize = 2_000;
-pub(crate) const CALL_TOOL_NAME: &str = "call_tool";
+pub(super) const CALL_TOOL_MAX_BYTES: usize = 50 * 1024;
+pub(super) const CALL_TOOL_MAX_LINES: usize = 2_000;
+pub const CALL_TOOL_NAME: &str = "call_tool";
 
 #[derive(Debug, Deserialize)]
 pub struct CallToolArgs {
@@ -161,9 +163,9 @@ impl Tool for CallToolTool {
         if current != service {
             return Err(anyhow!("MCP service route changed after argument preflight").into());
         }
-        let response = nuclei::time::timeout(
+        let call_outcome = nuclei::time::timeout(
             call_timeout,
-            self.ctx.mcp_pool.call_tool_with_options(
+            self.ctx.mcp_pool.call_tool_with_protocol_options(
                 &args.service_id,
                 &service.endpoint,
                 &args.tool_name,
@@ -185,38 +187,62 @@ impl Tool for CallToolTool {
         })?
         .context("MCP call_tool")?;
 
-        let result = match unwrap_complete_response(&args.service_id, &args.tool_name, response) {
-            Ok(result) => result,
-            Err(error) => return Err(MetaToolError::structured(*error)),
-        };
-
-        if result.is_error == Some(true) {
-            let error_text = extract_text(&result);
-            return Err(anyhow!(
-                "tool '{}' on service '{}' returned an error: {}",
-                args.tool_name,
-                args.service_id,
-                if error_text.is_empty() {
-                    "(no error message)".to_string()
-                } else {
-                    error_text
+        match classify_call_response(
+            &args.service_id,
+            &args.tool_name,
+            call_outcome.tasks_advertised,
+            call_outcome.response,
+        ) {
+            Ok(CallDisposition::Complete(result)) => {
+                format_call_tool_result(&args.service_id, &args.tool_name, &result)
+            }
+            Ok(CallDisposition::Task(task)) => {
+                let creation_action = decide_mcp_task_creation(task.status);
+                match creation_action {
+                    McpTaskCreationAction::SettleInlineCompleted
+                    | McpTaskCreationAction::SettleInlineFailed => {
+                        settle_inline_task(
+                            InlineTaskTarget {
+                                ctx: &self.ctx,
+                                service: &service,
+                                service_id: &args.service_id,
+                                tool_name: &args.tool_name,
+                                connect_timeout,
+                                call_timeout,
+                            },
+                            &task,
+                            creation_action,
+                        )
+                        .await
+                    }
+                    McpTaskCreationAction::RunInBackground
+                    | McpTaskCreationAction::RunInBackgroundWithAttention => {
+                        let promotion = McpTaskPromotion {
+                            service_id: args.service_id,
+                            tool_name: args.tool_name,
+                            resolved_service: service,
+                            connect_timeout,
+                            initial_task: task,
+                            ctx: self.ctx.clone(),
+                        };
+                        let already_background =
+                            context.runtime().is_some_and(|scope| scope.background);
+                        if !already_background {
+                            if let Some(handoff) = mcp_task_handoff(context) {
+                                match handoff.promote(promotion) {
+                                    Ok(()) => return Ok(String::new()),
+                                    Err(promotion) => {
+                                        return run_inline_mcp_task(*promotion, context).await;
+                                    }
+                                }
+                            }
+                        }
+                        run_inline_mcp_task(promotion, context).await
+                    }
                 }
-            )
-            .into());
+            }
+            Err(error) => Err(MetaToolError::structured(*error)),
         }
-
-        let text = extract_text(&result);
-        if text.is_empty() {
-            return Ok("(tool returned no text content)".to_string());
-        }
-
-        let limits = TruncationLimits {
-            max_bytes: CALL_TOOL_MAX_BYTES,
-            max_lines: CALL_TOOL_MAX_LINES,
-        };
-        let (capped, _trigger, _was_truncated) =
-            truncate_text(&text, TruncationMode::Head, &limits);
-        Ok(capped)
     }
 
     fn into_dyn_error(error: Self::Error) -> gents_loop::tool::ToolError {
@@ -271,16 +297,28 @@ impl CallToolTool {
     }
 }
 
-fn unwrap_complete_response(
+#[derive(Debug)]
+enum CallDisposition {
+    Complete(CallToolResult),
+    Task(CreateTaskResult),
+}
+
+fn classify_call_response(
     service_id: &str,
     tool_name: &str,
+    tasks_advertised: bool,
     response: CallToolResponse,
-) -> Result<CallToolResult, Box<StructuredToolError>> {
+) -> Result<CallDisposition, Box<StructuredToolError>> {
     match (
-        decide_mcp_call_response(McpCallResponseKind::of(&response)),
+        decide_mcp_call_response(tasks_advertised, McpCallResponseKind::of(&response)),
         response,
     ) {
-        (McpCallResponseAction::DeliverResult, CallToolResponse::Complete(result)) => Ok(result),
+        (McpCallResponseAction::DeliverResult, CallToolResponse::Complete(result)) => {
+            Ok(CallDisposition::Complete(result))
+        }
+        (McpCallResponseAction::HandleTask, CallToolResponse::Task(task)) => {
+            Ok(CallDisposition::Task(task))
+        }
         (
             McpCallResponseAction::RejectInputRequiredUnsupported,
             CallToolResponse::InputRequired(input_required),
@@ -675,6 +713,8 @@ mod tests {
 
     #[test]
     fn oversized_mcp_result_is_capped_and_truncation_is_signalled() {
+        use gents_loop::truncation::{truncate_text, TruncationLimits, TruncationMode};
+
         let big_line = "x".repeat(200);
         let lines: Vec<String> = (0..500).map(|_| big_line.clone()).collect();
         let big_text = lines.join("\n");
@@ -717,9 +757,10 @@ mod tests {
             "confirm".to_owned(),
             json!({ "method": "elicitation/create" }),
         );
-        let mrtr_err = unwrap_complete_response(
+        let mrtr_err = classify_call_response(
             "wrasse",
             "approve_deploy",
+            true,
             CallToolResponse::InputRequired(InputRequiredResult {
                 result_type: "input_required".to_owned(),
                 input_requests: Some(input_requests),
@@ -736,9 +777,10 @@ mod tests {
             mrtr_err.message
         );
 
-        let task_err = unwrap_complete_response(
+        let task_err = classify_call_response(
             "wrasse",
             "approve_deploy",
+            false,
             CallToolResponse::Task(CreateTaskResult {
                 result_type: "task".to_owned(),
                 task_id: "task-77".to_owned(),
@@ -762,5 +804,27 @@ mod tests {
             "{}",
             task_err.message
         );
+
+        let handled = classify_call_response(
+            "wrasse",
+            "approve_deploy",
+            true,
+            CallToolResponse::Task(CreateTaskResult {
+                result_type: "task".to_owned(),
+                task_id: "task-88".to_owned(),
+                status: TaskStatus::Working,
+                status_message: None,
+                created_at: "2026-07-28T10:00:00Z".to_owned(),
+                last_updated_at: "2026-07-28T10:00:00Z".to_owned(),
+                ttl_ms: None,
+                poll_interval_ms: Some(1000),
+                input_requests: None,
+                result: None,
+                error: None,
+                meta: None,
+            }),
+        )
+        .expect("advertised task must be handled");
+        assert!(matches!(handled, CallDisposition::Task(task) if task.task_id == "task-88"));
     }
 }

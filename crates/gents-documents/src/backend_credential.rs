@@ -129,13 +129,10 @@ impl BackendCredential {
     }
 }
 
-pub async fn backend_credential_in_txn<R>(
-    reader: &R,
+pub async fn backend_credential_in_txn(
+    reader: &dyn gents_store::config_client::ConfigRead,
     credential_id: &str,
-) -> Result<BackendCredential, BackendCredentialError>
-where
-    R: gents_store::config_client::ConfigRead + ?Sized,
-{
+) -> Result<BackendCredential, BackendCredentialError> {
     let id = gents_store::graphql::escape_graphql_string(credential_id);
     let query = format!(
         r#"{{ BackendCredential(filter: {{credential_id: {{_eq: "{id}"}}}}, limit: 2) {{ credential_id node_did provider_kind endpoint version secret }} }}"#

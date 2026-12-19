@@ -143,7 +143,7 @@ async fn control(
     };
     let mut receipt = RuntimeControlReceipt {
         version: RUNTIME_CONTROL_VERSION,
-        node_did: state.node_did,
+        node_did: state.node_did.clone(),
         command_nonce: command.nonce,
         command_digest,
         build,

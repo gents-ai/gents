@@ -10,9 +10,10 @@ use gents_protocol::mcp::{
     encode_mcp_header_value, extract_mcp_param_headers, is_recognized_modern_error_code,
     parse_www_authenticate_all, supports_any_legacy_protocol_version,
     supports_modern_protocol_version, validate_tool_mcp_headers, CallToolRequestParams,
-    CallToolResponse, ClientCapabilities, DiscoverResult, Implementation, InitializeParams,
-    JsonRpcError, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, ListToolsResult,
-    McpAuthRefusal, RequestId, ServerInfo, LEGACY_PROTOCOL_VERSION_2025_11_25, MCP_ACCEPT_HEADER,
+    CallToolResponse, CancelTaskParams, CancelTaskResult, ClientCapabilities, DiscoverResult,
+    GetTaskParams, GetTaskResult, Implementation, InitializeParams, JsonRpcError,
+    JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, ListToolsResult, McpAuthRefusal,
+    RequestId, ServerInfo, LEGACY_PROTOCOL_VERSION_2025_11_25, MCP_ACCEPT_HEADER,
     MCP_METHOD_HEADER, MCP_NAME_HEADER, MCP_PROTOCOL_VERSION_HEADER, MCP_SESSION_ID_HEADER,
     META_CLIENT_CAPABILITIES_KEY, META_CLIENT_INFO_KEY, META_PROTOCOL_VERSION_KEY,
     PROTOCOL_VERSION,
@@ -166,13 +167,13 @@ impl SharedState {
         &self,
         mut request: net::http::RequestBuilder,
         method: &str,
-        tool_name: Option<&str>,
+        target_name: Option<&str>,
         param_headers: &[(String, String)],
     ) -> net::http::RequestBuilder {
         request = self.apply_common_headers(request);
         if self.is_modern {
             request = request.header(MCP_METHOD_HEADER, method);
-            if let Some(name) = tool_name {
+            if let Some(name) = target_name {
                 request = request.header(MCP_NAME_HEADER, encode_mcp_header_value(name));
             }
             for (name, value) in param_headers {
@@ -214,7 +215,7 @@ async fn probe_modern_discover(
 ) -> ProbeEvaluation {
     let discover_id = RequestId::Number(1);
     let discover_params =
-        attach_2026_request_meta(None, PROTOCOL_VERSION, &ClientCapabilities::default());
+        attach_2026_request_meta(None, PROTOCOL_VERSION, &ClientCapabilities::with_tasks());
     let discover_request = JsonRpcRequest::new(
         discover_id.clone(),
         "server/discover",
@@ -507,6 +508,25 @@ impl StreamableHttpClient {
         .await
     }
 
+    pub async fn get_task(&self, params: GetTaskParams) -> Result<GetTaskResult, McpClientError> {
+        let task_id = params.task_id.clone();
+        let params = serde_json::to_value(params)
+            .map_err(|error| McpClientError::Protocol(error.to_string()))?;
+        self.rpc_call("tasks/get", Some(params), Some(task_id.as_str()), &[])
+            .await
+    }
+
+    pub async fn cancel_task(
+        &self,
+        params: CancelTaskParams,
+    ) -> Result<CancelTaskResult, McpClientError> {
+        let task_id = params.task_id.clone();
+        let params = serde_json::to_value(params)
+            .map_err(|error| McpClientError::Protocol(error.to_string()))?;
+        self.rpc_call("tasks/cancel", Some(params), Some(task_id.as_str()), &[])
+            .await
+    }
+
     pub async fn close(&self) {
         let was_closed = self.shared.closed.swap(true, Ordering::AcqRel);
         self.shared.stop.notify_waiters();
@@ -524,7 +544,7 @@ impl StreamableHttpClient {
         &self,
         method: &str,
         params: Option<serde_json::Value>,
-        tool_name: Option<&str>,
+        target_name: Option<&str>,
         param_headers: &[(String, String)],
     ) -> Result<T, McpClientError>
     where
@@ -534,7 +554,7 @@ impl StreamableHttpClient {
             Some(attach_2026_request_meta(
                 params,
                 self.shared.protocol_version.as_str(),
-                &ClientCapabilities::default(),
+                &ClientCapabilities::with_tasks(),
             ))
         } else {
             params
@@ -550,7 +570,7 @@ impl StreamableHttpClient {
                     .header(header::ACCEPT, MCP_ACCEPT_HEADER)
                     .json(&request),
                 method,
-                tool_name,
+                target_name,
                 param_headers,
             )
             .send()

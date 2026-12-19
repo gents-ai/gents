@@ -2,7 +2,8 @@ use crate::client_runtime::ClientRuntime;
 use gents_store::client_error::BridgeError;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderUsageReadRequest {
     pub node_did: String,
@@ -10,7 +11,8 @@ pub struct ProviderUsageReadRequest {
     pub provider: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AccountUsageView {
     pub label: String,
@@ -24,7 +26,8 @@ pub struct AccountUsageView {
     pub read: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct UsageWindowView {
     pub label: String,

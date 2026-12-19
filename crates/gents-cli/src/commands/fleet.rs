@@ -22,7 +22,7 @@ async fn fleet_slots(args: FleetSlotsArgs) -> Result<()> {
         .build()
         .context("building HTTP client")?;
     let snapshot: Value =
-        endpoint_get_json(&graphql, |graphql| graphql.authorize(client.get(&url))).await?;
+        endpoint_get_json(&graphql, &|graphql| graphql.authorize(client.get(&url))).await?;
     print_json(&snapshot)?;
     Ok(())
 }

@@ -1178,7 +1178,7 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
             .and_then(std::sync::Weak::upgrade)
             .map(|owner| owner.begin_tool(internal_id));
         let work: gents_loop::session_hook::WorkerlessForeground<'_> =
-            Box::pin(self.run_backgroundable_foreground(name, internal_id, call, context));
+            Box::pin(self.run_backgroundable_foreground(name, internal_id, args, call, context));
         match self
             .request_worker
             .as_ref()

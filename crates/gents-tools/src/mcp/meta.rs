@@ -3,6 +3,7 @@ mod describe;
 mod discover;
 mod flat;
 mod shared;
+pub mod task;
 pub(crate) use flat::presented_tool_names;
 pub use flat::selected_remote_identity;
 pub(crate) use gents_session::mcp::flat_tool_name;
@@ -12,10 +13,16 @@ mod native_policy_tests;
 pub(crate) mod tests;
 
 pub use call::selected_tool_identity;
-pub use call::{CallToolArgs, CallToolTool};
+pub use call::{CallToolArgs, CallToolTool, CALL_TOOL_NAME};
 pub use describe::{DescribeToolArgs, DescribeToolTool};
 pub use discover::{DiscoverToolsArgs, DiscoverToolsTool};
 pub use shared::{MetaToolContext, MetaToolError};
+pub use task::{
+    cancel_remote_task_best_effort, dismiss_open_mcp_attention, effective_task_deadline,
+    run_mcp_task_poll_loop, with_mcp_task_background_binding, with_mcp_task_handoff,
+    McpTaskAttentionContext, McpTaskBackgroundBinding, McpTaskHandoff, McpTaskPromotion,
+    MCP_TASK_CANCEL_TIMEOUT,
+};
 
 pub async fn build_meta_tools(
     mut ctx: MetaToolContext,

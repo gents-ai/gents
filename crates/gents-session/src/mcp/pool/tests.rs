@@ -58,6 +58,8 @@ async fn list_tools_after_transport_failure(
                             ))
                         })
                     }),
+                    get_task_fn: super::unexpected_get_task_fn(),
+                    cancel_task_fn: super::unexpected_cancel_task_fn(),
                 })
             }
         },
@@ -119,6 +121,8 @@ async fn call_tool_after_transport_failure(
                         ))
                     })
                 }),
+                get_task_fn: super::unexpected_get_task_fn(),
+                cancel_task_fn: super::unexpected_cancel_task_fn(),
             }),
         );
     }
@@ -738,6 +742,8 @@ async fn hung_connect_does_not_wedge_other_services() {
                         ))
                     })
                 }),
+                get_task_fn: super::unexpected_get_task_fn(),
+                cancel_task_fn: super::unexpected_cancel_task_fn(),
                 last_used: super::fresh_last_used(),
                 resume_policy: SessionResumePolicy::detached(&service_id),
             })
@@ -805,6 +811,8 @@ fn counting_pool(
                         ))
                     })
                 }),
+                get_task_fn: super::unexpected_get_task_fn(),
+                cancel_task_fn: super::unexpected_cancel_task_fn(),
             })
         }
     })
@@ -1006,6 +1014,8 @@ async fn healthy_service_concurrent_cold_connects_stay_benign() {
                         ))
                     })
                 }),
+                get_task_fn: super::unexpected_get_task_fn(),
+                cancel_task_fn: super::unexpected_cancel_task_fn(),
             })
         }
     });
@@ -1073,6 +1083,8 @@ async fn poison_recovery_preserves_list_tools_safe_read_retry() {
                         ))
                     })
                 }),
+                get_task_fn: super::unexpected_get_task_fn(),
+                cancel_task_fn: super::unexpected_cancel_task_fn(),
             })
         }
     });
@@ -1318,6 +1330,8 @@ async fn pinned_connection_cannot_be_rebound_between_admission_and_dispatch() {
                     ))
                 })
             }),
+            get_task_fn: super::unexpected_get_task_fn(),
+            cancel_task_fn: super::unexpected_cancel_task_fn(),
         })
     });
     let first = pool
@@ -1516,6 +1530,8 @@ async fn mcp_call_tool_retry_matches_lean_contract() {
                                 ))
                             })
                         }),
+                        get_task_fn: super::unexpected_get_task_fn(),
+                        cancel_task_fn: super::unexpected_cancel_task_fn(),
                     })
                 }
             },
@@ -2120,8 +2136,8 @@ async fn streamable_http_connects_to_2026_only_server_and_enforces_headers_and_r
         assert!(
             caps.get("extensions")
                 .and_then(|ext| ext.get(TASKS_EXTENSION_ID))
-                .is_none(),
-            "PR 1 must not advertise io.modelcontextprotocol/tasks: {caps}"
+                .is_some(),
+            "2026-07-28 client must advertise io.modelcontextprotocol/tasks: {caps}"
         );
     }
 }
@@ -2339,4 +2355,131 @@ async fn streamable_http_2026_retry_preserves_mcp_param_headers_across_reconnect
         vec![Some("us-west1".to_owned()), Some("us-west1".to_owned())],
         "reconnect retry must preserve Mcp-Param-* headers even when the new client catalog is empty"
     );
+}
+
+#[nuclei::test]
+async fn streamable_http_tasks_get_and_cancel_retry_transient_transport_drop() {
+    use gents_protocol::mcp::{
+        TaskStatus, MCP_METHOD_HEADER, MCP_NAME_HEADER, META_CLIENT_CAPABILITIES_KEY,
+        PROTOCOL_VERSION, RESULT_TYPE_COMPLETE, TASKS_EXTENSION_ID,
+    };
+
+    type SeenTaskCall = (String, Option<String>, Option<String>, bool);
+
+    let get_attempts = Arc::new(AtomicUsize::new(0));
+    let cancel_attempts = Arc::new(AtomicUsize::new(0));
+    let seen_methods = Arc::new(Mutex::new(Vec::<SeenTaskCall>::new()));
+    let get_srv = Arc::clone(&get_attempts);
+    let cancel_srv = Arc::clone(&cancel_attempts);
+    let methods_srv = Arc::clone(&seen_methods);
+
+    let endpoint = spawn_parsed_mcp_http_server(move |request| {
+        let advertised_tasks = request
+            .body
+            .get("params")
+            .and_then(|p| p.get("_meta"))
+            .and_then(|m| m.get(META_CLIENT_CAPABILITIES_KEY))
+            .and_then(|c| c.get("extensions"))
+            .and_then(|e| e.get(TASKS_EXTENSION_ID))
+            .is_some();
+        methods_srv.lock().expect("methods lock").push((
+            request.method.clone(),
+            request.header(MCP_METHOD_HEADER).map(str::to_owned),
+            request.header(MCP_NAME_HEADER).map(str::to_owned),
+            advertised_tasks,
+        ));
+        match request.method.as_str() {
+            "server/discover" => Some(json_http_response(
+                "200 OK",
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": request.id,
+                    "result": {
+                        "resultType": "complete",
+                        "supportedVersions": [PROTOCOL_VERSION],
+                        "capabilities": {
+                            "tools": {},
+                            "extensions": { TASKS_EXTENSION_ID: {} }
+                        },
+                        "ttlMs": 0,
+                        "cacheScope": "private"
+                    }
+                }),
+            )),
+            "tasks/get" => {
+                let attempt = get_srv.fetch_add(1, Ordering::SeqCst) + 1;
+                if attempt == 1 {
+                    return None;
+                }
+                Some(json_http_response(
+                    "200 OK",
+                    serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": request.id,
+                        "result": {
+                            "resultType": "complete",
+                            "taskId": "task-123",
+                            "status": "input_required",
+                            "statusMessage": "Approval pending in wrasse",
+                            "createdAt": "2026-07-28T10:00:00Z",
+                            "lastUpdatedAt": "2026-07-28T10:00:01Z",
+                            "ttlMs": 60000,
+                            "pollIntervalMs": 100
+                        }
+                    }),
+                ))
+            }
+            "tasks/cancel" => {
+                let attempt = cancel_srv.fetch_add(1, Ordering::SeqCst) + 1;
+                if attempt == 1 {
+                    return None;
+                }
+                Some(json_http_response(
+                    "200 OK",
+                    serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": request.id,
+                        "result": {
+                            "resultType": "complete"
+                        }
+                    }),
+                ))
+            }
+            _ => None,
+        }
+    })
+    .await;
+
+    let pool = McpPool::new();
+    let polled = pool
+        .get_task("wrasse", &endpoint, "task-123", None, MCP_CONNECT_TIMEOUT)
+        .await
+        .expect("tasks/get must retry once on transport drop");
+    assert_eq!(polled.task_id, "task-123");
+    assert_eq!(polled.status, TaskStatus::InputRequired);
+    assert_eq!(
+        polled.status_message.as_deref(),
+        Some("Approval pending in wrasse")
+    );
+    assert_eq!(get_attempts.load(Ordering::SeqCst), 2);
+
+    let cancelled = pool
+        .cancel_task("wrasse", &endpoint, "task-123", None, MCP_CONNECT_TIMEOUT)
+        .await
+        .expect("tasks/cancel must retry once on transport drop");
+    assert_eq!(cancelled.result_type, RESULT_TYPE_COMPLETE);
+    assert_eq!(cancel_attempts.load(Ordering::SeqCst), 2);
+
+    let recorded = seen_methods.lock().expect("methods lock");
+    assert!(recorded
+        .iter()
+        .all(|(method, method_header, name_header, advertised)| {
+            let expected_name = match method.as_str() {
+                "tasks/get" | "tasks/cancel" => Some("task-123"),
+                _ => None,
+            };
+            method_header.as_deref() == Some(method.as_str())
+                && name_header.as_deref() == expected_name
+                && *advertised
+        }));
 }

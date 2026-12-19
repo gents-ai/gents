@@ -8,16 +8,18 @@ use crate::state::{current_core, require_node_home, DesktopAppState};
 
 const MAX_ENTRIES: usize = 500;
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceEntryView {
     pub name: String,
-    #[ts(type = "\"dir\" | \"file\"")]
+    #[cfg_attr(feature = "typegen", ts(type = "\"dir\" | \"file\""))]
     pub kind: &'static str,
     pub size: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceListingView {
     pub root: String,

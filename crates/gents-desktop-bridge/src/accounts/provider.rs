@@ -177,7 +177,8 @@ pub(crate) async fn observe_provider_accounts(
     }
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProviderAccountView {
     pub credential_id: String,
@@ -226,7 +227,8 @@ impl From<&StoredAccount> for ProviderAccountView {
     }
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SignInView {
     pub result: String,

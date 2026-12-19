@@ -215,6 +215,10 @@ uuid = { version = "1", features = ["v4", "v5"] }
 # baseline opt-level = 3: 404.07 MiB binary / 184.51 MiB gz / 15.62 GiB peak RSS / 7,141s CPU;
 # opt-level = "s" + hot crypto/embed overrides below: 257.84 MiB / 124.11 MiB gz / 6.63 GiB RSS / 2,747s CPU.
 # ThinLTO peaked at 19-45 GiB RSS, exceeding the 7-9 GiB ARM64 release runner cap.
+# Measured on 9eb4f33ffd (gents-cli default features, macOS arm64):
+# cold-crate opt-level = "z" overrides below cut binary size by 1.88 MiB
+# (215.53 -> 213.65 MiB, __text -1.98 MiB) at flat peak RSS (4.74 -> 4.76 GiB);
+# local ThinLTO (lto = false) saved 0.99 MiB more but added +0.62 GiB peak RSS (5.38 GiB).
 opt-level = "s"
 lto = "off"
 codegen-units = 16
@@ -252,6 +256,143 @@ opt-level = 3
 
 [profile.release.package.curve25519-dalek]
 opt-level = 3
+
+# Compile cold JIT, parser, CLI, schema, diagnostic, ICU, and ABI dependencies
+# at opt-level = "z" (Cargo ignores [profile.*] tables in dependency manifests).
+[profile.release.package.cranelift-assembler-x64]
+opt-level = "z"
+[profile.release.package.cranelift-bforest]
+opt-level = "z"
+[profile.release.package.cranelift-bitset]
+opt-level = "z"
+[profile.release.package.cranelift-codegen]
+opt-level = "z"
+[profile.release.package.cranelift-codegen-shared]
+opt-level = "z"
+[profile.release.package.cranelift-control]
+opt-level = "z"
+[profile.release.package.cranelift-entity]
+opt-level = "z"
+[profile.release.package.cranelift-frontend]
+opt-level = "z"
+[profile.release.package.cranelift-native]
+opt-level = "z"
+[profile.release.package.regalloc2]
+opt-level = "z"
+[profile.release.package.pulley-interpreter]
+opt-level = "z"
+[profile.release.package.wasmtime]
+opt-level = "z"
+[profile.release.package.wasmtime-environ]
+opt-level = "z"
+[profile.release.package.wasmtime-internal-cache]
+opt-level = "z"
+[profile.release.package.wasmtime-internal-component-util]
+opt-level = "z"
+[profile.release.package.wasmtime-internal-core]
+opt-level = "z"
+[profile.release.package.wasmtime-internal-cranelift]
+opt-level = "z"
+[profile.release.package.wasmtime-internal-fiber]
+opt-level = "z"
+[profile.release.package.wasmtime-internal-jit-icache-coherence]
+opt-level = "z"
+[profile.release.package.wasmtime-internal-unwinder]
+opt-level = "z"
+[profile.release.package.wasmtime-wasi-io]
+opt-level = "z"
+[profile.release.package.wasmparser]
+opt-level = "z"
+[profile.release.package.wasmprinter]
+opt-level = "z"
+[profile.release.package.wasm-encoder]
+opt-level = "z"
+[profile.release.package.wat]
+opt-level = "z"
+[profile.release.package.wast]
+opt-level = "z"
+
+[profile.release.package.oxc]
+opt-level = "z"
+[profile.release.package.oxc_allocator]
+opt-level = "z"
+[profile.release.package.oxc_ast]
+opt-level = "z"
+[profile.release.package.oxc_ast_visit]
+opt-level = "z"
+[profile.release.package.oxc_codegen]
+opt-level = "z"
+[profile.release.package.oxc_compat]
+opt-level = "z"
+[profile.release.package.oxc_data_structures]
+opt-level = "z"
+[profile.release.package.oxc_diagnostics]
+opt-level = "z"
+[profile.release.package.oxc_ecmascript]
+opt-level = "z"
+[profile.release.package.oxc_estree]
+opt-level = "z"
+[profile.release.package.oxc_index]
+opt-level = "z"
+[profile.release.package.oxc_parser]
+opt-level = "z"
+[profile.release.package.oxc_regular_expression]
+opt-level = "z"
+[profile.release.package.oxc_semantic]
+opt-level = "z"
+[profile.release.package.oxc_sourcemap]
+opt-level = "z"
+[profile.release.package.oxc_span]
+opt-level = "z"
+[profile.release.package.oxc_str]
+opt-level = "z"
+[profile.release.package.oxc_syntax]
+opt-level = "z"
+[profile.release.package.oxc_transformer]
+opt-level = "z"
+[profile.release.package.oxc_transformer_plugins]
+opt-level = "z"
+[profile.release.package.oxc_traverse]
+opt-level = "z"
+
+[profile.release.package.clap]
+opt-level = "z"
+[profile.release.package.clap_builder]
+opt-level = "z"
+[profile.release.package.clap_lex]
+opt-level = "z"
+[profile.release.package.serde_yaml]
+opt-level = "z"
+[profile.release.package.unsafe-libyaml]
+opt-level = "z"
+[profile.release.package.tracing-subscriber]
+opt-level = "z"
+[profile.release.package.schemars]
+opt-level = "z"
+[profile.release.package.gimli]
+opt-level = "z"
+[profile.release.package.object]
+opt-level = "z"
+[profile.release.package.icu_collections]
+opt-level = "z"
+[profile.release.package.icu_locale_core]
+opt-level = "z"
+[profile.release.package.icu_normalizer]
+opt-level = "z"
+[profile.release.package.icu_normalizer_data]
+opt-level = "z"
+[profile.release.package.icu_properties]
+opt-level = "z"
+[profile.release.package.icu_properties_data]
+opt-level = "z"
+[profile.release.package.icu_provider]
+opt-level = "z"
+[profile.release.package.alloy-primitives]
+opt-level = "z"
+[profile.release.package.alloy-rlp]
+opt-level = "z"
+[profile.release.package.alloy-sol-types]
+opt-level = "z"
 
 [profile.dev-install]
 inherits = "release"

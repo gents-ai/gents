@@ -10,14 +10,16 @@ const LOG_TARGET: &str = "crate::inference_setup";
 
 pub use gents_observe::client_inference::InferenceSetupState;
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct InferenceDiscoveryFailure {
     pub kind: String,
     pub message: String,
 }
 
-#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub struct InferenceDiscoveryRequest {
@@ -28,11 +30,12 @@ pub struct InferenceDiscoveryRequest {
     pub endpoint: String,
     pub api_key: Option<String>,
     #[serde(default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub account_ref: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct InferenceDiscoveryResult {
     pub request_key: String,
@@ -49,7 +52,8 @@ pub struct InferenceDiscoveryResult {
     pub manual_entry_allowed: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub struct InferenceRecommendationRequest {
@@ -63,7 +67,8 @@ pub struct InferenceRecommendationRequest {
     pub reasoning_efforts: Option<Vec<gents_documents::inference_defaults::ReasoningEffort>>,
 }
 
-#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub struct InferenceBackendRecommendationRequest {

@@ -4,7 +4,6 @@ use gents_store::client_error::{BridgeError, BridgeErrorCode};
 use serde::Deserialize;
 use serde_json::Value;
 use tauri::{AppHandle, Runtime, State};
-use ts_rs::TS;
 
 use super::desktop_op;
 use crate::state::{current_core, DesktopAppState};
@@ -154,7 +153,8 @@ where
     desktop_op::run(&app, &state, DesktopOpRequest::CorePacks { home }).await
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DefaultPacksApproveRequest {
     pub packs: Vec<DefaultPackApproval>,
@@ -162,41 +162,43 @@ pub struct DefaultPacksApproveRequest {
 
 /// One core pack to turn on, installing it from the release when the home
 /// lacks it.
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DefaultPackApproval {
     pub pack: String,
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PackInstallRequest {
     pub package: String,
     #[serde(default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub registry: Option<String>,
     #[serde(default)]
-    #[ts(as = "Option<Vec<String>>", optional)]
+    #[cfg_attr(feature = "typegen", ts(as = "Option<Vec<String>>", optional))]
     pub inference_slots: Vec<String>,
     #[serde(default)]
-    #[ts(as = "Option<EditedDocuments>", optional)]
+    #[cfg_attr(feature = "typegen", ts(as = "Option<EditedDocuments>", optional))]
     pub edited: EditedDocuments,
     #[serde(default)]
-    #[ts(as = "Option<bool>", optional)]
+    #[cfg_attr(feature = "typegen", ts(as = "Option<bool>", optional))]
     pub grant_authority: bool,
     #[serde(default)]
-    #[ts(as = "Option<bool>", optional)]
+    #[cfg_attr(feature = "typegen", ts(as = "Option<bool>", optional))]
     pub preview: bool,
     /// The content digest the install must have: the one its preview
     /// reported, so what installs is what was reviewed.
     #[serde(default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub expect_digest: Option<String>,
     /// The folder access the review showed, as `PACK=AGENT` for each of its
     /// rows: an allowed install lets only these agents into the folder. An
     /// install from a review always sends it, empty when none was shown.
     #[serde(default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub root_agents: Option<Vec<String>>,
 }
 
@@ -356,12 +358,13 @@ where
     desktop_op::run(&app, &state, DesktopOpRequest::PackPluginSlots { home }).await
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PluginBindRequest {
     pub plugin: String,
     #[serde(default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub profile: Option<String>,
 }
 
@@ -387,7 +390,8 @@ where
     .await
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PackWireRequest {
     /// An installed plugin, as `namespace/name`.
@@ -440,7 +444,8 @@ where
     desktop_op::run(&app, &state, DesktopOpRequest::PackWireSources { home }).await
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowPromoteRequest {
     /// A dynamic run's address (SESSION_ID:TOOL_CALL_ID) or tool call id.

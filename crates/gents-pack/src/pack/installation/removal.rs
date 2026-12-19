@@ -138,22 +138,16 @@ pub fn hosted_documents_release_allowed(
 /// document under that `Node`) and no `Tools` document on this node still
 /// selects one. Missing or unreadable `Node` / `Tools` reads fail closed with
 /// `NodeUnobserved`, never establishing non-use or substituting the Node DID.
-pub async fn ensure_plugins_unreferenced<R>(
-    access: &R,
+pub async fn ensure_plugins_unreferenced(
+    access: &dyn ConfigRead,
     owner: &str,
     removed: &BTreeSet<String>,
-) -> Result<()>
-where
-    R: ConfigRead + ?Sized,
-{
+) -> Result<()> {
     let empty = BTreeSet::new();
     ensure_plugins_unreferenced_excluding(access, owner, removed, &empty, &empty).await
 }
 
-async fn can_observe_node<R>(access: &R, owner: &str) -> bool
-where
-    R: ConfigRead + ?Sized,
-{
+async fn can_observe_node(access: &dyn ConfigRead, owner: &str) -> bool {
     let query = format!(
         "{{ Node(filter: {{node_did: {{_eq: \"{}\"}}}}) {{ _docID }} }}",
         escape_graphql_string(owner),
@@ -166,16 +160,13 @@ where
     }
 }
 
-pub(crate) async fn ensure_plugins_unreferenced_excluding<R>(
-    access: &R,
+pub(crate) async fn ensure_plugins_unreferenced_excluding(
+    access: &dyn ConfigRead,
     owner: &str,
     removed: &BTreeSet<String>,
     excluded_agents: &BTreeSet<String>,
     excluded_tools: &BTreeSet<String>,
-) -> Result<()>
-where
-    R: ConfigRead + ?Sized,
-{
+) -> Result<()> {
     if removed.is_empty() {
         return Ok(());
     }
@@ -221,14 +212,11 @@ where
     }
 }
 
-pub(crate) async fn ensure_replaced_plugins_match<R>(
-    access: &R,
+pub(crate) async fn ensure_replaced_plugins_match(
+    access: &dyn ConfigRead,
     owner: &str,
     replacements: &BTreeMap<String, String>,
-) -> Result<Option<String>>
-where
-    R: ConfigRead + ?Sized,
-{
+) -> Result<Option<String>> {
     Ok(plugin_pin_conflicts(access, owner, replacements)
         .await?
         .first()
@@ -253,14 +241,11 @@ pub struct PluginSelection {
 /// The selections of `plugins` the reading actor can see. ACP filters the
 /// read: a Tools the actor cannot read may still select one
 /// (Lean `Configuration.pluginRetirementAllowed`).
-pub async fn visible_plugin_selections<R>(
-    access: &R,
+pub async fn visible_plugin_selections(
+    access: &dyn ConfigRead,
     owner: &str,
     plugins: &BTreeSet<String>,
-) -> Result<Vec<PluginSelection>>
-where
-    R: ConfigRead + ?Sized,
-{
+) -> Result<Vec<PluginSelection>> {
     let mut selections = Vec::new();
     for (agent, tools, reference, integrations) in selected_plugin_references(access, owner).await?
     {
@@ -300,14 +285,11 @@ pub struct PluginPinConflict {
 
 /// Every selection pinned to a digest other than the one `replacements`
 /// publishes for its plugin, in the order the references are read.
-pub async fn plugin_pin_conflicts<R>(
-    access: &R,
+pub async fn plugin_pin_conflicts(
+    access: &dyn ConfigRead,
     owner: &str,
     replacements: &BTreeMap<String, String>,
-) -> Result<Vec<PluginPinConflict>>
-where
-    R: ConfigRead + ?Sized,
-{
+) -> Result<Vec<PluginPinConflict>> {
     if replacements.is_empty() {
         return Ok(Vec::new());
     }
@@ -351,23 +333,20 @@ type SelectedPluginReferences = Vec<(
     gents_documents::IntegrationTools,
 )>;
 
-async fn selected_plugin_references<R>(access: &R, owner: &str) -> Result<SelectedPluginReferences>
-where
-    R: ConfigRead + ?Sized,
-{
+async fn selected_plugin_references(
+    access: &dyn ConfigRead,
+    owner: &str,
+) -> Result<SelectedPluginReferences> {
     let empty = BTreeSet::new();
     selected_plugin_references_excluding(access, owner, &empty, &empty).await
 }
 
-async fn selected_plugin_references_excluding<R>(
-    access: &R,
+async fn selected_plugin_references_excluding(
+    access: &dyn ConfigRead,
     owner: &str,
     excluded_agents: &BTreeSet<String>,
     ignored_tools: &BTreeSet<String>,
-) -> Result<SelectedPluginReferences>
-where
-    R: ConfigRead + ?Sized,
-{
+) -> Result<SelectedPluginReferences> {
     let owner = escape_graphql_string(owner);
     let response = access.execute_read(&format!(r#"{{
         Agent(filter: {{node_did: {{_eq: "{owner}"}}}}) {{agent_did creation_nonce node_did context_id inference_profile_id}}
