@@ -994,6 +994,193 @@ class CliTests(Harness):
         self.assertEqual(self.called("notarytool"), [])
 
 
+class RuntimeAppTests(Harness):
+    RUNTIME_APP = {
+        "ARTIFACT_KIND": "runtime-app",
+        "SHIM_IDENT": "com.source-inc.gents.cli",
+        "SHIM_FORMAT": "app bundle with Mach-O thin (arm64)",
+        "EXPECTED_CLI_NAME": "gents",
+        "EXPECTED_CLI_IDENTIFIER": "com.source-inc.gents.cli",
+        "EXPECTED_RUNTIME_APP_NAME": "GentsRuntime.app",
+    }
+
+    @staticmethod
+    def _plist_xml(executable="gents", identifier="com.source-inc.gents.cli"):
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            '<plist version="1.0"><dict>\n'
+            f'  <key>CFBundleExecutable</key><string>{executable}</string>\n'
+            f'  <key>CFBundleIdentifier</key><string>{identifier}</string>\n'
+            '</dict></plist>\n'
+        )
+
+    def setUp(self):
+        super().setUp()
+        self.binary = b"\xcf\xfa\xed\xfe fake signed runtime mach-o, never executed\n"
+        self.runtime_sha = self._stage_runtime_app()
+
+    def _stage_runtime_app(
+        self,
+        include_plist=True,
+        include_exec=True,
+        binary=None,
+        stapled=False,
+        plist_exec="gents",
+        plist_ident="com.source-inc.gents.cli",
+        exec_mode=0o755,
+        add_xattr=False,
+    ):
+        root_dir = self.tmp / f"rt-{len(list(self.tmp.glob('rt-*')))}"
+        app = root_dir / "GentsRuntime.app"
+        contents = app / "Contents"
+        macos = contents / "MacOS"
+        macos.mkdir(parents=True)
+        if include_plist:
+            (contents / "Info.plist").write_text(self._plist_xml(plist_exec, plist_ident))
+        (contents / "embedded.provisionprofile").write_bytes(b"profile-bytes")
+        if include_exec:
+            exec_path = macos / "gents"
+            exec_path.write_bytes(self.binary if binary is None else binary)
+            exec_path.chmod(exec_mode)
+            if add_xattr:
+                subprocess.run(
+                    ["xattr", "-w", "com.gents.fixture", "strip-me", str(exec_path)],
+                    check=True,
+                )
+        if stapled:
+            (app / ".stapled").write_text("already stapled")
+        zip_path = root_dir / "runtime.zip"
+        subprocess.run(
+            ["ditto", "-c", "-k", "--keepParent", "--norsrc", str(app), str(zip_path)],
+            check=True,
+        )
+        return self.stage(zip_path.read_bytes())
+
+    def run_runtime_app(self, sha=None, **overrides):
+        env = dict(self.RUNTIME_APP)
+        env.update(overrides)
+        return self.run_phases(sha=sha or self.runtime_sha, **env)
+
+    def test_runtime_app_submit_staples_and_packages(self):
+        result = self.run_runtime_app()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.called("notarytool submit")), 1)
+        self.assertTrue(self.called("stapler staple"))
+        self.assertTrue(self.called("spctl"))
+        out = self.run_dir / "out"
+        expected_zip = f"GentsRuntime-{self.runtime_sha[:16]}-notarized.zip"
+        self.assertTrue((out / expected_zip).is_file())
+        with zipfile.ZipFile(out / expected_zip) as zf:
+            names = zf.namelist()
+            self.assertTrue(all(n.startswith("GentsRuntime.app/") for n in names), names)
+            self.assertFalse(any("/._" in n or n.startswith("__MACOSX") for n in names), names)
+        sums = (out / "SHA256SUMS").read_text().strip()
+        self.assertTrue(sums.endswith(f"  {expected_zip}"), sums)
+        receipt = json.loads((out / "receipt.json").read_text())
+        self.assertEqual(receipt["artifact_kind"], "runtime-app")
+        self.assertIn(f"accepted-{SUBMISSION}.json", self.state_files(self.runtime_sha))
+        verified = json.loads((self.run_dir / "verified.json").read_text())
+        self.assertEqual(verified["artifact_kind"], "runtime-app")
+        self.assertEqual(verified["app_name"], "GentsRuntime.app")
+        self.assertEqual(verified["item_sha256"], hashlib.sha256(self.binary).hexdigest())
+
+    def test_runtime_app_xattr_does_not_emit_macosx_metadata(self):
+        sha = self._stage_runtime_app(add_xattr=True)
+        result = self.run_runtime_app(sha=sha)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out_zip = self.run_dir / "out" / f"GentsRuntime-{sha[:16]}-notarized.zip"
+        with zipfile.ZipFile(out_zip) as zf:
+            self.assertTrue(all(n.startswith("GentsRuntime.app/") for n in zf.namelist()))
+
+    def test_runtime_app_resume_never_submits(self):
+        result = self.run_runtime_app(mode="resume", submission_id=SUBMISSION)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.called("notarytool submit"), [])
+        receipt = json.loads((self.run_dir / "out" / "receipt.json").read_text())
+        self.assertEqual(receipt["artifact_kind"], "runtime-app")
+
+    def test_runtime_app_rejects_wrong_bundle_root(self):
+        result = self.run_runtime_app(sha=self.sha)  # Gents.app fixture
+        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assertIn("does not match expected GentsRuntime.app", result.stderr)
+        self.assert_no_credentials_used()
+
+    def test_desktop_app_rejects_runtime_app_root(self):
+        result = self.run_phases(sha=self.runtime_sha, ARTIFACT_KIND="app")
+        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assertIn("use artifact_kind=runtime-app", result.stderr)
+        self.assert_no_credentials_used()
+
+    def test_runtime_app_rejects_missing_or_mismatched_plist_or_non_exec(self):
+        for kwargs in (
+            {"include_plist": False},
+            {"include_exec": False},
+            {"plist_exec": "other"},
+            {"plist_ident": "com.source-inc.gents"},
+            {"exec_mode": 0o644},
+        ):
+            with self.subTest(kwargs=kwargs):
+                sha = self._stage_runtime_app(**kwargs)
+                result = self.run_runtime_app(sha=sha)
+                self.assertEqual(result.returncode, 4, result.stderr)
+        self.assert_no_credentials_used()
+
+    def test_runtime_app_rejects_symlink_executable(self):
+        sha = self.stage_zip(
+            lambda zf: (
+                _zip_entry(zf, "GentsRuntime.app/", mode=0o040755),
+                _zip_entry(zf, "GentsRuntime.app/Contents/", mode=0o040755),
+                _zip_entry(zf, "GentsRuntime.app/Contents/Info.plist", self._plist_xml().encode()),
+                _zip_entry(zf, "GentsRuntime.app/Contents/MacOS/", mode=0o040755),
+                _zip_entry(zf, "GentsRuntime.app/Contents/MacOS/real", self.binary, mode=0o100755),
+                _zip_entry(zf, "GentsRuntime.app/Contents/MacOS/gents", b"real", mode=0o120755),
+            )
+        )
+        result = self.run_runtime_app(sha=sha)
+        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assert_no_credentials_used()
+
+    def test_runtime_app_executable_tampered_between_phases_fails_complete(self):
+        self.assertEqual(self.run_runtime_app(phases=("verify", "submit")).returncode, 0)
+        self.run_counter -= 1
+        extracted = self.run_dir / "work" / "x" / "GentsRuntime.app" / "Contents" / "MacOS" / "gents"
+        extracted.write_bytes(b"\xcf\xfa\xed\xfe tampered after verify\n")
+        result = self.run_runtime_app(phases=("complete",))
+        self.assertEqual(result.returncode, 13, result.stderr)
+        self.assertIn("changed since verification", result.stderr)
+
+    def test_runtime_app_kind_mismatch_between_phases(self):
+        self.assertEqual(self.run_runtime_app(phases=("verify",)).returncode, 0)
+        self.run_counter -= 1
+        result = self.run_phases(sha=self.runtime_sha, phases=("submit",), ARTIFACT_KIND="app")
+        self.assertEqual(result.returncode, 3)
+        self.assertEqual(self.called("notarytool"), [])
+
+    def test_runtime_app_signature_and_macho_failures_before_credentials(self):
+        for override in (
+            {"SHIM_IDENT": "com.source-inc.gents"},
+            {"SHIM_TEAM": "OTHERTEAM1"},
+            {"SHIM_NO_RUNTIME": "1"},
+            {"SHIM_ARCHS": "x86_64 arm64"},
+        ):
+            with self.subTest(override=override):
+                result = self.run_runtime_app(**override)
+                self.assertEqual(result.returncode, 5, result.stderr)
+                self.assertEqual(result.phase, "verify")
+        non_macho = self._stage_runtime_app(binary=b"#!/bin/sh\necho hi\n")
+        result = self.run_runtime_app(sha=non_macho)
+        self.assertEqual(result.returncode, 5, result.stderr)
+        self.assert_no_credentials_used()
+
+    def test_runtime_app_already_stapled_refused_in_submit_mode(self):
+        stapled_sha = self._stage_runtime_app(stapled=True)
+        result = self.run_runtime_app(sha=stapled_sha)
+        self.assertEqual(result.returncode, 6, result.stderr)
+        self.assert_no_credentials_used()
+
+
 class WorkflowStaticTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1015,13 +1202,14 @@ class WorkflowStaticTests(unittest.TestCase):
         self.assertEqual(list(self.on.keys()), ["workflow_dispatch"])
         inputs = self.on["workflow_dispatch"]["inputs"]
         self.assertEqual(set(inputs), {"artifact_sha256", "artifact_kind", "mode", "submission_id"})
-        self.assertEqual(inputs["artifact_kind"]["options"], ["app", "cli"])
+        self.assertEqual(inputs["artifact_kind"]["options"], ["app", "runtime-app", "cli"])
         self.assertEqual(inputs["artifact_kind"]["default"], "app")
 
     def test_artifact_kind_passed_to_every_phase(self):
         for step_id in ("verify", "submit", "complete"):
             self.assertEqual(self.step(step_id)["env"]["ARTIFACT_KIND"], "${{ inputs.artifact_kind }}")
         self.assertEqual(self.wf["env"]["EXPECTED_CLI_NAME"], "gents")
+        self.assertEqual(self.wf["env"]["EXPECTED_RUNTIME_APP_NAME"], "GentsRuntime.app")
         self.assertEqual(self.wf["env"]["EXPECTED_CLI_IDENTIFIER"], "com.source-inc.gents.cli")
 
     def test_cli_identifier_matches_the_release_signing_owner(self):

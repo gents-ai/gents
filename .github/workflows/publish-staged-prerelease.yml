@@ -42,7 +42,7 @@ on:
         required: true
         type: string
       cli_binary_sha256:
-        description: Pinned SHA-256 of the notarized CLI executable.
+        description: Pinned SHA-256 of the notarized CLI output (bare gents executable or stapled GentsRuntime-*-notarized.zip, from that run's SHA256SUMS).
         required: true
         type: string
       provenance_note:
@@ -145,6 +145,7 @@ jobs:
           name: publish-staged-prerelease-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/publish-${{ github.run_id }}-${{ github.run_attempt }}/assets
+            ${{ runner.temp }}/publish-${{ github.run_id }}-${{ github.run_attempt }}/inputs
             ${{ runner.temp }}/publish-${{ github.run_id }}-${{ github.run_attempt }}/notes.md
             ${{ runner.temp }}/publish-${{ github.run_id }}-${{ github.run_attempt }}/manifest.json
           if-no-files-found: error
