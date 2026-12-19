@@ -7,7 +7,8 @@
 //! for, a fresh nonce and the time it was written. A device acts only on a
 //! letter a listed device signed for it within the window, under a nonce it
 //! has not accepted before, and approves or takes over only for a change or
-//! certificate that names the sender or itself as the holder. An answer
+//! certificate that names the sender, itself, or a successor nominated by
+//! the incumbent (the last only for approvals). An answer
 //! names the letter it answers and is signed by the device asked.
 //!
 //! Devices ask each other where they stand, request term approval or a
@@ -26,6 +27,7 @@ mod letter;
 mod remote;
 mod serve;
 
+pub(crate) use admission::approval_names;
 pub use admission::{admit, fresh, remembered, takes_answer, AskKind, Verdict};
 pub use announce::announce_peer_address;
 pub use desk::Desk;

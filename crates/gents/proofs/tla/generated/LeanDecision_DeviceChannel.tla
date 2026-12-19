@@ -456,4 +456,26 @@ admit_table ==
 admit(listed, signed, addressed, fresh, seen, named, ask) ==
   admit_table[<<listed, signed, addressed, fresh, seen, named, ask>>]
 
+\* Lean `DeviceChannel.approvalNames`.
+approvalNames_table ==
+  ((((<<FALSE, FALSE, FALSE, FALSE>> :> FALSE
+      @@ <<FALSE, FALSE, FALSE, TRUE>> :> FALSE)
+     @@ (<<FALSE, FALSE, TRUE, FALSE>> :> FALSE
+         @@ <<FALSE, FALSE, TRUE, TRUE>> :> TRUE))
+    @@ ((<<FALSE, TRUE, FALSE, FALSE>> :> TRUE
+         @@ <<FALSE, TRUE, FALSE, TRUE>> :> TRUE)
+        @@ (<<FALSE, TRUE, TRUE, FALSE>> :> TRUE
+            @@ <<FALSE, TRUE, TRUE, TRUE>> :> TRUE)))
+   @@ (((<<TRUE, FALSE, FALSE, FALSE>> :> TRUE
+         @@ <<TRUE, FALSE, FALSE, TRUE>> :> TRUE)
+        @@ (<<TRUE, FALSE, TRUE, FALSE>> :> TRUE
+            @@ <<TRUE, FALSE, TRUE, TRUE>> :> TRUE))
+       @@ ((<<TRUE, TRUE, FALSE, FALSE>> :> TRUE
+            @@ <<TRUE, TRUE, FALSE, TRUE>> :> TRUE)
+           @@ (<<TRUE, TRUE, TRUE, FALSE>> :> TRUE
+               @@ <<TRUE, TRUE, TRUE, TRUE>> :> TRUE))))
+
+approvalNames(sender, recipient, incumbent, listed_successor) ==
+  approvalNames_table[<<sender, recipient, incumbent, listed_successor>>]
+
 ====

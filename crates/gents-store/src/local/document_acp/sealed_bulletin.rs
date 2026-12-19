@@ -3,11 +3,11 @@
 use std::{
     num::NonZeroU64,
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
+    sync::Arc,
+    time::{SystemTime, SystemTimeError, UNIX_EPOCH},
 };
 
 use acp::RemotePolicies as _;
-use anyhow::{ensure, Context as _};
 use commonware_codec::{Copying, DecodeExt as _};
 use defra_node::keyring::{self, Keyring};
 use rand::{rngs::SysRng, TryRng as _};
@@ -22,11 +22,12 @@ pub use vera_modules::bulletin::{sealed::MAX_RECIPIENTS, MAX_POST_PAYLOAD_BYTES}
 use zeroize::Zeroizing;
 
 use super::{
-    embedded_vera::WorkerKeyring, prepare_node_hybrid_enrollment, recorded_connection,
-    VeraConnection,
+    administration::{self, AdministerError},
+    embedded_vera::WorkerKeyring,
+    prepare_node_hybrid_enrollment, recorded_connection, DocumentAcpError, VeraConnection,
 };
-use crate::config_client::ConfigAccess;
-use crate::identity::NodeIdentity;
+use crate::config_client::{ConfigAccess, ConfigClientError};
+use crate::identity::{IdentityError, NodeIdentity};
 use crate::local::store_key::StoreKey;
 
 #[derive(Debug, thiserror::Error)]
@@ -42,9 +43,49 @@ pub enum BulletinKeyError {
     #[error(transparent)]
     Keyring(#[from] keyring::Error),
     #[error(transparent)]
+    Deployment(#[from] DocumentAcpError),
+    #[error(transparent)]
     Bulletin(#[from] SealedBulletinError),
     #[error("Vera refused the bulletin operation {submission}: {reason}")]
     Refused { submission: String, reason: String },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum BulletinSetupError {
+    #[error("this home does not host Vera")]
+    NoHost,
+    #[error("this home has no Vera deployment")]
+    NoDeployment,
+    #[error("this home has no Vera document ACP provider")]
+    NoProvider,
+    #[error("this Vera deployment has encrypted bulletin disabled")]
+    Disabled,
+    #[error("encrypted bulletin setup requires the active device")]
+    RequiresActive,
+    #[error("admit shared-home devices through pairing")]
+    SharedAdmission,
+    #[error("the account signer is unavailable")]
+    MissingSigner,
+    #[error("the signer does not own this home")]
+    WrongSigner,
+    #[error("invalid device transport key")]
+    InvalidDevice,
+    #[error(transparent)]
+    Clock(#[from] SystemTimeError),
+    #[error(transparent)]
+    Deployment(#[from] DocumentAcpError),
+    #[error(transparent)]
+    Host(#[from] vera_embedded::Error),
+    #[error(transparent)]
+    Provider(#[from] vera::ProviderError),
+    #[error(transparent)]
+    Approval(#[from] vera_modules::vera::error::VeraError),
+    #[error(transparent)]
+    Client(#[from] ConfigClientError),
+    #[error(transparent)]
+    Identity(#[from] IdentityError),
+    #[error(transparent)]
+    Administer(#[from] AdministerError),
 }
 
 /// Operator setup for encrypted bulletin posts on an opted-in embedded home.
@@ -61,54 +102,62 @@ impl BulletinSetup {
         data: &Path,
         operator: &dyn NodeIdentity,
         owner: Option<&ConfigAccess>,
-    ) -> anyhow::Result<()> {
-        let hosted = node
-            .embedded_vera()
-            .context("this home does not host Vera")?;
-        let connection = recorded_connection(data)?.context("this home has no Vera deployment")?;
-        ensure!(
-            super::embedded_vera::sealed_bulletin(hosted.record())?,
-            "this Vera deployment has encrypted bulletin disabled"
-        );
+    ) -> Result<(), BulletinSetupError> {
+        let hosted = node.embedded_vera().ok_or(BulletinSetupError::NoHost)?;
+        let data = data.to_owned();
+        let connection = nuclei::task::spawn_blocking(move || recorded_connection(&data))
+            .await?
+            .ok_or(BulletinSetupError::NoDeployment)?;
+        if !super::embedded_vera::sealed_bulletin(hosted.record())? {
+            return Err(BulletinSetupError::Disabled);
+        }
         let account = match connection {
             VeraConnection::Solo { .. } => None,
             VeraConnection::Shared {
                 account,
                 device: super::SharedDevice::Active,
             } => Some(account),
-            VeraConnection::Shared { .. } => {
-                anyhow::bail!("encrypted bulletin setup requires the active device")
-            }
+            VeraConnection::Shared { .. } => return Err(BulletinSetupError::RequiresActive),
         };
-        ensure!(
-            hosted.is_active().await,
-            "encrypted bulletin setup requires the active device"
-        );
-        ensure!(
-            account.is_none() || matches!(&self, Self::EnrollSigningKey),
-            "admit shared-home devices through pairing"
-        );
+        if !hosted.is_active().await {
+            return Err(BulletinSetupError::RequiresActive);
+        }
+        if account.is_some() && matches!(&self, Self::AdmitDevice(_)) {
+            return Err(BulletinSetupError::SharedAdmission);
+        }
         let account_signer = match &account {
             Some(account) => {
-                let owner = owner.context("the account signer is unavailable")?;
-                ensure!(
-                    owner.signs_as_account(account),
-                    "the signer does not own this home"
-                );
+                let owner = owner.ok_or(BulletinSetupError::MissingSigner)?;
+                if !owner.signs_as_account(account) {
+                    return Err(BulletinSetupError::WrongSigner);
+                }
                 Some((owner, account))
             }
             None => None,
         };
         let expires_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + 300;
-        let request = match self {
+        let request = match &self {
             Self::AdmitDevice(bytes) => {
-                let key =
-                    PublicKey::decode(Copying(&bytes)).context("invalid device transport key")?;
+                let key = PublicKey::decode(Copying(bytes))
+                    .map_err(|_| BulletinSetupError::InvalidDevice)?;
+                if hosted
+                    .devices()
+                    .await?
+                    .listed()
+                    .any(|listed| listed == *bytes)
+                {
+                    return Ok(());
+                }
                 hosted
                     .device_request(DeviceChange::Add(key), expires_at)
                     .await?
             }
-            Self::EnrollSigningKey => prepare_node_hybrid_enrollment(node, expires_at).await?,
+            Self::EnrollSigningKey => {
+                if hybrid_worker_enrolled(node).await? {
+                    return Ok(());
+                }
+                prepare_node_hybrid_enrollment(node, expires_at).await?
+            }
         };
         let digest = request.signing_digest()?;
         let signature = match account_signer {
@@ -123,22 +172,31 @@ impl BulletinSetup {
                 webauthn: None,
             }],
         };
-        loop {
-            match hosted.administer(&signed).await {
-                Ok(()) => return Ok(()),
-                Err(
-                    error @ vera_embedded::Error::Host(vera_embedded::HostError::Administration(_)),
-                ) => {
-                    // A missing receipt leaves the outcome unknown. Retry only the signed request.
-                    nuclei::time::sleep(std::time::Duration::from_secs(1)).await;
-                    if SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() >= expires_at {
-                        return Err(error.into());
-                    }
-                }
-                Err(error) => return Err(error.into()),
+        let result = administration::administer(hosted, &signed).await;
+        match (result, self) {
+            (Err(_), Self::AdmitDevice(device))
+                if hosted
+                    .devices()
+                    .await
+                    .is_ok_and(|devices| devices.listed().any(|listed| listed == device)) =>
+            {
+                Ok(())
             }
+            (Err(_), Self::EnrollSigningKey)
+                if hybrid_worker_enrolled(node)
+                    .await
+                    .is_ok_and(|enrolled| enrolled) =>
+            {
+                Ok(())
+            }
+            (result, _) => result.map_err(BulletinSetupError::from),
         }
     }
+}
+
+async fn hybrid_worker_enrolled(node: &defra_node::Node) -> Result<bool, BulletinSetupError> {
+    let acp = node.vera_acp().ok_or(BulletinSetupError::NoProvider)?;
+    Ok(acp.hybrid_worker_enrolled().await?)
 }
 
 /// Device-local bulletin keys for a running Vera home.
@@ -146,7 +204,7 @@ pub struct SealedBulletinKeys<'a> {
     acp: &'a vera::VeraDocumentACP,
     genesis: [u8; 32],
     publisher: String,
-    keyring: WorkerKeyring,
+    keyring: Arc<WorkerKeyring>,
 }
 
 impl<'a> SealedBulletinKeys<'a> {
@@ -170,7 +228,7 @@ impl<'a> SealedBulletinKeys<'a> {
             acp,
             genesis,
             publisher: audience.worker,
-            keyring: WorkerKeyring::for_home(&super::vera_dir(data), store_key),
+            keyring: Arc::new(WorkerKeyring::for_home(&super::vera_dir(data), store_key)),
         })
     }
 
@@ -181,14 +239,18 @@ impl<'a> SealedBulletinKeys<'a> {
         store_key: &StoreKey,
         namespace: &str,
         version: NonZeroU64,
-    ) -> anyhow::Result<ReaderPossession> {
-        let device = super::embedded_vera::held(data, store_key)?;
-        let seed = device.encode();
+    ) -> Result<ReaderPossession, BulletinKeyError> {
+        let data = data.to_owned();
+        let store_key = store_key.duplicate();
+        let seed = nuclei::task::spawn_blocking(move || {
+            super::embedded_vera::held(&data, &store_key).map(|device| device.encode())
+        })
+        .await?;
         let seed: &[u8; 32] = seed
             .as_slice()
             .try_into()
-            .context("invalid local transport seed")?;
-        Ok(self.stage_reader(namespace, seed, version).await?)
+            .map_err(|_| BulletinKeyError::InvalidSeed)?;
+        self.stage_reader(namespace, seed, version).await
     }
 
     /// Stage a key for the namespace owner to register for the device whose
@@ -208,7 +270,9 @@ impl<'a> SealedBulletinKeys<'a> {
             &device.verifying_key().to_bytes(),
             version,
         )?;
-        let key = load_or_stage(&self.keyring, &name)?;
+        let keyring = Arc::clone(&self.keyring);
+        let key =
+            nuclei::task::spawn_blocking(move || load_or_stage(keyring.as_ref(), &name)).await?;
         Ok(self
             .acp
             .prove_sealed_bulletin_reader(namespace, &device, &key)
@@ -373,7 +437,7 @@ impl<'a> SealedBulletinKeys<'a> {
         fence: &SealedBulletinFence,
     ) -> Result<Option<Vec<u8>>, BulletinKeyError> {
         let name = key_name(self.genesis, namespace, device, version)?;
-        let key = encryption_key(&self.keyring.get(&name)?)?;
+        let key = self.reader_key(name).await?;
         Ok(self
             .acp
             .open_sealed_bulletin_after(namespace, post_id, device, &key, fence)
@@ -390,11 +454,16 @@ impl<'a> SealedBulletinKeys<'a> {
         minimum_revision: u64,
     ) -> Result<Option<Vec<u8>>, BulletinKeyError> {
         let name = key_name(self.genesis, namespace, device, version)?;
-        let key = encryption_key(&self.keyring.get(&name)?)?;
+        let key = self.reader_key(name).await?;
         Ok(self
             .acp
             .open_sealed_bulletin_at_least(namespace, post_id, device, &key, minimum_revision)
             .await?)
+    }
+
+    async fn reader_key(&self, name: String) -> Result<DeviceEncryptionKey, BulletinKeyError> {
+        let keyring = Arc::clone(&self.keyring);
+        nuclei::task::spawn_blocking(move || encryption_key(&keyring.get(&name)?)).await
     }
 }
 

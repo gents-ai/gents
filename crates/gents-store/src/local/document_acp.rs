@@ -13,6 +13,8 @@ use crate::local::home::{StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND};
 use crate::local::store_key::StoreKey;
 
 #[cfg(feature = "vera")]
+pub mod administration;
+#[cfg(feature = "vera")]
 pub mod device_transport;
 #[cfg(feature = "vera")]
 pub mod embedded_vera;
@@ -518,8 +520,6 @@ pub enum DocumentAcpError {
     ShareRequiresVera,
     #[error("sealed bulletin requires a fresh embedded Vera home")]
     SealedBulletinRequiresVera,
-    #[error("hybrid transport requires a fresh embedded Vera home")]
-    HybridTransportRequiresVera,
     #[error("this version of Gents cannot open this home; update Gents on this device")]
     Unavailable,
     #[error(
@@ -710,6 +710,8 @@ pub enum DocumentAcpError {
         path.display()
     )]
     OldEmbeddedHome { path: PathBuf },
+    #[error(transparent)]
+    StoreFormat(#[from] gents_protocol::operations::install_repair::IncompatibleStore),
     #[error("reading this home's record {}", path.display())]
     Record {
         path: PathBuf,
@@ -739,6 +741,7 @@ impl DocumentAcpError {
 
     pub(crate) fn refusal(&self) -> Option<IncompatibleStoreKind> {
         match self {
+            Self::StoreFormat(store) => Some(store.kind),
             Self::DeploymentDiffers { .. }
             | Self::OldExternalCluster { .. }
             | Self::OldEmbeddedHome { .. } => Some(IncompatibleStoreKind::OtherVersionSchema),
@@ -750,7 +753,6 @@ impl DocumentAcpError {
             | Self::Record { .. } => Some(IncompatibleStoreKind::UnsupportedOrCorrupt),
             Self::ShareRequiresVera
             | Self::SealedBulletinRequiresVera
-            | Self::HybridTransportRequiresVera
             | Self::Switch { .. }
             | Self::Unavailable
             | Self::NodeKeyCannotSign { .. }
@@ -1174,6 +1176,25 @@ pub fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
     }
 }
 
+#[cfg(feature = "vera")]
+fn ensure_compatible_key_format(data: &Path) -> Result<()> {
+    use gents_protocol::operations::install_repair::IncompatibleStore;
+    let refusal = super::store_migration::inspect_store_refusal(data, true).map_err(|source| {
+        DocumentAcpError::Inspect {
+            path: data.to_path_buf(),
+            source: std::io::Error::other(source),
+        }
+    })?;
+    match refusal {
+        None => Ok(()),
+        Some(kind) => Err(IncompatibleStore {
+            kind,
+            data_path: data.to_path_buf(),
+        }
+        .into()),
+    }
+}
+
 /// Whether the home at `data` holds the signing keys it keeps under its store
 /// key `key`. Reads only: nothing is created, written or registered. A home
 /// with no recorded deployment holds none, and keys sealed in the home's own
@@ -1182,6 +1203,7 @@ pub fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
 pub fn probe_held_keys(data: &Path, key: &StoreKey) -> Result<()> {
     #[cfg(feature = "vera")]
     {
+        ensure_compatible_key_format(data)?;
         match recorded_deployment(data)?.and_then(|deployment| deployment.keys) {
             Some(HeldKeys::Keychain) => embedded_vera::held(data, key).map(|_| ()),
             _ => Ok(()),
@@ -1802,6 +1824,7 @@ pub fn vera_config_for_serve(
     node: &Arc<dyn NodeIdentity>,
     hooks: &dyn SharedHomeLifecycle,
 ) -> Result<defra_node::EmbeddedVeraConfig> {
+    ensure_compatible_key_format(data)?;
     vera_config(
         data,
         key,
@@ -1962,6 +1985,19 @@ async fn configure_cluster(
     )
 }
 
+#[cfg(feature = "vera")]
+fn active_needs_record(joined: bool, pending_activation: bool) -> bool {
+    joined || pending_activation
+}
+
+#[cfg(all(test, feature = "vera"))]
+#[test]
+fn active_record_requirement_matches_the_model() {
+    gents_lean_vocab::families::device_role_active_needs_record::replay(|input| {
+        active_needs_record(input.joined, input.pending_activation)
+    });
+}
+
 /// The configuration of the embedded node of the Vera home at `data`, and
 /// the device key a new home gives this device.
 #[cfg(feature = "vera")]
@@ -2066,7 +2102,14 @@ fn vera_config(
         (_, Some(Some(held))) => embedded_vera::Role::Active {
             keys: embedded_vera::Keys::Held(held),
             record: match kept {
-                Some(kept) if kept.joined => Some(genesis()?),
+                Some(kept)
+                    if active_needs_record(
+                        kept.joined,
+                        matches!(kept.pending, Some(PendingSwitch::Active)),
+                    ) =>
+                {
+                    Some(genesis()?)
+                }
                 _ => None,
             },
         },

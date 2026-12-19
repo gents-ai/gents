@@ -45,11 +45,22 @@ inductive Verdict where
   | notNamed
   deriving DecidableEq, Repr
 
+/-- Decision: the holder named in a term approval is the sender, the recipient,
+or a listed successor nominated by the incumbent. The incumbent is determined
+from the accepted term of the receiving device. -/
+def approvalNames (sender recipient incumbent listedSuccessor : Bool) : Bool :=
+  sender || recipient || (incumbent && listedSuccessor)
+
+theorem third_party_nomination_requires_incumbent (incumbent listed : Bool) :
+    approvalNames false false incumbent listed = true → incumbent = true ∧ listed = true := by
+  cases incumbent <;> cases listed <;> simp [approvalNames]
+
 /-- Decision (owner): whether a device acts on a letter. A letter acts only
 when a device the state lists signed it for this device and this home,
 within the window, under a nonce not accepted before; a term change is
 approved only for a change whose holder is the sender (a takeover it asks
-for) or this device (a handover to it), and a home is taken over only under
+for), this device (a handover to it), or a listed successor nominated by
+the authenticated current holder, and a home is taken over only under
 a certificate naming this device. Transport enrollment and binding also
 require the challenge to name this device.
 External premise: the transport delivers, drops, delays and repeats letters

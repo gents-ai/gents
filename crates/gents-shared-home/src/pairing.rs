@@ -7,7 +7,7 @@
 //! No signing material of the home travels: the genesis record is public,
 //! and the joining device votes under the voter key its own node generates,
 //! which the account enrols once the device follows the home
-//! (`device_state::enroll_voter`). The joining device's transport key is
+//! (`complete_pairing`). The joining device's transport key is
 //! generated on the active device, so it exists on both devices until the
 //! pairing ends; the active device keeps no copy: it lists only the key's
 //! public half, and the private half leaves with the [`Pairing`] and is
@@ -63,9 +63,10 @@ use gents_store::local::store_key::StoreKey;
 use gents_store::schema::catalog::SharedTransportHome;
 use vera_embedded::{DeviceChange, DeviceKey};
 
-use super::device_state::{self, AdministerNext};
+use super::device_state;
 use super::devices::DeviceList;
 use super::{device_sync, reach, Result};
+use gents_store::local::document_acp::administration::AdministerNext;
 
 mod encoding;
 mod sealed;
@@ -217,6 +218,7 @@ pub async fn pair_device(
             let _changing = changes.0.lock().await;
             let (pairing, rollback) = pair_device_inner(&data, &node, &owner, &request).await?;
             device_state::remove_replaced(&node, &owner, &rollback.account, &rollback.listed).await;
+            complete_when_reached(&node, &owner, &rollback);
             Ok::<_, DocumentAcpError>(pairing)
         }
         .await;
@@ -229,6 +231,69 @@ pub async fn pair_device(
         )))
     })??;
     Ok(pairing)
+}
+
+/// Finish admitting the backup's own validator keys once it has joined and
+/// can answer the channel. The account authority is supplied by the pairing
+/// client, and never written to the home's store.
+pub async fn complete_pairing(
+    node: &defra_node::Node,
+    owner: &ConfigAccess,
+    account: &identity::Did,
+    desk: &super::HomeDesk,
+    device: &dyn super::DevicePeer,
+) -> Result<gents_store::local::document_acp::device_transport::StagedDeviceTransport> {
+    super::device_transport::enroll_local_validator_transport(node, owner, account, desk).await?;
+    let staged =
+        super::device_transport::enroll_validator_transport(node, owner, account, device).await?;
+    super::enroll_voter(node, owner, account, device).await?;
+    Ok(staged)
+}
+
+/// The joining device can only create its home after the pairing is returned.
+/// Keep the account's existing authority within the bounded pairing window to
+/// finish its enrollment when the device starts answering.
+fn complete_when_reached(
+    node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    rollback: &PairedRollback,
+) {
+    let Some(desk) = gents_store::node_extension::attached::<super::HomeDesk>(node) else {
+        return;
+    };
+    let node = Arc::downgrade(node);
+    let owner = owner.clone();
+    let account = rollback.account.clone();
+    let key = rollback.key.clone();
+    nuclei::spawn(async move {
+        let task = async {
+            let mut probe = nuclei::time::interval(std::time::Duration::from_secs(2));
+            loop {
+                probe.tick().await;
+                let Some(node) = node.upgrade() else { return; };
+                if !desk.standing().await.is_ok_and(|standing| standing.active) || !desk.listed(&key).await {
+                    return;
+                }
+                let Ok(peers) = desk.listed_peers_with_addresses().await else { continue; };
+                let Some(address) = peers.into_iter().find(|device| device.key == key).and_then(|device| device.peer_address) else { continue; };
+                let peer = super::device_channel::RemoteDevice::new(&node, desk.clone(), key.clone(), address);
+                use super::DevicePeer as _;
+                if peer.standing().await.is_err() {
+                    continue;
+                }
+                let changes = device_state::membership_changes(&node);
+                let _changing = changes.0.lock().await;
+                if !desk.listed(&key).await { return; }
+                match complete_pairing(&node, &owner, &account, &desk, &peer).await {
+                    Ok(_) => return,
+                    Err(error) => tracing::debug!(%error, %key, "paired validator enrollment has not settled"),
+                }
+            }
+        };
+        if nuclei::time::timeout(device_state::REQUEST_LIFETIME, task).await.is_err() {
+            tracing::warn!(%key, "paired validator enrollment did not finish within the pairing window");
+        }
+    }).detach();
 }
 
 struct PairedRollback {
@@ -435,6 +500,7 @@ pub async fn pair_and_seal_device(
                         &rollback.listed,
                     )
                     .await;
+                    complete_when_reached(&node, &owner, &rollback);
                     Ok(sealed)
                 }
                 Err(error) => {

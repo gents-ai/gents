@@ -29,13 +29,19 @@ impl DeviceChannelHandler {
         let sealed = Sealed::parse(bytes).ok()?;
         let (letter, signed) = sealed.open::<Ask>().ok()?;
         let own = self.desk.own_key();
+        let listed = self.desk.listed(&letter.from).await;
         let verdict = admit(
-            self.desk.listed(&letter.from).await,
+            listed,
             signed,
             letter.to == own && letter.home == self.desk.home(),
             admission::fresh(letter.written, now),
             self.nonces.seen(&letter.from, &letter.nonce, now).await,
-            letter.body.names(&letter.from, &own),
+            listed
+                && signed
+                && letter
+                    .body
+                    .names(&letter.from, &own, self.desk.as_ref())
+                    .await,
             letter.body.kind(),
         );
         if matches!(verdict, Verdict::Unlisted | Verdict::Forged) {

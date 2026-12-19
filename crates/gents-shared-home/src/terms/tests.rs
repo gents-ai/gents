@@ -274,3 +274,10 @@ async fn without_the_account_a_refused_handover_leaves_the_home_where_it_was() -
         .map_err(anyhow::Error::msg)?;
     paired.stop().await
 }
+
+#[test]
+fn the_majority_requirement_matches_the_lean_model() {
+    gents_lean_vocab::families::term_approval_enough_approvals::replay(|input| {
+        super::enough_approvals(input.required as usize, input.received as usize)
+    });
+}

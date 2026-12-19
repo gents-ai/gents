@@ -2,15 +2,15 @@
 //! deployment's state, once however often a change is sent, and the home's
 //! devices are the stored ones the state counts.
 
+use gents_store::local::document_acp::administration::{
+    administer_outcome, after_administer, AdministerNext, AdministerOutcome,
+};
 use gents_store::local::document_acp::embedded_vera::device_key;
 use gents_store::local::document_acp::recorded_deployment;
 use gents_store::schema::catalog::SharedTransportHome;
 use vera_embedded::{DeviceChange, DeviceKey, HostError};
 
-use super::{
-    administer, administer_outcome, after_administer, approved, counts, removes_earlier,
-    AdministerNext, AdministerOutcome, Earlier, StateRecord,
-};
+use super::{administer, approved, counts, removes_earlier, Earlier, StateRecord};
 use crate::devices::DeviceList;
 use crate::pairing::tests::{request, Paired};
 use crate::test_support::shared_home::free_listen;

@@ -1,6 +1,6 @@
 //! A device acts on a letter only when a listed device signed it for this
 //! device and home, within the window and under a new nonce, and approves
-//! only a change that names the sender or itself; a forged, replayed, stale
+//! only a change that names the sender, itself or a listed incumbent nominee; a forged, replayed, stale
 //! or misdirected letter is refused, on its own and over the peer transport
 //! two nodes share.
 
@@ -31,6 +31,18 @@ fn which_letters_act_matches_the_lean_model() {
             input.seen,
             input.named,
             input.ask,
+        )
+    });
+}
+
+#[test]
+fn who_may_nominate_matches_the_lean_model() {
+    gents_lean_vocab::families::device_channel_approval_names::replay(|input| {
+        super::approval_names(
+            input.sender,
+            input.recipient,
+            input.incumbent,
+            input.listed_successor,
         )
     });
 }
@@ -252,6 +264,7 @@ async fn transport_requests_for_another_device_are_refused() {
 }
 
 async fn serving(directory: &std::path::Path, desk: Arc<MemoryDesk>) -> Arc<Node> {
+    std::fs::create_dir_all(directory).expect("channel node directory");
     Arc::new(
         Node::builder()
             .data_path(directory)
@@ -261,6 +274,72 @@ async fn serving(directory: &std::path::Path, desk: Arc<MemoryDesk>) -> Arc<Node
             .await
             .expect("a node with the channel"),
     )
+}
+
+#[nuclei::test(threads = 4)]
+async fn an_incumbent_nominates_a_successor_to_three_other_devices_over_the_channel(
+) -> anyhow::Result<()> {
+    use crate::TermApprover as _;
+    let directory = tempfile::tempdir()?;
+    let incumbent = Arc::new(MemoryDesk::new(1, HOME));
+    let successor = Arc::new(MemoryDesk::new(2, HOME));
+    let third = Arc::new(MemoryDesk::new(3, HOME));
+    let fourth = Arc::new(MemoryDesk::new(4, HOME));
+    let devices = [&incumbent, &successor, &third, &fourth];
+    for device in devices {
+        device.set_incumbent(&incumbent.own_key());
+        for other in devices {
+            device.list(&other.own_key());
+        }
+    }
+    let sending = serving(&directory.path().join("incumbent"), incumbent.clone()).await;
+    let change = change(&successor.own_key());
+    let mut approvals = vec![vera_embedded::DeviceApproval::sign(
+        &incumbent.seed(),
+        &change,
+    )];
+    let mut nodes = vec![sending.clone()];
+    for (name, receiver) in [
+        ("successor", successor.clone()),
+        ("third", third.clone()),
+        ("fourth", fourth.clone()),
+    ] {
+        let asked = serving(&directory.path().join(name), receiver.clone()).await;
+        let address = wait_for_listen_addr(&asked).await;
+        let remote = RemoteDevice::new(&sending, incumbent.clone(), receiver.own_key(), address);
+        approvals.push(remote.approve_term(&change).await?);
+        nodes.push(asked);
+    }
+    assert_eq!(approvals.len(), 4);
+    for (approval, device) in approvals.iter().zip(devices) {
+        assert_eq!(hex::encode(approval.device.as_slice()), device.own_key());
+    }
+    let unlisted = MemoryDesk::new(5, HOME);
+    let third_address = wait_for_listen_addr(&nodes[2]).await;
+    let third_remote =
+        RemoteDevice::new(&sending, incumbent.clone(), third.own_key(), third_address);
+    assert!(matches!(
+        third_remote
+            .ask(Ask::ApproveTerm {
+                change: self::change(&unlisted.own_key())
+            })
+            .await,
+        Err(super::ChannelError::Refused(Verdict::NotNamed))
+    ));
+    let bystander = RemoteDevice::new(
+        &nodes[2],
+        third,
+        fourth.own_key(),
+        wait_for_listen_addr(&nodes[3]).await,
+    );
+    assert!(matches!(
+        bystander.ask(Ask::ApproveTerm { change }).await,
+        Err(super::ChannelError::Refused(Verdict::NotNamed))
+    ));
+    for node in nodes {
+        node.shutdown().await?;
+    }
+    Ok(())
 }
 
 #[nuclei::test(threads = 4)]

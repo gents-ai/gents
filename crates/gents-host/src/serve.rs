@@ -722,35 +722,23 @@ async fn serve_foreground(
         tool_ceiling = tool_ceiling.with_cli_tool(parse_cli_tool_arg(cli_tool_arg)?);
     }
 
+    let own_hub_member = if args.always_on.is_some() && args.p2p_transport != P2pTransportArg::None
+    {
+        let path = server_p2p_key_path(&home_dir, &args)?;
+        Some(gents_shared_home::device_hub::device_peer_id(&executor, &path).await?)
+    } else {
+        None
+    };
     let device_hub = match args.always_on {
-        Some(bind) => {
-            let mut members = Vec::new();
-            if args.p2p_transport != P2pTransportArg::None {
-                let path = server_p2p_key_path(&home_dir, &args)?;
-                members
-                    .push(gents_shared_home::device_hub::device_peer_id(&executor, &path).await?);
-            }
-            let devices = gents_shared_home::recorded_devices(&data_dir)?;
-            for address in devices
-                .iter()
-                .filter_map(|device| device.peer_address.as_deref())
-            {
-                let (peer, _) = defra_node::defra_pinc::parse_public_peer_addr(address)
-                    .with_context(|| {
-                        format!("reading PINC address for an enrolled device: {address}")
-                    })?;
-                members.push(peer.as_str().to_owned());
-            }
-            Some(
-                gents_shared_home::device_hub::run_device_hub(
-                    &executor,
-                    &home_dir.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
-                    bind,
-                    members,
-                )
-                .await?,
+        Some(bind) => Some(
+            gents_shared_home::device_hub::run_device_hub(
+                &executor,
+                &home_dir.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
+                bind,
+                own_hub_member.iter().cloned(),
             )
-        }
+            .await?,
+        ),
         None => None,
     };
     let listed_hubs = shared_home_hubs(&data_dir, identity.did(), device_hub.as_ref()).await?;
@@ -931,6 +919,14 @@ async fn serve_foreground(
     };
     *store_lifetime = Some(store_access.clone());
     let mut runtime = runtime.retain_shutdown_owner(node.clone(), store_access.clone());
+    #[cfg(feature = "vera")]
+    if let Some(hub) = device_hub {
+        runtime.hub_watch = Some(hub.watch_membership(
+            node.clone(),
+            own_hub_member,
+            runtime.shutdown_tx.subscribe(),
+        ));
+    }
     let _metrics_listener = metrics_listener.map(|listener| {
         tracing::info!(
             addr = %listener.addr(),
@@ -1513,6 +1509,7 @@ struct ServeRuntime {
     shutdown_rx: Option<watch::Receiver<bool>>,
     handle: Option<edge::Task<Result<()>>>,
     device_watch: Option<edge::Task<()>>,
+    hub_watch: Option<edge::Task<()>>,
     eval_supervisor: Option<Arc<crate::eval_supervisor::EvalRunSupervisor>>,
     shutdown_owner: Option<(
         Arc<gents::defra_node::Node>,
@@ -1529,6 +1526,7 @@ impl ServeRuntime {
             shutdown_rx: Some(shutdown_rx),
             handle: None,
             device_watch: None,
+            hub_watch: None,
             eval_supervisor: None,
             shutdown_owner: None,
         }
@@ -1602,6 +1600,7 @@ impl ServeRuntime {
         self.shutdown_tx.send_replace(true);
         let drained = self.join().await;
         join_device_watch(self.device_watch.take()).await;
+        join_device_watch(self.hub_watch.take()).await;
         match (outcome, drained) {
             (Ok(()), drained) => drained,
             (Err(error), Ok(())) => Err(error),
@@ -1621,6 +1620,7 @@ impl Drop for ServeRuntime {
         self.shutdown_tx.send_replace(true);
         let handle = self.handle.take();
         let device_watch = self.device_watch.take();
+        let hub_watch = self.hub_watch.take();
         if let Some((node, access)) = self.shutdown_owner.take() {
             let executor = self.executor.clone();
             let _cleanup = self.executor.spawn(async move {
@@ -1645,6 +1645,7 @@ impl Drop for ServeRuntime {
                     }
                 }
                 join_device_watch(device_watch).await;
+                join_device_watch(hub_watch).await;
                 shutdown_claimed_node(&executor, node, access, false).await;
             });
         }

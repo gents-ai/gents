@@ -609,7 +609,7 @@ pub(super) fn config(
     };
     let transport = if let Some(switching) = switching {
         super::device_transport::DeviceTransportKeys::for_root(root, key)
-            .installed(switching.device_key.public_key().as_ref())
+            .installed(node_dir, switching.device_key.public_key().as_ref())
             .map_err(|error| super::DocumentAcpError::KeysUnreadable(Box::new(error)))?
             .map(defra_node::EmbeddedVeraTransport::Provided)
             .unwrap_or_default()
@@ -655,6 +655,7 @@ pub async fn keep_device(
 
 /// The device key the home at `data` keeps with its store key `key`.
 pub fn held(data: &Path, key: &StoreKey) -> Result<DeviceKey, super::DocumentAcpError> {
+    super::ensure_compatible_key_format(data)?;
     let held = super::recorded_deployment(data)?
         .and_then(|deployment| deployment.keys)
         .ok_or(super::DocumentAcpError::KeysMissing)?;

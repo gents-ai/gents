@@ -15,6 +15,8 @@ use crate::local::store_key::StoreKey;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DeviceTransportError {
+    #[error("device transport worker failed: {0}")]
+    Worker(String),
     #[error("unable to generate a device transport key")]
     Entropy,
     #[error("unable to prove possession of the device transport key")]
@@ -50,6 +52,8 @@ struct CertifiedTransport {
     context: DeviceTransportEnrollmentContext,
     key_id: [u8; 32],
     height: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending: Option<String>,
 }
 
 impl DeviceTransportKeys {
@@ -127,15 +131,38 @@ impl DeviceTransportKeys {
         })
     }
 
-    /// Keep verified public evidence for the next open and bind it to the protected seed.
-    pub fn install_verified(
+    /// Verify against the running home's trust root before persisting anything.
+    pub async fn install(
+        self,
+        hosted: &defra_node::EmbeddedVeraNode,
+        node_dir: std::path::PathBuf,
+        context: DeviceTransportEnrollmentContext,
+        evidence: DeviceTransportEvidence,
+    ) -> Result<(), DeviceTransportError> {
+        if context.genesis_id != hosted.genesis_id() {
+            return Err(DeviceTransportError::Admission);
+        }
+        let binding = hosted
+            .verify_device_transport(&context, &evidence, 0)
+            .await
+            .map_err(|error| DeviceTransportError::Evidence(error.to_string()))?;
+        let key_id = Sha256::digest(binding.public_key).into();
+        nuclei::task::spawn_blocking(move || {
+            self.install_verified(&node_dir, &context, &evidence, key_id)
+        })
+        .join()
+        .await
+        .map_err(|error| DeviceTransportError::Worker(error.to_string()))?
+    }
+
+    fn install_verified(
         &self,
         node_dir: &Path,
         context: &DeviceTransportEnrollmentContext,
         evidence: &DeviceTransportEvidence,
         key_id: [u8; 32],
     ) -> Result<(), DeviceTransportError> {
-        let previous = self.certified()?;
+        let previous = self.certified(node_dir)?;
         if previous
             .as_ref()
             .is_some_and(|saved| saved.height > evidence.height())
@@ -143,11 +170,6 @@ impl DeviceTransportKeys {
             return Err(DeviceTransportError::Admission);
         }
         self.load(context, key_id)?;
-        let certified = CertifiedTransport {
-            context: context.clone(),
-            key_id,
-            height: evidence.height(),
-        };
         if let Some(previous) = previous {
             if previous.context.genesis_id != context.genesis_id
                 || previous.context.device != context.device
@@ -157,13 +179,13 @@ impl DeviceTransportKeys {
             }
         }
         let path = node_dir.join(PROOF_FILE);
-        let encoded = serde_json::to_vec(evidence)?;
+        let encoded = serde_json::to_string(evidence)?;
         match std::fs::read(&path) {
             Ok(bytes) => {
                 let current: DeviceTransportEvidence = serde_json::from_slice(&bytes)?;
                 if current.height() > evidence.height()
                     || (current.height() == evidence.height()
-                        && serde_json::to_vec(&current)? != encoded)
+                        && serde_json::to_string(&current)? != encoded)
                 {
                     return Err(DeviceTransportError::Admission);
                 }
@@ -171,8 +193,30 @@ impl DeviceTransportKeys {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
+        let mut certified = CertifiedTransport {
+            context: context.clone(),
+            key_id,
+            height: evidence.height(),
+            pending: Some(encoded),
+        };
+        // Journal the verified pair first. A restart can replay the public file
+        // write without accepting a proof supplied by the filesystem.
+        self.0
+            .set(CERTIFIED_KEY, &serde_json::to_vec(&certified)?)?;
+        self.finish_install(node_dir, &mut certified)
+    }
+
+    fn finish_install(
+        &self,
+        node_dir: &Path,
+        certified: &mut CertifiedTransport,
+    ) -> Result<(), DeviceTransportError> {
+        let Some(evidence) = certified.pending.take() else {
+            return Ok(());
+        };
+        let path = node_dir.join(PROOF_FILE);
         let mut staged = tempfile::NamedTempFile::new_in(node_dir)?;
-        staged.write_all(&encoded)?;
+        staged.write_all(evidence.as_bytes())?;
         staged.as_file().sync_all()?;
         staged.persist(path).map_err(|error| error.error)?;
         #[cfg(unix)]
@@ -182,8 +226,12 @@ impl DeviceTransportKeys {
         Ok(())
     }
 
-    pub fn installed(&self, device: &[u8]) -> Result<Option<HostTransport>, DeviceTransportError> {
-        let Some(certified) = self.certified()? else {
+    pub fn installed(
+        &self,
+        node_dir: &Path,
+        device: &[u8],
+    ) -> Result<Option<HostTransport>, DeviceTransportError> {
+        let Some(certified) = self.certified(node_dir)? else {
             return Ok(None);
         };
         if certified.context.device.as_slice() != device {
@@ -202,9 +250,16 @@ impl DeviceTransportKeys {
         }))
     }
 
-    fn certified(&self) -> Result<Option<CertifiedTransport>, DeviceTransportError> {
+    fn certified(
+        &self,
+        node_dir: &Path,
+    ) -> Result<Option<CertifiedTransport>, DeviceTransportError> {
         match self.0.get(CERTIFIED_KEY) {
-            Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+            Ok(bytes) => {
+                let mut certified = serde_json::from_slice(&bytes)?;
+                self.finish_install(node_dir, &mut certified)?;
+                Ok(Some(certified))
+            }
             Err(keyring::Error::NotFound(_)) => Ok(None),
             Err(error) => Err(error.into()),
         }
@@ -242,6 +297,47 @@ fn key_name(context: &DeviceTransportEnrollmentContext) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reopening_completes_an_interrupted_verified_install_once() {
+        let home = tempfile::tempdir().unwrap();
+        let key = StoreKey::from_host(&[19; 32]).unwrap();
+        let context = DeviceTransportEnrollmentContext {
+            genesis_id: [1; 32],
+            device: [2; 32],
+            admission: 5,
+            sequence: 7,
+        };
+        let keys = DeviceTransportKeys::for_home(home.path(), &key);
+        let staged = keys.stage(&context, None).unwrap();
+        let record = CertifiedTransport {
+            context: context.clone(),
+            key_id: staged.key_id,
+            height: 23,
+            pending: Some("verified proof bytes".into()),
+        };
+        keys.0
+            .set(CERTIFIED_KEY, &serde_json::to_vec(&record).unwrap())
+            .unwrap();
+        drop(keys);
+        let reopened = DeviceTransportKeys::for_home(home.path(), &key);
+        let path = home.path().join(PROOF_FILE);
+        let installed = reopened
+            .installed(home.path(), &context.device)
+            .unwrap()
+            .unwrap();
+        assert_eq!(installed.device_anchor.unwrap().minimum_height, 23);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "verified proof bytes"
+        );
+        std::fs::write(&path, "newer proof").unwrap();
+        reopened
+            .installed(home.path(), &context.device)
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "newer proof");
+    }
 
     #[test]
     fn transport_key_can_retry_after_reopening_but_cannot_cross_admissions() {

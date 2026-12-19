@@ -159,42 +159,42 @@ PACKAGE_FEATURES = {
     "gents-desktop-bridge": "notify/macos_kqueue",
 }
 
-# Tests behind a crate's `vera` feature: package -> (Cargo target flags,
-# libtest name filter in that target). The feature brings in a Vera node and
-# changes what other crates see of gents-store, so these run in their own
-# build beside the package's or the archive's, never by enabling it there.
+# Tests behind a crate's `vera` feature: package -> {Cargo target flags:
+# libtest name filters (empty selects every test)}. The feature brings in a
+# Vera node and changes what other crates see of gents-store, so these run in
+# their own build beside the package's or the archive's, never by enabling it there.
 VERA_TESTS = {
-    "gents-store": (
-        ("--lib",),
-        (
-            "local::document_acp::",
-            "config_client::client_authentication::conformance::",
-            "config_client::document_policy::",
-            "identity::client_access::native::",
-            "identity::enrollment_grant::withdrawal_tests::",
-            "schema::catalog::vera_seed::",
-        ),
-    ),
-    "gents-shared-home": (
-        ("--lib",),
-        (
-            "account_recovery::",
-            "autoswitch::",
-            "device_channel::",
-            "device_desk::",
-            "device_state::",
-            "device_sync::",
-            "devices::",
-            "pairing::",
-            "reach::",
-            "role::",
-            "terms::",
-        ),
-    ),
-    "gents-tools": (("--lib",), "surface::source_policy::embedded_vera_tests::"),
-    "gents-toolcalls": (("--lib",), "call::lifecycle::recovery::vera_tests::"),
-    "gents": (("--test", "e2e_triggers"), "sealed_pairing_p2p_e2e::"),
-    "gents-cli": (("--test", "integration"), "cli_runtime::cli_home_document_access::"),
+    "gents-store": {("--lib",): (
+        "local::document_acp::",
+        "local::backend_protection_tests::",
+        "config_client::client_authentication::conformance::",
+        "config_client::document_policy::",
+        "identity::client_access::native::",
+        "identity::enrollment_grant::withdrawal_tests::",
+        "schema::catalog::vera_seed::",
+    )},
+    "gents-shared-home": {("--lib",): (
+        "account_recovery::",
+        "autoswitch::",
+        "device_channel::",
+        "device_desk::",
+        "device_state::",
+        "device_sync::",
+        "devices::",
+        "offline_recovery::",
+        "pairing::",
+        "reach::",
+        "role::",
+        "terms::",
+        "voter::",
+    )},
+    "gents-tools": {("--lib",): ("surface::source_policy::embedded_vera_tests::",)},
+    "gents-toolcalls": {("--lib",): ("call::lifecycle::recovery::vera_tests::",)},
+    "gents": {("--test", "e2e_triggers"): ("sealed_pairing_p2p_e2e::",)},
+    "gents-cli": {
+        ("--lib",): (),
+        ("--test", "integration"): ("cli_runtime::cli_home_document_access::",),
+    },
 }
 
 # Packages with no test of their own, each with why. The list only shrinks: a
@@ -1806,9 +1806,9 @@ def run_test(selection, name):
         cargo_test(package, ["-p", package, *feature_flags(package)], expect_tests=package not in NO_TESTS,
                    **options)
     for package in entry.get("vera", "").split():
-        target, test_filter = VERA_TESTS[package]
-        cargo_test(f"{package} (vera)", ["-p", package, *target, "--features", "vera"],
-                   **{**options, "harness": [*vera_filters(test_filter), *options["harness"]]})
+        for target, filters in VERA_TESTS[package].items():
+            cargo_test(f"{package} (vera)", ["-p", package, *target, "--features", "vera"],
+                       **{**options, "harness": [*filters, *options["harness"]]})
 
 
 def target_arguments(package):
@@ -1855,28 +1855,24 @@ def binary_id(package, target):
     return f"{package}::{target[1]}"
 
 
-def macos_filterset(packages):
-    """A nextest filterset for the macOS-only tests: libtest's name filters are substrings, as `test(~...)` is."""
+def target_filterset(package, targets):
+    """A nextest filterset for target and libtest name filters."""
     terms = []
-    for package in packages:
-        for target, filters in sorted(macos_only_tests(package).items()):
-            selected = f"binary_id(={binary_id(package, target)})"
-            if filters:
-                selected += " & (" + " | ".join(f"test(~{name})" for name in filters) + ")"
-            terms.append(f"({selected})")
+    for target, filters in sorted(targets.items()):
+        selected = f"binary_id(={binary_id(package, target)})"
+        if filters:
+            selected += " & (" + " | ".join(f"test(~{name})" for name in filters) + ")"
+        terms.append(f"({selected})")
     return " | ".join(terms)
 
 
-def vera_filters(test_filter):
-    return (test_filter,) if isinstance(test_filter, str) else test_filter
+def macos_filterset(packages):
+    return " | ".join(filterset for package in packages
+                      if (filterset := target_filterset(package, macos_only_tests(package))))
 
 
 def vera_package_filterset(package):
-    target, test_filter = VERA_TESTS[package]
-    filters = vera_filters(test_filter)
-    matcher = (f"test(~{filters[0]})" if len(filters) == 1
-               else "(" + " | ".join(f"test(~{name})" for name in filters) + ")")
-    return f"(binary_id(={binary_id(package, target)}) & {matcher})"
+    return target_filterset(package, VERA_TESTS[package])
 
 
 def run_vera_tests(packages):
@@ -1889,21 +1885,23 @@ def run_vera_tests(packages):
     if not packages:
         return
     os.environ.pop("GENTS_TEST_BINARIES_PREBUILT", None)
-    targets = sorted({VERA_TESTS[package][0] for package in packages})
+    targets = sorted({target for package in packages for target in VERA_TESTS[package]})
     target_flags = [flag for target in targets for flag in target]
     features = ",".join(f"{package}/vera" for package in packages)
     filterset = " | ".join(vera_package_filterset(package) for package in packages)
-    expected = {binary_id(package, VERA_TESTS[package][0]) for package in packages}
+    expected = {binary_id(package, target) for package in packages for target in VERA_TESTS[package]}
     native_tests(f"{' '.join(packages)} (vera)", packages, [*target_flags, "--features", features],
-                 filterset, expected, profile=os.environ.get("PROFILE") or ARCHIVE_PROFILE)
+                 filterset, expected, profile=os.environ.get("PROFILE") or ARCHIVE_PROFILE,
+                 exact_binaries=True)
 
 
-def native_tests(label, packages, flags, filterset, expected, profile=None, extra_features=(), lean=None):
+def native_tests(label, packages, flags, filterset, expected, profile=None, extra_features=(), lean=None,
+                 exact_binaries=False):
     """One `cargo nextest run`: one build, one parallel pool across its crates and binaries.
 
     Its JUnit report then fails a crate, or a macOS-only target, that ran no
     test, as `cargo_test` did. `expected` holds binary ids, or packages for
-    every binary of one. When `lean` is a cold deferred `LeanContract`, builds
+    every binary of one unless `exact_binaries` is set. When `lean` is a cold deferred `LeanContract`, builds
     with `nextest run --no-run` beside `lake build` and waits for the contract
     before running tests.
     """
@@ -1946,7 +1944,8 @@ def native_tests(label, packages, flags, filterset, expected, profile=None, extr
     ran = junit_outcomes(junit)
     problems = []
     for key in sorted(expected):
-        count = sum(1 for binary, _ in ran if binary == key or binary.startswith(key + "::"))
+        count = sum(1 for binary, _ in ran
+                    if binary == key or (not exact_binaries and binary.startswith(key + "::")))
         if key in NO_TESTS and count:
             problems.append(f"{key} ran tests but is listed in NO_TESTS; remove it from the list")
         elif key not in NO_TESTS and not count:

@@ -61,11 +61,11 @@ pub use gents_store::local::document_acp::{
 #[cfg(feature = "embedded-node")]
 pub use lifecycle::lifecycle;
 #[cfg(feature = "vera")]
-pub use offline_recovery::recover_locked;
+pub use offline_recovery::{recover_locked, OfflineRecoveryError};
 #[cfg(feature = "vera")]
 pub use pairing::{
-    initialize_paired, open_pairing, pair_and_seal_device, pair_device, seal_pairing, Pairing,
-    PairingKey,
+    complete_pairing, initialize_paired, open_pairing, pair_and_seal_device, pair_device,
+    seal_pairing, Pairing, PairingKey,
 };
 #[cfg(feature = "vera")]
 pub use reach::active_reach;

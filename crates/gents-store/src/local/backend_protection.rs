@@ -23,12 +23,12 @@ use crate::identity::NodeIdentity;
 /// This build's lineage marker (Lean `BackendPreflight.markerPrefix`):
 /// [`MARKER_PREFIX`] followed by [`VERSION`]. A new lineage bumps this name,
 /// [`VERSION`] and [`DOMAIN`] together.
-const MARKER: &str = ".gents-private-backend-v4";
+const MARKER: &str = ".gents-private-backend-v5";
 pub(crate) use super::store_migration::MARKER_PREFIX;
 const VERSION: u64 = super::store_migration::LINEAGE_VERSION;
 pub const LINEAGE_VERSION: u64 = VERSION;
 pub const PROVENANCE_MARKER: &str = MARKER;
-const DOMAIN: &[u8] = b"gents private backend fresh store v4\0";
+const DOMAIN: &[u8] = b"gents private backend fresh store v5\0";
 type MarkerMac = Hmac<Sha256>;
 
 #[derive(Debug, thiserror::Error)]
@@ -168,10 +168,10 @@ pub fn lineage_refusal(
 /// reading only directory names and `.gents-store-manifest.json` without
 /// writing a byte.
 pub(crate) fn refuse_lineage(data: &Path, before_lock: bool) -> Result<()> {
-    use super::store_migration::{inspect_store_disposition, OpenDisposition, StoreMigrationError};
+    use super::store_migration::{inspect_store_refusal, StoreMigrationError};
     use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
 
-    let disposition = match inspect_store_disposition(data, VERSION, false, before_lock) {
+    let refusal = match inspect_store_refusal(data, before_lock) {
         Ok(disposition) => disposition,
         Err(StoreMigrationError::Io(source))
         | Err(StoreMigrationError::ReadManifest { source, .. }) => {
@@ -184,18 +184,16 @@ pub(crate) fn refuse_lineage(data: &Path, before_lock: bool) -> Result<()> {
             }))
         }
     };
-    match disposition {
-        OpenDisposition::Open => Ok(()),
-        OpenDisposition::RefuseOlder | OpenDisposition::Migrate => {
+    match refusal {
+        None => Ok(()),
+        Some(IncompatibleStoreKind::UnknownLineage) => {
             Err(BackendProtectionError::MissingProvenance)
         }
-        OpenDisposition::RefuseNewer => Err(BackendProtectionError::NewerLineage),
-        OpenDisposition::RefuseCorrupt => {
-            Err(BackendProtectionError::Incompatible(IncompatibleStore {
-                kind: IncompatibleStoreKind::UnsupportedOrCorrupt,
-                data_path: data.to_path_buf(),
-            }))
-        }
+        Some(IncompatibleStoreKind::ForeignVersion) => Err(BackendProtectionError::NewerLineage),
+        Some(kind) => Err(BackendProtectionError::Incompatible(IncompatibleStore {
+            kind,
+            data_path: data.to_path_buf(),
+        })),
     }
 }
 

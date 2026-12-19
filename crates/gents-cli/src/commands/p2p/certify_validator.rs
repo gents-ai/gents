@@ -1,8 +1,7 @@
 use anyhow::{ensure, Context as _, Result};
 use gents_shared_home::{
-    device_channel::RemoteDevice,
-    device_transport::{enroll_local_validator_transport, enroll_validator_transport},
-    enroll_voter, HomeDesk,
+    complete_pairing, device_channel::RemoteDevice,
+    device_transport::enroll_local_validator_transport, HomeDesk,
 };
 use gents_store::config_client::ConfigAccess;
 
@@ -24,9 +23,15 @@ pub(super) async fn run(args: CertifyValidatorArgs) -> Result<()> {
         let store_key = &resolved.store_key;
         let owner = ConfigAccess::Graphql(resolved.endpoint);
         let desk = std::sync::Arc::new(
-            HomeDesk::open(&data, store_key)?.context("this home has no device desk")?,
+            HomeDesk::open_async(data, store_key.duplicate())
+                .await?
+                .context("this home has no device desk")?,
         );
-        let account = desk.shared_account()?;
+        let account = nuclei::task::spawn_blocking({
+            let desk = std::sync::Arc::clone(&desk);
+            move || desk.shared_account()
+        })
+        .await?;
         ensure!(
             owner.signs_as_account(&account),
             "the client must hold the home's account key"
@@ -48,10 +53,8 @@ pub(super) async fn run(args: CertifyValidatorArgs) -> Result<()> {
             let address = device
                 .peer_address
                 .context("the paired backup has no device channel address")?;
-            let peer = RemoteDevice::new(node, desk, device.key, address);
-            let certified = enroll_validator_transport(node, &owner, &account, &peer).await?;
-            enroll_voter(node, &owner, &account, &peer).await?;
-            certified
+            let peer = RemoteDevice::new(node, desk.clone(), device.key, address);
+            complete_pairing(node, &owner, &account, &desk, &peer).await?
         };
         crate::print_json(&serde_json::json!({
             "device": args.device,

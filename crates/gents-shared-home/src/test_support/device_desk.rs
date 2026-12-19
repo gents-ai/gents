@@ -18,6 +18,7 @@ pub struct MemoryDesk {
     seed: [u8; 32],
     home: String,
     listed: Mutex<Vec<String>>,
+    incumbent: Mutex<Option<String>>,
     nonces_path: Option<std::path::PathBuf>,
     unconfirmed_takeover: std::sync::atomic::AtomicBool,
     pub refreshed_addresses: Mutex<Vec<(String, String, String, u64)>>,
@@ -32,6 +33,7 @@ impl MemoryDesk {
             seed: [seed; 32],
             home: home.to_owned(),
             listed: Mutex::new(Vec::new()),
+            incumbent: Mutex::new(None),
             nonces_path: None,
             unconfirmed_takeover: std::sync::atomic::AtomicBool::new(false),
             refreshed_addresses: Mutex::default(),
@@ -49,6 +51,10 @@ impl MemoryDesk {
     pub fn set_unconfirmed_takeover(&self, unconfirmed: bool) {
         self.unconfirmed_takeover
             .store(unconfirmed, Ordering::SeqCst);
+    }
+
+    pub fn set_incumbent(&self, key: &str) {
+        *self.incumbent.lock().expect("incumbent") = Some(key.to_owned());
     }
 
     /// List the device with transport key `key`.
@@ -88,6 +94,10 @@ impl Desk for MemoryDesk {
             .expect("listed")
             .iter()
             .any(|listed| listed == key)
+    }
+
+    async fn is_incumbent(&self, key: &str) -> bool {
+        self.incumbent.lock().expect("incumbent").as_deref() == Some(key)
     }
 
     fn nonces_path(&self) -> Option<std::path::PathBuf> {

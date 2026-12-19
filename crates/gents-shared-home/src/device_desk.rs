@@ -216,21 +216,20 @@ impl HomeDesk {
         &self,
         context: vera_embedded::DeviceTransportEnrollmentContext,
         retained: Option<[u8; 32]>,
-    ) -> anyhow::Result<StagedDeviceTransport> {
+    ) -> Result<StagedDeviceTransport> {
         let node = self.node()?;
         let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-        anyhow::ensure!(
-            context.genesis_id == hosted.genesis_id()
-                && context.device.as_slice() == self.device.public_key().as_ref(),
-            "the transport challenge does not name this device and deployment"
-        );
+        if context.genesis_id != hosted.genesis_id()
+            || context.device.as_slice() != self.device.public_key().as_ref()
+        {
+            return Err(DocumentAcpError::DevicesDamaged);
+        }
         let keys = DeviceTransportKeys::for_home(&self.data, &self.key);
-        Ok(
-            nuclei::task::spawn_blocking(move || keys.stage(&context, retained))
-                .join()
-                .await
-                .map_err(|error| anyhow::anyhow!("stage validator transport key: {error}"))??,
-        )
+        nuclei::task::spawn_blocking(move || keys.stage(&context, retained))
+            .join()
+            .await
+            .map_err(|error| DocumentAcpError::DevicesNotChanged(error.to_string().into()))?
+            .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))
     }
 
     /// Keep a locally verified binding for the next host start.
@@ -238,26 +237,19 @@ impl HomeDesk {
         &self,
         context: vera_embedded::DeviceTransportEnrollmentContext,
         evidence: vera_embedded::DeviceTransportEvidence,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         let _switching = self.switching.lock().await;
         let node = self.node()?;
         let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-        anyhow::ensure!(
-            context.device.as_slice() == self.device.public_key().as_ref(),
-            "only the named device can install a certified transport binding"
-        );
-        let binding = hosted
-            .verify_device_transport(&context, &evidence, 0)
-            .await?;
-        let key_id = Sha256::digest(binding.public_key).into();
-        let keys = DeviceTransportKeys::for_home(&self.data, &self.key);
-        let node_dir = node_dir(&self.data);
-        Ok(nuclei::task::spawn_blocking(move || {
-            keys.install_verified(&node_dir, &context, &evidence, key_id)
-        })
-        .join()
-        .await
-        .map_err(|error| anyhow::anyhow!("install validator transport binding: {error}"))??)
+        if context.genesis_id != hosted.genesis_id()
+            || context.device.as_slice() != self.device.public_key().as_ref()
+        {
+            return Err(DocumentAcpError::DevicesDamaged);
+        }
+        DeviceTransportKeys::for_home(&self.data, &self.key)
+            .install(hosted, node_dir(&self.data), context, evidence)
+            .await
+            .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))
     }
 
     /// Where the device channel persists its active replay-protection nonce
@@ -551,6 +543,22 @@ impl HomeDesk {
         self.standing().await
     }
 
+    pub(crate) async fn is_incumbent(&self, key: &str) -> bool {
+        let Ok(node) = self.node() else {
+            return false;
+        };
+        let Some(hosted) = node.embedded_vera() else {
+            return false;
+        };
+        match hosted.term_certificate().await {
+            Ok(Some(cert)) => hex::encode(cert.change.holder.as_slice()) == key,
+            Ok(None) => hosted
+                .home_trust_root()
+                .is_ok_and(|root| hex::encode(root.creator) == key),
+            Err(_) => false,
+        }
+    }
+
     /// This device's approval of `change`, by its running node.
     pub async fn approve_term(
         &self,
@@ -583,11 +591,18 @@ impl HomeDesk {
         let hosted = node
             .embedded_vera()
             .ok_or_else(|| ApprovalError::Unreached(Box::new(DocumentAcpError::Unavailable)))?;
-        let current_holder = match hosted.term_certificate().await {
-            Ok(Some(cert)) => Some(hex::encode(cert.change.holder.as_slice())),
-            _ => self.active_peer_key().await.ok().flatten(),
-        };
-        let sender_is_active = current_holder.as_deref() == Some(sender_key);
+        let sender_is_active = self.is_incumbent(sender_key).await;
+        let holder = hex::encode(change.holder.as_slice());
+        if !super::device_channel::approval_names(
+            holder == sender_key,
+            holder == self.own_key(),
+            sender_is_active,
+            self.listed(&holder).await,
+        ) {
+            return Err(ApprovalError::Refused(
+                "the sender cannot nominate this holder".into(),
+            ));
+        }
         if !sender_is_active
             && !super::autoswitch::is_chain_stale(
                 &node,

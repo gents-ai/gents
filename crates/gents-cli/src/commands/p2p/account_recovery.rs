@@ -41,6 +41,11 @@ pub(super) async fn recover_device(args: RecoverDeviceArgs, edge: &edge::Edge) -
         let config = read_init_config(&home_dir)?.context("home is not initialized")?;
         gents_store::local::document_acp::ensure_home_opens(&config)?;
         let data = default_data_dir(&home_dir);
+        let inspected = data.clone();
+        nuclei::task::spawn_blocking(move || {
+            gents_store::local::backend_protection::refuse_other_lineage(&inspected)
+        })
+        .await?;
         let lock = home::acquire_store(&home_dir, &data, home::STORE_RELEASE_WAIT).await?;
         let key = store_key::open_home_store_key(&home_dir, &data).await?;
         let node = load_initialized_home_identity(&home_dir, &config)?;

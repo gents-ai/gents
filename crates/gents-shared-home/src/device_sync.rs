@@ -8,8 +8,8 @@
 
 use std::future::Future;
 use std::path::Path;
-use std::time::Duration;
 
+use gents_store::local::document_acp::administration::retry_delay;
 use gents_store::local::document_acp::{
     embedded_vera, DocumentAcpError, HomeDevice, DEPLOYMENT_RECORD,
 };
@@ -67,16 +67,6 @@ pub(crate) fn after_set(outcome: SetOutcome) -> Next {
         SetOutcome::Elapsed => Next::Again,
         SetOutcome::Refused | SetOutcome::Stopped => Next::Withdraw,
     }
-}
-
-const RETRY_BASE: Duration = Duration::from_millis(250);
-const RETRY_CEILING: Duration = Duration::from_secs(30);
-
-/// `DeviceList.retryDelayMs`.
-pub(crate) fn retry_delay(attempt: u32) -> Duration {
-    RETRY_BASE
-        .checked_mul(2_u32.saturating_pow(attempt))
-        .map_or(RETRY_CEILING, |delay| delay.min(RETRY_CEILING))
 }
 
 async fn read_devices(data: &Path) -> Result<Vec<HomeDevice>> {

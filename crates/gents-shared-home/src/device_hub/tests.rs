@@ -286,3 +286,35 @@ async fn stopping_a_hub_closes_its_scope_and_finishes_its_task() {
     assert!(hub.is_running(), "newly started hub should be running");
     hub.stop().await;
 }
+
+#[nuclei::test(threads = 4)]
+async fn a_running_hub_admits_a_new_member_and_revokes_it_on_removal() -> anyhow::Result<()> {
+    use defra_node::defra_pinc::{
+        generate_seed, peer_id_from_seed, spawn_endpoint, PincEndpointConfig,
+    };
+    use p2p::topics::DefraTopic;
+    use p2p::transport::P2PTransport;
+    let directory = tempfile::tempdir()?;
+    let edge = gents_store::test_support::test_edge();
+    let mut hub = run_device_hub(&edge, &directory.path().join("hub.key"), loopback(), []).await?;
+    let ticket = hub.ticket().to_owned();
+    let seed = generate_seed()?;
+    let member = peer_id_from_seed(&seed)?.as_str().to_owned();
+    hub.refresh([member.clone()]).await?;
+    assert_eq!(hub.ticket(), ticket);
+    let scope = edge.scope();
+    let mut config = PincEndpointConfig::new(seed, loopback());
+    config.hubs = vec![ticket.clone()];
+    let (transport, _, _, task) = spawn_endpoint(config, scope.edge().clone()).await?;
+    assert!(transport.subscribe(DefraTopic::collection("first")).await?);
+    hub.refresh([]).await?;
+    assert_eq!(hub.ticket(), ticket);
+    assert!(transport
+        .subscribe(DefraTopic::collection("after-removal"))
+        .await
+        .is_err());
+    scope.close();
+    task.await?;
+    hub.stop().await;
+    Ok(())
+}

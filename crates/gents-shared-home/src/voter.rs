@@ -11,9 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use vera_embedded::{AdministrativeCommand, AdministrativeRequest, DeviceVoterEnrollment};
 
-use super::device_state::{self, AdministerNext, REQUEST_LIFETIME};
+use super::device_state::{self, REQUEST_LIFETIME};
 use super::{DevicePeer, DocumentAcpError, Result};
 use gents_store::config_client::ConfigAccess;
+use gents_store::local::document_acp::administration::AdministerNext;
 
 /// How often the device is asked again after the deployment refused its
 /// enrolment: the device names the administrative sequence from its own
@@ -31,9 +32,13 @@ pub(crate) enum Unfit {
     OtherDevice,
     #[error("the enrolment outlives the time it was asked for")]
     Outlives,
+    #[error("the enrolment does not prove possession of the voter's key")]
+    InvalidProof,
+    #[error("the home's certified voter key differs from the device's enrolment")]
+    InstalledOther,
 }
 
-/// Whether `request` is the voter key enrolment of the device with transport
+/// The verified voter key enrolment of the device with transport
 /// key `device` in the home with genesis `genesis`, valid no longer than
 /// `expires_at`.
 pub(crate) fn fits(
@@ -41,7 +46,7 @@ pub(crate) fn fits(
     genesis: [u8; 32],
     device: [u8; 32],
     expires_at: u64,
-) -> std::result::Result<(), Unfit> {
+) -> std::result::Result<DeviceVoterEnrollment, Unfit> {
     if request.genesis_id != genesis {
         return Err(Unfit::OtherHome);
     }
@@ -51,11 +56,32 @@ pub(crate) fn fits(
     let AdministrativeCommand::EnrollDeviceVoterKey(enrollment) = &request.command else {
         return Err(Unfit::OtherCommand);
     };
-    match DeviceVoterEnrollment::decode(enrollment) {
-        Ok(enrollment) if enrollment.device == device => Ok(()),
-        Ok(_) => Err(Unfit::OtherDevice),
-        Err(_) => Err(Unfit::OtherCommand),
+    let enrollment = DeviceVoterEnrollment::decode(enrollment).map_err(|_| Unfit::OtherCommand)?;
+    if enrollment.device != device {
+        return Err(Unfit::OtherDevice);
     }
+    if enrollment.key.genesis_id != genesis {
+        return Err(Unfit::OtherHome);
+    }
+    enrollment
+        .verify_possession(request.sequence)
+        .map_err(|_| Unfit::InvalidProof)?;
+    Ok(enrollment)
+}
+
+fn matches_certified(
+    enrollment: &DeviceVoterEnrollment,
+    genesis: &[u8; 32],
+    admission: u64,
+    public_key: &[u8],
+) -> std::result::Result<(), Unfit> {
+    if &enrollment.key.genesis_id != genesis
+        || enrollment.key.admission != admission
+        || enrollment.key.public_key.as_slice() != public_key
+    {
+        return Err(Unfit::InstalledOther);
+    }
+    Ok(())
 }
 
 /// On the active device of a shared home, whose running node is `node`:
@@ -83,16 +109,39 @@ pub async fn enroll_voter(
             .voter_enrollment(expires_at)
             .await
             .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
-        fits(&request, hosted.genesis_id(), key, expires_at)
+        let enrollment = fits(&request, hosted.genesis_id(), key, expires_at)
             .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
-        let signed = device_state::approved(owner, account, request).await?;
-        match device_state::administer(hosted, &signed).await {
-            Ok(()) => return Ok(()),
-            Err(unsettled) if unsettled.next == AdministerNext::Withdraw => {
-                refused = Some(unsettled.error);
-            }
-            Err(unsettled) => return Err(unsettled.error),
+        if let Some(certified) = hosted
+            .device_voter(&key)
+            .await
+            .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?
+        {
+            return matches_certified(
+                &enrollment,
+                &certified.genesis_id,
+                certified.admission,
+                &certified.public_key,
+            )
+            .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)));
         }
+        let signed = device_state::approved(owner, account, request).await?;
+        let unsettled = match device_state::administer(hosted, &signed).await {
+            Ok(()) => return Ok(()),
+            Err(unsettled) => unsettled,
+        };
+        if let Ok(Some(certified)) = hosted.device_voter(&key).await {
+            return matches_certified(
+                &enrollment,
+                &certified.genesis_id,
+                certified.admission,
+                &certified.public_key,
+            )
+            .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)));
+        }
+        if unsettled.next != AdministerNext::Withdraw {
+            return Err(unsettled.error);
+        }
+        refused = Some(unsettled.error);
     }
     Err(refused.unwrap_or(DocumentAcpError::DevicesChangeUnconfirmed))
 }

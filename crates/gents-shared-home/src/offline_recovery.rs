@@ -1,6 +1,5 @@
 use std::{path::Path, sync::Arc};
 
-use anyhow::{ensure, Context as _, Result};
 use gents_protocol::operations::p2p::AccountRecoveryReceipt;
 
 use gents_store::client_journal::paths::DesktopPaths;
@@ -8,13 +7,70 @@ use gents_store::config_client::ClientSigningCapability;
 use gents_store::identity::NodeIdentity;
 use gents_store::local::backend_protection::ProtectedBackendStore;
 use gents_store::local::document_acp::{
-    recorded_deployment, vera_config_for_serve, HostAnswer as _, PendingSwitch, SharedDevice,
-    VeraConnection,
+    embedded_vera, recorded_deployment, vera_config_for_serve, DocumentAcpError, HostAnswer as _,
+    PendingSwitch, SharedDevice, VeraConnection,
 };
 use gents_store::local::store_key::StoreKey;
 
 use super::account_recovery::{journal_recovery_proposal, verify_proposal};
-use super::{role, switch, AccountRecoveryProposal, RecoveryExpectation};
+use super::{role, switch, AccountRecoveryError, AccountRecoveryProposal, RecoveryExpectation};
+
+#[derive(Debug, thiserror::Error)]
+pub enum OfflineRecoveryError {
+    #[error(transparent)]
+    Home(#[from] DocumentAcpError),
+    #[error(transparent)]
+    Account(#[from] AccountRecoveryError),
+    #[error(transparent)]
+    Host(#[from] vera_embedded::Error),
+    #[error(transparent)]
+    Node(#[from] defra_node::Error),
+    #[error("signing the offline recovery certificate")]
+    Sign(#[from] gents_store::identity::IdentityError),
+    #[error("the recovery certificate was not installed")]
+    NoCertificate,
+    #[error("the recovered host does not confirm the approved term")]
+    Unconfirmed,
+    #[error("the proposed holder is not a certified voter at the recovery cut; recover on an eligible device")]
+    Ineligible,
+}
+
+type Result<T> = std::result::Result<T, OfflineRecoveryError>;
+
+async fn recovery_config(
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+) -> Result<defra_node::EmbeddedVeraConfig> {
+    let key = key.duplicate();
+    let node = Arc::clone(node);
+    Ok(switch::run_blocking_record(data, move |data| {
+        vera_config_for_serve(data, &key, &node, crate::lifecycle().as_ref())
+    })
+    .await?)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RecoveryVoter {
+    Unverified,
+    NotListed,
+    Listed,
+}
+
+impl From<Option<bool>> for RecoveryVoter {
+    fn from(listed: Option<bool>) -> Self {
+        match listed {
+            None => Self::Unverified,
+            Some(false) => Self::NotListed,
+            Some(true) => Self::Listed,
+        }
+    }
+}
+
+fn may_journal_recovery(voter: RecoveryVoter) -> bool {
+    voter == RecoveryVoter::Listed
+}
 
 pub async fn recover_locked(
     store: &ProtectedBackendStore<'_>,
@@ -26,36 +82,31 @@ pub async fn recover_locked(
     edge: &edge::Edge,
 ) -> Result<AccountRecoveryReceipt> {
     let data = store.data_path();
-    let record = recorded_deployment(data)?.context("this home has no Vera deployment")?;
+    let record = switch::run_blocking_record(data, recorded_deployment)
+        .await?
+        .ok_or(DocumentAcpError::NotShared)?;
     let VeraConnection::Shared {
         account,
         device: SharedDevice::Backup { .. },
     } = &record.connection
     else {
-        anyhow::bail!("offline recovery requires a shared Vera backup");
+        return Err(DocumentAcpError::NotBackup.into());
     };
     let pending = matches!(record.pending, Some(PendingSwitch::Active));
-    ensure!(
-        record.pending.is_none() || pending,
-        "this home has a pending follow"
-    );
-    ensure!(
-        signer.did() == account.as_str(),
-        "the account signer does not own this home"
-    );
+    if record.pending.is_some() && !pending {
+        return Err(DocumentAcpError::HomeMoving.into());
+    }
+    if signer.did() != account.as_str() {
+        return Err(DocumentAcpError::MoveNeedsAccount.into());
+    }
 
-    let hooks = crate::lifecycle();
-    let config = vera_config_for_serve(data, key, node, hooks.as_ref())?;
+    let config = recovery_config(data, key, node).await?;
     let session = match defra_node::EmbeddedVeraRecovery::open(&config, edge).await {
-        Err(defra_node::Error::EmbeddedVera(error))
-            if pending
-                && matches!(
-                    error.term_refusal(),
-                    Some(vera_embedded::TermRefusal::NotCertified)
-                ) =>
-        {
-            switch::run_blocking_record(data, role::abandon).await?;
-            let config = vera_config_for_serve(data, key, node, hooks.as_ref())?;
+        Err(error) if pending => {
+            if !role::settle_refused(data, key, node, &error).await? {
+                return Err(error.into());
+            }
+            let config = recovery_config(data, key, node).await?;
             defra_node::EmbeddedVeraRecovery::open(&config, edge).await?
         }
         result => result?,
@@ -79,7 +130,7 @@ async fn recover(
         let installed = host
             .term_certificate()
             .await?
-            .context("the recovery certificate was not installed")?;
+            .ok_or(OfflineRecoveryError::NoCertificate)?;
         let proposal = AccountRecoveryProposal::from_term_change(installed.change);
         verify_proposal(&proposal, &hex::encode(host.genesis_id()), None, expected)?;
         journal_recovery_proposal(paths, account, &proposal).await?;
@@ -89,6 +140,14 @@ async fn recover(
     let change = host.takeover_change().await?;
     let proposal = AccountRecoveryProposal::from_term_change(change);
     verify_proposal(&proposal, &hex::encode(host.genesis_id()), None, expected)?;
+    let holder = embedded_vera::device_key(&proposal.holder_key())?;
+    if !may_journal_recovery(
+        host.successor_voter(&holder, change.cut.height)
+            .await?
+            .into(),
+    ) {
+        return Err(OfflineRecoveryError::Ineligible);
+    }
     journal_recovery_proposal(paths, account, &proposal).await?;
     let signature = NodeIdentity::sign(signer, &proposal.signing_digest()).await?;
     let certificate = proposal
@@ -108,11 +167,10 @@ async fn recover(
     let installed = host
         .term_certificate()
         .await?
-        .context("the recovery certificate was not installed")?;
-    ensure!(
-        host.is_active().await && installed.change == change,
-        "the recovered host does not confirm the approved term"
-    );
+        .ok_or(OfflineRecoveryError::NoCertificate)?;
+    if !host.is_active().await || installed.change != change {
+        return Err(OfflineRecoveryError::Unconfirmed);
+    }
     finish(data, proposal, holder).await
 }
 
@@ -138,6 +196,7 @@ async fn finish(
 #[cfg(test)]
 mod tests {
     use acp::{DocumentACP as _, Subject};
+    use anyhow::{Context as _, Result};
 
     use super::*;
     use crate::pairing::tests::{
@@ -148,6 +207,141 @@ mod tests {
         embedded_vera, sealed_bulletin::BulletinSetup, vera_dir,
     };
     use gents_store::test_support::{found_on_node, test_edge};
+
+    #[test]
+    fn the_recovery_journal_admission_matches_the_model() {
+        gents_lean_vocab::families::device_role_may_journal_recovery::replay::<RecoveryVoter>(
+            |input| may_journal_recovery(input.voter),
+        );
+    }
+
+    #[nuclei::test(threads = 4)]
+    async fn an_ineligible_cut_never_consumes_the_accounts_vote_for_the_term() -> Result<()> {
+        let paired = Paired::start_unenrolled().await?;
+        let ConfigAccess::Graphql(owner) = &paired.owner else {
+            anyhow::bail!("the fixture must hold the account's client signer");
+        };
+        let signer = owner.held_client_signing_capability()?.clone();
+        let backup = paired.backup.embedded_vera().context("backup Vera")?;
+        let old_cut = backup.takeover_change().await?;
+        let expected = RecoveryExpectation {
+            genesis: Some(hex::encode(backup.genesis_id())),
+            holder: Some(paired.key_of(&paired.backup_home)?),
+        };
+        let journal = tempfile::tempdir()?;
+        let paths = DesktopPaths::from_root(journal.path());
+        let stopped = paired.stop_both().await?;
+        {
+            let home = &stopped.backup_home;
+            let store = ProtectedBackendStore::open(&home.data, &home.key, &home.lock).await?;
+            let error = recover_locked(
+                &store,
+                &home.key,
+                &home.identity,
+                &signer,
+                &paths,
+                &expected,
+                &test_edge(),
+            )
+            .await
+            .expect_err("an unenrolled backup cannot recover the home");
+            assert!(matches!(error, OfflineRecoveryError::Ineligible));
+            assert!(!paths.account_recovery_votes_path().exists());
+        }
+        let paired = stopped.open(false).await?;
+        paired
+            .enrolls_backup(&paired.backup_home, &paired.backup)
+            .await?;
+        let stopped = paired.stop_both().await?;
+        let home = &stopped.backup_home;
+        let store = ProtectedBackendStore::open(&home.data, &home.key, &home.lock).await?;
+        let receipt = recover_locked(
+            &store,
+            &home.key,
+            &home.identity,
+            &signer,
+            &paths,
+            &expected,
+            &test_edge(),
+        )
+        .await?;
+        assert!(receipt.active);
+        assert_eq!(receipt.term, old_cut.term);
+        assert!(receipt.cut_height > old_cut.cut.height);
+        assert!(paths.account_recovery_votes_path().is_file());
+        Ok(())
+    }
+
+    #[nuclei::test(threads = 4)]
+    async fn a_former_creator_recovers_after_an_uncertified_attempt() -> Result<()> {
+        let paired = Paired::start().await?;
+        paired.connected().await?;
+        let backup_key = paired.key_of(&paired.backup_home)?;
+        let certificate = crate::hand_over(
+            &paired.active,
+            &backup_key,
+            &[paired.backup.embedded_vera().context("backup Vera")? as &dyn crate::TermApprover],
+            None,
+        )
+        .await?;
+        switch::take_over(
+            &paired.backup_home.data,
+            &paired.backup,
+            certificate.clone(),
+        )
+        .await?;
+        switch::follow(&paired.active_home.data, &paired.active, certificate).await?;
+        let ConfigAccess::Graphql(owner) = &paired.owner else {
+            anyhow::bail!("the fixture must hold the account's client signer");
+        };
+        let signer = owner.held_client_signing_capability()?.clone();
+        let expected = RecoveryExpectation {
+            genesis: Some(hex::encode(
+                paired
+                    .active
+                    .embedded_vera()
+                    .context("former holder Vera")?
+                    .genesis_id(),
+            )),
+            holder: Some(paired.key_of(&paired.active_home)?),
+        };
+        paired.active.shutdown().await?;
+        paired.backup.shutdown().await?;
+        drop(paired.active);
+        drop(paired.backup);
+        let home = &paired.active_home;
+        assert!(
+            !recorded_deployment(&home.data)?
+                .context("creator record")?
+                .joined
+        );
+        role::begin(&home.data, PendingSwitch::Active)?;
+        let journal = tempfile::tempdir()?;
+        let paths = DesktopPaths::from_root(journal.path());
+        let store = ProtectedBackendStore::open(&home.data, &home.key, &home.lock).await?;
+        let receipt = recover_locked(
+            &store,
+            &home.key,
+            &home.identity,
+            &signer,
+            &paths,
+            &expected,
+            &test_edge(),
+        )
+        .await?;
+        assert!(receipt.active);
+        assert_eq!(Some(&receipt.holder), expected.holder.as_ref());
+        let record = recorded_deployment(&home.data)?.context("recovered creator record")?;
+        assert!(record.pending.is_none());
+        assert!(matches!(
+            record.connection,
+            VeraConnection::Shared {
+                device: SharedDevice::Active,
+                ..
+            }
+        ));
+        Ok(())
+    }
 
     #[nuclei::test(threads = 4)]
     async fn a_stale_stopped_backup_recovers_after_an_uncertified_attempt() -> Result<()> {

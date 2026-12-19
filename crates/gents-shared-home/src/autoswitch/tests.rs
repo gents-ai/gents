@@ -10,7 +10,7 @@ use defra_node::Node;
 
 use super::{
     active_gone, after_delivery, chosen, leads, leave, on_leave, take_over_when_gone,
-    AfterDelivery, Candidate, Delivery, Leave, Moved,
+    AfterDelivery, Candidate, Delivery, Eligibility, Leave, Moved,
 };
 use crate::pairing::tests::{request, Paired};
 use crate::test_support::device_peers::{GonePeer, HomePeer};
@@ -27,31 +27,39 @@ fn the_decisions_of_a_switch_nobody_asked_for_match_the_lean_model() {
     });
 }
 
-fn candidate(key: u64, height: u64) -> Candidate<u64> {
-    Candidate { key, height }
+fn candidate(key: u64, height: u64, eligibility: Eligibility) -> Candidate<u64> {
+    Candidate {
+        key,
+        height,
+        eligibility,
+    }
 }
 
 #[test]
 fn the_device_a_switch_moves_to_matches_the_lean_model() {
     use gents_lean_vocab::families as f;
-    f::device_switch_chosen::replay(|input| {
+    f::device_switch_chosen::replay::<Eligibility>(|input| {
         let candidates: Vec<_> = input
             .candidates
             .iter()
-            .map(|c| candidate(c.key, c.height))
+            .map(|c| candidate(c.key, c.height, c.eligibility))
             .collect();
         chosen(&candidates).map(|c| f::device_switch_chosen::Candidate {
             key: c.key,
             height: c.height,
+            eligibility: c.eligibility,
         })
     });
-    f::device_switch_leads::replay(|input| {
+    f::device_switch_leads::replay::<Eligibility>(|input| {
         let others: Vec<_> = input
             .others
             .iter()
-            .map(|c| candidate(c.key, c.height))
+            .map(|c| candidate(c.key, c.height, c.eligibility))
             .collect();
-        leads(&candidate(input.own.key, input.own.height), &others)
+        leads(
+            &candidate(input.own.key, input.own.height, input.own.eligibility),
+            &others,
+        )
     });
 }
 

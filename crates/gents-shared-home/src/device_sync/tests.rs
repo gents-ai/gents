@@ -8,11 +8,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use gents_store::local::document_acp::administration::retry_delay;
 use gents_store::local::document_acp::embedded_vera::transport_key;
 use vera_embedded::{DeviceKey, DeviceRefusal, HostError};
 use vera_node::{EmbeddedConfig, EmbeddedNode, Switching};
 
-use super::{admit, after_set, retry_delay, set_outcome, Next, SetOutcome};
+use super::{admit, after_set, set_outcome, Next, SetOutcome};
 use crate::test_support::shared_home::{account_key, free_listen, node_identity, DeviceHome};
 use crate::{list_device, recorded_devices, DevicePart, HomeDevice};
 

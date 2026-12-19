@@ -1,13 +1,13 @@
 /-! Who approves a switch of a shared home's active device, and what follows
-when a device refuses its approval. vera.rs certifies a term change by two
-devices its state lists, or by the deployment's operators, the account key.
+when a device refuses its approval. vera.rs certifies a term change by a
+majority (at least two) of the devices its state lists, or by the deployment's operators, the account key.
 The interleaving of the devices' approvals is `tla/TermApproval.tla`. -/
 
 namespace TermApproval
 
 /-- Who approves a term change. -/
 inductive Approvers where
-  /-- This device and another listed one, each with its transport key. -/
+  /-- A majority of listed devices, each with its transport key. -/
   | devices
   /-- The account key, the deployment's only operator. -/
   | account
@@ -16,14 +16,22 @@ inductive Approvers where
 /-- Decision (owner): devices alone approve a term change while another
 device the state lists is at hand to approve it with this one; with one
 device left, the account key approves it.
-External premise: vera.rs certifies a change by two listed devices
-(`TERM_DEVICE_APPROVALS`) or by the operator policy. -/
+External premise: vera.rs certifies a change by a majority of listed devices
+(`term_device_quorum`) or by the operator policy. -/
 def approvers (anotherAtHand : Bool) : Approvers :=
   if anotherAtHand then .devices else .account
 
 theorem two_devices_approve_alone : approvers true = .devices := rfl
 
 theorem the_last_device_needs_the_account : approvers false = .account := rfl
+
+/-- Decision: whether the collected approvals meet the quorum Vera calculates
+from the devices listed at the proposed cut. -/
+def enoughApprovals (required received : Nat) : Bool := received ≥ required
+
+theorem insufficient_approvals_cannot_certify (required received : Nat)
+    (h : received < required) : enoughApprovals required received = false := by
+  simp [enoughApprovals, Nat.not_le.mpr h]
 
 /-- Why a device did not approve a change. -/
 inductive Refusal where

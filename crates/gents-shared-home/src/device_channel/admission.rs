@@ -35,6 +35,16 @@ pub enum Verdict {
     NotNamed,
 }
 
+/// `DeviceChannel.approvalNames`.
+pub(crate) fn approval_names(
+    sender: bool,
+    recipient: bool,
+    incumbent: bool,
+    listed_successor: bool,
+) -> bool {
+    sender || recipient || (incumbent && listed_successor)
+}
+
 /// `DeviceChannel.admit`.
 pub fn admit(
     listed: bool,

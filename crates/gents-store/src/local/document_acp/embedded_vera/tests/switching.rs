@@ -5,7 +5,6 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures::StreamExt as _;
 use vera::vera_rs::RpcTransport as _;
 use vera_embedded::{DeviceKey, DeviceRefusal, HostError};
 use vera_node::{EmbedError, EmbeddedConfig, EmbeddedNode, Switching};
@@ -156,40 +155,35 @@ fn other_device() -> anyhow::Result<vera_node::Device> {
     })
 }
 
-async fn assert_idle_height(node: &defra_node::Node) {
+async fn finalized_height(node: &defra_node::Node) -> u64 {
     let hosted = node.embedded_vera().expect("the home runs its node");
-    let transport = hosted.transport(Duration::from_secs(10));
-    let height = async || {
-        let status = transport
-            .call("vera_nodeStatus", serde_json::json!([]), 1 << 20)
-            .await
-            .expect("the node serves on");
-        status["finalizedHeight"]
-            .as_u64()
-            .expect("finalized height")
-    };
-    let mut headers = vera::vera_rs::AcpTransport::subscribe_headers(&transport)
+    let status = hosted
+        .transport(crate::test_support::STALL_CEILING)
+        .call("vera_nodeStatus", serde_json::json!([]), 1 << 20)
         .await
-        .expect("subscribe to finalized headers");
-    let idle = height().await;
+        .expect("the node serves on");
+    status["finalizedHeight"]
+        .as_u64()
+        .expect("finalized height")
+}
+
+async fn assert_idle_height(node: &defra_node::Node, idle: u64) {
+    let hosted = node.embedded_vera().expect("the home runs its node");
     assert!(idle > 0);
-    // The subscription can begin with the current head.
-    let next = async {
-        loop {
-            let header = headers
-                .next()
-                .await
-                .expect("header stream closed")
-                .expect("finalized header");
-            if header.height > idle {
-                return header.height;
-            }
-        }
-    };
-    if let Ok(revision) = nuclei::time::timeout(Duration::from_secs(12), next).await {
-        panic!("idle home advanced from {idle} to {revision}");
-    }
-    assert_eq!(height().await, idle, "idle home finalized an empty block");
+    hosted
+        .transport(crate::test_support::STALL_CEILING)
+        .call(
+            "vera_witnessHead",
+            serde_json::json!([format!("0x{idle:x}"), format!("0x{}", hex::encode([1; 32]))]),
+            8192,
+        )
+        .await
+        .expect("a read obtains a fresh holder witness at the idle head");
+    assert_eq!(
+        finalized_height(node).await,
+        idle,
+        "idle home finalized an empty block"
+    );
 }
 
 /// A home on one device starts its node without switching, as before homes
@@ -198,6 +192,7 @@ async fn assert_idle_height(node: &defra_node::Node) {
 async fn a_home_on_one_device_starts_its_node_without_switching() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let (solo, _) = start_active(directory.path(), None, &[]).await?;
+    let idle = finalized_height(&solo).await;
     let refused = solo
         .set_embedded_vera_devices(vec![other_device()?])
         .await
@@ -211,7 +206,7 @@ async fn a_home_on_one_device_starts_its_node_without_switching() -> anyhow::Res
         ),
         "{refused}"
     );
-    assert_idle_height(&solo).await;
+    assert_idle_height(&solo, idle).await;
     solo.shutdown().await?;
     Ok(())
 }
@@ -260,6 +255,7 @@ async fn the_active_device_admits_the_backups_its_home_lists() -> anyhow::Result
     let directory = tempfile::tempdir()?;
     let backup = DeviceKey::generate()?;
     let (active, record, listen, active_key) = active_home(directory.path(), &[&backup]).await?;
+    let idle = finalized_height(&active).await;
 
     let listed = EmbeddedNode::start(backup_of(
         &directory.path().join("listed"),
@@ -281,7 +277,7 @@ async fn the_active_device_admits_the_backups_its_home_lists() -> anyhow::Result
     let stranger = EmbeddedNode::start(stranger_config).await;
 
     let listed = listed?;
-    assert_idle_height(&active).await;
+    assert_idle_height(&active, idle).await;
     listed.stop().await?;
     assert!(
         matches!(&stranger, Err(EmbedError::Stopped(_))),

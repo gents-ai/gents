@@ -79,6 +79,7 @@ pub(crate) enum BulletinCommand {
         /// Require the exact certified block from the details output (JSON fence).
         #[arg(long, conflicts_with = "minimum_revision", value_parser = parse_fence)]
         after: Option<SealedBulletinFence>,
+        /// Plaintext file. Encryption and recipient key wraps count toward the complete envelope's size limit.
         #[arg(long)]
         input: PathBuf,
         #[arg(long)]
@@ -86,6 +87,7 @@ pub(crate) enum BulletinCommand {
     },
     /// Publish an envelope or recover its certified post ID.
     Publish {
+        /// Encoded sealed envelope. Its entire size must fit within the bulletin payload limit.
         envelope: PathBuf,
         /// Print the post ID, certified revision, and branch fence as JSON.
         #[arg(long)]
@@ -170,14 +172,13 @@ mod tests {
         };
         assert_eq!(device, [0xab; 32]);
         assert_eq!(*possession, [0xcd; POSSESSION_BYTES]);
-        assert!(CommandLine::try_parse_from([
-            "bulletin",
-            "stage-reader",
-            "inbox",
-            "--version",
-            "1",
-        ])
-        .is_err());
+        let staged =
+            CommandLine::try_parse_from(["bulletin", "stage-reader", "inbox", "--version", "1"])
+                .unwrap();
+        assert!(matches!(
+            staged.bulletin.command,
+            BulletinCommand::StageReader { device_key: None, version, .. } if version.get() == 1
+        ));
         assert!(CommandLine::try_parse_from([
             "bulletin",
             "stage-reader",

@@ -40,7 +40,8 @@ pub(crate) async fn run(args: BulletinArgs) -> Result<()> {
         let owner = gents_store::config_client::ConfigAccess::Graphql(resolved.endpoint);
         setup
             .apply(node, &data, resolved.identity.as_ref(), Some(&owner))
-            .await
+            .await?;
+        Ok(())
     }
     .await;
     let shutdown = node.shutdown().await.context("stop the local home");
@@ -67,13 +68,17 @@ async fn apply(
             version,
         } => {
             let staged = if let Some(device_key) = device_key {
-                let mut seed = Zeroizing::new([0; 32]);
-                let encoded = Zeroizing::new(
-                    std::fs::read_to_string(&device_key)
-                        .with_context(|| format!("read {}", device_key.display()))?,
-                );
-                hex::decode_to_slice(encoded.trim(), seed.as_mut())
-                    .context("the device key file holds no 32-byte hexadecimal seed")?;
+                let seed = nuclei::task::spawn_blocking(move || {
+                    let mut seed = Zeroizing::new([0; 32]);
+                    let encoded = Zeroizing::new(
+                        std::fs::read_to_string(&device_key)
+                            .with_context(|| format!("read {}", device_key.display()))?,
+                    );
+                    hex::decode_to_slice(encoded.trim(), seed.as_mut())
+                        .context("the device key file holds no 32-byte hexadecimal seed")?;
+                    Ok::<_, anyhow::Error>(seed)
+                })
+                .await?;
                 bulletin.stage_reader(&namespace, &seed, version).await?
             } else {
                 bulletin
@@ -200,7 +205,7 @@ async fn read_input(path: &Path) -> Result<Zeroizing<Vec<u8>>> {
         .with_context(|| format!("read {}", path.display()))?;
     ensure!(
         bytes.len() <= MAX_POST_PAYLOAD_BYTES,
-        "{} exceeds the bulletin limit of {MAX_POST_PAYLOAD_BYTES} bytes",
+        "{} exceeds the bulletin limit of {MAX_POST_PAYLOAD_BYTES} bytes for the complete encoded envelope, including encryption and recipient overhead",
         path.display()
     );
     Ok(bytes)
@@ -254,6 +259,11 @@ mod tests {
                 0o600
             );
         }
+        std::fs::write(&file, vec![0; MAX_POST_PAYLOAD_BYTES]).unwrap();
+        assert_eq!(
+            read_input(&file).await.unwrap().len(),
+            MAX_POST_PAYLOAD_BYTES
+        );
         std::fs::write(&file, vec![0; MAX_POST_PAYLOAD_BYTES + 1]).unwrap();
         assert!(read_input(&file)
             .await

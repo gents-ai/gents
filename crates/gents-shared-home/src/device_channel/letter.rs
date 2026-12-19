@@ -55,9 +55,9 @@ impl Ask {
         }
     }
 
-    /// A term approval may name the sender or recipient as holder. Takeover
-    /// and transport requests must name the recipient.
-    pub(super) fn names(&self, from: &str, to: &str) -> bool {
+    /// A term approval can also name a listed successor the incumbent nominates.
+    /// Takeover and transport requests must name the recipient.
+    pub(super) async fn names(&self, from: &str, to: &str, desk: &dyn super::Desk) -> bool {
         match self {
             Self::Standing | Self::RefreshAddress { .. } | Self::VoterEnrollment { .. } => true,
             Self::TransportEnrollment { context, .. } | Self::TransportBinding { context, .. } => {
@@ -65,7 +65,12 @@ impl Ask {
             }
             Self::ApproveTerm { change } => {
                 let holder = hex::encode(change.holder.as_slice());
-                holder == from || holder == to
+                super::admission::approval_names(
+                    holder == from,
+                    holder == to,
+                    holder != from && holder != to && desk.is_incumbent(from).await,
+                    holder != from && holder != to && desk.listed(&holder).await,
+                )
             }
             Self::TakeOver { certificate } => {
                 hex::encode(certificate.change.holder.as_slice()) == to

@@ -6,6 +6,8 @@ const WATCHED_CRYPTO_CRATES: &[&str] = &[
     "aes",
     "aes-gcm",
     "aes-kw",
+    "aws-lc-rs",
+    "aws-lc-sys",
     "base64",
     "block-buffer",
     "cipher",
@@ -113,12 +115,12 @@ const RING_LOCK_CALLERS: &[(&str, usize, &str)] = &[
     (
         "rustls",
         1,
-        "defradb.rs net declares rustls/ring and afterburner enables ureq default rustls/_ring",
+        "afterburner-node-compat enables ureq default rustls/_ring",
     ),
     (
         "rustls-webpki",
         1,
-        "rustls/ring enables rustls-webpki/ring via defradb.rs net and afterburner ureq",
+        "rustls/ring enables rustls-webpki/ring via afterburner-node-compat and ureq",
     ),
 ];
 
@@ -396,6 +398,14 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
         version = "0.46.0"
 
         [[package]]
+        name = "aws-lc-sys"
+        version = "0.47.0"
+
+        [[package]]
+        name = "aws-lc-rs"
+        version = "1.19.0"
+
+        [[package]]
         name = "rogue-client"
         version = "0.1.0"
         dependencies = ["ring"]
@@ -421,7 +431,11 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
     );
     assert_eq!(
         duplicate_version_counts(&dual_lock, WATCHED_CRYPTO_CRATES),
-        BTreeMap::from([("k256".to_owned(), 2)])
+        BTreeMap::from([
+            ("aws-lc-rs".to_owned(), 2),
+            ("aws-lc-sys".to_owned(), 2),
+            ("k256".to_owned(), 2)
+        ])
     );
     assert!(duplicate_version_counts(&dual_lock, WATCHED_WASMTIME_CRATES).is_empty());
 
@@ -537,6 +551,8 @@ const DESKTOP_TRANSITIVE_BANNED_CRATES: &[&str] = &[
     "ureq",
     "wasmtime",
     "zstd",
+    "zstd-safe",
+    "zstd-sys",
 ];
 
 // Direct workspace-manifest bans additionally exclude `p2p`, `serde_yaml`, and
@@ -819,13 +835,21 @@ fn desktop_transitive_tree_violations(tree_output: &str) -> Vec<String> {
         let Some(name) = line.split_whitespace().next() else {
             continue;
         };
-        // DefraDB's native database links the CAR backup codec unconditionally.
-        let car_codec = name == "zstd" && parents.ends_with(&["db", "car"]);
+        // Cargo prints a repeated subtree as (*). Check its incoming edge
+        // even when it omits the archive codec's children on that path.
+        let archive_parent = match name {
+            "car" => Some("db"),
+            "zstd" => Some("car"),
+            "zstd-safe" => Some("zstd"),
+            "zstd-sys" => Some("zstd-safe"),
+            _ => None,
+        };
+        let banned = match archive_parent {
+            Some(required) => parents.last() != Some(&required),
+            None => DESKTOP_TRANSITIVE_BANNED_CRATES.contains(&name),
+        };
         parents.push(name);
-        if !car_codec
-            && DESKTOP_TRANSITIVE_BANNED_CRATES.contains(&name)
-            && seen.insert(name.to_owned())
-        {
+        if banned && seen.insert(name.to_owned()) {
             violations.push(format!(
                 "banned transitive normal dependency reached by gents-desktop-tauri: {line}"
             ));
@@ -871,8 +895,12 @@ fn desktop_normal_cargo_tree(root: &std::path::Path) -> String {
 fn only_the_database_archive_codec_may_pull_in_zstd() {
     let tree = "0gents-desktop-tauri v1\n1db v1\n2car v1\n3zstd v1";
     assert!(desktop_transitive_tree_violations(tree).is_empty());
-    let leak = format!("{tree}\n1service v1\n2zstd v1 (*)");
-    assert_eq!(desktop_transitive_tree_violations(&leak).len(), 1);
+    let tree = format!("{tree}\n4zstd-safe v1\n5zstd-sys v1");
+    assert!(desktop_transitive_tree_violations(&tree).is_empty());
+    for name in ["car", "zstd", "zstd-safe", "zstd-sys"] {
+        let leak = format!("{tree}\n1service v1\n2{name} v1 (*)");
+        assert_eq!(desktop_transitive_tree_violations(&leak).len(), 1, "{name}");
+    }
 }
 
 #[test]

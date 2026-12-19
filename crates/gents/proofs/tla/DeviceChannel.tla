@@ -1,5 +1,5 @@
 ---- MODULE DeviceChannel ----
-\* lean: DeviceChannel.admit
+\* lean: DeviceChannel.admit, DeviceChannel.approvalNames
 \* crates: gents-shared-home
 \* models: DeviceChannel.fresh, DeviceChannel.remembered
 EXTENDS LeanDecision_DeviceChannel, Naturals, Sequences
@@ -17,13 +17,13 @@ EXTENDS LeanDecision_DeviceChannel, Naturals, Sequences
 \*   Nonces        R refuses a nonce it remembers; without it, a replay acts again;
 \*   Window        R refuses a letter outside the window; without it, a replay
 \*                 acts again once its nonce is forgotten;
-\*   Named         R approves only a change naming the sender or itself;
+\*   Named         R approves only a change naming the sender, itself or a listed incumbent nominee;
 \*   PersistNonces R persists accepted nonces across process restarts; without
 \*                 it, restarting within the freshness window allows a replay.
 
 CONSTANTS Nonces, Window, Named, PersistNonces, Span, MaxTime, MaxNonce, MaxActs
 
-Listed == {"S", "B"}
+Listed == {"S", "B", "C"}
 
 fresh(written, now) == written + Span >= now /\ now + Span >= written
 remembered(accepted, now) == now <= accepted + 2 * Span
@@ -45,7 +45,7 @@ Write(from, signer, ask, holder) ==
   /\ next' = next + 1
   /\ UNCHANGED <<now, seen, acted>>
 
-Honest == \E ask \in {"standing", "refresh_address", "approve_term"}, holder \in {"S", "R"} :
+Honest == \E ask \in {"standing", "refresh_address", "approve_term"}, holder \in {"S", "R", "C"} :
             Write("S", "S", ask, holder)
 Bystander == \E ask \in {"approve_term", "transport_enrollment", "transport_binding"} :
   Write("B", "B", ask, "S")
@@ -59,7 +59,7 @@ Tick ==
 Seen(l) == \E e \in seen : e.from = l.from /\ e.nonce = l.nonce /\ remembered(e.at, now)
 
 NamesDevice(l) ==
-  CASE l.ask = "approve_term" -> l.holder \in {l.from, "R"}
+  CASE l.ask = "approve_term" -> approvalNames(l.holder = l.from, l.holder = "R", l.from = "S", l.holder \in Listed)
     [] l.ask \in {"take_over", "transport_enrollment", "transport_binding"} -> l.holder = "R"
     [] OTHER -> TRUE
 

@@ -103,6 +103,12 @@ impl StoppedPair {
     }
 }
 
+enum Enrollment {
+    Manual,
+    DeviceChannel,
+    Unenrolled,
+}
+
 impl Paired {
     /// Create the home on its active device, pair a second device with it
     /// and run both, the backup caught up with the block that listed it.
@@ -111,6 +117,15 @@ impl Paired {
     }
 
     pub(crate) async fn start_with_bulletin(sealed_bulletin: bool) -> anyhow::Result<Self> {
+        Self::start_variant(sealed_bulletin, Enrollment::Manual).await
+    }
+
+    pub(crate) async fn start_unenrolled() -> anyhow::Result<Self> {
+        Self::start_variant(false, Enrollment::Unenrolled).await
+    }
+
+    async fn start_variant(sealed_bulletin: bool, enrollment: Enrollment) -> anyhow::Result<Self> {
+        let completed_over_channel = matches!(enrollment, Enrollment::DeviceChannel);
         let directory = tempfile::tempdir()?;
         let (account, _) = account_key(directory.path(), "account.key").await?;
         let active_home = DeviceHome::new(
@@ -123,7 +138,13 @@ impl Paired {
         active_home
             .create_active_with_bulletin(&account, sealed_bulletin)
             .await?;
-        let (active, url) = active_home.serve().await?;
+        let active_pinc = completed_over_channel.then(|| {
+            gents_store::test_support::transport::test_p2p_config(
+                &Default::default(),
+                &active_home.data,
+            )
+        });
+        let (active, url) = active_home.serve_with_pinc(active_pinc).await?;
         let owner = account_access(&url, &account, &active)?;
         let backup_home = DeviceHome::new(
             directory.path(),
@@ -132,11 +153,30 @@ impl Paired {
             node_identity(directory.path(), "backup.key").await?,
         )
         .await?;
-        let joining = request(backup_home.identity.did(), Some(free_listen()?));
+        let mut joining = request(backup_home.identity.did(), Some(free_listen()?));
+        let backup_pinc = if completed_over_channel {
+            let (config, peer, ticket) = joining_channel(&backup_home).await?;
+            let active_ticket =
+                gents_store::test_support::transport::wait_for_listen_addr(&active).await;
+            let (active_peer, _) = defra_node::defra_pinc::parse_public_peer_addr(&active_ticket)?;
+            joining.candidate_peer = peer;
+            joining.candidate_ticket = ticket;
+            signing_request(
+                &mut joining,
+                &active_home,
+                &backup_home,
+                active_peer.as_str(),
+                active_ticket,
+            )
+            .await?;
+            Some(config)
+        } else {
+            None
+        };
         let pairing = pair_device(&active_home.data, &active, &owner, &joining).await?;
         let key = pairing.device_key();
         backup_home.create_paired(pairing).await?;
-        let (backup, _) = backup_home.serve().await?;
+        let (backup, _) = backup_home.serve_with_pinc(backup_pinc).await?;
         let paired = Self {
             _directory: directory,
             owner,
@@ -146,9 +186,27 @@ impl Paired {
             backup,
         };
         paired.lists(&paired.backup, &key).await;
-        paired
-            .enrolls_backup(&paired.backup_home, &paired.backup)
-            .await?;
+        if completed_over_channel {
+            let device = <[u8; 32]>::try_from(hex::decode(&key)?).expect("device key");
+            found_on_node(
+                &paired.active,
+                "the pairing completes the voter's enrollment",
+                async || {
+                    paired
+                        .active
+                        .embedded_vera()?
+                        .device_voter(&device)
+                        .await
+                        .ok()?
+                },
+            )
+            .await;
+            paired.await_activation(&paired.backup).await?;
+        } else if matches!(enrollment, Enrollment::Manual) {
+            paired
+                .enrolls_backup(&paired.backup_home, &paired.backup)
+                .await?;
+        }
         Ok(paired)
     }
 
@@ -200,11 +258,15 @@ impl Paired {
         home: &DeviceHome,
         backup: &Arc<Node>,
     ) -> anyhow::Result<()> {
-        use acp::RemotePolicies as _;
         let desk = super::super::HomeDesk::open(&home.data, &home.key)?.expect("a shared home");
         desk.attach(backup);
         let peer = crate::test_support::device_peers::HomePeer::new(desk);
         super::super::enroll_voter(&self.active, &self.owner, &self.account()?, &peer).await?;
+        self.await_activation(backup).await
+    }
+
+    async fn await_activation(&self, backup: &Arc<Node>) -> anyhow::Result<()> {
+        use acp::RemotePolicies as _;
         let hosted = self.active.embedded_vera().expect("the home runs its node");
         let epoch = hosted.home_trust_root()?.epoch_length.get();
         let provider = self.active.vera_acp().expect("the home verifies its node");
@@ -298,6 +360,99 @@ impl Paired {
         self.active.shutdown().await?;
         Ok(())
     }
+}
+
+async fn joining_channel(
+    home: &DeviceHome,
+) -> anyhow::Result<(defra_node::PincConfig, String, String)> {
+    let mut config =
+        gents_store::test_support::transport::test_p2p_config(&Default::default(), &home.data);
+    config.bind = std::net::UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
+    let path = home.data.parent().expect("home directory").join("pinc.key");
+    config.secret_key_path = Some(path.clone());
+    let seed = gents_store::test_support::test_edge()
+        .spawn(async move { defra_node::defra_pinc::load_or_generate_seed(Some(&path)).await })
+        .await??;
+    let peer = defra_node::defra_pinc::peer_id_from_seed(&seed)?
+        .as_str()
+        .to_owned();
+    let ticket = format!("{}@{}", peer, config.bind);
+    Ok((config, peer, ticket))
+}
+
+async fn signing_request(
+    joining: &mut EnrollmentRequestRecord,
+    active: &DeviceHome,
+    backup: &DeviceHome,
+    active_peer: &str,
+    active_ticket: String,
+) -> anyhow::Result<()> {
+    use gents_protocol::enrollment::{derive_enrollment_id, encode_offer, EnrollmentOfferRecord};
+    joining.admin_did = active.identity.did().to_owned();
+    joining.owner_node_did = joining.admin_did.clone();
+    joining.server_peer = active_peer.to_owned();
+    let mut offer = EnrollmentOfferRecord {
+        version: joining.protocol_version,
+        offer_id: joining.offer_id.clone(),
+        challenge: joining.challenge.clone(),
+        network_id: joining.network_id.clone(),
+        admin_did: joining.admin_did.clone(),
+        server_peer: joining.server_peer.clone(),
+        server_ticket: active_ticket,
+        owner_node_did: joining.owner_node_did.clone(),
+        profile: joining.profile.clone(),
+        schema_fingerprint: "pairing-test".into(),
+        live_schema_digest: format!("sha256:{}", "01".repeat(32)),
+        issued_at: joining.issued_at.clone(),
+        expires_at: joining.expires_at.clone(),
+        admin_sig: vec![],
+    };
+    offer.admin_sig = active.identity.sign(&offer.signing_payload()).await?;
+    joining.offer_token = encode_offer(&offer)?;
+    joining.request_id = format!(
+        "enroll-{}",
+        derive_enrollment_id(
+            "gents-enrollment-request-id-v1",
+            &[
+                &joining.offer_id,
+                &joining.candidate_did,
+                &joining.candidate_peer,
+                &joining.client_nonce
+            ]
+        )
+    );
+    joining.request_digest = joining.computed_digest();
+    joining.candidate_sig = backup.identity.sign(&joining.signing_payload()).await?;
+    joining.validate_against_offer(&offer)?;
+    Ok(())
+}
+
+#[nuclei::test(threads = 4)]
+async fn pairing_completes_validator_enrollment_over_the_device_channel_then_recovers(
+) -> anyhow::Result<()> {
+    let paired = Paired::start_variant(false, Enrollment::DeviceChannel).await?;
+    let account = paired.account()?;
+    let key = paired.key_of(&paired.backup_home)?;
+    let hosted = paired.backup.embedded_vera().expect("backup Vera");
+    let change = hosted.takeover_change().await?;
+    let device = embedded_vera::device_key(&key)?;
+    assert_eq!(
+        hosted.successor_voter(&device, change.cut.height).await?,
+        Some(true)
+    );
+    paired.active.shutdown().await?;
+    let certificate = crate::take_over_alone(&paired.backup, (&paired.owner, &account)).await?;
+    crate::take_over(&paired.backup_home.data, &paired.backup, certificate).await?;
+    assert!(
+        paired
+            .backup
+            .embedded_vera()
+            .expect("backup Vera")
+            .is_active()
+            .await
+    );
+    paired.backup.shutdown().await?;
+    Ok(())
 }
 
 async fn eventually<F>(node: &Node, what: &str, mut check: F) -> anyhow::Result<()>

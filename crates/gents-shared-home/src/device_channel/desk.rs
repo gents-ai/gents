@@ -20,6 +20,7 @@ pub trait Desk: Send + Sync {
     fn sign(&self, letter: &[u8]) -> String;
     /// Whether the home's state lists the device with transport key `key`.
     async fn listed(&self, key: &str) -> bool;
+    async fn is_incumbent(&self, key: &str) -> bool;
     /// Where accepted nonces are persisted across restarts, if backed by a home.
     fn nonces_path(&self) -> Option<std::path::PathBuf> {
         None
@@ -82,6 +83,10 @@ impl Desk for HomeDesk {
 
     async fn listed(&self, key: &str) -> bool {
         HomeDesk::listed(self, key).await
+    }
+
+    async fn is_incumbent(&self, key: &str) -> bool {
+        HomeDesk::is_incumbent(self, key).await
     }
 
     fn nonces_path(&self) -> Option<std::path::PathBuf> {

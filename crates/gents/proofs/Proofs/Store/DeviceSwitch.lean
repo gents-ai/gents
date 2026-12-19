@@ -6,12 +6,20 @@ when the active device is gone. Who approves a switch is
 
 namespace DeviceSwitch
 
+/-- The eligibility of a device in the committee immediately after the cut. -/
+inductive Eligibility where
+  | unenrolled
+  | pending
+  | eligible
+  deriving DecidableEq, Repr
+
 /-- A device of the home as the one that switches sees it: its transport key
 (an abstract natural, ordered as the keys' bytes are) and the height of its
 newest block. -/
 structure Candidate where
   key : Nat
   height : Nat
+  eligibility : Eligibility
   deriving DecidableEq, Repr
 
 /-- The better of two candidates: the newer block, ties to the lower key. -/
@@ -21,13 +29,14 @@ def better (a b : Candidate) : Candidate :=
   else if b.key < a.key then b else a
 
 /-- Decision: the device a switch moves the home to: the most caught-up
-candidate, so the term voids as few blocks as it can, and of equally
+eligible candidate, so the term voids as few blocks as it can, and of equally
 caught-up ones the lowest key, so every device that sees the same
 candidates picks the same one.
 External premise: vera.rs approves a takeover only on a backup whose newest
 block is at or below the cut, so the holder with the newest block is the one
 another backup approves. -/
-def chosen : List Candidate → Option Candidate
+def chosen (candidates : List Candidate) : Option Candidate :=
+  match candidates.filter (fun c => c.eligibility == .eligible) with
   | [] => none
   | c :: cs => some (cs.foldl better c)
 

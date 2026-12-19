@@ -134,6 +134,11 @@ async fn resumed(
     error
 }
 
+/// `TermApproval.enoughApprovals`.
+fn enough_approvals(required: usize, received: usize) -> bool {
+    received >= required
+}
+
 /// The certificate of `change`, approved by this device's `hosted` node and
 /// by the `others` as they answer, until they are the majority of listed
 /// devices the node verifies it with. With too few approvals the
@@ -155,7 +160,7 @@ pub(super) async fn by_majority(
         .collect();
     let mut approvals = vec![own];
     let mut refusals = Vec::new();
-    while approvals.len() < required {
+    while !enough_approvals(required, approvals.len()) {
         match futures::StreamExt::next(&mut answers).await {
             Some(Ok(approval)) => approvals.push(approval),
             Some(Err(error)) => refusals.push(error),
@@ -163,7 +168,7 @@ pub(super) async fn by_majority(
         }
     }
     drop(answers);
-    if approvals.len() >= required {
+    if enough_approvals(required, approvals.len()) {
         return Ok(TermCertificate::by_devices(change, approvals));
     }
     let other = refusals
@@ -261,12 +266,25 @@ pub async fn take_over_alone(
 
 pub(super) async fn account_takeover_change(node: &defra_node::Node) -> Result<TermChange> {
     match approvers(false) {
-        Approvers::Account => node
-            .embedded_vera()
-            .ok_or(DocumentAcpError::Unavailable)?
-            .takeover_change()
-            .await
-            .map_err(|source| DocumentAcpError::NotMoved(Box::new(source))),
+        Approvers::Account => {
+            let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+            let change = hosted
+                .takeover_change()
+                .await
+                .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+            let holder = embedded_vera::device_key(&hex::encode(change.holder.as_slice()))?;
+            if hosted
+                .successor_voter(&holder, change.cut.height)
+                .await
+                .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?
+                != Some(true)
+            {
+                return Err(DocumentAcpError::NotMoved(Box::new(
+                    ApprovalError::Refused("the successor is not eligible at the cut".into()),
+                )));
+            }
+            Ok(change)
+        }
         Approvers::Devices => Err(DocumentAcpError::MoveNeedsAccount),
     }
 }

@@ -21,11 +21,21 @@ use super::terms::{
 use super::Account;
 use super::{DevicePeer, Result, TakeOverError};
 
+/// `DeviceSwitch.Eligibility`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Eligibility {
+    Unenrolled,
+    Pending,
+    Eligible,
+}
+
 /// `DeviceSwitch.Candidate`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Candidate<K> {
     pub(crate) key: K,
     pub(crate) height: u64,
+    pub(crate) eligibility: Eligibility,
 }
 
 /// `DeviceSwitch.better`.
@@ -49,8 +59,10 @@ pub(crate) fn chosen<K>(candidates: &[Candidate<K>]) -> Option<&Candidate<K>>
 where
     K: Ord,
 {
-    let (first, rest) = candidates.split_first()?;
-    Some(rest.iter().fold(first, better))
+    candidates
+        .iter()
+        .filter(|candidate| candidate.eligibility == Eligibility::Eligible)
+        .reduce(better)
 }
 
 /// `DeviceSwitch.leads`.
@@ -121,7 +133,11 @@ pub enum Moved {
 
 /// The peers among `peers` that answer, with where each stands: the backups
 /// as candidates, and whether any answered as the active device.
-async fn standings(peers: &[Arc<dyn DevicePeer>]) -> (Vec<Candidate<String>>, bool) {
+async fn standings(
+    peers: &[Arc<dyn DevicePeer>],
+    hosted: &defra_node::EmbeddedVeraNode,
+    cut: u64,
+) -> (Vec<Candidate<String>>, bool) {
     let answers = futures::future::join_all(
         peers
             .iter()
@@ -133,14 +149,41 @@ async fn standings(peers: &[Arc<dyn DevicePeer>]) -> (Vec<Candidate<String>>, bo
     for (key, standing) in answers {
         match standing {
             Ok(standing) if standing.active => active = true,
-            Ok(standing) => backups.push(Candidate {
-                key,
-                height: standing.height,
-            }),
+            Ok(standing) => {
+                let eligibility = eligibility(hosted, &key, cut).await;
+                backups.push(Candidate {
+                    key,
+                    height: standing.height,
+                    eligibility,
+                });
+            }
             Err(error) => tracing::info!(%key, %error, "a device of the home did not answer"),
         }
     }
     (backups, active)
+}
+
+async fn eligibility(hosted: &defra_node::EmbeddedVeraNode, key: &str, cut: u64) -> Eligibility {
+    let Ok(device) = embedded_vera::device_key(key) else {
+        return Eligibility::Unenrolled;
+    };
+    if matches!(hosted.successor_voter(&device, cut).await, Ok(Some(true))) {
+        return Eligibility::Eligible;
+    }
+    let Ok(device) = super::device_state::key_bytes(&device) else {
+        return Eligibility::Unenrolled;
+    };
+    match hosted.device_voter(&device).await {
+        Ok(None) => Eligibility::Unenrolled,
+        _ => Eligibility::Pending,
+    }
+}
+
+fn verified_height(node: &defra_node::Node) -> u64 {
+    use acp::RemotePolicies as _;
+    node.vera_acp()
+        .and_then(|provider| provider.light_client_status().ok())
+        .map_or(0, |status| status.height)
 }
 
 fn peer<'a>(peers: &'a [Arc<dyn DevicePeer>], key: &str) -> Result<&'a Arc<dyn DevicePeer>> {
@@ -176,19 +219,22 @@ pub(crate) async fn leave_bounded(
     budget: Option<Duration>,
 ) -> Result<Moved> {
     let deadline = budget.map(|budget| nuclei::time::Instant::now() + budget);
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let cut = verified_height(node);
     let (backups, _) = match deadline {
-        Some(deadline) => match nuclei::time::timeout_at(deadline, standings(peers)).await {
-            Ok(result) => result,
-            Err(_) => return Ok(Moved::Stayed),
-        },
-        None => standings(peers).await,
+        Some(deadline) => {
+            match nuclei::time::timeout_at(deadline, standings(peers, hosted, cut)).await {
+                Ok(result) => result,
+                Err(_) => return Ok(Moved::Stayed),
+            }
+        }
+        None => standings(peers, hosted, cut).await,
     };
     let successor = match (on_leave(!backups.is_empty()), chosen(&backups)) {
         (Leave::HandOver, Some(successor)) => successor.key.clone(),
         _ => return Ok(Moved::Stayed),
     };
     let incoming = peer(peers, &successor)?;
-    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
     let certificate =
         terms::hand_over_bounded(node, &successor, &approvers_of(peers), account, deadline).await?;
     let active = match begin_handover_follow(data, &certificate).await {
@@ -338,7 +384,8 @@ pub async fn take_over_when_gone(
     if !active_gone(stale(node, freshness), answers) {
         return Ok(Moved::Stayed);
     }
-    let (others, someone_active) = standings(backups).await;
+    let cut = verified_height(node);
+    let (others, someone_active) = standings(backups, hosted, cut).await;
     if someone_active || !stale(node, freshness) {
         return Ok(Moved::Stayed);
     }
@@ -359,27 +406,22 @@ pub async fn take_over_when_gone(
         })??
     };
     let own = Candidate {
+        eligibility: eligibility(hosted, &own_key, cut).await,
         key: own_key,
-        height: node
-            .vera_acp()
-            .and_then(|provider| {
-                use acp::RemotePolicies as _;
-                provider.light_client_status().ok()
-            })
-            .map_or(0, |status| status.height),
+        height: cut,
     };
     if !leads(&own, &others) {
         return Ok(Moved::Stayed);
     }
-    let certificate = match (approvers(!others.is_empty()), chosen(&others), account) {
-        (Approvers::Devices, Some(_), account) => {
+    let certificate = match (approvers(!others.is_empty()), account) {
+        (Approvers::Devices, account) => {
             let change = hosted
                 .takeover_change()
                 .await
                 .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
             by_devices(hosted, backups, change, account).await?
         }
-        (_, _, Some(account)) => terms::take_over_alone(node, account).await?,
+        (_, Some(account)) => terms::take_over_alone(node, account).await?,
         _ => return Err(DocumentAcpError::MoveNeedsAccount),
     };
     switch::take_over(data, node, certificate).await?;

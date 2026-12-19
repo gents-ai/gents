@@ -12,13 +12,14 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gents_store::config_client::ConfigAccess;
+use gents_store::local::document_acp::administration::{self, AdministerNext};
 use gents_store::local::document_acp::{
     embedded_vera, recorded_deployment, DocumentAcpError, HomeDevice, VeraConnection,
 };
 use nuclei::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use vera_embedded::{
-    DeviceChange, DeviceSet, HostError, OperatorApproval, PublicKey, SignedAdministrativeRequest,
+    DeviceChange, DeviceSet, OperatorApproval, PublicKey, SignedAdministrativeRequest,
 };
 
 use super::devices::DeviceList;
@@ -52,38 +53,6 @@ pub(crate) fn counts(record: StateRecord) -> bool {
     }
 }
 
-/// `DeviceList.AdministerOutcome`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum AdministerOutcome {
-    Applied,
-    Unanswered,
-    Refused,
-    Stopped,
-}
-
-/// `DeviceList.AdministerNext`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum AdministerNext {
-    Settled,
-    Resend,
-    Withdraw,
-    Leave,
-}
-
-/// `DeviceList.afterAdminister`.
-pub(crate) fn after_administer(outcome: AdministerOutcome, expired: bool) -> AdministerNext {
-    match (outcome, expired) {
-        (AdministerOutcome::Applied, _) => AdministerNext::Settled,
-        (AdministerOutcome::Unanswered, false) => AdministerNext::Resend,
-        (AdministerOutcome::Unanswered, true) | (AdministerOutcome::Stopped, _) => {
-            AdministerNext::Leave
-        }
-        (AdministerOutcome::Refused, _) => AdministerNext::Withdraw,
-    }
-}
-
 /// `DeviceList.Earlier`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -96,30 +65,6 @@ pub(crate) enum Earlier {
 /// `DeviceList.removesEarlier`.
 pub(crate) fn removes_earlier(earlier: Earlier, listed: bool) -> bool {
     matches!((earlier, listed), (Earlier::OtherKey, true))
-}
-
-/// How the home's node answered a send of an administrative request.
-///
-/// External premise: `HostedNode::administer` returns success for a resend
-/// of a device change that applied, fails with
-/// `HostError::AdministrationRefused` for a request the deployment refused
-/// whose change its state does not show, and with
-/// `HostError::Administration` when no verified receipt came within its
-/// deadline, after which the request may still apply; every other error is
-/// of a node that no longer runs.
-pub(crate) fn administer_outcome(
-    answer: &std::result::Result<(), vera_embedded::Error>,
-) -> AdministerOutcome {
-    match answer {
-        Ok(()) => AdministerOutcome::Applied,
-        Err(vera_embedded::Error::Host(HostError::AdministrationRefused(_))) => {
-            AdministerOutcome::Refused
-        }
-        Err(vera_embedded::Error::Host(HostError::Administration(_))) => {
-            AdministerOutcome::Unanswered
-        }
-        Err(_) => AdministerOutcome::Stopped,
-    }
 }
 
 /// What the state holds of the device with transport key `key`; none while
@@ -192,49 +137,21 @@ pub(super) async fn approved(
     })
 }
 
-/// Send `signed` through the active device's `hosted` node until the
-/// deployment applied it, resending it while no receipt comes and it has
-/// not expired.
 pub(crate) async fn administer(
     hosted: &defra_node::EmbeddedVeraNode,
     signed: &SignedAdministrativeRequest,
 ) -> std::result::Result<(), Unsettled> {
-    let mut attempt = 0;
-    loop {
-        let answer = hosted.administer(signed).await;
-        let outcome = administer_outcome(&answer);
-        let Err(error) = answer else {
-            return Ok(());
-        };
-        let expired = now() >= signed.request.expires_at;
-        match after_administer(outcome, expired) {
-            AdministerNext::Settled => return Ok(()),
-            AdministerNext::Resend => {
-                tracing::warn!(
-                    %error,
-                    attempt,
-                    "the change to the account's devices was not confirmed; sending it again"
-                );
-                nuclei::time::sleep(device_sync::retry_delay(attempt)).await;
-                attempt = attempt.saturating_add(1);
-            }
-            next @ AdministerNext::Withdraw => {
-                return Err(Unsettled {
-                    next,
-                    error: DocumentAcpError::DevicesNotChanged(Box::new(error)),
-                });
-            }
-            next @ AdministerNext::Leave => {
-                return Err(Unsettled {
-                    next,
-                    error: match outcome {
-                        AdministerOutcome::Stopped => DocumentAcpError::HomeStopped,
-                        _ => DocumentAcpError::DevicesChangeUnconfirmed,
-                    },
-                });
-            }
-        }
-    }
+    use administration::AdministerError;
+    administration::administer(hosted, signed)
+        .await
+        .map_err(|error| match error {
+            AdministerError::Refused(source) => Unsettled {
+                next: AdministerNext::Withdraw,
+                error: DocumentAcpError::DevicesNotChanged(Box::new(source)),
+            },
+            AdministerError::Stopped(_) => DocumentAcpError::HomeStopped.into(),
+            AdministerError::Unconfirmed(_) => DocumentAcpError::DevicesChangeUnconfirmed.into(),
+        })
 }
 
 /// Have the account make `change` to the device list of the shared home

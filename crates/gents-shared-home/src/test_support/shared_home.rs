@@ -89,6 +89,29 @@ impl DeviceHome {
     /// Open the home with the checks every open of a home makes, and serve
     /// it over HTTP with the owner-staged route, as the runtime does.
     pub async fn serve(&self) -> anyhow::Result<(Arc<defra_node::Node>, String)> {
+        self.serve_with_pinc(None).await
+    }
+
+    pub async fn serve_with_pinc(
+        &self,
+        pinc: Option<defra_node::PincConfig>,
+    ) -> anyhow::Result<(Arc<defra_node::Node>, String)> {
+        let desk = if pinc.is_some() {
+            crate::HomeDesk::open_async(self.data.clone(), self.key.duplicate())
+                .await?
+                .map(Arc::new)
+        } else {
+            None
+        };
+        let handler = desk.as_ref().map(|desk| {
+            Arc::new(crate::device_channel::DeviceChannelHandler::new(
+                desk.clone(),
+            ))
+        });
+        let mut extensions = gents_store::node_extension::Extensions::default();
+        if let Some(desk) = &desk {
+            extensions.attach(desk.clone())?;
+        }
         let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
         let url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
         let route = gents_store::config_client::OwnerStagedRoute::new();
@@ -117,14 +140,25 @@ impl DeviceHome {
                         .expect("building HTTP config from bound listener")
                         .with_authenticated_routes(router.clone())
                         .with_router_transform(router_transform.clone());
-                    builder.with_edge(test_edge()).with_http(http)
+                    let mut builder = builder.with_edge(test_edge()).with_http(http);
+                    if let Some(pinc) = pinc.clone() {
+                        builder = builder.with_pinc(pinc);
+                    }
+                    if let Some(handler) = handler.clone() {
+                        builder =
+                            builder.with_stream_protocol(crate::device_channel::PROTOCOL, handler);
+                    }
+                    builder
                 },
                 Arc::new(NoToolSources),
                 Vec::new(),
-                &gents_store::node_extension::Extensions::default(),
+                &extensions,
             )
             .await?;
         route.serve(&node, self.identity.clone());
+        if let Some(desk) = desk {
+            desk.attach(&node);
+        }
         Ok((node, url))
     }
 

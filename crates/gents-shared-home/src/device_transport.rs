@@ -53,12 +53,9 @@ pub async fn enroll_local_validator_transport(
         .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?;
     let staged = desk
         .stage_validator_transport(context.clone(), None)
-        .await
-        .map_err(|error| DocumentAcpError::DevicesNotChanged(error.into()))?;
+        .await?;
     let evidence = certify_transport(hosted, owner, account, &context, &staged).await?;
-    desk.install_validator_transport(context, evidence)
-        .await
-        .map_err(|error| DocumentAcpError::DevicesNotChanged(error.into()))?;
+    desk.install_validator_transport(context, evidence).await?;
     Ok(staged)
 }
 
