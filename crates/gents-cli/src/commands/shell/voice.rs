@@ -93,7 +93,7 @@ fn closed() -> VoiceError {
 }
 
 /// The running conversation, as the source drives it.
-pub(super) trait Conversation: Send {
+pub(crate) trait Conversation: Send {
     fn follow_turn(&self, turn: Turn) -> Result<(), VoiceError>;
     fn stop(self: Box<Self>) -> Pin<Box<dyn Future<Output = Result<(), VoiceError>> + Send>>;
 }

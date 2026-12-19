@@ -4094,74 +4094,27 @@ mod tests {
         drop(running);
     }
 
-    /// A conversation that keeps the turns it is handed, and records whether
-    /// the turn followed before each new one had already closed when it arrived.
-    struct Recording {
-        closed_before_next: ClosedTurns,
-        turns: RecordedTurns,
-    }
-
-    impl voice::Conversation for Recording {
-        fn follow_turn(&self, turn: gents_voice::Turn) -> Result<(), gents_voice::VoiceError> {
-            let mut turns = self.turns.lock().unwrap();
-            if let Some(previous) = turns.last_mut() {
-                while previous.events.try_recv().is_ok() {}
-                if matches!(
-                    previous.events.try_recv(),
-                    Err(nuclei::sync::mpsc::error::TryRecvError::Disconnected)
-                ) {
-                    self.closed_before_next
-                        .lock()
-                        .unwrap()
-                        .push(turn.id.clone());
-                }
-            }
-            turns.push(turn);
-            Ok(())
-        }
-
-        fn stop(
-            self: Box<Self>,
-        ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<(), gents_voice::VoiceError>> + Send>,
-        > {
-            Box::pin(async { Ok(()) })
-        }
-    }
-
-    type RecordedTurns = Arc<std::sync::Mutex<Vec<gents_voice::Turn>>>;
-    type ClosedTurns = Arc<std::sync::Mutex<Vec<String>>>;
-
-    fn voice_source(tab: u64, session: &str, agent: &str) -> (Source, ClosedTurns, RecordedTurns) {
+    fn voice_source(
+        tab: u64,
+        session: &str,
+        agent: &str,
+    ) -> (Source, crate::test_support::RecordingConversation) {
         let (mut source, _told, _watched) = idle_source();
-        let closed_before_next = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let turns = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recording = crate::test_support::RecordingConversation::new();
         source.speaking = Some(Speaking {
             id: 1,
             tab,
             session: Some(session.to_string()),
             agent: agent.to_string(),
-            voice: Box::new(Recording {
-                closed_before_next: closed_before_next.clone(),
-                turns: turns.clone(),
-            }),
+            voice: Box::new(recording.clone()),
             turn: None,
         });
-        (source, closed_before_next, turns)
-    }
-
-    fn followed(turns: &RecordedTurns) -> Vec<String> {
-        let mut turns = turns.lock().unwrap();
-        let ids = turns.iter().map(|turn| turn.id.clone()).collect();
-        for turn in turns.iter_mut() {
-            while turn.events.try_recv().is_ok() {}
-        }
-        ids
+        (source, recording)
     }
 
     #[nuclei::test]
     async fn a_typed_turn_follows_only_when_it_belongs_and_is_not_joined_to_the_active_turn() {
-        let (mut source, closed_before_next, turns) = voice_source(7, "s1", "a");
+        let (mut source, recording) = voice_source(7, "s1", "a");
         source.speaking.as_mut().unwrap().session = None;
         source.follow_typed_turn(7, "a", "s1".into(), "r1".into(), false, false);
         assert_eq!(
@@ -4178,9 +4131,9 @@ mod tests {
         source.follow_typed_turn(7, "a", "s1".into(), "r5".into(), true, true);
         source.follow_typed_turn(7, "a", "s1".into(), "r6".into(), true, false);
         source.follow_typed_turn(7, "a", "s1".into(), "r7".into(), false, true);
-        assert_eq!(followed(&turns), ["r1", "r6", "r7"]);
+        assert_eq!(recording.followed(), ["r1", "r6", "r7"]);
         assert!(
-            closed_before_next.lock().unwrap().is_empty(),
+            recording.closed_before_next().is_empty(),
             "the old following closes only after the new turn is handed over"
         );
         assert_eq!(
@@ -4195,7 +4148,7 @@ mod tests {
 
     #[nuclei::test]
     async fn a_spoken_send_finishing_after_a_newer_typed_turn_keeps_the_typed_following() {
-        let (mut source, _closed, turns) = voice_source(7, "s1", "a");
+        let (mut source, recording) = voice_source(7, "s1", "a");
         let requested = source.turns.current();
         source.follow_typed_turn(7, "a", "s1".into(), "typed".into(), false, false);
         let (turn, old) = source.spoken_following(requested, "s1".into(), "spoken".into());
@@ -4217,7 +4170,7 @@ mod tests {
                 .map(|following| following.request.as_str()),
             Some("typed")
         );
-        assert_eq!(followed(&turns), ["typed"]);
+        assert_eq!(recording.followed(), ["typed"]);
 
         let after = source.turns.current();
         let (turn, old) = source.spoken_following(after, "s1".into(), "spoken-2".into());
@@ -4238,7 +4191,7 @@ mod tests {
 
     #[nuclei::test]
     async fn a_replacing_following_keeps_the_approval_the_old_one_saw() {
-        let (mut source, _closed, _turns) = voice_source(7, "s1", "a");
+        let (mut source, _recording) = voice_source(7, "s1", "a");
         source.follow_typed_turn(7, "a", "s1".into(), "old".into(), false, false);
         source
             .speaking
@@ -4263,7 +4216,7 @@ mod tests {
     #[nuclei::test]
     async fn a_typed_turn_speaks_only_replies_of_its_own_request() {
         use gents_shell::sample::Tone;
-        let (mut source, _closed, turns) = voice_source(7, "s1", "a");
+        let (mut source, recording) = voice_source(7, "s1", "a");
         let mut lines = RapidHashMap::new();
         let line = |item: &str, text: &str, request: Option<&str>| ChatLine {
             text: text.into(),
@@ -4286,14 +4239,14 @@ mod tests {
                 line("m0", "new text for an old item", Some("new")),
             ],
         );
-        let mut turns = turns.lock().unwrap();
-        let events = &mut turns.last_mut().unwrap().events;
-        let mut told = Vec::new();
-        while let Ok(event) = events.try_recv() {
-            if let gents_voice::TurnEvent::Text(text) = event {
-                told.push(text);
-            }
-        }
+        let told: Vec<_> = recording
+            .drain_last()
+            .into_iter()
+            .filter_map(|event| match event {
+                gents_voice::TurnEvent::Text(text) => Some(text),
+                _ => None,
+            })
+            .collect();
         assert_eq!(told, ["live reply"]);
     }
 
@@ -4313,10 +4266,10 @@ mod tests {
         );
         let agent = did("a");
         source.shown_agents.push(agent.clone());
-        let (closed_before_next, turns) = {
-            let (mut source_for_voice, closed, turns) = voice_source(1, "s1", &agent);
+        let recording = {
+            let (mut source_for_voice, recording) = voice_source(1, "s1", &agent);
             std::mem::swap(&mut source.speaking, &mut source_for_voice.speaking);
-            (closed, turns)
+            recording
         };
         let request = || uuid::Uuid::new_v4().to_string();
         let send = |tab: u64, request: &str| Intent::Send {
@@ -4331,7 +4284,7 @@ mod tests {
         let matching = request();
         source.handle(send(1, &matching)).await;
         let told_so_far: Vec<_> = told.try_iter().collect();
-        let ids = followed(&turns);
+        let ids = recording.followed();
         assert_eq!(ids.len(), 1, "{told_so_far:?}");
         assert_eq!(ids[0], matching, "{told_so_far:?}");
         assert_eq!(
@@ -4352,11 +4305,11 @@ mod tests {
         let foreign = request();
         source.handle(send(2, &foreign)).await;
         assert_eq!(
-            followed(&turns).len(),
+            recording.followed().len(),
             1,
             "a typed send from another tab must not replace the following"
         );
-        assert!(closed_before_next.lock().unwrap().is_empty());
+        assert!(recording.closed_before_next().is_empty());
     }
 
     #[nuclei::test]
