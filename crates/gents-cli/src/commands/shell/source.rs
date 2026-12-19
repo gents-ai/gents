@@ -358,7 +358,8 @@ pub(super) const CHAT: [&str; 6] = [
 /// What a change to `collection` on `node` makes stale: a request's or a session's `change`
 /// the scopes it names, which hold the list, the running turns and the subagents, or the whole
 /// node when it names none or the feed was renewed; messages and tool calls the transcripts, and
-/// inference calls the context meter. A running turn's live text is read on every change.
+/// inference calls the context meter and served targets. A running turn's live text is read on
+/// every change.
 fn stale(node: &str, collection: &str, change: Option<&Value>) -> Stale {
     match collection {
         "AgentRequest" | "AgentSession" => {
@@ -378,6 +379,7 @@ fn stale(node: &str, collection: &str, change: Option<&Value>) -> Stale {
             ..Default::default()
         },
         "InferenceCall" => Stale {
+            transcripts: true,
             context: true,
             ..Default::default()
         },

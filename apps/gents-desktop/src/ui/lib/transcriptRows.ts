@@ -22,6 +22,7 @@ export function sequenceOf(item: RenderedTimelineItem): number | null {
     case "automatedInput":
     case "sessionCompaction":
     case "requestContextReductionSummary":
+    case "turnTarget":
       return item.sequence ?? null;
     default:
       return null;
@@ -35,6 +36,7 @@ const RANK: Partial<Record<RenderedTimelineItem["kind"], number>> = {
   toolGroup: 1,
   sessionCompaction: 2,
   requestContextReductionSummary: 3,
+  turnTarget: 4,
 };
 const rank = (item: RenderedTimelineItem) => RANK[item.kind] ?? 0;
 

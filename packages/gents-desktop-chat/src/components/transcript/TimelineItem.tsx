@@ -10,6 +10,7 @@ import {
 import { ToolGroup } from "./ToolGroup.js";
 import { CompactToolGroup } from "./CompactToolGroup.js";
 import { SessionCompactionItem } from "./SessionCompactionItem.js";
+import { TurnTargetItem } from "./TurnTargetItem.js";
 
 export function timelineKey(item: RenderedTimelineItem) {
   return `${item.kind}-${item.itemKey}`;
@@ -71,6 +72,8 @@ export const TimelineItem = memo(function TimelineItem({
       );
     case "sessionCompaction":
       return <SessionCompactionItem item={item} />;
+    case "turnTarget":
+      return <TurnTargetItem item={item} />;
     default:
       return null;
   }

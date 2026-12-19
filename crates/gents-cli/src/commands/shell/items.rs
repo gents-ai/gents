@@ -409,14 +409,41 @@ pub(super) fn transcript(
         .iter()
         .filter_map(|request| Some((request.doc_id.as_deref()?, request)))
         .collect();
+    let turn_targets: RapidHashMap<&str, &gents_protocol::served_target::ServedTurn> = page
+        .turn_targets
+        .iter()
+        .map(|target| (target.request_id.as_str(), target))
+        .collect();
     let worked_line = |turn: Option<&str>| {
         let request = turn.and_then(|done| requests.get(done)).copied();
         request.and_then(worked)
+    };
+    let target_lines = |turn: Option<&str>| -> Vec<ChatLine> {
+        let target = turn
+            .and_then(|doc| requests.get(doc))
+            .and_then(|request| turn_targets.get(request.request_id.as_str()).copied())
+            .or_else(|| turn.and_then(|doc| turn_targets.get(doc).copied()));
+        let Some(target) = target else {
+            return Vec::new();
+        };
+        let (text, tone) = match &target.notice {
+            Some(notice) => (notice.clone(), Tone::Accent),
+            None => (
+                format!("via {} / {}", target.backend_id, target.model_name),
+                Tone::Label,
+            ),
+        };
+        vec![shown_line(
+            text,
+            tone,
+            format!("{}/target", target.request_id),
+        )]
     };
     let mut turn = None;
     for row in &messages {
         let request = row.message.request_doc_id.as_deref();
         if request != turn {
+            lines.extend(target_lines(turn));
             lines.extend(worked_line(turn));
             turn = request;
         }
@@ -557,6 +584,7 @@ pub(super) fn transcript(
             lines.splice(at..at, output(id, &result));
         }
     }
+    lines.extend(target_lines(turn));
     lines.extend(worked_line(turn));
     lines.extend(compacted.map(compaction));
     let next = messages.iter().map(|row| row.message.sequence + 1).max();
@@ -1248,6 +1276,7 @@ mod tests {
         rows: ClientStoreRows,
         closes: usize,
         requests: Vec<AgentRequestRow>,
+        turn_targets: Vec<gents_protocol::served_target::ServedTurn>,
     }
 
     impl Page {
@@ -1477,6 +1506,7 @@ mod tests {
                 covered: Default::default(),
                 requests: self.requests,
                 result_messages: Vec::new(),
+                turn_targets: self.turn_targets,
             };
             transcript(&page, compactions, "s1", edits)
         }
@@ -1528,6 +1558,70 @@ mod tests {
             .lines
             .iter()
             .all(|shown| !shown.text.contains("worked for")));
+    }
+
+    #[test]
+    fn a_switched_turn_shows_one_notice_and_an_unchanged_turn_shows_only_its_target() {
+        let mut switched = Page::default();
+        switched.text(0, MessageRole::User, "hello");
+        switched.text(1, MessageRole::Assistant, "hi");
+        switched.claimed("2026-11-26T12:00:00Z", Some("2026-11-26T12:00:01Z"));
+        switched
+            .turn_targets
+            .push(gents_protocol::served_target::ServedTurn {
+                request_id: "r1".into(),
+                backend_id: "opencode-go".into(),
+                model_name: "kimi-k3.1-pro".into(),
+                switched_from: Some(gents_protocol::served_target::ServedTarget {
+                    backend_id: "zai-glm".into(),
+                    model_name: "glm-5.3".into(),
+                }),
+                switch_reason: Some(gents_protocol::served_target::SwitchReason {
+                    kind: gents_protocol::served_target::SwitchReasonKind::UsageLimit,
+                    backend_id: "zai-glm".into(),
+                    resets_at: Some("2026-12-18T18:00:00Z".into()),
+                }),
+                notice: Some(
+                    "Switched to opencode-go / kimi-k3.1-pro: zai-glm usage limit, resets 18:00."
+                        .into(),
+                ),
+            });
+        let read = switched.read(&[], &Edits::new());
+        let notices: Vec<_> = read
+            .lines
+            .iter()
+            .filter(|line| line.text.starts_with("Switched to"))
+            .collect();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(
+            notices[0].text,
+            "Switched to opencode-go / kimi-k3.1-pro: zai-glm usage limit, resets 18:00."
+        );
+        assert!(read.lines.iter().all(|line| !line.text.starts_with("via ")));
+
+        let mut unchanged = Page::default();
+        unchanged.text(0, MessageRole::User, "hello");
+        unchanged.text(1, MessageRole::Assistant, "hi");
+        unchanged.claimed("2026-11-26T12:00:00Z", Some("2026-11-26T12:00:01Z"));
+        unchanged
+            .turn_targets
+            .push(gents_protocol::served_target::ServedTurn {
+                request_id: "r1".into(),
+                backend_id: "opencode-go".into(),
+                model_name: "kimi-k3.1-pro".into(),
+                switched_from: None,
+                switch_reason: None,
+                notice: None,
+            });
+        let read = unchanged.read(&[], &Edits::new());
+        assert!(read
+            .lines
+            .iter()
+            .any(|line| line.text == "via opencode-go / kimi-k3.1-pro"));
+        assert!(read
+            .lines
+            .iter()
+            .all(|line| !line.text.starts_with("Switched to")));
     }
 
     #[test]

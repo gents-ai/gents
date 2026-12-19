@@ -21,6 +21,11 @@ model_name: string,
  */
 reasoning_effort?: ReasoningEffort | null, service_tier?: ServiceTier | null, replay_plaintext_reasoning?: boolean | null,
 /**
+ * Render a notice when consecutive served targets differ; unset means
+ * true. The call rows keep their backend and model either way.
+ */
+notify_on_switch?: boolean | null,
+/**
  * Model-specific context budget override; resolution uses the selected
  * model's capabilities.
  */

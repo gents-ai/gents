@@ -175,6 +175,7 @@ async fn a_claimed_request_records_the_settings_its_dispatch_bound() {
 async fn profile_model_line_changes_on_the_next_request_in_the_same_session() {
     use gents_inference::test_support::scripted_backend::{ScriptedBackend, StreamScript};
     use gents_protocol::node_readiness::{decode_node_readiness_snapshot, NodeReadinessRow};
+    use gents_protocol::operations::session::SessionRef;
     use gents_store::test_support::rows_when;
 
     let db = trial_store("profile-model-line").await;
@@ -212,6 +213,18 @@ async fn profile_model_line_changes_on_the_next_request_in_the_same_session() {
     assert!(!first[0]["messages"]
         .to_string()
         .contains("Your profile's model:"));
+    let before_switch = gents_session::operations::session::get(
+        &turn.client,
+        &SessionRef {
+            node_did: turn.node_did.clone(),
+            session_id: session.to_owned(),
+            requester_did: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(before_switch.turn_targets.len(), 1);
+    assert!(before_switch.turn_targets[0].notice.is_none());
     let generation = request_row(&turn, "profile-first").await["executed_runtime_generation"]
         .as_u64()
         .unwrap();
@@ -303,6 +316,39 @@ async fn profile_model_line_changes_on_the_next_request_in_the_same_session() {
         system(&first[0]),
         system(&second[0]),
         "profile changes preserve the stable preamble"
+    );
+    let after_switch = gents_session::operations::session::get(
+        &turn.client,
+        &SessionRef {
+            node_did: turn.node_did.clone(),
+            session_id: session.to_owned(),
+            requester_did: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(after_switch.turn_targets.len(), 2);
+    assert_eq!(after_switch.turn_targets[0].backend_id, BACKEND_ID);
+    assert_eq!(after_switch.turn_targets[0].model_name, MODEL);
+    assert_eq!(
+        after_switch.turn_targets[1].backend_id,
+        "profile-next-backend"
+    );
+    assert_eq!(after_switch.turn_targets[1].model_name, next_model);
+    let expected_notice = format!(
+        "Switched to profile-next-backend / {next_model} from {BACKEND_ID} / {MODEL}: configured target changed."
+    );
+    assert_eq!(
+        after_switch.turn_targets[1].notice.as_deref(),
+        Some(expected_notice.as_str())
+    );
+    assert_eq!(
+        after_switch
+            .turn_targets
+            .iter()
+            .filter(|target| target.notice.is_some())
+            .count(),
+        1
     );
     runtime.shutdown().await;
 }
