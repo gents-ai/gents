@@ -6,6 +6,9 @@ use rand::RngExt;
 use crate::error::{ClassifiedFailure, ContextOverflow, InferenceError};
 use crate::provider_limit::{ProviderLimit, UsageLimit, LONG_RATE_LIMIT_WAIT};
 
+pub const EMPTY_OUTPUT_LIMIT_REASON: &str =
+    "completion reached its output limit before producing visible output";
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CompletionRetryProfileFields {
     pub retry_max_transport: Option<i64>,
@@ -35,6 +38,8 @@ pub enum FailureClass {
     Transport,
     EmptySample,
     EmptyWithoutFinish,
+    /// The provider ended at its output limit before producing visible output.
+    OutputLimit,
     ParseBadRequest,
     ReasoningRejected,
     ContextOverflow,
@@ -72,6 +77,7 @@ pub fn capture_failure_origin(
 pub enum EmptyCompletionKind {
     WithoutFinishMetadata,
     WithStopFinish,
+    AtOutputLimit,
 }
 
 /// Lean `CompletionRetry.EmptyTerminalDisposition`.
@@ -79,6 +85,7 @@ pub enum EmptyCompletionKind {
 pub enum EmptyTerminalDisposition {
     BackendUnavailable,
     NoVisibleOutput,
+    OutputLimit,
 }
 
 impl EmptyCompletionKind {
@@ -87,6 +94,7 @@ impl EmptyCompletionKind {
         match self {
             Self::WithoutFinishMetadata => FailureClass::EmptyWithoutFinish,
             Self::WithStopFinish => FailureClass::EmptySample,
+            Self::AtOutputLimit => FailureClass::OutputLimit,
         }
     }
 
@@ -95,6 +103,7 @@ impl EmptyCompletionKind {
         match self {
             Self::WithoutFinishMetadata => EmptyTerminalDisposition::BackendUnavailable,
             Self::WithStopFinish => EmptyTerminalDisposition::NoVisibleOutput,
+            Self::AtOutputLimit => EmptyTerminalDisposition::OutputLimit,
         }
     }
 }
@@ -306,6 +315,7 @@ pub enum PreStreamDirective {
 pub enum MidStreamDirective {
     RetractAndResample { delay: Duration },
     CloseAndContinue { delay: Duration },
+    GuideAndContinue { reason: String },
     Fail { reason: String },
 }
 
@@ -486,6 +496,9 @@ impl CompletionRetryState {
                     reason: "empty completion retry budget exhausted".to_string(),
                 }
             }
+            FailureClass::OutputLimit => PreStreamDirective::Fail {
+                reason: EMPTY_OUTPUT_LIMIT_REASON.to_string(),
+            },
             FailureClass::ParseBadRequest => {
                 let is_fresh = self.last_parse_error.as_deref() != Some(error_text);
                 let resample_budget_spent = self.resample_used >= self.policy.max_resample;
@@ -570,6 +583,25 @@ impl CompletionRetryState {
                 self.empty_used += 1;
                 self.empty_total = self.empty_total.saturating_add(1);
                 MidStreamDirective::RetractAndResample { delay }
+            }
+            FailureClass::OutputLimit => {
+                if self.empty_used >= self.policy.max_empty_resample {
+                    return MidStreamDirective::Fail {
+                        reason: format!(
+                            "{EMPTY_OUTPUT_LIMIT_REASON}; write large files in parts or shorten reasoning"
+                        ),
+                    };
+                }
+                if exceeds_deadline(now, Duration::ZERO, deadline) {
+                    return MidStreamDirective::Fail {
+                        reason: deadline_reason(Duration::ZERO, deadline),
+                    };
+                }
+                self.empty_used += 1;
+                self.empty_total = self.empty_total.saturating_add(1);
+                MidStreamDirective::GuideAndContinue {
+                    reason: EMPTY_OUTPUT_LIMIT_REASON.to_string(),
+                }
             }
             FailureClass::Transport
             | FailureClass::ParseBadRequest

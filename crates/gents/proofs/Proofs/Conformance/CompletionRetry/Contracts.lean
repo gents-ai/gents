@@ -62,6 +62,10 @@ private def emptyWithoutFinish : Step :=
   { entry := .noVisibleOutput, failure := EmptyCompletionKind.withoutFinishMetadata.failureClass,
     error := "", effects := false }
 
+private def emptyAtOutputLimit : Step :=
+  { entry := .noVisibleOutput, failure := EmptyCompletionKind.atOutputLimit.failureClass,
+    error := "", effects := false }
+
 private def repairIssued : Step :=
   { entry := .repairIssued, failure := .transport, error := "", effects := false }
 
@@ -172,6 +176,8 @@ def noVisibleOutputTraces : List Trace :=
       [emptyWithoutFinish, emptyWithoutFinish]
   , trace "empty_without_finish_independent_of_explicit_stop_budget" interactive
       [emptyWithoutFinish, empty, emptyWithoutFinish]
+  , trace "output_limit_guides_once_then_exhausts" interactive
+      [emptyAtOutputLimit, emptyAtOutputLimit]
   ]
 
 structure EmptyBackoffInput where

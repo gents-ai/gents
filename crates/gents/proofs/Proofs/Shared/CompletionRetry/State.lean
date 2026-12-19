@@ -14,6 +14,10 @@ inductive FailureClass
   growing backoff bounded to the request deadline rather than a small fixed
   retry count. -/
   | emptyWithoutFinish
+  /-- A provider response ended at the model's output limit before producing
+  visible output. The next turn gets a model-facing instruction instead of
+  retrying the same request unchanged. -/
+  | outputLimit
   | parseBadRequest
   /-- The provider rejected replayed reasoning: a Claude thinking signature
   that no longer binds its prefix or cannot be verified, or Responses
@@ -66,10 +70,12 @@ def captureFailureOrigin : RenderedCapture.CaptureFailureKind → FailureOrigin
 `withoutFinishMetadata` means the stream carried no explicit stop/finish reason
 on the wire (transient provider overload or silent truncation);
 `withStopFinish` means the provider explicitly reported a normal stop
-(`stop`, `end_turn`, `response.completed`) with empty content. -/
+(`stop`, `end_turn`, `response.completed`) with empty content;
+`atOutputLimit` means the provider ended at its output limit. -/
 inductive EmptyCompletionKind where
   | withoutFinishMetadata
   | withStopFinish
+  | atOutputLimit
   deriving DecidableEq, Repr
 
 /-- Retry lane for an empty completion: missing finish metadata routes through
@@ -78,6 +84,7 @@ the empty-sample resample lane. -/
 def EmptyCompletionKind.failureClass : EmptyCompletionKind → FailureClass
   | .withoutFinishMetadata => .emptyWithoutFinish
   | .withStopFinish => .emptySample
+  | .atOutputLimit => .outputLimit
 
 /-- Terminal disposition when retries for an empty completion are exhausted:
 missing finish metadata ends as transient backend unavailability rather than
@@ -85,11 +92,13 @@ permanent `NoVisibleOutput`. -/
 inductive EmptyTerminalDisposition where
   | backendUnavailable
   | noVisibleOutput
+  | outputLimit
   deriving DecidableEq, Repr
 
 def EmptyCompletionKind.terminalDisposition : EmptyCompletionKind → EmptyTerminalDisposition
   | .withoutFinishMetadata => .backendUnavailable
   | .withStopFinish => .noVisibleOutput
+  | .atOutputLimit => .outputLimit
 
 structure Budget where
   transportRetries : Nat
@@ -122,6 +131,9 @@ inductive Phase
   | compacting
   | accepted (header : Nat)
   | acceptedToolFailed (header : Nat)
+  /-- The output-limit instruction is being sent to the model for the next
+  provider turn; the same completion cannot be retried unchanged again. -/
+  | guiding
   | exhausted
   | failedPermanent
   deriving DecidableEq, Repr

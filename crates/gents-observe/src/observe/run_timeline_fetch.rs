@@ -509,11 +509,12 @@ pub mod validation;
 mod validation;
 
 use context_loaders::load_timeline_session;
+pub use event_loaders::load_timeline_inference_calls_for_requests;
 use event_loaders::{
-    load_timeline_compactions_for_requests, load_timeline_inference_calls_for_requests,
-    load_timeline_provider_context_reductions_for_requests, load_timeline_rendered_request_refs,
-    load_timeline_rendered_requests_for_request, load_timeline_rendered_requests_for_requests,
-    load_timeline_tool_observations_for_requests, resolve_timeline_messages_for_requests,
+    load_timeline_compactions_for_requests, load_timeline_provider_context_reductions_for_requests,
+    load_timeline_rendered_request_refs, load_timeline_rendered_requests_for_request,
+    load_timeline_rendered_requests_for_requests, load_timeline_tool_observations_for_requests,
+    resolve_timeline_messages_for_requests,
 };
 use goal_history::load_timeline_goal_versions_for_session;
 use query_helpers::load_rows;
