@@ -42,14 +42,6 @@ export type {
 } from "./contract";
 export { useQuery, useWrite } from "./data-hooks";
 export type { QueryState, UseQueryOptions } from "./data-hooks";
-export { useEvalCatalog, useEvalRun } from "./eval-hooks";
-export type {
-  EvalCatalogState,
-  EvalRunState,
-  EvalStreamStatus,
-  UseEvalCatalogOptions,
-  UseEvalRunOptions,
-} from "./eval-hooks";
 export type { Route } from "@/lib/router";
 
 /* the app's own primitives */

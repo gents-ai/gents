@@ -13,6 +13,63 @@ import type {
 
 const READY = { state: "ready" as const };
 
+/** Mirrors `crates/gents/src/eval/outcome.rs::EvidenceClass`. */
+export type EvalEvidenceClass = "pass" | "fail" | "not_evidence" | "unknown";
+
+/** Shared outcome classifier matching `gents::eval::outcome::classify`
+    (plus `SlotClass` wire labels from `EvalReport`). */
+export function classifyVerdictOutcome(
+  kind: string | null | undefined,
+  providerReason?: string | null,
+): EvalEvidenceClass {
+  switch (kind) {
+    case "passed":
+    case "pass":
+      return "pass";
+    case "model_acceptance":
+    case "deadline":
+    case "tool":
+    case "runtime":
+    case "skipped_prerequisite":
+    case "fail":
+      return "fail";
+    case "provider":
+      if (providerReason === "rejected") return "fail";
+      if (providerReason === "unavailable") return "not_evidence";
+      return "unknown";
+    case "infrastructure":
+    case "not_evidence":
+      return "not_evidence";
+    case "inconclusive":
+    case "grader":
+    case "unknown":
+    default:
+      return "unknown";
+  }
+}
+
+export interface LiveStageCheckSummary {
+  check: string;
+  kind?: string | null;
+  provider_reason?: string | null;
+  score_bp?: number | null;
+  detail?: string | null;
+  feedback?: string | null;
+}
+
+export interface LiveStageSummary {
+  terminal_state?: string | null;
+  failure_detail?: string | null;
+  checks?: LiveStageCheckSummary[];
+}
+
+export interface LiveGoalEntry {
+  collection: string;
+  capture?: string | null;
+  min: number;
+  max?: number | null;
+}
+
 export interface LiveTrialSlot {
   cell_id: string;
   case_id: string;
@@ -35,18 +92,17 @@ export interface LiveTrialSlot {
       state?: string | null;
       result?: string | null;
     } | null;
+    stages?: Record<string, LiveStageSummary>;
+    documents?: Record<string, number>;
+    captures?: Record<string, number>;
+    schemas?: string[];
   } | null;
-  goal?: Array<{
-    stage_id?: string;
-    goal_id?: string;
-    state?: string;
-    summary?: string;
-  }>;
+  goal?: LiveGoalEntry[];
 }
 
 export interface EvalStageStep {
   stageId: string;
-  status: "pending" | "running" | "passed" | "failed";
+  status: "pending" | "running" | "passed" | "failed" | "ungraded";
   passedChecks: number;
   failedChecks: number;
   totalChecks: number;
@@ -54,6 +110,7 @@ export interface EvalStageStep {
 
 export interface EvalRunMeta {
   definitionId: string | null;
+  definitionChanged: boolean;
   cellLabel: string | null;
   slotClass: string | null;
   scoreBp: number | null;
@@ -80,7 +137,7 @@ function stringifyCompact(value: unknown): string | null {
   }
 }
 
-/** Extracts definition id, cell label, settled slot status, and live in-flight
+/** Extracts canonical definition metadata, settled slot status, and live in-flight
     slot from an `EvalRunDetailResponse` for a specific trial. */
 export function extractRunMetaForTrial(
   runDetail: EvalRunDetailResponse | null,
@@ -91,6 +148,7 @@ export function extractRunMetaForTrial(
   },
 ): EvalRunMeta {
   let definitionId: string | null = null;
+  let definitionChanged = false;
   let cellLabel: string | null = null;
   let slotClass: string | null = null;
   let scoreBp: number | null = null;
@@ -98,14 +156,22 @@ export function extractRunMetaForTrial(
 
   const view = asRecord(runDetail?.view);
   const report = asRecord(view?.report) ?? view;
+  const runSummary = asRecord(report?.run);
+  const runDef = asRecord(runSummary?.definition);
   const origin = asRecord(report?.origin);
-  const def = asRecord(origin?.definition);
+  const originDef = asRecord(origin?.definition);
   definitionId =
-    asString(def?.definition_id) ??
+    asString(runDef?.definition_id) ??
+    asString(originDef?.definition_id) ??
     asString(report?.definition_id) ??
     asString(view?.definition_id);
+  definitionChanged = report?.definition_changed === true;
 
   const cells = Array.isArray(report?.cells) ? report.cells : [];
+
+  // Pass 1: exact `latest.trial_id` match across all cells and slots so an
+  // earlier `planned` slot can never mask a completed repetition.
+  let matchedExact = false;
   for (const rawCell of cells) {
     const cell = asRecord(rawCell);
     if (!cell) continue;
@@ -116,24 +182,54 @@ export function extractRunMetaForTrial(
       const slot = asRecord(rawSlot);
       if (!slot) continue;
       const latest = asRecord(slot.latest);
-      const latestTrialId = asString(latest?.trial_id);
-      const slotCaseId = asString(slot.case_id);
-      const matchesByTrial = latestTrialId === trial.trialId;
-      const matchesByCellCase =
-        !latestTrialId &&
-        trial.caseId != null &&
-        slotCaseId === trial.caseId &&
-        (trial.cellId == null || cellId === trial.cellId);
-      if (matchesByTrial || matchesByCellCase) {
+      if (asString(latest?.trial_id) === trial.trialId) {
         cellLabel = label;
         slotClass = asString(slot.class);
         scoreBp = typeof slot.score_bp === "number" ? slot.score_bp : null;
+        matchedExact = true;
         break;
       }
     }
-    if (cellLabel) break;
-    if (trial.cellId && cellId === trial.cellId) {
-      cellLabel = label;
+    if (matchedExact) break;
+  }
+
+  // Pass 2: if no settled attempt carries `trialId` yet, resolve cell label and
+  // a single unambiguous slot by `(cellId, caseId)`.
+  if (!matchedExact) {
+    let candidate: {
+      label: string | null;
+      slotClass: string | null;
+      scoreBp: number | null;
+    } | null = null;
+    let candidateCount = 0;
+    for (const rawCell of cells) {
+      const cell = asRecord(rawCell);
+      if (!cell) continue;
+      const cellId = asString(cell.cell_id);
+      const label = asString(cell.label) ?? cellId;
+      if (trial.cellId && cellId === trial.cellId && !cellLabel) {
+        cellLabel = label;
+      }
+      if (!trial.caseId) continue;
+      if (trial.cellId && cellId !== trial.cellId) continue;
+      const slots = Array.isArray(cell.slots) ? cell.slots : [];
+      for (const rawSlot of slots) {
+        const slot = asRecord(rawSlot);
+        if (!slot || asString(slot.case_id) !== trial.caseId) continue;
+        const latest = asRecord(slot.latest);
+        if (asString(latest?.trial_id)) continue;
+        candidateCount += 1;
+        candidate = {
+          label,
+          slotClass: asString(slot.class),
+          scoreBp: typeof slot.score_bp === "number" ? slot.score_bp : null,
+        };
+      }
+    }
+    if (candidateCount === 1 && candidate) {
+      cellLabel = candidate.label;
+      slotClass = candidate.slotClass;
+      scoreBp = candidate.scoreBp;
     }
   }
 
@@ -147,56 +243,111 @@ export function extractRunMetaForTrial(
     if (slot) liveSlot = slot;
   }
 
-  return { definitionId, cellLabel, slotClass, scoreBp, liveSlot };
+  return { definitionId, definitionChanged, cellLabel, slotClass, scoreBp, liveSlot };
 }
 
-/** Builds ordered stage stepper pills from the case definition, live progress,
-    and settled verdicts. */
+/** Projects per-stage check summaries recorded in `Progress.slots[trialId].live.stages`
+    into `EvalTrialVerdictWire[]` so live check verdicts render before trial completion. */
+export function extractLiveVerdicts(
+  liveSlot: LiveTrialSlot | null,
+): EvalTrialVerdictWire[] {
+  const stages = liveSlot?.live?.stages;
+  if (!stages) return [];
+  const out: EvalTrialVerdictWire[] = [];
+  for (const [stageId, rawStage] of Object.entries(stages)) {
+    const stage = asRecord(rawStage);
+    const checks = Array.isArray(stage?.checks) ? stage.checks : [];
+    for (let i = 0; i < checks.length; i += 1) {
+      const c = asRecord(checks[i]);
+      if (!c) continue;
+      const checkName = asString(c.check);
+      if (!checkName) continue;
+      out.push({
+        verdict_id: `live:${stageId}:${i}:${checkName}`,
+        stage_id: stageId,
+        check: checkName,
+        tier: "live",
+        weight: 1,
+        kind: asString(c.kind) ?? "unknown",
+        score_bp: typeof c.score_bp === "number" ? c.score_bp : null,
+        detail: asString(c.detail) ?? asString(c.feedback),
+        provider_reason: asString(c.provider_reason),
+      });
+    }
+  }
+  return out;
+}
+
+/** Builds ordered stage stepper pills from the case definition, live stage
+    summaries, and settled verdicts. Never assumes prior stages passed. */
 export function buildStageSteps(
   caseDetail: EvalCaseDetailResponse | null,
   verdicts: readonly EvalTrialVerdictWire[],
   activeStageId: string | null,
   isRunning: boolean,
+  liveStages?: Record<string, LiveStageSummary> | null,
 ): EvalStageStep[] {
   const orderedIds: string[] = [];
   const seen = new Set<string>();
-  for (const stage of caseDetail?.stages ?? []) {
-    if (!seen.has(stage.stage_id)) {
-      seen.add(stage.stage_id);
-      orderedIds.push(stage.stage_id);
+  const addId = (id: string) => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      orderedIds.push(id);
     }
-  }
-  for (const verdict of verdicts) {
-    if (!seen.has(verdict.stage_id)) {
-      seen.add(verdict.stage_id);
-      orderedIds.push(verdict.stage_id);
-    }
-  }
-  if (activeStageId && !seen.has(activeStageId)) {
-    orderedIds.push(activeStageId);
-  }
+  };
+  for (const stage of caseDetail?.stages ?? []) addId(stage.stage_id);
+  for (const verdict of verdicts) addId(verdict.stage_id);
+  for (const stageId of Object.keys(liveStages ?? {})) addId(stageId);
+  if (activeStageId) addId(activeStageId);
+
   const activeIdx = activeStageId ? orderedIds.indexOf(activeStageId) : -1;
 
   return orderedIds.map((stageId, index) => {
     const stageVerdicts = verdicts.filter((v) => v.stage_id === stageId);
-    const passedChecks = stageVerdicts.filter((v) => v.kind === "pass").length;
-    const failedChecks = stageVerdicts.filter(
-      (v) => v.kind === "fail" || v.kind === "error" || v.kind === "not_evidence",
-    ).length;
+    const liveStage = liveStages ? asRecord(liveStages[stageId]) : null;
+    const liveChecks = Array.isArray(liveStage?.checks) ? liveStage.checks : [];
+    const liveFailed = Boolean(asString(liveStage?.failure_detail));
+
+    const effectiveChecks: Array<{
+      kind: string | null;
+      providerReason: string | null;
+    }> =
+      stageVerdicts.length > 0
+        ? stageVerdicts.map((v) => ({
+            kind: v.kind,
+            providerReason: v.provider_reason ?? null,
+          }))
+        : liveChecks.map((c) => {
+            const rec = asRecord(c);
+            return {
+              kind: asString(rec?.kind),
+              providerReason: asString(rec?.provider_reason),
+            };
+          });
+
+    let passedChecks = 0;
+    let failedChecks = 0;
+    for (const check of effectiveChecks) {
+      const cls = classifyVerdictOutcome(check.kind, check.providerReason);
+      if (cls === "pass") passedChecks += 1;
+      else if (cls === "fail") failedChecks += 1;
+    }
+
     const caseStage = caseDetail?.stages.find((s) => s.stage_id === stageId);
-    const totalChecks = Math.max(stageVerdicts.length, caseStage?.checks.length ?? 0);
+    const totalChecks = Math.max(effectiveChecks.length, caseStage?.checks.length ?? 0);
 
     let status: EvalStageStep["status"] = "pending";
     if (isRunning && activeStageId === stageId) {
       status = "running";
-    } else if (failedChecks > 0) {
+    } else if (failedChecks > 0 || liveFailed) {
       status = "failed";
-    } else if (passedChecks > 0 && passedChecks >= totalChecks) {
-      status = "passed";
-    } else if (isRunning && activeIdx > index) {
-      status = "passed";
-    } else if (!isRunning && stageVerdicts.length > 0) {
-      status = failedChecks > 0 ? "failed" : "passed";
+    } else if (effectiveChecks.length > 0) {
+      status =
+        passedChecks === effectiveChecks.length && passedChecks >= totalChecks
+          ? "passed"
+          : "ungraded";
+    } else if (liveStage !== null || (isRunning && activeIdx > index)) {
+      status = "ungraded";
     }
 
     return {
@@ -242,6 +393,7 @@ function extractTextFromContent(content: unknown): {
       type === "text" ||
       type === "input_text" ||
       type === "output_text" ||
+      type === "summary_text" ||
       (!type && typeof block.text === "string")
     ) {
       const value = asString(block.text);
@@ -279,6 +431,26 @@ function extractTextFromContent(content: unknown): {
   return { text, reasoning, toolUses, toolResults };
 }
 
+function extractResponsesReasoning(msg: Record<string, unknown>): string | null {
+  if (Array.isArray(msg.summary)) {
+    const parts = msg.summary
+      .map((entry) =>
+        typeof entry === "string"
+          ? entry
+          : (asString(asRecord(entry)?.text) ?? stringifyCompact(entry) ?? ""),
+      )
+      .filter(Boolean);
+    if (parts.length > 0) return parts.join("\n\n").trim();
+  }
+  const direct = asString(msg.text) ?? asString(msg.thinking);
+  if (direct) return direct;
+  if (msg.content !== undefined) {
+    const extracted = extractTextFromContent(msg.content);
+    return extracted.reasoning || extracted.text || null;
+  }
+  return null;
+}
+
 function toolCallView(
   key: string,
   name: string,
@@ -300,6 +472,27 @@ function toolCallView(
     },
     reconstruction: READY,
   };
+}
+
+function messageFingerprint(raw: unknown): string {
+  try {
+    return JSON.stringify(raw);
+  } catch {
+    return String(raw);
+  }
+}
+
+function isVerifiedPrefix(
+  prefix: readonly unknown[],
+  full: readonly unknown[],
+): boolean {
+  if (prefix.length === 0 || prefix.length > full.length) return false;
+  for (let i = 0; i < prefix.length; i += 1) {
+    if (messageFingerprint(prefix[i]) !== messageFingerprint(full[i])) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function appendConversationMessages(
@@ -326,8 +519,23 @@ function appendConversationMessages(
     const msg = asRecord(messages[i]);
     if (!msg) continue;
 
-    // OpenAI Responses API item shape (`type: "message" | "function_call" | "function_call_output" | "reasoning"`)
     const itemType = asString(msg.type);
+    if (itemType === "reasoning") {
+      const reasoning = extractResponsesReasoning(msg);
+      if (reasoning) {
+        items.push({
+          kind: "assistantMessage",
+          itemKey: `${prefix}:reasoning:${i}`,
+          requestId: null,
+          sequence: seq++,
+          content: null,
+          reasoning,
+          timestamp,
+          reconstruction: READY,
+        });
+      }
+      continue;
+    }
     if (itemType === "function_call") {
       const name = asString(msg.name) ?? "tool";
       const callId = asString(msg.call_id) ?? asString(msg.id) ?? `${prefix}:fc:${i}`;
@@ -401,7 +609,6 @@ function appendConversationMessages(
     const extracted = extractTextFromContent(msg.content);
 
     if (role === "user") {
-      // Claude encodes tool_result blocks inside user messages; attach to prior toolGroup first.
       for (const res of extracted.toolResults) {
         attachResult(res.callId, res.output, res.failed);
       }
@@ -486,6 +693,33 @@ function appendConversationMessages(
   return seq;
 }
 
+function formatGoalProgressLines(liveSlot: LiveTrialSlot | null): string {
+  const goal = liveSlot?.goal;
+  const live = liveSlot?.live;
+  if (!Array.isArray(goal) || goal.length === 0 || !live) return "";
+  const lines: string[] = [];
+  for (const entry of goal) {
+    if (!entry || typeof entry.collection !== "string" || typeof entry.min !== "number")
+      continue;
+    let observed: number | undefined;
+    if (entry.capture) {
+      observed = live.captures?.[entry.capture];
+    } else if (entry.collection === "schemas") {
+      observed = Array.isArray(live.schemas) ? live.schemas.length : undefined;
+    } else {
+      observed = live.documents?.[entry.collection];
+    }
+    const observedText = typeof observed === "number" ? String(observed) : "?";
+    const expectedText =
+      typeof entry.max === "number" ? `${entry.min}..${entry.max}` : String(entry.min);
+    const target = entry.capture
+      ? `${entry.collection} (${entry.capture})`
+      : entry.collection;
+    lines.push(`- ${target}: ${observedText}/${expectedText}`);
+  }
+  return lines.join("\n");
+}
+
 /** Converts an eval trial's completed retained transcript (or live SSE progress
     while running) into `RenderedTimelineItem[]` for Desktop's existing
     `TranscriptPanel`. */
@@ -504,7 +738,7 @@ export function projectEvalTrialTimeline(params: {
 
   if (stages.length > 0) {
     let prevSessionId: string | null = null;
-    let prevSessionMessageCount = 0;
+    let prevSessionMessages: unknown[] = [];
 
     for (let s = 0; s < stages.length; s += 1) {
       const stage = asRecord(stages[s]);
@@ -520,14 +754,19 @@ export function projectEvalTrialTimeline(params: {
         : Array.isArray(req?.input)
           ? req.input
           : [];
+      const context = asRecord(stage.context);
+      const reduced = context?.final_call_reduced === true;
       const sameSession =
         sessionId !== null && prevSessionId !== null && sessionId === prevSessionId;
-      const conversation =
-        sameSession &&
-        prevSessionMessageCount > 0 &&
-        fullConversation.length > prevSessionMessageCount
-          ? fullConversation.slice(prevSessionMessageCount)
-          : fullConversation;
+
+      let conversation = fullConversation;
+      if (sameSession && !reduced && prevSessionMessages.length > 0) {
+        if (isVerifiedPrefix(prevSessionMessages, fullConversation)) {
+          conversation = fullConversation.slice(prevSessionMessages.length);
+        } else if (isVerifiedPrefix(fullConversation, prevSessionMessages)) {
+          conversation = [];
+        }
+      }
 
       const beforeCount = items.length;
       if (conversation.length > 0) {
@@ -555,10 +794,10 @@ export function projectEvalTrialTimeline(params: {
       }
 
       const finalOutput = asRecord(stage.final_output) ?? asRecord(lastCall?.output);
-      let finalWireCount = 0;
+      let finalWire: unknown[] = [];
       if (finalOutput) {
         const wire = Array.isArray(finalOutput.wire) ? finalOutput.wire : [];
-        finalWireCount = wire.length;
+        finalWire = wire;
         const beforeFinal = items.length;
         if (wire.length > 0) {
           seq = appendConversationMessages(
@@ -591,14 +830,12 @@ export function projectEvalTrialTimeline(params: {
 
       if (sessionId !== null) {
         prevSessionId = sessionId;
-        prevSessionMessageCount = fullConversation.length + finalWireCount;
+        prevSessionMessages = [...fullConversation, ...finalWire];
       } else {
         prevSessionId = null;
-        prevSessionMessageCount = 0;
+        prevSessionMessages = [];
       }
 
-      // Surface any recorded context compactions in the stage.
-      const context = asRecord(stage.context);
       const compactions = Array.isArray(context?.compactions)
         ? context.compactions
         : [];
@@ -624,7 +861,7 @@ export function projectEvalTrialTimeline(params: {
         });
       }
 
-      if (items.length === beforeCount) {
+      if (items.length === beforeCount && !sameSession) {
         const outputs = Array.isArray(stage.outputs) ? stage.outputs : [];
         for (let o = 0; o < outputs.length; o += 1) {
           const out = asRecord(outputs[o]);
@@ -715,12 +952,7 @@ export function projectEvalTrialTimeline(params: {
       }
       if (typeof live.elapsed_secs === "number")
         stats.push(`${live.elapsed_secs}s elapsed`);
-      const goalLines = (liveSlot?.goal ?? [])
-        .map(
-          (g) =>
-            `- ${g.stage_id ?? g.goal_id ?? "goal"}: ${g.state ?? "active"}${g.summary ? ` — ${g.summary}` : ""}`,
-        )
-        .join("\n");
+      const goalLines = formatGoalProgressLines(liveSlot);
       const summary = [stats.join(" · "), goalLines].filter(Boolean).join("\n\n");
       items.push({
         kind: "liveAssistant",

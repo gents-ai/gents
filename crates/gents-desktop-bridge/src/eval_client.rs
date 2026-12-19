@@ -4,6 +4,7 @@
 //! Every read, write, and trial execution stays on the connected node, signed
 //! with the User's native delegation bearer via `GraphqlEndpoint`.
 
+use std::future::Future;
 use std::time::Duration;
 
 use gents_protocol::operations::eval::{
@@ -20,10 +21,10 @@ use thiserror::Error;
 use ts_rs::TS;
 
 use crate::runtime_pack_watch::{
-    backoff_delay_ms, step as watch_step, WatchAcquireError, WatchEvent, WatchPhase, RETRY_BUDGET,
+    backoff_delay_ms, step as watch_step, take_raw_sse_event, FrameError, WatchAcquireError,
+    WatchEvent, WatchPhase, RETRY_BUDGET,
 };
 
-const MAX_SSE_EVENT_BYTES: usize = 8 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Slightly longer than `gents-host`'s 15s keep-alive interval so a healthy
@@ -114,6 +115,13 @@ pub enum EvalRunWatchEvent {
 }
 
 fn eval_url(endpoint: &GraphqlEndpoint, segments: &[&str]) -> Result<url::Url, EvalClientError> {
+    for segment in segments {
+        if segment.is_empty() || *segment == "." || *segment == ".." {
+            return Err(EvalClientError::Endpoint(format!(
+                "invalid eval path segment {segment:?}"
+            )));
+        }
+    }
     let mut url = url::Url::parse(endpoint.url())
         .map_err(|error| EvalClientError::Endpoint(error.to_string()))?;
     url.set_query(None);
@@ -131,9 +139,9 @@ fn eval_url(endpoint: &GraphqlEndpoint, segments: &[&str]) -> Result<url::Url, E
     Ok(url)
 }
 
-fn http_client(connect: Duration) -> Result<net::http::Client, EvalClientError> {
+pub(crate) fn build_http_client() -> Result<net::http::Client, EvalClientError> {
     gents_protocol::graphql::http_client_builder()
-        .and_then(|builder| builder.connect_timeout(connect).build())
+        .and_then(|builder| builder.connect_timeout(CONNECT_TIMEOUT).build())
         .map_err(EvalClientError::Http)
 }
 
@@ -165,12 +173,15 @@ where
     })
 }
 
-async fn send_get<T>(endpoint: &GraphqlEndpoint, segments: &[&str]) -> Result<T, EvalClientError>
+async fn send_get<T>(
+    client: &net::http::Client,
+    endpoint: &GraphqlEndpoint,
+    segments: &[&str],
+) -> Result<T, EvalClientError>
 where
     T: DeserializeOwned,
 {
     let url = eval_url(endpoint, segments)?;
-    let client = http_client(CONNECT_TIMEOUT)?;
     nuclei::time::timeout(REQUEST_TIMEOUT, async {
         let response = endpoint
             .send_resolving(|ep| ep.authorize(client.get(url.clone())))
@@ -183,6 +194,7 @@ where
 }
 
 async fn send_post<B, T>(
+    client: &net::http::Client,
     endpoint: &GraphqlEndpoint,
     segments: &[&str],
     body: &B,
@@ -192,7 +204,6 @@ where
     T: DeserializeOwned,
 {
     let url = eval_url(endpoint, segments)?;
-    let client = http_client(CONNECT_TIMEOUT)?;
     nuclei::time::timeout(REQUEST_TIMEOUT, async {
         let response = endpoint
             .send_resolving(|ep| ep.authorize(client.post(url.clone()).json(body)))
@@ -205,29 +216,38 @@ where
 }
 
 pub async fn fetch_catalog(
+    client: &net::http::Client,
     endpoint: &GraphqlEndpoint,
 ) -> Result<EvalCatalogResponse, EvalClientError> {
-    send_get(endpoint, &["catalog"]).await
+    send_get(client, endpoint, &["catalog"]).await
 }
 
 pub async fn fetch_case_detail(
+    client: &net::http::Client,
     endpoint: &GraphqlEndpoint,
     definition_id: &str,
     case_id: &str,
 ) -> Result<EvalCaseDetailResponse, EvalClientError> {
-    send_get(endpoint, &["definitions", definition_id, "cases", case_id]).await
+    send_get(
+        client,
+        endpoint,
+        &["definitions", definition_id, "cases", case_id],
+    )
+    .await
 }
 
 pub async fn launch_eval(
+    client: &net::http::Client,
     endpoint: &GraphqlEndpoint,
     request: &EvalLaunchRequest,
 ) -> Result<EvalLaunchReceipt, EvalClientError> {
     let mut sanitized = request.clone();
     sanitized.allow_host_bash = false;
-    send_post(endpoint, &["launch"], &sanitized).await
+    send_post(client, endpoint, &["launch"], &sanitized).await
 }
 
 pub async fn launch_eval_batch(
+    client: &net::http::Client,
     endpoint: &GraphqlEndpoint,
     request: &EvalBatchLaunchRequest,
 ) -> Result<EvalBatchLaunchReceipt, EvalClientError> {
@@ -235,35 +255,39 @@ pub async fn launch_eval_batch(
     for run in &mut sanitized.runs {
         run.allow_host_bash = false;
     }
-    send_post(endpoint, &["launch-batch"], &sanitized).await
+    send_post(client, endpoint, &["launch-batch"], &sanitized).await
 }
 
 pub async fn cancel_eval(
+    client: &net::http::Client,
     endpoint: &GraphqlEndpoint,
     request: &EvalCancelRequest,
 ) -> Result<EvalCancelReceipt, EvalClientError> {
-    send_post(endpoint, &["cancel"], request).await
+    send_post(client, endpoint, &["cancel"], request).await
 }
 
 pub async fn fetch_runs_list(
+    client: &net::http::Client,
     endpoint: &GraphqlEndpoint,
 ) -> Result<EvalRunsListResponse, EvalClientError> {
-    send_get(endpoint, &["runs"]).await
+    send_get(client, endpoint, &["runs"]).await
 }
 
 pub async fn fetch_run_detail(
+    client: &net::http::Client,
     endpoint: &GraphqlEndpoint,
     run_id: &str,
 ) -> Result<EvalRunDetailResponse, EvalClientError> {
-    send_get(endpoint, &["runs", run_id]).await
+    send_get(client, endpoint, &["runs", run_id]).await
 }
 
 pub async fn fetch_trial_detail(
+    client: &net::http::Client,
     endpoint: &GraphqlEndpoint,
     run_id: &str,
     trial_id: &str,
 ) -> Result<EvalTrialDetailResponse, EvalClientError> {
-    send_get(endpoint, &["runs", run_id, "trials", trial_id]).await
+    send_get(client, endpoint, &["runs", run_id, "trials", trial_id]).await
 }
 
 #[derive(Debug, PartialEq)]
@@ -276,81 +300,37 @@ pub(crate) enum EvalStreamFrame {
     Comment,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum EvalFrameError {
-    TooLarge,
-    NotUtf8,
-    Json,
-    Unexpected,
-}
-
 pub(crate) fn take_eval_event(
     buffer: &mut Vec<u8>,
     scanned: &mut usize,
-) -> Result<Option<EvalStreamFrame>, EvalFrameError> {
-    let from = scanned.saturating_sub(3).min(buffer.len());
-    let delimiter = [
-        buffer[from..]
-            .windows(2)
-            .position(|part| part == b"\n\n")
-            .map(|at| (from + at, 2)),
-        buffer[from..]
-            .windows(4)
-            .position(|part| part == b"\r\n\r\n")
-            .map(|at| (from + at, 4)),
-    ]
-    .into_iter()
-    .flatten()
-    .min_by_key(|(at, _)| *at);
-    let Some((end, width)) = delimiter else {
-        *scanned = buffer.len();
-        if buffer.len() > MAX_SSE_EVENT_BYTES {
-            return Err(EvalFrameError::TooLarge);
-        }
+) -> Result<Option<EvalStreamFrame>, FrameError> {
+    let Some(raw) = take_raw_sse_event(buffer, scanned)? else {
         return Ok(None);
     };
-    if end > MAX_SSE_EVENT_BYTES {
-        return Err(EvalFrameError::TooLarge);
-    }
-    *scanned = 0;
-    let bytes: Vec<_> = buffer.drain(..end + width).collect();
-    let text = std::str::from_utf8(&bytes[..end]).map_err(|_| EvalFrameError::NotUtf8)?;
-    let mut kind = None;
-    let mut data = Vec::new();
-    for line in text.lines() {
-        if line.starts_with(':') || line.is_empty() {
-            continue;
-        }
-        if let Some(value) = line.strip_prefix("event:") {
-            kind = Some(value.trim());
-        } else if let Some(value) = line.strip_prefix("data:") {
-            data.push(value.strip_prefix(' ').unwrap_or(value));
-        }
-    }
-    let Some(event_name) = kind else {
-        if data.is_empty() {
+    let Some(event_name) = raw.event.as_deref() else {
+        if raw.data.is_empty() {
             return Ok(Some(EvalStreamFrame::Comment));
         }
-        return Err(EvalFrameError::Unexpected);
+        return Err(FrameError::Unexpected);
     };
-    let joined = data.join("\n");
     match event_name {
-        "snapshot" => serde_json::from_str::<EvalRunDetailResponse>(&joined)
+        "snapshot" => serde_json::from_str::<EvalRunDetailResponse>(&raw.data)
             .map(|detail| Some(EvalStreamFrame::Snapshot(detail)))
-            .map_err(|_| EvalFrameError::Json),
+            .map_err(|_| FrameError::Json),
         "complete" => Ok(Some(EvalStreamFrame::Complete)),
         "timeout" | "expired" => Ok(Some(EvalStreamFrame::Reconnect)),
         "revoked" => Ok(Some(EvalStreamFrame::Revoked)),
         "error" => {
-            let body =
-                serde_json::from_str::<EvalErrorBody>(&joined).unwrap_or_else(|_| EvalErrorBody {
+            let body = serde_json::from_str::<EvalErrorBody>(&raw.data).unwrap_or_else(|_| {
+                EvalErrorBody {
                     code: "stream_error".to_owned(),
-                    error: if joined.is_empty() {
+                    error: if raw.data.is_empty() {
                         "eval run stream failed".to_owned()
                     } else {
-                        joined
+                        raw.data
                     },
-                });
+                }
+            });
             Ok(Some(EvalStreamFrame::ServerError(body)))
         }
         _ => Ok(Some(EvalStreamFrame::Comment)),
@@ -383,31 +363,43 @@ fn advance_watch_phase(phase: WatchPhase, saw_snapshot: bool, event: WatchEvent)
 }
 
 /// Streams `GET /eval/runs/{run_id}/stream` into `deliver` until the run
-/// completes, the watch is cancelled, or an unrecoverable error occurs.
-pub async fn watch_run_stream<A, D>(
+/// completes, the watch is cancelled, `revalidate` denies access, or an
+/// unrecoverable error occurs.
+pub async fn watch_run_stream<A, R, RFut, D>(
+    client: net::http::Client,
     mut acquire: A,
+    mut revalidate: R,
     run_id: &str,
     mut deliver: D,
     cancel: &CancellationToken,
 ) where
     A: FnMut() -> Result<GraphqlEndpoint, WatchAcquireError>,
+    R: FnMut() -> RFut,
+    RFut: Future<Output = Result<(), BridgeError>>,
     D: FnMut(EvalRunWatchEvent) -> bool,
 {
-    let Ok(client) = http_client(CONNECT_TIMEOUT) else {
-        let _ = deliver(EvalRunWatchEvent::Error {
-            code: Some("http_client".to_owned()),
-            message: "failed to construct HTTP client for eval stream".to_owned(),
-        });
-        return;
-    };
-
     let mut phase = WatchPhase::Starting { failures: 0 };
     loop {
         if cancel.is_cancelled() {
             return;
         }
+        if let Err(error) = revalidate().await {
+            let _ = deliver(EvalRunWatchEvent::Error {
+                code: Some("unauthorized".to_owned()),
+                message: error.message,
+            });
+            return;
+        }
         let attempt_started = Instant::now();
-        let outcome = connect_and_stream(&client, &mut acquire, run_id, &mut deliver, cancel).await;
+        let outcome = connect_and_stream(
+            &client,
+            &mut acquire,
+            &mut revalidate,
+            run_id,
+            &mut deliver,
+            cancel,
+        )
+        .await;
         match outcome {
             StreamOutcome::Complete => {
                 let _ = deliver(EvalRunWatchEvent::Complete);
@@ -462,15 +454,18 @@ pub async fn watch_run_stream<A, D>(
     }
 }
 
-async fn connect_and_stream<A, D>(
+async fn connect_and_stream<A, R, RFut, D>(
     client: &net::http::Client,
     acquire: &mut A,
+    revalidate: &mut R,
     run_id: &str,
     deliver: &mut D,
     cancel: &CancellationToken,
 ) -> StreamOutcome
 where
     A: FnMut() -> Result<GraphqlEndpoint, WatchAcquireError>,
+    R: FnMut() -> RFut,
+    RFut: Future<Output = Result<(), BridgeError>>,
     D: FnMut(EvalRunWatchEvent) -> bool,
 {
     if cancel.is_cancelled() {
@@ -562,6 +557,9 @@ where
                 Ok(None) => break,
                 Ok(Some(EvalStreamFrame::Comment)) => continue,
                 Ok(Some(EvalStreamFrame::Snapshot(detail))) => {
+                    if let Err(error) = revalidate().await {
+                        return StreamOutcome::Auth(error.message);
+                    }
                     saw_snapshot = true;
                     if !deliver(EvalRunWatchEvent::Snapshot { detail }) {
                         return StreamOutcome::Cancelled;
@@ -606,6 +604,18 @@ mod tests {
             url.as_str(),
             "http://127.0.0.1:9181/eval/definitions/suite%2Fa/cases/case%201"
         );
+    }
+
+    #[test]
+    fn eval_url_rejects_empty_and_dot_segments() {
+        let endpoint = GraphqlEndpoint::anonymous("http://127.0.0.1:9181/api/v0/graphql");
+        for bad in ["", ".", ".."] {
+            let err = eval_url(&endpoint, &["runs", bad]).unwrap_err();
+            assert!(
+                matches!(err, EvalClientError::Endpoint(_)),
+                "expected rejection for {bad:?}"
+            );
+        }
     }
 
     #[test]

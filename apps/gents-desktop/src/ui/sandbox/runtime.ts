@@ -208,7 +208,7 @@ export function createSandboxRuntime(
   const dataWatches = new Map<string, (event: UxDataWatchEvent) => void>();
   const dataWatchStops = new Map<string, () => void>();
   const evalWatches = new Map<string, (event: EvalRunWatchEvent) => void>();
-  const evalWatchStops = new Map<string, () => void>();
+  const evalWatchStops = new Map<string, (notifyHost?: boolean) => void>();
   const surfaces = new Map<string, SurfaceRender>();
   const surfaceOwner = new Map<string, string>();
   const eventListeners = new Map<
@@ -221,6 +221,27 @@ export function createSandboxRuntime(
     { resolve: (v: unknown) => void; reject: (e: Error) => void }
   >();
   let nextId = 1;
+  let gestureSeq = 0;
+  let activeGesture: number | undefined;
+  let clearGestureTimer: ReturnType<typeof setTimeout> | null = null;
+  if (doc) {
+    const markGesture = (event: Event) => {
+      if (!event.isTrusted) return;
+      activeGesture = ++gestureSeq;
+      if (clearGestureTimer !== null) clearTimeout(clearGestureTimer);
+      clearGestureTimer = setTimeout(() => {
+        activeGesture = undefined;
+        clearGestureTimer = null;
+      }, 0);
+    };
+    for (const type of ["pointerdown", "click", "keydown"] as const) {
+      doc.addEventListener(type, markGesture, true);
+      disposers.push(() => doc.removeEventListener(type, markGesture, true));
+    }
+    disposers.push(() => {
+      if (clearGestureTimer !== null) clearTimeout(clearGestureTimer);
+    });
+  }
   let shown: Shown[] = [];
   let root: Root | null = null;
   let renderScheduled = false;
@@ -233,7 +254,11 @@ export function createSandboxRuntime(
     new Promise((resolve, reject) => {
       const id = nextId++;
       pending.set(id, { resolve, reject });
-      port.post({ t: "call", id, verb, args });
+      port.post(
+        activeGesture !== undefined
+          ? { t: "call", id, verb, args, gesture: activeGesture }
+          : { t: "call", id, verb, args },
+      );
     });
 
   /* the callback handles minted while wiring one contribution, so a
@@ -552,22 +577,22 @@ export function createSandboxRuntime(
                 const watchId = `evalwatch${nextId++}`;
                 evalWatches.set(watchId, listener);
                 let stopped = false;
-                const stop = () => {
+                const stop = (notifyHost = true) => {
                   if (stopped) return;
                   stopped = true;
                   evalWatches.delete(watchId);
                   evalWatchStops.delete(watchId);
                   const index = disposers.indexOf(stop);
                   if (index !== -1) disposers.splice(index, 1);
-                  void rpc("eval.unstreamRun", watchId).catch(() => {});
+                  if (notifyHost) void rpc("eval.unstreamRun", watchId).catch(() => {});
                 };
                 evalWatchStops.set(watchId, stop);
                 disposers.push(stop);
                 try {
                   await rpc("eval.streamRun", watchId, runId);
-                  return stop;
+                  return () => stop(true);
                 } catch (error) {
-                  stop();
+                  stop(true);
                   throw error;
                 }
               },
@@ -580,7 +605,7 @@ export function createSandboxRuntime(
               openTrialTab: (trial: UxEvalOpenTrialTabRequest) =>
                 rpc("eval.openTrialTab", trial).then(() => undefined),
               openTrialTabs: (trials: UxEvalOpenTrialTabRequest[]) =>
-                rpc("eval.openTrialTabs", trials).then(() => undefined),
+                rpc("eval.openTrialTabs", trials) as Promise<{ opened: number }>,
             } satisfies UxEval,
           }
         : {}),
@@ -714,7 +739,7 @@ export function createSandboxRuntime(
       }
       case "eval-watch-closed": {
         const listener = evalWatches.get(message.id);
-        evalWatchStops.get(message.id)?.();
+        evalWatchStops.get(message.id)?.(false);
         if (listener && message.reason) {
           try {
             listener({ kind: "error", message: message.reason });

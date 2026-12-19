@@ -1076,12 +1076,13 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   /* opening a session returns to where the reader left it: at once when
      that row is drawn, else once the page around its message is read */
   const opening = useMemo(() => {
+    if (readOnly) return null;
     const place = sessionViews.placeOf(sessionKey);
     if (!place) return null;
     if (indexOf.has(place.key)) return place;
     return place.sequence !== null ? ("awaiting" as const) : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionKey, entries.length > 0]);
+  }, [readOnly, sessionKey, entries.length > 0]);
 
   /* the guesses, corrected by what this session's first rows measure */
   // eslint-disable-next-line react-hooks/exhaustive-deps -- another session learns afresh
@@ -1126,7 +1127,13 @@ export const TranscriptPanel = memo(function TranscriptPanel({
 
   const returning = useRef<string | null>(null);
   useEffect(() => {
-    if (!sessionKey || returning.current === sessionKey || entries.length === 0) return;
+    if (
+      readOnly ||
+      !sessionKey ||
+      returning.current === sessionKey ||
+      entries.length === 0
+    )
+      return;
     returning.current = sessionKey;
     /* a place asked for from elsewhere wins over where the reader left it */
     if (messagePlaces.request()?.sessionId === sessionKey) return;
@@ -1195,7 +1202,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   /* the reader's place, kept as they read; at the foot there is none */
   const { place } = list;
   useEffect(() => {
-    if (!scroller || !sessionKey) return;
+    if (readOnly || !scroller || !sessionKey) return;
     let timer = 0;
     const remember = () => {
       if (timer) return;
@@ -1214,7 +1221,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       scroller.removeEventListener("scroll", remember);
       window.clearTimeout(timer);
     };
-  }, [scroller, sessionKey, place, entries, indexOf, sequences]);
+  }, [readOnly, scroller, sessionKey, place, entries, indexOf, sequences]);
 
   /* sending, or going back to the foot, returns to the newest page */
   const { atBottom, toBottom, settle } = list;

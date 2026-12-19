@@ -144,7 +144,7 @@ export function usePanelCommands(route: Route, layout: ShellLayout) {
   /* "Open …" for each panel, from the panels themselves */
   useEffect(() => {
     const off = surfaces
-      .filter((s) => s.placements.includes("dock"))
+      .filter((s) => !s.ephemeral && s.placements.includes("dock"))
       .map((s) =>
         registerCommand({
           id: `panel.open.${s.id}`,

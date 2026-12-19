@@ -9,7 +9,12 @@
 import { createElement } from "react";
 import { toast } from "sonner";
 
-import type { UxContext, UxHost, UxNotificationKind } from "./plugin";
+import type {
+  UxContext,
+  UxEvalOpenTrialTabRequest,
+  UxHost,
+  UxNotificationKind,
+} from "./plugin";
 import { uxHost } from "./plugin";
 import { onUxEvent } from "./events";
 import { patchUxPlugin, type UxDeclaredContributions } from "./plugins-store";
@@ -238,6 +243,48 @@ function readStorage(pluginId: string, scope: string): Record<string, unknown> {
   return out;
 }
 
+function validateTrialTabRequest(raw: unknown): UxEvalOpenTrialTabRequest {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error("eval trial tab descriptor must be an object");
+  }
+  const rec = raw as Record<string, unknown>;
+  const reqStr = (field: string): string => {
+    const value = rec[field];
+    if (typeof value !== "string" || !value.trim()) {
+      throw new Error(`eval trial tab ${field} must be a non-empty string`);
+    }
+    return value.trim();
+  };
+  const optStr = (field: string): string | undefined => {
+    const value = rec[field];
+    if (value === undefined || value === null) return undefined;
+    if (typeof value !== "string") {
+      throw new Error(`eval trial tab ${field} must be a string`);
+    }
+    const trimmed = value.trim();
+    return trimmed || undefined;
+  };
+  const out: UxEvalOpenTrialTabRequest = {
+    runId: reqStr("runId"),
+    trialId: reqStr("trialId"),
+  };
+  const caseId = optStr("caseId");
+  const definitionId = optStr("definitionId");
+  const cellId = optStr("cellId");
+  if (caseId !== undefined) out.caseId = caseId;
+  if (definitionId !== undefined) out.definitionId = definitionId;
+  if (cellId !== undefined) out.cellId = cellId;
+  return out;
+}
+
+const EVAL_GESTURE_VERBS = new Set([
+  "eval.launch",
+  "eval.launchBatch",
+  "eval.cancel",
+  "eval.openTrialTab",
+  "eval.openTrialTabs",
+]);
+
 export class SandboxHost {
   private transport: FrameTransport | null = null;
   private ctx: UxContext | null = null;
@@ -252,6 +299,8 @@ export class SandboxHost {
     string,
     { node: string; cancelled: boolean; completed: boolean; stop?: () => void }
   >();
+  private lastConsumedEvalGesture = 0;
+  private evalMutationInFlight = false;
   private dataNodeAvailable: boolean | null = null;
   private loadedMeta: LoadedPlugin | null = null;
   private kinds: UxNotificationKind[] = [];
@@ -527,7 +576,7 @@ export class SandboxHost {
         }
         return;
       case "call":
-        void this.call(message.id, message.verb, message.args);
+        void this.call(message.id, message.verb, message.args, message.gesture);
         return;
       case "render-error":
         console.error(
@@ -681,7 +730,39 @@ export class SandboxHost {
     }
   }
 
-  private async call(id: number, verb: string, args: unknown[]): Promise<void> {
+  private consumeEvalFrameGesture(verb: string, gesture: number | undefined): void {
+    const element = this.transport?.element;
+    if (element) {
+      if (this.anchors.size === 0 || document.activeElement !== element) {
+        throw new Error(
+          `ctx.${verb}: requires an active user gesture inside this page`,
+        );
+      }
+      if (
+        typeof gesture !== "number" ||
+        !Number.isInteger(gesture) ||
+        gesture <= this.lastConsumedEvalGesture
+      ) {
+        throw new Error(`ctx.${verb}: requires a fresh user gesture inside this page`);
+      }
+      this.lastConsumedEvalGesture = gesture;
+    } else if (typeof gesture === "number") {
+      if (!Number.isInteger(gesture) || gesture <= this.lastConsumedEvalGesture) {
+        throw new Error(`ctx.${verb}: requires a fresh user gesture inside this page`);
+      }
+      this.lastConsumedEvalGesture = gesture;
+    }
+    if (this.evalMutationInFlight) {
+      throw new Error(`ctx.${verb}: another eval action is already in progress`);
+    }
+  }
+
+  private async call(
+    id: number,
+    verb: string,
+    args: unknown[],
+    gesture?: number,
+  ): Promise<void> {
     const reply = (value: unknown) => this.post({ t: "reply", id, ok: true, value });
     const refuse = (error: unknown) =>
       this.post({
@@ -782,124 +863,124 @@ export class SandboxHost {
         case "data.unwatch":
           this.closeWatch(String(args[0]));
           return reply(undefined);
-        case "eval.catalog":
-          if (!ctx.eval)
-            throw new Error('this page does not declare the "eval" capability');
-          return reply(await ctx.eval.catalog());
-        case "eval.caseDetail":
-          if (!ctx.eval)
-            throw new Error('this page does not declare the "eval" capability');
-          return reply(await ctx.eval.caseDetail(String(args[0]), String(args[1])));
-        case "eval.launch":
-          if (!ctx.eval)
-            throw new Error('this page does not declare the "eval" capability');
-          return reply(
-            await ctx.eval.launch(
-              args[0] as Parameters<NonNullable<UxContext["eval"]>["launch"]>[0],
-            ),
-          );
-        case "eval.launchBatch":
-          if (!ctx.eval)
-            throw new Error('this page does not declare the "eval" capability');
-          return reply(
-            await ctx.eval.launchBatch(
-              args[0] as Parameters<NonNullable<UxContext["eval"]>["launchBatch"]>[0],
-            ),
-          );
-        case "eval.cancel":
-          if (!ctx.eval)
-            throw new Error('this page does not declare the "eval" capability');
-          return reply(await ctx.eval.cancel(String(args[0])));
-        case "eval.listRuns":
-          if (!ctx.eval)
-            throw new Error('this page does not declare the "eval" capability');
-          return reply(await ctx.eval.listRuns());
-        case "eval.runDetail":
-          if (!ctx.eval)
-            throw new Error('this page does not declare the "eval" capability');
-          return reply(await ctx.eval.runDetail(String(args[0])));
-        case "eval.streamRun": {
-          if (!ctx.eval)
-            throw new Error('this page does not declare the "eval" capability');
-          const watchId = args[0];
-          if (
-            typeof watchId !== "string" ||
-            !watchId ||
-            watchId.length > 128 ||
-            this.evalWatches.has(watchId)
-          ) {
-            throw new Error("invalid eval watch id");
+        default: {
+          if (!verb.startsWith("eval.")) break;
+          if (verb === "eval.unstreamRun") {
+            this.closeEvalWatch(String(args[0]));
+            return reply(undefined);
           }
-          const node = ctx.eval.nodeDid;
-          if (!node) throw new Error("no node is selected for eval operations");
-          const watch = {
-            node,
-            cancelled: false,
-            completed: false,
-            stop: undefined as (() => void) | undefined,
-          };
-          this.evalWatches.set(watchId, watch);
+          if (!ctx.eval) {
+            throw new Error('this page does not declare the "eval" capability');
+          }
+          const needsGesture = EVAL_GESTURE_VERBS.has(verb);
+          if (needsGesture) {
+            this.consumeEvalFrameGesture(verb, gesture);
+            this.evalMutationInFlight = true;
+          }
           try {
-            const stop = await ctx.eval.streamRun(String(args[1]), (event) => {
-              if (
-                !watch.cancelled &&
-                !watch.completed &&
-                this.evalWatches.get(watchId) === watch
-              ) {
-                this.post({ t: "eval-watch", id: watchId, value: event });
-                if (event.kind === "complete" || event.kind === "error") {
-                  watch.completed = true;
-                  this.evalWatches.delete(watchId);
-                  try {
-                    watch.stop?.();
-                  } catch (error) {
-                    console.error(
-                      `[ux-plugins] ${this.options.pluginId}: eval watch cleanup failed`,
-                      error,
-                    );
-                  }
-                  this.post({ t: "eval-watch-closed", id: watchId });
+            switch (verb) {
+              case "eval.catalog":
+                return reply(await ctx.eval.catalog());
+              case "eval.caseDetail":
+                return reply(
+                  await ctx.eval.caseDetail(String(args[0]), String(args[1])),
+                );
+              case "eval.launch":
+                return reply(
+                  await ctx.eval.launch(
+                    args[0] as Parameters<NonNullable<UxContext["eval"]>["launch"]>[0],
+                  ),
+                );
+              case "eval.launchBatch":
+                return reply(
+                  await ctx.eval.launchBatch(
+                    args[0] as Parameters<
+                      NonNullable<UxContext["eval"]>["launchBatch"]
+                    >[0],
+                  ),
+                );
+              case "eval.cancel":
+                return reply(await ctx.eval.cancel(String(args[0])));
+              case "eval.listRuns":
+                return reply(await ctx.eval.listRuns());
+              case "eval.runDetail":
+                return reply(await ctx.eval.runDetail(String(args[0])));
+              case "eval.streamRun": {
+                const watchId = args[0];
+                if (
+                  typeof watchId !== "string" ||
+                  !watchId ||
+                  watchId.length > 128 ||
+                  this.evalWatches.has(watchId)
+                ) {
+                  throw new Error("invalid eval watch id");
                 }
+                const node = ctx.eval.nodeDid;
+                if (!node) throw new Error("no node is selected for eval operations");
+                const watch = {
+                  node,
+                  cancelled: false,
+                  completed: false,
+                  stop: undefined as (() => void) | undefined,
+                };
+                this.evalWatches.set(watchId, watch);
+                try {
+                  const stop = await ctx.eval.streamRun(String(args[1]), (event) => {
+                    if (
+                      !watch.cancelled &&
+                      !watch.completed &&
+                      this.evalWatches.get(watchId) === watch
+                    ) {
+                      this.post({ t: "eval-watch", id: watchId, value: event });
+                      if (event.kind === "complete" || event.kind === "error") {
+                        watch.completed = true;
+                        this.evalWatches.delete(watchId);
+                        try {
+                          watch.stop?.();
+                        } catch (error) {
+                          console.error(
+                            `[ux-plugins] ${this.options.pluginId}: eval watch cleanup failed`,
+                            error,
+                          );
+                        }
+                        this.post({ t: "eval-watch-closed", id: watchId });
+                      }
+                    }
+                  });
+                  if (watch.completed) {
+                    stop();
+                    return reply(undefined);
+                  }
+                  if (watch.cancelled) {
+                    stop();
+                    throw new Error("eval watch closed");
+                  }
+                  watch.stop = stop;
+                } catch (error) {
+                  this.closeEvalWatch(watchId);
+                  throw error;
+                }
+                return reply(undefined);
               }
-            });
-            if (watch.completed) {
-              stop();
-              return reply(undefined);
+              case "eval.trialDetail":
+                return reply(
+                  await ctx.eval.trialDetail(String(args[0]), String(args[1])),
+                );
+              case "eval.openTrialTab":
+                await ctx.eval.openTrialTab(validateTrialTabRequest(args[0]));
+                return reply(undefined);
+              case "eval.openTrialTabs": {
+                if (!Array.isArray(args[0])) {
+                  throw new Error("eval.openTrialTabs expects an array of trials");
+                }
+                const validated = args[0].map((item) => validateTrialTabRequest(item));
+                return reply(await ctx.eval.openTrialTabs(validated));
+              }
             }
-            if (watch.cancelled) {
-              stop();
-              throw new Error("eval watch closed");
-            }
-            watch.stop = stop;
-          } catch (error) {
-            this.closeEvalWatch(watchId);
-            throw error;
+          } finally {
+            if (needsGesture) this.evalMutationInFlight = false;
           }
-          return reply(undefined);
         }
-        case "eval.unstreamRun":
-          this.closeEvalWatch(String(args[0]));
-          return reply(undefined);
-        case "eval.trialDetail":
-          if (!ctx.eval)
-            throw new Error('this page does not declare the "eval" capability');
-          return reply(await ctx.eval.trialDetail(String(args[0]), String(args[1])));
-        case "eval.openTrialTab":
-          if (!ctx.eval)
-            throw new Error('this page does not declare the "eval" capability');
-          await ctx.eval.openTrialTab(
-            args[0] as Parameters<NonNullable<UxContext["eval"]>["openTrialTab"]>[0],
-          );
-          return reply(undefined);
-        case "eval.openTrialTabs":
-          if (!ctx.eval)
-            throw new Error('this page does not declare the "eval" capability');
-          await ctx.eval.openTrialTabs(
-            (Array.isArray(args[0]) ? args[0] : []) as Parameters<
-              NonNullable<UxContext["eval"]>["openTrialTabs"]
-            >[0],
-          );
-          return reply(undefined);
       }
     } catch (error) {
       refuse(error);

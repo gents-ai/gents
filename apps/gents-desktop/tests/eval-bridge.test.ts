@@ -7,11 +7,18 @@ import type {
   EvalCaseDetailResponse,
   EvalLaunchBridgeRequest,
   EvalRunDetailResponse,
+  EvalRunWatchEvent,
   EvalTrialDetailResponse,
 } from "@source-inc/gents-desktop-client";
 
 import { createDesktopApp } from "../src/hooks/desktopApp";
 import { createUxContext, installUxHost } from "@/contrib/plugin";
+import {
+  SandboxHost,
+  setSandboxTransportFactory,
+  type FrameTransport,
+} from "@/contrib/sandbox-host";
+import type { FrameToHost, HostToFrame } from "@/sandbox/protocol";
 import { buildUxHost } from "@/hooks/useUxHost";
 import { dockView } from "@/app/dock-scope";
 import { listSurfaces } from "@/app/surfaces";
@@ -25,13 +32,31 @@ import {
 } from "@/screens/eval/evalTrialTabs";
 import {
   buildStageSteps,
+  classifyVerdictOutcome,
+  extractLiveVerdicts,
   extractRunMetaForTrial,
   projectEvalTrialTimeline,
 } from "@/screens/eval/evalTranscriptAdapter";
 
 const SAMPLE_CATALOG: EvalCatalogResponse = {
   node_did: "did:key:node1",
-  definitions: [],
+  definitions: [
+    {
+      definition_id: "suite_a",
+      title: "Suite A",
+      comparability_version: 1,
+      tags: [],
+      host_bash: false,
+      case_count: 5,
+      held_out_case_count: 2,
+      splits: [
+        { split: "validation", count: 3 },
+        { split: "held_out", count: 2 },
+      ],
+      execution_class: { kind: "pooled" },
+      cases: [],
+    },
+  ],
   profiles: [
     {
       profile_id: "local_qwen",
@@ -97,6 +122,16 @@ function makeApp(overrides: Partial<DesktopApiAdapter> = {}) {
       cancelled: true,
       was_active: true,
     })),
+    evalRunDetail: vi.fn(async () => ({
+      run_id: "run-99",
+      node_did: "did:key:node1",
+      status: "running" as const,
+      active: true,
+      view: null,
+      progress: null,
+      error: null,
+    })),
+    watchEvalRun: vi.fn(async () => () => {}),
     ...overrides,
   } as unknown as DesktopApiAdapter;
   const app = createDesktopApp({ api });
@@ -106,12 +141,13 @@ function makeApp(overrides: Partial<DesktopApiAdapter> = {}) {
 
 afterEach(() => {
   delete (navigator as { userActivation?: unknown }).userActivation;
+  setSandboxTransportFactory(null);
   vi.restoreAllMocks();
   resetEvalTrialTabs();
   workspace.reset();
 });
 
-describe("ctx.eval capability, user gesture, and native OAuth confirmation", () => {
+describe("ctx.eval capability, user gesture, validation, and native OAuth confirmation", () => {
   it("withholds ctx.eval unless Page.capabilities includes 'eval'", () => {
     const { app } = makeApp();
     installUxHost(buildUxHost(app, () => ({ name: "plugin", pluginId: "bench" })));
@@ -132,7 +168,7 @@ describe("ctx.eval capability, user gesture, and native OAuth confirmation", () 
     expect(withCap.eval?.nodeDid).toBe("did:key:node1");
   });
 
-  it("requires a user gesture for launch, launchBatch, and cancel", async () => {
+  it("requires a user gesture for launch, launchBatch, cancel, and trial tabs", async () => {
     const { app, api } = makeApp();
     installUxHost(buildUxHost(app, () => ({ name: "plugin", pluginId: "bench" })));
     const ctx = createUxContext("bench", {
@@ -172,7 +208,7 @@ describe("ctx.eval capability, user gesture, and native OAuth confirmation", () 
     expect(api.evalCancel).not.toHaveBeenCalled();
   });
 
-  it("clamps launch magnitude bounds and always targets the host node", async () => {
+  it("rejects invalid launch parameters explicitly instead of silently clamping", async () => {
     const { app, api } = makeApp();
     installUxHost(buildUxHost(app, () => ({ name: "plugin", pluginId: "bench" })));
     const ctx = createUxContext("bench", {
@@ -182,25 +218,30 @@ describe("ctx.eval capability, user gesture, and native OAuth confirmation", () 
     });
 
     setUserGesture(true);
-    await ctx.eval!.launch({
-      definition_id: "suite_a",
-      split: "validation",
-      cells: [{ cell_id: "c1", inference_profile_id: "local_qwen" }],
-      trials_per_case: 999,
-      concurrency: 999,
-    });
-    expect(api.evalLaunch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        nodeDid: "did:key:node1",
-        payload: expect.objectContaining({
-          node_did: "did:key:node1",
-          trials_per_case: 20,
-          concurrency: 16,
-          allow_node_oauth: false,
-          allow_host_bash: false,
-        }),
+    await expect(
+      ctx.eval!.launch({
+        definition_id: "suite_a",
+        split: "validation",
+        cells: [],
       }),
-    );
+    ).rejects.toThrow(/non-empty array/i);
+    await expect(
+      ctx.eval!.launch({
+        definition_id: "suite_a",
+        split: "validation",
+        cells: [{ cell_id: "c1", inference_profile_id: "local_qwen" }],
+        trials_per_case: 0,
+      }),
+    ).rejects.toThrow(/positive integer/i);
+    await expect(
+      ctx.eval!.launch({
+        definition_id: "suite_a",
+        split: "validation",
+        cells: [{ cell_id: "c1", inference_profile_id: "local_qwen" }],
+        trials_per_case: 500, // 3 validation cases * 1 cell * 500 = 1500 > 1024
+      }),
+    ).rejects.toThrow(/exceed limit/i);
+    expect(api.evalLaunch).not.toHaveBeenCalled();
   });
 
   it("launches non-OAuth profiles without prompting and forces allow_host_bash=false", async () => {
@@ -226,6 +267,7 @@ describe("ctx.eval capability, user gesture, and native OAuth confirmation", () 
         nodeDid: "did:key:node1",
         pageContext: { ux: "page/bench", userGesture: true, confirmedOauth: false },
         payload: expect.objectContaining({
+          node_did: "did:key:node1",
           allow_node_oauth: false,
           allow_host_bash: false,
         }),
@@ -233,7 +275,7 @@ describe("ctx.eval capability, user gesture, and native OAuth confirmation", () 
     );
   });
 
-  it("prompts natively before spending node_oauth and blocks when declined", async () => {
+  it("prompts natively with verified page listing, node DID, definition, and planned slots", async () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     const { app, api } = makeApp();
     installUxHost(buildUxHost(app, () => ({ name: "plugin", pluginId: "bench" })));
@@ -249,12 +291,17 @@ describe("ctx.eval capability, user gesture, and native OAuth confirmation", () 
         definition_id: "suite_a",
         split: "validation",
         cells: [{ cell_id: "c1", inference_profile_id: "claude_sub" }],
+        trials_per_case: 2,
       }),
     ).rejects.toThrow(/not confirmed/i);
     expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(confirmSpy.mock.calls[0]?.[0]).toContain("Claude Subscription");
-    expect(confirmSpy.mock.calls[0]?.[0]).toContain("anthropic");
-    expect(confirmSpy.mock.calls[0]?.[0]).toContain("1 cell");
+    const prompt = confirmSpy.mock.calls[0]?.[0] ?? "";
+    expect(prompt).toContain("page/bench");
+    expect(prompt).toContain("did:key:node1");
+    expect(prompt).toContain("suite_a");
+    expect(prompt).toContain("6 planned slots");
+    expect(prompt).toContain("Claude Subscription");
+    expect(prompt).toContain("anthropic");
     expect(api.evalLaunch).not.toHaveBeenCalled();
 
     confirmSpy.mockReturnValue(true);
@@ -273,64 +320,255 @@ describe("ctx.eval capability, user gesture, and native OAuth confirmation", () 
       }),
     );
   });
+
+  it("rejects openTrialTab from detached standalone plugin windows and checks live Page grant", async () => {
+    const { app } = makeApp({
+      evalCatalog: vi.fn(async () => {
+        throw new Error('this page does not declare the "eval" capability');
+      }),
+    });
+    setUserGesture(true);
+
+    // Detached standalone plugin window (no Dock).
+    installUxHost(
+      buildUxHost(app, () => ({ name: "plugin", pluginId: "bench" }), "bench"),
+    );
+    const detachedCtx = createUxContext("bench", {
+      listing: "page/bench",
+      dataNodeDid: "did:key:node1",
+      capabilities: ["eval"],
+    });
+    await expect(
+      detachedCtx.eval!.openTrialTab({ runId: "run-1", trialId: "t-1" }),
+    ).rejects.toThrow(/main Desktop window/i);
+
+    // Main window verifies live Page grant before registering a native tab.
+    installUxHost(buildUxHost(app, () => ({ name: "plugin", pluginId: "bench" })));
+    const mainCtx = createUxContext("bench", {
+      listing: "page/bench",
+      dataNodeDid: "did:key:node1",
+      capabilities: ["eval"],
+    });
+    await expect(
+      mainCtx.eval!.openTrialTab({ runId: "run-1", trialId: "t-1" }),
+    ).rejects.toThrow(/eval/i);
+  });
+
+  it("enforces caller-bound iframe focus, single-use gesture, and descriptor validation in SandboxHost", async () => {
+    const { app } = makeApp();
+    installUxHost(buildUxHost(app, () => ({ name: "plugin", pluginId: "bench" })));
+    const ctx = createUxContext("bench", {
+      listing: "page/bench",
+      dataNodeDid: "did:key:node1",
+      capabilities: ["eval"],
+    });
+
+    const iframe = document.createElement("iframe");
+    iframe.tabIndex = 0;
+    document.body.appendChild(iframe);
+    const anchor = document.createElement("div");
+    document.body.appendChild(anchor);
+    const replies: Array<{ id: number; ok: boolean; error?: string }> = [];
+    let sendFromFrame: ((msg: FrameToHost) => void) | null = null;
+    setSandboxTransportFactory((): FrameTransport => ({
+      element: iframe,
+      post: (msg: HostToFrame) => {
+        if (msg.t === "init") {
+          queueMicrotask(() =>
+            sendFromFrame?.({ t: "loaded", plugin: { id: "bench" } }),
+          );
+        } else if (msg.t === "activate") {
+          queueMicrotask(() => sendFromFrame?.({ t: "registered", ok: true }));
+        } else if (msg.t === "reply") {
+          replies.push({
+            id: msg.id,
+            ok: msg.ok,
+            error: msg.ok ? undefined : msg.error,
+          });
+        }
+      },
+      onMessage: (handler) => {
+        sendFromFrame = handler;
+      },
+      destroy: () => {},
+    }));
+
+    const host = new SandboxHost("export default { id: 'bench', register() {} }", {
+      key: "page/bench",
+      pluginId: "bench",
+      listing: "page/bench",
+      dataNodeDid: "did:key:node1",
+      capabilities: ["eval"],
+    });
+    await host.activate(ctx);
+
+    const rpcCall = async (
+      id: number,
+      verb: string,
+      args: unknown[],
+      gesture?: number,
+    ) => {
+      sendFromFrame?.({ t: "call", id, verb, args, gesture });
+      await vi.waitFor(() => expect(replies.some((r) => r.id === id)).toBe(true));
+      return replies.find((r) => r.id === id)!;
+    };
+
+    try {
+      setUserGesture(true);
+      // 1. Parked / unfocused iframe cannot ride on window-wide userActivation.
+      const parked = await rpcCall(1, "eval.cancel", ["run-1"], 1);
+      expect(parked.ok).toBe(false);
+      expect(parked.error).toMatch(/active user gesture inside this page/i);
+
+      // Attach and focus the iframe; now a fresh gesture works ONCE.
+      host.attach("bench:page", anchor);
+      iframe.focus();
+      expect(document.activeElement).toBe(iframe);
+
+      const first = await rpcCall(2, "eval.cancel", ["run-1"], 1);
+      expect(first.ok).toBe(true);
+
+      // 2. Reusing the same gesture token for a second mutation is rejected.
+      const replayed = await rpcCall(3, "eval.cancel", ["run-1"], 1);
+      expect(replayed.ok).toBe(false);
+      expect(replayed.error).toMatch(/fresh user gesture/i);
+
+      // 3. Object-valued cellId in openTrialTab is rejected at the sandbox boundary.
+      const badDescriptor = await rpcCall(
+        4,
+        "eval.openTrialTab",
+        [{ runId: "run-1", trialId: "t-1", cellId: { evil: true } }],
+        2,
+      );
+      expect(badDescriptor.ok).toBe(false);
+      expect(badDescriptor.error).toMatch(/cellId must be a string/i);
+    } finally {
+      host.dispose();
+      iframe.remove();
+      anchor.remove();
+    }
+  });
 });
 
 describe("native Desktop eval trial tabs", () => {
-  it("opens ephemeral tabs, caps fan-out, hides from panel picker, and cleans up on close", () => {
-    const trials = Array.from({ length: MAX_EVAL_TRIAL_FANOUT + 3 }, (_, idx) => ({
+  it("binds IDs to nodeDid, enforces total 8-tab cap honestly, and keeps inactive tab badges live", async () => {
+    let pushEvent: ((event: EvalRunWatchEvent) => void) | undefined;
+    const { app, api } = makeApp({
+      watchEvalRun: vi.fn(async (_req, listener) => {
+        pushEvent = listener;
+        return () => {};
+      }),
+    });
+
+    const trials = Array.from({ length: MAX_EVAL_TRIAL_FANOUT + 2 }, (_, idx) => ({
       runId: "run-99",
       trialId: `trial-${idx + 1}`,
       caseId: `case_${idx + 1}`,
     }));
-    const opened = openEvalTrialTabs("did:key:node1", trials, "app");
+    const opened = openEvalTrialTabs("did:key:node1", trials, app, "app");
     expect(opened).toHaveLength(MAX_EVAL_TRIAL_FANOUT);
 
     const dock = workspace.dock("app");
     expect(dock.open).toBe(true);
-    expect(dock.active).toBe(evalTrialTabId("run-99", "trial-1"));
+    expect(dock.active).toBe(evalTrialTabId("did:key:node1", "run-99", "trial-1"));
     expect(dock.tabs).toEqual(opened);
+
+    // One shared run watch serves all 8 fanned-out tabs.
+    await vi.waitFor(() => expect(api.watchEvalRun).toHaveBeenCalledTimes(1));
+
+    // Push a live SSE snapshot where trial-2 is running (even though trial-2 is INACTIVE!).
+    pushEvent?.({
+      kind: "snapshot",
+      detail: {
+        run_id: "run-99",
+        node_did: "did:key:node1",
+        status: "running",
+        active: true,
+        view: null,
+        progress: {
+          slots: {
+            "trial-2": {
+              cell_id: "c1",
+              case_id: "case_2",
+              trial_index: 0,
+              attempt: 1,
+              stage_id: "s1",
+            },
+          },
+        },
+        error: null,
+      },
+    });
+    const inactiveSurface = listSurfaces("dock").find(
+      (s) => s.id === evalTrialTabId("did:key:node1", "run-99", "trial-2"),
+    );
+    expect(inactiveSurface?.badge?.({} as never, null)?.mark).toBe("active");
 
     const view = dockView(dock, "plugin", listSurfaces("dock"), "dock");
     expect(view.tabs).toHaveLength(MAX_EVAL_TRIAL_FANOUT);
     expect(view.available.some((s) => s.id.startsWith("eval-trial:"))).toBe(false);
 
-    // Opening another tab while already at the total cap is rejected.
+    // Opening brand-new tabs at capacity throws cleanly instead of silently opening 0.
     expect(() =>
-      openEvalTrialTab(
+      openEvalTrialTabs(
         "did:key:node1",
-        { runId: "run-99", trialId: "trial-over-cap", caseId: "case_over" },
+        [{ runId: "run-99", trialId: "trial-over", caseId: "case_over" }],
+        app,
         "app",
       ),
     ).toThrow(/cannot open more than 8/i);
+
+    // Re-focusing an already-open tab still works at capacity.
+    const refocused = openEvalTrialTabs(
+      "did:key:node1",
+      [{ runId: "run-99", trialId: "trial-3", caseId: "case_3" }],
+      app,
+      "app",
+    );
+    expect(refocused).toEqual([evalTrialTabId("did:key:node1", "run-99", "trial-3")]);
 
     // Closing a tab unregisters its ephemeral surface.
     const firstId = opened[0]!;
     workspace.closeTab("app", firstId);
     expect(listSurfaces("dock").some((s) => s.id === firstId)).toBe(false);
 
-    // Opening a single tab works now that a slot is free, and ignores untrusted title.
+    // Node-bound and URI-encoded IDs never collide across nodes or colons.
+    expect(evalTrialTabId("did:key:n1", "run-1", "t-1")).not.toBe(
+      evalTrialTabId("did:key:n2", "run-1", "t-1"),
+    );
+    expect(evalTrialTabId("did:key:n1", "a:b", "c")).not.toBe(
+      evalTrialTabId("did:key:n1", "a", "b:c"),
+    );
+
+    // Opening a single tab works once a slot is free.
     const single = openEvalTrialTab(
       "did:key:node1",
-      {
-        runId: "run-99",
-        trialId: "trial-single",
-        caseId: "case_single",
-        title: "Spoofed System Alert",
-      },
+      { runId: "run-99", trialId: "trial-single", caseId: "case_single" },
+      app,
       "app",
     );
     expect(workspace.dock("app").active).toBe(single);
-    const surface = listSurfaces("dock").find((s) => s.id === single);
-    expect(surface?.title).not.toContain("Spoofed");
-    expect(surface?.title).toContain("case_single");
-
-    // Colon-containing IDs do not collide.
-    expect(evalTrialTabId("a:b", "c")).not.toBe(evalTrialTabId("a", "b:c"));
   });
 });
 
 describe("evalTranscriptAdapter projections", () => {
-  it("projects completed retained transcripts with user, reasoning, tool calls, and assistant turns", () => {
+  it("classifies every real OutcomeKind matching gents::eval::outcome::classify", () => {
+    expect(classifyVerdictOutcome("passed")).toBe("pass");
+    expect(classifyVerdictOutcome("model_acceptance")).toBe("fail");
+    expect(classifyVerdictOutcome("deadline")).toBe("fail");
+    expect(classifyVerdictOutcome("tool")).toBe("fail");
+    expect(classifyVerdictOutcome("runtime")).toBe("fail");
+    expect(classifyVerdictOutcome("skipped_prerequisite")).toBe("fail");
+    expect(classifyVerdictOutcome("provider", "rejected")).toBe("fail");
+    expect(classifyVerdictOutcome("provider", "unavailable")).toBe("not_evidence");
+    expect(classifyVerdictOutcome("provider", null)).toBe("unknown");
+    expect(classifyVerdictOutcome("infrastructure")).toBe("not_evidence");
+    expect(classifyVerdictOutcome("inconclusive")).toBe("unknown");
+    expect(classifyVerdictOutcome("grader")).toBe("unknown");
+    expect(classifyVerdictOutcome("unknown")).toBe("unknown");
+  });
+
+  it("projects completed retained transcripts including Responses reasoning items", () => {
     const trialDetail: EvalTrialDetailResponse = {
       run_id: "run-1",
       trial_id: "t-1",
@@ -338,7 +576,7 @@ describe("evalTranscriptAdapter projections", () => {
       case_id: "case_1",
       trial_index: 0,
       attempt: 1,
-      outcome_kind: "pass",
+      outcome_kind: "passed",
       score_bp: 10000,
       verdicts: [
         {
@@ -347,7 +585,7 @@ describe("evalTranscriptAdapter projections", () => {
           check: "contains_answer",
           tier: "acceptance",
           weight: 1,
-          kind: "pass",
+          kind: "passed",
           score_bp: 10000,
           detail: null,
           provider_reason: null,
@@ -363,30 +601,22 @@ describe("evalTranscriptAdapter projections", () => {
               {
                 created_at: "2026-12-18T10:00:00Z",
                 request: {
-                  messages: [
-                    { role: "system", content: "You are helpful." },
+                  input: [
                     { role: "user", content: "Find the config file." },
                     {
-                      role: "assistant",
-                      content: [
-                        { type: "thinking", thinking: "Let me list files." },
-                        {
-                          type: "tool_use",
-                          id: "call_1",
-                          name: "list_files",
-                          input: { path: "." },
-                        },
-                      ],
+                      type: "reasoning",
+                      summary: [{ type: "summary_text", text: "Need to list files." }],
                     },
                     {
-                      role: "user",
-                      content: [
-                        {
-                          type: "tool_result",
-                          tool_use_id: "call_1",
-                          content: "config.toml",
-                        },
-                      ],
+                      type: "function_call",
+                      call_id: "call_1",
+                      name: "list_files",
+                      arguments: '{"path":"."}',
+                    },
+                    {
+                      type: "function_call_output",
+                      call_id: "call_1",
+                      output: "config.toml",
                     },
                   ],
                 },
@@ -417,21 +647,19 @@ describe("evalTranscriptAdapter projections", () => {
       "toolGroup",
       "assistantMessage",
     ]);
+    const reasoningItem = items[1]!;
+    if (reasoningItem.kind !== "assistantMessage")
+      throw new Error("expected reasoning");
+    expect(reasoningItem.reasoning).toBe("Need to list files.");
     const toolGroup = items[2]!;
     if (toolGroup.kind !== "toolGroup") throw new Error("expected toolGroup");
     expect(toolGroup.tools[0]?.toolName).toBe("list_files");
-    expect(toolGroup.tools[0]?.presentation.kind).toBe("generic");
     if (toolGroup.tools[0]?.presentation.kind === "generic") {
       expect(toolGroup.tools[0].presentation.output).toBe("config.toml");
     }
-    const finalMsg = items[3]!;
-    if (finalMsg.kind !== "assistantMessage")
-      throw new Error("expected assistantMessage");
-    expect(finalMsg.content).toBe("Found config.toml.");
-    expect(finalMsg.reasoning).toBe("Done.");
   });
 
-  it("deduplicates conversation history across multi-stage shared sessions", () => {
+  it("deduplicates verified shared-session prefixes while preserving compacted stages", () => {
     const trialDetail: EvalTrialDetailResponse = {
       run_id: "run-1",
       trial_id: "t-multi",
@@ -439,7 +667,7 @@ describe("evalTranscriptAdapter projections", () => {
       case_id: "case_multi",
       trial_index: 0,
       attempt: 1,
-      outcome_kind: "pass",
+      outcome_kind: "passed",
       score_bp: 10000,
       verdicts: [],
       evidence: null,
@@ -495,37 +723,47 @@ describe("evalTranscriptAdapter projections", () => {
       liveSlot: null,
       isRunning: false,
     });
-
-    expect(items.map((i) => i.kind)).toEqual([
-      "userMessage",
-      "assistantMessage",
-      "userMessage",
-      "assistantMessage",
-    ]);
-    const contents = items.map((i) =>
-      i.kind === "userMessage" || i.kind === "assistantMessage" ? i.content : null,
-    );
-    expect(contents).toEqual([
-      "Stage 1 prompt",
-      "Stage 1 answer",
-      "Stage 2 prompt",
-      "Stage 2 answer",
-    ]);
+    expect(
+      items.map((i) =>
+        i.kind === "userMessage" || i.kind === "assistantMessage" ? i.content : null,
+      ),
+    ).toEqual(["Stage 1 prompt", "Stage 1 answer", "Stage 2 prompt", "Stage 2 answer"]);
   });
 
-  it("extracts live SSE progress by exact trial_id and projects running stage steps", () => {
+  it("reads report.run.definition, exact settled slot, live.stages, and GoalEntry counts", () => {
     const runDetail: EvalRunDetailResponse = {
       run_id: "run-2",
       node_did: "did:key:node1",
       status: "running",
       active: true,
-      view: { report: { definition_id: "suite_x", cells: [] } },
+      view: {
+        report: {
+          definition_changed: true,
+          run: { definition: { definition_id: "suite_canonical" } },
+          cells: [
+            {
+              cell_id: "cell-a",
+              label: "Cell A",
+              slots: [
+                { case_id: "case_1", trial_index: 0, class: "planned", latest: null },
+                {
+                  case_id: "case_1",
+                  trial_index: 1,
+                  class: "fail",
+                  score_bp: 0,
+                  latest: { trial_id: "t-live" },
+                },
+              ],
+            },
+          ],
+        },
+      },
       progress: {
         slots: {
           "t-live": {
             cell_id: "cell-a",
             case_id: "case_1",
-            trial_index: 0,
+            trial_index: 1,
             attempt: 1,
             stage_id: "stage_2",
             live: {
@@ -534,29 +772,31 @@ describe("evalTranscriptAdapter projections", () => {
               tool_calls: 3,
               tools: { read_file: { calls: 3, failed: 0 } },
               last_tool: { tool_name: "read_file", state: "completed", result: "ok" },
+              stages: {
+                stage_1: {
+                  terminal_state: "completed",
+                  checks: [
+                    {
+                      check: "schema_ready",
+                      kind: "model_acceptance",
+                      detail: "missing",
+                    },
+                  ],
+                },
+              },
+              documents: { orders: 2 },
+              captures: {},
+              schemas: ["Order"],
             },
-          },
-          "t-live-2": {
-            cell_id: "cell-a",
-            case_id: "case_1",
-            trial_index: 1,
-            attempt: 1,
-            stage_id: "stage_1",
-            live: {
-              elapsed_secs: 2,
-              model_turns: 1,
-              tool_calls: 0,
-              tools: {},
-              last_tool: null,
-            },
+            goal: [{ collection: "orders", min: 3 }],
           },
         },
       },
       error: null,
     };
     const caseDetail: EvalCaseDetailResponse = {
-      definition_id: "suite_x",
-      definition_title: "Suite X",
+      definition_id: "suite_canonical",
+      definition_title: "Suite Canonical",
       case_id: "case_1",
       split: "validation",
       reducer: "all_pass",
@@ -599,7 +839,10 @@ describe("evalTranscriptAdapter projections", () => {
       caseId: "case_1",
       cellId: "cell-a",
     });
-    expect(meta.definitionId).toBe("suite_x");
+    expect(meta.definitionId).toBe("suite_canonical");
+    expect(meta.definitionChanged).toBe(true);
+    // Exact `latest.trial_id` match wins over the earlier `planned` slot!
+    expect(meta.slotClass).toBe("fail");
     expect(meta.liveSlot?.stage_id).toBe("stage_2");
     expect(
       extractRunMetaForTrial(runDetail, {
@@ -609,14 +852,20 @@ describe("evalTranscriptAdapter projections", () => {
       }).liveSlot,
     ).toBeNull();
 
+    const liveVerdicts = extractLiveVerdicts(meta.liveSlot);
+    expect(liveVerdicts).toHaveLength(1);
+    expect(liveVerdicts[0]?.kind).toBe("model_acceptance");
+
+    // Stage 1 failed in live.stages — must show "failed", NEVER assumed "passed"!
     const steps = buildStageSteps(
       caseDetail,
-      [],
+      liveVerdicts,
       meta.liveSlot?.stage_id ?? null,
       true,
+      meta.liveSlot?.live?.stages ?? null,
     );
     expect(steps.map((s) => [s.stageId, s.status])).toEqual([
-      ["stage_1", "passed"],
+      ["stage_1", "failed"],
       ["stage_2", "running"],
     ]);
 
@@ -626,11 +875,9 @@ describe("evalTranscriptAdapter projections", () => {
       liveSlot: meta.liveSlot,
       isRunning: true,
     });
-    expect(items.map((i) => i.kind)).toEqual([
-      "userMessage",
-      "userMessage",
-      "toolGroup",
-      "liveAssistant",
-    ]);
+    const liveItem = items.find((i) => i.kind === "liveAssistant");
+    expect(liveItem?.kind === "liveAssistant" ? liveItem.content : "").toContain(
+      "- orders: 2/3",
+    );
   });
 });

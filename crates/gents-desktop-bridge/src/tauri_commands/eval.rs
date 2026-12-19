@@ -18,14 +18,16 @@ use gents_protocol::operations::eval::{
     EvalRunDetailResponse, EvalRunsListResponse, EvalTrialDetailResponse,
 };
 use gents_store::client_error::{BridgeError, BridgeErrorCode};
-use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
+use gents_store::config_client::GraphqlEndpoint;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use ts_rs::TS;
 
+use super::ux_plugins::{
+    acquire, acquire_failed, check_window_node, check_window_scope, operator_access,
+};
 use crate::eval_client::{self, EvalRunWatchEvent};
-use crate::runtime_pack_watch::WatchAcquireError;
-use crate::state::{current_core, DesktopAppState};
+use crate::state::DesktopAppState;
 use crate::ux_watch::can_start;
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS)]
@@ -132,66 +134,20 @@ pub struct EvalRunWatchBridgeRequest {
     pub page_context: Option<EvalPageGateContext>,
 }
 
-fn acquire_endpoint(
-    state: &DesktopAppState,
-    node_did: &str,
-) -> Result<GraphqlEndpoint, WatchAcquireError> {
-    let core = current_core(state).ok_or(WatchAcquireError::ClientRestarting)?;
-    Ok(core.operator_watch_endpoint(node_did)?)
-}
-
-fn endpoint_for_node(
-    state: &DesktopAppState,
-    node_did: &str,
-) -> Result<GraphqlEndpoint, BridgeError> {
-    acquire_endpoint(state, node_did).map_err(|error| match error {
-        WatchAcquireError::ClientRestarting => {
-            BridgeError::new(BridgeErrorCode::ClientNotRunning, error.to_string())
-        }
-        WatchAcquireError::Access(access_err) => {
-            BridgeError::new(BridgeErrorCode::EndpointUnreachable, access_err.to_string())
-        }
-    })
-}
-
-fn operator_access(state: &DesktopAppState, node_did: &str) -> Result<ConfigAccess, BridgeError> {
-    let core = current_core(state).ok_or_else(|| {
-        BridgeError::new(
-            BridgeErrorCode::ClientNotRunning,
-            "the desktop client is not started; eval operations require a connected node",
-        )
-    })?;
-    core.operator_access(node_did).map_err(|error| {
-        BridgeError::new(
-            BridgeErrorCode::EndpointUnreachable,
-            format!("resolving operator access to node {node_did}: {error:#}"),
-        )
-    })
-}
-
-fn check_window_scope(
-    state: &DesktopAppState,
-    label: &str,
-    ux: &str,
-    node_did: &str,
-) -> Result<(), BridgeError> {
-    if ux_page::page_id(ux).is_none() {
+/// Only the trusted main shell window may call eval bridge commands without a
+/// `pageContext`. Detached plugin windows (`gents-plugin-*` or any non-main
+/// window) must always supply `pageContext` so Lean page gates apply.
+pub(crate) fn require_page_context_for_window<'a>(
+    window_label: &str,
+    page_context: Option<&'a EvalPageGateContext>,
+) -> Result<Option<&'a EvalPageGateContext>, BridgeError> {
+    if page_context.is_none() && window_label != "main" {
         return Err(BridgeError::new(
-            BridgeErrorCode::Unsupported,
-            format!("expected a page document id (page/<id>), got {ux:?}"),
+            BridgeErrorCode::PermissionDenied,
+            "eval bridge calls from non-main windows require pageContext",
         ));
     }
-    let bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
-    if !can_start(
-        bridge.has_window(label),
-        bridge.window_selects_node(label, node_did),
-    ) {
-        return Err(BridgeError::new(
-            BridgeErrorCode::InvalidArgument,
-            "the selected node changed",
-        ));
-    }
-    Ok(())
+    Ok(page_context)
 }
 
 /// Real production owner enforcing Lean `PluginJob.pageCapabilityAllowed`.
@@ -260,8 +216,8 @@ async fn enforce_page_read_gate(
     node_did: &str,
     page_context: Option<&EvalPageGateContext>,
 ) -> Result<(), BridgeError> {
-    let Some(ctx) = page_context else {
-        return Ok(());
+    let Some(ctx) = require_page_context_for_window(window_label, page_context)? else {
+        return check_window_node(state, window_label, node_did);
     };
     let page = load_page_for_gate(state, window_label, node_did, ctx).await?;
     evaluate_page_eval_read(page.has_capability(PAGE_CAPABILITY_EVAL), page.enabled)
@@ -271,13 +227,14 @@ async fn enforce_page_mutation_gate(
     state: &DesktopAppState,
     window_label: &str,
     node_did: &str,
+    client: &net::http::Client,
     endpoint: &GraphqlEndpoint,
     page_context: Option<&EvalPageGateContext>,
     profile_ids: &[&str],
     allow_node_oauth: bool,
 ) -> Result<(), BridgeError> {
-    let Some(ctx) = page_context else {
-        return Ok(());
+    let Some(ctx) = require_page_context_for_window(window_label, page_context)? else {
+        return check_window_node(state, window_label, node_did);
     };
     let page = load_page_for_gate(state, window_label, node_did, ctx).await?;
     let declared = page.has_capability(PAGE_CAPABILITY_EVAL);
@@ -292,7 +249,7 @@ async fn enforce_page_mutation_gate(
     )?;
     let mut uses_node_oauth = allow_node_oauth;
     if !uses_node_oauth && !profile_ids.is_empty() {
-        let catalog = eval_client::fetch_catalog(endpoint)
+        let catalog = eval_client::fetch_catalog(client, endpoint)
             .await
             .map_err(eval_client::EvalClientError::into_bridge_error)?;
         let wanted: BTreeSet<&str> = profile_ids.iter().copied().collect();
@@ -326,8 +283,11 @@ where
         request.page_context.as_ref(),
     )
     .await?;
-    let endpoint = endpoint_for_node(&state, &request.node_did)?;
-    eval_client::fetch_catalog(&endpoint)
+    let client = state
+        .eval_http_client()
+        .map_err(eval_client::EvalClientError::into_bridge_error)?;
+    let endpoint = acquire(&state, &request.node_did).map_err(acquire_failed)?;
+    eval_client::fetch_catalog(&client, &endpoint)
         .await
         .map_err(eval_client::EvalClientError::into_bridge_error)
 }
@@ -348,8 +308,11 @@ where
         request.page_context.as_ref(),
     )
     .await?;
-    let endpoint = endpoint_for_node(&state, &request.node_did)?;
-    eval_client::fetch_case_detail(&endpoint, &request.definition_id, &request.case_id)
+    let client = state
+        .eval_http_client()
+        .map_err(eval_client::EvalClientError::into_bridge_error)?;
+    let endpoint = acquire(&state, &request.node_did).map_err(acquire_failed)?;
+    eval_client::fetch_case_detail(&client, &endpoint, &request.definition_id, &request.case_id)
         .await
         .map_err(eval_client::EvalClientError::into_bridge_error)
 }
@@ -369,7 +332,10 @@ where
             "eval launch node_did must match the target node",
         ));
     }
-    let endpoint = endpoint_for_node(&state, &request.node_did)?;
+    let client = state
+        .eval_http_client()
+        .map_err(eval_client::EvalClientError::into_bridge_error)?;
+    let endpoint = acquire(&state, &request.node_did).map_err(acquire_failed)?;
     let profile_ids: Vec<&str> = request
         .payload
         .cells
@@ -380,13 +346,14 @@ where
         &state,
         window.label(),
         &request.node_did,
+        &client,
         &endpoint,
         request.page_context.as_ref(),
         &profile_ids,
         request.payload.allow_node_oauth,
     )
     .await?;
-    eval_client::launch_eval(&endpoint, &request.payload)
+    eval_client::launch_eval(&client, &endpoint, &request.payload)
         .await
         .map_err(eval_client::EvalClientError::into_bridge_error)
 }
@@ -411,7 +378,10 @@ where
             "every run in an eval batch launch must match the target node",
         ));
     }
-    let endpoint = endpoint_for_node(&state, &request.node_did)?;
+    let client = state
+        .eval_http_client()
+        .map_err(eval_client::EvalClientError::into_bridge_error)?;
+    let endpoint = acquire(&state, &request.node_did).map_err(acquire_failed)?;
     let profile_ids: Vec<&str> = request
         .payload
         .runs
@@ -424,13 +394,14 @@ where
         &state,
         window.label(),
         &request.node_did,
+        &client,
         &endpoint,
         request.page_context.as_ref(),
         &profile_ids,
         any_allow_oauth,
     )
     .await?;
-    eval_client::launch_eval_batch(&endpoint, &request.payload)
+    eval_client::launch_eval_batch(&client, &endpoint, &request.payload)
         .await
         .map_err(eval_client::EvalClientError::into_bridge_error)
 }
@@ -444,11 +415,15 @@ pub async fn desktop_eval_cancel<R>(
 where
     R: tauri::Runtime,
 {
-    let endpoint = endpoint_for_node(&state, &request.node_did)?;
+    let client = state
+        .eval_http_client()
+        .map_err(eval_client::EvalClientError::into_bridge_error)?;
+    let endpoint = acquire(&state, &request.node_did).map_err(acquire_failed)?;
     enforce_page_mutation_gate(
         &state,
         window.label(),
         &request.node_did,
+        &client,
         &endpoint,
         request.page_context.as_ref(),
         &[],
@@ -456,6 +431,7 @@ where
     )
     .await?;
     eval_client::cancel_eval(
+        &client,
         &endpoint,
         &EvalCancelRequest {
             node_did: request.node_did,
@@ -482,8 +458,11 @@ where
         request.page_context.as_ref(),
     )
     .await?;
-    let endpoint = endpoint_for_node(&state, &request.node_did)?;
-    eval_client::fetch_runs_list(&endpoint)
+    let client = state
+        .eval_http_client()
+        .map_err(eval_client::EvalClientError::into_bridge_error)?;
+    let endpoint = acquire(&state, &request.node_did).map_err(acquire_failed)?;
+    eval_client::fetch_runs_list(&client, &endpoint)
         .await
         .map_err(eval_client::EvalClientError::into_bridge_error)
 }
@@ -504,8 +483,11 @@ where
         request.page_context.as_ref(),
     )
     .await?;
-    let endpoint = endpoint_for_node(&state, &request.node_did)?;
-    eval_client::fetch_run_detail(&endpoint, &request.run_id)
+    let client = state
+        .eval_http_client()
+        .map_err(eval_client::EvalClientError::into_bridge_error)?;
+    let endpoint = acquire(&state, &request.node_did).map_err(acquire_failed)?;
+    eval_client::fetch_run_detail(&client, &endpoint, &request.run_id)
         .await
         .map_err(eval_client::EvalClientError::into_bridge_error)
 }
@@ -526,8 +508,11 @@ where
         request.page_context.as_ref(),
     )
     .await?;
-    let endpoint = endpoint_for_node(&state, &request.node_did)?;
-    eval_client::fetch_trial_detail(&endpoint, &request.run_id, &request.trial_id)
+    let client = state
+        .eval_http_client()
+        .map_err(eval_client::EvalClientError::into_bridge_error)?;
+    let endpoint = acquire(&state, &request.node_did).map_err(acquire_failed)?;
+    eval_client::fetch_trial_detail(&client, &endpoint, &request.run_id, &request.trial_id)
         .await
         .map_err(eval_client::EvalClientError::into_bridge_error)
 }
@@ -549,18 +534,19 @@ where
         request.page_context.as_ref(),
     )
     .await?;
-    endpoint_for_node(&state, &request.node_did)?;
+    let client = state
+        .eval_http_client()
+        .map_err(eval_client::EvalClientError::into_bridge_error)?;
+    acquire(&state, &request.node_did).map_err(acquire_failed)?;
     let id = uuid::Uuid::new_v4().to_string();
     let label = window.label().to_owned();
     let registry = state.ux_watches.clone();
     let cancel = {
         let bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
-        if request.page_context.is_some()
-            && !can_start(
-                bridge.has_window(&label),
-                bridge.window_selects_node(&label, &request.node_did),
-            )
-        {
+        if !can_start(
+            bridge.has_window(&label),
+            bridge.window_selects_node(&label, &request.node_did),
+        ) {
             return Err(BridgeError::new(
                 BridgeErrorCode::InvalidArgument,
                 "the selected node changed",
@@ -574,12 +560,29 @@ where
     let task_id = id.clone();
     let node_did = request.node_did;
     let run_id = request.run_id;
+    let page_context = request.page_context;
     tauri::async_runtime::spawn(async move {
-        let acquire = || acquire_endpoint(&tauri::Manager::state(&app), &node_did);
+        let acquire_fn = || acquire(&tauri::Manager::state(&app), &node_did);
+        let revalidate_fn = || {
+            let app = app.clone();
+            let label = label.clone();
+            let node_did = node_did.clone();
+            let page_context = page_context.clone();
+            async move {
+                enforce_page_read_gate(
+                    &tauri::Manager::state(&app),
+                    &label,
+                    &node_did,
+                    page_context.as_ref(),
+                )
+                .await
+            }
+        };
         let deliver = |event: EvalRunWatchEvent| {
             registry.deliver(&label, &task_id, || channel.send(event).is_ok())
         };
-        eval_client::watch_run_stream(acquire, &run_id, deliver, &cancel).await;
+        eval_client::watch_run_stream(client, acquire_fn, revalidate_fn, &run_id, deliver, &cancel)
+            .await;
         registry.cancel(&label, &task_id);
     });
     Ok(id)
@@ -615,5 +618,24 @@ mod tests {
             )
             .is_ok()
         });
+    }
+
+    #[test]
+    fn non_main_windows_cannot_omit_page_context() {
+        let err = require_page_context_for_window("gents-plugin-62656e6368", None).unwrap_err();
+        assert_eq!(err.code, BridgeErrorCode::PermissionDenied);
+        assert!(require_page_context_for_window("main", None)
+            .unwrap()
+            .is_none());
+        let ctx = EvalPageGateContext {
+            ux: "page/bench".to_owned(),
+            user_gesture: true,
+            confirmed_oauth: false,
+        };
+        assert!(
+            require_page_context_for_window("gents-plugin-62656e6368", Some(&ctx))
+                .unwrap()
+                .is_some()
+        );
     }
 }

@@ -182,7 +182,6 @@ export interface UxEvalOpenTrialTabRequest {
   caseId?: string;
   definitionId?: string;
   cellId?: string;
-  title?: string;
 }
 
 /** Capability-gated eval port (`Page.capabilities: ["eval"]`) targeting the
@@ -209,7 +208,7 @@ export interface UxEval {
   /** Open one trial in a native Desktop tab backed by Session View (requires a user gesture). */
   openTrialTab: (trial: UxEvalOpenTrialTabRequest) => Promise<void>;
   /** Fan out trials into native Desktop tabs (requires a user gesture; capped at 8 total open tabs). */
-  openTrialTabs: (trials: UxEvalOpenTrialTabRequest[]) => Promise<void>;
+  openTrialTabs: (trials: UxEvalOpenTrialTabRequest[]) => Promise<{ opened: number }>;
 }
 
 export interface UxContext {

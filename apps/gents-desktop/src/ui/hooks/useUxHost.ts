@@ -36,9 +36,11 @@ import {
 } from "@/contrib/runtime-door";
 import type {
   DesktopClientUpdatedEvent,
+  EvalCatalogDefinitionSummary,
   EvalLaunchRequest,
   EvalProfileOption,
 } from "@source-inc/gents-desktop-client";
+import type { UxEvalLaunchInput } from "@/sandbox/contract";
 
 /* the gate on ctx.send and os.openExternal: a plugin posts a turn in the
    user's name, or carries data out of the app in a URL, so either must
@@ -81,17 +83,31 @@ function navigateFromPage(page: string): (to: Route) => void {
   };
 }
 
-const MAX_EVAL_TRIALS_PER_CASE = 20;
-const MAX_EVAL_CONCURRENCY = 16;
+const MAX_PLANNED_SLOTS_PER_RUN = 1024;
+const MAX_PLANNED_SLOTS_PER_BATCH = 4096;
 const MAX_EVAL_BATCH_RUNS = 32;
 
-function clampPositiveInt(
-  value: number | undefined,
-  fallback: number,
-  max: number,
-): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.max(1, Math.min(max, Math.trunc(value)));
+function requirePositiveInt(field: string, value: unknown, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+    throw new Error(`${field} must be a positive integer`);
+  }
+  return value;
+}
+
+function estimateCaseCount(
+  run: UxEvalLaunchInput,
+  definition: EvalCatalogDefinitionSummary | undefined,
+): number | null {
+  if (Array.isArray(run.case_ids) && run.case_ids.length > 0) {
+    return new Set(run.case_ids).size;
+  }
+  if (!definition) return null;
+  if (run.split === "held_out") {
+    return definition.held_out_case_count;
+  }
+  const match = definition.splits.find((s) => s.split === run.split);
+  return match ? match.count : definition.case_count;
 }
 
 function uniqueOAuthProfiles(
@@ -133,6 +149,7 @@ export function buildUxHost(
 ): UxHost {
   let confirmingMessage = false;
   let confirmingEvalOAuth = false;
+  const activeEvalMutations = new Set<string>();
   const selection = () => app.stores.selection.getState();
   const fleet = () => app.stores.fleet.getState();
   /* the selected node, or the first while nothing is selected: the same
@@ -143,6 +160,156 @@ export function buildUxHost(
     app.stores.client
       .getState()
       .snapshot?.bootstrap.savedRuntimes.map((runtime) => runtime.nodeDid) ?? null;
+
+  const withEvalGesture = async <T>(
+    verb: string,
+    listing: string,
+    run: () => Promise<T>,
+  ): Promise<T> => {
+    if (!withinUserGesture()) {
+      throw new Error(
+        `ctx.eval.${verb}: only from a user gesture (a click or a key press)`,
+      );
+    }
+    if (activeEvalMutations.has(listing)) {
+      throw new Error(`ctx.eval.${verb}: another eval action is already in progress`);
+    }
+    activeEvalMutations.add(listing);
+    try {
+      return await run();
+    } finally {
+      activeEvalMutations.delete(listing);
+    }
+  };
+
+  const prepareAndConfirmEvalRuns = async (
+    verb: "launch" | "launchBatch",
+    listing: string,
+    nodeDid: string,
+    inputs: readonly UxEvalLaunchInput[],
+  ): Promise<{ runs: EvalLaunchRequest[]; confirmedOauth: boolean }> => {
+    if (inputs.length === 0 || inputs.length > MAX_EVAL_BATCH_RUNS) {
+      throw new Error(
+        `ctx.eval.${verb}: must specify between 1 and ${MAX_EVAL_BATCH_RUNS} runs`,
+      );
+    }
+    const validated = inputs.map((run, idx) => {
+      if (!run || typeof run !== "object") {
+        throw new Error(`ctx.eval.${verb}: run[${idx}] must be an object`);
+      }
+      if (typeof run.definition_id !== "string" || !run.definition_id.trim()) {
+        throw new Error(`ctx.eval.${verb}: definition_id must be a non-empty string`);
+      }
+      if (!Array.isArray(run.cells) || run.cells.length === 0) {
+        throw new Error(`ctx.eval.${verb}: cells must be a non-empty array`);
+      }
+      const trialsPerCase = requirePositiveInt(
+        `ctx.eval.${verb}: trials_per_case`,
+        run.trials_per_case,
+        1,
+      );
+      const concurrency = requirePositiveInt(
+        `ctx.eval.${verb}: concurrency`,
+        run.concurrency,
+        1,
+      );
+      return { run, trialsPerCase, concurrency };
+    });
+
+    const catalog = await app.actions.evalCatalog({
+      nodeDid,
+      pageContext: { ux: listing, userGesture: true, confirmedOauth: false },
+    });
+    const profileMap = new Map<string, EvalProfileOption>(
+      catalog.profiles.map((p) => [p.profile_id, p]),
+    );
+    const defMap = new Map<string, EvalCatalogDefinitionSummary>(
+      catalog.definitions.map((d) => [d.definition_id, d]),
+    );
+
+    let totalPlannedSlots: number | null = 0;
+    const runSummaries = validated.map(({ run, trialsPerCase, concurrency }) => {
+      const caseCount = estimateCaseCount(run, defMap.get(run.definition_id));
+      const plannedSlots =
+        caseCount !== null ? caseCount * run.cells.length * trialsPerCase : null;
+      if (plannedSlots !== null && plannedSlots > MAX_PLANNED_SLOTS_PER_RUN) {
+        throw new Error(
+          `ctx.eval.${verb}: planned trial slots (${plannedSlots}) exceed limit (${MAX_PLANNED_SLOTS_PER_RUN})`,
+        );
+      }
+      if (plannedSlots === null) totalPlannedSlots = null;
+      else if (totalPlannedSlots !== null) totalPlannedSlots += plannedSlots;
+      return {
+        definitionId: run.definition_id,
+        split: run.split,
+        caseCount,
+        cellCount: run.cells.length,
+        trialsPerCase,
+        concurrency,
+        plannedSlots,
+      };
+    });
+    if (totalPlannedSlots !== null && totalPlannedSlots > MAX_PLANNED_SLOTS_PER_BATCH) {
+      throw new Error(
+        `ctx.eval.${verb}: total planned trial slots (${totalPlannedSlots}) exceed batch limit (${MAX_PLANNED_SLOTS_PER_BATCH})`,
+      );
+    }
+
+    const oauthProfiles = uniqueOAuthProfiles(
+      validated.flatMap(({ run }) => run.cells.map((c) => c.inference_profile_id)),
+      profileMap,
+    );
+    let confirmedOauth = false;
+    if (oauthProfiles.length > 0) {
+      if (confirmingEvalOAuth) {
+        throw new Error(
+          `ctx.eval.${verb}: an OAuth launch is already awaiting confirmation`,
+        );
+      }
+      confirmingEvalOAuth = true;
+      try {
+        const node = nodeOf(fleet(), nodeDid);
+        const nodeLabel = node?.node.displayName ?? node?.label ?? nodeDid;
+        const approved = await confirmEvalOAuthLaunch({
+          pageListing: listing,
+          nodeLabel,
+          nodeDid,
+          profiles: oauthProfiles,
+          runs: runSummaries,
+          totalPlannedSlots,
+        });
+        if (!approved) {
+          throw new Error(`ctx.eval.${verb}: OAuth launch was not confirmed`);
+        }
+        confirmedOauth = true;
+      } finally {
+        confirmingEvalOAuth = false;
+      }
+    }
+
+    const runs: EvalLaunchRequest[] = validated.map(
+      ({ run, trialsPerCase, concurrency }) => {
+        const runUsesOAuth = run.cells.some(
+          (cell) => profileMap.get(cell.inference_profile_id)?.uses_node_oauth === true,
+        );
+        return {
+          node_did: nodeDid,
+          run_id: run.run_id ?? null,
+          definition_id: run.definition_id,
+          split: run.split,
+          case_ids: run.case_ids ?? null,
+          cells: run.cells,
+          scope: run.scope ?? "auto",
+          trials_per_case: trialsPerCase,
+          concurrency,
+          seed_base: run.seed_base ?? 0,
+          allow_node_oauth: confirmedOauth && runUsesOAuth,
+          allow_host_bash: false,
+        };
+      },
+    );
+    return { runs, confirmedOauth };
+  };
   return {
     shell: {
       route,
@@ -210,186 +377,45 @@ export function buildUxHost(
           caseId,
           pageContext: { ux: listing, userGesture: false, confirmedOauth: false },
         }),
-      launch: async (listing, nodeDid, caller, request) => {
-        if (!withinUserGesture()) {
-          throw new Error(
-            "ctx.eval.launch: only from a user gesture (a click or a key press)",
+      launch: (listing, nodeDid, request) =>
+        withEvalGesture("launch", listing, async () => {
+          const { runs, confirmedOauth } = await prepareAndConfirmEvalRuns(
+            "launch",
+            listing,
+            nodeDid,
+            [request],
           );
-        }
-        const trialsPerCase = clampPositiveInt(
-          request.trials_per_case,
-          1,
-          MAX_EVAL_TRIALS_PER_CASE,
-        );
-        const concurrency = clampPositiveInt(
-          request.concurrency,
-          1,
-          MAX_EVAL_CONCURRENCY,
-        );
-        const catalog = await app.actions.evalCatalog({
-          nodeDid,
-          pageContext: { ux: listing, userGesture: true, confirmedOauth: false },
-        });
-        const profileMap = new Map<string, EvalProfileOption>(
-          catalog.profiles.map((p) => [p.profile_id, p]),
-        );
-        const oauthProfiles = uniqueOAuthProfiles(
-          request.cells.map((cell) => cell.inference_profile_id),
-          profileMap,
-        );
-        const needsOAuth = oauthProfiles.length > 0;
-        let confirmedOauth = false;
-        if (needsOAuth) {
-          if (confirmingEvalOAuth) {
-            throw new Error(
-              "ctx.eval.launch: an OAuth launch is already awaiting confirmation",
-            );
+          return app.actions.evalLaunch({
+            nodeDid,
+            payload: runs[0]!,
+            pageContext: { ux: listing, userGesture: true, confirmedOauth },
+          });
+        }),
+      launchBatch: (listing, nodeDid, request) =>
+        withEvalGesture("launchBatch", listing, async () => {
+          if (!request || !Array.isArray(request.runs)) {
+            throw new Error("ctx.eval.launchBatch: runs must be an array");
           }
-          confirmingEvalOAuth = true;
-          try {
-            const node = nodeOf(fleet(), nodeDid);
-            const nodeLabel = node?.node.displayName ?? node?.label ?? nodeDid;
-            const approved = await confirmEvalOAuthLaunch({
-              plugin: caller.name,
-              nodeLabel,
-              profiles: oauthProfiles,
-              runCount: 1,
-              magnitude: `${request.cells.length} cell${request.cells.length === 1 ? "" : "s"} · ${trialsPerCase} trial${trialsPerCase === 1 ? "" : "s"}/case · concurrency ${concurrency}`,
-            });
-            if (!approved) {
-              throw new Error("ctx.eval.launch: OAuth launch was not confirmed");
-            }
-            confirmedOauth = true;
-          } finally {
-            confirmingEvalOAuth = false;
-          }
-        }
-        const payload: EvalLaunchRequest = {
-          node_did: nodeDid,
-          run_id: request.run_id ?? null,
-          definition_id: request.definition_id,
-          split: request.split,
-          case_ids: request.case_ids ?? null,
-          cells: request.cells,
-          scope: request.scope ?? "auto",
-          trials_per_case: trialsPerCase,
-          concurrency,
-          seed_base: request.seed_base ?? 0,
-          allow_node_oauth: confirmedOauth,
-          allow_host_bash: false,
-        };
-        return app.actions.evalLaunch({
-          nodeDid,
-          payload,
-          pageContext: { ux: listing, userGesture: true, confirmedOauth },
-        });
-      },
-      launchBatch: async (listing, nodeDid, caller, request) => {
-        if (!withinUserGesture()) {
-          throw new Error(
-            "ctx.eval.launchBatch: only from a user gesture (a click or a key press)",
+          const { runs, confirmedOauth } = await prepareAndConfirmEvalRuns(
+            "launchBatch",
+            listing,
+            nodeDid,
+            request.runs,
           );
-        }
-        if (request.runs.length === 0 || request.runs.length > MAX_EVAL_BATCH_RUNS) {
-          throw new Error(
-            `ctx.eval.launchBatch: batch must contain between 1 and ${MAX_EVAL_BATCH_RUNS} runs`,
-          );
-        }
-        const catalog = await app.actions.evalCatalog({
-          nodeDid,
-          pageContext: { ux: listing, userGesture: true, confirmedOauth: false },
-        });
-        const profileMap = new Map<string, EvalProfileOption>(
-          catalog.profiles.map((p) => [p.profile_id, p]),
-        );
-        const allProfileIds = request.runs.flatMap((run) =>
-          run.cells.map((cell) => cell.inference_profile_id),
-        );
-        const oauthProfiles = uniqueOAuthProfiles(allProfileIds, profileMap);
-        const needsOAuth = oauthProfiles.length > 0;
-        let confirmedOauth = false;
-        const normalizedRuns = request.runs.map((run) => ({
-          run,
-          trialsPerCase: clampPositiveInt(
-            run.trials_per_case,
-            1,
-            MAX_EVAL_TRIALS_PER_CASE,
-          ),
-          concurrency: clampPositiveInt(run.concurrency, 1, MAX_EVAL_CONCURRENCY),
-        }));
-        if (needsOAuth) {
-          if (confirmingEvalOAuth) {
-            throw new Error(
-              "ctx.eval.launchBatch: an OAuth launch is already awaiting confirmation",
-            );
-          }
-          confirmingEvalOAuth = true;
-          try {
-            const node = nodeOf(fleet(), nodeDid);
-            const nodeLabel = node?.node.displayName ?? node?.label ?? nodeDid;
-            const totalCells = normalizedRuns.reduce(
-              (acc, entry) => acc + entry.run.cells.length,
-              0,
-            );
-            const maxTrials = Math.max(...normalizedRuns.map((e) => e.trialsPerCase));
-            const maxConc = Math.max(...normalizedRuns.map((e) => e.concurrency));
-            const approved = await confirmEvalOAuthLaunch({
-              plugin: caller.name,
-              nodeLabel,
-              profiles: oauthProfiles,
-              runCount: normalizedRuns.length,
-              magnitude: `${normalizedRuns.length} runs · ${totalCells} cell${totalCells === 1 ? "" : "s"} · up to ${maxTrials} trial${maxTrials === 1 ? "" : "s"}/case · concurrency ${maxConc}`,
-            });
-            if (!approved) {
-              throw new Error("ctx.eval.launchBatch: OAuth launch was not confirmed");
-            }
-            confirmedOauth = true;
-          } finally {
-            confirmingEvalOAuth = false;
-          }
-        }
-        const runs: EvalLaunchRequest[] = normalizedRuns.map(
-          ({ run, trialsPerCase, concurrency }) => {
-            const runUsesOAuth = run.cells.some(
-              (cell) =>
-                profileMap.get(cell.inference_profile_id)?.uses_node_oauth === true,
-            );
-            return {
-              node_did: nodeDid,
-              run_id: run.run_id ?? null,
-              definition_id: run.definition_id,
-              split: run.split,
-              case_ids: run.case_ids ?? null,
-              cells: run.cells,
-              scope: run.scope ?? "auto",
-              trials_per_case: trialsPerCase,
-              concurrency,
-              seed_base: run.seed_base ?? 0,
-              allow_node_oauth: confirmedOauth && runUsesOAuth,
-              allow_host_bash: false,
-            };
-          },
-        );
-        return app.actions.evalLaunchBatch({
-          nodeDid,
-          payload: { batch_id: request.batch_id, runs },
-          pageContext: { ux: listing, userGesture: true, confirmedOauth },
-        });
-      },
-      cancel: (listing, nodeDid, _caller, runId) => {
-        if (!withinUserGesture()) {
-          return Promise.reject(
-            new Error(
-              "ctx.eval.cancel: only from a user gesture (a click or a key press)",
-            ),
-          );
-        }
-        return app.actions.evalCancel({
-          nodeDid,
-          runId,
-          pageContext: { ux: listing, userGesture: true, confirmedOauth: false },
-        });
-      },
+          return app.actions.evalLaunchBatch({
+            nodeDid,
+            payload: { batch_id: request.batch_id, runs },
+            pageContext: { ux: listing, userGesture: true, confirmedOauth },
+          });
+        }),
+      cancel: (listing, nodeDid, runId) =>
+        withEvalGesture("cancel", listing, () =>
+          app.actions.evalCancel({
+            nodeDid,
+            runId,
+            pageContext: { ux: listing, userGesture: true, confirmedOauth: false },
+          }),
+        ),
       listRuns: (listing, nodeDid) =>
         app.actions.evalListRuns({
           nodeDid,
@@ -417,22 +443,33 @@ export function buildUxHost(
           trialId,
           pageContext: { ux: listing, userGesture: false, confirmedOauth: false },
         }),
-      openTrialTab: async (nodeDid, trial) => {
-        if (!withinUserGesture()) {
-          throw new Error(
-            "ctx.eval.openTrialTab: only from a user gesture (a click or a key press)",
-          );
-        }
-        openEvalTrialTab(nodeDid, trial);
-      },
-      openTrialTabs: async (nodeDid, trials) => {
-        if (!withinUserGesture()) {
-          throw new Error(
-            "ctx.eval.openTrialTabs: only from a user gesture (a click or a key press)",
-          );
-        }
-        openEvalTrialTabs(nodeDid, trials);
-      },
+      openTrialTab: (listing, nodeDid, trial) =>
+        withEvalGesture("openTrialTab", listing, async () => {
+          if (page !== undefined) {
+            throw new Error(
+              "ctx.eval.openTrialTab is only available in the main Desktop window",
+            );
+          }
+          await app.actions.evalCatalog({
+            nodeDid,
+            pageContext: { ux: listing, userGesture: true, confirmedOauth: false },
+          });
+          openEvalTrialTab(nodeDid, trial, app);
+        }),
+      openTrialTabs: (listing, nodeDid, trials) =>
+        withEvalGesture("openTrialTabs", listing, async () => {
+          if (page !== undefined) {
+            throw new Error(
+              "ctx.eval.openTrialTabs is only available in the main Desktop window",
+            );
+          }
+          await app.actions.evalCatalog({
+            nodeDid,
+            pageContext: { ux: listing, userGesture: true, confirmedOauth: false },
+          });
+          const opened = openEvalTrialTabs(nodeDid, trials, app);
+          return { opened: opened.length };
+        }),
     },
     onShellChange: (listener) => {
       /* the fleet is published before the saved runtimes, so a node's

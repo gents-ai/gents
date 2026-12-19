@@ -156,19 +156,16 @@ export interface UxHost {
     launch: (
       listing: string,
       nodeDid: string,
-      caller: UxCaller,
       request: UxEvalLaunchInput,
     ) => Promise<EvalLaunchReceipt>;
     launchBatch: (
       listing: string,
       nodeDid: string,
-      caller: UxCaller,
       request: UxEvalLaunchBatchInput,
     ) => Promise<EvalBatchLaunchReceipt>;
     cancel: (
       listing: string,
       nodeDid: string,
-      caller: UxCaller,
       runId: string,
     ) => Promise<EvalCancelReceipt>;
     listRuns: (listing: string, nodeDid: string) => Promise<EvalRunsListResponse>;
@@ -189,11 +186,16 @@ export interface UxHost {
       runId: string,
       trialId: string,
     ) => Promise<EvalTrialDetailResponse>;
-    openTrialTab: (nodeDid: string, trial: UxEvalOpenTrialTabRequest) => Promise<void>;
+    openTrialTab: (
+      listing: string,
+      nodeDid: string,
+      trial: UxEvalOpenTrialTabRequest,
+    ) => Promise<void>;
     openTrialTabs: (
+      listing: string,
       nodeDid: string,
       trials: UxEvalOpenTrialTabRequest[],
-    ) => Promise<void>;
+    ) => Promise<{ opened: number }>;
   };
 
   notify?: (caller: UxNotifyCaller, request: unknown) => Promise<UxNotifyOutcome>;
@@ -565,167 +567,53 @@ export function createUxContext(
       },
     },
     ...(options.capabilities?.includes("eval")
-      ? {
-          eval: {
-            get nodeDid() {
-              return dataNodeDid(host());
-            },
-            catalog: () => {
-              const h = host();
-              const nodeDid = dataNodeDid(h);
-              if (!options.listing || !h.eval) {
-                return Promise.reject(
-                  new Error(`${pluginId}: ctx.eval is unavailable`),
-                );
-              }
-              if (!nodeDid) {
-                return Promise.reject(
-                  new Error(`${pluginId}: no node is selected for eval operations`),
-                );
-              }
-              return h.eval.catalog(options.listing, nodeDid);
-            },
-            caseDetail: (definitionId, caseId) => {
-              const h = host();
-              const nodeDid = dataNodeDid(h);
-              if (!options.listing || !h.eval) {
-                return Promise.reject(
-                  new Error(`${pluginId}: ctx.eval is unavailable`),
-                );
-              }
-              if (!nodeDid) {
-                return Promise.reject(
-                  new Error(`${pluginId}: no node is selected for eval operations`),
-                );
-              }
-              return h.eval.caseDetail(options.listing, nodeDid, definitionId, caseId);
-            },
-            launch: (request) => {
-              const h = host();
-              const nodeDid = dataNodeDid(h);
-              if (!options.listing || !h.eval) {
-                return Promise.reject(
-                  new Error(`${pluginId}: ctx.eval is unavailable`),
-                );
-              }
-              if (!nodeDid) {
-                return Promise.reject(
-                  new Error(`${pluginId}: no node is selected for eval operations`),
-                );
-              }
-              return h.eval.launch(options.listing, nodeDid, caller, request);
-            },
-            launchBatch: (request) => {
-              const h = host();
-              const nodeDid = dataNodeDid(h);
-              if (!options.listing || !h.eval) {
-                return Promise.reject(
-                  new Error(`${pluginId}: ctx.eval is unavailable`),
-                );
-              }
-              if (!nodeDid) {
-                return Promise.reject(
-                  new Error(`${pluginId}: no node is selected for eval operations`),
-                );
-              }
-              return h.eval.launchBatch(options.listing, nodeDid, caller, request);
-            },
-            cancel: (runId) => {
-              const h = host();
-              const nodeDid = dataNodeDid(h);
-              if (!options.listing || !h.eval) {
-                return Promise.reject(
-                  new Error(`${pluginId}: ctx.eval is unavailable`),
-                );
-              }
-              if (!nodeDid) {
-                return Promise.reject(
-                  new Error(`${pluginId}: no node is selected for eval operations`),
-                );
-              }
-              return h.eval.cancel(options.listing, nodeDid, caller, runId);
-            },
-            listRuns: () => {
-              const h = host();
-              const nodeDid = dataNodeDid(h);
-              if (!options.listing || !h.eval) {
-                return Promise.reject(
-                  new Error(`${pluginId}: ctx.eval is unavailable`),
-                );
-              }
-              if (!nodeDid) {
-                return Promise.reject(
-                  new Error(`${pluginId}: no node is selected for eval operations`),
-                );
-              }
-              return h.eval.listRuns(options.listing, nodeDid);
-            },
-            runDetail: (runId) => {
-              const h = host();
-              const nodeDid = dataNodeDid(h);
-              if (!options.listing || !h.eval) {
-                return Promise.reject(
-                  new Error(`${pluginId}: ctx.eval is unavailable`),
-                );
-              }
-              if (!nodeDid) {
-                return Promise.reject(
-                  new Error(`${pluginId}: no node is selected for eval operations`),
-                );
-              }
-              return h.eval.runDetail(options.listing, nodeDid, runId);
-            },
-            streamRun: async (runId, listener) => {
-              const h = host();
-              const nodeDid = dataNodeDid(h);
-              if (!options.listing || !h.eval || !nodeDid) {
-                throw new Error(`${pluginId}: live eval stream is unavailable`);
-              }
-              const stop = await h.eval.streamRun(
-                options.listing,
-                nodeDid,
-                runId,
-                listener,
+      ? (() => {
+          const withEval = <T>(
+            run: (
+              evalHost: NonNullable<UxHost["eval"]>,
+              listing: string,
+              nodeDid: string,
+            ) => Promise<T>,
+          ): Promise<T> => {
+            const h = host();
+            const nodeDid = dataNodeDid(h);
+            if (!options.listing || !h.eval) {
+              return Promise.reject(new Error(`${pluginId}: ctx.eval is unavailable`));
+            }
+            if (!nodeDid) {
+              return Promise.reject(
+                new Error(`${pluginId}: no node is selected for eval operations`),
               );
-              return trackLifetime(stop);
-            },
-            trialDetail: (runId, trialId) => {
-              const h = host();
-              const nodeDid = dataNodeDid(h);
-              if (!options.listing || !h.eval) {
-                return Promise.reject(
-                  new Error(`${pluginId}: ctx.eval is unavailable`),
-                );
-              }
-              if (!nodeDid) {
-                return Promise.reject(
-                  new Error(`${pluginId}: no node is selected for eval operations`),
-                );
-              }
-              return h.eval.trialDetail(options.listing, nodeDid, runId, trialId);
-            },
-            openTrialTab: (trial) => {
-              const h = host();
-              const nodeDid = dataNodeDid(h);
-              if (!h.eval || !nodeDid) {
-                return Promise.reject(
-                  new Error(`${pluginId}: ctx.eval.openTrialTab is unavailable`),
-                );
-              }
-              return h.eval.openTrialTab(nodeDid, trial);
-            },
-            openTrialTabs: (trials) => {
-              const h = host();
-              const nodeDid = dataNodeDid(h);
-              if (!h.eval || !nodeDid) {
-                return Promise.reject(
-                  new Error(`${pluginId}: ctx.eval.openTrialTabs is unavailable`),
-                );
-              }
-              return h.eval.openTrialTabs(nodeDid, trials);
-            },
-          } satisfies UxEval,
-        }
+            }
+            return run(h.eval, options.listing, nodeDid);
+          };
+          return {
+            eval: {
+              get nodeDid() {
+                return dataNodeDid(host());
+              },
+              catalog: () => withEval((e, l, n) => e.catalog(l, n)),
+              caseDetail: (definitionId, caseId) =>
+                withEval((e, l, n) => e.caseDetail(l, n, definitionId, caseId)),
+              launch: (request) => withEval((e, l, n) => e.launch(l, n, request)),
+              launchBatch: (request) =>
+                withEval((e, l, n) => e.launchBatch(l, n, request)),
+              cancel: (runId) => withEval((e, l, n) => e.cancel(l, n, runId)),
+              listRuns: () => withEval((e, l, n) => e.listRuns(l, n)),
+              runDetail: (runId) => withEval((e, l, n) => e.runDetail(l, n, runId)),
+              streamRun: async (runId, listener) =>
+                trackLifetime(
+                  await withEval((e, l, n) => e.streamRun(l, n, runId, listener)),
+                ),
+              trialDetail: (runId, trialId) =>
+                withEval((e, l, n) => e.trialDetail(l, n, runId, trialId)),
+              openTrialTab: (trial) =>
+                withEval((e, l, n) => e.openTrialTab(l, n, trial)),
+              openTrialTabs: (trials) =>
+                withEval((e, l, n) => e.openTrialTabs(l, n, trials)),
+            } satisfies UxEval,
+          };
+        })()
       : {}),
   };
 }
