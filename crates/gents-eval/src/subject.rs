@@ -265,6 +265,36 @@ pub fn suite_fixtures(dir: &Path) -> Result<Vec<SubjectFixture>> {
     Ok(suite.subject_fixtures)
 }
 
+/// Validates that `files` decodes cleanly as an Engineer subject pack whose
+/// manifest declares every held asset and carries the `engineer` agent slot.
+pub fn validate_subject_files(files: &SubjectFiles) -> Result<()> {
+    let manifest: gents_pack::pack::PackManifest = serde_json::from_slice(
+        files
+            .get(MANIFEST)
+            .with_context(|| format!("the subject has no {MANIFEST}"))?,
+    )
+    .context("the layered subject's manifest is not a pack manifest")?;
+    let authored = gents_pack::pack::load_pack_authoring_config(
+        &manifest,
+        &gents_pack::pack::PackInstallOptions {
+            node_did: "did:key:subject-owner".into(),
+        },
+        &|path| files.get(path).cloned().context("missing asset"),
+        &|_| None,
+    )?;
+    anyhow::ensure!(
+        authored.agent(SLOT).is_some(),
+        "the layered subject has no {SLOT} agent"
+    );
+    for asset in &manifest.metadata.assets {
+        anyhow::ensure!(
+            files.contains_key(asset),
+            "the layered subject declares {asset} and does not hold it"
+        );
+    }
+    Ok(())
+}
+
 /// The files the subject makes of the suite declares, which a run freezes:
 /// in either command execution mode it only adds to the Engineer init makes
 /// and loads as a pack holding every file it declares.
@@ -285,26 +315,7 @@ pub fn layers_on_engineer(suite: &Path) -> Result<SubjectFiles> {
             &provenance,
             &|asset| asset_files(suite, asset),
         )?;
-        let manifest: gents_pack::pack::PackManifest = serde_json::from_slice(&files[MANIFEST])
-            .context("the layered subject's manifest is not a pack manifest")?;
-        let authored = gents_pack::pack::load_pack_authoring_config(
-            &manifest,
-            &gents_pack::pack::PackInstallOptions {
-                node_did: "did:key:subject-owner".into(),
-            },
-            &|path| files.get(path).cloned().context("missing asset"),
-            &|_| None,
-        )?;
-        anyhow::ensure!(
-            authored.agent(SLOT).is_some(),
-            "the layered subject has no {SLOT} agent"
-        );
-        for asset in &manifest.metadata.assets {
-            anyhow::ensure!(
-                files.contains_key(asset),
-                "the layered subject declares {asset} and does not hold it"
-            );
-        }
+        validate_subject_files(&files)?;
         subject = declared(&files);
     }
     Ok(subject)

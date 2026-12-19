@@ -54,6 +54,7 @@ async fn a_loaded_case_with_no_case_file_is_a_problem_the_ratchet_does_not_skip(
         dir: suites.dir().join("desk"),
         path: "desk".into(),
         unvectored_cases: 0,
+        subject_fixtures: Vec::new(),
         loaded: None,
         problems: Problems::default(),
     };

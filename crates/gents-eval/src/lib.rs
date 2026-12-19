@@ -5,6 +5,7 @@
 pub mod authoring;
 pub mod checks;
 pub mod optimization;
+pub mod package_suites;
 pub mod report;
 pub mod runner;
 pub mod subject;
