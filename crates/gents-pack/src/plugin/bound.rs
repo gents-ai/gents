@@ -29,7 +29,7 @@ fn sweep_decision(older_than_threshold: bool, owner_alive: bool) -> SweepDecisio
 struct PrivateBinding {
     dir: Option<tempfile::TempDir>,
     lock_path: PathBuf,
-    _lock: FileLock,
+    lock: Option<FileLock>,
 }
 
 impl PrivateBinding {
@@ -44,6 +44,9 @@ impl PrivateBinding {
 impl Drop for PrivateBinding {
     fn drop(&mut self) {
         drop(self.dir.take());
+        // Release the lock handle before removing the sidecar file so Windows
+        // does not reject the unlink with ERROR_SHARING_VIOLATION.
+        drop(self.lock.take());
         if let Err(error) = std::fs::remove_file(&self.lock_path) {
             if error.kind() != std::io::ErrorKind::NotFound {
                 tracing::debug!(%error, path = %self.lock_path.display(), "could not remove plugin bind lock");
@@ -444,7 +447,7 @@ fn private_folder(root: &Path) -> Result<PrivateBinding> {
     Ok(PrivateBinding {
         dir: Some(dir),
         lock_path,
-        _lock: lock,
+        lock: Some(lock),
     })
 }
 

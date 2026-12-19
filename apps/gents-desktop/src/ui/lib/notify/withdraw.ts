@@ -245,7 +245,10 @@ export function createWithdrawals(deps: WithdrawalDeps) {
         ? "item" in w &&
           w.item.nodeDid === about.item.nodeDid &&
           w.item.itemId === about.item.itemId
-        : "session" in w && w.session === about.session && w.request === about.request,
+        : "session" in w &&
+          w.session === about.session &&
+          w.request === about.request &&
+          (w.after ?? false) === (about.after ?? false),
     );
   };
 

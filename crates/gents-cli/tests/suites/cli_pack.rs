@@ -134,11 +134,7 @@ fn an_offline_install_grants_a_plugin_delete_on_its_collections() -> Result<()> 
         &["--node-name", "pack-deleter", "--home", home_arg],
     )?;
     let pack = temp.path().join("deleting");
-    copy_dir_all(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../gents/tests/fixtures/packs/job_plugin_fixture"),
-        &pack,
-    )?;
+    copy_dir_all(&fixture_pack_dir("job_plugin_fixture"), &pack)?;
     let manifest_path = pack.join("manifest.json");
     let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest_path)?)?;
     manifest["plugins"][0]["data"]["ops"] = serde_json::json!(["query", "insert", "delete"]);

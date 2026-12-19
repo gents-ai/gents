@@ -102,10 +102,6 @@ pub fn call_signing_payload(node_did: &str, request_id: &str, agent_did: &str) -
     Ok(payload)
 }
 
-pub fn encode_hex(bytes: &[u8]) -> String {
-    gents_protocol::digest::lower_hex(bytes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
