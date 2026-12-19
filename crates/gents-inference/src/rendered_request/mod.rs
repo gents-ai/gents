@@ -280,17 +280,14 @@ mod tests {
     /// Decodes `stored` uncached and through a cache that already read
     /// `captured`, the unfaulted capture of `expected`, through the same
     /// reader: a cached block must not skip the witness checks.
-    async fn stored_decode_observation<R>(
-        reader: &R,
+    async fn stored_decode_observation(
+        reader: &(dyn CaptureBlockReader + Sync),
         version: u32,
         captured: &str,
         stored: &str,
         expected: &Value,
         kinds: &[CapturePayloadKind],
-    ) -> (Option<u64>, Option<String>)
-    where
-        R: CaptureBlockReader + Sync,
-    {
+    ) -> (Option<u64>, Option<String>) {
         let mut observed = Vec::new();
         for kind in kinds {
             let mut cache = CaptureReadCache::default();
@@ -640,14 +637,11 @@ pub struct CaptureReadCache {
     blocks: std::collections::BTreeMap<String, CachedCaptureBlock>,
 }
 
-pub async fn load_shared_json<R>(
-    reader: &R,
+pub async fn load_shared_json(
+    reader: &(dyn CaptureBlockReader + Sync),
     stored: &str,
     cache: &mut CaptureReadCache,
-) -> Result<String>
-where
-    R: CaptureBlockReader + Sync,
-{
+) -> Result<String> {
     if stored.trim_start().starts_with('[') {
         return Ok(stored.to_owned());
     }
@@ -658,16 +652,13 @@ where
     Ok(canonical_json_string(&value)?)
 }
 
-pub async fn decode_capture_json_from_cached<R>(
-    reader: &R,
+pub async fn decode_capture_json_from_cached(
+    reader: &(dyn CaptureBlockReader + Sync),
     capture_version: u32,
     stored: &str,
     kind: CapturePayloadKind,
     cache: &mut CaptureReadCache,
-) -> std::result::Result<Value, CaptureReadError>
-where
-    R: CaptureBlockReader + Sync,
-{
+) -> std::result::Result<Value, CaptureReadError> {
     let tree = encoding::decode_capture_record(capture_version, stored, kind)?;
     resolve_cached_tree(reader, tree, cache).await
 }
@@ -675,14 +666,11 @@ where
 /// Reads every block of `tree` not yet in `cache`, then reassembles its JSON
 /// from the cache: a cached block is still checked against the pin its
 /// parent holds.
-async fn resolve_cached_tree<R>(
-    reader: &R,
+async fn resolve_cached_tree(
+    reader: &(dyn CaptureBlockReader + Sync),
     tree: encoding::ManifestTree,
     cache: &mut CaptureReadCache,
-) -> std::result::Result<Value, CaptureReadError>
-where
-    R: CaptureBlockReader + Sync,
-{
+) -> std::result::Result<Value, CaptureReadError> {
     read_manifest_tree(reader, &tree, &mut cache.blocks).await?;
     Ok(encoding::resolve_tree(tree, |entry| {
         let block = cache
@@ -698,26 +686,20 @@ where
     })?)
 }
 
-async fn read_manifest_tree<R>(
-    reader: &R,
+async fn read_manifest_tree(
+    reader: &(dyn CaptureBlockReader + Sync),
     tree: &encoding::ManifestTree,
     cache: &mut std::collections::BTreeMap<String, CachedCaptureBlock>,
-) -> std::result::Result<(), CaptureReadError>
-where
-    R: CaptureBlockReader + Sync,
-{
+) -> std::result::Result<(), CaptureReadError> {
     let leaves = manifest_tree_leaves(reader, tree, cache).await?;
     read_manifest_blocks(reader, &leaves, cache).await
 }
 
-pub async fn manifest_tree_leaves<R>(
-    reader: &R,
+pub async fn manifest_tree_leaves(
+    reader: &(dyn CaptureBlockReader + Sync),
     tree: &encoding::ManifestTree,
     cache: &mut std::collections::BTreeMap<String, CachedCaptureBlock>,
-) -> std::result::Result<Vec<encoding::ManifestEntry>, CaptureReadError>
-where
-    R: CaptureBlockReader + Sync,
-{
+) -> std::result::Result<Vec<encoding::ManifestEntry>, CaptureReadError> {
     tree.validate()?;
     let mut entries = vec![tree.root.clone()];
     let mut remaining = encoding::TREE_RESOLUTION_FUEL;
@@ -754,14 +736,11 @@ fn manifest_children_cached(
     Ok(children)
 }
 
-async fn read_manifest_blocks<R>(
-    reader: &R,
+async fn read_manifest_blocks(
+    reader: &(dyn CaptureBlockReader + Sync),
     entries: &[encoding::ManifestEntry],
     cache: &mut std::collections::BTreeMap<String, CachedCaptureBlock>,
-) -> std::result::Result<(), CaptureReadError>
-where
-    R: CaptureBlockReader + Sync,
-{
+) -> std::result::Result<(), CaptureReadError> {
     if entries.len() > encoding::MAX_MANIFEST_BLOCKS {
         return Err(anyhow::anyhow!(
             "capture manifest names {} blocks, above the {} the reader resolves",
@@ -863,14 +842,11 @@ where
     Ok(())
 }
 
-async fn preload_manifest_blocks<R>(
-    reader: &R,
+async fn preload_manifest_blocks(
+    reader: &(dyn CaptureBlockReader + Sync),
     manifests: &[Vec<encoding::ManifestEntry>],
     cache: &mut CaptureReadCache,
-) -> Result<()>
-where
-    R: CaptureBlockReader + Sync,
-{
+) -> Result<()> {
     let mut union = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for entries in manifests {
@@ -891,14 +867,11 @@ where
     Ok(())
 }
 
-pub async fn preload_manifest_trees<R>(
-    reader: &R,
+pub async fn preload_manifest_trees(
+    reader: &(dyn CaptureBlockReader + Sync),
     trees: &[encoding::ManifestTree],
     cache: &mut CaptureReadCache,
-) -> Result<()>
-where
-    R: CaptureBlockReader + Sync,
-{
+) -> Result<()> {
     let mut pending = trees
         .iter()
         .filter(|tree| tree.validate().is_ok())
@@ -935,15 +908,12 @@ where
     Ok(())
 }
 
-async fn preload_isolate_verification_failures<R>(
-    reader: &R,
+async fn preload_isolate_verification_failures(
+    reader: &(dyn CaptureBlockReader + Sync),
     manifests: &[Vec<encoding::ManifestEntry>],
     error: CaptureReadError,
     cache: &mut CaptureReadCache,
-) -> Result<()>
-where
-    R: CaptureBlockReader + Sync,
-{
+) -> Result<()> {
     if let CaptureReadError::Store(error) = error {
         return Err(error.into());
     }
@@ -960,15 +930,12 @@ where
     Ok(())
 }
 
-async fn decode_capture_json_from<R>(
-    reader: &R,
+async fn decode_capture_json_from(
+    reader: &(dyn CaptureBlockReader + Sync),
     capture_version: u32,
     stored: &str,
     kind: CapturePayloadKind,
-) -> std::result::Result<Value, CaptureReadError>
-where
-    R: CaptureBlockReader + Sync,
-{
+) -> std::result::Result<Value, CaptureReadError> {
     decode_capture_json_from_cached(
         reader,
         capture_version,
@@ -979,16 +946,13 @@ where
     .await
 }
 
-async fn decode_capture_pair_selected_from<R>(
-    reader: &R,
+async fn decode_capture_pair_selected_from(
+    reader: &(dyn CaptureBlockReader + Sync),
     capture_version: u32,
     stored: &str,
     want_request: bool,
     want_provenance: bool,
-) -> Result<(Option<Value>, Option<Value>)>
-where
-    R: CaptureBlockReader + Sync,
-{
+) -> Result<(Option<Value>, Option<Value>)> {
     let mut cache = CaptureReadCache::default();
     let request = if want_request {
         Some(
@@ -1023,14 +987,11 @@ where
     Ok((request, provenance))
 }
 
-async fn decode_capture_pair_from<R>(
-    reader: &R,
+async fn decode_capture_pair_from(
+    reader: &(dyn CaptureBlockReader + Sync),
     capture_version: u32,
     stored: &str,
-) -> Result<(Value, Value)>
-where
-    R: CaptureBlockReader + Sync,
-{
+) -> Result<(Value, Value)> {
     let (request, provenance) =
         decode_capture_pair_selected_from(reader, capture_version, stored, true, true).await?;
     Ok((

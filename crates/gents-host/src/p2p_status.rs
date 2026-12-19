@@ -127,7 +127,7 @@ where
     T: serde::de::DeserializeOwned,
 {
     let client = p2p_http_client()?;
-    crate::http_client::endpoint_get_json(graphql, |graphql| graphql.authorize(client.get(url)))
+    crate::http_client::endpoint_get_json(graphql, &|graphql| graphql.authorize(client.get(url)))
         .await
 }
 

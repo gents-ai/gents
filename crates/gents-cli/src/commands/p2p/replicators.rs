@@ -41,7 +41,7 @@ pub(super) async fn p2p_replicators_list(args: P2pAccessArgs) -> Result<()> {
     let api_base = crate::graphql_access::graphql_api_base(graphql.url())?;
     let url = format!("{api_base}/p2p/replicators");
     let raw_replicators: Vec<P2pReplicatorRow> =
-        gents_host::http_client::endpoint_get_json(&graphql, |graphql| {
+        gents_host::http_client::endpoint_get_json(&graphql, &|graphql| {
             graphql.authorize(client.get(&url))
         })
         .await?;
@@ -73,7 +73,7 @@ pub(super) async fn p2p_replicators_add(args: P2pReplicatorAddArgs) -> Result<()
         filters: wire_filters,
     };
     let url = format!("{api_base}/p2p/replicators");
-    endpoint_send(&graphql, |graphql| {
+    endpoint_send(&graphql, &|graphql| {
         graphql.authorize(client.post(&url).json(&request))
     })
     .await?;
@@ -159,7 +159,7 @@ pub(super) async fn p2p_replicators_remove(args: P2pReplicatorRemoveArgs) -> Res
         collections: collections.clone(),
     };
     let url = format!("{api_base}/p2p/replicators");
-    endpoint_send(&graphql, |graphql| {
+    endpoint_send(&graphql, &|graphql| {
         graphql.authorize(client.delete(&url).json(&request))
     })
     .await?;

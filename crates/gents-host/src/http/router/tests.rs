@@ -35,7 +35,7 @@ fn desktop_endpoint(
 
 pub(crate) fn state() -> RuntimeHttpState {
     let (activation_runtime, activation_observation) = empty_activation_state();
-    RuntimeHttpState {
+    RuntimeHttpState::new(RuntimeHttpStateInner {
         client_access_decisions: Default::default(),
         graphql: gents_store::config_client::GraphqlEndpoint::anonymous(
             "http://127.0.0.1:9181/api/v0/graphql",
@@ -67,7 +67,7 @@ pub(crate) fn state() -> RuntimeHttpState {
         node_identity: None,
         pack_watch_slots: std::sync::Arc::new(nuclei::sync::Semaphore::new(16)),
         eval_supervisor: std::sync::Arc::new(crate::eval_supervisor::EvalRunSupervisor::new(None)),
-    }
+    })
 }
 
 #[nuclei::test]
@@ -151,11 +151,11 @@ async fn runtime_control_binds_signed_observation_and_retires_only_the_operator_
         .unwrap();
     let admission = runtime.service_admission();
     let mut state = state();
-    state.node_did = owner.clone();
+    state.inner_mut().node_did = owner.clone();
     let lifecycle = state.serve_lifecycle.clone();
     assert!(state.activation_runtime.set(runtime).is_ok());
     let mut starting_state = state.clone();
-    starting_state.serve_lifecycle = Default::default();
+    starting_state.inner_mut().serve_lifecycle = Default::default();
     let app = Router::new()
         .route(
             RUNTIME_CONTROL_PATH,
@@ -953,7 +953,7 @@ async fn operator_inventory_authenticates_and_reads_native_metadata() {
         .await
         .unwrap();
     let mut state = state();
-    state.node_did = owner.into();
+    state.inner_mut().node_did = owner.into();
     assert!(state.activation_runtime.set(runtime).is_ok());
     let app = Router::new()
         .route(
@@ -1252,8 +1252,8 @@ async fn status_lifecycle_is_starting_until_serve_marks_it_ready() {
         body[gents_protocol::serve_lifecycle::STATUS_LIFECYCLE_FIELD].clone()
     }
     let mut state = state();
-    state.graphql = GraphqlEndpoint::anonymous("http://127.0.0.1:9/api/v0/graphql");
-    state.p2p_graphql = state.graphql.clone();
+    state.inner_mut().graphql = GraphqlEndpoint::anonymous("http://127.0.0.1:9/api/v0/graphql");
+    state.inner_mut().p2p_graphql = state.graphql.clone();
 
     assert_eq!(lifecycle(&state).await, json!("starting"));
     state.serve_lifecycle.mark_ready();
@@ -1302,8 +1302,8 @@ async fn stalled_activity_state(
     )
     .await;
     let mut state = state();
-    state.graphql = database.reader();
-    state.p2p_graphql = state.graphql.clone();
+    state.inner_mut().graphql = database.reader();
+    state.inner_mut().p2p_graphql = state.graphql.clone();
     (state, database)
 }
 
@@ -1382,8 +1382,8 @@ async fn late_core_read_leaves_status_ok_when_activity_stalls() {
 #[nuclei::test]
 async fn disabled_p2p_metrics_skip_live_status_fetch() {
     let mut state = state();
-    state.graphql = GraphqlEndpoint::anonymous("http://127.0.0.1:9/api/v0/graphql");
-    state.p2p_graphql = state.graphql.clone();
+    state.inner_mut().graphql = GraphqlEndpoint::anonymous("http://127.0.0.1:9/api/v0/graphql");
+    state.inner_mut().p2p_graphql = state.graphql.clone();
 
     let snapshot = load_p2p_metrics_for_scrape(&state).await;
 
@@ -1483,7 +1483,7 @@ async fn account_usage_route_refuses_unsigned_and_foreign_signers() {
     let other = key("other.key");
     let node = home.node().clone();
     let mut state = state();
-    state.node_did = identity.did().into();
+    state.inner_mut().node_did = identity.did().into();
     *state.enrollment_decisions.write().await = Some(
         crate::http::enrollment::EnrollmentDecisionService::new(identity.clone(), node),
     );
@@ -1522,8 +1522,8 @@ async fn account_usage_route_refuses_unsigned_and_foreign_signers() {
 #[nuclei::test]
 async fn a_status_read_with_a_nonce_says_whether_the_node_key_signed_it() {
     let mut state = state();
-    state.graphql = GraphqlEndpoint::anonymous("http://127.0.0.1:9/api/v0/graphql");
-    state.p2p_graphql = state.graphql.clone();
+    state.inner_mut().graphql = GraphqlEndpoint::anonymous("http://127.0.0.1:9/api/v0/graphql");
+    state.inner_mut().p2p_graphql = state.graphql.clone();
     let app = Router::new()
         .route("/status", get(super::status::status_route))
         .with_state(state);
@@ -2452,8 +2452,8 @@ async fn healthz_and_status_report_a_failed_router() {
     )
     .await;
     let mut state = state();
-    state.graphql = database.reader();
-    state.p2p_graphql = state.graphql.clone();
+    state.inner_mut().graphql = database.reader();
+    state.inner_mut().p2p_graphql = state.graphql.clone();
 
     let (status, healthz) = health_body(healthz_handler(State(state.clone())).await).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{healthz}");
@@ -2519,10 +2519,10 @@ async fn activation_handler_refuses_a_failed_router_and_fences_a_ready_one() {
         )
         .await;
         let mut state = state();
-        state.p2p_graphql = database.reader();
+        state.inner_mut().p2p_graphql = database.reader();
         assert!(state.activation_runtime.set(runtime.clone()).is_ok());
         let (_observation, observed) = watch::channel(acknowledged.clone());
-        state.activation_observation = observed;
+        state.inner_mut().activation_observation = observed;
 
         let (status, body) = health_body(activation_handler(State(state)).await).await;
         assert_eq!(status, expected, "{body}");
