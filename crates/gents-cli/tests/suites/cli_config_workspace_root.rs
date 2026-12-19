@@ -300,6 +300,110 @@ async fn workspace_root_set_list_show_rm_round_trip() -> Result<()> {
     Ok(())
 }
 
+#[nuclei::test(threads = 2)]
+async fn workspace_root_set_respects_home_flag_over_default_home() -> Result<()> {
+    let tempdir = tempfile::tempdir().context("creating tempdir")?;
+    let default_home = tempdir.path().join("default-home");
+    let scratch_home = tempdir.path().join("scratch-home");
+    fs::create_dir_all(&default_home)?;
+    fs::create_dir_all(&scratch_home)?;
+
+    let model_name = format!("mock-workspace-root-home-{}", Uuid::new_v4().simple());
+    let mock_endpoint =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
+            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
+            .start()?;
+
+    let default_port = allocate_port()?;
+    let default_init = run_init_json(
+        &default_home,
+        &[
+            "--node-name",
+            "default-node",
+            "--model-name",
+            &model_name,
+            "--inference-url",
+            mock_endpoint.endpoint(),
+        ],
+    )?;
+    let default_node_did = node_did_from_init(&default_init)?;
+    let default_graphql = graphql_url(default_port);
+    let mut default_serve = spawn_server(&default_home, default_port)?;
+    wait_for_port(default_port, &mut default_serve)?;
+    wait_for_runtime_ready(&default_graphql, &default_node_did, Duration::from_secs(30)).await?;
+
+    let scratch_port = allocate_port()?;
+    let scratch_home_str = scratch_home.to_str().context("scratch home utf8")?;
+    let scratch_init = run_init_json(
+        &default_home,
+        &[
+            "--home",
+            scratch_home_str,
+            "--node-name",
+            "scratch-node",
+            "--model-name",
+            &model_name,
+            "--inference-url",
+            mock_endpoint.endpoint(),
+        ],
+    )?;
+    let scratch_node_did = node_did_from_init(&scratch_init)?;
+    let scratch_graphql = graphql_url(scratch_port);
+    let mut scratch_serve = spawn_server_with_env(
+        &default_home,
+        scratch_port,
+        &["--home", scratch_home_str],
+        &[],
+    )?;
+    wait_for_port(scratch_port, &mut scratch_serve)?;
+    wait_for_runtime_ready(&scratch_graphql, &scratch_node_did, Duration::from_secs(30)).await?;
+    wait_for_runtime_state_graphql(&scratch_home, &scratch_graphql, Duration::from_secs(30))
+        .await?;
+
+    let scratch_root = tempdir.path().join("scratch_workspace");
+    fs::create_dir_all(&scratch_root)?;
+    let scratch_root_str = scratch_root.to_str().context("scratch root utf8")?;
+
+    // Run with default_home as HOME, targeting scratch_home via --home without --graphql.
+    let set_receipt = run_cli_json(
+        &default_home,
+        &[
+            "config",
+            "workspace-root",
+            "set",
+            "--home",
+            scratch_home_str,
+            "--node-did",
+            &scratch_node_did,
+            "--path",
+            scratch_root_str,
+            "--display-name",
+            "Scratch Root",
+        ],
+    )?;
+    assert_eq!(
+        set_receipt.get("root_path").and_then(Value::as_str),
+        Some(scratch_root_str)
+    );
+    assert_eq!(
+        set_receipt.get("enabled").and_then(Value::as_bool),
+        Some(true)
+    );
+
+    let scratch_roots = enabled_root_paths(&scratch_graphql).await?;
+    assert!(
+        scratch_roots.iter().any(|path| path == scratch_root_str),
+        "scratch node must publish the new root: {scratch_roots:?}"
+    );
+    let default_roots = enabled_root_paths(&default_graphql).await?;
+    assert!(
+        !default_roots.iter().any(|path| path == scratch_root_str),
+        "default home must remain untouched when --home targets scratch node: {default_roots:?}"
+    );
+
+    Ok(())
+}
+
 async fn enabled_root_paths(graphql: &str) -> Result<Vec<String>> {
     let response = graphql_query(
         graphql,
