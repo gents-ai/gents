@@ -18,7 +18,6 @@ use nuclei::sync::CancellationToken;
 use nuclei::time::Instant;
 use serde::{de::DeserializeOwned, Serialize};
 use thiserror::Error;
-use ts_rs::TS;
 
 use crate::runtime_pack_watch::{
     backoff_delay_ms, step as watch_step, take_raw_sse_event, FrameError, WatchAcquireError,
@@ -95,7 +94,8 @@ impl EvalClientError {
 
 /// One event pushed to the webview over a `desktop_eval_run_watch` Tauri
 /// channel while watching `GET /eval/runs/{run_id}/stream`.
-#[derive(Debug, Clone, Serialize, serde::Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EvalRunWatchEvent {
     Snapshot {
@@ -103,12 +103,12 @@ pub enum EvalRunWatchEvent {
     },
     Complete,
     Reconnecting {
-        #[ts(type = "number")]
+        #[cfg_attr(feature = "typegen", ts(type = "number"))]
         delay_ms: u64,
     },
     Error {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         code: Option<String>,
         message: String,
     },

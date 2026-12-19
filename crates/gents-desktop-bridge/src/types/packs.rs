@@ -2,46 +2,48 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ts_rs::TS;
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct InstalledPacksView {
     pub packs: Vec<InstalledPackView>,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct InstalledPackView {
     pub pack: String,
     pub installed: String,
     /// The installed archive's content digest, which a pack link pins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub digest: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub source: Option<gents_protocol::operations::pack::PackSource>,
     pub latest: Option<String>,
     pub outdated: Option<bool>,
     pub error: Option<String>,
     /// What the registry says the pack is, read with its latest version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub description: Option<String>,
     /// The registry account that published it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub owner: Option<String>,
     /// The pack's source repository.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub repository: Option<String>,
     /// The pack's documentation or landing page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub homepage: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackSearchView {
     pub packs: Vec<FoundPackView>,
     pub has_more: bool,
@@ -49,7 +51,8 @@ pub struct PackSearchView {
     pagination: super::json::WireObject,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct FoundPackView {
     pub namespace: String,
     pub name: String,
@@ -58,21 +61,21 @@ pub struct FoundPackView {
         deserialize_with = "super::json::present_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub description: Option<Option<String>>,
     #[serde(
         default,
         deserialize_with = "super::json::present_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub latest: Option<Option<String>>,
     #[serde(
         default,
         deserialize_with = "super::json::present_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub kind: Option<Option<String>>,
     #[serde(flatten)]
     metadata: super::json::WireObject,
@@ -80,34 +83,36 @@ pub struct FoundPackView {
 
 /// Registry reports may carry additional metadata. Retain it across the wire;
 /// the registry, rather than the desktop bridge, owns its nested schema.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackInfoView {
     #[serde(
         default,
         deserialize_with = "super::json::present_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub namespace: Option<Option<String>>,
     #[serde(
         default,
         deserialize_with = "super::json::present_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub name: Option<Option<String>>,
     #[serde(
         default,
         deserialize_with = "super::json::present_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub latest: Option<Option<String>>,
     #[serde(flatten)]
     metadata: super::json::WireObject,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackInstallView {
     pub pack: String,
     pub digest: String,
@@ -117,30 +122,30 @@ pub struct PackInstallView {
         deserialize_with = "super::json::present_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub owner: Option<Option<String>>,
     #[serde(
         default,
         deserialize_with = "super::json::present_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub would_write: Option<Option<bool>>,
     /// What a preview reports for review; an install's own report may omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub coordinate: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub documents: Option<Vec<PackReviewDocumentView>>,
     /// The collections the pack's schemas declare; null when they can't be
     /// known before it installs.
@@ -149,7 +154,7 @@ pub struct PackInstallView {
         deserialize_with = "super::json::present_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub collections: Option<Option<Vec<String>>>,
     /// The declared collections the node already has, which the install
     /// shares rather than creates; null when that can't be known before it
@@ -159,16 +164,16 @@ pub struct PackInstallView {
         deserialize_with = "super::json::present_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub shared_collections: Option<Option<Vec<String>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub authority: Option<Vec<PackAuthorityAskView>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub inference_needs: Option<PackInferenceNeedsView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub host_tool_roots: Option<PackHostToolRootsView>,
     #[serde(flatten)]
     details: super::json::WireObject,
@@ -177,7 +182,8 @@ pub struct PackInstallView {
 /// The folder of this node a pack's agents run their host tools in. A
 /// preview reports the one review of it; an install reports one step per
 /// agent, each granted or naming the command that grants it.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(untagged)]
 pub enum PackHostToolRootsView {
     Review(PackHostToolRootReviewView),
@@ -185,7 +191,8 @@ pub enum PackHostToolRootsView {
 }
 
 /// One agent an install would let into its installer's folder.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackRootAgentView {
     /// The pack that ships it, as `namespace/name`.
     pub pack: String,
@@ -199,7 +206,8 @@ pub struct PackRootAgentView {
 /// What a preview shows before the install's consent: the agents that will
 /// run host tools under `root`, and the published folder the install grants
 /// them reader on when it is allowed.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackHostToolRootReviewView {
     /// The Tools documents that take the installer's root, by id.
     pub tools: Vec<String>,
@@ -214,23 +222,24 @@ pub struct PackHostToolRootReviewView {
     pub root: String,
     /// The published folder an allowed install grants the agents reader on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub reader_on: Option<String>,
     /// Set instead of `reader_on` when no published folder covers `root`:
     /// nothing is granted, and the agents wait for a User to publish it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub unpublished_root: Option<String>,
     /// The CLI flag that allows the grant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub granted_with: Option<String>,
 }
 
 /// The inference a pack and its dependencies need, by slot name: one binding
 /// serves every pack that declares the slot. An install binds each required
 /// slot or refuses.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackInferenceNeedsView {
     pub slots: Vec<PackInferenceSlotNeedView>,
     pub profiles: Vec<gents_documents::pack_origin::PackInferenceProfileOption>,
@@ -238,7 +247,8 @@ pub struct PackInferenceNeedsView {
     pub unbound: Vec<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackInferenceSlotNeedView {
     pub name: String,
     pub description: String,
@@ -252,36 +262,40 @@ pub struct PackInferenceSlotNeedView {
 }
 
 /// One document a pack install would write.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackReviewDocumentView {
     pub collection: String,
     pub id: Option<String>,
     pub name: Option<String>,
     /// The tools a data tool surface declares.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub tools: Option<Vec<String>>,
     /// The document's set fields as the install would write them, a
     /// backend's stored secret shown only by kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub content: Option<BTreeMap<String, Value>>,
 }
 
 /// What one of a pack's plugins asks of the host beyond a sealed sandbox.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackAuthorityAskView {
     pub plugin: String,
     pub asks: String,
 }
 
 /// The Engineer's core packs as the local node's home has them.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct DefaultPacksView {
     pub packs: Vec<DefaultPackView>,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct DefaultPackView {
     pub pack: String,
     /// What the pack is for.
@@ -295,7 +309,8 @@ pub struct DefaultPackView {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum DefaultPackState {
     Installed,
@@ -309,13 +324,15 @@ pub enum DefaultPackState {
 
 /// What enabling left: every core pack's state after it, and the packs it
 /// could not enable.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct DefaultPacksApprovalView {
     pub packs: Vec<DefaultPackView>,
     pub failed: Vec<DefaultPackFailureView>,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct DefaultPackFailureView {
     pub pack: String,
     pub error: String,
@@ -325,20 +342,23 @@ pub struct DefaultPackFailureView {
     pub installed: bool,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackUpdateView {
     pub updated: Vec<String>,
     pub failed: Vec<PackUpdateFailureView>,
     pub current: Vec<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackUpdateFailureView {
     pub pack: String,
     pub error: String,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackRemoveView {
     pub pack: String,
     pub removed: BTreeMap<String, Value>,
@@ -347,68 +367,78 @@ pub struct PackRemoveView {
         deserialize_with = "super::json::present_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub owner: Option<Option<String>>,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackLoginView {
     pub registry: String,
     pub signed_in_as: String,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackLogoutView {
     pub registry: String,
     pub signed_out: bool,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackAccountView {
     pub registry: String,
     pub account: PackAccountIdentityView,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackAccountIdentityView {
     pub username: String,
     #[serde(flatten)]
     metadata: super::json::WireObject,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackPluginSlotsView {
     pub plugins: Vec<PackPluginSlotView>,
     pub profiles: Vec<gents_documents::pack_origin::PackInferenceProfileOption>,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackPluginSlotView {
     pub plugin: String,
     pub slot: String,
     pub profile: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PackPluginBindingView {
     pub plugin: String,
     pub bound: Option<gents_protocol::operations::pack::ModelBinding>,
 }
 
 /// The JSON `gents automation job promote` reports for a promoted dynamic run.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct WorkflowPromoteView {
     pub tool: String,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct DynamicWorkflowsView {
     pub workflows: Vec<DynamicWorkflowSummary>,
     pub installed: Vec<InstalledWorkflowSummary>,
 }
 
 /// One installed job plugin: a workflow that is already a pack.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct InstalledWorkflowSummary {
     pub plugin: String,
     pub version: String,
@@ -417,13 +447,14 @@ pub struct InstalledWorkflowSummary {
 }
 
 /// One dynamic script that ran, with its runs and the tools it became.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct DynamicWorkflowSummary {
     pub script_id: String,
     pub handle: String,
-    #[ts(type = "number")]
+    #[cfg_attr(feature = "typegen", ts(type = "number"))]
     pub runs: u64,
-    #[ts(type = "number")]
+    #[cfg_attr(feature = "typegen", ts(type = "number"))]
     pub last_run_at: u64,
     pub agent_did: Option<String>,
     pub latest_address: String,
@@ -431,7 +462,8 @@ pub struct DynamicWorkflowSummary {
 }
 
 /// One dynamic run: its job view, script source and promotions.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct DynamicWorkflowView {
     pub view: gents_protocol::job::JobView,
     pub script: String,
@@ -487,7 +519,8 @@ pub use gents_protocol::operations::pack::{PackInstallRefusal, PackInstallRefusa
 
 /// A failed install: the bridge error, and the refusal the review asks about
 /// where the install refused for one.
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PackInstallError {
     #[serde(flatten)]

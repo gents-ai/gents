@@ -6,11 +6,11 @@ use gents_service::server_host::ManagedEnrollmentHistoryState;
 use gents_service::server_host::ManagedEnrollmentMember;
 use gents_service::server_host::ManagedPendingEnrollment;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 /// A request to join the node this desktop co-hosts, as its operator API
 /// reports it; nothing here is enrollment authority.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct JoinRequestView {
     pub request_id: String,
@@ -40,7 +40,8 @@ impl From<ManagedPendingEnrollment> for JoinRequestView {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -65,7 +66,8 @@ impl From<JoinRequestDecision> for ManagedEnrollmentDecision {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct JoinRequestDecideRequest {
     pub node_did: String,
@@ -73,7 +75,8 @@ pub struct JoinRequestDecideRequest {
     pub decision: JoinRequestDecision,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct JoinRequestDecisionView {
     pub request_id: String,
@@ -94,7 +97,8 @@ impl From<ManagedEnrollmentDecisionOutcome> for JoinRequestDecisionView {
 
 /// Someone with access to the node this desktop co-hosts, known by the
 /// approved request that let them in. Expired leases aren't listed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct JoinMemberView {
     pub request_id: String,
@@ -118,7 +122,8 @@ impl From<ManagedEnrollmentMember> for JoinMemberView {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum JoinHistoryState {
     Approved,
@@ -140,7 +145,8 @@ impl From<ManagedEnrollmentHistoryState> for JoinHistoryState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct JoinHistoryEntryView {
     pub request_id: String,
@@ -173,7 +179,8 @@ impl From<ManagedEnrollmentHistoryEntry> for JoinHistoryEntryView {
 }
 
 /// The node's recent sharing decisions, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct JoinHistoryView {
     pub history: Vec<JoinHistoryEntryView>,

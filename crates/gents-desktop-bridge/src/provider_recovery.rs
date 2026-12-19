@@ -2,9 +2,9 @@ use anyhow::Result;
 use gents_protocol::operations::request::RequestRef;
 use gents_store::config_client::ConfigAccess;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
-#[derive(Debug, Clone, Deserialize, TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProviderRecoveryRequest {
     pub node_did: String,
@@ -12,14 +12,16 @@ pub struct ProviderRecoveryRequest {
     pub request_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderRecoveryCandidate {
     pub backend_id: String,
     pub label: String,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderRecoveryGoal {
     pub goal_id: String,
@@ -27,7 +29,8 @@ pub struct ProviderRecoveryGoal {
     pub auto_resume_at_reset: bool,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderRecoveryPlan {
     pub reason: String,
@@ -42,7 +45,8 @@ pub struct ProviderRecoveryPlan {
     pub goal: Option<ProviderRecoveryGoal>,
 }
 
-#[derive(Debug, Clone, Deserialize, TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[serde(deny_unknown_fields)]
 pub enum ProviderRecoveryAction {
@@ -69,14 +73,16 @@ pub enum ProviderRecoveryAction {
     },
 }
 
-#[derive(Debug, Clone, Deserialize, TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProviderRecoveryApply {
     pub scope: ProviderRecoveryRequest,
     pub action: ProviderRecoveryAction,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum ProviderRecoveryResult {
     Applied {

@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use ts_rs::TS;
 
 /// ts-rs 10 cannot flatten maps. This transparent adapter retains the map's
 /// native JSON representation and emits the equivalent index signature.
@@ -9,7 +8,8 @@ use ts_rs::TS;
 #[serde(transparent)]
 pub(super) struct WireObject(BTreeMap<String, Value>);
 
-impl TS for WireObject {
+#[cfg(feature = "typegen")]
+impl ts_rs::TS for WireObject {
     type WithoutGenerics = Self;
     fn name() -> String {
         <BTreeMap<String, Value>>::name()

@@ -62,5 +62,5 @@ pub use state::resolve_policy;
 
 #[cfg(test)]
 mod tests;
-#[cfg(any(feature = "typegen", all(test, feature = "tauri-host")))]
+#[cfg(feature = "typegen")]
 pub mod typegen;

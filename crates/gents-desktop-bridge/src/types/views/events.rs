@@ -1,14 +1,15 @@
 use serde::Serialize;
-use ts_rs::TS;
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ToolServiceToolView {
     pub name: String,
     pub description: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ToolServiceTestResult {
     pub service_id: String,
@@ -19,7 +20,8 @@ pub struct ToolServiceTestResult {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct TaskRunResult {
     pub request_doc_id: String,
@@ -32,7 +34,8 @@ pub struct TaskRunResult {
 
 /// The request the runtime holds for a confirmed send (Lean
 /// `ClientOptimisticSend`); a failed send is the command's error.
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ChatSendResult {
     pub publication: ChatPublication,
@@ -54,14 +57,16 @@ impl From<gents_observe::client_operations::SubmittedRequest> for ChatSendResult
     }
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum ConfiguredActionKind {
     Task,
     Schedule,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ConfiguredActionView {
     pub kind: ConfiguredActionKind,
@@ -70,7 +75,8 @@ pub struct ConfiguredActionView {
     pub description: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RequestOutputView {
     pub node_did: String,
@@ -79,7 +85,8 @@ pub struct RequestOutputView {
     pub output: RequestOutputStateView,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RequestOutputStateView {
     Loading,
@@ -88,10 +95,11 @@ pub enum RequestOutputStateView {
     Unavailable { reason: String },
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ClientUpdateEvent {
-    #[ts(type = "string")]
+    #[cfg_attr(feature = "typegen", ts(type = "string"))]
     pub reason: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub store_version: Option<u64>,
@@ -99,7 +107,7 @@ pub struct ClientUpdateEvent {
     /// row's status, title, activity and previews): equal across updates
     /// that change none of it, such as a followed turn's reply pieces.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub session_list: Option<String>,
 }
 
@@ -123,7 +131,8 @@ impl ClientUpdateEvent {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[derive(Debug, Clone, Copy, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ChatPublication {
     Retained,

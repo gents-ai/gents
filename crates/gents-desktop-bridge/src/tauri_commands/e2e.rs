@@ -7,7 +7,8 @@ const E2E_STATUS_FILENAME: &str = "native-e2e-status.json";
 #[cfg(feature = "native-e2e")]
 const E2E_EVENTS_FILENAME: &str = "native-e2e-events.jsonl";
 
-#[derive(Serialize, ts_rs::TS)]
+#[derive(Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct NativeE2eConfig {
     agent_label: String,
@@ -21,7 +22,8 @@ pub struct NativeE2eConfig {
     local_setup: Option<NativeLocalSetup>,
 }
 
-#[derive(Serialize, ts_rs::TS)]
+#[derive(Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct NativeLocalSetup {
     endpoint: String,
@@ -30,7 +32,8 @@ pub struct NativeLocalSetup {
     tool_root: String,
 }
 
-#[derive(Deserialize, Serialize, ts_rs::TS)]
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct NativeE2eStatus {
     stage: String,
