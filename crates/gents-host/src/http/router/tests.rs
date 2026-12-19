@@ -271,6 +271,42 @@ async fn runtime_control_binds_signed_observation_and_retires_only_the_operator_
     assert_eq!(refused.disposition, RuntimeControlDisposition::BuildChanged);
     assert!(!admission.is_retiring().unwrap());
 
+    let recycle = command(RuntimeOperation::RecyclePackServices { plugin: None });
+    let unauth_recycle = client.post(&url).json(&recycle).send().await.unwrap();
+    assert_eq!(unauth_recycle.status(), StatusCode::FORBIDDEN);
+    let starting_recycle: RuntimeControlReceipt = endpoint
+        .authorize_runtime(client.post(format!("http://{addr}/runtime/operator/starting")))
+        .await
+        .unwrap()
+        .json(&recycle)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    gents_store::service::verify_control_receipt(&recycle, &starting_recycle).unwrap();
+    assert_eq!(
+        starting_recycle.disposition,
+        RuntimeControlDisposition::Starting
+    );
+    let ready_recycle: RuntimeControlReceipt = endpoint
+        .authorize_runtime(client.post(&url))
+        .await
+        .unwrap()
+        .json(&recycle)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    gents_store::service::verify_control_receipt(&recycle, &ready_recycle).unwrap();
+    assert_eq!(
+        ready_recycle.disposition,
+        RuntimeControlDisposition::Recycled
+    );
+
     node.shutdown().await.expect("node shutdown");
     let response = endpoint
         .authorize_runtime(client.post(format!("http://{addr}/runtime/operator/starting")))
@@ -302,6 +338,22 @@ async fn runtime_control_binds_signed_observation_and_retires_only_the_operator_
         .unwrap();
     gents_store::service::verify_control_receipt(&retire, &repeated).unwrap();
     assert_eq!(repeated.disposition, RuntimeControlDisposition::Stopping);
+    let stopping_recycle: RuntimeControlReceipt = endpoint
+        .authorize_runtime(client.post(&url))
+        .await
+        .unwrap()
+        .json(&recycle)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    gents_store::service::verify_control_receipt(&recycle, &stopping_recycle).unwrap();
+    assert_eq!(
+        stopping_recycle.disposition,
+        RuntimeControlDisposition::Stopping
+    );
     drop(server);
 }
 

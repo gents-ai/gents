@@ -142,3 +142,69 @@ pub async fn control(
     })?;
     Ok(Some(receipt))
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackServiceRecycleOutcome {
+    Recycled,
+    Unsupported,
+    NotReady,
+}
+
+/// Request that a live runtime recycle its pack-owned native services using the
+/// caller's own signing capability (Node or enrolled native-admin User).
+pub async fn recycle_pack_services(
+    endpoint: &url::Url,
+    node_did: &str,
+    signer: &gents_store::config_client::ClientSigningCapability,
+    plugin: Option<String>,
+) -> std::result::Result<PackServiceRecycleOutcome, ControlFailure> {
+    use gents_protocol::serve_lifecycle::{
+        control::{RuntimeControlDisposition, PACK_SERVICE_LIFECYCLE_CAPABILITY},
+        ServeLifecycle,
+    };
+
+    let client = gents_protocol::graphql::http_client_builder()
+        .map_err(|error| {
+            refusal(
+                RuntimePreparationRefusal::Unavailable,
+                format!("HTTP client setup failed: {error}"),
+            )
+        })?
+        .timeout(std::time::Duration::from_secs(5))
+        .build()?;
+    let Some(observed) =
+        control(&client, endpoint, node_did, RuntimeOperation::Observe, None).await?
+    else {
+        return Ok(PackServiceRecycleOutcome::NotReady);
+    };
+    if !observed
+        .capabilities
+        .contains_key(PACK_SERVICE_LIFECYCLE_CAPABILITY)
+    {
+        return Ok(PackServiceRecycleOutcome::Unsupported);
+    }
+    if observed.retiring || observed.lifecycle != ServeLifecycle::Ready {
+        return Ok(PackServiceRecycleOutcome::NotReady);
+    }
+    let authorization = GraphqlEndpoint::as_principal(endpoint.to_string(), signer.did())
+        .with_client_signing_capability(signer.clone())
+        .map_err(|error| ControlFailure::Authorization(Box::new(error)))?;
+    let Some(receipt) = control(
+        &client,
+        endpoint,
+        node_did,
+        RuntimeOperation::RecyclePackServices { plugin },
+        Some(&authorization),
+    )
+    .await?
+    else {
+        return Ok(PackServiceRecycleOutcome::NotReady);
+    };
+    Ok(match receipt.disposition {
+        RuntimeControlDisposition::Recycled => PackServiceRecycleOutcome::Recycled,
+        RuntimeControlDisposition::Starting | RuntimeControlDisposition::Stopping => {
+            PackServiceRecycleOutcome::NotReady
+        }
+        _ => PackServiceRecycleOutcome::Unsupported,
+    })
+}

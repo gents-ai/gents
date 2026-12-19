@@ -382,6 +382,39 @@ impl PluginExecutor {
         self
     }
 
+    pub async fn shutdown_services(&self) -> usize {
+        self.services.shutdown().await
+    }
+
+    pub async fn recycle_services(&self, plugin_coordinate: Option<&str>) -> usize {
+        self.services.recycle(plugin_coordinate).await
+    }
+
+    pub async fn reconcile_services(
+        &self,
+        installed: &[InstalledPlugin],
+        observed_before_seq: u64,
+    ) -> usize {
+        self.services
+            .reconcile_installed(installed, observed_before_seq)
+            .await
+    }
+
+    pub fn has_tracked_services(&self) -> bool {
+        self.services.has_tracked()
+    }
+
+    pub fn service_seq(&self) -> u64 {
+        self.services.current_seq()
+    }
+
+    pub async fn sweep_stale_service_dirs(&self) -> usize {
+        match self.home.as_deref() {
+            Some(home) => self.services.sweep_stale_run_dirs(home).await,
+            None => 0,
+        }
+    }
+
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn with_clock_for_test(
         mut self,

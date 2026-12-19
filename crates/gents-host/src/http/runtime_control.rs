@@ -1,6 +1,6 @@
 use axum::{
     extract::State,
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -19,9 +19,10 @@ use super::router::RuntimeHttpState;
 pub async fn runtime_control_handler(
     State(state): State<RuntimeHttpState>,
     identity: ExtractIdentity,
+    headers: HeaderMap,
     Json(command): Json<RuntimeControlCommand>,
 ) -> Response {
-    let mut response = control(state, identity, command).await;
+    let mut response = control(state, identity, headers, command).await;
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
@@ -32,6 +33,7 @@ pub async fn runtime_control_handler(
 async fn control(
     state: RuntimeHttpState,
     identity: ExtractIdentity,
+    headers: HeaderMap,
     command: RuntimeControlCommand,
 ) -> Response {
     use RuntimeControlDisposition as Disposition;
@@ -59,11 +61,10 @@ async fn control(
             "This endpoint serves a different node.",
         );
     }
-    if matches!(command.operation, RuntimeOperation::Retire { .. })
-        && !identity
-            .did()
-            .is_some_and(|actor| actor.as_ref() == state.node_did)
-    {
+    let node_operator = identity
+        .did()
+        .is_some_and(|actor| actor.as_ref() == state.node_did);
+    if matches!(command.operation, RuntimeOperation::Retire { .. }) && !node_operator {
         return failure(
             StatusCode::FORBIDDEN,
             "operatorRequired",
@@ -110,6 +111,38 @@ async fn control(
         }
     };
     let disposition = match &command.operation {
+        RuntimeOperation::RecyclePackServices { plugin } => {
+            let recycle_authorized = node_operator
+                || crate::http::private_reader::authorize_private_reader(
+                    &state, &identity, &headers,
+                )
+                .await
+                .is_ok();
+            match control_recycle_decision(
+                recycle_authorized,
+                lifecycle == ServeLifecycle::Ready,
+                retiring,
+            ) {
+                ControlRecycleAction::RejectUnauthorized => {
+                    return failure(
+                        StatusCode::FORBIDDEN,
+                        "operatorRequired",
+                        "Runtime operator authorization is required.",
+                    );
+                }
+                ControlRecycleAction::RejectStopping => Disposition::Stopping,
+                ControlRecycleAction::RejectStarting => Disposition::Starting,
+                ControlRecycleAction::Recycle => {
+                    let recycled = runtime.recycle_pack_services(plugin.as_deref()).await;
+                    tracing::info!(
+                        recycled,
+                        plugin = plugin.as_deref().unwrap_or("*"),
+                        "recycled pack-owned native services via operator runtime control"
+                    );
+                    Disposition::Recycled
+                }
+            }
+        }
         RuntimeOperation::Retire { expected_build } if expected_build != &build => {
             Disposition::BuildChanged
         }
@@ -174,4 +207,43 @@ fn failure(status: StatusCode, code: &str, message: &str) -> Response {
         Json(serde_json::json!({ "code": code, "error": message })),
     )
         .into_response()
+}
+
+/// Lean: `ToolPolicy.PluginServiceLifecycle.ControlRecycleAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ControlRecycleAction {
+    Recycle,
+    RejectUnauthorized,
+    RejectStarting,
+    RejectStopping,
+}
+
+/// Lean: `ToolPolicy.PluginServiceLifecycle.controlRecycleDecision`.
+fn control_recycle_decision(
+    operator_authorized: bool,
+    ready: bool,
+    retiring: bool,
+) -> ControlRecycleAction {
+    if !operator_authorized {
+        ControlRecycleAction::RejectUnauthorized
+    } else if retiring {
+        ControlRecycleAction::RejectStopping
+    } else if !ready {
+        ControlRecycleAction::RejectStarting
+    } else {
+        ControlRecycleAction::Recycle
+    }
+}
+
+#[cfg(test)]
+mod conformance {
+    use super::{control_recycle_decision, ControlRecycleAction};
+
+    #[test]
+    fn control_recycle_decision_conforms_to_lean() {
+        gents_lean_vocab::families::tool_policy_plugin_service_lifecycle_control_recycle_decision::replay::<
+            ControlRecycleAction,
+        >(|i| control_recycle_decision(i.operator_authorized, i.ready, i.retiring));
+    }
 }

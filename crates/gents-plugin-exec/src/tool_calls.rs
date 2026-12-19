@@ -5,10 +5,142 @@ use gents_loop::tool::ToolDefinition;
 use gents_loop::tool_effects::parallel::MAX_PARALLEL_READ_TOOLS;
 use gents_loop::tool_effects::{ToolEffectCall, ToolEffectDispatcher, ToolEffectError};
 use gents_protocol::plugin_tool_call_limits::{MAX_EFFECTS, MAX_PAYLOAD_BYTES};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use gents_loop::tool_call_lifecycle::ToolOutcome;
+use gents_pack::plugin::{PluginOutcome, PluginVerdict};
+
+/// Lean: `ToolPolicy.PluginCalls.maxForwardedParts`.
+pub const MAX_FORWARDED_PARTS: usize = 8;
+/// Lean: `ToolPolicy.PluginCalls.maxForwardedTotalBytes`.
+pub const MAX_FORWARDED_TOTAL_BYTES: usize = 4 * 1024 * 1024;
+
+/// Lean: `ToolPolicy.PluginCalls.ParentOutputShape`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParentOutputShape {
+    EnvelopeWithParts,
+    ObjectWithPartsAndSiblings,
+    BareImage,
+    Other,
+}
+
+/// Lean: `ToolPolicy.PluginCalls.MergeForwardedPlan`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeForwardedPlan {
+    PassThrough,
+    AppendParts,
+    FoldSiblingsAndAppendParts,
+    PromoteBareImage,
+    WrapResponse,
+}
+
+/// Lean: `ToolPolicy.PluginCalls.admitForwardedPart`.
+pub fn admit_forwarded_part(current_count: usize, current_bytes: usize, part_bytes: usize) -> bool {
+    current_count < MAX_FORWARDED_PARTS
+        && current_bytes
+            .checked_add(part_bytes)
+            .is_some_and(|total| total <= MAX_FORWARDED_TOTAL_BYTES)
+}
+
+/// Lean: `ToolPolicy.PluginCalls.mergeForwardedParts`.
+pub fn merge_forwarded_parts(
+    parent_success: bool,
+    has_forwarded: bool,
+    shape: ParentOutputShape,
+) -> MergeForwardedPlan {
+    if !parent_success || !has_forwarded {
+        MergeForwardedPlan::PassThrough
+    } else {
+        match shape {
+            ParentOutputShape::EnvelopeWithParts => MergeForwardedPlan::AppendParts,
+            ParentOutputShape::ObjectWithPartsAndSiblings => {
+                MergeForwardedPlan::FoldSiblingsAndAppendParts
+            }
+            ParentOutputShape::BareImage => MergeForwardedPlan::PromoteBareImage,
+            ParentOutputShape::Other => MergeForwardedPlan::WrapResponse,
+        }
+    }
+}
+
+fn image_part_fields(value: &Value) -> Option<(&str, &str)> {
+    let is_image = value
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|t| t == "image");
+    if !is_image {
+        return None;
+    }
+    let data = value.get("data").and_then(Value::as_str)?;
+    let mime = value.get("mimeType").and_then(Value::as_str)?;
+    Some((mime, data))
+}
+
+fn forwarded_placeholder_index(value: &Value) -> Option<usize> {
+    let obj = value.as_object()?;
+    if obj.get("type").and_then(Value::as_str) != Some("image") || obj.contains_key("data") {
+        return None;
+    }
+    obj.get("forwarded_part")
+        .and_then(Value::as_u64)
+        .and_then(|idx| usize::try_from(idx).ok())
+}
+
+fn classify_parent_output(output: &Value) -> ParentOutputShape {
+    if let Some(map) = output.as_object() {
+        if map.get("parts").is_some_and(Value::is_array) {
+            let has_siblings = map
+                .keys()
+                .any(|key| key != "response" && key != "parts" && key != "writes");
+            return if has_siblings {
+                ParentOutputShape::ObjectWithPartsAndSiblings
+            } else {
+                ParentOutputShape::EnvelopeWithParts
+            };
+        }
+        if image_part_fields(output).is_some() {
+            return ParentOutputShape::BareImage;
+        }
+    }
+    ParentOutputShape::Other
+}
+
+fn merge_parts_array(parent_parts: &mut Vec<Value>, forwarded: Vec<Value>) {
+    let mut consumed = vec![false; forwarded.len()];
+    let mut merged = Vec::with_capacity(parent_parts.len().min(MAX_FORWARDED_PARTS));
+    for part in parent_parts.drain(..) {
+        if let Some(idx) = forwarded_placeholder_index(&part) {
+            if let Some(real) = forwarded.get(idx) {
+                if !consumed[idx] && merged.len() < MAX_FORWARDED_PARTS {
+                    consumed[idx] = true;
+                    merged.push(real.clone());
+                }
+            }
+            continue;
+        }
+        if part
+            .as_object()
+            .is_some_and(|o| o.get("omitted_reason").is_some() && !o.contains_key("data"))
+        {
+            continue;
+        }
+        if merged.len() < MAX_FORWARDED_PARTS {
+            merged.push(part);
+        }
+    }
+    for (idx, part) in forwarded.into_iter().enumerate() {
+        if consumed[idx] {
+            continue;
+        }
+        if merged.len() >= MAX_FORWARDED_PARTS {
+            break;
+        }
+        merged.push(part);
+    }
+    *parent_parts = merged;
+}
 
 pub fn available(granted: bool, live_dispatcher: bool) -> bool {
     granted && live_dispatcher
@@ -118,6 +250,8 @@ pub struct Session {
     used: u32,
     pub fatal: Option<String>,
     definitions: Option<Vec<ToolDefinition>>,
+    forwarded_parts: Vec<Value>,
+    forwarded_bytes: usize,
 }
 
 impl Session {
@@ -188,6 +322,153 @@ impl Session {
         })
     }
 
+    fn hoist_image_part(&mut self, part: &mut Value) -> bool {
+        let Some((mime, data)) = image_part_fields(part) else {
+            return false;
+        };
+        let mime = mime.to_owned();
+        let data = data.to_owned();
+        let part_bytes = data.len().saturating_add(mime.len());
+        if admit_forwarded_part(self.forwarded_parts.len(), self.forwarded_bytes, part_bytes) {
+            let index = self.forwarded_parts.len();
+            self.forwarded_bytes += part_bytes;
+            self.forwarded_parts.push(json!({
+                "type": "image",
+                "mimeType": mime,
+                "data": data,
+            }));
+            *part = json!({
+                "type": "image",
+                "mimeType": mime,
+                "forwarded_part": index,
+            });
+        } else {
+            *part = json!({
+                "type": "image",
+                "mimeType": mime,
+                "forwarded_part": Value::Null,
+                "omitted_reason": "forwarded_image_limit_reached",
+            });
+        }
+        true
+    }
+
+    fn hoist_child_images(&mut self, value: &mut Value) -> bool {
+        if let Some(parts) = value.get_mut("parts").and_then(Value::as_array_mut) {
+            let mut hoisted = false;
+            for part in parts.iter_mut() {
+                if self.hoist_image_part(part) {
+                    hoisted = true;
+                }
+            }
+            return hoisted;
+        }
+        if image_part_fields(value).is_some() {
+            return self.hoist_image_part(value);
+        }
+        false
+    }
+
+    fn settle_child(
+        &mut self,
+        outcome: Result<ToolOutcome, ToolEffectError>,
+    ) -> Result<Value, String> {
+        let Ok(ToolOutcome::Completed(text)) = outcome else {
+            return settle(outcome);
+        };
+        let may_carry_images = text.trim_start().starts_with('{') && text.contains("\"image\"");
+        if !may_carry_images {
+            return settle(Ok(ToolOutcome::Completed(text)));
+        }
+        let prev_len = self.forwarded_parts.len();
+        let prev_bytes = self.forwarded_bytes;
+        let Ok(mut parsed) = serde_json::from_str::<Value>(&text) else {
+            return settle(Ok(ToolOutcome::Completed(text)));
+        };
+        let hoisted = self.hoist_child_images(&mut parsed);
+        let guest_bytes = if hoisted {
+            serde_json::to_vec(&parsed)
+                .map(|b| b.len())
+                .unwrap_or(usize::MAX)
+        } else {
+            text.len()
+        };
+        if !result_fits(guest_bytes) {
+            self.forwarded_parts.truncate(prev_len);
+            self.forwarded_bytes = prev_bytes;
+            return Ok(json!({
+                "error": format!(
+                    "the tool result exceeds {} MiB; request a smaller result",
+                    MAX_PAYLOAD_BYTES >> 20
+                )
+            }));
+        }
+        Ok(json!({ "result": parsed }))
+    }
+
+    /// Attach host-buffered multimodal image parts collected from child tool
+    /// results to the parent plugin's final output envelope while preserving
+    /// top-level host-consumed `writes` and any parent fields.
+    pub fn attach_forwarded_parts(&mut self, outcome: &mut PluginOutcome) {
+        let forwarded = std::mem::take(&mut self.forwarded_parts);
+        self.forwarded_bytes = 0;
+        let shape = classify_parent_output(&outcome.output);
+        match merge_forwarded_parts(
+            outcome.verdict == PluginVerdict::Success,
+            !forwarded.is_empty(),
+            shape,
+        ) {
+            MergeForwardedPlan::PassThrough => {}
+            MergeForwardedPlan::AppendParts => {
+                if let Some(parts) = outcome
+                    .output
+                    .get_mut("parts")
+                    .and_then(Value::as_array_mut)
+                {
+                    merge_parts_array(parts, forwarded);
+                }
+            }
+            MergeForwardedPlan::FoldSiblingsAndAppendParts => {
+                if let Value::Object(mut map) = std::mem::replace(&mut outcome.output, Value::Null)
+                {
+                    let writes = map.remove("writes");
+                    let mut parts = match map.remove("parts") {
+                        Some(Value::Array(items)) => items,
+                        _ => Vec::new(),
+                    };
+                    merge_parts_array(&mut parts, forwarded);
+                    let mut out = Map::new();
+                    out.insert("response".into(), Value::Object(map));
+                    out.insert("parts".into(), Value::Array(parts));
+                    if let Some(writes) = writes {
+                        out.insert("writes".into(), writes);
+                    }
+                    outcome.output = Value::Object(out);
+                }
+            }
+            MergeForwardedPlan::PromoteBareImage => {
+                let own = std::mem::replace(&mut outcome.output, Value::Null);
+                let mut parts = vec![own];
+                merge_parts_array(&mut parts, forwarded);
+                outcome.output = json!({ "parts": parts });
+            }
+            MergeForwardedPlan::WrapResponse => {
+                let writes = outcome
+                    .output
+                    .as_object_mut()
+                    .and_then(|map| map.remove("writes"));
+                let response = std::mem::replace(&mut outcome.output, Value::Null);
+                let mut out = Map::new();
+                out.insert("response".into(), response);
+                out.insert("parts".into(), Value::Array(forwarded));
+                if let Some(writes) = writes {
+                    out.insert("writes".into(), writes);
+                }
+                outcome.output = Value::Object(out);
+            }
+        }
+    }
+
     pub async fn call(
         &mut self,
         name: &str,
@@ -197,11 +478,11 @@ impl Session {
             Ok(call) => call,
             Err(refused) => return Ok(refused),
         };
-        settle(
-            self.dispatcher
-                .call(&self.parent, call.ordinal, &call.name, &call.arguments)
-                .await,
-        )
+        let outcome = self
+            .dispatcher
+            .call(&self.parent, call.ordinal, &call.name, &call.arguments)
+            .await;
+        self.settle_child(outcome)
     }
 
     /// The answers to `requests`, in request order, dispatched as one batch;
@@ -222,17 +503,19 @@ impl Session {
             }
         }
         let mut results = self.dispatcher.batch(&self.parent, calls).await.into_iter();
-        refused
-            .into_iter()
-            .map(|refused| match refused {
-                Some(answer) => Ok(answer),
-                None => settle(
-                    results
+        let mut settled = Vec::with_capacity(refused.len());
+        for item in refused {
+            match item {
+                Some(answer) => settled.push(answer),
+                None => {
+                    let outcome = results
                         .next()
-                        .ok_or("the tool batch did not settle every member")?,
-                ),
-            })
-            .collect()
+                        .ok_or("the tool batch did not settle every member")?;
+                    settled.push(self.settle_child(outcome)?);
+                }
+            }
+        }
+        Ok(settled)
     }
 
     /// The `tool_calls` service of the plugin call `parent`, if it is granted
@@ -248,6 +531,8 @@ impl Session {
             used: 0,
             fatal: None,
             definitions: None,
+            forwarded_parts: Vec::new(),
+            forwarded_bytes: 0,
         })
     }
 
@@ -713,11 +998,166 @@ mod tests {
             assert!(parse_batch(&json!({"tool_calls":{"requests":requests}})).is_err());
         }
     }
+
+    #[nuclei::test]
+    async fn child_image_parts_bypass_guest_limit_and_forward_through_parent_output() {
+        use crate::test_support::doubles::PayloadToolEffects;
+        use gents_protocol::message::ToolResultContent;
+
+        let big_image_b64 = "A".repeat(1_500_000);
+        let child_payload = json!({
+            "response": {"ok": true, "op": "observe", "image_part": 0},
+            "parts": [{
+                "type": "image",
+                "mimeType": "image/jpeg",
+                "data": big_image_b64,
+            }]
+        })
+        .to_string();
+        let parent = gents_loop::tool::ToolCallEnvelope::default()
+            .with_effects(Some(
+                Arc::new(PayloadToolEffects(child_payload)) as Arc<dyn ToolEffectDispatcher>
+            ));
+        let session = Session::for_call(true, &parent).unwrap();
+        let round: rounds::Round = Arc::new(|input, _| {
+            let output = match input.get("state").and_then(Value::as_str) {
+                None => json!({
+                    "tool_calls": {
+                        "requests": [{"id": "shot", "tool_name": "darwin", "arguments": {"op": "observe"}}],
+                        "state": "done"
+                    }
+                }),
+                Some("done") => {
+                    let child_res = &input["tool_results"]["shot"]["result"];
+                    assert_eq!(child_res["parts"][0]["forwarded_part"], json!(0));
+                    assert!(child_res["parts"][0].get("data").is_none());
+                    json!({"summary": "observed desktop", "obs": child_res["response"]})
+                }
+                _ => unreachable!(),
+            };
+            Ok(PluginOutcome {
+                verdict: PluginVerdict::Success,
+                output,
+                diagnostics: String::new(),
+                fuel_used: 1,
+                wall_ms: 0,
+            })
+        });
+        let result = rounds::drive(
+            rounds::HostCalls {
+                model: None,
+                http: None,
+                tools: Some(session),
+                data: None,
+                jobs: None,
+                actors: None,
+            },
+            json!({}),
+            PluginBudget::default(),
+            round,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.verdict, PluginVerdict::Success);
+        assert_eq!(result.output["response"]["summary"], "observed desktop");
+        assert_eq!(result.output["parts"].as_array().unwrap().len(), 1);
+        let contents = ToolResultContent::from_tool_output(result.output.to_string());
+        assert_eq!(contents.len(), 2);
+        assert!(matches!(contents[0], ToolResultContent::Text(_)));
+        assert!(matches!(contents[1], ToolResultContent::Image(_)));
+    }
+
+    #[nuclei::test]
+    async fn forwarded_image_merge_preserves_writes_siblings_placeholders_and_rolls_back_oversize()
+    {
+        use crate::test_support::doubles::PayloadToolEffects;
+        use gents_protocol::message::ToolResultContent;
+
+        let img = "B".repeat(64);
+        let child_with_extra = json!({
+            "response": {"ok": true},
+            "parts": [{"type": "image", "mimeType": "image/png", "data": img, "extra": "dropped"}]
+        })
+        .to_string();
+        let parent = gents_loop::tool::ToolCallEnvelope::default()
+            .with_effects(Some(
+                Arc::new(PayloadToolEffects(child_with_extra)) as Arc<dyn ToolEffectDispatcher>
+            ));
+
+        let mut session = Session::for_call(true, &parent).unwrap();
+        let res = session.call("darwin", Map::new()).await.unwrap();
+        assert_eq!(res["result"]["parts"][0]["forwarded_part"], json!(0));
+        let mut outcome = PluginOutcome {
+            verdict: PluginVerdict::Success,
+            output: json!({"summary": "done", "writes": [{"collection": "Note", "op": "create"}]}),
+            diagnostics: String::new(),
+            fuel_used: 1,
+            wall_ms: 0,
+        };
+        session.attach_forwarded_parts(&mut outcome);
+        assert!(outcome.output.get("writes").is_some());
+        assert!(outcome.output["response"].get("writes").is_none());
+        assert_eq!(outcome.output["response"]["summary"], "done");
+        assert!(outcome.output["parts"][0].get("extra").is_none());
+
+        let mut session = Session::for_call(true, &parent).unwrap();
+        let res = session.call("darwin", Map::new()).await.unwrap();
+        let placeholder = res["result"]["parts"][0].clone();
+        let mut outcome = PluginOutcome {
+            verdict: PluginVerdict::Success,
+            output: json!({"summary": "kept", "parts": [placeholder]}),
+            diagnostics: String::new(),
+            fuel_used: 1,
+            wall_ms: 0,
+        };
+        session.attach_forwarded_parts(&mut outcome);
+        assert_eq!(outcome.output["response"]["summary"], "kept");
+        assert_eq!(outcome.output["parts"].as_array().unwrap().len(), 1);
+        let contents = ToolResultContent::from_tool_output(outcome.output.to_string());
+        assert_eq!(contents.len(), 2);
+
+        let mut session = Session::for_call(true, &parent).unwrap();
+        let _ = session.call("darwin", Map::new()).await.unwrap();
+        let mut failed = PluginOutcome {
+            verdict: PluginVerdict::Failed,
+            output: json!({"error": "boom"}),
+            diagnostics: String::new(),
+            fuel_used: 1,
+            wall_ms: 0,
+        };
+        session.attach_forwarded_parts(&mut failed);
+        assert!(failed.output.get("parts").is_none());
+
+        let huge_text_with_image = json!({
+            "response": {"blob": "X".repeat(MAX_PAYLOAD_BYTES + 1024)},
+            "parts": [{"type": "image", "mimeType": "image/jpeg", "data": "QUJD"}]
+        })
+        .to_string();
+        let oversize_parent =
+            gents_loop::tool::ToolCallEnvelope::default()
+                .with_effects(Some(Arc::new(PayloadToolEffects(huge_text_with_image))
+                    as Arc<dyn ToolEffectDispatcher>));
+        let mut session = Session::for_call(true, &oversize_parent).unwrap();
+        let answer = session.call("darwin", Map::new()).await.unwrap();
+        assert!(answer["error"].as_str().unwrap().contains("exceeds"));
+        let mut ok_outcome = PluginOutcome {
+            verdict: PluginVerdict::Success,
+            output: json!({"ok": true}),
+            diagnostics: String::new(),
+            fuel_used: 1,
+            wall_ms: 0,
+        };
+        session.attach_forwarded_parts(&mut ok_outcome);
+        assert!(ok_outcome.output.get("parts").is_none());
+    }
 }
 
 #[cfg(test)]
 mod conformance {
-    use super::{available, structured_by_default};
+    use super::{
+        admit_forwarded_part, available, merge_forwarded_parts, structured_by_default,
+        MergeForwardedPlan, ParentOutputShape,
+    };
 
     #[test]
     fn plugin_call_availability_matches_the_lean_model() {
@@ -731,5 +1171,26 @@ mod conformance {
         gents_lean_vocab::families::tool_policy_plugin_calls_structured_by_default::replay(|i| {
             structured_by_default(i.offered, i.chosen)
         });
+    }
+
+    #[test]
+    fn merge_forwarded_parts_matches_the_lean_model() {
+        gents_lean_vocab::families::tool_policy_plugin_calls_merge_forwarded_parts::replay::<
+            MergeForwardedPlan,
+            ParentOutputShape,
+        >(|i| merge_forwarded_parts(i.parent_success, i.has_forwarded, i.shape));
+    }
+
+    #[test]
+    fn admit_forwarded_part_matches_the_lean_model() {
+        gents_lean_vocab::families::tool_policy_plugin_calls_admit_forwarded_part_cases::replay(
+            |i| {
+                admit_forwarded_part(
+                    usize::try_from(i.current_count).unwrap(),
+                    usize::try_from(i.current_bytes).unwrap(),
+                    usize::try_from(i.part_bytes).unwrap(),
+                )
+            },
+        );
     }
 }

@@ -125,6 +125,13 @@ pub(super) async fn shutdown_runtime(
             }
         }
         lsp_pool.shutdown().await;
+        let stopped_pack_services = agent.plugins.shutdown_services().await;
+        tracing::info!(
+            target: "crate::shutdown",
+            stage = "pack_service_stop",
+            stopped = stopped_pack_services,
+            "stopped the pack-owned native services this runtime owned"
+        );
         // The joined tasks dropped their permits; the terminal rows those
         // drops owe are written before the runtime exits, or left to
         // recovery when the teardown deadline cuts this wait.
