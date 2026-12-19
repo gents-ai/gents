@@ -150,6 +150,11 @@ impl Pairing {
         &self.account
     }
 
+    /// The home this pairing joins, as named in device-channel letters.
+    pub fn consensus_key(&self) -> &str {
+        &self.consensus_key
+    }
+
     /// The Node document the account registered for the joining device.
     pub fn device_node(&self) -> &str {
         &self.transport.device_node

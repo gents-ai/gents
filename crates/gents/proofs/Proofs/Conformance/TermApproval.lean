@@ -3,9 +3,9 @@ import Proofs.Conformance.Family
 
 namespace TermApproval
 
-deriving instance Lean.ToJson for Approvers, Refusal, Next
+deriving instance Lean.ToJson for Approvers, Refusal, Next, HolderBinding, ApprovalScheme
 
-attribute [conformance_function] approvers afterRefusal
+attribute [conformance_function] approvers afterRefusal approvalScheme
 
 end TermApproval
 

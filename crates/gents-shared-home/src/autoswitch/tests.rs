@@ -10,7 +10,7 @@ use defra_node::Node;
 
 use super::{
     active_gone, after_delivery, chosen, leads, leave, on_leave, take_over_when_gone,
-    AfterDelivery, Candidate, Delivery, Eligibility, Leave, Moved,
+    with_transport, AfterDelivery, Candidate, Delivery, Eligibility, Leave, Moved,
 };
 use crate::pairing::tests::{request, Paired};
 use crate::test_support::device_peers::{GonePeer, HomePeer};
@@ -24,6 +24,12 @@ fn the_decisions_of_a_switch_nobody_asked_for_match_the_lean_model() {
     f::device_switch_active_gone::replay(|input| active_gone(input.stale, input.answers));
     f::device_switch_after_delivery::replay::<AfterDelivery, Delivery>(|input| {
         after_delivery(input.delivery)
+    });
+    f::device_switch_transport_ready::replay(|input| {
+        crate::terms::transport_ready(input.binding_certified, input.credential_loaded)
+    });
+    f::device_switch_with_transport::replay::<Eligibility>(|input| {
+        with_transport(input.eligibility, input.transport_ready)
     });
 }
 
@@ -81,6 +87,47 @@ async fn quitting_hands_the_home_to_a_backup_that_answers() -> anyhow::Result<()
     let paired = Paired::start().await?;
     paired.connected().await?;
     let backup = peer(&paired.backup_home, &paired.backup)?;
+    let moved = leave(
+        &paired.active_home.data,
+        &paired.active,
+        std::slice::from_ref(&backup),
+        None,
+    )
+    .await?;
+    assert_eq!(moved, Moved::To(backup.key().to_owned()));
+    assert!(is_active(&paired.backup).await && !is_active(&paired.active).await);
+    let paired = paired.restart(true).await?;
+    assert!(is_active(&paired.backup).await && !is_active(&paired.active).await);
+    paired.stop().await
+}
+
+#[nuclei::test(threads = 4)]
+async fn a_certified_backup_needs_to_load_its_transport_before_it_can_take_over(
+) -> anyhow::Result<()> {
+    let paired = Paired::start().await?;
+    let backup = peer(&paired.backup_home, &paired.backup)?;
+    assert!(backup.standing().await?.takeover_ready);
+    paired.enroll_transport().await?;
+    assert!(!backup.standing().await?.takeover_ready);
+    assert_eq!(
+        leave(&paired.active_home.data, &paired.active, &[backup], None).await?,
+        Moved::Stayed
+    );
+    assert!(is_active(&paired.active).await);
+    assert!(matches!(
+        crate::terms::account_takeover_change(&paired.backup).await,
+        Err(crate::DocumentAcpError::NotMoved(_))
+    ));
+    let hosted = paired.backup.embedded_vera().expect("backup Vera");
+    let change = hosted.takeover_change().await?;
+    let backup = peer(&paired.backup_home, &paired.backup)?;
+    assert!(matches!(
+        backup.approve_term(&change).await,
+        Err(crate::ApprovalError::Refused(_))
+    ));
+    let paired = paired.restart(false).await?;
+    let backup = peer(&paired.backup_home, &paired.backup)?;
+    assert!(backup.standing().await?.takeover_ready);
     let moved = leave(
         &paired.active_home.data,
         &paired.active,

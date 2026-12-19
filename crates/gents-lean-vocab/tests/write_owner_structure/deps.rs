@@ -521,6 +521,7 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
 const DESKTOP_TRANSITIVE_BANNED_CRATES: &[&str] = &[
     "afterburner",
     "axum",
+    "car",
     "clap",
     "cranelift-codegen",
     "defra-http",
@@ -827,29 +828,12 @@ fn desktop_thin_client_violations(workspace: &Workspace) -> Vec<String> {
 fn desktop_transitive_tree_violations(tree_output: &str) -> Vec<String> {
     let mut seen = BTreeSet::new();
     let mut violations = Vec::new();
-    let mut parents = Vec::new();
     for row in tree_output.lines() {
         let line = row.trim_start_matches(|c: char| c.is_ascii_digit());
-        let depth = row[..row.len() - line.len()].parse::<usize>().unwrap_or(0);
-        parents.truncate(depth);
         let Some(name) = line.split_whitespace().next() else {
             continue;
         };
-        // Cargo prints a repeated subtree as (*). Check its incoming edge
-        // even when it omits the archive codec's children on that path.
-        let archive_parent = match name {
-            "car" => Some("db"),
-            "zstd" => Some("car"),
-            "zstd-safe" => Some("zstd"),
-            "zstd-sys" => Some("zstd-safe"),
-            _ => None,
-        };
-        let banned = match archive_parent {
-            Some(required) => parents.last() != Some(&required),
-            None => DESKTOP_TRANSITIVE_BANNED_CRATES.contains(&name),
-        };
-        parents.push(name);
-        if banned && seen.insert(name.to_owned()) {
+        if DESKTOP_TRANSITIVE_BANNED_CRATES.contains(&name) && seen.insert(name.to_owned()) {
             violations.push(format!(
                 "banned transitive normal dependency reached by gents-desktop-tauri: {line}"
             ));
@@ -892,13 +876,11 @@ fn desktop_normal_cargo_tree(root: &std::path::Path) -> String {
 }
 
 #[test]
-fn only_the_database_archive_codec_may_pull_in_zstd() {
-    let tree = "0gents-desktop-tauri v1\n1db v1\n2car v1\n3zstd v1";
-    assert!(desktop_transitive_tree_violations(tree).is_empty());
-    let tree = format!("{tree}\n4zstd-safe v1\n5zstd-sys v1");
-    assert!(desktop_transitive_tree_violations(&tree).is_empty());
+fn desktop_rejects_archive_codecs_even_in_repeated_subtrees() {
+    let tree = "0gents-desktop-tauri v1\n1db v1\n2car v1\n3zstd v1\n4zstd-safe v1\n5zstd-sys v1";
+    assert_eq!(desktop_transitive_tree_violations(tree).len(), 4);
     for name in ["car", "zstd", "zstd-safe", "zstd-sys"] {
-        let leak = format!("{tree}\n1service v1\n2{name} v1 (*)");
+        let leak = format!("0gents-desktop-tauri v1\n1service v1\n2{name} v1 (*)");
         assert_eq!(desktop_transitive_tree_violations(&leak).len(), 1, "{name}");
     }
 }

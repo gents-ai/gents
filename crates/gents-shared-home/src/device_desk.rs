@@ -44,6 +44,8 @@ pub struct Standing {
     pub active: bool,
     /// The height of the newest block its node verified.
     pub height: u64,
+    /// Whether this backup's running node is eligible at its cut and holds its required transport credentials.
+    pub takeover_ready: bool,
 }
 
 /// Why a device did not approve a term change.
@@ -517,7 +519,20 @@ impl HomeDesk {
             .map_or(0, |status| status.height);
         let active = hosted.is_active().await;
         self.set_active(active);
-        Ok(Standing { active, height })
+        let device = self.device.public_key();
+        let takeover_ready = !active
+            && matches!(
+                hosted.successor_voter(&device, height).await,
+                Ok(Some(true))
+            )
+            && super::terms::takeover_transport_ready(hosted, &device)
+                .await
+                .unwrap_or(false);
+        Ok(Standing {
+            active,
+            height,
+            takeover_ready,
+        })
     }
 
     /// This device's voter key enrolment, valid until `expires_at`, for the
@@ -550,8 +565,8 @@ impl HomeDesk {
         let Some(hosted) = node.embedded_vera() else {
             return false;
         };
-        match hosted.term_certificate().await {
-            Ok(Some(cert)) => hex::encode(cert.change.holder.as_slice()) == key,
+        match hosted.accepted_term_change().await {
+            Ok(Some(change)) => hex::encode(change.holder.as_slice()) == key,
             Ok(None) => hosted
                 .home_trust_root()
                 .is_ok_and(|root| hex::encode(root.creator) == key),
@@ -570,8 +585,47 @@ impl HomeDesk {
         let hosted = node
             .embedded_vera()
             .ok_or_else(|| ApprovalError::Unreached(Box::new(DocumentAcpError::Unavailable)))?;
+        if hex::encode(change.holder.as_slice()) == self.own_key()
+            && !super::terms::takeover_transport_ready(hosted, &self.device.public_key())
+                .await
+                .map_err(|error| ApprovalError::Unreached(Box::new(error)))?
+        {
+            return Err(ApprovalError::Refused(
+                "the successor needs to restart to load its certified transport key".into(),
+            ));
+        }
         hosted
             .approve_term(change)
+            .await
+            .map_err(ApprovalError::of_node)
+    }
+
+    /// This device verifies the requested cut and forms its hybrid approval locally.
+    pub async fn approve_hybrid_term(
+        &self,
+        change: &TermChange,
+    ) -> std::result::Result<vera_embedded::HybridDeviceApproval, ApprovalError> {
+        let node = self
+            .node()
+            .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
+        let hosted = node
+            .embedded_vera()
+            .ok_or_else(|| ApprovalError::Unreached(Box::new(DocumentAcpError::Unavailable)))?;
+        super::TermApprover::approve_hybrid_term(hosted, change).await
+    }
+
+    pub async fn hybrid_route(
+        &self,
+        challenge: [u8; 32],
+    ) -> std::result::Result<vera_embedded::HybridRpcRoute, ApprovalError> {
+        let node = self
+            .node()
+            .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
+        let hosted = node
+            .embedded_vera()
+            .ok_or_else(|| ApprovalError::Unreached(Box::new(DocumentAcpError::Unavailable)))?;
+        hosted
+            .announce_hybrid_rpc(challenge.into())
             .await
             .map_err(ApprovalError::of_node)
     }
@@ -585,12 +639,27 @@ impl HomeDesk {
         sender_key: &str,
         change: &TermChange,
     ) -> std::result::Result<DeviceApproval, ApprovalError> {
+        self.admit_peer_approval(sender_key, change).await?;
+        self.approve_term(change).await
+    }
+
+    pub async fn approve_hybrid_term_from_peer(
+        &self,
+        sender_key: &str,
+        change: &TermChange,
+    ) -> std::result::Result<vera_embedded::HybridDeviceApproval, ApprovalError> {
+        self.admit_peer_approval(sender_key, change).await?;
+        self.approve_hybrid_term(change).await
+    }
+
+    async fn admit_peer_approval(
+        &self,
+        sender_key: &str,
+        change: &TermChange,
+    ) -> std::result::Result<(), ApprovalError> {
         let node = self
             .node()
             .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
-        let hosted = node
-            .embedded_vera()
-            .ok_or_else(|| ApprovalError::Unreached(Box::new(DocumentAcpError::Unavailable)))?;
         let sender_is_active = self.is_incumbent(sender_key).await;
         let holder = hex::encode(change.holder.as_slice());
         if !super::device_channel::approval_names(
@@ -613,10 +682,7 @@ impl HomeDesk {
                 "the active device is still producing blocks".to_owned(),
             ));
         }
-        hosted
-            .approve_term(change)
-            .await
-            .map_err(ApprovalError::of_node)
+        Ok(())
     }
 
     /// Take the home over under `certificate`, which names this device.
@@ -629,18 +695,66 @@ impl HomeDesk {
             .node()
             .map_err(|error| TakeOverError::Unconfirmed(Box::new(error)))?;
         let _switching = self.switching.lock().await;
-        if let Some(hosted) = node.embedded_vera() {
-            if hosted.is_active().await
-                && matches!(
-                    hosted.term_certificate().await,
-                    Ok(Some(installed)) if installed.change == certificate.change
-                )
-            {
-                self.set_active(true);
-                return Ok(());
-            }
+        let hosted = node.embedded_vera().ok_or_else(|| {
+            TakeOverError::Refused("this device's Vera node is unavailable".into())
+        })?;
+        if hosted.is_active().await
+            && matches!(
+                hosted.term_certificate().await,
+                Ok(Some(installed)) if installed.change == certificate.change
+            )
+        {
+            self.set_active(true);
+            return Ok(());
+        }
+        if !super::terms::takeover_transport_ready(hosted, &self.device.public_key())
+            .await
+            .map_err(|error| TakeOverError::Refused(error.to_string()))?
+        {
+            return Err(TakeOverError::Refused(
+                "the successor needs to restart to load its certified transport key".into(),
+            ));
         }
         match switch::take_over(&self.data, &node, certificate).await {
+            Ok(()) => {
+                self.set_active(true);
+                Ok(())
+            }
+            Err(DocumentAcpError::MoveRefused(source)) => {
+                Err(TakeOverError::Refused(source.to_string()))
+            }
+            Err(error) => Err(TakeOverError::Unconfirmed(Box::new(error))),
+        }
+    }
+
+    /// Take over under the compact hybrid certificate. The local host obtains
+    /// and verifies its evidence at the exact cut before accepting it.
+    pub async fn take_over_hybrid(
+        &self,
+        certificate: vera_embedded::HybridTermCertificate,
+    ) -> std::result::Result<(), TakeOverError> {
+        let node = self
+            .node()
+            .map_err(|error| TakeOverError::Unconfirmed(Box::new(error)))?;
+        let _switching = self.switching.lock().await;
+        let hosted = node.embedded_vera().ok_or_else(|| {
+            TakeOverError::Refused("this device's Vera node is unavailable".into())
+        })?;
+        if hosted.is_active().await
+            && matches!(hosted.accepted_term_change().await, Ok(Some(installed)) if installed == certificate.change)
+        {
+            self.set_active(true);
+            return Ok(());
+        }
+        if !super::terms::takeover_transport_ready(hosted, &self.device.public_key())
+            .await
+            .map_err(|error| TakeOverError::Refused(error.to_string()))?
+        {
+            return Err(TakeOverError::Refused(
+                "the successor needs to restart to load its certified transport key".into(),
+            ));
+        }
+        match switch::take_over_hybrid(&self.data, &node, certificate).await {
             Ok(()) => {
                 self.set_active(true);
                 Ok(())
@@ -743,19 +857,34 @@ impl HomeDesk {
         let Some(target) = peers.iter().find(|peer| peer.key() == pending.holder) else {
             return Ok(());
         };
-        if matches!(target.standing().await, Ok(standing) if standing.active) {
-            let data = self.data.clone();
-            let term = pending.term;
-            let _ = nuclei::task::spawn_blocking(move || {
-                super::role::clear_pending_handover(&data, term)
-            })
-            .await;
-            return Ok(());
+        let mut certificate: vera_embedded::TermAuthorization =
+            serde_json::from_value(pending.certificate)
+                .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+        if certificate.change().term != pending.term
+            || hex::encode(certificate.change().holder.as_slice()) != pending.holder
+        {
+            return Err(DocumentAcpError::DevicesDamaged);
         }
-        let certificate: TermCertificate = serde_json::from_value(pending.certificate)
-            .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
-        match target.take_over(&certificate).await {
+        let hybrid = matches!(certificate, vera_embedded::TermAuthorization::Hybrid(_));
+        let delivered =
+            if !hybrid && matches!(target.standing().await, Ok(standing) if standing.active) {
+                Ok(())
+            } else {
+                super::hybrid_switch::deliver(target.as_ref(), &certificate).await
+            };
+        match delivered {
             Ok(()) => {
+                if hybrid && hosted.is_active().await {
+                    super::hybrid_switch::follow_route(hosted, target.as_ref(), &mut certificate)
+                        .await?;
+                    let data = self.data.clone();
+                    let holder = pending.holder.clone();
+                    let active =
+                        nuclei::task::spawn_blocking(move || switch::address_of(&data, &holder))
+                            .await?;
+                    switch::follow_begun(&self.data, &node, certificate, active, false).await?;
+                    self.set_active(false);
+                }
                 let data = self.data.clone();
                 let term = pending.term;
                 let _ = nuclei::task::spawn_blocking(move || {
@@ -767,6 +896,9 @@ impl HomeDesk {
                     term = pending.term,
                     "redelivered pending handover certificate to successor"
                 );
+            }
+            Err(TakeOverError::Refused(reason)) if hybrid => {
+                tracing::warn!(%reason, "retaining the pending handover until its certified term is reconciled");
             }
             Err(TakeOverError::Refused(reason)) => {
                 tracing::warn!(
@@ -901,4 +1033,22 @@ pub trait DevicePeer: super::TermApprover {
         &self,
         certificate: &TermCertificate,
     ) -> std::result::Result<(), TakeOverError>;
+
+    async fn take_over_hybrid(
+        &self,
+        _certificate: &vera_embedded::HybridTermCertificate,
+    ) -> std::result::Result<(), TakeOverError> {
+        Err(TakeOverError::Refused(
+            "hybrid takeover is unavailable".into(),
+        ))
+    }
+
+    async fn hybrid_route(
+        &self,
+        _challenge: [u8; 32],
+    ) -> std::result::Result<vera_embedded::HybridRpcRoute, ApprovalError> {
+        Err(ApprovalError::Refused(
+            "hybrid RPC routing is unavailable".into(),
+        ))
+    }
 }

@@ -16,7 +16,10 @@ pub enum AskKind {
     Standing,
     RefreshAddress,
     ApproveTerm,
+    ApproveHybridTerm,
     TakeOver,
+    TakeOverHybrid,
+    HybridRoute,
     VoterEnrollment,
     TransportEnrollment,
     TransportBinding,
@@ -67,11 +70,14 @@ pub fn admit(
         Verdict::Replayed
     } else {
         match ask {
-            AskKind::Standing | AskKind::RefreshAddress | AskKind::VoterEnrollment => {
-                Verdict::Accept
-            }
+            AskKind::Standing
+            | AskKind::RefreshAddress
+            | AskKind::VoterEnrollment
+            | AskKind::HybridRoute => Verdict::Accept,
             AskKind::ApproveTerm
+            | AskKind::ApproveHybridTerm
             | AskKind::TakeOver
+            | AskKind::TakeOverHybrid
             | AskKind::TransportEnrollment
             | AskKind::TransportBinding
                 if named =>
@@ -79,7 +85,9 @@ pub fn admit(
                 Verdict::Accept
             }
             AskKind::ApproveTerm
+            | AskKind::ApproveHybridTerm
             | AskKind::TakeOver
+            | AskKind::TakeOverHybrid
             | AskKind::TransportEnrollment
             | AskKind::TransportBinding => Verdict::NotNamed,
         }

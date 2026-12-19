@@ -64,7 +64,20 @@ pub trait Desk: Send + Sync {
         sender: &str,
         change: &TermChange,
     ) -> Result<DeviceApproval, ApprovalError>;
+    async fn approve_hybrid_term(
+        &self,
+        sender: &str,
+        change: &TermChange,
+    ) -> Result<vera_embedded::HybridDeviceApproval, ApprovalError>;
     async fn take_over(&self, certificate: TermCertificate) -> Result<(), TakeOverError>;
+    async fn take_over_hybrid(
+        &self,
+        certificate: vera_embedded::HybridTermCertificate,
+    ) -> Result<(), TakeOverError>;
+    async fn hybrid_route(
+        &self,
+        challenge: [u8; 32],
+    ) -> Result<vera_embedded::HybridRpcRoute, ApprovalError>;
 }
 
 #[async_trait::async_trait]
@@ -162,8 +175,30 @@ impl Desk for HomeDesk {
         HomeDesk::approve_term_from_peer(self, sender, change).await
     }
 
+    async fn approve_hybrid_term(
+        &self,
+        sender: &str,
+        change: &TermChange,
+    ) -> Result<vera_embedded::HybridDeviceApproval, ApprovalError> {
+        HomeDesk::approve_hybrid_term_from_peer(self, sender, change).await
+    }
+
     async fn take_over(&self, certificate: TermCertificate) -> Result<(), TakeOverError> {
         HomeDesk::take_over(self, certificate).await
+    }
+
+    async fn take_over_hybrid(
+        &self,
+        certificate: vera_embedded::HybridTermCertificate,
+    ) -> Result<(), TakeOverError> {
+        HomeDesk::take_over_hybrid(self, certificate).await
+    }
+
+    async fn hybrid_route(
+        &self,
+        challenge: [u8; 32],
+    ) -> Result<vera_embedded::HybridRpcRoute, ApprovalError> {
+        HomeDesk::hybrid_route(self, challenge).await
     }
 }
 

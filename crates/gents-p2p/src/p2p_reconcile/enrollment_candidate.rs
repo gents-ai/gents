@@ -299,7 +299,7 @@ pub fn validate_authenticated_server_did(
     Ok(())
 }
 
-fn validate_fresh_window(issued_at: &str, expires_at: &str) -> Result<()> {
+pub fn validate_fresh_window(issued_at: &str, expires_at: &str) -> Result<()> {
     validate_fresh_window_at(issued_at, expires_at, Utc::now())
 }
 

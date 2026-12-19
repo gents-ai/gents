@@ -8,10 +8,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::hybrid_switch;
 use gents_store::local::document_acp::{embedded_vera, DocumentAcpError, DEPLOYMENT_RECORD};
 use gents_store::local::store_key::StoreKey;
 use serde::{Deserialize, Serialize};
-use vera_embedded::{TermCertificate, TermChange};
+use vera_embedded::{TermAuthorization, TermChange};
 
 use super::role;
 use super::switch::{self, begin_handover_follow, follow_begun};
@@ -28,6 +29,14 @@ pub(crate) enum Eligibility {
     Unenrolled,
     Pending,
     Eligible,
+}
+
+/// `DeviceSwitch.withTransport`.
+pub(crate) fn with_transport(eligibility: Eligibility, ready: bool) -> Eligibility {
+    match (eligibility, ready) {
+        (Eligibility::Eligible, false) => Eligibility::Pending,
+        _ => eligibility,
+    }
 }
 
 /// `DeviceSwitch.Candidate`.
@@ -150,7 +159,10 @@ async fn standings(
         match standing {
             Ok(standing) if standing.active => active = true,
             Ok(standing) => {
-                let eligibility = eligibility(hosted, &key, cut).await;
+                let eligibility = with_transport(
+                    eligibility(hosted, &key, cut).await,
+                    standing.takeover_ready,
+                );
                 backups.push(Candidate {
                     key,
                     height: standing.height,
@@ -235,7 +247,7 @@ pub(crate) async fn leave_bounded(
         _ => return Ok(Moved::Stayed),
     };
     let incoming = peer(peers, &successor)?;
-    let certificate =
+    let mut certificate =
         terms::hand_over_bounded(node, &successor, &approvers_of(peers), account, deadline).await?;
     let active = match begin_handover_follow(data, &certificate).await {
         Ok(active) => active,
@@ -255,8 +267,11 @@ pub(crate) async fn leave_bounded(
             // so a healthy local peer can confirm, while staying bounded.
             let delivery_deadline =
                 deadline.max(nuclei::time::Instant::now() + Duration::from_secs(2));
-            match nuclei::time::timeout_at(delivery_deadline, incoming.take_over(&certificate))
-                .await
+            match nuclei::time::timeout_at(
+                delivery_deadline,
+                hybrid_switch::deliver(incoming.as_ref(), &certificate),
+            )
+            .await
             {
                 Ok(answer) => answer,
                 Err(_) => Err(TakeOverError::Unconfirmed(Box::new(std::io::Error::new(
@@ -265,7 +280,7 @@ pub(crate) async fn leave_bounded(
                 )))),
             }
         }
-        None => incoming.take_over(&certificate).await,
+        None => hybrid_switch::deliver(incoming.as_ref(), &certificate).await,
     };
     let delivery = match take_over_answer {
         Ok(()) => Delivery::TookOver,
@@ -280,7 +295,8 @@ pub(crate) async fn leave_bounded(
     };
     match after_delivery(delivery) {
         AfterDelivery::Follow => {
-            let term = certificate.change.term;
+            let term = certificate.change().term;
+            hybrid_switch::follow_route(hosted, incoming.as_ref(), &mut certificate).await?;
             follow_begun(data, node, certificate, active, false).await?;
             if delivery == Delivery::TookOver {
                 let data = data.to_path_buf();
@@ -338,7 +354,7 @@ async fn by_devices(
     others: &[Arc<dyn DevicePeer>],
     change: TermChange,
     account: Option<Account<'_>>,
-) -> Result<TermCertificate> {
+) -> Result<TermAuthorization> {
     let error = match terms::by_majority(hosted, change, &approvers_of(others)).await {
         Ok(certificate) => return Ok(certificate),
         Err(error) => error,
@@ -346,7 +362,9 @@ async fn by_devices(
     let (refusal, approved) = refusal_of(&error);
     match (after_refusal(refusal, account.is_some()), account) {
         (Next::NextTermByAccount, Some(account)) => {
-            by_account(next_account_change(change, approved)?, account).await
+            by_account(next_account_change(change, approved)?, account)
+                .await
+                .map(Into::into)
         }
         _ => Err(DocumentAcpError::NotMoved(Box::new(error))),
     }
@@ -405,8 +423,14 @@ pub async fn take_over_when_gone(
             source: std::io::Error::other(source.to_string()),
         })??
     };
+    let own_device = embedded_vera::device_key(&own_key)?;
     let own = Candidate {
-        eligibility: eligibility(hosted, &own_key, cut).await,
+        eligibility: with_transport(
+            eligibility(hosted, &own_key, cut).await,
+            terms::takeover_transport_ready(hosted, &own_device)
+                .await
+                .unwrap_or(false),
+        ),
         key: own_key,
         height: cut,
     };
@@ -415,16 +439,13 @@ pub async fn take_over_when_gone(
     }
     let certificate = match (approvers(!others.is_empty()), account) {
         (Approvers::Devices, account) => {
-            let change = hosted
-                .takeover_change()
-                .await
-                .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+            let change = terms::verified_takeover_change(hosted).await?;
             by_devices(hosted, backups, change, account).await?
         }
-        (_, Some(account)) => terms::take_over_alone(node, account).await?,
+        (_, Some(account)) => terms::take_over_alone(node, account).await?.into(),
         _ => return Err(DocumentAcpError::MoveNeedsAccount),
     };
-    switch::take_over(data, node, certificate).await?;
+    switch::take_over_authorized(data, node, certificate).await?;
     Ok(Moved::To(own.key))
 }
 

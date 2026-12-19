@@ -8,7 +8,10 @@ use std::sync::Mutex;
 use crate::{
     sign_letter, ApprovalError, DocumentAcpError, RelayedAddress, Standing, TakeOverError,
 };
-use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
+use vera_embedded::{
+    DeviceApproval, HybridDeviceApproval, HybridRpcRoute, HybridTermCertificate, TermCertificate,
+    TermChange,
+};
 
 use crate::device_channel::Desk;
 
@@ -21,6 +24,7 @@ pub struct MemoryDesk {
     incumbent: Mutex<Option<String>>,
     nonces_path: Option<std::path::PathBuf>,
     unconfirmed_takeover: std::sync::atomic::AtomicBool,
+    hybrid_term: Mutex<Option<TermChange>>,
     pub refreshed_addresses: Mutex<Vec<(String, String, String, u64)>>,
     held_addresses: Mutex<Vec<RelayedAddress>>,
     pub approvals: AtomicUsize,
@@ -36,6 +40,7 @@ impl MemoryDesk {
             incumbent: Mutex::new(None),
             nonces_path: None,
             unconfirmed_takeover: std::sync::atomic::AtomicBool::new(false),
+            hybrid_term: Mutex::new(None),
             refreshed_addresses: Mutex::default(),
             held_addresses: Mutex::default(),
             approvals: AtomicUsize::new(0),
@@ -133,6 +138,7 @@ impl Desk for MemoryDesk {
         Ok(Standing {
             active: false,
             height: 7,
+            takeover_ready: true,
         })
     }
 
@@ -157,6 +163,17 @@ impl Desk for MemoryDesk {
         Ok(DeviceApproval::sign(&self.seed, change))
     }
 
+    async fn approve_hybrid_term(
+        &self,
+        _sender: &str,
+        change: &TermChange,
+    ) -> Result<HybridDeviceApproval, ApprovalError> {
+        self.approvals.fetch_add(1, Ordering::SeqCst);
+        let pq = vera_crypto::mldsa65::SigningKey::from_seed(&self.seed);
+        HybridDeviceApproval::sign(&self.seed, change, 1, &pq, &mut rand::rngs::SysRng)
+            .map_err(|error| ApprovalError::Refused(error.to_string()))
+    }
+
     async fn take_over(&self, _: TermCertificate) -> Result<(), TakeOverError> {
         self.takeovers.fetch_add(1, Ordering::SeqCst);
         if self.unconfirmed_takeover.load(Ordering::SeqCst) {
@@ -165,5 +182,38 @@ impl Desk for MemoryDesk {
             ));
         }
         Ok(())
+    }
+
+    async fn take_over_hybrid(
+        &self,
+        certificate: HybridTermCertificate,
+    ) -> Result<(), TakeOverError> {
+        self.takeovers.fetch_add(1, Ordering::SeqCst);
+        *self.hybrid_term.lock().expect("hybrid term") = Some(certificate.change);
+        if self.unconfirmed_takeover.load(Ordering::SeqCst) {
+            return Err(TakeOverError::Unconfirmed(
+                "local role persistence failed after Vera switched".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn hybrid_route(&self, challenge: [u8; 32]) -> Result<HybridRpcRoute, ApprovalError> {
+        let change = self
+            .hybrid_term
+            .lock()
+            .expect("hybrid term")
+            .ok_or_else(|| ApprovalError::Refused("no hybrid term".into()))?;
+        let pq = vera_crypto::mldsa65::SigningKey::from_seed(&self.seed);
+        HybridRpcRoute::sign(
+            &change,
+            std::net::SocketAddr::from(([127, 0, 0, 1], 4200)),
+            &challenge.into(),
+            1,
+            &self.seed,
+            &pq,
+            &mut rand::rngs::SysRng,
+        )
+        .map_err(|error| ApprovalError::Refused(error.to_string()))
     }
 }

@@ -23,6 +23,13 @@ impl HomePeer {
 
 #[async_trait::async_trait]
 impl TermApprover for HomePeer {
+    async fn approve_hybrid_term(
+        &self,
+        change: &TermChange,
+    ) -> Result<vera_embedded::HybridDeviceApproval, ApprovalError> {
+        self.desk.approve_hybrid_term(change).await
+    }
+
     async fn approve_term(&self, change: &TermChange) -> Result<DeviceApproval, ApprovalError> {
         self.desk.approve_term(change).await
     }
@@ -30,6 +37,20 @@ impl TermApprover for HomePeer {
 
 #[async_trait::async_trait]
 impl DevicePeer for HomePeer {
+    async fn take_over_hybrid(
+        &self,
+        certificate: &vera_embedded::HybridTermCertificate,
+    ) -> Result<(), TakeOverError> {
+        self.desk.take_over_hybrid(certificate.clone()).await
+    }
+
+    async fn hybrid_route(
+        &self,
+        challenge: [u8; 32],
+    ) -> Result<vera_embedded::HybridRpcRoute, ApprovalError> {
+        self.desk.hybrid_route(challenge).await
+    }
+
     fn key(&self) -> &str {
         &self.key
     }

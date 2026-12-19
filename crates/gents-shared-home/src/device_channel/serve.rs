@@ -161,16 +161,46 @@ impl DeviceChannelHandler {
                     reason: error.to_string(),
                 },
             },
-            Ask::TakeOver { certificate } => match self.desk.take_over(*certificate).await {
-                Ok(()) => Answer::TookOver,
-                Err(TakeOverError::Refused(reason)) => Answer::Declined { reason },
-                Err(error @ TakeOverError::Unconfirmed(_)) => {
-                    tracing::warn!(%error, "a takeover another device asked for did not confirm");
-                    Answer::Unconfirmed {
-                        reason: error.to_string(),
+            Ask::ApproveHybridTerm { change } => {
+                match self.desk.approve_hybrid_term(&from, &change).await {
+                    Ok(approval) => Answer::HybridApproved {
+                        approval: Box::new(approval),
+                    },
+                    Err(ApprovalError::ApprovedOther(change)) => {
+                        Answer::ApprovedOther { change: *change }
                     }
+                    Err(error) => Answer::Declined {
+                        reason: error.to_string(),
+                    },
                 }
+            }
+            Ask::TakeOver { certificate } => {
+                takeover_answer(self.desk.take_over(*certificate).await)
+            }
+            Ask::TakeOverHybrid { certificate } => {
+                takeover_answer(self.desk.take_over_hybrid(*certificate).await)
+            }
+            Ask::HybridRoute { challenge } => match self.desk.hybrid_route(challenge).await {
+                Ok(route) => Answer::HybridRoute {
+                    route: Box::new(route),
+                },
+                Err(error) => Answer::Declined {
+                    reason: error.to_string(),
+                },
             },
+        }
+    }
+}
+
+fn takeover_answer(answer: Result<(), TakeOverError>) -> Answer {
+    match answer {
+        Ok(()) => Answer::TookOver,
+        Err(TakeOverError::Refused(reason)) => Answer::Declined { reason },
+        Err(error @ TakeOverError::Unconfirmed(_)) => {
+            tracing::warn!(%error, "a takeover another device asked for did not confirm");
+            Answer::Unconfirmed {
+                reason: error.to_string(),
+            }
         }
     }
 }

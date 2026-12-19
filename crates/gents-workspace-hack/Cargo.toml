@@ -44,7 +44,7 @@ digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["o
 digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "zeroize"] }
 ed25519 = { version = "3", default-features = false, features = ["alloc", "serde"] }
 ed25519-dalek = { version = "3", features = ["alloc", "serde"] }
-edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "cf1462d213fdaf8d46ec92af0b92ecd66f57e09e", default-features = false, features = ["testing"] }
+edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bf57e669c7478ff4ded817caf1f031bebe847585", default-features = false, features = ["testing"] }
 either = { version = "1", features = ["use_std"] }
 fastrand = { version = "2" }
 foldhash = { version = "0.2" }

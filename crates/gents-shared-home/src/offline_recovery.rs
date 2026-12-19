@@ -33,6 +33,8 @@ pub enum OfflineRecoveryError {
     Unconfirmed,
     #[error("the proposed holder is not a certified voter at the recovery cut; recover on an eligible device")]
     Ineligible,
+    #[error("the proposed holder's certified transport key is not loaded; complete its transport enrollment before recovering")]
+    TransportNotReady,
 }
 
 type Result<T> = std::result::Result<T, OfflineRecoveryError>;
@@ -147,6 +149,9 @@ async fn recover(
             .into(),
     ) {
         return Err(OfflineRecoveryError::Ineligible);
+    }
+    if !super::terms::takeover_transport_ready(host, &holder).await? {
+        return Err(OfflineRecoveryError::TransportNotReady);
     }
     journal_recovery_proposal(paths, account, &proposal).await?;
     let signature = NodeIdentity::sign(signer, &proposal.signing_digest()).await?;
@@ -273,17 +278,91 @@ mod tests {
     }
 
     #[nuclei::test(threads = 4)]
+    async fn a_certified_transport_without_a_local_install_never_journals_a_vote() -> Result<()> {
+        use crate::device_state::{administer, approved, REQUEST_LIFETIME};
+        let paired = Paired::start().await?;
+        let ConfigAccess::Graphql(owner) = &paired.owner else {
+            anyhow::bail!("the fixture must hold the account's client signer");
+        };
+        let signer = owner.held_client_signing_capability()?.clone();
+        let desk = crate::HomeDesk::open(&paired.backup_home.data, &paired.backup_home.key)?
+            .context("backup desk")?;
+        desk.attach(&paired.backup);
+        let active = paired.active.embedded_vera().context("active Vera")?;
+        let backup = paired.backup.embedded_vera().context("backup Vera")?;
+        let holder = paired.key_of(&paired.backup_home)?;
+        let device = hex::decode(&holder)?
+            .try_into()
+            .expect("32-byte device key");
+        let context = active.device_transport_context(device).await?;
+        let staged = desk
+            .stage_validator_transport(context.clone(), None)
+            .await?;
+        let expires = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs()
+            + REQUEST_LIFETIME.as_secs();
+        let request = active
+            .device_transport_request(&staged.enrollment, expires)
+            .await?;
+        let signed = approved(&paired.owner, &paired.account()?, request).await?;
+        administer(active, &signed)
+            .await
+            .map_err(|unsettled| unsettled.error)?;
+        found_on_node(
+            &paired.backup,
+            "the certified transport binding reaches the backup",
+            async || {
+                backup
+                    .current_device_transport_evidence(&context)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|_| ())
+            },
+        )
+        .await;
+        let expected = RecoveryExpectation {
+            genesis: Some(hex::encode(backup.genesis_id())),
+            holder: Some(holder),
+        };
+        drop(desk);
+        let stopped = paired.stop_both().await?;
+        let home = &stopped.backup_home;
+        let journal = tempfile::tempdir()?;
+        let paths = DesktopPaths::from_root(journal.path());
+        let store = ProtectedBackendStore::open(&home.data, &home.key, &home.lock).await?;
+        let error = recover_locked(
+            &store,
+            &home.key,
+            &home.identity,
+            &signer,
+            &paths,
+            &expected,
+            &test_edge(),
+        )
+        .await
+        .expect_err("certified transport without a loaded credential cannot recover");
+        assert!(matches!(error, OfflineRecoveryError::TransportNotReady));
+        assert!(!paths.account_recovery_votes_path().exists());
+        Ok(())
+    }
+
+    #[nuclei::test(threads = 4)]
     async fn a_former_creator_recovers_after_an_uncertified_attempt() -> Result<()> {
         let paired = Paired::start().await?;
         paired.connected().await?;
         let backup_key = paired.key_of(&paired.backup_home)?;
-        let certificate = crate::hand_over(
+        let vera_embedded::TermAuthorization::Classical(certificate) = crate::hand_over(
             &paired.active,
             &backup_key,
             &[paired.backup.embedded_vera().context("backup Vera")? as &dyn crate::TermApprover],
             None,
         )
-        .await?;
+        .await?
+        else {
+            anyhow::bail!("expected a classical fixture certificate")
+        };
         switch::take_over(
             &paired.backup_home.data,
             &paired.backup,

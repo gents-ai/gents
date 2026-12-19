@@ -2192,6 +2192,27 @@ pub fn offline_device_channel_config(
     )))
 }
 
+#[cfg(feature = "vera")]
+pub fn offline_pairing_channel_config(
+    home: &Path,
+    data: &Path,
+    bind: SocketAddr,
+) -> Result<defra_node::PincConfig> {
+    anyhow::ensure!(
+        !bind.ip().is_unspecified() && bind.port() != 0,
+        "pairing needs a reachable PINC listen address"
+    );
+    let settings = gents_service::network_settings::NetworkSettings::read(home)?;
+    let listed = gents_shared_home::listed_hubs(data)?;
+    Ok(home_pinc_config(
+        default_p2p_secret_key_path(home),
+        Some(bind.ip()),
+        Some(bind.port()),
+        settings.p2p_public_addrs,
+        gents_shared_home::device_hub::node_hubs(&settings.p2p_hubs, &listed),
+    ))
+}
+
 fn home_pinc_config(
     secret_key_path: PathBuf,
     bind_addr: Option<IpAddr>,

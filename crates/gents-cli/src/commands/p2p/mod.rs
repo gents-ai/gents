@@ -8,6 +8,8 @@ pub(crate) mod enrollment_admin;
 mod network;
 pub(crate) mod pairings;
 mod replicators;
+#[cfg(feature = "vera")]
+mod shared_pairing;
 mod templates;
 
 use anyhow::Result;
@@ -37,6 +39,10 @@ pub(crate) async fn dispatch(command: P2pCommand, edge: &edge::Edge) -> Result<(
         #[cfg(feature = "vera")]
         P2pCommand::RecoverDevice(args) => account_recovery::recover_device(args, edge).await,
         P2pCommand::Enrollment { command } => match command {
+            #[cfg(feature = "vera")]
+            P2pEnrollmentCommand::PairShared(args) => shared_pairing::pair(args).await,
+            #[cfg(feature = "vera")]
+            P2pEnrollmentCommand::JoinShared(args) => shared_pairing::join(args, edge).await,
             #[cfg(feature = "vera")]
             P2pEnrollmentCommand::CertifyValidator(args) => certify_validator::run(args).await,
             P2pEnrollmentCommand::AdmitDevice(args) => {

@@ -178,6 +178,7 @@ VERA_TESTS = {
         "autoswitch::",
         "device_channel::",
         "device_desk::",
+        "device_hub::",
         "device_state::",
         "device_sync::",
         "devices::",

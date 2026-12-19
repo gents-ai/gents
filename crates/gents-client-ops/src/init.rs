@@ -53,6 +53,8 @@ use gents_service::home_state::write_init_config;
 use gents_store::config_client::ConfigAccess;
 
 pub mod default_packs;
+#[cfg(feature = "vera")]
+pub mod shared_pairing;
 
 #[derive(Debug, Default)]
 pub struct InlineLoginOutcomes {

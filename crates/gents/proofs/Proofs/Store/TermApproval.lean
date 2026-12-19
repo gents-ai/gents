@@ -25,6 +25,33 @@ theorem two_devices_approve_alone : approvers true = .devices := rfl
 
 theorem the_last_device_needs_the_account : approvers false = .account := rfl
 
+/-- What finalized state proves about the holder's hybrid transport binding. -/
+inductive HolderBinding where
+  | verifiedPresent
+  | verifiedAbsent
+  | unavailable
+  deriving DecidableEq, Repr
+
+inductive ApprovalScheme where
+  | hybrid
+  | classical
+  | refuse
+  deriving DecidableEq, Repr
+
+/-- Decision: a majority uses the hybrid device approval when the holder's
+binding is certified at the cut, classical approval only on proved absence,
+and refuses when the binding cannot be verified. An unavailable proof never
+allows classical approval in an enrolled home. -/
+def approvalScheme (binding : HolderBinding) : ApprovalScheme :=
+  match binding with
+  | .verifiedPresent => .hybrid
+  | .verifiedAbsent => .classical
+  | .unavailable => .refuse
+
+theorem classical_requires_proved_absence (binding : HolderBinding) :
+    approvalScheme binding = .classical → binding = .verifiedAbsent := by
+  cases binding <;> simp [approvalScheme]
+
 /-- Decision: whether the collected approvals meet the quorum Vera calculates
 from the devices listed at the proposed cut. -/
 def enoughApprovals (required received : Nat) : Bool := received ≥ required

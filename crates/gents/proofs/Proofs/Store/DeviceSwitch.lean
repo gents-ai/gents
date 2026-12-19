@@ -13,6 +13,25 @@ inductive Eligibility where
   | eligible
   deriving DecidableEq, Repr
 
+/-- A certified transport key changes what Vera requires of a successor.
+External premise: a node with a certified binding must already hold and use
+its hybrid transport key to form the holder proof; installing the key in
+local storage does not change the running host's startup credentials. A proved absent binding is
+still usable under the classical transport suite. -/
+def transportReady (bindingCertified credentialLoaded : Bool) : Bool :=
+  !bindingCertified || credentialLoaded
+
+/-- A listed voter awaiting its live transport credentials is still pending
+as a takeover candidate. -/
+def withTransport (eligibility : Eligibility) (transportReady : Bool) : Eligibility :=
+  if eligibility == .eligible && !transportReady then .pending else eligibility
+
+theorem a_certified_transport_without_a_loaded_credential_is_not_ready :
+    transportReady true false = false := rfl
+
+theorem a_voter_without_usable_transport_cannot_be_eligible :
+    withTransport .eligible false = .pending := rfl
+
 /-- A device of the home as the one that switches sees it: its transport key
 (an abstract natural, ordered as the keys' bytes are) and the height of its
 newest block. -/

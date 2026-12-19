@@ -3,8 +3,8 @@
 use crate::{signed_by, RelayedAddress, Standing};
 use serde::{Deserialize, Serialize};
 use vera_embedded::{
-    AdministrativeRequest, DeviceApproval, DeviceTransportEnrollmentContext, TermCertificate,
-    TermChange,
+    AdministrativeRequest, DeviceApproval, DeviceTransportEnrollmentContext, HybridDeviceApproval,
+    HybridRpcRoute, HybridTermCertificate, TermCertificate, TermChange,
 };
 
 use super::admission::AskKind;
@@ -22,6 +22,15 @@ pub enum Ask {
     },
     ApproveTerm {
         change: TermChange,
+    },
+    ApproveHybridTerm {
+        change: TermChange,
+    },
+    TakeOverHybrid {
+        certificate: Box<HybridTermCertificate>,
+    },
+    HybridRoute {
+        challenge: [u8; 32],
     },
     TakeOver {
         certificate: Box<TermCertificate>,
@@ -51,6 +60,9 @@ impl Ask {
             Self::TransportBinding { .. } => AskKind::TransportBinding,
             Self::RefreshAddress { .. } => AskKind::RefreshAddress,
             Self::ApproveTerm { .. } => AskKind::ApproveTerm,
+            Self::ApproveHybridTerm { .. } => AskKind::ApproveHybridTerm,
+            Self::TakeOverHybrid { .. } => AskKind::TakeOverHybrid,
+            Self::HybridRoute { .. } => AskKind::HybridRoute,
             Self::TakeOver { .. } => AskKind::TakeOver,
         }
     }
@@ -59,11 +71,14 @@ impl Ask {
     /// Takeover and transport requests must name the recipient.
     pub(super) async fn names(&self, from: &str, to: &str, desk: &dyn super::Desk) -> bool {
         match self {
-            Self::Standing | Self::RefreshAddress { .. } | Self::VoterEnrollment { .. } => true,
+            Self::Standing
+            | Self::RefreshAddress { .. }
+            | Self::VoterEnrollment { .. }
+            | Self::HybridRoute { .. } => true,
             Self::TransportEnrollment { context, .. } | Self::TransportBinding { context, .. } => {
                 hex::encode(context.device) == to
             }
-            Self::ApproveTerm { change } => {
+            Self::ApproveTerm { change } | Self::ApproveHybridTerm { change } => {
                 let holder = hex::encode(change.holder.as_slice());
                 super::admission::approval_names(
                     holder == from,
@@ -73,6 +88,9 @@ impl Ask {
                 )
             }
             Self::TakeOver { certificate } => {
+                hex::encode(certificate.change.holder.as_slice()) == to
+            }
+            Self::TakeOverHybrid { certificate } => {
                 hex::encode(certificate.change.holder.as_slice()) == to
             }
         }
@@ -93,6 +111,12 @@ pub enum Answer {
     },
     Approved {
         approval: DeviceApproval,
+    },
+    HybridApproved {
+        approval: Box<HybridDeviceApproval>,
+    },
+    HybridRoute {
+        route: Box<HybridRpcRoute>,
     },
     ApprovedOther {
         change: TermChange,

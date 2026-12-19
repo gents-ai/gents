@@ -45,9 +45,9 @@ Write(from, signer, ask, holder) ==
   /\ next' = next + 1
   /\ UNCHANGED <<now, seen, acted>>
 
-Honest == \E ask \in {"standing", "refresh_address", "approve_term"}, holder \in {"S", "R", "C"} :
+Honest == \E ask \in {"standing", "refresh_address", "approve_term", "approve_hybrid_term", "hybrid_route"}, holder \in {"S", "R", "C"} :
             Write("S", "S", ask, holder)
-Bystander == \E ask \in {"approve_term", "transport_enrollment", "transport_binding"} :
+Bystander == \E ask \in {"approve_term", "approve_hybrid_term", "take_over_hybrid", "transport_enrollment", "transport_binding"} :
   Write("B", "B", ask, "S")
 Forger == \E from \in {"S", "M"} : Write(from, "M", "approve_term", "R")
 
@@ -59,8 +59,8 @@ Tick ==
 Seen(l) == \E e \in seen : e.from = l.from /\ e.nonce = l.nonce /\ remembered(e.at, now)
 
 NamesDevice(l) ==
-  CASE l.ask = "approve_term" -> approvalNames(l.holder = l.from, l.holder = "R", l.from = "S", l.holder \in Listed)
-    [] l.ask \in {"take_over", "transport_enrollment", "transport_binding"} -> l.holder = "R"
+  CASE l.ask \in {"approve_term", "approve_hybrid_term"} -> approvalNames(l.holder = l.from, l.holder = "R", l.from = "S", l.holder \in Listed)
+    [] l.ask \in {"take_over", "take_over_hybrid", "transport_enrollment", "transport_binding"} -> l.holder = "R"
     [] OTHER -> TRUE
 
 Receive == \E l \in net :

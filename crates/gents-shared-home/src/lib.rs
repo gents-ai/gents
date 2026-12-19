@@ -17,6 +17,8 @@ mod device_sync;
 #[cfg(feature = "vera")]
 pub mod device_transport;
 mod devices;
+#[cfg(feature = "vera")]
+mod hybrid_switch;
 #[cfg(feature = "embedded-node")]
 mod lifecycle;
 #[cfg(feature = "vera")]

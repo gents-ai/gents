@@ -59,7 +59,7 @@ fn recorded(home: &DeviceHome) -> anyhow::Result<(Part, bool)> {
 async fn handed_over(paired: &Paired) -> anyhow::Result<vera_embedded::TermCertificate> {
     let backup_key = paired.key_of(&paired.backup_home)?;
     paired.connected().await?;
-    Ok(hand_over(
+    let vera_embedded::TermAuthorization::Classical(certificate) = hand_over(
         &paired.active,
         &backup_key,
         &[paired
@@ -68,7 +68,11 @@ async fn handed_over(paired: &Paired) -> anyhow::Result<vera_embedded::TermCerti
             .expect("the backup runs its node") as &dyn crate::TermApprover],
         None,
     )
-    .await?)
+    .await?
+    else {
+        anyhow::bail!("expected a classical fixture certificate")
+    };
+    Ok(certificate)
 }
 
 #[nuclei::test(threads = 4)]

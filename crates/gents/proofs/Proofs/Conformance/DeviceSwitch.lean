@@ -5,7 +5,7 @@ namespace DeviceSwitch
 
 deriving instance Lean.ToJson for Eligibility, Candidate, Leave, Delivery, AfterDelivery
 
-attribute [conformance_function] onLeave activeGone afterDelivery
+attribute [conformance_function] onLeave activeGone afterDelivery transportReady withTransport
 
 end DeviceSwitch
 

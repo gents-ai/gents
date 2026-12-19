@@ -9,7 +9,9 @@ use std::path::Path;
 use gents_store::local::document_acp::{
     DocumentAcpError, HostAnswer, PendingHandover, PendingSwitch, SharedDevice, DEPLOYMENT_RECORD,
 };
-use vera_embedded::{DiscardedSubmission, TermCertificate};
+use vera_embedded::{
+    DiscardedSubmission, HybridTermCertificate, TermAuthorization, TermCertificate,
+};
 
 use super::devices::DeviceList;
 use super::role;
@@ -75,7 +77,28 @@ pub async fn take_over(
     node: &defra_node::Node,
     certificate: TermCertificate,
 ) -> Result<()> {
-    let holder = holder_of(&certificate);
+    take_over_authorized(data, node, certificate.into()).await
+}
+
+pub(crate) async fn take_over_hybrid(
+    data: &Path,
+    node: &defra_node::Node,
+    certificate: HybridTermCertificate,
+) -> Result<()> {
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let verified = hosted
+        .certify_hybrid_term(certificate)
+        .await
+        .map_err(|error| DocumentAcpError::MoveRefused(Box::new(error)))?;
+    take_over_authorized(data, node, verified.into()).await
+}
+
+pub(super) async fn take_over_authorized(
+    data: &Path,
+    node: &defra_node::Node,
+    certificate: TermAuthorization,
+) -> Result<()> {
+    let holder = hex::encode(certificate.change().holder.as_slice());
     run_blocking_record(data, |data| role::begin(data, PendingSwitch::Active))
         .await
         .map_err(|error| DocumentAcpError::MoveRefused(Box::new(error)))?;
@@ -95,11 +118,11 @@ pub async fn take_over(
                 if let Some(hosted) = node.embedded_vera() {
                     if hosted.complete_switch().await.is_ok() && hosted.is_active().await {
                         let installed_holder = hosted
-                            .term_certificate()
+                            .accepted_term_change()
                             .await
                             .ok()
                             .flatten()
-                            .map(|cert| holder_of(&cert))
+                            .map(|change| hex::encode(change.holder.as_slice()))
                             .unwrap_or(holder);
                         return run_blocking_record(data, move |data| {
                             role::finish_with_holder(
@@ -145,10 +168,10 @@ pub(crate) async fn begin_follow(data: &Path, certificate: &TermCertificate) -> 
 /// certificate before the certificate leaves this device.
 pub(crate) async fn begin_handover_follow(
     data: &Path,
-    certificate: &TermCertificate,
+    certificate: &TermAuthorization,
 ) -> Result<SocketAddr> {
-    let holder = holder_of(certificate);
-    let term = certificate.change.term;
+    let holder = hex::encode(certificate.change().holder.as_slice());
+    let term = certificate.change().term;
     let encoded = serde_json::to_value(certificate)
         .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
     run_blocking_record(data, move |data| {
@@ -213,7 +236,7 @@ pub async fn follow(
     certificate: TermCertificate,
 ) -> Result<Vec<DiscardedSubmission>> {
     let active = begin_follow(data, &certificate).await?;
-    follow_begun(data, node, certificate, active, true).await
+    follow_begun(data, node, certificate.into(), active, true).await
 }
 
 async fn finish_installed_backup(
@@ -223,11 +246,11 @@ async fn finish_installed_backup(
     fallback_active: SocketAddr,
 ) -> Result<()> {
     let installed_holder = hosted
-        .term_certificate()
+        .accepted_term_change()
         .await
         .ok()
         .flatten()
-        .map(|cert| holder_of(&cert))
+        .map(|change| hex::encode(change.holder.as_slice()))
         .unwrap_or(fallback_holder);
     run_blocking_record(data, move |data| {
         let active = address_of(data, &installed_holder).unwrap_or(fallback_active);
@@ -247,13 +270,13 @@ async fn finish_installed_backup(
 pub(crate) async fn follow_begun(
     data: &Path,
     node: &defra_node::Node,
-    certificate: TermCertificate,
+    certificate: TermAuthorization,
     active: SocketAddr,
     may_abandon: bool,
 ) -> Result<Vec<DiscardedSubmission>> {
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-    let holder = holder_of(&certificate);
-    let target_term = certificate.change.term;
+    let holder = hex::encode(certificate.change().holder.as_slice());
+    let target_term = certificate.change().term;
     match hosted.follow(certificate).await {
         Ok(discarded) => {
             report_discarded(hosted, &discarded).await;
@@ -288,11 +311,11 @@ pub(crate) async fn follow_begun(
                 }
                 return Err(DocumentAcpError::NotMoved(Box::new(error)));
             }
-            let installed = hosted.term_certificate().await.ok().flatten();
+            let installed = hosted.accepted_term_change().await.ok().flatten();
             if !hosted.is_active().await
                 && installed
                     .as_ref()
-                    .is_some_and(|cert| cert.change.term >= target_term)
+                    .is_some_and(|cert| cert.term >= target_term)
             {
                 tracing::warn!(
                     %error,

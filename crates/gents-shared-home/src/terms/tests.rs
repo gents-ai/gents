@@ -69,7 +69,7 @@ async fn two_listed_devices_approve_a_handover_between_them() -> anyhow::Result<
     let paired = Paired::start().await?;
     let backup_key = paired.key_of(&paired.backup_home)?;
     paired.connected().await?;
-    let certificate = hand_over(
+    let vera_embedded::TermAuthorization::Classical(certificate) = hand_over(
         &paired.active,
         &backup_key,
         &[paired
@@ -78,7 +78,10 @@ async fn two_listed_devices_approve_a_handover_between_them() -> anyhow::Result<
             .expect("the backup runs its node") as &dyn crate::TermApprover],
         None,
     )
-    .await?;
+    .await?
+    else {
+        anyhow::bail!("expected a classical fixture certificate")
+    };
     assert_eq!(certificate.devices.len(), 2, "{certificate:?}");
     assert!(certificate.approvals.is_empty(), "no account approval");
     assert_eq!(certificate.change.term, 1);
@@ -209,7 +212,7 @@ async fn a_successor_that_approved_another_change_is_moved_to_the_next_term_by_t
     let other = approved_elsewhere(&paired).await?;
 
     paired.connected().await?;
-    let certificate = hand_over(
+    let vera_embedded::TermAuthorization::Classical(certificate) = hand_over(
         &paired.active,
         &backup_key,
         &[paired
@@ -218,7 +221,10 @@ async fn a_successor_that_approved_another_change_is_moved_to_the_next_term_by_t
             .expect("the backup runs its node") as &dyn crate::TermApprover],
         Some((&paired.owner, &account)),
     )
-    .await?;
+    .await?
+    else {
+        anyhow::bail!("expected a classical fixture certificate")
+    };
     assert_eq!(certificate.change.term, other.term + 1, "{certificate:?}");
     assert_eq!(certificate.approvals.len(), 1, "the account approves it");
     paired

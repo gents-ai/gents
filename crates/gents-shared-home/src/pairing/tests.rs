@@ -431,6 +431,9 @@ async fn signing_request(
 async fn pairing_completes_validator_enrollment_over_the_device_channel_then_recovers(
 ) -> anyhow::Result<()> {
     let paired = Paired::start_variant(false, Enrollment::DeviceChannel).await?;
+    // The embedded host loads its certified transport credentials at startup.
+    let paired = paired.restart(false).await?;
+    paired.connected().await?;
     let account = paired.account()?;
     let key = paired.key_of(&paired.backup_home)?;
     let hosted = paired.backup.embedded_vera().expect("backup Vera");

@@ -125,12 +125,34 @@ pub struct LocalOperatorAccess {
     pub identity: std::sync::Arc<dyn NodeIdentity>,
 }
 
+#[cfg_attr(not(feature = "vera"), allow(dead_code))]
+enum OfflineChannel<'a> {
+    Device(&'a str),
+    Pairing(std::net::SocketAddr),
+}
+
 #[cfg(feature = "vera")]
 pub async fn resolve_local_operator_access(
     home: Option<&Path>,
     remote_device: Option<&str>,
 ) -> Result<Option<LocalOperatorAccess>> {
-    let resolved = resolve_config_access_inner(home, None, true, None, remote_device).await?;
+    resolve_local_operator(home, remote_device.map(OfflineChannel::Device)).await
+}
+
+#[cfg(feature = "vera")]
+pub async fn resolve_local_pairing_access(
+    home: &Path,
+    bind: std::net::SocketAddr,
+) -> Result<Option<LocalOperatorAccess>> {
+    resolve_local_operator(Some(home), Some(OfflineChannel::Pairing(bind))).await
+}
+
+#[cfg(feature = "vera")]
+async fn resolve_local_operator(
+    home: Option<&Path>,
+    channel: Option<OfflineChannel<'_>>,
+) -> Result<Option<LocalOperatorAccess>> {
+    let resolved = resolve_config_access_inner(home, None, true, None, channel).await?;
     Ok(resolved
         .operator
         .zip(resolved.endpoint)
@@ -182,10 +204,10 @@ async fn resolve_config_access_inner(
     explicit_graphql: Option<&str>,
     local_http: bool,
     plugin_guard: Option<&gents_pack::plugin::store::StoreGuard>,
-    remote_device: Option<&str>,
+    channel: Option<OfflineChannel<'_>>,
 ) -> Result<ResolvedConfigAccess> {
     #[cfg(not(feature = "vera"))]
-    let _ = remote_device;
+    let _ = channel;
     let home_dir = resolve_home_dir(home);
     if let Some(guard) = plugin_guard {
         guard.for_home(&home_dir)?;
@@ -245,17 +267,33 @@ async fn resolve_config_access_inner(
     .with_shared_home(gents_shared_home::lifecycle());
     let runtime_identity = load_initialized_home_identity(&home_dir, &config)?;
     #[cfg(feature = "vera")]
-    let p2p = remote_device
-        .map(|device| {
-            gents_host::serve::offline_device_channel_config(
-                &home_dir,
-                &data_dir,
-                runtime_identity.did(),
-                device,
-            )
-        })
-        .transpose()?
-        .flatten();
+    let p2p = match channel {
+        Some(OfflineChannel::Device(device)) => gents_host::serve::offline_device_channel_config(
+            &home_dir,
+            &data_dir,
+            runtime_identity.did(),
+            device,
+        )?,
+        Some(OfflineChannel::Pairing(bind)) => {
+            let home = home_dir.clone();
+            let data = data_dir.clone();
+            let own = runtime_identity.did().to_owned();
+            let account = client_identity.did().to_owned();
+            Some(nuclei::task::spawn_blocking(move || -> Result<_> {
+                use gents_store::local::document_acp::{recorded_deployment, SharedDevice, VeraConnection};
+                let record = recorded_deployment(&data)?.context("pair from a shared Vera home")?;
+                anyhow::ensure!(matches!(record.connection, VeraConnection::Shared { account: ref owner, device: SharedDevice::Active } if owner.as_str() == account), "the pairing client must hold the active home's account key");
+                let settings = gents_service::network_settings::NetworkSettings::read(&home)?;
+                let config = gents_host::serve::offline_pairing_channel_config(&home, &data, bind)?;
+                gents_shared_home::state_reach(&data, &own, gents_shared_home::StatedReach {
+                    interface: (!bind.ip().is_loopback()).then_some(bind.ip()),
+                    address: settings.reach_me_at,
+                })?;
+                Ok(config)
+            }).await?)
+        }
+        None => None,
+    };
     #[cfg(not(feature = "vera"))]
     let p2p = None;
     let protected = protected

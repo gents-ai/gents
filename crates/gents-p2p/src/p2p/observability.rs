@@ -12,6 +12,14 @@ pub struct P2pSyncStatusSnapshot {
     pub push_updates_coalesced_total: u64,
     pub gossip_direction_filtered_total: u64,
     pub gossip_unfollowed_dropped_total: u64,
+    #[serde(default)]
+    pub gossip_hints_parked_total: u64,
+    #[serde(default)]
+    pub gossip_hints_replayed_total: u64,
+    #[serde(default)]
+    pub gossip_hints_evicted_total: u64,
+    #[serde(default)]
+    pub gossip_hints_oversized_total: u64,
     pub doc_sync_continuations_dropped_total: u64,
     pub doc_sync_requests_evicted_total: u64,
     pub receive_gate_refusals: u64,
@@ -426,6 +434,10 @@ mod tests {
             push_updates_coalesced_total: 43,
             gossip_direction_filtered_total: 47,
             gossip_unfollowed_dropped_total: 48,
+            gossip_hints_parked_total: 52,
+            gossip_hints_replayed_total: 53,
+            gossip_hints_evicted_total: 54,
+            gossip_hints_oversized_total: 55,
             doc_sync_continuations_dropped_total: 49,
             doc_sync_requests_evicted_total: 50,
             receive_gate_refusals: 51,
@@ -682,6 +694,10 @@ mod tests {
                 push_updates_coalesced_total: 43,
                 gossip_direction_filtered_total: 47,
                 gossip_unfollowed_dropped_total: 48,
+                gossip_hints_parked_total: 52,
+                gossip_hints_replayed_total: 53,
+                gossip_hints_evicted_total: 54,
+                gossip_hints_oversized_total: 55,
                 doc_sync_continuations_dropped_total: 49,
                 doc_sync_requests_evicted_total: 50,
                 receive_gate_refusals: 51,

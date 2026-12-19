@@ -12,6 +12,7 @@
 
 use gents_store::local::document_acp::{embedded_vera, DocumentAcpError};
 use serde::{Deserialize, Serialize};
+use vera_embedded::TermAuthorization;
 use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
 
 use super::{Account, AccountRecoveryProposal, ApprovalError, Result};
@@ -25,6 +26,15 @@ pub trait TermApprover: Send + Sync {
         &self,
         change: &TermChange,
     ) -> std::result::Result<DeviceApproval, ApprovalError>;
+
+    async fn approve_hybrid_term(
+        &self,
+        _change: &TermChange,
+    ) -> std::result::Result<vera_embedded::HybridDeviceApproval, ApprovalError> {
+        Err(ApprovalError::Refused(
+            "hybrid term approval is unavailable".into(),
+        ))
+    }
 }
 
 #[async_trait::async_trait]
@@ -34,6 +44,22 @@ impl TermApprover for defra_node::EmbeddedVeraNode {
         change: &TermChange,
     ) -> std::result::Result<DeviceApproval, ApprovalError> {
         defra_node::EmbeddedVeraNode::approve_term(self, change)
+            .await
+            .map_err(ApprovalError::of_node)
+    }
+
+    async fn approve_hybrid_term(
+        &self,
+        change: &TermChange,
+    ) -> std::result::Result<vera_embedded::HybridDeviceApproval, ApprovalError> {
+        let own = self.identity().await.map_err(ApprovalError::of_node)?;
+        let own = super::device_state::key_bytes(&own)
+            .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
+        let evidence = self
+            .hybrid_term_evidence(change, &[own])
+            .await
+            .map_err(ApprovalError::of_node)?;
+        defra_node::EmbeddedVeraNode::approve_hybrid_term(self, change, evidence)
             .await
             .map_err(ApprovalError::of_node)
     }
@@ -148,7 +174,19 @@ pub(super) async fn by_majority(
     hosted: &defra_node::EmbeddedVeraNode,
     change: TermChange,
     others: &[&dyn TermApprover],
-) -> std::result::Result<TermCertificate, ApprovalError> {
+) -> std::result::Result<TermAuthorization, ApprovalError> {
+    if super::hybrid_switch::enrolled(hosted, &change).await? {
+        // A conflicting hybrid vote cannot turn a quorum handover into an
+        // account override. Account recovery is a separate, explicit action.
+        return super::hybrid_switch::collect(hosted, change, others)
+            .await
+            .map_err(|error| match error {
+                ApprovalError::ApprovedOther(_) => ApprovalError::Refused(
+                    "a device already approved a different hybrid switch".into(),
+                ),
+                other => other,
+            });
+    }
     let own = TermApprover::approve_term(hosted, &change).await?;
     let required = hosted
         .term_approvals_required(&change)
@@ -169,7 +207,7 @@ pub(super) async fn by_majority(
     }
     drop(answers);
     if enough_approvals(required, approvals.len()) {
-        return Ok(TermCertificate::by_devices(change, approvals));
+        return Ok(TermCertificate::by_devices(change, approvals).into());
     }
     let other = refusals
         .iter()
@@ -197,7 +235,7 @@ pub async fn hand_over(
     successor: &str,
     others: &[&dyn TermApprover],
     account: Option<Account<'_>>,
-) -> Result<TermCertificate> {
+) -> Result<TermAuthorization> {
     hand_over_bounded(node, successor, others, account, None).await
 }
 
@@ -210,7 +248,7 @@ pub(crate) async fn hand_over_bounded(
     others: &[&dyn TermApprover],
     account: Option<Account<'_>>,
     deadline: Option<nuclei::time::Instant>,
-) -> Result<TermCertificate> {
+) -> Result<TermAuthorization> {
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
     let change = hosted
         .hand_over(&embedded_vera::device_key(successor)?)
@@ -218,7 +256,7 @@ pub(crate) async fn hand_over_bounded(
         .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
     match approvers(true) {
         Approvers::Account => match account {
-            Some(account) => by_account(change, account).await,
+            Some(account) => by_account(change, account).await.map(Into::into),
             None => Err(resumed(hosted, DocumentAcpError::MoveNeedsAccount).await),
         },
         Approvers::Devices => {
@@ -244,7 +282,7 @@ pub(crate) async fn hand_over_bounded(
                         Ok(change) => change,
                         Err(error) => return Err(resumed(hosted, error).await),
                     };
-                    by_account(change, account).await
+                    by_account(change, account).await.map(Into::into)
                 }
                 _ => Err(resumed(hosted, DocumentAcpError::NotMoved(Box::new(error))).await),
             }
@@ -264,26 +302,63 @@ pub async fn take_over_alone(
     by_account(account_takeover_change(node).await?, account).await
 }
 
+pub(super) fn transport_ready(binding_certified: bool, credential_loaded: bool) -> bool {
+    !binding_certified || credential_loaded
+}
+
+/// Whether this running node can certify itself as the new holder. A
+/// certified binding alone does not give a running node the transport seed.
+pub(super) async fn takeover_transport_ready(
+    hosted: &defra_node::EmbeddedVeraNode,
+    holder: &vera_embedded::PublicKey,
+) -> Result<bool> {
+    let context = hosted
+        .device_transport_context(super::device_state::key_bytes(holder)?)
+        .await
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    let binding = hosted
+        .current_device_transport_evidence(&context)
+        .await
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    Ok(match binding {
+        Some((_, binding)) => transport_ready(true, hosted.has_device_transport(&binding)),
+        None => transport_ready(false, false),
+    })
+}
+
+pub(super) async fn verified_takeover_change(
+    hosted: &defra_node::EmbeddedVeraNode,
+) -> Result<TermChange> {
+    let change = hosted
+        .takeover_change()
+        .await
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    let holder = embedded_vera::device_key(&hex::encode(change.holder.as_slice()))?;
+    if hosted
+        .successor_voter(&holder, change.cut.height)
+        .await
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?
+        != Some(true)
+    {
+        return Err(DocumentAcpError::NotMoved(Box::new(
+            ApprovalError::Refused("the successor is not eligible at the cut".into()),
+        )));
+    }
+    if !takeover_transport_ready(hosted, &holder).await? {
+        return Err(DocumentAcpError::NotMoved(Box::new(
+            ApprovalError::Refused(
+                "restart this backup to load its certified transport key before recovering".into(),
+            ),
+        )));
+    }
+    Ok(change)
+}
+
 pub(super) async fn account_takeover_change(node: &defra_node::Node) -> Result<TermChange> {
     match approvers(false) {
         Approvers::Account => {
             let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-            let change = hosted
-                .takeover_change()
-                .await
-                .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
-            let holder = embedded_vera::device_key(&hex::encode(change.holder.as_slice()))?;
-            if hosted
-                .successor_voter(&holder, change.cut.height)
-                .await
-                .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?
-                != Some(true)
-            {
-                return Err(DocumentAcpError::NotMoved(Box::new(
-                    ApprovalError::Refused("the successor is not eligible at the cut".into()),
-                )));
-            }
-            Ok(change)
+            verified_takeover_change(hosted).await
         }
         Approvers::Devices => Err(DocumentAcpError::MoveNeedsAccount),
     }

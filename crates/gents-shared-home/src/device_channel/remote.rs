@@ -19,6 +19,8 @@ pub enum ChannelError {
     Transport(#[source] defra_node::Error),
     #[error("the other device's answer did not arrive")]
     Stream(#[source] defra_node::defra_pinc::Error),
+    #[error("the device-channel letter is too large")]
+    TooLarge,
     #[error("the other device's answer is not a letter")]
     Malformed(#[source] serde_json::Error),
     #[error("the answer is not the other device's to this letter")]
@@ -74,6 +76,9 @@ impl RemoteDevice {
         };
         let sealed = Sealed::seal(&letter, |bytes| self.desk.sign(bytes))
             .map_err(ChannelError::Malformed)?;
+        if sealed.len() > MAX_LETTER {
+            return Err(ChannelError::TooLarge);
+        }
         let (mut send, mut recv) = node
             .open_p2p_stream(&self.peer, &PROTOCOL, sealed)
             .await
@@ -100,9 +105,45 @@ impl RemoteDevice {
             body => Ok(body),
         }
     }
+
+    async fn deliver_takeover(&self, ask: Ask) -> Result<(), TakeOverError> {
+        let answer = nuclei::time::timeout(RPC_TIMEOUT, self.ask(ask))
+            .await
+            .map_err(|error| TakeOverError::Unconfirmed(Box::new(error)))?;
+        match answer {
+            Ok(Answer::TookOver) => Ok(()),
+            Ok(_) => Err(TakeOverError::Unconfirmed(Box::new(
+                ChannelError::Unexpected,
+            ))),
+            Err(ChannelError::Declined(reason)) => Err(TakeOverError::Refused(reason)),
+            Err(ChannelError::TooLarge) => {
+                Err(TakeOverError::Refused(ChannelError::TooLarge.to_string()))
+            }
+            Err(ChannelError::Unconfirmed(reason)) => {
+                Err(TakeOverError::Unconfirmed(reason.into()))
+            }
+            Err(error) => Err(TakeOverError::Unconfirmed(Box::new(error))),
+        }
+    }
 }
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn approval_answer<T>(
+    answer: Result<Answer, ChannelError>,
+    expected: impl FnOnce(Answer) -> Option<T>,
+) -> Result<T, ApprovalError> {
+    match answer {
+        Ok(Answer::ApprovedOther { change }) => Err(ApprovalError::ApprovedOther(Box::new(change))),
+        Ok(answer) => expected(answer)
+            .ok_or_else(|| ApprovalError::Unreached(Box::new(ChannelError::Unexpected))),
+        Err(ChannelError::Declined(reason)) => Err(ApprovalError::Refused(reason)),
+        Err(ChannelError::Refused(verdict)) => {
+            Err(ApprovalError::AnsweredRefused(format!("{verdict:?}")))
+        }
+        Err(error) => Err(ApprovalError::Unreached(Box::new(error))),
+    }
+}
 
 #[async_trait::async_trait]
 impl TermApprover for RemoteDevice {
@@ -111,18 +152,32 @@ impl TermApprover for RemoteDevice {
             nuclei::time::timeout(RPC_TIMEOUT, self.ask(Ask::ApproveTerm { change: *change }))
                 .await
                 .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
-        match answer {
-            Ok(Answer::Approved { approval }) => Ok(approval),
-            Ok(Answer::ApprovedOther { change }) => {
-                Err(ApprovalError::ApprovedOther(Box::new(change)))
-            }
-            Ok(_) => Err(ApprovalError::Unreached(Box::new(ChannelError::Unexpected))),
-            Err(ChannelError::Declined(reason)) => Err(ApprovalError::Refused(reason)),
-            Err(ChannelError::Refused(verdict)) => {
-                Err(ApprovalError::AnsweredRefused(format!("{verdict:?}")))
-            }
-            Err(error) => Err(ApprovalError::Unreached(Box::new(error))),
+        approval_answer(answer, |answer| match answer {
+            Answer::Approved { approval } => Some(approval),
+            _ => None,
+        })
+    }
+
+    async fn approve_hybrid_term(
+        &self,
+        change: &TermChange,
+    ) -> Result<vera_embedded::HybridDeviceApproval, ApprovalError> {
+        let answer = nuclei::time::timeout(
+            RPC_TIMEOUT,
+            self.ask(Ask::ApproveHybridTerm { change: *change }),
+        )
+        .await
+        .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
+        let approval = approval_answer(answer, |answer| match answer {
+            Answer::HybridApproved { approval } => Some(*approval),
+            _ => None,
+        })?;
+        if hex::encode(approval.device.as_slice()) != self.key {
+            return Err(ApprovalError::Refused(
+                "hybrid approval names another device".into(),
+            ));
         }
+        Ok(approval)
     }
 }
 
@@ -230,24 +285,32 @@ impl DevicePeer for RemoteDevice {
     }
 
     async fn take_over(&self, certificate: &TermCertificate) -> Result<(), TakeOverError> {
-        let answer = nuclei::time::timeout(
-            RPC_TIMEOUT,
-            self.ask(Ask::TakeOver {
-                certificate: Box::new(certificate.clone()),
-            }),
-        )
+        self.deliver_takeover(Ask::TakeOver {
+            certificate: Box::new(certificate.clone()),
+        })
         .await
-        .map_err(|error| TakeOverError::Unconfirmed(Box::new(error)))?;
-        match answer {
-            Ok(Answer::TookOver) => Ok(()),
-            Ok(_) => Err(TakeOverError::Unconfirmed(Box::new(
-                ChannelError::Unexpected,
-            ))),
-            Err(ChannelError::Declined(reason)) => Err(TakeOverError::Refused(reason)),
-            Err(ChannelError::Unconfirmed(reason)) => {
-                Err(TakeOverError::Unconfirmed(reason.into()))
-            }
-            Err(error) => Err(TakeOverError::Unconfirmed(Box::new(error))),
-        }
+    }
+
+    async fn take_over_hybrid(
+        &self,
+        certificate: &vera_embedded::HybridTermCertificate,
+    ) -> Result<(), TakeOverError> {
+        self.deliver_takeover(Ask::TakeOverHybrid {
+            certificate: Box::new(certificate.clone()),
+        })
+        .await
+    }
+
+    async fn hybrid_route(
+        &self,
+        challenge: [u8; 32],
+    ) -> Result<vera_embedded::HybridRpcRoute, ApprovalError> {
+        let answer = nuclei::time::timeout(RPC_TIMEOUT, self.ask(Ask::HybridRoute { challenge }))
+            .await
+            .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
+        approval_answer(answer, |answer| match answer {
+            Answer::HybridRoute { route } => Some(*route),
+            _ => None,
+        })
     }
 }

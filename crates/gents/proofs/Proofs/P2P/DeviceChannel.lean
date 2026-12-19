@@ -16,8 +16,14 @@ inductive Ask where
   | refreshAddress
   /-- Approve a term change with the device's transport key. -/
   | approveTerm
+  /-- Approve a term change with both device keys and locally verified cut evidence. -/
+  | approveHybridTerm
   /-- Take the home over under a term certificate. -/
   | takeOver
+  /-- Deliver a hybrid majority certificate; the successor obtains its own evidence. -/
+  | takeOverHybrid
+  /-- Request a fresh authenticated route from the certified holder. -/
+  | hybridRoute
   /-- Prove possession of this device's voter key for account approval. -/
   | voterEnrollment
   /-- Prove possession of this device's validator transport key. -/
@@ -73,8 +79,8 @@ def admit (listed signed addressed fresh seen named : Bool) (ask : Ask) : Verdic
   else if !fresh then .stale
   else if seen then .replayed
   else match ask with
-    | .standing | .refreshAddress | .voterEnrollment => .accept
-    | .approveTerm | .takeOver | .transportEnrollment | .transportBinding =>
+    | .standing | .refreshAddress | .voterEnrollment | .hybridRoute => .accept
+    | .approveTerm | .approveHybridTerm | .takeOver | .takeOverHybrid | .transportEnrollment | .transportBinding =>
       if named then .accept else .notNamed
 
 theorem accepted_letters_are_signed_by_a_listed_device
@@ -92,7 +98,7 @@ theorem a_replayed_letter_never_acts
 
 theorem a_letter_that_requires_naming_concerns_the_named_device
     (listed signed addressed fresh seen : Bool) (ask : Ask) :
-    (ask = .approveTerm ∨ ask = .takeOver ∨ ask = .transportEnrollment ∨ ask = .transportBinding) →
+    (ask = .approveTerm ∨ ask = .approveHybridTerm ∨ ask = .takeOver ∨ ask = .takeOverHybrid ∨ ask = .transportEnrollment ∨ ask = .transportBinding) →
       admit listed signed addressed fresh seen false ask ≠ .accept := by
   cases listed <;> cases signed <;> cases addressed <;> cases fresh <;> cases seen <;>
     cases ask <;> simp [admit]

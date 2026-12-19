@@ -35,8 +35,9 @@ pub use letter::{Answer, Ask};
 pub use remote::{ChannelError, RemoteDevice};
 pub use serve::DeviceChannelHandler;
 
-/// The largest letter either side reads: a term certificate is at most 32
-/// KiB, and the letter around it and its signature are far less.
+/// The largest letter either side reads. A majority of the maximum sixteen
+/// listed devices contributes at most nine hybrid approvals; their compact
+/// certificate fits with the signed envelope. Each node reads its evidence locally.
 pub const MAX_LETTER: usize = 64 * 1024;
 
 /// The stream protocol the channel's letters travel on.
