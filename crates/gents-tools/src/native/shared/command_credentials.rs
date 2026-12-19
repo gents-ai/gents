@@ -4,6 +4,7 @@ use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{ensure, Context as _, Result};
+use gents_store::client_journal::paths::DesktopPaths;
 
 /// These host credential namespaces are excluded even when a workspace contains
 /// the user's home. Resolved links are also excluded; hard-link aliases outside
@@ -63,14 +64,20 @@ fn capture_native(
     if let Some(home) = dirs::home_dir() {
         homes.push(home);
     }
+    capture_native_in(homes, dirs::data_local_dir(), runtime_home, approval_home)
+}
+
+fn capture_native_in(
+    homes: Vec<PathBuf>,
+    data_local: Option<PathBuf>,
+    runtime_home: Option<PathBuf>,
+    approval_home: Option<PathBuf>,
+) -> Result<CredentialProtection> {
     let runtimes = runtime_home
         .into_iter()
         .chain(approval_home)
         .collect::<BTreeSet<_>>();
-    let mut paths = homes
-        .iter()
-        .flat_map(|home| USER_CREDENTIALS.iter().map(move |name| home.join(name)))
-        .collect::<Vec<_>>();
+    let mut paths = host_exclusions(&homes, data_local);
     // Inactive homes may have a different configuration schema. Their standard
     // credential paths do not require decoding configuration or walking data.
     for home in inactive_runtime_homes(&homes)? {
@@ -88,6 +95,54 @@ fn capture_native(
         paths.extend(runtime_credentials(&home)?);
     }
     CredentialProtection::capture(paths)
+}
+
+fn host_exclusions(homes: &[PathBuf], data_local: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut paths = homes
+        .iter()
+        .flat_map(|home| account_credentials(home))
+        .collect::<Vec<_>>();
+    if let Some(data) = data_local {
+        paths.extend(client_state_credentials(&data));
+    }
+    paths
+}
+
+fn account_credentials(account: &Path) -> Vec<PathBuf> {
+    let data_dirs = account_data_dirs(account, DesktopPaths::account_data_dir(account));
+    USER_CREDENTIALS
+        .iter()
+        .map(|name| account.join(name))
+        .chain(
+            data_dirs
+                .iter()
+                .flat_map(|data| client_state_credentials(data)),
+        )
+        .collect()
+}
+
+fn account_data_dirs(account: &Path, derived: PathBuf) -> Vec<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let default = DesktopPaths::default_account_data_dir(account);
+        if default != derived {
+            return vec![derived, default];
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = account;
+    vec![derived]
+}
+
+fn client_state_credentials(data: &Path) -> Vec<PathBuf> {
+    let desktop = DesktopPaths::for_data_dir(data);
+    let cli = desktop.cli_client();
+    desktop
+        .client_records()
+        .into_iter()
+        .chain(cli.client_records())
+        .map(Path::to_owned)
+        .collect()
 }
 
 /// Each account's `~/.gents` and the home the operator's commands open without
