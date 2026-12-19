@@ -3681,6 +3681,51 @@ fn row_of(text: &str, item: &str, request: &str) -> ChatLine {
 }
 
 #[test]
+fn a_reply_naming_a_request_does_not_take_your_own_line_s_place() {
+    let (mut app, intents) = connected();
+    type_text(&mut app, "hello");
+    press(&mut app, "enter");
+    let request = request_of(&sent(&intents));
+    let tab = app.tabs[0].id;
+    app.apply(Update::Started {
+        tab,
+        session: "s1".to_string(),
+    });
+    let reply = ChatLine {
+        request: Some(request.clone()),
+        ..said("hi", Tone::Reply, "m1")
+    };
+    app.apply(item("s1", reply.clone()));
+    assert_eq!(
+        app.tabs[0].lines,
+        [reply, blank(), own("hello", &request), blank()],
+        "a reply's request names its turn, not the own line it replaces"
+    );
+}
+
+#[test]
+fn reopening_keeps_your_line_when_only_a_reply_names_the_request() {
+    let (mut app, intents) = connected();
+    app.tabs[0].session = Some("s1".to_string());
+    type_text(&mut app, "next");
+    press(&mut app, "enter");
+    let request = request_of(&sent(&intents));
+    let reply = ChatLine {
+        request: Some(request.clone()),
+        ..said("hi", Tone::Reply, "m1")
+    };
+    app.apply(Update::Opened {
+        session: "s1".to_string(),
+        lines: vec![reply.clone(), blank()],
+    });
+    assert_eq!(
+        app.tabs[0].lines,
+        [reply, blank(), own("next", &request), blank()],
+        "only a user row for the request publishes the own line"
+    );
+}
+
+#[test]
 fn a_new_tab_draws_your_line_before_any_update_and_sends_it() {
     let (mut app, intents) = connected();
     type_text(&mut app, "hello");
