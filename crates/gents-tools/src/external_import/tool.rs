@@ -173,7 +173,7 @@ fn tool_definition() -> ToolDefinition {
                 },
                 "sources": {
                     "type": "array",
-                    "items": { "type": "string", "enum": ["claude", "codex", "agy"] }
+                    "items": { "type": "string", "enum": ExternalSource::ALL }
                 },
                 "include_env": { "type": "boolean" },
                 "include_history": { "type": "boolean" },
