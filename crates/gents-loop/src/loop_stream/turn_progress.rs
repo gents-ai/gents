@@ -149,11 +149,7 @@ mod tests {
                             result: print.result.clone(),
                         })
                         .collect();
-                    progress.record(
-                        calls,
-                        turn.committed,
-                        Duration::from_millis(turn.millis),
-                    );
+                    progress.record(calls, turn.committed, Duration::from_millis(turn.millis));
                     let (reminded, nudged) = (progress.reminded, progress.nudged);
                     Step {
                         without: progress.without as u64,
