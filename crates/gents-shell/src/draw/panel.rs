@@ -7,6 +7,7 @@ use ratatui::text::Span;
 use ratatui::widgets::{Clear, Widget};
 
 use super::{block, theme};
+use crate::app::selection::Selection;
 use crate::app::transcript::wrap;
 use crate::layout::{inside, PAD_X, PAD_Y};
 use crate::sample::Tone;
@@ -87,19 +88,237 @@ fn choices_top(inner: Rect, rows: &Rows) -> u16 {
 /// The rows the body takes inside `inner`: under the title and a blank, down to a blank above the
 /// choices.
 fn body_rows(inner: Rect, rows: &Rows) -> Range<u16> {
-    let end = match rows.choices.is_empty() {
-        true => inner.bottom(),
-        false => choices_top(inner, rows).saturating_sub(1),
+    let start = inner.y + rows.title.len() as u16 + 1;
+    if rows.choices.is_empty() {
+        return start..inner.bottom();
+    }
+    let top = choices_top(inner, rows);
+    let with_blank = top.saturating_sub(1);
+    let end = if with_blank.saturating_sub(start) >= 2 || top.saturating_sub(start) < 2 {
+        with_blank
+    } else {
+        top
     };
-    inner.y + rows.title.len() as u16 + 1..end
+    start..end
 }
 
-/// How far a body of `total` rows scrolls in `room` rows: none where it hides whole, as a cut
-/// body keeps a row for its marker and that leaves it no line.
+/// How far a body of `total` rows scrolls in `room` rows: none when it fits, one row at a time
+/// in a one-row window, and otherwise until the remaining rows fill the window.
 fn scrolls(room: usize, total: usize) -> usize {
-    match room {
-        0 | 1 => 0,
-        room => total.saturating_sub(room),
+    if room == 0 || total <= room {
+        0
+    } else if room == 1 {
+        total - 1
+    } else {
+        total - room
+    }
+}
+
+struct Layout {
+    inner: Rect,
+    rows: Rows,
+    room: usize,
+    shown: Range<u16>,
+    top: u16,
+    scroll: usize,
+    kept: usize,
+    cut: usize,
+    marker: Option<u16>,
+    column: usize,
+}
+
+fn layout(area: Rect, panel: &Panel) -> Layout {
+    let inner = inside(area);
+    let rows = rows(panel, inner.width);
+    let room = usize::from(inner.width);
+    let shown = body_rows(inner, &rows);
+    let top = choices_top(inner, &rows);
+    let fit = shown.len();
+    let scroll = panel.scroll.min(scrolls(fit, rows.body.len()));
+    let remaining = rows.body.len() - scroll;
+    let kept = match remaining > fit {
+        true => fit.saturating_sub(1),
+        false => remaining,
+    };
+    let cut = remaining - kept;
+    let marker = match fit {
+        0 => (shown.start > 0 && cut > 0).then(|| shown.start - 1),
+        _ => (cut > 0).then(|| shown.end - 1),
+    };
+    let column = rows
+        .choices
+        .iter()
+        .map(|(_, row)| width(row))
+        .max()
+        .unwrap_or(0)
+        + 2;
+    Layout {
+        inner,
+        rows,
+        room,
+        shown,
+        top,
+        scroll,
+        kept,
+        cut,
+        marker,
+        column,
+    }
+}
+
+struct Canvas {
+    rows: Vec<Vec<Option<String>>>,
+    width: usize,
+}
+
+impl Canvas {
+    fn new(height: usize, width: usize) -> Self {
+        Self {
+            rows: vec![vec![Some(" ".to_string()); width]; height],
+            width,
+        }
+    }
+
+    fn put(&mut self, row: usize, column: usize, text: &str, room: usize) {
+        let Some(line) = self.rows.get_mut(row) else {
+            return;
+        };
+        let mut at = column;
+        let limit = (column + room).min(self.width);
+        for grapheme in Span::raw(text).styled_graphemes(Style::new()) {
+            let cells = Span::raw(grapheme.symbol).width();
+            if at >= limit || at + cells > limit {
+                break;
+            }
+            if let Some(cell) = line.get_mut(at) {
+                *cell = Some(grapheme.symbol.to_string());
+            }
+            for cell in line.iter_mut().skip(at + 1).take(cells.saturating_sub(1)) {
+                *cell = None;
+            }
+            at += cells;
+        }
+    }
+
+    fn text(self) -> Vec<String> {
+        self.rows
+            .into_iter()
+            .map(|row| row.into_iter().flatten().collect())
+            .collect()
+    }
+}
+
+/// The panel's visible rows as text, so a drag over the prompt copies what it shows.
+pub(crate) fn text_rows(panel: &Panel, area: Rect) -> Vec<String> {
+    let layout = layout(area, panel);
+    let height = usize::from(layout.inner.height);
+    let mut canvas = Canvas::new(height, layout.room);
+    for (at, row) in layout.rows.title.iter().enumerate() {
+        canvas.put(at, 0, row, layout.room);
+    }
+    let right_x = layout.room.saturating_sub(width(&panel.right));
+    if !panel.meta.is_empty() {
+        let last = layout.rows.title.len().saturating_sub(1);
+        let end = width(
+            layout
+                .rows
+                .title
+                .get(last)
+                .map(String::as_str)
+                .unwrap_or(""),
+        )
+        .min(layout.room);
+        let stop = if layout.rows.title.len() == 1 && !panel.right.is_empty() {
+            right_x.saturating_sub(2)
+        } else {
+            layout.room
+        };
+        canvas.put(
+            last,
+            end,
+            &format!("  {}", panel.meta),
+            stop.saturating_sub(end),
+        );
+    }
+    canvas.put(
+        0,
+        right_x,
+        &panel.right,
+        layout.room.saturating_sub(right_x),
+    );
+    let body = &layout.rows.body[layout.scroll..];
+    for (text, _) in body.iter().take(layout.kept) {
+        canvas.put(
+            usize::from(layout.shown.start - layout.inner.y),
+            0,
+            text,
+            layout.room,
+        );
+    }
+    if let Some(marker) = layout
+        .marker
+        .filter(|marker| *marker < layout.top.min(layout.inner.bottom()))
+    {
+        let text = if layout.cut == 1 {
+            "… 1 more line".to_string()
+        } else {
+            format!("… {} more lines", layout.cut)
+        };
+        canvas.put(
+            usize::from(marker.saturating_sub(layout.inner.y)),
+            0,
+            &text,
+            layout.room,
+        );
+    }
+    let mut seen = None;
+    for ((at, row), y) in layout
+        .rows
+        .choices
+        .iter()
+        .zip(layout.top..layout.inner.bottom())
+    {
+        let first = seen != Some(*at);
+        seen = Some(*at);
+        canvas.put(usize::from(y - layout.inner.y), 0, row, layout.room);
+        if first {
+            let about = &panel.choices[*at].1;
+            if !about.is_empty() && layout.column < layout.room {
+                canvas.put(
+                    usize::from(y - layout.inner.y),
+                    layout.column,
+                    about,
+                    layout.room - layout.column,
+                );
+            }
+        }
+    }
+    canvas.text()
+}
+
+pub(crate) fn selection_text(panel: &Panel, area: Rect, selection: Selection) -> String {
+    let rows = text_rows(panel, area)
+        .into_iter()
+        .map(|text| (text, Tone::Plain))
+        .collect::<Vec<_>>();
+    selection.text(&rows, &[])
+}
+
+pub(crate) fn highlight_selection(buf: &mut Buffer, area: Rect, selection: Selection) {
+    let inner = inside(area);
+    let ((top, from), (bottom, to)) = selection.ordered();
+    for y in inner.top()..inner.bottom() {
+        let row = usize::from(y - inner.top());
+        if !(top..=bottom).contains(&row) {
+            continue;
+        }
+        let left = if row == top { from } else { 0 };
+        let right = if row == bottom { to + 1 } else { inner.width };
+        let width = right.min(inner.width).saturating_sub(left);
+        buf.set_style(
+            Rect::new(inner.x + left, y, width, 1),
+            Style::new().add_modifier(Modifier::REVERSED),
+        );
     }
 }
 
@@ -129,8 +348,9 @@ pub(crate) fn choice_at(area: Rect, panel: &Panel, y: u16) -> Option<usize> {
 pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
     Clear.render(area, buf);
     let inner = block(buf, area, theme::FIELD, focused);
-    let rows = rows(panel, inner.width);
-    let room = usize::from(inner.width);
+    let layout = layout(area, panel);
+    let rows = &layout.rows;
+    let room = layout.room;
     let subtle = Style::new().fg(theme::SUBTLE);
     let heading = Style::new().fg(theme::HEADING).add_modifier(Modifier::BOLD);
     let mut end = inner.x;
@@ -149,37 +369,21 @@ pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
     }
     buf.set_stringn(right_x, inner.y, &panel.right, room, subtle);
 
-    let shown = body_rows(inner, &rows);
-    let top = choices_top(inner, &rows);
-    let fit = shown.len();
-    let body = &rows.body[panel.scroll.min(scrolls(fit, rows.body.len()))..];
-    let kept = match body.len() > fit {
-        true => fit.saturating_sub(1),
-        false => body.len(),
-    };
-    for ((text, tone), y) in body[..kept].iter().zip(shown.clone()) {
+    let body = &rows.body[layout.scroll..];
+    for ((text, tone), y) in body.iter().take(layout.kept).zip(layout.shown.clone()) {
         buf.set_stringn(inner.x, y, text, room, theme::tone(*tone));
     }
-    let cut = body.len() - kept;
-    let marker = match fit {
-        0 => shown.start - 1,
-        _ => shown.end - 1,
-    };
-    if cut > 0 && marker < top.min(inner.bottom()) {
-        let lines = if cut == 1 { "line" } else { "lines" };
-        let more = format!("… {cut} more {lines}");
+    if let Some(marker) = layout
+        .marker
+        .filter(|marker| layout.cut > 0 && *marker < layout.top.min(inner.bottom()))
+    {
+        let lines = if layout.cut == 1 { "line" } else { "lines" };
+        let more = format!("… {} more {lines}", layout.cut);
         buf.set_stringn(inner.x, marker, more, room, subtle);
     }
-    let column = rows
-        .choices
-        .iter()
-        .map(|(_, row)| width(row))
-        .max()
-        .unwrap_or(0)
-        + 2;
     let chosen = Style::new().fg(theme::BRAND).add_modifier(Modifier::BOLD);
     let mut seen = None;
-    for ((at, row), y) in rows.choices.iter().zip(top..inner.bottom()) {
+    for ((at, row), y) in rows.choices.iter().zip(layout.top..inner.bottom()) {
         let first = seen != Some(*at);
         seen = Some(*at);
         match focused && first && *at == panel.selected {
@@ -187,9 +391,9 @@ pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
             false => buf.set_stringn(inner.x, y, row, room, theme::tone(Tone::Secondary)),
         };
         let about = &panel.choices[*at].1;
-        if first && !about.is_empty() && column < room {
-            let x = inner.x + column as u16;
-            buf.set_stringn(x, y, about, room - column, subtle);
+        if first && !about.is_empty() && layout.column < room {
+            let x = inner.x + layout.column as u16;
+            buf.set_stringn(x, y, about, room - layout.column, subtle);
         }
     }
 }
@@ -317,19 +521,90 @@ mod tests {
         }
     }
 
-    /// Inside the padding: the title, a blank, one body row and then none, a blank, the choice.
+    fn with_choices(lines: usize, choices: usize) -> Panel {
+        Panel {
+            choices: (1..=choices)
+                .map(|n| (format!("choice {n}"), String::new()))
+                .collect(),
+            ..summarised(lines)
+        }
+    }
+
+    /// Inside the padding: the title, a blank, then the choice; the body has no room beside its marker.
     #[test]
     fn a_body_with_no_room_beside_its_marker_hides_whole_and_says_so() {
-        for (height, marker) in [(7, 3), (6, 2)] {
-            let area = Rect::new(0, 0, 30, height);
-            let mut buf = Buffer::empty(area);
-            super::draw(&mut buf, area, &summarised(5), true);
-            let s = rows(&buf);
-            assert!(!s.iter().any(|row| row.contains("line ")), "{s:#?}");
-            let said = find(&s, "… 5 more lines").map(|(row, _)| row);
-            assert_eq!(said, Some(marker), "{s:#?}");
-            assert!(find(&s, "› 1 allow").is_some(), "{s:#?}");
-        }
+        let area = Rect::new(0, 0, 30, 6);
+        let mut buf = Buffer::empty(area);
+        super::draw(&mut buf, area, &summarised(5), true);
+        let s = rows(&buf);
+        assert!(!s.iter().any(|row| row.contains("line ")), "{s:#?}");
+        let said = find(&s, "… 5 more lines").map(|(row, _)| row);
+        assert_eq!(said, Some(2), "{s:#?}");
+        assert!(find(&s, "› 1 allow").is_some(), "{s:#?}");
+    }
+
+    #[test]
+    fn a_squeezed_panel_drops_the_blank_row_above_its_choices() {
+        let area = Rect::new(0, 0, 40, 12);
+        let panel = with_choices(5, 6);
+        let mut buf = Buffer::empty(area);
+        super::draw(&mut buf, area, &panel, true);
+        let s = rows(&buf);
+        assert_eq!(find(&s, "line 1").map(|(row, _)| row), Some(3), "{s:#?}");
+        assert!(
+            find(&s, "line 2").is_none(),
+            "only one line beside the marker: {s:#?}"
+        );
+        assert_eq!(
+            find(&s, "… 4 more lines").map(|(row, _)| row),
+            Some(4),
+            "{s:#?}"
+        );
+        assert_eq!(
+            find(&s, "› 1 choice 1").map(|(row, _)| row),
+            Some(5),
+            "{s:#?}"
+        );
+    }
+
+    #[test]
+    fn a_question_past_nine_commits_a_typed_number_on_enter() {
+        let options: Vec<String> = (1..=12).map(|n| format!("option {n}")).collect();
+        let options: Vec<&str> = options.iter().map(String::as_str).collect();
+        let (mut app, intended) = asked(Vim, question(choose(&options, false)));
+        press(&mut app, "1 1");
+        let s = screen(&app);
+        assert!(find(&s, "› 11 option 11").is_some(), "{s:#?}");
+        press(&mut app, "enter");
+        assert_eq!(
+            sent(&intended),
+            [Intent::Reply {
+                item: "q1".to_string(),
+                text: String::new(),
+                picks: vec![10],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_multi_select_question_past_nine_ticks_typed_numbers() {
+        let options: Vec<String> = (1..=12).map(|n| format!("option {n}")).collect();
+        let answer = Answer::Choose {
+            options,
+            multi_select: true,
+            free_text: false,
+            skip: false,
+        };
+        let (mut app, intended) = asked(Vim, question(answer));
+        press(&mut app, "1 1 enter 1 enter enter");
+        assert_eq!(
+            sent(&intended),
+            [Intent::Reply {
+                item: "q1".to_string(),
+                text: String::new(),
+                picks: vec![0, 10],
+            }]
+        );
     }
 
     #[test]

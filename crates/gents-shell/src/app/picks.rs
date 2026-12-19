@@ -10,6 +10,7 @@ pub(super) struct Picks {
     pub(super) selected: usize,
     pub(super) ticks: Vec<usize>,
     pub(super) scroll: usize,
+    pub(super) number: String,
 }
 
 static UNPICKED: Picks = Picks {
@@ -17,6 +18,7 @@ static UNPICKED: Picks = Picks {
     selected: 0,
     ticks: Vec::new(),
     scroll: 0,
+    number: String::new(),
 };
 
 impl App {
@@ -52,6 +54,7 @@ impl App {
         let (item, last) = (prompt.item.clone(), choices(prompt).len() - 1);
         let picks = self.picks_for(&item);
         picks.selected = stepped(picks.selected, forward, last);
+        picks.number.clear();
     }
 
     /// Option `at` of `item`'s panel is ticked, or unticked.

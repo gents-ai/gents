@@ -51,6 +51,27 @@ use fields::Field;
 use form::FormState;
 use layers::{Layer, LayerKind};
 use picks::Picks;
+
+pub const UNAVAILABLE_REASON_COLUMNS: usize = 44;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BackAction {
+    CloseLayer,
+    ClearTransient,
+    LeavePanel,
+    Search,
+    Diff,
+    Subagent,
+    Listed,
+    Shell,
+    Note,
+    VimNormal,
+    Edit,
+    Walk,
+    Answering,
+    Stop,
+    None,
+}
 use pin::PIN_MIN_ROWS;
 use search::Search;
 use setup::Setup;
@@ -1339,6 +1360,9 @@ impl App {
         if let Some(own) = self.panel_keys(action) {
             return self.act(own);
         }
+        if !matches!(action, Action::None | Action::Choose(_) | Action::Submit) {
+            self.clear_question_number();
+        }
         match action {
             Action::Sideways(right) if self.sidebar_has_keys() => {
                 self.shift_diff(side::Shift::Step(right));
@@ -1431,7 +1455,7 @@ impl App {
             Action::OpenSearch => self.open_search(),
             Action::SearchNext if self.search.is_some() => self.step_match(true),
             Action::SearchPrev if self.search.is_some() => self.step_match(false),
-            Action::Choose(n) if self.choices_have_keys() => self.choose(usize::from(n)),
+            Action::Choose(n) if self.choices_have_keys() => self.choose_digit(n),
             Action::SecondAct
                 if self.focus == Pane::Sidebar && self.shown_prompt().is_some()
                     || self.ctx() == KeyCtx::Panel && self.d_dismisses() =>
@@ -1764,63 +1788,93 @@ impl App {
     }
 
     fn back(&mut self) {
-        if self.esc_stops() {
-            self.stop();
-        } else if let Some(top) = self.layers.last() {
-            if top.kind == LayerKind::Sidebar && self.diff.is_some() {
-                self.diff = None;
-            } else {
+        match self.back_action() {
+            BackAction::CloseLayer => {
                 self.layers.pop();
             }
-        } else if self.slash.take().is_some() || self.tabs[self.active].running_sel.take().is_some()
-        {
-        } else if self.focus == Pane::Panel {
-            self.leave_panel();
-        } else if self.search.is_some() {
-            self.back_from_search();
-        } else if self.diff.is_some() && self.focus == Pane::Sidebar {
-            self.diff = None;
-        } else if self.focus == Pane::Sidebar && self.subagent.is_some() {
-            self.close_subagent();
-        } else if self.listed_entry().is_some() {
-            self.focus_pane(Pane::Agent);
-        } else if self.leaves_shell() {
-            self.leave_shell();
-        } else if self.focus == Pane::Agent && self.note_held() {
-            self.focus_pane(Pane::Panel);
-        } else if self.keymap.set() == KeySet::Vim && self.mode == Mode::Input {
-            self.mode = Mode::Normal;
-            if self.focus == Pane::Agent {
-                self.tabs[self.active].answering = None;
+            BackAction::ClearTransient => {
+                self.slash = None;
+                self.tabs[self.active].running_sel = None;
             }
-        } else if self.focus == Pane::Agent && self.tabs[self.active].editing.is_some() {
-            self.drop_edit();
-        } else if self.focus == Pane::Agent && self.tabs[self.active].walk.is_some() {
-            self.end_walk();
-        } else if self.focus == Pane::Agent {
-            self.tabs[self.active].answering = None;
+            BackAction::LeavePanel => self.leave_panel(),
+            BackAction::Search => self.back_from_search(),
+            BackAction::Diff => self.diff = None,
+            BackAction::Subagent => self.close_subagent(),
+            BackAction::Listed => self.focus_pane(Pane::Agent),
+            BackAction::Shell => self.leave_shell(),
+            BackAction::Note => self.focus_pane(Pane::Panel),
+            BackAction::VimNormal => {
+                self.mode = Mode::Normal;
+                if self.focus == Pane::Agent {
+                    self.tabs[self.active].answering = None;
+                }
+            }
+            BackAction::Edit => self.drop_edit(),
+            BackAction::Walk => self.end_walk(),
+            BackAction::Answering => self.tabs[self.active].answering = None,
+            BackAction::Stop => {
+                self.stop();
+            }
+            BackAction::None => {}
         }
+    }
+
+    fn back_action(&self) -> BackAction {
+        if self
+            .layers
+            .last()
+            .is_some_and(|top| top.kind == LayerKind::Sidebar && self.diff.is_some())
+        {
+            return BackAction::Diff;
+        }
+        if !self.layers.is_empty() {
+            return BackAction::CloseLayer;
+        }
+        if self.slash.is_some() || self.tabs[self.active].running_sel.is_some() {
+            return BackAction::ClearTransient;
+        }
+        if self.focus == Pane::Panel {
+            return BackAction::LeavePanel;
+        }
+        if self.search.is_some() {
+            return BackAction::Search;
+        }
+        if self.diff.is_some() && self.focus == Pane::Sidebar {
+            return BackAction::Diff;
+        }
+        if self.focus == Pane::Sidebar && self.subagent.is_some() {
+            return BackAction::Subagent;
+        }
+        if self.listed_entry().is_some() {
+            return BackAction::Listed;
+        }
+        if self.leaves_shell() {
+            return BackAction::Shell;
+        }
+        if self.focus == Pane::Agent && self.note_held() {
+            return BackAction::Note;
+        }
+        if self.keymap.set() == KeySet::Vim && self.mode == Mode::Input {
+            return BackAction::VimNormal;
+        }
+        if self.focus == Pane::Agent && self.tabs[self.active].editing.is_some() {
+            return BackAction::Edit;
+        }
+        if self.focus == Pane::Agent && self.tabs[self.active].walk.is_some() {
+            return BackAction::Walk;
+        }
+        if self.focus == Pane::Agent && self.tabs[self.active].answering.is_some() {
+            return BackAction::Answering;
+        }
+        if self.turn_runs() {
+            return BackAction::Stop;
+        }
+        BackAction::None
     }
 
     /// Whether esc stops the running turn: nothing is open that `back` undoes first.
     pub(crate) fn esc_stops(&self) -> bool {
-        let tab = &self.tabs[self.active];
-        let sidebar = self.diff.is_some() || self.subagent.is_some();
-        let agent = self.note_held()
-            || tab.answering.is_some()
-            || tab.walk.is_some()
-            || tab.editing.is_some();
-        let open = !self.layers.is_empty()
-            || self.slash.is_some()
-            || tab.running_sel.is_some()
-            || self.focus == Pane::Panel
-            || self.search.is_some()
-            || (self.focus == Pane::Sidebar && sidebar)
-            || self.listed_entry().is_some()
-            || (self.focus == Pane::Agent && agent)
-            || self.leaves_shell()
-            || (self.keymap.set() == KeySet::Vim && self.mode == Mode::Input);
-        !open && self.turn_runs()
+        self.back_action() == BackAction::Stop
     }
 
     /// The right pane goes back to how it was before the subagent opened, and the conversation
