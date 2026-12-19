@@ -226,13 +226,13 @@ def run (input : Input) : Observation := Id.run do
       let rebind := input.rebindAt == some state.turn
       bound := bound || rebind
       dirty := dirty || call.poison
-      streak := streak.record [⟨"echo", "note", "ECHOED"⟩] (rebind || repairAttempt)
+      streak := streak.record [{ tool := "echo", arguments := "note", result := "ECHOED" }] (rebind || repairAttempt) 0
       repairAttempt := false
       state := { state with phase := .issuing, turn := state.turn + 1, attempt := 0, emptyUsed := 0, compactUsed := false }
     else if call.failure.isNone && !call.text.isEmpty && (!input.structured || structuredValid call.text) then
       result := { result with finalText := some (String.join call.text) }
       if wrapUp == some state.turn then result := { result with stopReason := some .turnBudget }
-      streak := streak.record [] (repairAttempt || wrapUp == some state.turn)
+      streak := streak.record [] (repairAttempt || wrapUp == some state.turn) 0
     else
       let preview := !call.text.isEmpty || !call.reasoning.isEmpty || call.tool
       let empty := call.failure.isNone && !input.structured
@@ -272,7 +272,7 @@ def run (input : Input) : Observation := Id.run do
           repaired := true
           repairAttempt := true
       else
-        streak := streak.record [] repairAttempt
+        streak := streak.record [] repairAttempt 0
         result := { result with failure := some (terminalFailure failure) }
   return result
 
