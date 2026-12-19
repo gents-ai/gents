@@ -210,6 +210,7 @@ async fn run_split(
         divergences: None,
         json: false,
         host_bash: Default::default(),
+        oauth: Default::default(),
         scope: EvalScopeArgs::default(),
     };
     let (request, _packs) = run_request(ctx, &args).await?;

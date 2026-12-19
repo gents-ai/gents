@@ -9,10 +9,11 @@ use gents_documents::{BackendAuth, EvalDefinition, EvalSplit, InferenceBackend, 
 use gents_eval::checks::CheckRegistry;
 use gents_eval::runner::embedded::executor::HostDrivenExecutor;
 use gents_eval::runner::{
-    clear_cancel, execute_frozen_batch, freeze_refused, freeze_with_definition, refuse_if_held,
-    request_cancel, run_dir, run_finished, running_elsewhere, trial_ceiling, CellRequest,
-    CellSource, DocumentRecorder, FrozenRun, Isolation, Placement, RunFinishedHook, RunOptions,
-    RunOutcome, RunRequest, ScopeSelection, TrialBudget, EMBEDDED_TRIAL_CEILING,
+    check_batch_node_oauth_isolation, check_node_oauth_backend, clear_cancel, execute_frozen_batch,
+    freeze_refused, freeze_with_definition, refuse_if_held, request_cancel, run_dir, run_finished,
+    running_elsewhere, trial_ceiling, BrokerSession, CellRequest, CellSource, DocumentRecorder,
+    FrozenRun, Isolation, Placement, RunFinishedHook, RunOptions, RunOutcome, RunRequest,
+    ScopeSelection, TrialBudget, EMBEDDED_TRIAL_CEILING,
 };
 use gents_eval::subject::{
     build_subject_for_definition, subject_divergences, write_subject_files, SubjectCommandExecution,
@@ -290,6 +291,7 @@ struct PreparedRunRequest {
     run_request: RunRequest,
     definition: EvalDefinition,
     scope: EvalLaunchScope,
+    allow_node_oauth: bool,
     planned_slots: u32,
     subject_dir: tempfile::TempDir,
 }
@@ -722,7 +724,7 @@ impl EvalRunSupervisor {
         let reservation = self.reserve_slots(&resolved_requests, &batch_cancel)?;
         let reserved_ids = reservation.run_ids().to_vec();
 
-        let (frozen_runs, receipts, scope, placement, max_concurrency) = self
+        let (mut frozen_runs, receipts, scope, placement, max_concurrency) = self
             .prepare_and_freeze(
                 &access,
                 node_did,
@@ -732,7 +734,48 @@ impl EvalRunSupervisor {
             )
             .await?;
 
-        // Freeze succeeded: clear any superseded terminal cache entries for these run_ids.
+        let executor = match HostDrivenExecutor::in_process(
+            host_embedded_runtime_options(),
+            placement,
+            runs_dir.clone(),
+            edge.clone(),
+        ) {
+            Ok(executor) => executor.with_evaluator_identity(evaluator, client_signing),
+            Err(error) => {
+                invalidate_runs_best_effort(
+                    &access,
+                    node_did,
+                    &reserved_ids,
+                    &evaluator_did,
+                    "aborted eval launch",
+                )
+                .await;
+                tracing::warn!(error = %format!("{error:#}"), "creating in-process eval executor failed");
+                return Err(EvalOperationError::Internal(
+                    "failed to initialize eval executor".to_owned(),
+                ));
+            }
+        };
+
+        let broker = match BrokerSession::start_for_runs(&access, &mut frozen_runs).await {
+            Ok(broker) => broker,
+            Err(error) => {
+                invalidate_runs_best_effort(
+                    &access,
+                    node_did,
+                    &reserved_ids,
+                    &evaluator_did,
+                    "aborted eval launch",
+                )
+                .await;
+                tracing::warn!(error = %format!("{error:#}"), "starting eval OAuth broker failed");
+                return Err(EvalOperationError::Internal(
+                    "failed to start eval OAuth broker".to_owned(),
+                ));
+            }
+        };
+
+        // Freeze and broker startup succeeded: clear any superseded terminal cache entries for these run_ids.
         {
             let mut guard = self
                 .state
@@ -743,18 +786,6 @@ impl EvalRunSupervisor {
             }
         }
 
-        let executor = HostDrivenExecutor::in_process(
-            host_embedded_runtime_options(),
-            placement,
-            runs_dir.clone(),
-            edge.clone(),
-        )
-        .map_err(|error| {
-            tracing::warn!(error = %format!("{error:#}"), "creating in-process eval executor failed");
-            EvalOperationError::Internal("failed to initialize eval executor".to_owned())
-        })?
-        .with_evaluator_identity(evaluator, client_signing);
-
         let effective_concurrency = trial_ceiling(max_concurrency, Isolation::Embedded);
         let state_for_hook = Arc::clone(&self.state);
         let on_run_finished = RunFinishedHook::new(move |run_id, outcome| {
@@ -763,10 +794,12 @@ impl EvalRunSupervisor {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             record_outcome(&mut locked, run_id, outcome);
         });
+        let allow_node_oauth = resolved_requests.iter().any(|req| req.allow_node_oauth);
         let options = RunOptions {
             scope,
             trial_budget: Some(self.trial_budget.clone()),
             wave_budget: Some(self.wave_budget.clone()),
+            allow_node_oauth,
             on_run_finished: Some(on_run_finished),
             ..RunOptions::default()
         };
@@ -803,6 +836,7 @@ impl EvalRunSupervisor {
                 &options,
             )
             .await;
+            broker.shutdown().await;
 
             let mut locked = state
                 .lock()
@@ -1153,6 +1187,7 @@ impl EvalRunSupervisor {
                 run_request,
                 definition,
                 scope: req.scope,
+                allow_node_oauth: req.allow_node_oauth,
                 planned_slots,
                 subject_dir: staged_subject,
             });
@@ -1172,11 +1207,18 @@ impl EvalRunSupervisor {
                 run_request,
                 definition,
                 scope,
+                allow_node_oauth,
                 planned_slots,
                 subject_dir,
             } = item;
-            let frozen_res =
-                freeze_with_definition(access, &run_request, definition, Isolation::Embedded).await;
+            let frozen_res = freeze_with_definition(
+                access,
+                &run_request,
+                definition,
+                Isolation::Embedded,
+                allow_node_oauth,
+            )
+            .await;
             temp_dirs.push(subject_dir);
             match frozen_res {
                 Ok(frozen) => {
@@ -1245,24 +1287,25 @@ impl EvalRunSupervisor {
 
         nuclei::task::spawn_blocking(move || drop(temp_dirs)).await;
 
-        if let Some(error) = freeze_error {
-            for run_id in &created_run_ids {
-                if let Err(inv_err) = invalidate_run(
-                    access,
-                    node_did,
-                    run_id,
-                    evaluator_did,
-                    "aborted batch launch",
-                )
-                .await
-                {
-                    tracing::warn!(
-                        run_id,
-                        error = %format!("{inv_err:#}"),
-                        "failed to invalidate partially frozen batch run"
-                    );
-                }
+        if freeze_error.is_none() {
+            if let Err(error) = check_batch_node_oauth_isolation(&frozen_runs) {
+                freeze_error = Some(EvalOperationError::NodeOAuthRefused(
+                    freeze_refused(&error)
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| format!("{error:#}")),
+                ));
             }
+        }
+
+        if let Some(error) = freeze_error {
+            invalidate_runs_best_effort(
+                access,
+                node_did,
+                &created_run_ids,
+                evaluator_did,
+                "aborted batch launch",
+            )
+            .await;
             return Err(error);
         }
 
@@ -1469,16 +1512,22 @@ async fn validate_profile_backend_for_eval(
         EvalOperationError::InvalidRequest(format!("decoding inference backend: {error}"))
     })?;
     if backend.auth.uses_node_oauth() {
-        let message = if !allow_node_oauth {
-            format!(
-                "inference profile {profile_id:?} authenticates with node_oauth and requires explicit operator confirmation (allow_node_oauth: true)"
-            )
-        } else {
-            format!(
-                "inference profile {profile_id:?} authenticates with node_oauth; subscription OAuth eval execution is not enabled in this runtime build"
-            )
-        };
-        return Err(EvalOperationError::NodeOAuthRefused(message));
+        match check_node_oauth_backend(access, owner, &backend, allow_node_oauth, false, false)
+            .await
+        {
+            Ok(Ok(())) => {}
+            Ok(Err(message)) => return Err(EvalOperationError::NodeOAuthRefused(message)),
+            Err(error) => {
+                tracing::warn!(
+                    error = %format!("{error:#}"),
+                    profile_id,
+                    "checking node_oauth eligibility for eval failed"
+                );
+                return Err(EvalOperationError::Internal(
+                    "failed to check OAuth credential availability".to_owned(),
+                ));
+            }
+        }
     }
     if matches!(backend.auth, BackendAuth::Credential { .. }) {
         return Err(EvalOperationError::FreezeRefused(format!(
@@ -1486,6 +1535,25 @@ async fn validate_profile_backend_for_eval(
         )));
     }
     Ok(())
+}
+
+async fn invalidate_runs_best_effort(
+    access: &ConfigAccess,
+    node_did: &str,
+    run_ids: &[String],
+    evaluator_did: &str,
+    reason: &str,
+) {
+    for run_id in run_ids {
+        if let Err(inv_err) = invalidate_run(access, node_did, run_id, evaluator_did, reason).await
+        {
+            tracing::warn!(
+                run_id,
+                error = %format!("{inv_err:#}"),
+                "failed to invalidate aborted eval run"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

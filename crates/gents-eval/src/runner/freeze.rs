@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::checks::CHECK_REGISTRY_VERSION;
 use crate::runner::divergence::{
-    build_divergence, definition_divergences, read_divergences, write_divergences, Divergence,
+    build_divergence, definition_divergences, merge_node_oauth_divergences, node_oauth_divergence,
+    read_divergences, write_divergences, Divergence,
 };
 use crate::runner::executor::{Capture, InferenceBinding, Isolation};
 use crate::{
@@ -21,7 +22,9 @@ pub(crate) mod snapshot;
 pub(crate) mod validate;
 
 use self::documents::{definition_ref, inference_binding, load_definition, read_document};
-use self::pack::{admit_plugins, load_pack, materialize_pack, refuse_host_bash, validate_cell};
+use self::pack::{
+    admit_plugins, finalize_cell, load_pack, materialize_pack, prepare_cell_pack, refuse_host_bash,
+};
 use self::snapshot::{
     read_frozen_definition, read_sidecar, sidecar_path, write_frozen_definition, write_sidecar,
 };
@@ -74,7 +77,10 @@ pub struct FrozenCell {
     pub spec: CellSpec,
     pub pack_dir: PathBuf,
     pub inference: InferenceBinding,
+    pub(crate) node_oauth: Option<documents::NodeOauthUsage>,
+    pub(crate) oauth_broker_file: Option<PathBuf>,
     pub tools_unrestricted_bash: bool,
+    pub(crate) allows_host_bash: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -113,6 +119,14 @@ struct RunSidecar {
     captures: Vec<Capture>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct FreezeEnv<'a> {
+    pub(crate) isolation: Isolation,
+    pub(crate) archives: gents::core_packs::Archives<'a>,
+    pub(crate) allow_node_oauth: bool,
+    pub(crate) containerized: bool,
+}
+
 /// Validate `request`, materialize its packs and write its run; returns the
 /// run already frozen for `request.run_id` when one exists.
 pub async fn freeze(
@@ -120,7 +134,17 @@ pub async fn freeze(
     request: &RunRequest,
     isolation: Isolation,
 ) -> Result<FrozenRun> {
-    freeze_with_archives(access, request, isolation, gents_core_packs::archives()).await
+    freeze_with_archives(
+        access,
+        request,
+        FreezeEnv {
+            isolation,
+            archives: gents_core_packs::archives(),
+            allow_node_oauth: false,
+            containerized: false,
+        },
+    )
+    .await
 }
 
 /// Freeze `request` against an already-loaded and validated `definition`
@@ -130,13 +154,18 @@ pub async fn freeze_with_definition(
     request: &RunRequest,
     definition: EvalDefinition,
     isolation: Isolation,
+    allow_node_oauth: bool,
 ) -> Result<FrozenRun> {
     freeze_definition_with_archives(
         access,
         request,
         definition,
-        isolation,
-        gents_core_packs::archives(),
+        FreezeEnv {
+            isolation,
+            archives: gents_core_packs::archives(),
+            allow_node_oauth,
+            containerized: false,
+        },
     )
     .await
 }
@@ -144,20 +173,24 @@ pub async fn freeze_with_definition(
 pub(crate) async fn freeze_with_archives(
     access: &ConfigAccess,
     request: &RunRequest,
-    isolation: Isolation,
-    archives: gents::core_packs::Archives<'_>,
+    env: FreezeEnv<'_>,
 ) -> Result<FrozenRun> {
     let definition = load_definition(access, &request.owner, &request.definition_id).await?;
-    freeze_definition_with_archives(access, request, definition, isolation, archives).await
+    freeze_definition_with_archives(access, request, definition, env).await
 }
 
 async fn freeze_definition_with_archives(
     access: &ConfigAccess,
     request: &RunRequest,
     definition: EvalDefinition,
-    isolation: Isolation,
-    archives: gents::core_packs::Archives<'_>,
+    env: FreezeEnv<'_>,
 ) -> Result<FrozenRun> {
+    let FreezeEnv {
+        isolation,
+        archives,
+        allow_node_oauth,
+        containerized,
+    } = env;
     validate_purpose(&request.purpose)?;
     validate_evaluator(&request.evaluator_did)?;
     validate_cell_identity(request)?;
@@ -179,19 +212,26 @@ async fn freeze_definition_with_archives(
     let case_ids = select_cases(request, &definition)?;
 
     let run_dir = request.runs_dir.join(&request.run_id);
-    let mut validated = Vec::with_capacity(request.cells.len());
+    let mut prepared_cells = Vec::with_capacity(request.cells.len());
     for cell in &request.cells {
-        validated.push(
-            validate_cell(
-                access,
-                request,
-                cell,
-                isolation,
-                definition.subject.host_bash,
-                &run_dir,
-            )
-            .await?,
-        );
+        prepared_cells
+            .push(prepare_cell_pack(request, cell, isolation, definition.subject.host_bash).await?);
+    }
+    let run_allows_host_bash =
+        definition.subject.host_bash || prepared_cells.iter().any(|cell| cell.allows_host_bash);
+    let mut validated = Vec::with_capacity(prepared_cells.len());
+    for prepared in prepared_cells {
+        let (inference, node_oauth) = inference_binding(
+            access,
+            &request.owner,
+            &prepared.cell.cell_id,
+            &prepared.cell.inference_profile_id,
+            allow_node_oauth,
+            run_allows_host_bash,
+            containerized,
+        )
+        .await?;
+        validated.push(finalize_cell(prepared, inference, node_oauth, &run_dir));
     }
     for (cell, pack) in &validated {
         validate_core_pack_installer(
@@ -238,8 +278,16 @@ async fn freeze_definition_with_archives(
     }
     write_sidecar(&run_dir, &sidecar)?;
     write_frozen_definition(&run_dir, &definition)?;
-    if read_divergences(&run_dir).is_none() {
-        write_divergences(&run_dir, &run_divergences(request, &definition))?;
+    match read_divergences(&run_dir) {
+        None => {
+            write_divergences(&run_dir, &run_divergences(request, &definition, &validated))?;
+        }
+        Some(mut existing_divs) => {
+            let oauth_divs = oauth_divergences_for_cells(validated.iter().map(|(cell, _)| cell));
+            if merge_node_oauth_divergences(&mut existing_divs, oauth_divs) {
+                write_divergences(&run_dir, &existing_divs)?;
+            }
+        }
     }
 
     let record = match existing {
@@ -255,9 +303,16 @@ async fn freeze_definition_with_archives(
             .await?
         }
     };
+    let cells: Vec<FrozenCell> = validated.into_iter().map(|(cell, _)| cell).collect();
+    if cells.iter().any(|cell| cell.node_oauth.is_some()) {
+        tracing::warn!(
+            run_id = %record.run_id,
+            "eval run authorized with --allow-node-oauth; trials will spend launcher-brokered subscription credentials"
+        );
+    }
     tracing::info!(
         run_id = %record.run_id,
-        cells = validated.len(),
+        cells = cells.len(),
         cases = record.origin.case_ids.len(),
         "eval run frozen with materialized packs"
     );
@@ -265,7 +320,7 @@ async fn freeze_definition_with_archives(
         record,
         run_dir,
         definition,
-        cells: validated.into_iter().map(|(cell, _)| cell).collect(),
+        cells,
         captures: request.captures.clone(),
         breaker_threshold: request.breaker_threshold,
     })
@@ -284,8 +339,12 @@ pub(crate) async fn thaw(
         owner,
         run_id,
         runs_dir,
-        isolation,
-        gents_core_packs::archives(),
+        FreezeEnv {
+            isolation,
+            archives: gents_core_packs::archives(),
+            allow_node_oauth: false,
+            containerized: false,
+        },
     )
     .await
 }
@@ -295,9 +354,14 @@ pub(crate) async fn thaw_with_archives(
     owner: &str,
     run_id: &str,
     runs_dir: &Path,
-    isolation: Isolation,
-    archives: gents::core_packs::Archives<'_>,
+    env: FreezeEnv<'_>,
 ) -> Result<FrozenRun> {
+    let FreezeEnv {
+        isolation,
+        archives,
+        allow_node_oauth,
+        containerized,
+    } = env;
     let record = load_run(access, owner, run_id)
         .await?
         .ok_or_else(|| refused(format!("no eval run {run_id:?} for {owner}")))?;
@@ -334,7 +398,7 @@ pub(crate) async fn thaw_with_archives(
     };
     validate_core_packs(&definition, archives)?;
 
-    let mut cells = Vec::with_capacity(record.origin.cells.len());
+    let mut thawed_packs = Vec::with_capacity(record.origin.cells.len());
     for spec in &record.origin.cells {
         let pack_dir = run_dir.join("cells").join(&spec.cell_id).join("pack");
         let pack = load_pack(&CellSource::Directory(pack_dir.clone()), owner).map_err(|error| {
@@ -361,15 +425,42 @@ pub(crate) async fn thaw_with_archives(
             &spec.subject.agent_slot,
             &pack.authored,
         )?;
-        let inference =
-            inference_binding(access, owner, &spec.cell_id, &spec.inference_profile_id).await?;
         let unrestricted = refuse_host_bash(&pack.config, isolation, definition.subject.host_bash)?;
+        let allows_host_bash =
+            pack::host_bash(&pack.config).is_some() || definition.subject.host_bash;
+        thawed_packs.push((spec, pack_dir, unrestricted.is_some(), allows_host_bash));
+    }
+    let run_allows_host_bash =
+        definition.subject.host_bash || thawed_packs.iter().any(|(_, _, _, bash)| *bash);
+    let mut cells = Vec::with_capacity(thawed_packs.len());
+    for (spec, pack_dir, tools_unrestricted_bash, allows_host_bash) in thawed_packs {
+        let (inference, node_oauth) = inference_binding(
+            access,
+            owner,
+            &spec.cell_id,
+            &spec.inference_profile_id,
+            allow_node_oauth,
+            run_allows_host_bash,
+            containerized,
+        )
+        .await?;
         cells.push(FrozenCell {
             spec: spec.clone(),
             pack_dir,
             inference,
-            tools_unrestricted_bash: unrestricted.is_some(),
+            node_oauth,
+            oauth_broker_file: None,
+            tools_unrestricted_bash,
+            allows_host_bash,
         });
+    }
+
+    let oauth_divs = oauth_divergences_for_cells(cells.iter());
+    if !oauth_divs.is_empty() {
+        let mut existing_divs = read_divergences(&run_dir).unwrap_or_default();
+        if merge_node_oauth_divergences(&mut existing_divs, oauth_divs) {
+            write_divergences(&run_dir, &existing_divs)?;
+        }
     }
 
     // An origin frozen before `breaker_threshold` joined it holds the default,
@@ -382,6 +473,12 @@ pub(crate) async fn thaw_with_archives(
             sidecar.breaker_threshold
         };
 
+    if cells.iter().any(|cell| cell.node_oauth.is_some()) {
+        tracing::warn!(
+            run_id,
+            "resumed eval run authorized with --allow-node-oauth; trials will spend launcher-brokered subscription credentials"
+        );
+    }
     tracing::info!(run_id, cells = cells.len(), "eval run thawed for resume");
     Ok(FrozenRun {
         record,
@@ -393,7 +490,47 @@ pub(crate) async fn thaw_with_archives(
     })
 }
 
-fn run_divergences(request: &RunRequest, definition: &EvalDefinition) -> Vec<Divergence> {
+impl FrozenRun {
+    pub(crate) fn uses_node_oauth(&self) -> bool {
+        self.cells.iter().any(|cell| cell.node_oauth.is_some())
+    }
+
+    pub(crate) fn allows_host_bash(&self) -> bool {
+        self.definition.subject.host_bash || self.cells.iter().any(|cell| cell.allows_host_bash)
+    }
+}
+
+pub fn check_batch_node_oauth_isolation(runs: &[FrozenRun]) -> Result<()> {
+    if runs.iter().any(FrozenRun::uses_node_oauth) && runs.iter().any(FrozenRun::allows_host_bash) {
+        return Err(refused(
+            "eval batch mixes a node_oauth run with a host-bash run; brokered subscription \
+             credentials cannot share a launcher with host bash",
+        ));
+    }
+    Ok(())
+}
+
+fn oauth_divergences_for_cells<'a>(cells: impl Iterator<Item = &'a FrozenCell>) -> Vec<Divergence> {
+    let mut out = Vec::new();
+    for cell in cells {
+        if let Some(usage) = &cell.node_oauth {
+            out.extend(node_oauth_divergence(
+                &cell.spec.cell_id,
+                &usage.backend_id,
+                usage.provider_kind,
+                &usage.auth,
+                usage.account_count,
+            ));
+        }
+    }
+    out
+}
+
+fn run_divergences(
+    request: &RunRequest,
+    definition: &EvalDefinition,
+    cells: &[(FrozenCell, pack::LoadedPack)],
+) -> Vec<Divergence> {
     let mut found = request.divergences.clone().unwrap_or_else(|| {
         vec![Divergence::narrows(
             "subject_unchecked",
@@ -404,6 +541,9 @@ fn run_divergences(request: &RunRequest, definition: &EvalDefinition) -> Vec<Div
     found.extend(build_divergence(
         &request.source_commit,
         request.source_dirty,
+    ));
+    found.extend(oauth_divergences_for_cells(
+        cells.iter().map(|(cell, _)| cell),
     ));
     found
 }

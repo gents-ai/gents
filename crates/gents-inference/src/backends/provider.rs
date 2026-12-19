@@ -9,6 +9,7 @@ pub use gents_loop::backend_provider::BackendProviderKind;
 
 pub trait BackendProviderOauthExt {
     fn oauth_provider(self) -> Option<&'static str>;
+    fn canonical_oauth_endpoint(self, endpoint: &str) -> String;
 }
 
 impl BackendProviderOauthExt for BackendProviderKind {
@@ -19,6 +20,20 @@ impl BackendProviderOauthExt for BackendProviderKind {
             Self::ClaudeCliSubscription => Some(crate::auth::claude::CLAUDE_OAUTH_PROVIDER),
             Self::ClaudeGateway => Some(crate::claude_gateway_login::CLAUDE_GATEWAY_PROVIDER),
             _ => None,
+        }
+    }
+
+    fn canonical_oauth_endpoint(self, endpoint: &str) -> String {
+        use crate::auth::credential::normalize_broker_endpoint;
+        match self {
+            Self::ClaudeCliSubscription => "https://api.anthropic.com".to_owned(),
+            Self::ChatGptCodex => normalize_broker_endpoint(
+                &crate::clients::chatgpt_codex::normalize_endpoint(endpoint),
+            ),
+            Self::XaiGrokOAuth => {
+                normalize_broker_endpoint(&crate::clients::xai_grok::normalize_endpoint(endpoint))
+            }
+            _ => normalize_broker_endpoint(endpoint),
         }
     }
 }
@@ -312,6 +327,23 @@ async fn probe_platform_reachability(
     Ok(Vec::new())
 }
 
+pub(crate) fn models_discovery_url(kind: BackendProviderKind, endpoint: &str) -> String {
+    let base = match kind {
+        BackendProviderKind::ChatGptCodex => {
+            crate::clients::chatgpt_codex::normalize_endpoint(endpoint)
+        }
+        BackendProviderKind::XaiGrokOAuth => crate::clients::xai_grok::normalize_endpoint(endpoint),
+        BackendProviderKind::ClaudeCliSubscription => claude_models_base(endpoint),
+        _ => endpoint.trim_end_matches('/').to_string(),
+    };
+    let discovery_path = if kind == BackendProviderKind::XaiGrokOAuth {
+        XAI_GROK_MODEL_DISCOVERY_PATH
+    } else {
+        MODEL_DISCOVERY_PATH
+    };
+    format!("{base}{discovery_path}")
+}
+
 pub async fn discover_models(
     client: &Client,
     kind: BackendProviderKind,
@@ -325,20 +357,7 @@ pub async fn discover_models(
     }
     let xai_api = kind == BackendProviderKind::OpenAiCompatible
         && crate::backends::setup::is_xai_api_endpoint(endpoint);
-    let endpoint = match kind {
-        BackendProviderKind::ChatGptCodex => {
-            crate::clients::chatgpt_codex::normalize_endpoint(endpoint)
-        }
-        BackendProviderKind::XaiGrokOAuth => crate::clients::xai_grok::normalize_endpoint(endpoint),
-        BackendProviderKind::ClaudeCliSubscription => claude_models_base(endpoint),
-        _ => endpoint.trim_end_matches('/').to_string(),
-    };
-    let discovery_path = if kind == BackendProviderKind::XaiGrokOAuth {
-        XAI_GROK_MODEL_DISCOVERY_PATH
-    } else {
-        MODEL_DISCOVERY_PATH
-    };
-    let models_url = format!("{endpoint}{discovery_path}");
+    let models_url = models_discovery_url(kind, endpoint);
     let provider_name = provider_display_name(kind);
     async {
         let mut request = client.get(&models_url);

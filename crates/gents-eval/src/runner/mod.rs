@@ -9,6 +9,7 @@ pub mod goal;
 pub mod grade;
 pub mod harness;
 pub(crate) mod liveness;
+mod oauth_broker;
 mod outage;
 pub mod plan;
 pub mod progress;
@@ -40,12 +41,12 @@ pub use executor::{
     Capture, CaptureResult, FileRef, FixtureDocument, FixtureFile, InferenceBinding, Isolation,
     StageEvidence, StageSpec, TrialEvidence, TrialExecutor, TrialFixtures, TrialLocator, TrialSpec,
 };
-pub use freeze::documents::{definition_ref, load_definition};
+pub use freeze::documents::{check_node_oauth_backend, definition_ref, load_definition};
 pub use freeze::snapshot::{read_frozen_definition, DEFINITION_FILE};
 pub use freeze::validate::directory_name as validate_directory_name;
 pub use freeze::{
-    freeze, freeze_refused, freeze_with_definition, CellRequest, CellSource, FreezeRefused,
-    FrozenCell, FrozenRun, RunRequest,
+    check_batch_node_oauth_isolation, freeze, freeze_refused, freeze_with_definition, CellRequest,
+    CellSource, FreezeRefused, FrozenCell, FrozenRun, RunRequest,
 };
 pub use goal::{case_goal, GoalEntry, SCHEMAS_GOAL};
 pub use grade::{grade, trial_score, VerdictRow};
@@ -53,6 +54,7 @@ pub use liveness::{
     clear_cancel, refuse_if_held, request_cancel, run_dir, run_finished, running_elsewhere,
     slots_owed, CANCEL_MARKER, STALE_WINDOW,
 };
+pub use oauth_broker::BrokerSession;
 pub use plan::{
     abandonment_bounded_slots, attempt_retryable, not_evidence_slots, plan, trial_id_for,
     PlannedTrial, MAX_ABANDONED_ATTEMPTS,
@@ -78,7 +80,7 @@ use futures::StreamExt;
 use nuclei::sync::CancellationToken;
 
 use crate::checks::CheckRegistry;
-use crate::runner::freeze::{freeze_with_archives, thaw_with_archives};
+use crate::runner::freeze::{freeze_with_archives, thaw_with_archives, FreezeEnv};
 use crate::runner::liveness::{cancel_requested, marker_poll};
 use crate::runner::outage::{breaker_step, ProviderGate};
 use crate::runner::progress::ProgressWriter;
@@ -323,6 +325,7 @@ pub struct RunOptions {
     /// Optional per-trial wall-clock timeout in seconds (`--trial-timeout`).
     /// Absent, a trial runs until its stages finish or the run is cancelled.
     pub trial_timeout_secs: Option<u64>,
+    pub allow_node_oauth: bool,
     /// Optional per-run terminal callback invoked immediately when each run in
     /// a batch finalizes, before slower siblings complete.
     pub on_run_finished: Option<RunFinishedHook>,
@@ -340,6 +343,7 @@ impl Default for RunOptions {
             provider_wait_limit: Duration::from_secs(15 * 60),
             provider_probe_gap: Duration::from_secs(10),
             trial_timeout_secs: None,
+            allow_node_oauth: false,
             on_run_finished: None,
         }
     }
@@ -363,16 +367,28 @@ pub async fn run(
     options: &RunOptions,
 ) -> Result<RunOutcome> {
     refuse_if_held(&run_dir(&request.runs_dir, &request.run_id)?)?;
-    let frozen = freeze_with_archives(
+    let mut frozen = freeze_with_archives(
         access,
         request,
-        executor.isolation(),
-        executor.core_pack_archives(),
+        FreezeEnv {
+            isolation: executor.isolation(),
+            archives: executor.core_pack_archives(),
+            allow_node_oauth: options.allow_node_oauth,
+            containerized: executor.uses_containerized_children(),
+        },
     )
     .await?;
-    clear_cancel(&frozen.run_dir)?;
-    let recorder = DocumentRecorder::new(access);
-    execute_frozen(&frozen, &recorder, executor, registry, cancel, options).await
+    let broker =
+        oauth_broker::BrokerSession::start_for_runs(access, std::slice::from_mut(&mut frozen))
+            .await?;
+    let outcome = async {
+        clear_cancel(&frozen.run_dir)?;
+        let recorder = DocumentRecorder::new(access);
+        execute_frozen(&frozen, &recorder, executor, registry, cancel, options).await
+    }
+    .await;
+    broker.shutdown().await;
+    outcome
 }
 
 pub struct RunLocation<'a> {
@@ -389,18 +405,30 @@ pub async fn resume(
     cancel: CancellationToken,
     options: &RunOptions,
 ) -> Result<RunOutcome> {
-    let frozen = thaw_with_archives(
+    let mut frozen = thaw_with_archives(
         access,
         location.owner,
         location.run_id,
         location.runs_dir,
-        executor.isolation(),
-        executor.core_pack_archives(),
+        FreezeEnv {
+            isolation: executor.isolation(),
+            archives: executor.core_pack_archives(),
+            allow_node_oauth: options.allow_node_oauth,
+            containerized: executor.uses_containerized_children(),
+        },
     )
     .await?;
-    clear_cancel(&frozen.run_dir)?;
-    let recorder = DocumentRecorder::new(access);
-    execute_frozen(&frozen, &recorder, executor, registry, cancel, options).await
+    let broker =
+        oauth_broker::BrokerSession::start_for_runs(access, std::slice::from_mut(&mut frozen))
+            .await?;
+    let outcome = async {
+        clear_cancel(&frozen.run_dir)?;
+        let recorder = DocumentRecorder::new(access);
+        execute_frozen(&frozen, &recorder, executor, registry, cancel, options).await
+    }
+    .await;
+    broker.shutdown().await;
+    outcome
 }
 
 pub(crate) async fn execute_frozen(

@@ -176,6 +176,7 @@ pub struct DocumentRuntimeOptions {
     pub startup_readiness: crate::runtime::startup_readiness::StartupReadinessOptions,
     pub plugin_home: Option<PathBuf>,
     pub native_executables: gents_tools::native::NativeExecutables,
+    pub oauth_broker: Option<gents_inference::auth::credential::OAuthBrokerClient>,
     #[cfg(test)]
     pub(crate) router_dispatch_probe: Option<nuclei::sync::mpsc::UnboundedSender<String>>,
     #[cfg(test)]
@@ -183,6 +184,17 @@ pub struct DocumentRuntimeOptions {
     #[cfg(test)]
     pub(crate) router_restart_policy:
         Option<crate::runtime::agent::runtime::router::supervision::RestartPolicy>,
+}
+
+impl DocumentRuntimeOptions {
+    #[must_use]
+    pub fn with_oauth_broker(
+        mut self,
+        broker: Option<gents_inference::auth::credential::OAuthBrokerClient>,
+    ) -> Self {
+        self.oauth_broker = broker;
+        self
+    }
 }
 
 #[derive(Clone)]
@@ -313,6 +325,7 @@ impl Gents {
             plugin_models,
             actor_calls,
         ));
+        gents_inference::auth::credential::attach_node_oauth_broker(&node, options.oauth_broker);
         let document_runtime_context = DocumentResolveContext {
             identity: identity.clone(),
             tool_ceiling: options.tool_ceiling.clone(),

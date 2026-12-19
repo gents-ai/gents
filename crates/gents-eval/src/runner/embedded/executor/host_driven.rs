@@ -888,8 +888,21 @@ impl HostDrivenExecutor {
                         &anyhow::anyhow!("backend mismatch for child-process cluster"),
                     );
                 };
+                if self.container_spec.is_some() && bound_spec.oauth_broker_file.is_some() {
+                    return infrastructure(
+                        &spec.trial_id,
+                        locator,
+                        &anyhow::anyhow!(
+                            "containerized child processes cannot reach the host loopback OAuth broker"
+                        ),
+                    );
+                }
                 let p2p_enabled = home_dirs.len() >= 2;
-                let denied_read_paths = trial_denied_read_paths(&self.runs_dir, &spec.trial_dir);
+                let denied_read_paths = trial_denied_read_paths(
+                    &self.runs_dir,
+                    &spec.trial_dir,
+                    bound_spec.oauth_broker_file.as_deref(),
+                );
                 let bash_mode = self.bash_mode_for(bound_spec.host_bash);
                 let mut handles = Vec::with_capacity(home_dirs.len());
                 for (dir, did) in home_dirs.into_iter().zip(node_dids) {
@@ -903,6 +916,7 @@ impl HostDrivenExecutor {
                     config.denied_read_paths = denied_read_paths.clone();
                     config.p2p_enabled = p2p_enabled;
                     config.container = self.container_spec.clone();
+                    config.oauth_broker_file = bound_spec.oauth_broker_file.clone();
                     match ChildProcessNodeControl::spawn(config).await {
                         Ok(control) => {
                             let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
@@ -945,11 +959,28 @@ impl HostDrivenExecutor {
                         &anyhow::anyhow!("backend mismatch for in-process cluster"),
                     );
                 };
+                let oauth_broker = match bound_spec
+                    .oauth_broker_file
+                    .as_deref()
+                    .map(gents_inference::auth::credential::OAuthBrokerClient::from_file)
+                    .transpose()
+                    .map_err(anyhow::Error::from)
+                {
+                    Ok(broker) => broker,
+                    Err(error) => {
+                        for home in homes {
+                            close(home).await;
+                        }
+                        return infrastructure(&spec.trial_id, locator, &error);
+                    }
+                };
                 let mut handles = Vec::with_capacity(homes.len());
                 let mut remaining = homes.into_iter();
                 while let Some(home) = remaining.next() {
                     let (ready_tx, ready_rx) = watch::channel(None);
-                    let mut options = (**runtime_options).clone();
+                    let mut options = (**runtime_options)
+                        .clone()
+                        .with_oauth_broker(oauth_broker.clone());
                     options.plugin_home = Some(home.path().to_path_buf());
                     options.runtime_snapshot_observer =
                         Some(Arc::new(EventSourcesReadyObserver(ready_tx)));
@@ -959,6 +990,7 @@ impl HostDrivenExecutor {
                         &spec.trial_dir,
                         bound_spec.host_bash,
                         self.isolation,
+                        bound_spec.oauth_broker_file.as_deref(),
                     );
                     let restart_spec = InProcessNodeSpec {
                         home_dir: home.path().to_path_buf(),
@@ -1143,6 +1175,10 @@ impl TrialExecutor for HostDrivenExecutor {
         self.pooled_runner.is_some()
             && self.container_spec.is_none()
             && self.placement.node_count() == 1
+    }
+
+    fn uses_containerized_children(&self) -> bool {
+        self.container_spec.is_some()
     }
 
     fn core_pack_archives(&self) -> gents::core_packs::Archives<'_> {

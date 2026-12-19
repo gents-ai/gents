@@ -4,7 +4,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
 
-use crate::backends::provider::BackendProviderKind;
+use crate::backends::provider::{BackendProviderKind, BackendProviderOauthExt};
 use crate::clients::claude_subscription::{ApiKeyBearer, ClaudeSubscriptionClient};
 use crate::clients::inference_http::SessionTaggingHttpClient;
 use crate::clients::openai_chat::OpenAiChatClient;
@@ -26,14 +26,14 @@ pub enum BackendClient {
     ChatGptCodex(
         OpenAiResponsesClient<
             crate::clients::chatgpt_codex::ChatGptCodexHttpClient<
-                crate::auth::credential::DbCredentialBearer,
+                crate::auth::credential::RuntimeBearer,
                 Captured,
             >,
         >,
     ),
     XaiGrokChatCompletions(OpenAiChatClient<CapturingXaiGrokOAuthHttpClient>),
     XaiGrokResponses(OpenAiResponsesClient<CapturingXaiGrokOAuthHttpClient>),
-    ClaudeSubscription(ClaudeSubscriptionClient<crate::auth::credential::DbCredentialBearer>),
+    ClaudeSubscription(ClaudeSubscriptionClient<crate::auth::credential::RuntimeBearer>),
     /// A Messages client with a static credential: the Anthropic API key, or a
     /// Claude platform backend, whose route names its provider kind.
     AnthropicApiKey(ClaudeSubscriptionClient<ApiKeyBearer>),
@@ -367,13 +367,15 @@ pub async fn build_backend_client(
                 }
                 gents_documents::BackendAuth::NodeOAuth { account_ref } => {
                     // A gateway signed in with `gents accounts login claude-gateway`.
-                    let (bearer, _) = crate::auth::http::bootstrap_oauth_client_typed(
-                        node.clone(),
+                    let canonical_endpoint = kind.canonical_oauth_endpoint(endpoint);
+                    let resolved = crate::auth::http::resolve_runtime_oauth_bearer(
+                        &node,
                         agent.node_did(),
                         crate::claude_gateway_login::CLAUDE_GATEWAY_PROVIDER,
+                        &canonical_endpoint,
                         crate::auth::credential::OAuthRefreshKind::Gateway,
                         crate::claude_gateway_login::CLAUDE_GATEWAY_PRODUCT,
-                        crate::auth::credential::AccountPick::Reference(account_ref.as_deref()),
+                        account_ref.as_deref(),
                     )
                     .await?;
                     crate::clients::claude_messages::ClaudeRoute::platform(
@@ -382,7 +384,9 @@ pub async fn build_backend_client(
                     .map(|route| {
                         (
                             route.with_signed_in_gateway(),
-                            crate::clients::claude_subscription::ApiKeyBearer::account(bearer),
+                            crate::clients::claude_subscription::ApiKeyBearer::account(
+                                resolved.bearer,
+                            ),
                         )
                     })
                     .map_err(anyhow::Error::from)

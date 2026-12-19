@@ -14,7 +14,7 @@ use crate::runner::cluster::{
     ClusterError, EligibilityContext, PooledWaveSpec, PooledWorkload, ResolvedScope,
     ScopeSelection, WaveAttempt, WaveDensityBudget,
 };
-use crate::runner::freeze::freeze_with_archives;
+use crate::runner::freeze::{check_batch_node_oauth_isolation, freeze_with_archives, FreezeEnv};
 use crate::runner::liveness::{
     cancel_requested, clear_cancel, marker_poll, refuse_if_held, run_dir, slots_owed,
 };
@@ -61,32 +61,42 @@ pub async fn run_batch(
         );
     }
 
+    let containerized = executor.uses_containerized_children();
+    let env = FreezeEnv {
+        isolation: executor.isolation(),
+        archives: executor.core_pack_archives(),
+        allow_node_oauth: options.allow_node_oauth,
+        containerized,
+    };
     let mut frozen_runs = Vec::with_capacity(requests.len());
     for request in requests {
         refuse_if_held(&run_dir(&request.runs_dir, &request.run_id)?)?;
-        let frozen = freeze_with_archives(
-            access,
-            request,
-            executor.isolation(),
-            executor.core_pack_archives(),
-        )
-        .await?;
+        let frozen = freeze_with_archives(access, request, env).await?;
         frozen_runs.push(frozen);
     }
-    for frozen in &frozen_runs {
-        clear_cancel(&frozen.run_dir)?;
+    check_batch_node_oauth_isolation(&frozen_runs)?;
+    let broker =
+        crate::runner::oauth_broker::BrokerSession::start_for_runs(access, &mut frozen_runs)
+            .await?;
+    let outcome = async {
+        for frozen in &frozen_runs {
+            clear_cancel(&frozen.run_dir)?;
+        }
+        let recorder = DocumentRecorder::new(access);
+        execute_frozen_batch(
+            &frozen_runs,
+            &recorder,
+            executor,
+            registry,
+            cancel,
+            concurrency,
+            options,
+        )
+        .await
     }
-    let recorder = DocumentRecorder::new(access);
-    execute_frozen_batch(
-        &frozen_runs,
-        &recorder,
-        executor,
-        registry,
-        cancel,
-        concurrency,
-        options,
-    )
-    .await
+    .await;
+    broker.shutdown().await;
+    outcome
 }
 
 struct RunRoundState {

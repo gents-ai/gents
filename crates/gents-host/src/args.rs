@@ -146,6 +146,8 @@ pub struct ServeArgs {
     pub stall_after_client_access: Option<PathBuf>,
     #[arg(long, hide = true)]
     pub data_dir: Option<PathBuf>,
+    #[arg(long, hide = true, value_name = "PATH")]
+    pub oauth_broker_file: Option<PathBuf>,
     #[arg(
         long,
         help = "HTTP listen address. Defaults to the home's network.json (`gents runtime service install --http-addr`), else 127.0.0.1"

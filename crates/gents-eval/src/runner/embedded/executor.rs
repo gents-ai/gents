@@ -239,7 +239,20 @@ impl EmbeddedExecutor {
         ));
         let agent_did = installed.agent_did;
         let (event_sources_ready, ready) = watch::channel(None);
-        let mut options = self.runtime_options.clone();
+        let oauth_broker = match spec
+            .oauth_broker_file
+            .as_deref()
+            .map(gents_inference::auth::credential::OAuthBrokerClient::from_file)
+            .transpose()
+            .map_err(anyhow::Error::from)
+        {
+            Ok(broker) => broker,
+            Err(error) => {
+                close(home).await;
+                return infrastructure(&spec.trial_id, locator, &error);
+            }
+        };
+        let mut options = self.runtime_options.clone().with_oauth_broker(oauth_broker);
         options.plugin_home = Some(home.path().to_path_buf());
         options.runtime_snapshot_observer =
             Some(Arc::new(EventSourcesReadyObserver(event_sources_ready)));
@@ -249,6 +262,7 @@ impl EmbeddedExecutor {
             &spec.trial_dir,
             spec.host_bash,
             self.isolation,
+            spec.oauth_broker_file.as_deref(),
         );
         let restart_spec = InProcessNodeSpec {
             home_dir: home.path().to_path_buf(),
@@ -456,6 +470,7 @@ pub async fn install_subject_for_tests(
         inference_slots: Vec::new(),
         stages: Vec::new(),
         trial_dir,
+        oauth_broker_file: None,
         script_key: None,
         progress: Default::default(),
         review: Default::default(),
@@ -469,6 +484,7 @@ pub async fn install_subject_for_tests(
             &spec.trial_dir,
             host_bash,
             isolation,
+            None,
         ),
         home,
         agent_did: installed.agent_did,
@@ -525,13 +541,20 @@ const RUN_PROTECTED_FILES: [&str; 4] = [
 /// run definition and control files, the outer eval home's definitions, store,
 /// keys, batch plans and prepared subjects, and the container's mounted eval
 /// fixtures and control directories.
-fn trial_denied_read_paths(runs_dir: &Path, trial_dir: &Path) -> Vec<PathBuf> {
+fn trial_denied_read_paths(
+    runs_dir: &Path,
+    trial_dir: &Path,
+    oauth_broker_file: Option<&Path>,
+) -> Vec<PathBuf> {
     let trial_dir = std::path::absolute(trial_dir).unwrap_or_else(|_| trial_dir.to_path_buf());
     let mut denied = base_denied_read_paths(runs_dir);
     if let Some(run_dir) = trial_dir.parent().and_then(Path::parent) {
         for name in RUN_PROTECTED_FILES {
             denied.push(run_dir.join(name));
         }
+    }
+    if let Some(broker_dir) = oauth_broker_file.and_then(Path::parent) {
+        denied.push(std::path::absolute(broker_dir).unwrap_or_else(|_| broker_dir.to_path_buf()));
     }
     denied
 }
@@ -566,6 +589,13 @@ pub(crate) fn wave_denied_read_paths(
     }
 
     for trial in trials {
+        if let Some(broker_dir) = trial.oauth_broker_file.as_deref().and_then(Path::parent) {
+            let abs_broker =
+                std::path::absolute(broker_dir).unwrap_or_else(|_| broker_dir.to_path_buf());
+            if !abs_workspace.starts_with(&abs_broker) {
+                denied.insert(abs_broker);
+            }
+        }
         if trial.trial_dir.as_os_str().is_empty() {
             continue;
         }
@@ -596,6 +626,7 @@ fn trial_tool_ceiling(
     trial_dir: &Path,
     host_bash: bool,
     isolation: Isolation,
+    oauth_broker_file: Option<&Path>,
 ) -> ToolCeiling {
     let mut policy = ToolPolicySurface::ceiling_with_host_modes(
         FileToolMode::ReadWrite,
@@ -610,7 +641,11 @@ fn trial_tool_ceiling(
     }
     ToolCeiling::readwrite(workspace)
         .with_policy(policy)
-        .with_denied_read_paths(trial_denied_read_paths(runs_dir, trial_dir))
+        .with_denied_read_paths(trial_denied_read_paths(
+            runs_dir,
+            trial_dir,
+            oauth_broker_file,
+        ))
 }
 
 pub(super) async fn observed_live<Stages>(

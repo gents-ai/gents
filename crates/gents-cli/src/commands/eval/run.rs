@@ -559,4 +559,77 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn allow_node_oauth_defaults_off_and_accepts_switch_on_run_batch_and_resume() {
+        use clap::CommandFactory;
+
+        let cli = crate::cli::Cli::command();
+        let eval = cli
+            .find_subcommand("utils")
+            .and_then(|utils| utils.find_subcommand("eval"))
+            .unwrap();
+        for command in ["run", "batch", "resume"] {
+            let arg = eval
+                .find_subcommand(command)
+                .unwrap()
+                .get_arguments()
+                .find(|arg| arg.get_id() == "allow_node_oauth")
+                .unwrap_or_else(|| panic!("{command} missing --allow-node-oauth"));
+            assert_eq!(
+                arg.get_env().and_then(|v| v.to_str()),
+                Some("GENTS_EVAL_ALLOW_NODE_OAUTH")
+            );
+        }
+        assert!(eval
+            .find_subcommand("list")
+            .unwrap()
+            .get_arguments()
+            .all(|arg| arg.get_id() != "allow_node_oauth"));
+
+        let parse_without_env = |argv: &[&str]| -> EvalCommand {
+            use clap::FromArgMatches;
+            let matches = crate::cli::Cli::command()
+                .mut_subcommand("utils", |utils| {
+                    utils.mut_subcommand("eval", |eval| {
+                        eval.mut_subcommands(|sub| sub.mut_args(|arg| arg.env(None)))
+                    })
+                })
+                .try_get_matches_from(
+                    ["gents", "utils", "eval"]
+                        .into_iter()
+                        .chain(argv.iter().copied()),
+                )
+                .unwrap();
+            let cli = crate::cli::Cli::from_arg_matches(&matches).unwrap();
+            let Some(crate::cli::Command::Utils {
+                command: crate::cli::UtilsCommand::Eval { command: cmd },
+            }) = cli.command
+            else {
+                panic!("not an eval command");
+            };
+            cmd
+        };
+
+        assert!(!parse_without_env(&["run", "d", "--cell", "a=/p"]).allows_node_oauth());
+        assert!(
+            !parse_without_env(&["batch", "--plan", "p", "--concurrency", "4"]).allows_node_oauth()
+        );
+        assert!(!parse_without_env(&["resume", "r"]).allows_node_oauth());
+
+        assert!(
+            parse_without_env(&["run", "d", "--cell", "a=/p", "--allow-node-oauth"])
+                .allows_node_oauth()
+        );
+        assert!(parse_without_env(&[
+            "batch",
+            "--plan",
+            "p",
+            "--concurrency",
+            "4",
+            "--allow-node-oauth",
+        ])
+        .allows_node_oauth());
+        assert!(parse_without_env(&["resume", "r", "--allow-node-oauth"]).allows_node_oauth());
+    }
 }
