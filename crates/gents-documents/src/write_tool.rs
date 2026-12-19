@@ -70,15 +70,17 @@ impl WriteToolFieldFill {
         call: &gents_loop::tool::ToolCallEnvelope,
         field_name: &str,
     ) -> Result<String> {
-        self.resolve_optional(call, field_name)?.ok_or_else(|| {
-            let source = match self {
-                Self::Correlation => "correlation",
-                Self::SourceField(source_field) => source_field,
-            };
-            anyhow::anyhow!(
-                "runtime-filled field `{field_name}` requires source field `{source}` in trigger context"
-            )
-        })
+        self.resolve_optional(call, field_name)?
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| {
+                let source = match self {
+                    Self::Correlation => "correlation",
+                    Self::SourceField(source_field) => source_field,
+                };
+                anyhow::anyhow!(
+                    "runtime-filled field `{field_name}` requires non-empty source field `{source}` in trigger context"
+                )
+            })
     }
 
     /// Like [`Self::resolve`], but a source field the trigger did not capture
@@ -334,7 +336,7 @@ impl WriteToolDecl {
                     crate::SIGNER_FIELD
                 );
             }
-            if field.fill.is_some() && field.required {
+            if matches!(field.fill, Some(WriteToolFieldFill::Correlation)) && field.required {
                 anyhow::bail!(
                     "field[{index}] {:?} is runtime-filled and cannot be required",
                     field.name

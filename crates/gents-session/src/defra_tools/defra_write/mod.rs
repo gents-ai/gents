@@ -237,8 +237,21 @@ impl BoundedWriteTool {
                     value
                 }
                 Some(fill) => {
-                    let Some(value) = fill.resolve_optional(call, &field.name)? else {
-                        continue;
+                    let schema_required = types
+                        .get(&field.name)
+                        .is_some_and(|schema| schema.ends_with('!'));
+                    let is_key_field = self
+                        .decl
+                        .key_fields
+                        .as_deref()
+                        .is_some_and(|keys| keys.iter().any(|k| k == &field.name));
+                    let value = if field.required || schema_required || is_key_field {
+                        fill.resolve(call, &field.name)?
+                    } else {
+                        match fill.resolve_optional(call, &field.name)? {
+                            Some(value) if !value.trim().is_empty() => value,
+                            _ => continue,
+                        }
                     };
                     filled = Value::String(value);
                     &filled
