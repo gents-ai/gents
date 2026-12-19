@@ -6,6 +6,7 @@ import { createStore } from "zustand/vanilla";
 import { useRoute } from "@/lib/router";
 import { browserStorage } from "@/lib/storage";
 import type { Route } from "@/lib/router";
+import { getSurface } from "./surfaces";
 
 export type DockState = {
   open: boolean;
@@ -43,7 +44,11 @@ export function restoreWorkspace(persisted: unknown): WorkspaceState {
   )) {
     if (!isRecord(dock) || !Array.isArray(dock.tabs)) continue;
     const tabs = [
-      ...new Set(dock.tabs.filter((t): t is string => typeof t === "string")),
+      ...new Set(
+        dock.tabs.filter(
+          (t): t is string => typeof t === "string" && !t.startsWith("eval-trial:"),
+        ),
+      ),
     ];
     const active =
       typeof dock.active === "string" && tabs.includes(dock.active)
@@ -57,13 +62,31 @@ export function restoreWorkspace(persisted: unknown): WorkspaceState {
   return { docks, visited };
 }
 
-function remembering(state: WorkspaceState, scope: string): WorkspaceState {
+function remembering(
+  state: WorkspaceState,
+  scope: string,
+): { state: WorkspaceState; evicted: string[] } {
   const docks = { ...state.docks };
   const visited = [...state.visited.filter((s) => s !== scope), scope];
+  const evicted: string[] = [];
   for (const forgotten of visited.splice(0, visited.length - REMEMBERED_SCOPES)) {
+    const dock = docks[forgotten];
+    if (dock) evicted.push(...dock.tabs);
     delete docks[forgotten];
   }
-  return { docks, visited };
+  return { state: { docks, visited }, evicted };
+}
+
+function hasTabIn(docks: Record<string, DockState>, id: string): boolean {
+  return Object.values(docks).some((dock) => dock.tabs.includes(id));
+}
+
+function notifyEvictedTabs(evicted: readonly string[]) {
+  if (evicted.length === 0) return;
+  const docks = store.getState().docks;
+  for (const id of new Set(evicted)) {
+    if (!hasTabIn(docks, id)) getSurface(id)?.onClose?.();
+  }
 }
 
 const store = createStore<WorkspaceState>()(
@@ -73,7 +96,12 @@ const store = createStore<WorkspaceState>()(
     storage: createJSONStorage(() => browserStorage),
     partialize: ({ docks, visited }) => ({
       docks: Object.fromEntries(
-        Object.entries(docks).map(([scope, dock]) => [scope, { ...dock, open: false }]),
+        Object.entries(docks).map(([scope, dock]) => {
+          const tabs = dock.tabs.filter((t) => !getSurface(t)?.ephemeral);
+          const active =
+            dock.active && tabs.includes(dock.active) ? dock.active : (tabs[0] ?? null);
+          return [scope, { open: false, tabs, active }];
+        }),
       ),
       visited,
     }),
@@ -95,20 +123,29 @@ function change(scope: string, next: (dock: DockState) => DockState | null) {
 
 export const workspace = {
   dock: (scope: string) => dockIn(store.getState(), scope),
+  hasTabInAnyScope: (id: string) => hasTabIn(store.getState().docks, id),
   visit(scope: string) {
+    let evicted: string[] = [];
     store.setState((state) => {
       if (state.visited[state.visited.length - 1] === scope) return state;
-      return remembering(state, scope);
+      const next = remembering(state, scope);
+      evicted = next.evicted;
+      return next.state;
     });
+    notifyEvictedTabs(evicted);
   },
   adoptNewSessionDock(sessionId: string) {
+    let evicted: string[] = [];
     store.setState((state) => {
       const composed = state.docks[NEW_SESSION_SCOPE];
       if (!composed) return state;
       const docks = { ...state.docks, [`session:${sessionId}`]: composed };
       delete docks[NEW_SESSION_SCOPE];
-      return remembering({ ...state, docks }, `session:${sessionId}`);
+      const next = remembering({ ...state, docks }, `session:${sessionId}`);
+      evicted = next.evicted;
+      return next.state;
     });
+    notifyEvictedTabs(evicted);
   },
   openSurface(scope: string, id: string) {
     change(scope, ({ tabs }) => ({
@@ -123,14 +160,17 @@ export const workspace = {
     );
   },
   closeTab(scope: string, id: string) {
+    let closed = false;
     change(scope, (dock) => {
       const i = dock.tabs.indexOf(id);
       if (i < 0) return null;
+      closed = true;
       const tabs = dock.tabs.filter((t) => t !== id);
       const active =
         dock.active === id ? (tabs[Math.min(i, tabs.length - 1)] ?? null) : dock.active;
       return { open: tabs.length > 0 && dock.open, tabs, active };
     });
+    if (closed) getSurface(id)?.onClose?.();
   },
   moveTab(scope: string, id: string, to: number) {
     change(scope, (dock) => {
@@ -151,7 +191,11 @@ export const workspace = {
     change(scope, (dock) => (dock.open ? null : { ...dock, open: true }));
   },
   reset() {
+    const previousTabs = new Set(
+      Object.values(store.getState().docks).flatMap((dock) => dock.tabs),
+    );
     store.setState({ docks: {}, visited: [] });
+    for (const id of previousTabs) getSurface(id)?.onClose?.();
   },
 };
 

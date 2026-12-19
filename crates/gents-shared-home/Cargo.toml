@@ -40,7 +40,6 @@ commonware-codec = { workspace = true, optional = true }
 crypto.workspace = true
 defra-node = { workspace = true, optional = true }
 edge.workspace = true
-ed25519-dalek = "3"
 futures = "0.3"
 gents-protocol.workspace = true
 gents-store = { path = "../gents-store", default-features = false }

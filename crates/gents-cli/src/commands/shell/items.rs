@@ -501,7 +501,13 @@ pub(super) fn transcript(
                     ));
                 }
                 if shown.has_visible_body() {
-                    lines.push(shown_line(body, Tone::Reply, id));
+                    let request = request
+                        .and_then(|doc| requests.get(doc))
+                        .map(|row| row.request_id.clone());
+                    lines.push(ChatLine {
+                        request,
+                        ..shown_line(body, Tone::Reply, id)
+                    });
                 }
                 for block in &row.message.blocks {
                     let MessageBlock::ToolCall {
@@ -842,7 +848,12 @@ fn notice(metadata: &CompletionMetadata, subject: &str, id: &str) -> Vec<ChatLin
 }
 
 /// The running turn's reasoning and reply, under the sequence its message will take.
-pub(super) fn live(next: u32, reasoning: &str, reply: &str) -> Vec<ChatLine> {
+pub(super) fn live(
+    next: u32,
+    reasoning: &str,
+    reply: &str,
+    request: Option<&str>,
+) -> Vec<ChatLine> {
     let id = format!("m{next}");
     let lines = [
         (clean(reasoning), Tone::Label, format!("{id}/reasoning")),
@@ -850,7 +861,10 @@ pub(super) fn live(next: u32, reasoning: &str, reply: &str) -> Vec<ChatLine> {
     ];
     let lines = lines.into_iter().filter(|(text, ..)| !text.is_empty());
     lines
-        .map(|(text, tone, id)| shown_line(text, tone, id))
+        .map(|(text, tone, id)| ChatLine {
+            request: request.map(str::to_string),
+            ..shown_line(text, tone, id)
+        })
         .collect()
 }
 
@@ -2087,12 +2101,34 @@ mod tests {
     #[test]
     fn a_running_turn_shows_under_the_sequence_its_message_takes() {
         assert_eq!(
-            live(4, "weighing\r it", "Hel\u{1b}[1mlo"),
+            live(4, "weighing\r it", "Hel\u{1b}[1mlo", None),
             [
                 line("weighing it", Tone::Label, "m4/reasoning"),
                 line("Hello", Tone::Reply, "m4"),
             ]
         );
-        assert_eq!(live(4, "", "Hel"), [line("Hel", Tone::Reply, "m4")]);
+        assert_eq!(live(4, "", "Hel", None), [line("Hel", Tone::Reply, "m4")]);
+        let tagged = live(4, "", "Hel", Some("r1"));
+        assert_eq!(
+            tagged,
+            [ChatLine {
+                request: Some("r1".to_string()),
+                ..line("Hel", Tone::Reply, "m4")
+            }]
+        );
+    }
+
+    #[test]
+    fn an_assistant_reply_row_carries_its_request() {
+        let mut page = Page::default();
+        page.claimed("2026-11-26T12:00:00Z", None);
+        page.text(0, MessageRole::Assistant, "hi");
+        let read = page.read(&[], &Edits::new());
+        let reply = read
+            .lines
+            .iter()
+            .find(|line| line.tone == Tone::Reply)
+            .expect("the reply line");
+        assert_eq!(reply.request.as_deref(), Some("r1"));
     }
 }

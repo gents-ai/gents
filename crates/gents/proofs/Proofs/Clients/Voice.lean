@@ -185,6 +185,8 @@ inductive Event where
   | resume
   /-- The answer was not about the offer: it is a new user turn. -/
   | newTurn
+  /-- A typed turn was already submitted for this conversation. -/
+  | typedTurn
   deriving DecidableEq, Repr
 
 /-- What the engine does. -/
@@ -225,7 +227,9 @@ Speech over an approval question answers it and leaves the waiting turn
 running. A chunk that reaches its bound is offered and its rest kept, so a long
 reply never traps the user in it; the answer is read by `answered`, a yes
 resuming the kept sentences without a new turn and anything else sending a new
-one. An event a phase does not expect leaves it unchanged. -/
+one. A typed turn was already sent when it arrives, so it is never sent again;
+it hushes and stops whatever the conversation was doing and follows its reply.
+An event a phase does not expect leaves it unchanged. -/
 def step : Phase → Event → Transition
   | .listening, .speech => ⟨.hearing, []⟩
   | .hearing, .words => ⟨.thinking, [.send]⟩
@@ -258,22 +262,32 @@ def step : Phase → Event → Transition
   | .interjecting, .words => ⟨.thinking, [.hush, .interrupt, .send]⟩
   | .interjecting, .noise => ⟨.thinking, [.release]⟩
   | .interjecting, .sentence => ⟨.interjecting, [.hold]⟩
+  | .listening, .typedTurn => ⟨.thinking, []⟩
+  | .hearing, .typedTurn => ⟨.thinking, []⟩
+  | .thinking, .typedTurn => ⟨.thinking, [.hush, .interrupt]⟩
+  | .speaking, .typedTurn => ⟨.thinking, [.hush, .interrupt]⟩
+  | .asking, .typedTurn => ⟨.thinking, [.hush, .interrupt]⟩
+  | .answering, .typedTurn => ⟨.thinking, [.hush, .interrupt]⟩
+  | .interjecting, .typedTurn => ⟨.thinking, [.hush, .interrupt]⟩
   | phase, _ => ⟨phase, []⟩
 
 theorem speech_over_a_reply_pauses_it :
     step .speaking .speech = ⟨.interjecting, [.pause]⟩ := rfl
 
-/-- Over an interjection only the user's heard words drop the reply; a sound
-that turns out to be noise never does. -/
-theorem only_words_hush_an_interjection (event : Event)
-    (h : .hush ∈ (step .interjecting event).actions) : event = .words := by
+/-- Over an interjection only the user's heard words or a typed turn drop the
+reply; a sound that turns out to be noise never does. -/
+theorem only_words_or_a_typed_turn_hush_an_interjection (event : Event)
+    (h : .hush ∈ (step .interjecting event).actions) :
+    event = .words ∨ event = .typedTurn := by
   cases event <;> simp_all [step]
 
 theorem noise_resumes_the_reply : step .interjecting .noise = ⟨.thinking, [.release]⟩ := rfl
 
-theorem only_words_stop_the_turn (phase : Phase) (event : Event)
+theorem only_words_or_a_typed_turn_stop_the_turn (phase : Phase) (event : Event)
     (h : .interrupt ∈ (step phase event).actions) :
-    (phase = .interjecting ∧ event = .words) ∨ (phase = .answering ∧ event = .newTurn) := by
+    (phase = .interjecting ∧ event = .words)
+      ∨ (phase = .answering ∧ event = .newTurn)
+      ∨ event = .typedTurn := by
   cases phase <;> cases event <;> simp_all [step]
 
 /-- A yes or a no answers the approval without stopping the turn that waits on
@@ -330,6 +344,17 @@ theorem nothing_is_said_while_the_user_speaks (event : Event) (phase : Phase)
     (h : phase = .hearing ∨ phase = .interjecting) :
     .say ∉ (step phase event).actions := by
   rcases h with rfl | rfl <;> cases event <;> simp [step]
+
+/-- A typed turn was submitted before the conversation followed it, so its
+arrival never sends it again. -/
+theorem a_typed_turn_is_already_sent (phase : Phase) :
+    .send ∉ (step phase .typedTurn).actions := by
+  cases phase <;> simp [step]
+
+/-- A typed turn while a reply plays drops the spoken reply and stops the
+turn that produced it. -/
+theorem a_typed_turn_supersedes_the_reply :
+    step .speaking .typedTurn = ⟨.thinking, [.hush, .interrupt]⟩ := rfl
 
 /-- The kept rest is said once the user asks for it, and never before. -/
 theorem the_kept_rest_is_said_only_when_asked :

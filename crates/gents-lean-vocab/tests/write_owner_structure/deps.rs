@@ -663,11 +663,21 @@ fn desktop_thin_client_violations(workspace: &Workspace) -> Vec<String> {
 fn desktop_transitive_tree_violations(tree_output: &str) -> Vec<String> {
     let mut seen = BTreeSet::new();
     let mut violations = Vec::new();
-    for line in tree_output.lines() {
+    let mut parents = Vec::new();
+    for row in tree_output.lines() {
+        let line = row.trim_start_matches(|c: char| c.is_ascii_digit());
+        let depth = row[..row.len() - line.len()].parse::<usize>().unwrap_or(0);
+        parents.truncate(depth);
         let Some(name) = line.split_whitespace().next() else {
             continue;
         };
-        if DESKTOP_TRANSITIVE_BANNED_CRATES.contains(&name) && seen.insert(name.to_owned()) {
+        // DefraDB's native database links the CAR backup codec unconditionally.
+        let car_codec = name == "zstd" && parents.ends_with(&["db", "car"]);
+        parents.push(name);
+        if !car_codec
+            && DESKTOP_TRANSITIVE_BANNED_CRATES.contains(&name)
+            && seen.insert(name.to_owned())
+        {
             violations.push(format!(
                 "banned transitive normal dependency reached by gents-desktop-tauri: {line}"
             ));
@@ -693,7 +703,7 @@ fn desktop_normal_cargo_tree(root: &std::path::Path) -> String {
             "--target",
             "all",
             "--prefix",
-            "none",
+            "depth",
             "--format",
             "{p}",
         ])
@@ -710,6 +720,14 @@ fn desktop_normal_cargo_tree(root: &std::path::Path) -> String {
 }
 
 #[test]
+fn only_the_database_archive_codec_may_pull_in_zstd() {
+    let tree = "0gents-desktop-tauri v1\n1db v1\n2car v1\n3zstd v1";
+    assert!(desktop_transitive_tree_violations(tree).is_empty());
+    let leak = format!("{tree}\n1service v1\n2zstd v1 (*)");
+    assert_eq!(desktop_transitive_tree_violations(&leak).len(), 1);
+}
+
+#[test]
 fn desktop_thin_client_excludes_runtime_crates() {
     let root = repo_root();
     let workspace = Workspace::load(&root);
@@ -717,7 +735,7 @@ fn desktop_thin_client_excludes_runtime_crates() {
     let tree = desktop_normal_cargo_tree(&root);
     assert!(
         tree.lines()
-            .any(|line| line.starts_with("gents-desktop-tauri ")),
+            .any(|line| line.starts_with("0gents-desktop-tauri ")),
         "expected gents-desktop-tauri in cargo tree output"
     );
     violations.extend(desktop_transitive_tree_violations(&tree));

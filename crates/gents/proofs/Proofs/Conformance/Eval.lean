@@ -238,13 +238,30 @@ def seedSchemaIncompatible : Family Bool OutcomeKind where
   inputs := [false, true]
   model := seedSchemaIncompatibleOutcome
 
+deriving instance ToJson for EvalRunLaunchSlotDecision
+
+structure EvalRunLaunchSlotInput where
+  activeRuns : Nat
+  maxActiveRuns : Nat
+  alreadyHeld : Bool
+  deriving ToJson
+
+@[conformance_family]
+def evalRunLaunchSlot : Family EvalRunLaunchSlotInput EvalRunLaunchSlotDecision where
+  inputs := [0, 1, 2, 4, 5].flatMap fun activeRuns =>
+    [0, 1, 4].flatMap fun maxActiveRuns =>
+      [false, true].map fun alreadyHeld =>
+        { activeRuns, maxActiveRuns, alreadyHeld }
+  model := fun i => evalRunLaunchSlotDecision i.activeRuns i.maxActiveRuns i.alreadyHeld
+
 end Conformance.Eval
 
 namespace Eval
 
 deriving instance Lean.ToJson for TargetAgentAvailability, QuiescenceRequestState,
-  TrialTerminationAction, BreakerDelta
+  TrialTerminationAction, BreakerDelta, NodeOauthFreezeDecision, EvalHostActionDecision
 
 attribute [conformance_function] requestBlocksQuiescence trialTerminationAction breakerDelta
+  nodeOauthFreezeDecision evalHostActionDecision
 
 end Eval

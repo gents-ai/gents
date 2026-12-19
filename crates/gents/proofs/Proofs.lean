@@ -77,6 +77,7 @@ import Proofs.Session.Compaction
 import Proofs.Session.PromptAssembly
 import Proofs.Shared.RenderedCapture
 import Proofs.Session.DurableLineage
+import Proofs.Session.SourceFieldFill
 import Proofs.Session.Operations
 import Proofs.Clients.QueuedSteering
 import Proofs.Clients.SessionSnapshot

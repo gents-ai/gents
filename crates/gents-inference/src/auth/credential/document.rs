@@ -321,7 +321,7 @@ fn parse_optional_datetime(value: Option<String>, field: &str) -> Result<Option<
         .transpose()
 }
 
-const REFRESH_FIELDS: &[&str] = &[
+pub(super) const REFRESH_FIELDS: &[&str] = &[
     "access_token",
     "refresh_token",
     "id_token",

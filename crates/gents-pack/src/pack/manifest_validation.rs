@@ -4,6 +4,11 @@ use std::collections::BTreeSet;
 use super::{asset_path, PackManifest};
 use gents_documents::pack_spec::is_valid_pack_name;
 
+pub fn is_valid_pack_version(version: &str) -> bool {
+    gents_documents::pack_spec::is_valid_index_version(version)
+        && semver::Version::parse(version).is_ok()
+}
+
 pub fn validate_manifest(name: &str, manifest: &PackManifest) -> Result<()> {
     anyhow::ensure!(
         manifest.manifest_version == 1 && manifest.name == name,

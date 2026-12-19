@@ -1395,3 +1395,609 @@ fn a_definitions_core_packs_need_a_subject_that_can_install_them() {
     validate_core_pack_installer(&definition, "base", "engineer", &load(&ungranted).authored)
         .unwrap();
 }
+
+#[test]
+fn node_oauth_freeze_decision_matches_lean_model() {
+    gents_lean_vocab::families::eval_node_oauth_freeze_decision::replay::<
+        documents::NodeOauthFreezeDecision,
+    >(|input| {
+        documents::node_oauth_freeze_decision(
+            input.uses_node_oauth,
+            input.allow_node_oauth,
+            input.has_oauth_provider,
+            input.allows_host_bash,
+            input.containerized,
+            input.has_matching_credentials,
+        )
+    });
+}
+
+fn oauth_credential_fixture(
+    node_did: &str,
+    provider: &str,
+    credential_id: &str,
+    account_ref: Option<&str>,
+    access_token: &str,
+    refresh_token: &str,
+    enabled: bool,
+) -> gents_inference::auth::credential::OAuthCredential {
+    gents_inference::auth::credential::OAuthCredential {
+        doc_id: None,
+        credential_id: credential_id.to_owned(),
+        node_did: node_did.to_owned(),
+        provider: provider.to_owned(),
+        access_token: access_token.to_owned(),
+        refresh_token: refresh_token.to_owned(),
+        id_token: None,
+        account_id: Some("acct-fixture-1".to_owned()),
+        chatgpt_plan_type: None,
+        is_fedramp: false,
+        access_token_expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+        last_refresh: None,
+        enabled,
+        account_ref: account_ref.map(str::to_owned),
+        connected_at: Some(chrono::Utc::now()),
+        provider_account_key: account_ref.map(|r| format!("key-{r}")),
+        label: account_ref.map(|r| format!("Label {r}")),
+    }
+}
+
+#[nuclei::test]
+async fn freeze_allows_node_oauth_and_pool_only_when_opted_in_and_credentials_exist() {
+    use gents_inference::auth::claude::CLAUDE_OAUTH_PROVIDER;
+    use gents_inference::auth::credential::{upsert_oauth_credential_on, OAuthBrokerClient};
+    use gents_inference::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER;
+
+    const ACCESS_CLAUDE_A: &str = "sentinel-claude-access-a-9911";
+    const REFRESH_CLAUDE_A: &str = "sentinel-claude-refresh-a-9911";
+    const ACCESS_CLAUDE_B: &str = "sentinel-claude-access-b-9922";
+    const REFRESH_CLAUDE_B: &str = "sentinel-claude-refresh-b-9922";
+    const ACCESS_CODEX: &str = "sentinel-codex-access-9933";
+    const REFRESH_CODEX: &str = "sentinel-codex-refresh-9933";
+
+    let launching = Launching::new().await;
+    launching
+        .install(vec![
+            (
+                Collection::InferenceBackend,
+                backend(
+                    launching.owner(),
+                    "claude-single",
+                    "ClaudeCliSubscription",
+                    json!({"kind": "node_oauth"}),
+                ),
+            ),
+            (
+                Collection::InferenceBackend,
+                backend(
+                    launching.owner(),
+                    "claude-pinned",
+                    "ClaudeCliSubscription",
+                    json!({"kind": "node_oauth", "account_ref": "work"}),
+                ),
+            ),
+            (
+                Collection::InferenceBackend,
+                backend(
+                    launching.owner(),
+                    "claude-pool",
+                    "ClaudeCliSubscription",
+                    json!({"kind": "node_oauth_pool", "allow_overage": false}),
+                ),
+            ),
+            (
+                Collection::InferenceBackend,
+                backend(
+                    launching.owner(),
+                    "codex-single",
+                    "ChatGptCodex",
+                    json!({"kind": "node_oauth"}),
+                ),
+            ),
+            (
+                Collection::InferenceProfile,
+                profile(launching.owner(), "p-claude", "claude-single", None),
+            ),
+            (
+                Collection::InferenceProfile,
+                profile(launching.owner(), "p-claude-work", "claude-pinned", None),
+            ),
+            (
+                Collection::InferenceProfile,
+                profile(launching.owner(), "p-claude-pool", "claude-pool", None),
+            ),
+            (
+                Collection::InferenceProfile,
+                profile(launching.owner(), "p-codex", "codex-single", None),
+            ),
+        ])
+        .await;
+
+    let pack = launching.pack("pack", "Off");
+
+    for (run_id, profile_id) in [
+        ("refuse-pool", "p-claude-pool"),
+        ("refuse-codex", "p-codex"),
+    ] {
+        let mut request = launching.request(run_id, &pack);
+        request.cells[0].inference_profile_id = profile_id.into();
+        let error = freeze(&launching.access, &request, Isolation::Embedded)
+            .await
+            .unwrap_err();
+        assert!(refusal(&error).contains("node_oauth"), "{error:#}");
+        assert!(!launching.runs_dir().join(run_id).exists());
+    }
+
+    let disabled = oauth_credential_fixture(
+        launching.owner(),
+        CLAUDE_OAUTH_PROVIDER,
+        &format!("{CLAUDE_OAUTH_PROVIDER}:disabled"),
+        Some("work"),
+        "disabled-access",
+        "disabled-refresh",
+        false,
+    );
+    upsert_oauth_credential_on(&launching.access, &disabled)
+        .await
+        .unwrap();
+    for (run_id, profile_id) in [
+        ("missing-claude", "p-claude"),
+        ("missing-pinned", "p-claude-work"),
+        ("missing-pool", "p-claude-pool"),
+        ("missing-codex", "p-codex"),
+    ] {
+        let mut request = launching.request(run_id, &pack);
+        request.cells[0].inference_profile_id = profile_id.into();
+        let error = freeze_with_archives(
+            &launching.access,
+            &request,
+            FreezeEnv {
+                isolation: Isolation::Embedded,
+                archives: gents_core_packs::archives(),
+                allow_node_oauth: true,
+                containerized: false,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            refusal(&error).contains("requires an enabled OAuthCredential"),
+            "{profile_id}: {error:#}"
+        );
+        assert!(!launching.runs_dir().join(run_id).exists());
+    }
+
+    let claude_a = oauth_credential_fixture(
+        launching.owner(),
+        CLAUDE_OAUTH_PROVIDER,
+        &format!("{CLAUDE_OAUTH_PROVIDER}:work"),
+        Some("work"),
+        ACCESS_CLAUDE_A,
+        REFRESH_CLAUDE_A,
+        true,
+    );
+    let claude_b = oauth_credential_fixture(
+        launching.owner(),
+        CLAUDE_OAUTH_PROVIDER,
+        &format!("{CLAUDE_OAUTH_PROVIDER}:personal"),
+        Some("personal"),
+        ACCESS_CLAUDE_B,
+        REFRESH_CLAUDE_B,
+        true,
+    );
+    let codex = oauth_credential_fixture(
+        launching.owner(),
+        CHATGPT_CODEX_PROVIDER,
+        &format!("{CHATGPT_CODEX_PROVIDER}:{}", launching.owner()),
+        None,
+        ACCESS_CODEX,
+        REFRESH_CODEX,
+        true,
+    );
+    for cred in [&claude_a, &claude_b, &codex] {
+        upsert_oauth_credential_on(&launching.access, cred)
+            .await
+            .unwrap();
+    }
+
+    let bash_pack = launching.pack("pack-bash", "Unrestricted");
+    let mut bash_oauth_req = launching.request("refuse-oauth-host-bash", &bash_pack);
+    bash_oauth_req.cells[0].inference_profile_id = "p-codex".into();
+    let bash_error = freeze_with_archives(
+        &launching.access,
+        &bash_oauth_req,
+        FreezeEnv {
+            isolation: Isolation::Process,
+            archives: gents_core_packs::archives(),
+            allow_node_oauth: true,
+            containerized: false,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(refusal(&bash_error).contains("host bash"), "{bash_error:#}");
+    assert!(!launching.runs_dir().join("refuse-oauth-host-bash").exists());
+
+    let mut mixed_req = launching.request("refuse-mixed-host-bash-and-oauth", &bash_pack);
+    mixed_req.cells.push(CellRequest {
+        cell_id: "oauth-cell".into(),
+        label: String::new(),
+        source: CellSource::Directory(pack.clone()),
+        agent_slot: "monitor".into(),
+        inference_profile_id: "p-codex".into(),
+    });
+    let mixed_error = freeze_with_archives(
+        &launching.access,
+        &mixed_req,
+        FreezeEnv {
+            isolation: Isolation::Process,
+            archives: gents_core_packs::archives(),
+            allow_node_oauth: true,
+            containerized: false,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refusal(&mixed_error).contains("host bash"),
+        "mixing a host-bash cell with a node_oauth cell must be refused: {mixed_error:#}"
+    );
+    assert!(!launching
+        .runs_dir()
+        .join("refuse-mixed-host-bash-and-oauth")
+        .exists());
+
+    let mut container_req = launching.request("refuse-oauth-container", &pack);
+    container_req.cells[0].inference_profile_id = "p-codex".into();
+    let container_error = freeze_with_archives(
+        &launching.access,
+        &container_req,
+        FreezeEnv {
+            isolation: Isolation::Process,
+            archives: gents_core_packs::archives(),
+            allow_node_oauth: true,
+            containerized: true,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refusal(&container_error).contains("containerized"),
+        "{container_error:#}"
+    );
+    assert!(!launching.runs_dir().join("refuse-oauth-container").exists());
+
+    let frozen_bash_only = freeze_with_archives(
+        &launching.access,
+        &launching.request("batch-bash-only", &bash_pack),
+        FreezeEnv {
+            isolation: Isolation::Process,
+            archives: gents_core_packs::archives(),
+            allow_node_oauth: true,
+            containerized: false,
+        },
+    )
+    .await
+    .unwrap();
+    let ro_bash_pack = launching.pack("pack-bash-ro", "ReadOnly");
+    let frozen_ro_bash = freeze_with_archives(
+        &launching.access,
+        &launching.request("batch-bash-ro", &ro_bash_pack),
+        FreezeEnv {
+            isolation: Isolation::Process,
+            archives: gents_core_packs::archives(),
+            allow_node_oauth: true,
+            containerized: false,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        frozen_ro_bash.allows_host_bash(),
+        "ReadOnly host bash must set allows_host_bash on FrozenRun"
+    );
+
+    let embedded_oauth_env = FreezeEnv {
+        isolation: Isolation::Embedded,
+        archives: gents_core_packs::archives(),
+        allow_node_oauth: true,
+        containerized: false,
+    };
+    let mut pinned_req = launching.request("allow-claude-work", &pack);
+    pinned_req.cells[0].inference_profile_id = "p-claude-work".into();
+    let frozen_pinned = freeze_with_archives(&launching.access, &pinned_req, embedded_oauth_env)
+        .await
+        .unwrap();
+    assert!(frozen_pinned.uses_node_oauth());
+    assert_eq!(
+        frozen_pinned.cells[0]
+            .node_oauth
+            .as_ref()
+            .unwrap()
+            .account_count,
+        1
+    );
+    for host_bash_run in [frozen_bash_only, frozen_ro_bash] {
+        let batch_mixed_err =
+            check_batch_node_oauth_isolation(&[host_bash_run, frozen_pinned.clone()]).unwrap_err();
+        assert!(
+            refusal(&batch_mixed_err).contains("host-bash"),
+            "{batch_mixed_err:#}"
+        );
+    }
+
+    let mut pool_req = launching.request("allow-claude-pool", &pack);
+    pool_req.cells[0].inference_profile_id = "p-claude-pool".into();
+    let frozen_pool = freeze_with_archives(&launching.access, &pool_req, embedded_oauth_env)
+        .await
+        .unwrap();
+    assert_eq!(
+        frozen_pool.cells[0]
+            .node_oauth
+            .as_ref()
+            .unwrap()
+            .account_count,
+        2
+    );
+
+    let mut codex_req = launching.request("allow-codex", &pack);
+    codex_req.cells[0].inference_profile_id = "p-codex".into();
+    let frozen_codex = freeze_with_archives(&launching.access, &codex_req, embedded_oauth_env)
+        .await
+        .unwrap();
+    assert_eq!(
+        frozen_codex.cells[0]
+            .node_oauth
+            .as_ref()
+            .unwrap()
+            .account_count,
+        1
+    );
+
+    let secrets = [
+        ACCESS_CLAUDE_A,
+        REFRESH_CLAUDE_A,
+        ACCESS_CLAUDE_B,
+        REFRESH_CLAUDE_B,
+        ACCESS_CODEX,
+        REFRESH_CODEX,
+    ];
+    for frozen in [&frozen_pinned, &frozen_pool, &frozen_codex] {
+        let div_path = frozen.run_dir.join("divergences.json");
+        let div_text = std::fs::read_to_string(&div_path).unwrap();
+        let divergences: Vec<Divergence> = serde_json::from_str(&div_text).unwrap();
+        assert!(
+            divergences.iter().any(|d| d.kind == "node_oauth"),
+            "expected node_oauth divergence in {divergences:#?}"
+        );
+        let serialized = serde_json::to_string(&frozen.cells[0].inference).unwrap();
+        let debugged = format!("{:?}", frozen.cells[0].inference);
+        for secret in secrets {
+            assert!(!serialized.contains(secret), "secret leaked in JSON");
+            assert!(!debugged.contains(secret), "secret leaked in Debug");
+            assert!(!div_text.contains(secret), "secret leaked in divergences");
+        }
+        for entry in std::fs::read_dir(&frozen.run_dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_file() {
+                let contents = std::fs::read_to_string(&path).unwrap();
+                for secret in secrets {
+                    assert!(
+                        !contents.contains(secret),
+                        "secret leaked in {}",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+    let pool_div_text =
+        std::fs::read_to_string(frozen_pool.run_dir.join("divergences.json")).unwrap();
+    assert!(
+        pool_div_text.contains("2 enabled accounts"),
+        "pool divergence must record enabled account count: {pool_div_text}"
+    );
+
+    let denied_thaw = thaw(
+        &launching.access,
+        launching.owner(),
+        "allow-claude-pool",
+        &launching.runs_dir(),
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refusal(&denied_thaw).contains("node_oauth"),
+        "{denied_thaw:#}"
+    );
+
+    std::fs::remove_file(frozen_pool.run_dir.join("divergences.json")).unwrap();
+    let allowed_thaw = thaw_with_archives(
+        &launching.access,
+        launching.owner(),
+        "allow-claude-pool",
+        &launching.runs_dir(),
+        embedded_oauth_env,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        allowed_thaw.cells[0]
+            .node_oauth
+            .as_ref()
+            .unwrap()
+            .account_count,
+        2
+    );
+    let thawed_divs: Vec<Divergence> = serde_json::from_str(
+        &std::fs::read_to_string(allowed_thaw.run_dir.join("divergences.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        thawed_divs
+            .iter()
+            .filter(|d| d.kind == "node_oauth")
+            .count(),
+        1,
+        "thawing must restore exactly one node_oauth divergence: {thawed_divs:#?}"
+    );
+
+    assert!(
+        matches!(
+            OAuthBrokerClient::new("http://localhost:9999".into(), "token".into()),
+            Err(gents_inference::auth::credential::OAuthBrokerError::InvalidConfig(_))
+        ),
+        "OAuthBrokerClient must reject non-IP hostnames such as localhost"
+    );
+
+    let mut broker = crate::runner::oauth_broker::OAuthBrokerServer::start(
+        launching.access.clone(),
+        launching.owner().to_owned(),
+    )
+    .await
+    .unwrap();
+    let pinned_allowance = frozen_pinned.cells[0]
+        .node_oauth
+        .as_ref()
+        .unwrap()
+        .broker_allowance()
+        .unwrap();
+    let pool_allowance = frozen_pool.cells[0]
+        .node_oauth
+        .as_ref()
+        .unwrap()
+        .broker_allowance()
+        .unwrap();
+    let scoped_path = broker
+        .issue_scoped_config(vec![pinned_allowance.clone()])
+        .unwrap();
+    let scoped_client = OAuthBrokerClient::from_file(&scoped_path).unwrap();
+    let pinned_account = scoped_client
+        .resolve_account(
+            CLAUDE_OAUTH_PROVIDER,
+            "https://api.anthropic.com",
+            Some("work"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pinned_account.access_token, ACCESS_CLAUDE_A);
+    assert!(
+        matches!(
+            scoped_client
+                .resolve_account(
+                    CHATGPT_CODEX_PROVIDER,
+                    "https://chatgpt.com/backend-api/codex",
+                    None,
+                )
+                .await,
+            Err(
+                gents_inference::auth::credential::OAuthBrokerError::Rejected {
+                    kind: gents_inference::auth::credential::BrokerErrorKind::Forbidden,
+                    ..
+                }
+            )
+        ),
+        "broker must refuse credentials outside frozen run allowances"
+    );
+    assert!(
+        matches!(
+            scoped_client
+                .resolve_account(CLAUDE_OAUTH_PROVIDER, "https://evil.example", Some("work"))
+                .await,
+            Err(
+                gents_inference::auth::credential::OAuthBrokerError::Rejected {
+                    kind: gents_inference::auth::credential::BrokerErrorKind::Forbidden,
+                    ..
+                }
+            )
+        ),
+        "broker must refuse requests targeting an unfrozen backend endpoint"
+    );
+    assert!(
+        matches!(
+            scoped_client
+                .resolve_pool(CLAUDE_OAUTH_PROVIDER, "https://api.anthropic.com")
+                .await,
+            Err(
+                gents_inference::auth::credential::OAuthBrokerError::Rejected {
+                    kind: gents_inference::auth::credential::BrokerErrorKind::Forbidden,
+                    ..
+                }
+            )
+        ),
+        "broker must refuse pool resolution when only a single account was frozen"
+    );
+
+    let config_path = broker.issue_scoped_config(vec![pool_allowance]).unwrap();
+    assert_ne!(
+        scoped_path, config_path,
+        "distinct frozen allowances must receive distinct scoped broker configs"
+    );
+    let config_text = std::fs::read_to_string(&config_path).unwrap();
+    for secret in secrets {
+        assert!(
+            !config_text.contains(secret),
+            "broker config file must never contain OAuth tokens"
+        );
+    }
+    let client = OAuthBrokerClient::from_file(&config_path).unwrap();
+    let pool_accounts = client
+        .resolve_pool(CLAUDE_OAUTH_PROVIDER, "https://api.anthropic.com")
+        .await
+        .unwrap();
+    assert_eq!(pool_accounts.len(), 2);
+    let pool_wire = serde_json::to_string(&pool_accounts).unwrap();
+    for refresh in [REFRESH_CLAUDE_A, REFRESH_CLAUDE_B, REFRESH_CODEX] {
+        assert!(
+            !pool_wire.contains(refresh),
+            "broker wire response must never expose refresh tokens"
+        );
+    }
+    let pinned_account = client
+        .resolve_account(
+            CLAUDE_OAUTH_PROVIDER,
+            "https://api.anthropic.com",
+            Some("work"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pinned_account.access_token, ACCESS_CLAUDE_A);
+
+    let parsed_cfg: gents_inference::auth::credential::BrokerConfigFile =
+        serde_json::from_str(&config_text).unwrap();
+    let bad_client = OAuthBrokerClient::new(parsed_cfg.url, "wrong-token".into()).unwrap();
+    assert!(matches!(
+        bad_client
+            .resolve_pool(CLAUDE_OAUTH_PROVIDER, "https://api.anthropic.com")
+            .await,
+        Err(gents_inference::auth::credential::OAuthBrokerError::Unauthorized { .. })
+    ));
+
+    let trial_home = gents_documents::test_support::SignedHome::start(
+        "brokered-claude-pool",
+        gents_store::node_extension::Extensions::none(),
+    )
+    .await;
+    gents_inference::auth::credential::attach_node_oauth_broker(
+        &trial_home.node,
+        Some(client.clone()),
+    );
+    let pool_client = gents_inference::clients::claude_subscription::ClaudeSubscriptionClient::build_pool(
+        std::sync::Arc::default(),
+        trial_home.node.clone(),
+        trial_home.node_identity.did(),
+        false,
+    )
+    .await
+    .expect("brokered Claude pool client must build on a trial node with zero local OAuthCredential rows");
+    assert_eq!(pool_client.account_count(), 2);
+    drop(pool_client);
+    trial_home.node.shutdown().await.unwrap();
+
+    broker.shutdown().await;
+    assert!(
+        !config_path.exists(),
+        "shutting down OAuthBrokerServer must delete its ephemeral config file"
+    );
+}

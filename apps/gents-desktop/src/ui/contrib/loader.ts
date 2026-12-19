@@ -101,6 +101,7 @@ export async function loadRuntimeUxPlugin(
       css: module.css,
       listing: options.listing,
       dataNodeDid: options.dataNodeDid,
+      capabilities: options.capabilities,
       declared: options.declared,
       scope: options.scope,
     });

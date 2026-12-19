@@ -39,21 +39,29 @@ const MAX_DORMANT_GROUP_TIMERS: usize = 4096;
 /// unset and the fire proceeds; the consuming tool decides whether it can run
 /// without that value.
 fn captured_source_field(doc: &serde_json::Value, field: &str) -> anyhow::Result<Option<String>> {
-    let canonical = match doc.get(field) {
-        None | Some(serde_json::Value::Null) => return Ok(None),
-        Some(serde_json::Value::String(value)) => value.clone(),
-        Some(serde_json::Value::Number(value))
-            if value.as_i64().is_some() || value.as_u64().is_some() =>
-        {
-            value.to_string()
+    let Some(value) = doc.get(field) else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    if field == "requester_did" {
+        let Some(text) = value.as_str() else {
+            anyhow::bail!("runtime-filled source field `requester_did` must be a non-empty string");
+        };
+        if text.trim().is_empty() {
+            anyhow::bail!("runtime-filled source field `requester_did` must be non-empty");
         }
+        return Ok(Some(text.to_owned()));
+    }
+    let canonical = match value {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Number(number) => number.to_string(),
+        serde_json::Value::Bool(flag) => flag.to_string(),
         _ => anyhow::bail!(
-            "runtime-filled source field `{field}` must be a string or integral number"
+            "runtime-filled source field `{field}` must be a string, number, or boolean"
         ),
     };
-    if field == "requester_did" && canonical.trim().is_empty() {
-        anyhow::bail!("runtime-filled source field `requester_did` must be non-empty");
-    }
     Ok(Some(canonical))
 }
 
@@ -2573,34 +2581,67 @@ impl EventSource {
 }
 
 #[cfg(test)]
-mod mailbox_owner_capture_tests {
+mod source_field_capture_tests {
     use super::captured_source_field;
 
     #[test]
-    fn absent_or_null_source_values_leave_the_fill_unset() {
-        let doc = serde_json::json!({"run_id": "run-1", "handoff_id": null});
-        assert_eq!(captured_source_field(&doc, "requester_did").unwrap(), None);
-        let null_owner = serde_json::json!({"requester_did": null});
-        assert_eq!(
-            captured_source_field(&null_owner, "requester_did").unwrap(),
-            None
-        );
-        assert_eq!(captured_source_field(&doc, "handoff_id").unwrap(), None);
-        assert_eq!(captured_source_field(&doc, "route").unwrap(), None);
-        assert_eq!(
-            captured_source_field(&doc, "run_id").unwrap().as_deref(),
-            Some("run-1")
-        );
+    fn captured_source_field_follows_the_source_field_capture_model() {
+        use gents_lean_vocab::families::triggers_source_field_capture_capture as wire;
+
+        wire::replay(|input: &wire::Input<String, String>| {
+            let field = match input.role.as_str() {
+                "general" => "ambient",
+                "requester_did" => "requester_did",
+                other => panic!("unknown field role {other}"),
+            };
+            let doc = match input.kind.as_str() {
+                "absent" => serde_json::json!({}),
+                "null" => serde_json::json!({ field: null }),
+                "text" => serde_json::json!({ field: "did:test:owner" }),
+                "blank_text" => serde_json::json!({ field: "   " }),
+                "integer" => serde_json::json!({ field: 42 }),
+                "finite_float" => serde_json::json!({ field: 12.5 }),
+                "boolean" => serde_json::json!({ field: true }),
+                "array" => serde_json::json!({ field: [12.5] }),
+                "object" => serde_json::json!({ field: {"celsius": 12.5} }),
+                other => panic!("unknown value kind {other}"),
+            };
+            match captured_source_field(&doc, field) {
+                Ok(None) => "unset".to_owned(),
+                Ok(Some(_)) => "captured".to_owned(),
+                Err(_) => "refused".to_owned(),
+            }
+        });
     }
 
     #[test]
-    fn malformed_present_owner_is_rejected() {
-        let doc = serde_json::json!({"requester_did": ["did:test:owner"]});
-        assert!(captured_source_field(&doc, "requester_did").is_err());
-        let blank = serde_json::json!({"requester_did": "   "});
-        assert!(captured_source_field(&blank, "requester_did").is_err());
-        let malformed = serde_json::json!({"handoff_id": 1.5});
-        assert!(captured_source_field(&malformed, "handoff_id").is_err());
+    fn scalar_source_fields_format_deterministically() {
+        assert!(serde_json::Number::from_f64(f64::NAN).is_none());
+        assert!(serde_json::Number::from_f64(f64::INFINITY).is_none());
+        assert!(serde_json::Number::from_f64(f64::NEG_INFINITY).is_none());
+        let max_u64 = u64::MAX.to_string();
+        let cases: &[(&str, serde_json::Value, &str)] = &[
+            ("packet_id", serde_json::json!("pkt-1"), "pkt-1"),
+            ("ambient", serde_json::json!(12.5), "12.5"),
+            ("delta", serde_json::json!(-4.25), "-4.25"),
+            ("zero_float", serde_json::json!(0.0), "0.0"),
+            ("neg_zero_float", serde_json::json!(-0.0), "-0.0"),
+            ("small_float", serde_json::json!(1e-7), "1e-7"),
+            ("count", serde_json::json!(42), "42"),
+            ("negative_int", serde_json::json!(-7), "-7"),
+            ("zero_int", serde_json::json!(0), "0"),
+            ("max_u64", serde_json::json!(u64::MAX), max_u64.as_str()),
+            ("calibrated", serde_json::json!(true), "true"),
+            ("archived", serde_json::json!(false), "false"),
+        ];
+        for (field, value, expected) in cases {
+            let doc = serde_json::json!({ *field: value });
+            assert_eq!(
+                captured_source_field(&doc, field).unwrap().as_deref(),
+                Some(*expected),
+                "field {field} ({value})"
+            );
+        }
     }
 }
 

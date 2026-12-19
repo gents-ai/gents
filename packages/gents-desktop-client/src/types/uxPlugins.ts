@@ -17,6 +17,8 @@ export interface UxPluginListing {
   description?: string | null;
   contributes?: UxDeclaredContributions | null;
   defaultEnabled?: boolean | null;
+  /** host capabilities declared on the page document (e.g. `["eval"]`) */
+  capabilities?: string[] | null;
   /** a page document's content digest: a changed digest triggers reload */
   digest?: string | null;
 }

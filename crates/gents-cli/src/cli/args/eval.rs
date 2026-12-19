@@ -214,6 +214,22 @@ pub(crate) enum EvalCommand {
                       non-zero when anything fails."
     )]
     VerifySuites(EvalVerifySuitesArgs),
+    #[command(
+        name = "package-suites",
+        about = "Package eval suite directories into a self-contained, held-out-free Gents pack"
+    )]
+    PackageSuites(EvalPackageSuitesArgs),
+}
+
+#[derive(clap::Args, Clone, Debug, Default)]
+pub(crate) struct EvalOauthArgs {
+    #[arg(
+        long,
+        env = "GENTS_EVAL_ALLOW_NODE_OAUTH",
+        value_parser = parse_switch,
+        help = "Opt in to spending the launching home's node_oauth / node_oauth_pool subscription credentials via the launcher broker (refused by default)"
+    )]
+    pub(crate) allow_node_oauth: bool,
 }
 
 impl EvalCommand {
@@ -226,8 +242,21 @@ impl EvalCommand {
         }
     }
 
+    fn oauth(&self) -> Option<&EvalOauthArgs> {
+        match self {
+            Self::Run(args) => Some(&args.oauth),
+            Self::Batch(args) => Some(&args.oauth),
+            Self::Resume(args) => Some(&args.oauth),
+            _ => None,
+        }
+    }
+
     pub(crate) fn allows_host_bash(&self) -> bool {
         self.host_bash().is_some_and(|args| args.allow_host_bash)
+    }
+
+    pub(crate) fn allows_node_oauth(&self) -> bool {
+        self.oauth().is_some_and(|args| args.allow_node_oauth)
     }
 
     pub(crate) fn trial_workspace(&self) -> Option<&std::path::Path> {
@@ -280,7 +309,9 @@ impl EvalCommand {
             Self::Watch(args) => &args.scope,
             Self::Gc(args) => &args.scope,
             Self::Init(args) => &args.scope,
-            Self::Checks(_) | Self::Subject(_) | Self::VerifySuites(_) => &NO_SCOPE,
+            Self::Checks(_) | Self::Subject(_) | Self::VerifySuites(_) | Self::PackageSuites(_) => {
+                &NO_SCOPE
+            }
         }
     }
 }
@@ -493,6 +524,42 @@ pub(crate) struct EvalVerifySuitesArgs {
 }
 
 #[derive(clap::Args)]
+pub(crate) struct EvalPackageSuitesArgs {
+    /// Directory containing one suite (`suite.json`) or multiple suite subdirectories.
+    #[arg(value_name = "SUITES_DIR")]
+    pub(crate) suites_dir: PathBuf,
+    /// Target directory where the packaged Gents pack is written.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) out: PathBuf,
+    /// Suite id to include; repeatable (includes all suites when omitted).
+    #[arg(long = "suite", value_name = "ID")]
+    pub(crate) suites: Vec<String>,
+    /// Case split to include; repeatable (defaults to `validation`; `held_out` is always refused).
+    #[arg(long = "split", value_name = "SPLIT", value_parser = parse_split)]
+    pub(crate) splits: Vec<gents_documents::EvalSplit>,
+    /// Output pack name (`snake_case`); derived from `SUITES_DIR` when omitted.
+    #[arg(long, value_name = "NAME")]
+    pub(crate) pack_name: Option<String>,
+    /// Output pack semver version.
+    #[arg(long, value_name = "VER", default_value = gents_eval::package_suites::DEFAULT_VERSION)]
+    pub(crate) version: String,
+    /// Optional pack description.
+    #[arg(long)]
+    pub(crate) description: Option<String>,
+    /// Extra tag merged onto every packaged definition and the pack manifest; repeatable.
+    #[arg(long = "tag", value_name = "TAG")]
+    pub(crate) tags: Vec<String>,
+    /// Also write a `.pack` archive file to this path.
+    #[arg(long, value_name = "FILE")]
+    pub(crate) archive: Option<PathBuf>,
+    /// Replace an existing non-empty `--out` directory or existing `--archive` file.
+    #[arg(long)]
+    pub(crate) force: bool,
+    #[arg(long)]
+    pub(crate) json: bool,
+}
+
+#[derive(clap::Args)]
 pub(crate) struct EvalSubjectArgs {
     /// Directory to write the subject pack into; it must not exist yet.
     #[arg(long)]
@@ -638,6 +705,8 @@ pub(crate) struct EvalBatchArgs {
     #[command(flatten)]
     pub(crate) host_bash: EvalHostBashArgs,
     #[command(flatten)]
+    pub(crate) oauth: EvalOauthArgs,
+    #[command(flatten)]
     pub(crate) scope: EvalScopeArgs,
 }
 
@@ -693,6 +762,8 @@ pub(crate) struct EvalRunArgs {
     pub(crate) json: bool,
     #[command(flatten)]
     pub(crate) host_bash: EvalHostBashArgs,
+    #[command(flatten)]
+    pub(crate) oauth: EvalOauthArgs,
     #[command(flatten)]
     pub(crate) scope: EvalScopeArgs,
 }
@@ -756,6 +827,8 @@ pub(crate) struct EvalResumeArgs {
     pub(crate) json: bool,
     #[command(flatten)]
     pub(crate) host_bash: EvalHostBashArgs,
+    #[command(flatten)]
+    pub(crate) oauth: EvalOauthArgs,
     #[command(flatten)]
     pub(crate) scope: EvalScopeArgs,
 }

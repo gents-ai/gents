@@ -150,7 +150,7 @@ where
         self
     }
 
-    async fn fresh_auth_header(&self) -> http_client::Result<http_client::HeaderValue> {
+    async fn fresh_auth_header(&self) -> http_client::Result<(http_client::HeaderValue, String)> {
         let bearer = self.bearer.as_ref().ok_or_else(|| {
             http_client::Error::Instance(
                 anyhow::anyhow!("BearerAuthHttpClient used without a configured BearerSource")
@@ -161,21 +161,22 @@ where
             .current_bearer()
             .await
             .map_err(|error| http_client::Error::Instance(error.into()))?;
-        http_client::HeaderValue::from_str(&format!("Bearer {token}"))
-            .map_err(|error| http_client::Error::Instance(anyhow::Error::from(error).into()))
+        let header = http_client::HeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|error| http_client::Error::Instance(anyhow::Error::from(error).into()))?;
+        Ok((header, token))
     }
 
     async fn prepare(
         &self,
         call: &ProviderCall,
         req: Request<Bytes>,
-    ) -> http_client::Result<Request<Bytes>> {
+    ) -> http_client::Result<(Request<Bytes>, String)> {
         let req = self.policy.patch_request_body(call, req);
-        let value = self.fresh_auth_header().await?;
+        let (value, token) = self.fresh_auth_header().await?;
         let (mut parts, body) = req.into_parts();
         parts.headers.insert("authorization", value);
         self.policy.merge_identity_headers(&mut parts.headers)?;
-        Ok(Request::from_parts(parts, body))
+        Ok((Request::from_parts(parts, body), token))
     }
 
     fn bearer_to_invalidate<X>(&self, result: &http_client::Result<X>) -> Option<Arc<S>> {
@@ -190,7 +191,9 @@ where
         &self,
         req: Request<Bytes>,
     ) -> http_client::Result<Request<Bytes>> {
-        self.prepare(&ProviderCall::default(), req).await
+        self.prepare(&ProviderCall::default(), req)
+            .await
+            .map(|(req, _)| req)
     }
 }
 
@@ -209,16 +212,76 @@ where
         let this = self.clone();
         let call = call.clone();
         async move {
-            let req = this.prepare(&call, req).await?;
+            let (req, sent_token) = this.prepare(&call, req).await?;
             let result = Transport::send_streaming(&inner, &call, req).await;
             if let Some(bearer) = this.bearer_to_invalidate(&result) {
-                bearer.invalidate().await;
+                bearer.invalidate_token(&sent_token).await;
             }
             let mut response = result?;
             ensure_event_stream_content_type(response.headers_mut());
             Ok(this.policy.patch_streaming(&call, response))
         }
     }
+}
+
+#[cfg(feature = "embedded-node")]
+pub(crate) struct ResolvedOAuthAccount {
+    pub(crate) credential_id: String,
+    pub(crate) owner_node_did: String,
+    pub(crate) bearer: Arc<crate::auth::credential::RuntimeBearer>,
+    pub(crate) usage: crate::usage_observation::UsageAccount,
+    pub(crate) account_id: Option<String>,
+    pub(crate) is_fedramp: bool,
+    pub(crate) provider_account_key: Option<String>,
+}
+
+#[cfg(feature = "embedded-node")]
+pub(crate) async fn resolve_runtime_oauth_bearer(
+    node: &Arc<EmbeddedNode>,
+    node_did: &str,
+    provider: &str,
+    canonical_endpoint: &str,
+    refresh_kind: OAuthRefreshKind,
+    product: OAuthProduct,
+    account_ref: Option<&str>,
+) -> Result<ResolvedOAuthAccount> {
+    if let Some(broker) = crate::auth::credential::node_oauth_broker(node) {
+        let account = broker
+            .resolve_account(provider, canonical_endpoint, account_ref)
+            .await?;
+        let bearer = Arc::new(crate::auth::credential::RuntimeBearer::Brokered(
+            broker.bearer_for(&account, canonical_endpoint),
+        ));
+        let usage = crate::usage_observation::UsageAccount::for_brokered(node_did, &account);
+        return Ok(ResolvedOAuthAccount {
+            credential_id: account.credential_id,
+            owner_node_did: account.node_did,
+            bearer,
+            usage,
+            account_id: account.account_id,
+            is_fedramp: account.is_fedramp,
+            provider_account_key: account.provider_account_key,
+        });
+    }
+    let (bearer, credential) = bootstrap_oauth_client(
+        node.clone(),
+        node_did,
+        provider,
+        refresh_kind,
+        product,
+        AccountPick::Reference(account_ref),
+    )
+    .await?;
+    let usage = crate::usage_observation::UsageAccount::for_credential(&credential);
+    Ok(ResolvedOAuthAccount {
+        credential_id: credential.credential_id,
+        owner_node_did: credential.node_did,
+        bearer: Arc::new(crate::auth::credential::RuntimeBearer::Local(bearer)),
+        usage,
+        account_id: credential.account_id,
+        is_fedramp: credential.is_fedramp,
+        provider_account_key: credential.provider_account_key,
+    })
 }
 
 #[cfg(feature = "embedded-node")]

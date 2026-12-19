@@ -5,36 +5,37 @@ use gents_documents::EvalDefinition;
 use gents_pack::pack::{load_pack_config, PackInstallOptions, PackManifest};
 use serde_json::Value;
 
-use super::suite_file::{SuiteFile, SUITE_FILE};
+use super::suite_file::{SubjectFixture, SuiteFile, SUITE_FILE};
 use super::{Area, Problems, VerifySuitesError, MATRIX_FILE};
 
-pub(super) const OWNER: &str = "did:key:eval-owner";
+pub(crate) const OWNER: &str = "did:key:eval-owner";
 const CONFIG_FILE: &str = "pack_config.json";
 const MANIFEST_FILE: &str = "manifest.json";
 
 /// The default list `matrix.json` holds when the suites directory has none, as the launcher's `suites.py` reads it.
 const LAUNCHER_MATRIX: &str = include_str!("../../../../scripts/evals/matrix.json");
 
-pub(super) struct Suite {
+pub(crate) struct Suite {
     /// `None` when `suite.json` names no id that can be read.
-    pub(super) id: Option<String>,
-    pub(super) dir: PathBuf,
+    pub(crate) id: Option<String>,
+    pub(crate) dir: PathBuf,
     /// Relative to the suites directory.
-    pub(super) path: String,
+    pub(crate) path: String,
     pub(super) unvectored_cases: usize,
-    pub(super) loaded: Option<Loaded>,
+    pub(crate) subject_fixtures: Vec<SubjectFixture>,
+    pub(crate) loaded: Option<Loaded>,
     /// What reading the suite's own files found.
-    pub(super) problems: Problems,
+    pub(crate) problems: Problems,
 }
 
-pub(super) struct Loaded {
-    pub(super) definition: EvalDefinition,
+pub(crate) struct Loaded {
+    pub(crate) definition: EvalDefinition,
     /// Each case's file, relative to the suite directory, by case id.
     pub(super) case_files: BTreeMap<String, String>,
 }
 
 impl Suite {
-    pub(super) fn label(&self) -> &str {
+    pub(crate) fn label(&self) -> &str {
         self.id.as_deref().unwrap_or(&self.path)
     }
 
@@ -81,7 +82,7 @@ pub(super) fn relative(root: &Path, path: &Path) -> String {
 }
 
 /// A directory holding `suite.json` is a suite and nothing beneath it is another; a directory whose name starts with `.` holds none.
-pub(super) fn suites(root: &Path) -> Result<Vec<Suite>, VerifySuitesError> {
+pub(crate) fn suites(root: &Path) -> Result<Vec<Suite>, VerifySuitesError> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_owned()];
     while let Some(dir) = pending.pop() {
@@ -110,6 +111,7 @@ fn suite(root: &Path, dir: &Path) -> Result<Suite, VerifySuitesError> {
         dir: dir.to_owned(),
         path: relative(root, dir),
         unvectored_cases: 0,
+        subject_fixtures: Vec::new(),
         loaded: None,
         problems: Problems::default(),
     };
@@ -134,6 +136,7 @@ fn suite(root: &Path, dir: &Path) -> Result<Suite, VerifySuitesError> {
     }
     suite.id = Some(file.id);
     suite.unvectored_cases = file.unvectored_cases;
+    suite.subject_fixtures = file.subject_fixtures;
     Ok(suite)
 }
 
@@ -214,6 +217,12 @@ pub(super) fn duplicate_problems(suites: &[&Suite], problems: &mut Problems) {
     }
 }
 
+pub(crate) fn parse_matrix_defaults(bytes: &[u8]) -> Option<Vec<String>> {
+    serde_json::from_slice::<Value>(bytes)
+        .ok()
+        .and_then(|matrix| serde_json::from_value::<Vec<String>>(matrix["default"].clone()).ok())
+}
+
 /// The default list is the suites' own `matrix.json`, or else the launcher's, and each id in it names a suite.
 pub(super) fn matrix_problems(
     root: &Path,
@@ -229,10 +238,7 @@ pub(super) fn matrix_problems(
             "; the suites hold no matrix.json, so this is the launcher's own default list, and one suite alone is verified with --suite",
         )
     };
-    let defaults = serde_json::from_slice::<Value>(&matrix)
-        .ok()
-        .and_then(|matrix| serde_json::from_value::<Vec<String>>(matrix["default"].clone()).ok());
-    let Some(defaults) = defaults else {
+    let Some(defaults) = parse_matrix_defaults(&matrix) else {
         problems.add(
             Area::Matrix,
             MATRIX_FILE,

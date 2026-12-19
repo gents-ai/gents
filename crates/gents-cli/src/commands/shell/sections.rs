@@ -951,6 +951,7 @@ mod tests {
             contributes: None,
             default_enabled: Some(true),
             data: Vec::new(),
+            capabilities: Vec::new(),
             digest: None,
         };
 

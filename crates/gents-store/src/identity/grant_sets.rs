@@ -173,7 +173,7 @@ impl GrantSet {
 }
 
 /// `Identity.GrantSets.nodeRuntimePermissions`: every native node permission
-/// except document ACP bypass, enforcement switches, and collection creation.
+/// except document ACP bypass, enforcement switches, collection creation, and backups.
 /// The NAC owner grants these permissions when it opens the fresh store.
 pub fn node_runtime_permissions() -> impl Iterator<Item = NodePermission> {
     NodePermission::all().iter().copied().filter(|permission| {
@@ -187,6 +187,9 @@ pub fn node_runtime_permissions() -> impl Iterator<Item = NodePermission> {
                 | NodePermission::NacDisable
                 | NodePermission::NacPurge
                 | NodePermission::CollectionCreate
+                | NodePermission::BackupImport
+                | NodePermission::BackupExport
+                | NodePermission::BackupStore
         )
     })
 }

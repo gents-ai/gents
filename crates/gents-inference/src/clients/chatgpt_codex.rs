@@ -12,7 +12,9 @@ use gents_loop::provider_patches::patch_instructions_body;
 
 use crate::auth::credential::{oauth_credential_id, OAuthCredential};
 #[cfg(feature = "embedded-node")]
-use crate::auth::credential::{DbCredentialBearer, OAuthRefreshKind, CHATGPT_OAUTH_PRODUCT};
+use crate::auth::credential::{OAuthRefreshKind, RuntimeBearer, CHATGPT_OAUTH_PRODUCT};
+#[cfg(feature = "embedded-node")]
+use crate::backends::provider::BackendProviderOauthExt;
 
 pub const CHATGPT_CODEX_PROVIDER: &str = "chatgpt-codex";
 const CHATGPT_CODEX_BASE_URL: &str = "https://chatgpt.com/backend-api/codex";
@@ -222,42 +224,39 @@ pub async fn build_responses_client(
 ) -> Result<
     crate::clients::openai_responses::OpenAiResponsesClient<
         ChatGptCodexHttpClient<
-            DbCredentialBearer,
+            RuntimeBearer,
             crate::rendered_request::RenderedRequestCapturingHttpClient<
                 crate::clients::provider_http::ProviderHttpClient,
             >,
         >,
     >,
 > {
-    let provider = CHATGPT_CODEX_PROVIDER;
-    let (bearer, credential) = crate::auth::http::bootstrap_oauth_client(
-        node.clone(),
+    let endpoint = normalize_endpoint(endpoint);
+    let canonical_endpoint = crate::backends::provider::BackendProviderKind::ChatGptCodex
+        .canonical_oauth_endpoint(&endpoint);
+    let resolved = crate::auth::http::resolve_runtime_oauth_bearer(
+        &node,
         node_did,
-        provider,
+        CHATGPT_CODEX_PROVIDER,
+        &canonical_endpoint,
         OAuthRefreshKind::ChatGpt,
         CHATGPT_OAUTH_PRODUCT,
-        crate::auth::credential::AccountPick::Reference(account_ref),
+        account_ref,
     )
     .await?;
     let headers = build_chatgpt_codex_headers(
-        credential.account_id.as_deref(),
-        credential.is_fedramp,
+        resolved.account_id.as_deref(),
+        resolved.is_fedramp,
         client_version,
     )?;
-    let endpoint = normalize_endpoint(endpoint);
-    let usage = crate::usage_observation::UsageReporter::new(
-        cache,
-        node,
-        crate::usage_observation::UsageAccount::for_credential(&credential),
+    let usage = crate::usage_observation::UsageReporter::new(cache, node, resolved.usage);
+    let inner_http = crate::clients::provider_http::ProviderHttpClient::with_usage(
+        net::http::Client::new(gents_protocol::graphql::process_edge()?),
+        usage,
     );
     let http = ChatGptCodexHttpClient::with_inner(
-        bearer,
-        crate::rendered_request::RenderedRequestCapturingHttpClient::new(
-            crate::clients::provider_http::ProviderHttpClient::with_usage(
-                net::http::Client::new(gents_protocol::graphql::process_edge()?),
-                usage,
-            ),
-        ),
+        resolved.bearer,
+        crate::rendered_request::RenderedRequestCapturingHttpClient::new(inner_http),
     )
     .with_policy(ChatGptCodexPolicy);
     crate::clients::openai_responses::OpenAiResponsesClient::new(

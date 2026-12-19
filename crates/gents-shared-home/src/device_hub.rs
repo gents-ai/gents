@@ -74,11 +74,8 @@ pub async fn device_peer_id(edge: &edge::Edge, key_file: &Path) -> Result<String
     let key_file = key_file.to_path_buf();
     edge.spawn(async move {
         let seed = load_or_generate_seed(Some(&key_file)).await?;
-        Ok(hex::encode(
-            ed25519_dalek::SigningKey::from_bytes(&seed)
-                .verifying_key()
-                .as_bytes(),
-        ))
+        let peer = defra_node::defra_pinc::peer_id_from_seed(&seed)?;
+        Ok(peer.as_str().to_owned())
     })
     .await
     .map_err(DeviceHubError::Runtime)?

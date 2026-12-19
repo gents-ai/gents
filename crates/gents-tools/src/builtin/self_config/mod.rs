@@ -17,6 +17,7 @@ use gents_protocol::tool_names::CONFIG_TOOL_NAME;
 pub mod command;
 pub use command::{is_help_call, ConfigCommandParams};
 pub mod configuration_discovery;
+pub mod engineer_defaults;
 mod execution;
 pub use execution::ConfigExecutionReceipt;
 pub mod ops;

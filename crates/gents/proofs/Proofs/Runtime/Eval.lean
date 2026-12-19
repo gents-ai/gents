@@ -981,4 +981,189 @@ theorem breaker_step_without_timeout_matches_breaker_count (consecutive : Nat)
       breakerCount consecutive retryable providerAnswers := by
   cases retryable <;> cases providerAnswers <;> simp [breakerStep, breakerDelta, breakerCount]
 
+/-- How eval freeze admits backend authentication with respect to
+`node_oauth` / `node_oauth_pool` credentials on the launching home.
+
+`allowsHostBash` is launcher-wide: true whenever any cell in the run or batch
+enables host bash, because the launcher-side access-token broker runs as the
+same OS user and must never coexist with host bash in any cell.
+`containerized` is true when child trial processes run inside containers that
+cannot reach the host loopback broker.
+
+- `allowWithoutOauth`: `usesNodeOauth = false`; no subscription credential is
+  brokered and no `node_oauth` divergence is recorded.
+- `allowWithBrokeredOauth`: `usesNodeOauth = true`, `allowNodeOauth = true`,
+  `hasOauthProvider = true`, `allowsHostBash = false`, `containerized = false`,
+  and `hasMatchingCredentials = true`; freeze admits the cell via the
+  launcher-side access-token broker (never persisting credentials in trial
+  homes) and records a `node_oauth` divergence.
+- `refuseNotAuthorized`: `usesNodeOauth = true` and `allowNodeOauth = false`;
+  freeze fails closed.
+- `refuseUnsupportedProvider`: `usesNodeOauth = true`, `allowNodeOauth = true`,
+  and `hasOauthProvider = false`.
+- `refuseHostBash`: `usesNodeOauth = true`, `allowNodeOauth = true`,
+  `hasOauthProvider = true`, and `allowsHostBash = true`.
+- `refuseContainerized`: `usesNodeOauth = true`, `allowNodeOauth = true`,
+  `hasOauthProvider = true`, `allowsHostBash = false`, and
+  `containerized = true`.
+- `refuseMissingCredentials`: `usesNodeOauth = true`, `allowNodeOauth = true`,
+  `hasOauthProvider = true`, `allowsHostBash = false`, `containerized = false`,
+  and `hasMatchingCredentials = false`. -/
+inductive NodeOauthFreezeDecision where
+  | allowWithoutOauth
+  | allowWithBrokeredOauth
+  | refuseNotAuthorized
+  | refuseUnsupportedProvider
+  | refuseHostBash
+  | refuseContainerized
+  | refuseMissingCredentials
+  deriving DecidableEq, Repr
+
+def nodeOauthFreezeDecision
+    (usesNodeOauth allowNodeOauth hasOauthProvider allowsHostBash containerized
+      hasMatchingCredentials : Bool) :
+    NodeOauthFreezeDecision :=
+  if !usesNodeOauth then .allowWithoutOauth
+  else if !allowNodeOauth then .refuseNotAuthorized
+  else if !hasOauthProvider then .refuseUnsupportedProvider
+  else if allowsHostBash then .refuseHostBash
+  else if containerized then .refuseContainerized
+  else if hasMatchingCredentials then .allowWithBrokeredOauth
+  else .refuseMissingCredentials
+
+theorem node_oauth_refused_by_default
+    (hasOauthProvider allowsHostBash containerized hasMatchingCredentials : Bool) :
+    nodeOauthFreezeDecision true false hasOauthProvider allowsHostBash containerized
+      hasMatchingCredentials = .refuseNotAuthorized := by
+  rfl
+
+theorem node_oauth_refused_with_host_bash (containerized hasMatchingCredentials : Bool) :
+    nodeOauthFreezeDecision true true true true containerized hasMatchingCredentials =
+      .refuseHostBash := by
+  rfl
+
+theorem node_oauth_refused_in_container (hasMatchingCredentials : Bool) :
+    nodeOauthFreezeDecision true true true false true hasMatchingCredentials =
+      .refuseContainerized := by
+  rfl
+
+theorem node_oauth_requires_matching_credentials :
+    nodeOauthFreezeDecision true true true false false false = .refuseMissingCredentials := by
+  rfl
+
+theorem node_oauth_decision_ignores_credentials_when_not_eligible
+    (usesNodeOauth allowNodeOauth hasOauthProvider allowsHostBash containerized
+      a b : Bool)
+    (notEligible :
+      !(usesNodeOauth && allowNodeOauth && hasOauthProvider && !allowsHostBash && !containerized) =
+        true) :
+    nodeOauthFreezeDecision usesNodeOauth allowNodeOauth hasOauthProvider allowsHostBash
+      containerized a =
+    nodeOauthFreezeDecision usesNodeOauth allowNodeOauth hasOauthProvider allowsHostBash
+      containerized b := by
+  cases usesNodeOauth <;> cases allowNodeOauth <;> cases hasOauthProvider <;>
+    cases allowsHostBash <;> cases containerized <;>
+    simp_all [nodeOauthFreezeDecision]
+
+theorem node_oauth_allowed_iff
+    (usesNodeOauth allowNodeOauth hasOauthProvider allowsHostBash containerized
+      hasMatchingCredentials : Bool) :
+    nodeOauthFreezeDecision
+        usesNodeOauth allowNodeOauth hasOauthProvider allowsHostBash containerized
+        hasMatchingCredentials =
+      .allowWithBrokeredOauth ↔
+      usesNodeOauth = true ∧
+      allowNodeOauth = true ∧
+      hasOauthProvider = true ∧
+      allowsHostBash = false ∧
+      containerized = false ∧
+      hasMatchingCredentials = true := by
+  cases usesNodeOauth <;> cases allowNodeOauth <;> cases hasOauthProvider <;>
+    cases allowsHostBash <;> cases containerized <;> cases hasMatchingCredentials <;>
+    simp [nodeOauthFreezeDecision]
+
+theorem non_oauth_backend_never_uses_broker
+    (allowNodeOauth hasOauthProvider allowsHostBash containerized hasMatchingCredentials : Bool) :
+    nodeOauthFreezeDecision false allowNodeOauth hasOauthProvider allowsHostBash containerized
+      hasMatchingCredentials = .allowWithoutOauth := by
+  rfl
+
+/-- Decision for an HTTP `/eval/*` request handled by `gents-host`.
+Only the served Node or an identity NAC reports as its owner/admin may invoke
+`/eval/*`, the target `node_did` (when supplied) must match the served node,
+the runtime must be ready, and `allowHostBash` is unconditionally refused over
+HTTP (host bash requires explicit CLI containment). -/
+inductive EvalHostActionDecision where
+  | allow
+  | refuseUnauthorized
+  | refuseNodeMismatch
+  | refuseRuntimeNotReady
+  | refuseHostBash
+  deriving DecidableEq, Repr
+
+def evalHostActionDecision
+    (callerIsOwnerOrAdmin nodeMatches runtimeReady allowHostBash : Bool) :
+    EvalHostActionDecision :=
+  if !callerIsOwnerOrAdmin then .refuseUnauthorized
+  else if !nodeMatches then .refuseNodeMismatch
+  else if !runtimeReady then .refuseRuntimeNotReady
+  else if allowHostBash then .refuseHostBash
+  else .allow
+
+theorem eval_host_action_requires_owner_or_admin
+    (nodeMatches runtimeReady allowHostBash : Bool) :
+    evalHostActionDecision false nodeMatches runtimeReady allowHostBash = .refuseUnauthorized := by
+  simp [evalHostActionDecision]
+
+theorem eval_host_action_unconditionally_refuses_host_bash
+    (callerIsOwnerOrAdmin nodeMatches runtimeReady : Bool) :
+    evalHostActionDecision callerIsOwnerOrAdmin nodeMatches runtimeReady true ≠ .allow := by
+  cases callerIsOwnerOrAdmin <;> cases nodeMatches <;> cases runtimeReady <;> decide
+
+theorem eval_host_action_allows_only_owner_matching_ready_without_bash
+    (callerIsOwnerOrAdmin nodeMatches runtimeReady allowHostBash : Bool)
+    (h : evalHostActionDecision callerIsOwnerOrAdmin nodeMatches runtimeReady allowHostBash = .allow) :
+    callerIsOwnerOrAdmin = true ∧ nodeMatches = true ∧ runtimeReady = true ∧
+      allowHostBash = false := by
+  cases callerIsOwnerOrAdmin <;> cases nodeMatches <;> cases runtimeReady <;>
+    cases allowHostBash <;> simp [evalHostActionDecision] at h ⊢
+
+/-- Slot admission decision when `EvalRunSupervisor` admits a new eval run.
+A `run_id` that is already active is refused idempotently before checking capacity;
+otherwise admission succeeds only while `activeRuns < maxActiveRuns`. -/
+inductive EvalRunLaunchSlotDecision where
+  | admit
+  | refuseDuplicateRunId
+  | refuseAtCapacity
+  deriving DecidableEq, Repr
+
+def evalRunLaunchSlotDecision (activeRuns maxActiveRuns : Nat) (alreadyHeld : Bool) :
+    EvalRunLaunchSlotDecision :=
+  if alreadyHeld then .refuseDuplicateRunId
+  else if activeRuns < maxActiveRuns then .admit
+  else .refuseAtCapacity
+
+theorem eval_launch_slot_refuses_duplicate_run_id (activeRuns maxActiveRuns : Nat) :
+    evalRunLaunchSlotDecision activeRuns maxActiveRuns true = .refuseDuplicateRunId := by
+  simp [evalRunLaunchSlotDecision]
+
+theorem eval_launch_slot_bounds_concurrent_runs (activeRuns maxActiveRuns : Nat)
+    (alreadyHeld : Bool)
+    (h : evalRunLaunchSlotDecision activeRuns maxActiveRuns alreadyHeld = .admit) :
+    alreadyHeld = false ∧ activeRuns < maxActiveRuns := by
+  cases alreadyHeld with
+  | true => simp [evalRunLaunchSlotDecision] at h
+  | false =>
+    simp only [evalRunLaunchSlotDecision, Bool.false_eq_true, ↓reduceIte] at h
+    split at h
+    · exact ⟨rfl, ‹activeRuns < maxActiveRuns›⟩
+    · simp at h
+
+theorem eval_launch_slot_refuses_at_or_above_capacity (activeRuns maxActiveRuns : Nat)
+    (h : maxActiveRuns ≤ activeRuns) :
+    evalRunLaunchSlotDecision activeRuns maxActiveRuns false = .refuseAtCapacity := by
+  unfold evalRunLaunchSlotDecision
+  have hnot : ¬ (activeRuns < maxActiveRuns) := Nat.not_lt.mpr h
+  simp [hnot]
+
 end Eval

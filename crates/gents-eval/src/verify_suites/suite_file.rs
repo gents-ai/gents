@@ -1,7 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
+pub use gents_documents::EvalSubjectFixture as SubjectFixture;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 pub const SUITE_FILE: &str = "suite.json";
 
@@ -37,22 +37,6 @@ pub fn is_suite_id(id: &str) -> bool {
         && id
             .chars()
             .all(|character| plain(character) || matches!(character, '.' | '_' | '-'))
-}
-
-/// What a suite layers on the Engineer `gents init --engineer` makes; it only adds.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SubjectFixture {
-    pub name: String,
-    pub why: String,
-    #[serde(default)]
-    pub documents: BTreeMap<String, Vec<Value>>,
-    #[serde(default)]
-    pub engineer: BTreeMap<String, Value>,
-    #[serde(default)]
-    pub slot_agents: Vec<String>,
-    #[serde(default)]
-    pub assets: Vec<String>,
 }
 
 impl SuiteFile {

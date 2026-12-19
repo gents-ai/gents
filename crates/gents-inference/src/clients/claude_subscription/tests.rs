@@ -197,7 +197,9 @@ async fn build_with_a_seeded_credential_yields_a_shared_bearer() {
         .await
         .expect("client");
     assert!(
-        Arc::ptr_eq(&client.accounts[0].bearer, &again.accounts[0].bearer),
+        client.accounts[0]
+            .bearer
+            .shares_backing_with(&again.accounts[0].bearer),
         "one bearer per credential id"
     );
     assert_eq!(

@@ -17,12 +17,12 @@ third-party = [
     { name = "tokio" },
     { name = "tokio-util" },
     { name = "hyper-util" },
-    { name = "db", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "cfd19978d3ff69e2a919284684b4d7cb314b27c6" },
-    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "cfd19978d3ff69e2a919284684b4d7cb314b27c6" },
-    { name = "defra-p2p-adapter", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "cfd19978d3ff69e2a919284684b4d7cb314b27c6" },
-    { name = "lens", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "cfd19978d3ff69e2a919284684b4d7cb314b27c6" },
-    { name = "net", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "cfd19978d3ff69e2a919284684b4d7cb314b27c6" },
-    { name = "p2p", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "cfd19978d3ff69e2a919284684b4d7cb314b27c6" },
+    { name = "db", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "4c65ff2bf7e0c7d1b4446952e3707ef050b12f6f" },
+    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "4c65ff2bf7e0c7d1b4446952e3707ef050b12f6f" },
+    { name = "defra-p2p-adapter", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "4c65ff2bf7e0c7d1b4446952e3707ef050b12f6f" },
+    { name = "lens", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "4c65ff2bf7e0c7d1b4446952e3707ef050b12f6f" },
+    { name = "net", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "4c65ff2bf7e0c7d1b4446952e3707ef050b12f6f" },
+    { name = "p2p", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "4c65ff2bf7e0c7d1b4446952e3707ef050b12f6f" },
     { name = "pinc-crypto" },
     { name = "afterburner", git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" },
     { name = "afterburner-wasi", git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" },
@@ -41,8 +41,8 @@ third-party = [
 # The revision is the DefraDB pin in Cargo.toml.
 [traversal-excludes]
 third-party = [
-    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "cfd19978d3ff69e2a919284684b4d7cb314b27c6" },
-    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "cfd19978d3ff69e2a919284684b4d7cb314b27c6" },
+    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "4c65ff2bf7e0c7d1b4446952e3707ef050b12f6f" },
+    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "4c65ff2bf7e0c7d1b4446952e3707ef050b12f6f" },
     { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "f846dbf510b4aac91f045c45c87619f3b9af6969" },
     { name = "vera-modules", git = "https://github.com/sourcenetwork/vera.rs", rev = "f846dbf510b4aac91f045c45c87619f3b9af6969" },
 ]
