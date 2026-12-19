@@ -539,18 +539,19 @@ pub(super) async fn load_effect_children(
     bases: &[ScopedDocument],
     effects: &mut Vec<ToolEffectRow>,
 ) -> Result<()> {
-    let parents = bases
+    let mut frontier: Vec<String> = bases
         .iter()
         .filter(|row| {
             row.collection == crate::file_inventory::SessionCollection::AgentToolCall
                 && row.session_id != scope.session_id
         })
-        .map(|row| row.doc_id.as_str())
-        .collect::<BTreeSet<_>>();
-    if parents.is_empty() {
+        .map(|row| row.doc_id.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if frontier.is_empty() {
         return Ok(());
     }
-    let parents: Vec<_> = parents.into_iter().collect();
     let agent = escape_graphql_string(&scope.node_did);
     let requester = escape_graphql_string(
         scope
@@ -559,26 +560,42 @@ pub(super) async fn load_effect_children(
             .context("canonical effect scope omitted requester")?,
     );
     let mut ignored = Vec::new();
-    for parents in parents.chunks(pages::PAGE_SIZE) {
-        let parents = gents_store::graphql::graphql_string_list_literal(parents.iter().copied());
-        let filter = format!(
-            r#"plugin_parent_tool_call_doc_id: {{ _in: {parents} }}, node_did: {{ _eq: "{agent}" }}, requester_did: {{ _eq: "{requester}" }}"#
-        );
-        let values = pages::load_rows(
-            txn,
-            crate::file_inventory::SessionCollection::AgentToolCall,
-            &filter,
-        )
-        .await?;
-        for value in values {
-            let row: gents_protocol::row::AgentToolCallRow = serde_json::from_value(value)?;
-            if !effects
-                .iter()
-                .any(|known| row.doc_id.as_deref() == Some(&known.document.doc_id))
-            {
-                observe_tool_call(row, &mut ignored, effects);
+    let mut visited: BTreeSet<String> = frontier.iter().cloned().collect();
+    for _ in 0..gents_protocol::plugin_tool_call_limits::MAX_COMPOSITION_DEPTH {
+        if frontier.is_empty() {
+            break;
+        }
+        let mut next_frontier = Vec::new();
+        for parents in frontier.chunks(pages::PAGE_SIZE) {
+            let parents = gents_store::graphql::graphql_string_list_literal(
+                parents.iter().map(String::as_str),
+            );
+            let filter = format!(
+                r#"plugin_parent_tool_call_doc_id: {{ _in: {parents} }}, node_did: {{ _eq: "{agent}" }}, requester_did: {{ _eq: "{requester}" }}"#
+            );
+            let values = pages::load_rows(
+                txn,
+                crate::file_inventory::SessionCollection::AgentToolCall,
+                &filter,
+            )
+            .await?;
+            for value in values {
+                let row: gents_protocol::row::AgentToolCallRow = serde_json::from_value(value)?;
+                let doc_id = row.doc_id.clone();
+                if !effects
+                    .iter()
+                    .any(|known| doc_id.as_deref() == Some(&known.document.doc_id))
+                {
+                    observe_tool_call(row, &mut ignored, effects);
+                }
+                if let Some(id) = doc_id {
+                    if visited.insert(id.clone()) {
+                        next_frontier.push(id);
+                    }
+                }
             }
         }
+        frontier = next_frontier;
     }
     Ok(())
 }

@@ -20,26 +20,39 @@ inductive Origin where
   | spawnedByPluginChild
   deriving DecidableEq, Repr
 
-/-- Only an invocation the model started receives a tool dispatcher. A child
-receives none, and neither does the background invocation a child spawns:
-with a dispatcher it would compose under a fresh `maxEffects` budget and
-could spawn its like in turn, so delegation would be unbounded in depth. -/
+/-- A background invocation spawned by a model-originated call receives a
+dispatcher, while a background invocation spawned by a plugin child does not,
+so background spawns cannot chain indefinitely across independent tasks. -/
 def dispatcherFor : Origin → Bool
   | .accepted | .spawnedByAccepted => true
   | .pluginChild | .spawnedByPluginChild => false
 
-def childDispatcher : Bool := dispatcherFor .pluginChild
+/-- A synchronous child invocation at parent composition depth `depth` receives
+a tool dispatcher while the next depth stays strictly below
+`maxCompositionDepth`. Depth 0 is a model-originated call (e.g. `script`),
+depth 1 its child (e.g. `darwin`), depth 2 a grandchild (e.g. `decision`), up
+to `maxCompositionDepth - 1`; reaching `maxCompositionDepth` grants no
+dispatcher, bounding delegation depth strictly. -/
+def childDispatcherAt (depth : Nat) : Bool :=
+  depth + 1 < maxCompositionDepth
 
-theorem children_cannot_delegate (selectedGrant : Bool) :
-    available selectedGrant childDispatcher = false := by
-  simp [available, childDispatcher, dispatcherFor]
+def childDispatcherAtCap : Bool := childDispatcherAt (maxCompositionDepth - 1)
+
+theorem depth_limit_terminates_delegation (selectedGrant : Bool) (depth : Nat)
+    (h : maxCompositionDepth ≤ depth + 1) :
+    available selectedGrant (childDispatcherAt depth) = false := by
+  have hlt : ¬ (depth + 1 < maxCompositionDepth) := Nat.not_lt.mpr h
+  simp [available, childDispatcherAt, hlt]
+
+theorem child_at_cap_cannot_delegate (selectedGrant : Bool) :
+    available selectedGrant childDispatcherAtCap = false :=
+  depth_limit_terminates_delegation selectedGrant (maxCompositionDepth - 1) (by decide)
 
 theorem spawned_by_child_cannot_delegate (selectedGrant : Bool) :
     available selectedGrant (dispatcherFor .spawnedByPluginChild) = false := by
   simp [available, dispatcherFor]
 
-/-- Every composing invocation was started by the model, so composition depth
-is one whatever a script spawns. -/
+/-- Every background invocation that delegates was started by the model. -/
 theorem delegation_requires_model_origin (selectedGrant : Bool) (origin : Origin)
     (h : available selectedGrant (dispatcherFor origin) = true) :
     origin = .accepted ∨ origin = .spawnedByAccepted := by

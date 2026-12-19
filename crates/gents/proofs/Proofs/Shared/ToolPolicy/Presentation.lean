@@ -79,6 +79,13 @@ def defaultHidden (name : String) : Bool :=
     "web_search", "web_fetch", "web_crawl", "browser_exec",
     "charts", "data_tables" ].contains name
 
+/-- Every non-gateway plugin tool is hidden by default once `script` is wired,
+so installing or wiring any pack keeps the Turn-0 provider tool list and prompt
+cache unchanged. An operator can hoist any plugin directly onto Turn 0 by
+removing it from `hidden_tool_names` (`wiring_keeps_the_operator_choice`). -/
+def defaultHiddenPlugin (name : String) : Bool :=
+  !isGateway name
+
 /-- Whether a wiring that changes a Tools document leaves one tool listed in
 `hidden_tool_names`. `selected` is whether the document selects the tool and
 `script` whether it selects `script` with tool calls, before and after.
@@ -104,6 +111,13 @@ theorem defaults_are_not_gateways :
        "charts", "data_tables" ].all fun name =>
         defaultHidden name && !isGateway name)
       = true := by decide
+
+theorem default_hidden_plugin_never_gateway (name : String) (h : isGateway name = true) :
+    defaultHiddenPlugin name = false := by
+  simp [defaultHiddenPlugin, h]
+
+theorem script_is_not_default_hidden_plugin :
+    defaultHiddenPlugin "script" = false := rfl
 
 /-- A wiring never leaves a listed tool without `script`. -/
 theorem wiring_listing_needs_script (default listed selectedBefore scriptBefore selectedAfter : Bool) :

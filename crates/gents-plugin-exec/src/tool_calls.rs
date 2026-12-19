@@ -499,16 +499,17 @@ mod tests {
         for case in gents_lean_vocab::families::plugin_resources_availabilities::cases() {
             let granted = case.input.grant;
             let live: Option<Arc<dyn ToolEffectDispatcher>> = match case.input.dispatcher.as_str() {
-                "live" | "child" => Some(Arc::new(RecordingToolEffects::default())),
+                "live" => Some(Arc::new(RecordingToolEffects::default())),
                 "absent" => None,
+                "child_within_limit" => gents_loop::loop_stream::child_dispatcher_at(0)
+                    .then(|| Arc::new(RecordingToolEffects::default()) as _),
+                "child_at_cap" => gents_loop::loop_stream::child_dispatcher_at(
+                    gents_protocol::plugin_tool_call_limits::MAX_COMPOSITION_DEPTH - 1,
+                )
+                .then(|| Arc::new(RecordingToolEffects::default()) as _),
                 dispatcher => panic!("unknown dispatcher scope {dispatcher}"),
             };
-            let parent = gents_loop::tool::ToolCallEnvelope::default().with_effects(live);
-            let call = if case.input.dispatcher == "child" {
-                parent.with_effects(None)
-            } else {
-                parent
-            };
+            let call = gents_loop::tool::ToolCallEnvelope::default().with_effects(live);
             let availability = Session::for_call(granted, &call).is_some();
             case.check(
                 gents_lean_vocab::families::plugin_resources_availabilities::AvailabilityOutput {

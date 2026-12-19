@@ -58,6 +58,13 @@ def defaults : Conformance.Family String Bool where
     "gents/charts", "chart", ""]
   model := defaultHidden
 
+@[conformance_family]
+def pluginDefaults : Conformance.Family String Bool where
+  inputs := [ "script", "load_skill", "process", "agent",
+    "darwin", "decision", "workflow", "charts", "web_search",
+    "custom_pack", "Script", "" ]
+  model := defaultHiddenPlugin
+
 end ToolPresentation
 
 namespace ToolPolicy.CommandVerbs

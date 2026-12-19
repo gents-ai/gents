@@ -70,7 +70,7 @@ def derive (path : Path)
       some (if hasScope then inherited .parent .childOfParent offered
         else inherited .absent .absent offered)
   | .child =>
-      if hasScope then some (inherited .parent .parent PluginCalls.childDispatcher) else none
+      if hasScope then some (inherited .parent .parent offered) else none
   | .background =>
       some { deadline := .admitted, cancel := .fresh, background := true,
              dispatcher := offered && !process, interactive, approval, unrestrictedRun, recorder := true }
@@ -96,16 +96,19 @@ theorem child_requires_parent_scope
     (dispatcher interactive approval unrestrictedRun recorder offered process : Bool) :
     derive .child false dispatcher interactive approval unrestrictedRun recorder offered process = none := rfl
 
-/-- A child never receives a dispatcher, whatever its parent had: the owner of
-`PluginCalls.children_cannot_delegate`. -/
-theorem child_has_no_dispatcher
-    (hasScope dispatcher interactive approval unrestrictedRun recorder offered process selected : Bool)
+/-- A child at or beyond `maxCompositionDepth` never receives a dispatcher,
+whatever its parent had: the owner of
+`PluginCalls.depth_limit_terminates_delegation`. -/
+theorem child_at_depth_cap_has_no_dispatcher
+    (hasScope dispatcher interactive approval unrestrictedRun recorder process selected : Bool)
+    (depth : Nat) (hcap : PluginCalls.maxCompositionDepth ≤ depth + 1)
     (seen : Seen)
-    (h : derive .child hasScope dispatcher interactive approval unrestrictedRun recorder offered process = some seen) :
+    (h : derive .child hasScope dispatcher interactive approval unrestrictedRun recorder
+           (PluginCalls.childDispatcherAt depth) process = some seen) :
     PluginCalls.available selected seen.dispatcher = false := by
   cases hasScope <;> simp [derive] at h
   subst h
-  exact PluginCalls.children_cannot_delegate selected
+  exact PluginCalls.depth_limit_terminates_delegation selected depth hcap
 
 theorem spawned_gets_admitted_deadline_and_fresh_cancel
     (hasScope dispatcher interactive approval unrestrictedRun recorder offered process : Bool) :

@@ -396,43 +396,65 @@ pub async fn load_plugin_child_tool_names(
     if parent_doc_ids.is_empty() {
         return Ok(by_parent_call_id);
     }
-    let child_query = Query::select(
-        Selection::new()
-            .field(fields::PLUGIN_PARENT_TOOL_CALL_DOC_ID)
-            .field(fields::TOOL_NAME),
-    )
-    .filter(session_scope(node_did, session_id, requester_did))
-    .filter(Filter::any_of(
-        fields::PLUGIN_PARENT_TOOL_CALL_DOC_ID,
-        &parent_doc_ids,
-    ))
-    .render();
-    let child_resp = access
-        .transact_readonly("session.load_plugin_child_tool_names", |txn| {
-            Box::pin(txn.run(&child_query))
-        })
-        .await?;
-    let child_rows = child_resp
-        .pointer("/data/AgentToolCall")
-        .and_then(serde_json::Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    for row in child_rows {
-        let Some(parent_doc_id) = row
-            .get("plugin_parent_tool_call_doc_id")
-            .and_then(serde_json::Value::as_str)
-        else {
-            continue;
-        };
-        let Some(tool_name) = row.get("tool_name").and_then(serde_json::Value::as_str) else {
-            continue;
-        };
-        if let Some(parent_call_id) = doc_to_call_id.get(parent_doc_id) {
+    let mut visited = rapidhash::RapidHashSet::default();
+    let mut frontier = Vec::with_capacity(parent_doc_ids.len());
+    for doc_id in parent_doc_ids {
+        if visited.insert(doc_id.clone()) {
+            frontier.push(doc_id);
+        }
+    }
+    for _ in 0..gents_protocol::plugin_tool_call_limits::MAX_COMPOSITION_DEPTH {
+        if frontier.is_empty() {
+            break;
+        }
+        let child_query = Query::select(
+            Selection::new()
+                .field(fields::DOC_ID)
+                .field(fields::PLUGIN_PARENT_TOOL_CALL_DOC_ID)
+                .field(fields::TOOL_NAME),
+        )
+        .filter(session_scope(node_did, session_id, requester_did))
+        .filter(Filter::any_of(
+            fields::PLUGIN_PARENT_TOOL_CALL_DOC_ID,
+            &frontier,
+        ))
+        .render();
+        let child_resp = access
+            .transact_readonly("session.load_plugin_child_tool_names", |txn| {
+                Box::pin(txn.run(&child_query))
+            })
+            .await?;
+        let child_rows = child_resp
+            .pointer("/data/AgentToolCall")
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut next_frontier = Vec::new();
+        for row in child_rows {
+            let Some(parent_doc_id) = row
+                .get("plugin_parent_tool_call_doc_id")
+                .and_then(serde_json::Value::as_str)
+            else {
+                continue;
+            };
+            let Some(tool_name) = row.get("tool_name").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let Some(root_call_id) = doc_to_call_id.get(parent_doc_id).cloned() else {
+                continue;
+            };
             by_parent_call_id
-                .entry(parent_call_id.clone())
+                .entry(root_call_id.clone())
                 .or_insert_with(Vec::new)
                 .push(tool_name.to_owned());
+            if let Some(child_doc_id) = row.get("_docID").and_then(serde_json::Value::as_str) {
+                if visited.insert(child_doc_id.to_owned()) {
+                    doc_to_call_id.insert(child_doc_id.to_owned(), root_call_id);
+                    next_frontier.push(child_doc_id.to_owned());
+                }
+            }
         }
+        frontier = next_frontier;
     }
     Ok(by_parent_call_id)
 }

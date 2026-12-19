@@ -860,6 +860,20 @@ impl DefraSessionHook {
         }
     }
 
+    async fn settle_unfinished_effects_for(
+        &self,
+        parent: &ToolCallLifecycle,
+        cause: CancelCause,
+    ) -> anyhow::Result<Vec<String>> {
+        let settled = parent.settle_unfinished_plugin_effects(cause).await?;
+        for internal_id in &settled {
+            self.effect_tool_calls.lock().await.remove(internal_id);
+            self.effect_lifecycles.lock().await.remove(internal_id);
+            self.in_flight_lifecycles.lock().await.remove(internal_id);
+        }
+        Ok(settled)
+    }
+
     pub async fn timeout_expired_tool_calls(&self) -> anyhow::Result<usize> {
         let lifecycles = {
             let now = Utc::now();
@@ -877,7 +891,11 @@ impl DefraSessionHook {
         };
 
         let mut count = 0;
+        let mut already_settled = rapidhash::RapidHashSet::default();
         for (id, mut lifecycle) in lifecycles {
+            if already_settled.contains(&id) {
+                continue;
+            }
             if !self
                 .foreground_stop_confirmed(&lifecycle, RetainedStopReceipt::Timeout)
                 .await
@@ -894,6 +912,14 @@ impl DefraSessionHook {
                     self.in_flight_lifecycles.lock().await.insert(id, lifecycle);
                 }
                 continue;
+            }
+            // Settle unfinished foreground descendants before terminalizing
+            // `lifecycle` (TLA+ `NestedToolComposition.NoOrphanedDescendant`).
+            if lifecycle.doc_id().is_some() && lifecycle.request_doc_id().is_some() {
+                let settled = self
+                    .settle_unfinished_effects_for(&lifecycle, CancelCause::Deadline)
+                    .await?;
+                already_settled.extend(settled);
             }
             if !self
                 .background_executions
@@ -942,7 +968,11 @@ impl DefraSessionHook {
 
         let mut cancelled = 0;
         let mut first_error = None;
+        let mut already_settled = rapidhash::RapidHashSet::default();
         for (id, mut lifecycle) in lifecycles {
+            if already_settled.contains(&id) {
+                continue;
+            }
             if lifecycle.is_running()
                 && matches!(
                     lifecycle.interrupt_disposition(),
@@ -973,20 +1003,38 @@ impl DefraSessionHook {
             }
             let applied = match lifecycle.interrupt_disposition() {
                 InterruptDisposition::Cancel if lifecycle.is_running() => {
-                    match self
-                        .background_executions
-                        .settle_retained_stop(&mut lifecycle)
-                        .await
-                    {
-                        Ok(true) => {
-                            cancelled += usize::from(lifecycle.is_cancelled());
+                    let descendants_ok =
+                        if lifecycle.doc_id().is_some() && lifecycle.request_doc_id().is_some() {
+                            match self
+                                .settle_unfinished_effects_for(&lifecycle, CancelCause::Interrupted)
+                                .await
+                            {
+                                Ok(settled) => {
+                                    already_settled.extend(settled);
+                                    Ok(())
+                                }
+                                Err(error) => Err(error),
+                            }
+                        } else {
                             Ok(())
-                        }
-                        Ok(false) => lifecycle
-                            .cancel_during_run(CancelCause::Interrupted)
-                            .await
-                            .map(|won| cancelled += usize::from(won)),
+                        };
+                    match descendants_ok {
                         Err(error) => Err(error),
+                        Ok(()) => match self
+                            .background_executions
+                            .settle_retained_stop(&mut lifecycle)
+                            .await
+                        {
+                            Ok(true) => {
+                                cancelled += usize::from(lifecycle.is_cancelled());
+                                Ok(())
+                            }
+                            Ok(false) => lifecycle
+                                .cancel_during_run(CancelCause::Interrupted)
+                                .await
+                                .map(|won| cancelled += usize::from(won)),
+                            Err(error) => Err(error),
+                        },
                     }
                 }
                 InterruptDisposition::Cancel | InterruptDisposition::Retain => Ok(()),
@@ -1293,6 +1341,7 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
                 }
                 _ => gents_protocol::tool_call::CancelCause::Interrupted,
             };
+            self.settle_unfinished_effects_for(&current, cause).await?;
             current.settle_interrupted_plugin_effect(cause).await?;
             self.in_flight_lifecycles.lock().await.remove(internal_id);
             Ok(())
@@ -1324,16 +1373,10 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
             }
             _ => gents_protocol::tool_call::CancelCause::Interrupted,
         };
-        let settled = parent
-            .settle_unfinished_plugin_effects(cause)
+        self.settle_unfinished_effects_for(&parent, cause)
             .await
-            .map_err(|error| format!("cannot settle plugin effects: {error:#}"))?;
-        for internal_id in settled {
-            self.effect_tool_calls.lock().await.remove(&internal_id);
-            self.effect_lifecycles.lock().await.remove(&internal_id);
-            self.in_flight_lifecycles.lock().await.remove(&internal_id);
-        }
-        Ok(())
+            .map(|_| ())
+            .map_err(|error| format!("cannot settle plugin effects: {error:#}"))
     }
 
     async fn pending_steering_inputs(
