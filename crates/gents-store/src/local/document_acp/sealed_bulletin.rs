@@ -26,7 +26,7 @@ use super::{
     embedded_vera::WorkerKeyring,
     prepare_node_hybrid_enrollment, recorded_connection, DocumentAcpError, VeraConnection,
 };
-use crate::config_client::{ConfigAccess, ConfigClientError};
+use crate::config_client::{AccountSigningError, ConfigAccess};
 use crate::identity::{IdentityError, NodeIdentity};
 use crate::local::store_key::StoreKey;
 
@@ -64,10 +64,6 @@ pub enum BulletinSetupError {
     RequiresActive,
     #[error("admit shared-home devices through pairing")]
     SharedAdmission,
-    #[error("the account signer is unavailable")]
-    MissingSigner,
-    #[error("the signer does not own this home")]
-    WrongSigner,
     #[error("invalid device transport key")]
     InvalidDevice,
     #[error(transparent)]
@@ -81,7 +77,7 @@ pub enum BulletinSetupError {
     #[error(transparent)]
     Approval(#[from] vera_modules::vera::error::VeraError),
     #[error(transparent)]
-    Client(#[from] ConfigClientError),
+    Signing(#[from] AccountSigningError),
     #[error(transparent)]
     Identity(#[from] IdentityError),
     #[error(transparent)]
@@ -127,9 +123,9 @@ impl BulletinSetup {
         }
         let account_signer = match &account {
             Some(account) => {
-                let owner = owner.ok_or(BulletinSetupError::MissingSigner)?;
+                let owner = owner.ok_or(AccountSigningError::MissingSigner)?;
                 if !owner.signs_as_account(account) {
-                    return Err(BulletinSetupError::WrongSigner);
+                    return Err(AccountSigningError::WrongSigner.into());
                 }
                 Some((owner, account))
             }
@@ -161,7 +157,10 @@ impl BulletinSetup {
         };
         let digest = request.signing_digest()?;
         let signature = match account_signer {
-            Some((owner, account)) => owner.sign_as_account(account, &digest).await?,
+            Some((owner, account)) => owner
+                .sign_as_account(account, &digest)
+                .await
+                .map_err(AccountSigningError::from)?,
             None => operator.sign(&digest).await?,
         };
         let signed = SignedAdministrativeRequest {
