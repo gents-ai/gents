@@ -70,6 +70,33 @@ impl LiveToolOutputRegistry {
         });
         Ok(())
     }
+
+    pub(super) async fn prepare_tail_presentation(
+        &self,
+        tool_call_id: &str,
+        expected_text: &str,
+        source_range: Option<std::ops::Range<u64>>,
+    ) -> Result<()> {
+        let mut live = self.inner.lock().await;
+        let state = live
+            .get_mut(tool_call_id)
+            .ok_or(LiveOutputError::PresentationRegistrationMissing)?;
+        let parts = match source_range {
+            Some(range) => vec![PresentationPart::OutputRange {
+                start_byte: range.start,
+                end_byte: range.end,
+            }],
+            None => vec![PresentationPart::Literal {
+                text: expected_text.to_owned(),
+            }],
+        };
+        let presentation = PayloadPresentation::Composed { parts };
+        state.prepared = Some(PreparedToolPresentation {
+            expected_text: expected_text.to_owned(),
+            presentation,
+        });
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

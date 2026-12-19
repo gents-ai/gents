@@ -5,7 +5,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use gents_protocol::mcp::{CallToolRequestParams, CallToolResponse, ListToolsResult};
+use gents_protocol::mcp::{
+    CallToolRequestParams, CallToolResponse, CancelTaskParams, CancelTaskResult, GetTaskParams,
+    GetTaskResult, ListToolsResult,
+};
 use net::http::{HeaderName, HeaderValue};
 use nuclei::sync::RwLock;
 use tracing::Instrument;
@@ -23,16 +26,35 @@ mod retry;
 pub use auth_refusal::{auth_refusal_of, McpAuthRefusal, McpHandshakeRefused};
 
 pub use crate::mcp::protocol::{
-    decide_mcp_call_response, McpCallResponseAction, McpCallResponseKind,
+    clamp_poll_interval_ms, classify_poll_failure, decide_mcp_call_response,
+    decide_mcp_task_creation, decide_mcp_task_poll_step, effective_task_lifetime_ms,
+    mcp_task_status_to_tool_call_state, poll_failure_to_failure_class, McpCallResponseAction,
+    McpCallResponseKind, McpTaskCreationAction, McpTaskPollAction, McpTaskPollObservation,
+    DEFAULT_POLL_INTERVAL_MS, MAX_CONSECUTIVE_POLL_FAILURES, MAX_POLL_INTERVAL_MS,
+    MIN_POLL_INTERVAL_MS,
 };
 pub use resume::McpResumeStats;
 use resume::SessionResumePolicy;
-use retry::McpCallFailure;
 pub use retry::{
-    decide_mcp_call_retry_in_phase, decide_mcp_call_retry_step, McpCallFailureClass, McpCallPhase,
-    McpCallRetryDecision, McpCallRetryPolicy, McpToolRetryMetadata, DEFAULT_MCP_CALL_MAX_RETRIES,
+    decide_mcp_call_retry_in_phase, decide_mcp_call_retry_step, decide_mcp_task_operation_retry,
+    McpCallFailure, McpCallFailureClass, McpCallPhase, McpCallRetryDecision, McpCallRetryPolicy,
+    McpTaskOperation, McpToolRetryMetadata, DEFAULT_MCP_CALL_MAX_RETRIES,
     MAX_ALLOWED_MCP_CALL_RETRIES,
 };
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct McpCallOutcome {
+    pub response: CallToolResponse,
+    pub tasks_advertised: bool,
+}
+
+struct TaskOperationTarget<'a> {
+    service_id: &'a str,
+    endpoint: &'a str,
+    task_id: &'a str,
+    node_did: Option<&'a str>,
+    connect_timeout: std::time::Duration,
+}
 
 pub struct McpCallOptions<'a> {
     pub node_did: Option<&'a str>,
@@ -60,10 +82,20 @@ type CallToolFuture = Pin<
         dyn Future<Output = std::result::Result<CallToolResponse, McpCallFailure>> + Send + 'static,
     >,
 >;
+type GetTaskFuture = Pin<
+    Box<dyn Future<Output = std::result::Result<GetTaskResult, McpCallFailure>> + Send + 'static>,
+>;
+type CancelTaskFuture = Pin<
+    Box<
+        dyn Future<Output = std::result::Result<CancelTaskResult, McpCallFailure>> + Send + 'static,
+    >,
+>;
 type ConnectFuture = Pin<Box<dyn Future<Output = Result<McpConnection>> + Send + 'static>>;
 type ListToolsFn = dyn Fn() -> ListToolsFuture + Send + Sync;
 type CallToolFn =
     dyn Fn(CallToolRequestParams, Option<Arc<[(String, String)]>>) -> CallToolFuture + Send + Sync;
+type GetTaskFn = dyn Fn(GetTaskParams) -> GetTaskFuture + Send + Sync;
+type CancelTaskFn = dyn Fn(CancelTaskParams) -> CancelTaskFuture + Send + Sync;
 type ConnectFn = dyn Fn(String, String, Option<String>, RapidHashMap<String, String>) -> ConnectFuture
     + Send
     + Sync;
@@ -77,6 +109,8 @@ struct McpConnection {
     trace_context_headers: RapidHashMap<String, String>,
     list_tools_fn: Box<ListToolsFn>,
     call_tool_fn: Box<CallToolFn>,
+    get_task_fn: Box<GetTaskFn>,
+    cancel_task_fn: Box<CancelTaskFn>,
     last_used: std::sync::Mutex<nuclei::time::Instant>,
     resume_policy: Arc<SessionResumePolicy>,
 }
@@ -99,6 +133,30 @@ fn fresh_last_used() -> std::sync::Mutex<nuclei::time::Instant> {
     std::sync::Mutex::new(nuclei::time::Instant::now())
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
+fn unexpected_get_task_fn() -> Box<GetTaskFn> {
+    Box::new(|_| {
+        Box::pin(async {
+            Err(McpCallFailure::new(
+                McpCallFailureClass::ProtocolOrToolError,
+                "tasks/get was not expected",
+            ))
+        })
+    })
+}
+
+#[cfg(any(test, feature = "test-fixtures"))]
+fn unexpected_cancel_task_fn() -> Box<CancelTaskFn> {
+    Box::new(|_| {
+        Box::pin(async {
+            Err(McpCallFailure::new(
+                McpCallFailureClass::ProtocolOrToolError,
+                "tasks/cancel was not expected",
+            ))
+        })
+    })
+}
+
 fn wrap_connection(
     endpoint: String,
     client: StreamableHttpClient,
@@ -107,6 +165,8 @@ fn wrap_connection(
     let client = Arc::new(client);
     let c1 = Arc::clone(&client);
     let c2 = Arc::clone(&client);
+    let c3 = Arc::clone(&client);
+    let c4 = Arc::clone(&client);
 
     McpConnection {
         catalog: client.catalog(),
@@ -126,6 +186,22 @@ fn wrap_connection(
                 c.call_tool_with_param_headers(params, param_headers.as_deref())
                     .await
                     .map_err(McpCallFailure::from_client_error)
+            })
+        }),
+        get_task_fn: Box::new(move |params| {
+            let c = Arc::clone(&c3);
+            Box::pin(async move {
+                c.get_task(params)
+                    .await
+                    .map_err(|error| McpCallFailure::from_client_error_for("tasks/get", error))
+            })
+        }),
+        cancel_task_fn: Box::new(move |params| {
+            let c = Arc::clone(&c4);
+            Box::pin(async move {
+                c.cancel_task(params)
+                    .await
+                    .map_err(|error| McpCallFailure::from_client_error_for("tasks/cancel", error))
             })
         }),
     }
@@ -445,6 +521,8 @@ impl McpPool {
                                 })
                             })
                         }),
+                        get_task_fn: unexpected_get_task_fn(),
+                        cancel_task_fn: unexpected_cancel_task_fn(),
                     })
                 }
             },
@@ -602,6 +680,19 @@ impl McpPool {
             .await
     }
 
+    pub async fn call_tool_with_protocol_options(
+        &self,
+        service_id: &str,
+        endpoint: &str,
+        tool_name: &str,
+        arguments: serde_json::Value,
+        options: McpCallOptions<'_>,
+    ) -> Result<McpCallOutcome> {
+        let params = build_call_tool_params(tool_name, arguments);
+        self.call_tool_params_with_protocol_options(service_id, endpoint, params, options)
+            .await
+    }
+
     pub async fn call_tool_params_with_options(
         &self,
         service_id: &str,
@@ -609,6 +700,18 @@ impl McpPool {
         params: CallToolRequestParams,
         options: McpCallOptions<'_>,
     ) -> Result<CallToolResponse> {
+        self.call_tool_params_with_protocol_options(service_id, endpoint, params, options)
+            .await
+            .map(|outcome| outcome.response)
+    }
+
+    pub async fn call_tool_params_with_protocol_options(
+        &self,
+        service_id: &str,
+        endpoint: &str,
+        params: CallToolRequestParams,
+        options: McpCallOptions<'_>,
+    ) -> Result<McpCallOutcome> {
         let argument_count = params.arguments.as_ref().map_or(0, serde_json::Map::len);
         let tool_name = params.name.clone();
         let phase = if params.is_mrtr_continuation() {
@@ -676,7 +779,10 @@ impl McpPool {
                                 .and_then(|result| result.is_error)
                                 .unwrap_or(false),
                         );
-                        return Ok(response);
+                        return Ok(McpCallOutcome {
+                            response,
+                            tasks_advertised: connection.is_modern,
+                        });
                     }
                     Err(failure) => {
                         match decide_mcp_call_retry_in_phase(
@@ -717,6 +823,121 @@ impl McpPool {
             mcp_result_is_error = tracing::field::Empty,
         ))
         .await
+    }
+
+    pub async fn get_task(
+        &self,
+        service_id: &str,
+        endpoint: &str,
+        task_id: &str,
+        node_did: Option<&str>,
+        connect_timeout: std::time::Duration,
+    ) -> std::result::Result<GetTaskResult, McpCallFailure> {
+        let params = GetTaskParams::new(task_id);
+        let target = TaskOperationTarget {
+            service_id,
+            endpoint,
+            task_id,
+            node_did,
+            connect_timeout,
+        };
+        self.run_task_operation(McpTaskOperation::TasksGet, target, move |connection| {
+            (connection.get_task_fn)(params.clone())
+        })
+        .await
+    }
+
+    pub async fn cancel_task(
+        &self,
+        service_id: &str,
+        endpoint: &str,
+        task_id: &str,
+        node_did: Option<&str>,
+        connect_timeout: std::time::Duration,
+    ) -> std::result::Result<CancelTaskResult, McpCallFailure> {
+        let params = CancelTaskParams::new(task_id);
+        let target = TaskOperationTarget {
+            service_id,
+            endpoint,
+            task_id,
+            node_did,
+            connect_timeout,
+        };
+        self.run_task_operation(McpTaskOperation::TasksCancel, target, move |connection| {
+            (connection.cancel_task_fn)(params.clone())
+        })
+        .await
+    }
+
+    async fn run_task_operation<T, F, Fut>(
+        &self,
+        operation: McpTaskOperation,
+        target: TaskOperationTarget<'_>,
+        invoke: F,
+    ) -> std::result::Result<T, McpCallFailure>
+    where
+        F: Fn(&McpConnection) -> Fut,
+        Fut: Future<Output = std::result::Result<T, McpCallFailure>>,
+    {
+        let mut retries_used = 0usize;
+        let mut admission = ParkAdmission::Normal;
+        loop {
+            let connection = match self
+                .get_or_connect(
+                    target.service_id,
+                    target.endpoint,
+                    target.node_did,
+                    admission,
+                    target.connect_timeout,
+                )
+                .await
+            {
+                Ok(connection) => connection,
+                Err(error) => {
+                    let class = if auth_refusal_of(&error).is_some() {
+                        McpCallFailureClass::AuthRefused
+                    } else {
+                        McpCallFailureClass::ConnectFailed
+                    };
+                    return Err(McpCallFailure::new(class, format!("{error:#}")));
+                }
+            };
+            if !connection.is_modern {
+                return Err(McpCallFailure::new(
+                    McpCallFailureClass::ProtocolOrToolError,
+                    format!(
+                        "MCP service '{}' did not negotiate protocol 2026-07-28 for task operation",
+                        target.service_id
+                    ),
+                ));
+            }
+            match invoke(&connection).await {
+                Ok(result) => return Ok(result),
+                Err(failure) => {
+                    let budget_available = retries_used < DEFAULT_MCP_CALL_MAX_RETRIES;
+                    match decide_mcp_task_operation_retry(
+                        operation,
+                        failure.class,
+                        budget_available,
+                    ) {
+                        McpCallRetryDecision::EvictAndRetry => {
+                            retries_used += 1;
+                            tracing::warn!(
+                                service_id = %target.service_id,
+                                task_id = %target.task_id,
+                                operation = ?operation,
+                                retries_used,
+                                error = %failure,
+                                "MCP task operation hit transient transport failure, evicting connection and retrying"
+                            );
+                            self.remove(target.service_id).await;
+                            admission = ParkAdmission::SafeReadRetry;
+                        }
+                        McpCallRetryDecision::FailFinal => return Err(failure),
+                    }
+                }
+            }
+        }
     }
 
     pub async fn flat_catalog(

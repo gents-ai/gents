@@ -25,6 +25,9 @@ mod transcript_native;
 #[path = "tests/foreground_handoff.rs"]
 mod foreground_handoff;
 
+#[path = "tests/mcp_tasks.rs"]
+mod mcp_tasks;
+
 #[path = "tests/process_control_scope.rs"]
 mod process_control_scope;
 

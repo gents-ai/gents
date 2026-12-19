@@ -52,10 +52,16 @@ impl DefraSessionHook {
         &self,
         name: &str,
         internal_id: &str,
+        args: &str,
         call: ForegroundCall,
         envelope: &gents_loop::tool::ToolCallEnvelope,
     ) -> ForegroundResult {
         if !gents_session::command_policy::is_bash_tool_name(name) {
+            if self.is_mcp_tool_call(name, args) {
+                return self
+                    .run_mcp_foreground(name, internal_id, call, envelope)
+                    .await;
+            }
             return ForegroundResult::Settled(call(envelope.clone(), None).await);
         }
         let Some(context) = envelope.runtime() else {
@@ -338,5 +344,297 @@ impl DefraSessionHook {
                 ),
             )
         })
+    }
+
+    pub(in crate::call::hook) fn is_mcp_tool_call(&self, name: &str, args: &str) -> bool {
+        if name == gents_tools::mcp::meta::CALL_TOOL_NAME {
+            return true;
+        }
+        let bindings = self.tool_bindings();
+        bindings.remote_tools.as_ref().is_some_and(|remote| {
+            gents_tools::mcp::meta::selected_remote_identity(name, args, remote).is_some()
+        })
+    }
+
+    async fn run_mcp_foreground(
+        &self,
+        name: &str,
+        internal_id: &str,
+        call: ForegroundCall,
+        envelope: &gents_loop::tool::ToolCallEnvelope,
+    ) -> ForegroundResult {
+        let Some(lifecycle) = self
+            .in_flight_lifecycles
+            .lock()
+            .await
+            .get(internal_id)
+            .cloned()
+        else {
+            return ForegroundResult::Settled(call(envelope.clone(), None).await);
+        };
+        let parent_token = envelope
+            .runtime()
+            .map(|scope| scope.cancellation_token)
+            .unwrap_or_default();
+        let (call_envelope, mut promotion_rx) =
+            gents_tools::mcp::meta::with_mcp_task_handoff(envelope.clone());
+        let outcome = call(call_envelope, None).await;
+        let Ok(promotion) = promotion_rx.try_recv() else {
+            return ForegroundResult::Settled(outcome);
+        };
+        if !matches!(
+            outcome,
+            gents_loop::tool_call_lifecycle::ToolOutcome::Completed(_)
+        ) || parent_token.is_cancelled()
+        {
+            gents_tools::mcp::meta::cancel_remote_task_best_effort(&promotion).await;
+            return ForegroundResult::Settled(if parent_token.is_cancelled() {
+                gents_loop::tool_call_lifecycle::ToolOutcome::Cancelled
+            } else {
+                outcome
+            });
+        }
+        let Some(doc) = lifecycle.doc_id().map(str::to_owned) else {
+            gents_tools::mcp::meta::cancel_remote_task_best_effort(&promotion).await;
+            return ForegroundResult::Settled(
+                gents_loop::tool_call_lifecycle::ToolOutcome::tool_returned_error(
+                    "MCP task promotion requires an accepted physical tool call",
+                ),
+            );
+        };
+        let now = chrono::Utc::now();
+        let background_lifetime = self
+            .tool_bindings()
+            .background_tool_registry
+            .timeouts()
+            .for_execution(name, Some(&promotion.service_id))
+            .lifetime;
+        let background_deadline_at = now
+            + chrono::Duration::from_std(background_lifetime)
+                .unwrap_or_else(|_| chrono::Duration::days(36_500));
+        let effective_deadline_at = gents_tools::mcp::meta::effective_task_deadline(
+            now,
+            background_deadline_at,
+            Some(promotion.initial_task.created_at.as_str()),
+            promotion.initial_task.ttl_ms,
+        );
+        let projected_state = gents_session::mcp::pool::mcp_task_status_to_tool_call_state(
+            promotion.initial_task.status,
+        );
+        let receipt = json!({
+            "ok": true,
+            "tool_call_id": lifecycle.tool_call_id(),
+            "tool_name": lifecycle.tool_name(),
+            "service_id": promotion.service_id,
+            "mcp_tool_name": promotion.tool_name,
+            "mcp_task_id": promotion.initial_task.task_id,
+            "await_mode": "background",
+            "status": projected_state.as_str(),
+            "task_status": promotion.initial_task.status.as_str(),
+            "status_message": promotion.initial_task.status_message,
+            "message": "The MCP tool returned a background task and continues running. Its result will arrive in this conversation."
+        })
+        .to_string();
+        let task_token = CancellationToken::new();
+        let reservation = match self.background_executions.reserve(
+            lifecycle.tool_call_id().to_owned(),
+            doc.clone(),
+            task_token.clone(),
+        ) {
+            Ok(reservation) => reservation,
+            Err(error) => {
+                gents_tools::mcp::meta::cancel_remote_task_best_effort(&promotion).await;
+                return ForegroundResult::Settled(
+                    gents_loop::tool_call_lifecycle::ToolOutcome::from_tool_call_error(
+                        &error.to_string(),
+                    ),
+                );
+            }
+        };
+        let (answer_tx, answer_rx) = oneshot::channel();
+        spawn_mcp_promotion_worker(
+            self.clone(),
+            McpPromotionWork {
+                lifecycle,
+                promotion,
+                reservation,
+                doc,
+                internal_id: internal_id.to_owned(),
+                tool_name: name.to_owned(),
+                receipt,
+                effective_deadline_at,
+                parent_token,
+                task_token,
+                answer_tx,
+            },
+        );
+        answer_rx.await.unwrap_or_else(|_| {
+            ForegroundResult::Settled(
+                gents_loop::tool_call_lifecycle::ToolOutcome::tool_returned_error(
+                    "MCP task promotion owner stopped",
+                ),
+            )
+        })
+    }
+}
+
+struct McpPromotionWork {
+    lifecycle: ToolCallLifecycle,
+    promotion: gents_tools::mcp::meta::McpTaskPromotion,
+    reservation: crate::call::hook::background_executions::BackgroundExecutionReservation,
+    doc: String,
+    internal_id: String,
+    tool_name: String,
+    receipt: String,
+    effective_deadline_at: chrono::DateTime<chrono::Utc>,
+    parent_token: CancellationToken,
+    task_token: CancellationToken,
+    answer_tx: oneshot::Sender<ForegroundResult>,
+}
+
+// Run promotion commit and poller inside one detached worker so dropping
+// the parent stream after commit cannot orphan a committed background row.
+fn spawn_mcp_promotion_worker(hook: DefraSessionHook, work: McpPromotionWork) {
+    nuclei::spawn(async move {
+        let McpPromotionWork {
+            mut lifecycle,
+            promotion,
+            reservation,
+            doc,
+            internal_id,
+            tool_name,
+            receipt,
+            effective_deadline_at,
+            parent_token,
+            task_token,
+            answer_tx,
+        } = work;
+        let mut in_flight = hook.in_flight_lifecycles.lock().await;
+        let admitted = if in_flight.contains_key(&internal_id)
+            && !parent_token.is_cancelled()
+            && !answer_tx.is_closed()
+        {
+            lifecycle
+                .background_with_receipt_at_deadline(&receipt, effective_deadline_at)
+                .await
+        } else {
+            Err(anyhow::anyhow!("foreground request already stopped"))
+        };
+        match admitted {
+            Ok(()) => {
+                in_flight.remove(&internal_id);
+                drop(in_flight);
+                let _ = answer_tx.send(ForegroundResult::Backgrounded(receipt));
+            }
+            Err(error)
+                if lifecycle.await_mode()
+                    == gents_protocol::tool_call::AwaitMode::Background =>
+            {
+                tracing::warn!(
+                    %error,
+                    tool_call_doc_id = %doc,
+                    "MCP task background row committed before post-commit child publish failed; continuing poller"
+                );
+                in_flight.remove(&internal_id);
+                drop(in_flight);
+                let _ = answer_tx.send(ForegroundResult::Backgrounded(receipt));
+            }
+            Err(error) => {
+                drop(in_flight);
+                drop(reservation);
+                gents_tools::mcp::meta::cancel_remote_task_best_effort(&promotion).await;
+                let settled = mcp_promotion_refusal_outcome(
+                    &tool_name,
+                    &error,
+                    parent_token.is_cancelled(),
+                );
+                let _ = answer_tx.send(ForegroundResult::Settled(settled));
+                return;
+            }
+        }
+
+        let live_output_writer = match lifecycle.tool_output_binding() {
+            Ok(binding) => Some(
+                hook.background_live_outputs
+                    .canonical_writer_for(binding)
+                    .await,
+            ),
+            Err(error) => {
+                tracing::warn!(%error, tool_call_doc_id = %doc, "MCP task background live output unavailable");
+                None
+            }
+        };
+        let attention = match (
+            lifecycle.access(),
+            lifecycle.request_doc_id().map(str::to_owned),
+            lifecycle.calling_request_id().await,
+        ) {
+            (Ok(access), Some(request_doc_id), Ok(request_id)) => {
+                Some(gents_tools::mcp::meta::McpTaskAttentionContext {
+                    access,
+                    tool_call_doc_id: doc.clone(),
+                    request_doc_id,
+                    request_id,
+                    session_id: lifecycle.session_id().to_owned(),
+                    open_mailbox_doc_id: Arc::new(std::sync::Mutex::new(None)),
+                })
+            }
+            _ => None,
+        };
+        let promotion = Arc::new(promotion);
+        let execution = AssertUnwindSafe(gents_tools::mcp::meta::run_mcp_task_poll_loop(
+            Arc::clone(&promotion),
+            effective_deadline_at,
+            task_token,
+            live_output_writer,
+            attention.clone(),
+        ))
+        .catch_unwind()
+        .await;
+        if execution.is_err() {
+            if let Some(ctx) = attention.as_ref() {
+                gents_tools::mcp::meta::dismiss_open_mcp_attention(ctx).await;
+            }
+            gents_tools::mcp::meta::cancel_remote_task_best_effort(&promotion).await;
+        }
+        super::background_tools::finish::finish_background_execution(
+            lifecycle,
+            hook.node.clone(),
+            hook.background_live_outputs.clone(),
+            hook.background_executions.clone(),
+            reservation,
+            execution,
+        )
+        .await;
+    })
+    .detach();
+}
+
+fn mcp_promotion_refusal_outcome(
+    tool_name: &str,
+    error: &anyhow::Error,
+    parent_cancelled: bool,
+) -> gents_loop::tool_call_lifecycle::ToolOutcome {
+    if let Some(BackgroundSlotRefusal::CapacityExceeded { admitted, limit }) =
+        BackgroundSlotRefusal::in_failure(error)
+    {
+        return gents_loop::tool_call_lifecycle::ToolOutcome::Failed {
+            class: FailureClass::ServiceUnavailable,
+            denial: None,
+            text: background_budget_exceeded_payload(tool_name, *admitted, *limit),
+        };
+    }
+    if parent_cancelled
+        || matches!(
+            BackgroundSlotRefusal::in_failure(error),
+            Some(BackgroundSlotRefusal::RequestStopped)
+        )
+    {
+        return gents_loop::tool_call_lifecycle::ToolOutcome::Cancelled;
+    }
+    gents_loop::tool_call_lifecycle::ToolOutcome::Failed {
+        class: FailureClass::External,
+        denial: None,
+        text: format!("MCP task background promotion failed: {error:#}"),
     }
 }
