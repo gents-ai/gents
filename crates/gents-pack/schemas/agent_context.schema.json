@@ -1,0 +1,96 @@
+{
+  "$defs": {
+    "MessageTimeMode": {
+      "anyOf": [
+        {
+          "enum": [
+            "none",
+            "user",
+            "user_and_tools",
+            "all"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "This document describes how context is assembled; conversation messages,\nactivated skills, and generated compaction entries remain session state.\nReferences identify documents, not pinned revisions.",
+  "properties": {
+    "compaction_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "context_id": {
+      "type": "string"
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "message_time_mode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MessageTimeMode"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "skill_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "system_prompt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "tools_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "context_id"
+  ],
+  "title": "AgentContext",
+  "type": "object"
+}

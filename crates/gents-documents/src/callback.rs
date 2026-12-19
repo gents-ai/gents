@@ -2,7 +2,8 @@ use anyhow::Result;
 use rapidhash::{HashSetExt, RapidHashSet};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Callback {
@@ -21,7 +22,7 @@ pub struct Callback {
     )]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub capabilities: Vec<String>,
     #[serde(
         default = "super::serde_helpers::default_enabled",
@@ -29,7 +30,7 @@ pub struct Callback {
         skip_serializing_if = "super::serde_helpers::is_enabled"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub enabled: bool,
     #[serde(
         default,
@@ -37,11 +38,12 @@ pub struct Callback {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub tags: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -78,12 +80,13 @@ pub enum CallbackHandler {
             feature = "typescript",
             ts(as = "Option<Vec<crate::PortSpec>>", optional = nullable)
         )]
-        #[schemars(transform = crate::accepts_null)]
+        #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
         outputs: Vec<crate::PortSpec>,
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct WorkspaceAgentSelection {
@@ -94,14 +97,16 @@ pub struct WorkspaceAgentSelection {
     pub readers: Vec<WorkspaceReaderSelection>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct WorkspaceReaderSelection {
     pub agent_did: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub enum PortCardinality {
@@ -109,7 +114,8 @@ pub enum PortCardinality {
     Many,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct PortSpec {
@@ -126,14 +132,16 @@ pub struct PortSpec {
     pub required: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub enum BuiltInCallback {
     CreateWorkspace,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct CallbackBinding {
@@ -150,7 +158,7 @@ pub struct CallbackBinding {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub input_fields: Vec<String>,
     #[serde(
         default = "super::serde_helpers::default_enabled",
@@ -158,7 +166,7 @@ pub struct CallbackBinding {
         skip_serializing_if = "super::serde_helpers::is_enabled"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub enabled: bool,
     #[serde(
         default,
@@ -166,7 +174,7 @@ pub struct CallbackBinding {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub tags: Vec<String>,
 }
 
@@ -213,7 +221,8 @@ pub fn validate_callback_binding(binding: &CallbackBinding) -> Result<()> {
 
 // Resource limits retain their executor defaults when absent; signer_did is
 // provenance, not execution owner.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct CallbackModule {
@@ -240,7 +249,7 @@ pub struct CallbackModule {
         skip_serializing_if = "super::serde_helpers::is_enabled"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
@@ -260,7 +269,7 @@ pub struct CallbackModule {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub tags: Vec<String>,
 }
 

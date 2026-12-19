@@ -17,7 +17,7 @@ macro_rules! config_bundle {
                     skip_serializing_if = "Vec::is_empty"
                 )]
                 #[cfg_attr(feature = "typescript", ts(as = "Option<_>", optional = nullable))]
-                #[schemars(transform = crate::accepts_null)]
+                #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
                 $list_vis $list: Vec<$item>,
             )*
         }
@@ -29,7 +29,8 @@ config_bundle! {
     /// agent selection, or operator-owned inference documents). Validate
     /// ownership, references, unknown authoring keys, and resource bounds before
     /// persistence.
-    #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    #[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
     #[serde(deny_unknown_fields)]
     #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
     pub struct PackConfig {}
@@ -62,7 +63,8 @@ config_bundle! {
     /// Full desired-state snapshot of a node (`config export` / `config apply`),
     /// including the `Node` document, `DefaultAgentSelection`, and operator-owned
     /// inference documents that packs never author.
-    #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
     #[serde(deny_unknown_fields)]
     #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
     pub struct NodeExportConfig {

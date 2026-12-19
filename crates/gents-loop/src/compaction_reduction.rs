@@ -237,8 +237,9 @@ pub fn apply_reduction_decision<T, C>(
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub enum CompactionStrategy {
     StripToolResults,
     #[default]

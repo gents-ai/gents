@@ -11,7 +11,8 @@ pub const BUDGET_EXHAUSTED_STATUS: &str = "budget_exhausted";
 /// A source supplies fire variables; the shared trigger engine renders the task
 /// and enqueues an AgentRequest. Execution and terminal state belong to that
 /// request, not to a new task-run lifecycle.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Trigger {
@@ -47,7 +48,7 @@ pub struct Trigger {
         skip_serializing_if = "super::serde_helpers::is_enabled"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub enabled: bool,
     /// Absent defaults to Parallel.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -66,7 +67,7 @@ pub struct Trigger {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub tags: Vec<String>,
 }
 
@@ -102,7 +103,8 @@ impl Trigger {
 /// Exactly one configured source per trigger. Source documents can be reused;
 /// each trigger retains its own delivery identity and runtime observations.
 /// Manual task invocation does not require a persisted Trigger document.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub enum TriggerSource {
@@ -176,9 +178,8 @@ impl CommandRunState {
 }
 
 /// Shared concurrency vocabulary for all task-trigger entry points.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub enum ConcurrencyMode {

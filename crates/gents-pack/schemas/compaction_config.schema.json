@@ -1,0 +1,198 @@
+{
+  "$defs": {
+    "CompactionStrategy": {
+      "anyOf": [
+        {
+          "enum": [
+            "StripToolResults",
+            "StripThenSummarize"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "PruningMode": {
+      "anyOf": [
+        {
+          "enum": [
+            "off",
+            "cache_ttl"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Cross-request tool-history pruning mode (Lean `Configuration.PruningMode`)."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Unset limits retain the existing runtime defaults. These are desired limits:\nprovider budgets and pair-safe transcript splitting can further constrain them.\nCheckpoint instructions/schema remain runtime-owned. Request deadlines,\naggregate token accounting, seeds, and generated checkpoints are execution state.",
+  "properties": {
+    "compaction_id": {
+      "type": "string"
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "inference_profile_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "keep_recent_tokens": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "prune_cache_ttl_seconds": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    },
+    "prune_mode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PruningMode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": "cache_ttl"
+    },
+    "strategy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CompactionStrategy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": "StripThenSummarize"
+    },
+    "summary_file_list_max": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    },
+    "summary_max_output_tokens": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "threshold": {
+      "anyOf": [
+        {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "number"
+    },
+    "tool_result_max_chars": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    }
+  },
+  "required": [
+    "compaction_id"
+  ],
+  "title": "CompactionConfig",
+  "type": "object"
+}

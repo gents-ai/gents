@@ -25,22 +25,20 @@ pub(super) fn interpolate_values(
     value: &mut Value,
     environment: &dyn Fn(&str) -> Option<String>,
 ) -> Result<()> {
-    interpolate_values_with_schema(
-        value,
-        &authored_pack_config_schema().as_value().clone(),
-        environment,
-    )
+    if !contains_dollar(value) {
+        return Ok(());
+    }
+    interpolate_values_with_schema(value, &authored_pack_config_schema(), environment)
 }
 
 pub(super) fn interpolate_node_export_values(
     value: &mut Value,
     environment: &dyn Fn(&str) -> Option<String>,
 ) -> Result<()> {
-    interpolate_values_with_schema(
-        value,
-        &authored_node_export_config_schema().as_value().clone(),
-        environment,
-    )
+    if !contains_dollar(value) {
+        return Ok(());
+    }
+    interpolate_values_with_schema(value, &authored_node_export_config_schema(), environment)
 }
 
 fn interpolate_values_with_schema(
@@ -48,9 +46,6 @@ fn interpolate_values_with_schema(
     schema: &Value,
     environment: &dyn Fn(&str) -> Option<String>,
 ) -> Result<()> {
-    if !contains_dollar(value) {
-        return Ok(());
-    }
     Substituter {
         root: schema,
         environment,

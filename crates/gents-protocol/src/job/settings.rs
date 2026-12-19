@@ -5,9 +5,10 @@ use super::DynamicMode;
 
 /// Operator-owned job ceiling of one plugin: what a job it runs may start and
 /// how long it may live. An absent block means non-job verbs only.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub struct PluginJobSettings {
     /// AgentTarget ids the job may start children on; at least one.
     #[serde(default)]
@@ -62,9 +63,10 @@ impl PluginJobSettings {
 }
 
 /// Operator-only job policy; self-config may not edit it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub struct JobPolicy {
     #[serde(default = "JobPolicy::default_dynamic")]
     pub dynamic: DynamicMode,
@@ -93,14 +95,16 @@ impl Default for JobPolicy {
 }
 
 /// Manifest `job`: the plugin runs job steps.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub struct PluginJobDeclaration(pub bool);
 
 /// The context value a stamped field is host-filled from.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub enum StampedField {
     CallerDid,
     SessionId,
@@ -112,9 +116,10 @@ pub enum StampedField {
 
 /// Manifest `data`: `ops` are `query`, `insert`, `update` or `delete`; `stamped`
 /// maps a written field to the context value that fills it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub struct PluginDataDeclaration {
     pub collections: Vec<String>,
     pub ops: Vec<String>,

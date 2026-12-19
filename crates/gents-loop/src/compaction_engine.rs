@@ -294,8 +294,9 @@ impl ReductionEngine for ProviderReductionEngine {
                 (Some(from_options), Some(from_config)) => Some(from_options.min(from_config)),
                 (from_options, from_config) => from_options.or(from_config),
             };
-            let structured_output =
-                crate::loop_stream::StructuredOutputConfig::for_type::<ContinuationCheckpoint>();
+            let structured_output = crate::loop_stream::StructuredOutputConfig::with_schema::<
+                ContinuationCheckpoint,
+            >(super::summary::continuation_checkpoint_schema());
             // Claude decodes against the schema natively; each guided retry
             // resends the whole chunk, so one retry, then the fallback.
             let claude = self.config.provider_input_counter.profile()

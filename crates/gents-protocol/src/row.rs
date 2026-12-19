@@ -40,6 +40,7 @@ where
 pub struct RetiredKey(serde::de::IgnoredAny);
 
 /// Any value is accepted and discarded.
+#[cfg(feature = "schema-gen")]
 impl schemars::JsonSchema for RetiredKey {
     fn schema_name() -> std::borrow::Cow<'static, str> {
         "RetiredKey".into()

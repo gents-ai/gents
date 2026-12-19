@@ -15,7 +15,8 @@ pub const PLUGIN_SOURCE_NAMESPACE: &str = "node";
 
 /// One case a build runs against the compiled artifact: the plugin is called
 /// with `input` and must succeed, returning `expect` when that is given.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PluginCase {
     #[serde(default, skip_serializing_if = "Option::is_none")]

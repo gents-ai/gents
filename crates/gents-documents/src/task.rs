@@ -5,7 +5,8 @@ use super::WorkspaceReaderSelection;
 /// Reusable task definition: either an Agent's task, whose templates the
 /// trigger engine renders into an AgentRequest for the owned loop, or a
 /// command the Node runs on each fire with no Agent and no model turn.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Task {
@@ -24,7 +25,7 @@ pub struct Task {
         skip_serializing_if = "String::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<String>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub agent_did: String,
     /// Rendered into each fire's AgentRequest; empty for a command Task.
     #[serde(
@@ -33,7 +34,7 @@ pub struct Task {
         skip_serializing_if = "String::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<String>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub prompt_template: String,
     /// A host command the Node runs on each fire instead of an Agent turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -45,7 +46,7 @@ pub struct Task {
         deserialize_with = "super::serde_helpers::deserialize_default_on_null",
         skip_serializing_if = "super::serde_helpers::is_disabled"
     )]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub emit_outcome: bool,
     /// Declared access policy (Lean `Identity.Automation.publishOutcome`): the
     /// Agents that read this stage's FireOutcomes. Core grants exactly these
@@ -56,7 +57,7 @@ pub struct Task {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<WorkspaceReaderSelection>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub outcome_readers: Vec<WorkspaceReaderSelection>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
@@ -77,7 +78,7 @@ pub struct Task {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<TaskHook>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub hooks: Vec<TaskHook>,
     #[serde(
         default = "super::serde_helpers::default_enabled",
@@ -85,7 +86,7 @@ pub struct Task {
         skip_serializing_if = "super::serde_helpers::is_enabled"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
@@ -102,13 +103,14 @@ pub struct Task {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub tags: Vec<String>,
 }
 
 /// The host command a command Task runs: under the operator's tool root (the
 /// runtime cwd when none is set), with the task-hook output cap.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct TaskCommand {
@@ -132,7 +134,8 @@ impl Task {
 
 /// A task-owned host command, using the behavior's HostTools.root and inherited
 /// host environment.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct TaskHook {
@@ -153,11 +156,12 @@ pub struct TaskHook {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<i64>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub skip_exit_codes: Vec<i64>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub enum TaskHookPhase {

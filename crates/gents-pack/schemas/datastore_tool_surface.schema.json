@@ -1,0 +1,541 @@
+{
+  "$defs": {
+    "MailboxAction": {
+      "anyOf": [
+        {
+          "enum": [
+            "ack",
+            "start_request",
+            "write_document"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "MailboxKind": {
+      "anyOf": [
+        {
+          "enum": [
+            "ask",
+            "gate",
+            "finished",
+            "failed",
+            "flag"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "MailboxNotificationPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/MailboxAction"
+        },
+        "expected_collection": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "identity": {
+          "$ref": "#/$defs/NotificationIdentity"
+        },
+        "kind": {
+          "$ref": "#/$defs/MailboxKind"
+        }
+      },
+      "required": [
+        "identity",
+        "kind",
+        "action"
+      ],
+      "type": "object"
+    },
+    "NotificationIdentity": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "anyOf": [
+                {
+                  "const": "event",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "const": "condition",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "mode",
+            "key"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "QueryToolDecl": {
+      "description": "One bound read tool: one collection, a fixed projection, optional filter\nfills. The model never names the collection.",
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "fields": {
+          "default": [],
+          "description": "Projection allowlist; omit `fields` at call time to return all of these.\n`_signer` is the document's provenance (`created`, `latest`, `writers`,\n`unsigned`) read from its verified version signatures.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "filter_fields": {
+          "default": [],
+          "description": "Exact-match filters; `_signer` keeps documents that DID signed every\nversion of.",
+          "items": {
+            "$ref": "#/$defs/WriteToolField"
+          },
+          "type": "array"
+        },
+        "tool_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_name",
+        "collection"
+      ],
+      "type": "object"
+    },
+    "SurfaceToolDecl": {
+      "anyOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/WriteToolDecl"
+            }
+          ],
+          "properties": {
+            "key_fields": {
+              "type": "null"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "create",
+                    "write",
+                    null
+                  ]
+                },
+                {
+                  "pattern": "^[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*(create|write)?[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*$",
+                  "type": "string",
+                  "x-gents-note": "Surrounding whitespace is trimmed; blank means create."
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/WriteToolDecl"
+            }
+          ],
+          "properties": {
+            "key_fields": {
+              "type": "array"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "upsert"
+                  ]
+                },
+                {
+                  "pattern": "^[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*upsert[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*$",
+                  "type": "string",
+                  "x-gents-note": "Surrounding whitespace is trimmed."
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "key_fields"
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/QueryToolDecl"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "query"
+                  ]
+                },
+                {
+                  "pattern": "^[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*query[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*$",
+                  "type": "string",
+                  "x-gents-note": "Surrounding whitespace is trimmed."
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "WriteToolDecl": {
+      "description": "A declarative, schema-bounded document-write tool. Each declaration becomes\none runtime `BoundedWriteTool` that writes exactly one validated document to\none collection. DatastoreToolSurface.entries owns these canonical declarations;\nTools.datastore selects the surfaces by their owner-scoped document IDs.\n`tool_name` and `collection` are trimmed at deserialization; `description`\nis preserved verbatim.",
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "fields": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WriteToolField"
+          },
+          "type": "array"
+        },
+        "key_fields": {
+          "description": "Upsert keys: a write updates the document whose key fields equal the\ninput's, or creates one when none does.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "notification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MailboxNotificationPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "output_obligation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteToolOutputObligation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tool_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_name",
+        "collection"
+      ],
+      "type": "object"
+    },
+    "WriteToolField": {
+      "properties": {
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteToolFieldFill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "required": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "default": false,
+          "x-gents-substitution-kind": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "WriteToolFieldFill": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "enum": [
+                "correlation"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ]
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "source_field": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source_field"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "`name` is trimmed at deserialization; the field name is interpolated verbatim\nas a GraphQL input key, so stray whitespace would otherwise corrupt the\nmutation."
+    },
+    "WriteToolOutputObligation": {
+      "properties": {
+        "expected_count_field": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "minimum_writes": {
+          "anyOf": [
+            {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "default": 1,
+          "x-gents-substitution-kind": "integer"
+        },
+        "scope": {
+          "$ref": "#/$defs/WriteToolOutputObligationScope"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "type": "object"
+    },
+    "WriteToolOutputObligationScope": {
+      "anyOf": [
+        {
+          "enum": [
+            "request",
+            "trigger"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "created_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "enabled": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "boolean"
+    },
+    "entries": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SurfaceToolDecl"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "entries": {
+              "anyOf": [
+                {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/SurfaceToolDecl"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "entries"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "surface_id": {
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "surface_id"
+  ],
+  "title": "DatastoreToolSurfaceDocument",
+  "type": "object"
+}

@@ -10,14 +10,29 @@ use gents_protocol::mcp::{
 use gents_session::defra_tools::defra_query::{CollectionScope, QueryParams};
 use gents_store::config_client::{ConfigClientError, GraphqlEndpoint};
 use gents_tools::mcp::server::{mcp_router, McpServerHandler};
-use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value};
+
+const MCP_QUERY_ARGS_SCHEMA_JSON: &str = include_str!("../../schemas/mcp_query_args.schema.json");
+
+fn mcp_query_args_schema() -> Value {
+    serde_json::from_str(MCP_QUERY_ARGS_SCHEMA_JSON)
+        .expect("pre-baked mcp_query_args.schema.json is valid JSON")
+}
+
+#[cfg(feature = "schema-gen")]
+pub fn live_prebaked_schemas() -> std::collections::BTreeMap<String, Value> {
+    std::collections::BTreeMap::from([(
+        "mcp_query_args.schema.json".to_owned(),
+        schemars::schema_for!(McpQueryArgs).to_value(),
+    )])
+}
 
 const QUERY_DESCRIPTION: &str = "Read documents as the caller: argv:[fields], [find], [count], [search], [explain], [help,COMMAND]. Caller-signed DefraDB bearer required on every call. Supply collection and options; count aggregates every matching row; find returns a bounded ordered page; search ranks BM25 keywords or vectors. Explain inspects a native plan; executing it requires options.mode:execute.";
 const WRITE_DESCRIPTION: &str = "Preview/apply application create/update/delete within an exact collection grant. argv:[help] gives syntax. Caller-signed DefraDB bearer required on every call; preview returns its bound next_call.";
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct McpQueryArgs {
     argv: Vec<String>,
@@ -45,9 +60,9 @@ impl DefraQueryMcp {
     }
 
     fn tools(&self) -> Vec<Tool> {
-        let schema = serde_json::to_value(schemars::schema_for!(McpQueryArgs))
-            .ok()
-            .and_then(|value| value.as_object().cloned())
+        let schema = mcp_query_args_schema()
+            .as_object()
+            .cloned()
             .unwrap_or_default();
         let mut tools = vec![Tool::new("query", QUERY_DESCRIPTION, schema.clone())];
         if !self.options.write_collections.is_empty() {
@@ -191,6 +206,20 @@ mod tests {
         );
         assert!(read_only.has_tool("query"));
         assert!(!read_only.has_tool("write"));
+    }
+
+    #[test]
+    fn committed_prebaked_schemas_match_live_schemars() {
+        let dir = std::path::PathBuf::from(
+            std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
+        )
+        .join("schemas");
+        let expected = live_prebaked_schemas();
+        gents_protocol::prebaked_schema::assert_committed_schemas_match(&dir, &expected);
+        assert_eq!(
+            mcp_query_args_schema(),
+            expected["mcp_query_args.schema.json"]
+        );
     }
 
     #[nuclei::test]

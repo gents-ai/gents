@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 /// How a client holds a hands-free voice conversation: the speech services it
 /// calls, when a turn ends, and what it says and understands around approvals.
 /// Lean: `ConfigDocuments.Collection.voiceProfile`, `VoiceProfile.violations`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoiceProfile {
@@ -31,7 +32,7 @@ pub struct VoiceProfile {
         default,
         deserialize_with = "super::serde_helpers::deserialize_default_on_null"
     )]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub turn: VoiceTurn,
     /// The dictionaries this conversation's words come from, in order: later
     /// ones win, per `VoiceDictionary`.
@@ -41,7 +42,7 @@ pub struct VoiceProfile {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub dictionary_ids: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
@@ -52,13 +53,14 @@ pub struct VoiceProfile {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub tags: Vec<String>,
 }
 
 /// An OpenAI-style `/v1/audio/transcriptions` endpoint; `prompt` is the
 /// vocabulary hint the model hears before it transcribes.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoiceTranscription {
@@ -71,7 +73,8 @@ pub struct VoiceTranscription {
 
 /// An OpenAI-style `/v1/audio/speech` endpoint returning raw 16-bit mono PCM
 /// at `sample_rate`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoiceSpeech {
@@ -88,7 +91,8 @@ pub struct VoiceSpeech {
 /// speaker's own tail. Transcription punctuates nearly every pause as a
 /// finished sentence, so `quick_pause_millis` must outlast a breath or a
 /// moment's thought.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoiceTurn {

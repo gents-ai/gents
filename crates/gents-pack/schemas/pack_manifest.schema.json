@@ -1,0 +1,471 @@
+{
+  "$defs": {
+    "BindAccess": {
+      "enum": [
+        "read",
+        "read_write"
+      ],
+      "type": "string"
+    },
+    "HostImport": {
+      "description": "A host function a plugin artifact may import (wasm module `gents`).",
+      "oneOf": [
+        {
+          "const": "run_script",
+          "description": "`run_script(ptr, len) -> i32` and `read_result(ptr, cap) -> i32`: the\nhost evaluates the call's own `script` on the JSON the guest hands it.",
+          "type": "string"
+        },
+        {
+          "const": "host_call",
+          "description": "`host_call(ptr, len) -> i32` and `read_result(ptr, cap) -> i32`:\nsuspend the guest for one caller-authorized tool call or bounded sleep.",
+          "type": "string"
+        }
+      ]
+    },
+    "PackInferenceSlot": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "optional": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "description"
+      ],
+      "type": "object"
+    },
+    "PackPlugin": {
+      "properties": {
+        "actor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PluginActorDeclaration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional background WASM actor declaration. When present, the node\nsupervises a persistent WASM instance over `gents::host_call` with\noptional pack-scoped local KV, multiplexed P2P streams, watched\ncollections, sibling RPC calls, and timer ticks."
+        },
+        "actor_calls": {
+          "description": "Names of sibling background actor plugins in the same pack that this\nplugin may call via `actor_calls` rounds.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "artifact": {
+          "type": "string"
+        },
+        "bind_dir": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PluginDirBinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PluginDataDeclaration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The collections, operations and host-stamped fields the plugin's data\ncalls and writes may use; absent means it has no data access."
+        },
+        "description": {
+          "type": "string"
+        },
+        "host_imports": {
+          "description": "The host functions the artifact imports under the `gents` module;\nabsent means it imports none and runs on WASI alone. `run_script` is\nrestricted to job plugins; `host_call` delegates to the caller's tools.",
+          "items": {
+            "$ref": "#/$defs/HostImport"
+          },
+          "type": "array"
+        },
+        "input_schema": true,
+        "instructions": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "job": {
+          "$ref": "#/$defs/PluginJobDeclaration",
+          "description": "Whether the plugin runs job steps; absent means it serves non-job\nverbs only."
+        },
+        "language": {
+          "type": "string"
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PluginLimits"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "manifold": true,
+        "model_slot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "service": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PluginService"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "artifact",
+        "language",
+        "input_schema"
+      ],
+      "type": "object"
+    },
+    "PluginActorDeclaration": {
+      "additionalProperties": false,
+      "description": "Background WASM actor capabilities declared by a pack plugin.",
+      "properties": {
+        "accept_calls": {
+          "default": false,
+          "description": "Allows sibling foreground plugins in the same pack to send in-process\nrequest/response calls delivered as `ActorEvent::Call`.",
+          "type": "boolean"
+        },
+        "local_kv": {
+          "default": false,
+          "description": "Grants atomic durable local KV under `x/pack/<namespace>/<pack>/`.",
+          "type": "boolean"
+        },
+        "p2p_protocols": {
+          "description": "Multiplexed P2P protocol names this actor may receive and send on\n`/gents/pack-stream/1` (and bulk).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tick_ms": {
+          "description": "Optional default wake interval in milliseconds (`>= 10` when set).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "watch_collections": {
+          "description": "Pack-owned DefraDB collections whose mutations wake this actor.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "PluginDataDeclaration": {
+      "additionalProperties": false,
+      "description": "Manifest `data`: `ops` are `query`, `insert`, `update` or `delete`; `stamped`\nmaps a written field to the context value that fills it.",
+      "properties": {
+        "collections": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ops": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "stamped": {
+          "additionalProperties": {
+            "$ref": "#/$defs/StampedField"
+          },
+          "default": {},
+          "type": "object"
+        }
+      },
+      "required": [
+        "collections",
+        "ops"
+      ],
+      "type": "object"
+    },
+    "PluginDirBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "access": {
+          "$ref": "#/$defs/BindAccess"
+        },
+        "description": {
+          "type": "string"
+        },
+        "input_field": {
+          "type": "string"
+        },
+        "original_field": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "write_fields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "input_field",
+        "description"
+      ],
+      "type": "object"
+    },
+    "PluginJobDeclaration": {
+      "description": "Manifest `job`: the plugin runs job steps.",
+      "type": "boolean"
+    },
+    "PluginLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_output_mib": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_rounds": {
+          "description": "Host-serviced request rounds (model, HTTP, tool, data and job calls)\none invocation may take. Raises the default of 64, up to 256.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memory_mib": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "wall_clock_secs": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PluginService": {
+      "additionalProperties": false,
+      "description": "A pack-owned native process. Its first stdout line is a JSON object injected\nas `service`; subsequent output is drained. `{pack}` and `{state}` are host\npaths, never shell substitutions. Requires the existing child-process grant.",
+      "properties": {
+        "argv": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "optional": {
+          "default": false,
+          "description": "Let the WASM plugin handle unavailable native execution through its injected service input.",
+          "type": "boolean"
+        },
+        "skip_when": {
+          "additionalProperties": true,
+          "default": {},
+          "type": "object"
+        },
+        "startup_timeout_secs": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "argv",
+        "startup_timeout_secs"
+      ],
+      "type": "object"
+    },
+    "StampedField": {
+      "description": "The context value a stamped field is host-filled from.",
+      "enum": [
+        "caller_did",
+        "session_id",
+        "request_doc_id",
+        "tool_call_doc_id",
+        "job_row_doc_id",
+        "chain_root_doc_id"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assets": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "authors": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "config": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "dependencies": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "description": {
+      "type": "string"
+    },
+    "gents_version": {
+      "description": "The Gents release the pack was built for, `MAJOR.MINOR.PATCH` or\n`MAJOR.MINOR.PATCH-rcN` (Lean `Pack.CorePacks.builtFor`): absent counts\nas `core_packs::Release::BASELINE`. `gents config pack build` stamps the\nbuilding CLI's release when the source does not declare one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "homepage": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "inference_slots": {
+      "items": {
+        "$ref": "#/$defs/PackInferenceSlot"
+      },
+      "type": "array"
+    },
+    "manifest_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "name": {
+      "type": "string"
+    },
+    "namespace": {
+      "default": "gents",
+      "type": "string"
+    },
+    "plugins": {
+      "items": {
+        "$ref": "#/$defs/PackPlugin"
+      },
+      "type": "array"
+    },
+    "policies": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "repository": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schemas": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "manifest_version",
+    "name",
+    "version",
+    "description",
+    "authors",
+    "assets"
+  ],
+  "title": "PackManifest",
+  "type": "object"
+}

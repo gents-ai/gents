@@ -1,7 +1,22 @@
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::history::floor_char_boundary;
+
+const CONTINUATION_CHECKPOINT_SCHEMA_JSON: &str =
+    include_str!("../schemas/continuation_checkpoint.schema.json");
+
+pub fn continuation_checkpoint_schema() -> serde_json::Value {
+    serde_json::from_str(CONTINUATION_CHECKPOINT_SCHEMA_JSON)
+        .expect("pre-baked continuation_checkpoint.schema.json is valid JSON")
+}
+
+#[cfg(feature = "schema-gen")]
+pub fn live_prebaked_schemas() -> std::collections::BTreeMap<String, serde_json::Value> {
+    std::collections::BTreeMap::from([(
+        "continuation_checkpoint.schema.json".to_owned(),
+        schemars::schema_for!(ContinuationCheckpoint).to_value(),
+    )])
+}
 
 /// Bounds provider error text carried into compaction diagnostics and logs.
 const ERROR_DIAGNOSTIC_MAX_BYTES: usize = 256;
@@ -53,7 +68,7 @@ Follow this JSON schema and include every property: {}\n\
 The goal is a string. Every other property is an array of strings, including current_work and \
 next_actions; use [] when there are no items. Preserve unfinished work in next_actions in \
 execution order; the first item must be the immediate continuation.",
-        schemars::schema_for!(ContinuationCheckpoint).as_value(),
+        continuation_checkpoint_schema(),
     )
 }
 
@@ -259,7 +274,8 @@ pub fn dedupe_paths(paths: &mut Vec<String>) {
     paths.dedup();
 }
 
-#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ContinuationCheckpoint {
     /// The current user outcome, not a chronology of the conversation.

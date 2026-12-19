@@ -1,0 +1,526 @@
+{
+  "$defs": {
+    "BackendAuth": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "description": "Deliberately unauthenticated endpoint, such as a local model server.",
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "unauthenticated",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An operator-supplied key written to a private BackendCredential record.",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "api_key",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "key"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A private BackendCredential, resolved only by the runtime credential owner.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "credential",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "version"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Key from the runtime host's environment; missing/blank is an error.",
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "environment",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            },
+            "variable": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "variable"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Resolve the existing OAuthCredential using the node's DID; existing\nlogin, refresh, expiry, and credential ownership rules remain\nauthoritative. `account_ref` is opaque and DID-free; absent means the\nprovider's original account.",
+          "properties": {
+            "account_ref": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "node_oauth",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rotate every call over all of the node's enabled OAuthCredential rows\nfor the backend's provider (Lean `nodeOAuthPool`, `AccountRotation`).\n`allow_overage` lets a call draw paid extra usage once every account\nis past its limit; it is off unless the operator turns it on.",
+          "properties": {
+            "allow_overage": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ],
+              "default": false,
+              "x-gents-substitution-kind": "boolean"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "node_oauth_pool",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Static AWS credentials stored in the backend document under DefraDB ACP,\nfor the AWS Claude platforms. Secret like an API key: a self-configuration\npatch can keep them but never set them.",
+          "properties": {
+            "access_key_id": {
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "aws_credentials",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            },
+            "secret_access_key": {
+              "type": "string"
+            },
+            "session_token": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "access_key_id",
+            "secret_access_key"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A Google service account or authorized-user credentials JSON stored in\nthe backend document under DefraDB ACP, for the Google Claude platforms.\nSecret like an API key.",
+          "properties": {
+            "credentials_json": {
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "google_credentials",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "credentials_json"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "Authentication selection on a backend, not a second credential store."
+    },
+    "BackendProviderKind": {
+      "anyOf": [
+        {
+          "enum": [
+            "OpenAiCompatible",
+            "Vllm",
+            "OpenRouter",
+            "ChatGptCodex",
+            "XaiGrokOAuth",
+            "ClaudeCliSubscription",
+            "AnthropicApiKey",
+            "ClaudeBedrock",
+            "ClaudeVertex",
+            "ClaudeFoundry",
+            "ClaudeAnthropicAws",
+            "ClaudeMantle",
+            "ClaudeGoogleCloud",
+            "ClaudeGateway"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "ClaudePlatform": {
+      "additionalProperties": false,
+      "description": "Where a Claude platform backend is served from. Only the fields the\nbackend's provider kind uses are set.",
+      "properties": {
+        "bearer_token": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Foundry only: send the static credential as `Authorization: Bearer`\ninstead of `x-api-key`.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "location": {
+          "description": "Google Cloud location; Vertex defaults to us-east5, Google Cloud to global.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "description": "Google Cloud project id.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "region": {
+          "description": "Cloud region (AWS platforms).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource": {
+          "description": "Foundry resource name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workspace_id": {
+          "description": "Workspace id (Claude Platform on AWS and on Google Cloud).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "OpenAiWireApi": {
+      "anyOf": [
+        {
+          "enum": [
+            "responses",
+            "chat_completions"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Shared provider connection. Authentication must be compatible with the\nprovider adapter; OAuth credentials resolve through the invoking principal's DID.",
+  "properties": {
+    "auth": {
+      "$ref": "#/$defs/BackendAuth",
+      "description": "Missing/invalid credentials never fall back to unauthenticated access."
+    },
+    "backend_id": {
+      "type": "string"
+    },
+    "claude_platform": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ClaudePlatform"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Where a Claude platform provider kind is served from; `endpoint` stays\nthe base URL and defaults from these settings."
+    },
+    "client_version": {
+      "description": "Wire client version sent to providers that require one (ChatGPT Codex,\nGrok OAuth); absent uses the built-in version of that client.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "connect_timeout_secs": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Connection establishment only; default 10s, bounded by the operation deadline.",
+      "x-gents-substitution-kind": "integer"
+    },
+    "discovery_timeout_secs": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Total model-discovery request timeout; default 10s.",
+      "x-gents-substitution-kind": "integer"
+    },
+    "enabled": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "boolean"
+    },
+    "endpoint": {
+      "type": "string"
+    },
+    "max_concurrent": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Shared backend capacity across profiles; absent resolves to 4.",
+      "x-gents-substitution-kind": "integer"
+    },
+    "max_queue_depth": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Absent resolves to 100; zero disables queueing.",
+      "x-gents-substitution-kind": "integer"
+    },
+    "name": {
+      "type": "string"
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "openai_wire_api": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OpenAiWireApi"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "provider_kind": {
+      "$ref": "#/$defs/BackendProviderKind"
+    },
+    "request_timeout_secs": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Total plugin model-call timeout through this backend; default 120s.",
+      "x-gents-substitution-kind": "integer"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "backend_id",
+    "name",
+    "provider_kind",
+    "endpoint",
+    "auth"
+  ],
+  "title": "InferenceBackend",
+  "type": "object"
+}

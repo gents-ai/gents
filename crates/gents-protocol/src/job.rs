@@ -80,9 +80,10 @@ pub enum JobOrigin {
 }
 
 /// How dynamic (non-installed) scripts are treated; mirrors Lean `PluginJob.DynamicMode`.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub enum DynamicMode {
     Off,
     Check,

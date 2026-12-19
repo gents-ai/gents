@@ -1,0 +1,318 @@
+{
+  "$defs": {
+    "BuiltInCallback": {
+      "anyOf": [
+        {
+          "enum": [
+            "create_workspace"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "CallbackHandler": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "emitter": {
+              "$ref": "#/$defs/BuiltInCallback"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "built_in",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            },
+            "workspace_agents": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkspaceAgentSelection"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "emitter"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "module",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            },
+            "module_id": {
+              "type": "string"
+            },
+            "workspace_agents": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkspaceAgentSelection"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "module_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "correlation_field": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "digest": {
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "plugin",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            },
+            "max_attempts": {
+              "anyOf": [
+                {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ],
+              "x-gents-substitution-kind": "integer"
+            },
+            "outputs": {
+              "items": {
+                "$ref": "#/$defs/PortSpec"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "plugin": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "plugin",
+            "digest"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PortCardinality": {
+      "anyOf": [
+        {
+          "enum": [
+            "one",
+            "many"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "PortSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "cardinality": {
+          "$ref": "#/$defs/PortCardinality"
+        },
+        "collection": {
+          "description": "Existing DefraDB collection carried on this port.",
+          "type": "string"
+        },
+        "correlation_field": {
+          "description": "Source field used by event-trigger correlation and fan-in.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "required": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "default": false,
+          "x-gents-substitution-kind": "boolean"
+        },
+        "schema": {
+          "description": "Stable schema reference used for compile-time compatibility checks.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "collection",
+        "schema",
+        "correlation_field",
+        "cardinality"
+      ],
+      "type": "object"
+    },
+    "WorkspaceAgentSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "integrator_agent_did": {
+          "type": "string"
+        },
+        "readers": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceReaderSelection"
+          },
+          "type": "array"
+        },
+        "writer_agent_did": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "writer_agent_did",
+        "integrator_agent_did"
+      ],
+      "type": "object"
+    },
+    "WorkspaceReaderSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_did": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_did"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "callback_id": {
+      "type": "string"
+    },
+    "capabilities": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "enabled": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "boolean"
+    },
+    "handler": {
+      "$ref": "#/$defs/CallbackHandler"
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "callback_id",
+    "handler"
+  ],
+  "title": "Callback",
+  "type": "object"
+}

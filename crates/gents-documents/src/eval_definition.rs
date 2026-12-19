@@ -16,7 +16,8 @@ pub const SUBJECT_FIXTURE_DOCUMENT_IDS: &[(&str, &str)] = &[
     ("agent_targets", "target_id"),
 ];
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub enum EvalSplit {
@@ -25,7 +26,8 @@ pub enum EvalSplit {
     HeldOut,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub enum EvalTier {
@@ -33,9 +35,8 @@ pub enum EvalTier {
     Acceptance,
 }
 
-#[derive(
-    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub enum EvalReducer {
@@ -45,7 +46,8 @@ pub enum EvalReducer {
     LastStage,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub enum EvalSubjectKind {
@@ -81,7 +83,8 @@ impl ts_rs::TS for TsUnknown {
 }
 
 /// What a suite layers on the Engineer `gents init --engineer` makes; it only adds.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct EvalSubjectFixture {
@@ -105,7 +108,7 @@ pub struct EvalSubjectFixture {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub slot_agents: Vec<String>,
     #[serde(
         default,
@@ -113,11 +116,12 @@ pub struct EvalSubjectFixture {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub assets: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct EvalSubject {
@@ -128,7 +132,7 @@ pub struct EvalSubject {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub inference_slots: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional = nullable))]
@@ -142,7 +146,7 @@ pub struct EvalSubject {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub core_packs: Vec<String>,
     /// Core packs of `core_packs` each trial then turns on for the subject
     /// as `gents config pack starter --enable` turns one on: a fixture for a
@@ -153,7 +157,7 @@ pub struct EvalSubject {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub enabled_core_packs: Vec<String>,
     /// Inline subject fixtures layered on the Engineer so installed eval suite
     /// packs run self-contained without external `suite.json` paths.
@@ -166,11 +170,12 @@ pub struct EvalSubject {
         feature = "typescript",
         ts(as = "Option<Vec<EvalSubjectFixture>>", optional = nullable)
     )]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub subject_fixtures: Vec<EvalSubjectFixture>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct EvalFixtureDocument {
@@ -193,7 +198,8 @@ pub struct EvalFixtureDocument {
     pub expired_client_request: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct EvalFixtureFile {
@@ -202,7 +208,8 @@ pub struct EvalFixtureFile {
     pub contents: String,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct EvalFixtures {
@@ -213,7 +220,7 @@ pub struct EvalFixtures {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub assets: Vec<String>,
     #[serde(
         default,
@@ -224,7 +231,7 @@ pub struct EvalFixtures {
         feature = "typescript",
         ts(as = "Option<Vec<EvalFixtureDocument>>", optional = nullable)
     )]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub documents: Vec<EvalFixtureDocument>,
     #[serde(
         default,
@@ -235,7 +242,7 @@ pub struct EvalFixtures {
         feature = "typescript",
         ts(as = "Option<Vec<EvalFixtureFile>>", optional = nullable)
     )]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub files: Vec<EvalFixtureFile>,
     /// App-collection SDL to install in the trial before its documents.
     #[serde(
@@ -244,7 +251,7 @@ pub struct EvalFixtures {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub schemas: Vec<String>,
     /// Authored SDL for signing stage seeds; the trial does not install it.
     #[serde(
@@ -253,7 +260,7 @@ pub struct EvalFixtures {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub seed_schemas: Vec<String>,
 }
 
@@ -261,7 +268,8 @@ fn default_weight() -> u32 {
     1
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct EvalCheckRef {
@@ -275,7 +283,8 @@ pub struct EvalCheckRef {
     pub weight: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(tag = "kind", rename_all = "snake_case"))]
@@ -338,15 +347,34 @@ impl EvalCapture {
     }
 }
 
+const EVAL_STAGE_SCHEMA_JSON: &str = include_str!("../schemas/eval_stage.schema.json");
+const EVAL_CAPTURE_SCHEMA_JSON: &str = include_str!("../schemas/eval_capture.schema.json");
+
+#[cfg(feature = "schema-gen")]
+pub fn live_prebaked_schemas() -> BTreeMap<String, serde_json::Value> {
+    BTreeMap::from([
+        (
+            "eval_stage.schema.json".to_owned(),
+            schemars::schema_for!(EvalStage).to_value(),
+        ),
+        (
+            "eval_capture.schema.json".to_owned(),
+            schemars::schema_for!(EvalCapture).to_value(),
+        ),
+    ])
+}
+
 /// The JSON Schema of one `EvalStage` field, as a case author writes it.
 pub fn eval_stage_field_schema(field: &str) -> Option<serde_json::Value> {
-    let schema = schemars::schema_for!(EvalStage).to_value();
+    let schema: serde_json::Value = serde_json::from_str(EVAL_STAGE_SCHEMA_JSON)
+        .expect("pre-baked eval_stage.schema.json is valid JSON");
     schema.get("properties")?.get(field).cloned()
 }
 
 /// The JSON Schema of one `EvalCapture` kind, as a case author writes it.
 pub fn eval_capture_kind_schema(kind: &str) -> Option<serde_json::Value> {
-    let schema = schemars::schema_for!(EvalCapture).to_value();
+    let schema: serde_json::Value = serde_json::from_str(EVAL_CAPTURE_SCHEMA_JSON)
+        .expect("pre-baked eval_capture.schema.json is valid JSON");
     schema
         .get("oneOf")?
         .as_array()?
@@ -369,7 +397,8 @@ fn fire_expected() -> bool {
     true
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct EvalStage {
@@ -413,7 +442,7 @@ pub struct EvalStage {
         feature = "typescript",
         ts(as = "Option<Vec<EvalCheckRef>>", optional = nullable)
     )]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub checks: Vec<EvalCheckRef>,
     #[serde(
         default,
@@ -424,14 +453,15 @@ pub struct EvalStage {
         feature = "typescript",
         ts(as = "Option<Vec<EvalCapture>>", optional = nullable)
     )]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub capture: Vec<EvalCapture>,
 }
 
 /// Once a settling stage's home is quiet, sends `prompt` as a new user turn
 /// and settles again, until the capture named `until` holds a row or `max`
 /// prods have been sent. The number sent is stage evidence, never a failure.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct EvalContinuation {
@@ -440,7 +470,8 @@ pub struct EvalContinuation {
     pub until: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct EvalCase {
@@ -462,13 +493,14 @@ pub struct EvalCase {
         feature = "typescript",
         ts(as = "Option<BTreeMap<String, u64>>", optional = nullable)
     )]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub goal: BTreeMap<String, u64>,
 }
 
 /// A pack-carried eval definition; identity is `(definition_id,
 /// comparability_version, desired_state_document_digest)`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct EvalDefinition {
@@ -495,7 +527,7 @@ pub struct EvalDefinition {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub tags: Vec<String>,
 }
 
@@ -835,6 +867,31 @@ mod tests {
         assert!(
             refused.contains("must name a documents capture without signed_by"),
             "{refused}"
+        );
+    }
+
+    #[test]
+    fn committed_prebaked_schemas_match_live_schemars() {
+        let dir = std::path::PathBuf::from(
+            std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
+        )
+        .join("schemas");
+        let expected = live_prebaked_schemas();
+        gents_protocol::prebaked_schema::assert_committed_schemas_match(&dir, &expected);
+        assert_eq!(
+            eval_stage_field_schema("expect_fire"),
+            expected["eval_stage.schema.json"]
+                .get("properties")
+                .and_then(|p| p.get("expect_fire"))
+                .cloned()
+        );
+        assert_eq!(
+            eval_capture_kind_schema("documents").and_then(|v| v
+                .pointer("/properties/kind/const")
+                .or_else(|| v.pointer("/properties/kind/enum/0"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)),
+            Some("documents".to_owned())
         );
     }
 }

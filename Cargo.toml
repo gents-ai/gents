@@ -367,8 +367,6 @@ opt-level = "z"
 opt-level = "z"
 [profile.release.package.tracing-subscriber]
 opt-level = "z"
-[profile.release.package.schemars]
-opt-level = "z"
 [profile.release.package.gimli]
 opt-level = "z"
 [profile.release.package.object]

@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "blockers": {
+      "default": [],
+      "description": "Actual blockers, not merely remaining work.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "completed_work": {
+      "default": [],
+      "description": "Work actually completed, including concise evidence where useful.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "constraints_and_preferences": {
+      "default": [],
+      "description": "Explicit user requirements and relevant environment constraints.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "critical_context": {
+      "default": [],
+      "description": "Exact details necessary to continue, including any unanswered user request.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "current_work": {
+      "default": [],
+      "description": "Immediate focus, last meaningful action, and the result of that action.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "errors_and_fixes": {
+      "default": [],
+      "description": "Errors observed, their cause when known, and their fix or current status.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "goal": {
+      "description": "The current user outcome, not a chronology of the conversation.",
+      "type": "string"
+    },
+    "in_progress": {
+      "default": [],
+      "description": "Work actively underway but not yet complete.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "key_decisions": {
+      "default": [],
+      "description": "Decisions together with their rationale and consequences.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "next_actions": {
+      "default": [],
+      "description": "Remaining actions in execution order, with the immediate continuation first.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "uncertainties": {
+      "default": [],
+      "description": "Mutable, ambiguous, or correctness-critical facts worth re-checking.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "verification": {
+      "default": [],
+      "description": "Prefix each item with PASS, FAIL, or NOT RUN.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "goal"
+  ],
+  "title": "ContinuationCheckpoint",
+  "type": "object"
+}

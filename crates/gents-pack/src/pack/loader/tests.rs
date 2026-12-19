@@ -394,7 +394,7 @@ fn pack_manifest_refuses_removed_fields() {
 #[test]
 fn node_export_schema_and_decoder_accept_materialized_agents() {
     let schema = super::authored_node_export_config_schema();
-    let agent_def = &schema.as_value()["$defs"]["Agent"];
+    let agent_def = &schema["$defs"]["Agent"];
     let required = agent_def["required"].as_array().unwrap();
     assert!(
         required.iter().any(|field| field == "agent_did")
@@ -433,8 +433,8 @@ fn voice_profile_pack_schema_and_loader_accept_null_defaults() {
                 .as_array()
                 .is_some_and(|branches| branches.iter().any(|branch| branch["type"] == "null"))
     };
-    let voice_profile = &schema.as_value()["$defs"]["VoiceProfile"]["properties"];
-    let voice_dictionary = &schema.as_value()["$defs"]["VoiceDictionary"]["properties"];
+    let voice_profile = &schema["$defs"]["VoiceProfile"]["properties"];
+    let voice_dictionary = &schema["$defs"]["VoiceDictionary"]["properties"];
     assert!(
         allows_null(&voice_profile["turn"]),
         "authored pack schema must allow null for VoiceProfile.turn: {}",
