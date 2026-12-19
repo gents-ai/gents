@@ -143,8 +143,12 @@ async fn assert_native_pages(
         )
         .await
         .expect("transcript provenance read");
+        let message_rows = rows
+            .iter()
+            .filter(|item| !matches!(item, RenderedTimelineItem::TurnTarget { .. }))
+            .count();
         assert!(
-            rows.len() <= 2,
+            message_rows <= 2,
             "{session_id} must retain the requested page bound"
         );
         for item in &rows {
@@ -168,6 +172,7 @@ async fn assert_native_pages(
                         "{session_id} must not repeat a page"
                     );
                 }
+                RenderedTimelineItem::TurnTarget { .. } => {}
                 other => panic!("{session_id} published an unexpected item: {other:?}"),
             }
         }
