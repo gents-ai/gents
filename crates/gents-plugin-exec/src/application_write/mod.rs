@@ -433,19 +433,9 @@ impl WriteTool {
             ));
         }
         if !self.collections.contains(collection) {
-            if self.capabilities.holds_tools {
-                return Err(recovery(
-                    format!(
-                        "collection {collection:?} is outside the exact write grant {:?}; configure datastore.write_collections (read-merge-write with config tools get first)",
-                        self.collections
-                    ),
-                    "config",
-                    json!({"argv": ["help", "tools"]}),
-                ));
-            }
             return Err(recovery(
                 format!(
-                    "collection {collection:?} is outside the exact write grant {:?}; you do not hold tools config access to widen write_collections, so use only your granted collections or ask an operator/Engineer",
+                    "collection {collection:?} is outside the exact write grant {:?}; datastore.write_collections is operator-managed and cannot be self-widened, so use only your granted collections or ask an operator/Engineer",
                     self.collections
                 ),
                 DB_TOOL_NAME,

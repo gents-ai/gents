@@ -287,6 +287,7 @@ pub fn build_self_config_tools_with_runtime(
                 pack_install: config.enable_pack_install,
                 policy: config.categories.contains("policy"),
                 pack_authority: config.enable_pack_authority,
+                ..Default::default()
             }),
         Err(error) => {
             tracing::warn!(

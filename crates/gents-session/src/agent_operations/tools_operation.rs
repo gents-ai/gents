@@ -178,6 +178,8 @@ impl ToolsActor<'_> {
             pack_install: holds_operator_grant(self.actor, self.agent_held.pack_install),
             policy: holds_operator_grant(self.actor, self.agent_held.policy),
             pack_authority: holds_operator_grant(self.actor, self.agent_held.pack_authority),
+            write_collections: self.agent_held.write_collections.clone(),
+            all_write_collections: self.actor == OperationActor::User,
         }
     }
 }

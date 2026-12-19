@@ -58,6 +58,7 @@ fn case_guards(
         pack_install: case.held_grants.pack_install,
         policy: case.held_grants.policy,
         pack_authority: case.held_grants.pack_authority,
+        ..Default::default()
     };
     let typed = || typed_merge(target, case, patch);
     let grants = match target {
@@ -2187,8 +2188,26 @@ async fn tools_get_resolves_semantic_tools_id_for_agent_did_and_warns_on_empty_r
     plan_docs.extend([
         gents_documents::DesiredStateApplyDocument {
             collection: gents_store::collection::Collection::Tools,
-            add: json!({"node_did": owner, "tools_id": "clerk-tools", "display_name": "Clerk"}),
-            update: json!({"node_did": owner, "tools_id": "clerk-tools", "display_name": "Clerk"}),
+            add: json!({
+                "node_did": owner,
+                "tools_id": "clerk-tools",
+                "display_name": "Clerk",
+                "datastore": {
+                    "write_collections": ["Note"],
+                    "enable_defra_query": true,
+                    "defra_query_collections": ["Note"],
+                },
+            }),
+            update: json!({
+                "node_did": owner,
+                "tools_id": "clerk-tools",
+                "display_name": "Clerk",
+                "datastore": {
+                    "write_collections": ["Note"],
+                    "enable_defra_query": true,
+                    "defra_query_collections": ["Note"],
+                },
+            }),
         },
         gents_documents::DesiredStateApplyDocument {
             collection: gents_store::collection::Collection::AgentContext,
@@ -2277,23 +2296,6 @@ async fn tools_get_resolves_semantic_tools_id_for_agent_did_and_warns_on_empty_r
     );
 
     // Editing a foreign agent's Tools with DropsSettings qualifies ["tools","get","clerk-tools"].
-    tool.call(
-        json!({
-            "argv": ["tools", "update"],
-            "options": {"agent": clerk_did},
-            "set": {
-                "datastore": {
-                    "write_collections": ["Note"],
-                    "enable_defra_query": true,
-                    "defra_query_collections": ["Note"]
-                }
-            }
-        })
-        .to_string(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .expect("seed clerk datastore settings");
     let drop_err = tool
         .call(
             json!({
