@@ -99,6 +99,8 @@ pub(crate) struct ClaudeRoute {
     pub(crate) gateway_mark_from_token: bool,
     /// Set once the API rejects a gzip body; every clone of the route then sends plain.
     pub(crate) gzip_off: Arc<AtomicBool>,
+    /// Send the minimal Messages API header set instead of Claude Code's.
+    pub(crate) compatible_headers: bool,
 }
 
 impl ClaudeRoute {
@@ -118,6 +120,28 @@ impl ClaudeRoute {
             quota_project: None,
             gateway_mark_from_token: false,
             gzip_off: Arc::default(),
+            compatible_headers: false,
+        }
+    }
+
+    /// A third-party endpoint speaking the Anthropic Messages wire with a
+    /// static API key and no Claude Code or gateway headers.
+    pub(crate) fn compatible(endpoint: &str) -> Self {
+        Self {
+            platform_kind: Some(BackendProviderKind::AnthropicCompatible),
+            uri: messages_uri(endpoint),
+            target: ClaudeTarget::FIRST_PARTY.at_default_endpoint(false),
+            credential: Credential::ApiKey,
+            workspace_id: None,
+            hint_headers: false,
+            client_request_id_header: false,
+            signing: None,
+            bedrock: None,
+            vertex: None,
+            quota_project: None,
+            gateway_mark_from_token: false,
+            gzip_off: Arc::default(),
+            compatible_headers: true,
         }
     }
 
@@ -235,6 +259,7 @@ impl ClaudeRoute {
             quota_project: None,
             gateway_mark_from_token: false,
             gzip_off: Arc::default(),
+            compatible_headers: false,
         };
         if signer.is_some()
             && !matches!(
@@ -325,7 +350,8 @@ impl ClaudeRoute {
             | BackendProviderKind::ChatGptCodex
             | BackendProviderKind::XaiGrokOAuth
             | BackendProviderKind::ClaudeCliSubscription
-            | BackendProviderKind::AnthropicApiKey => {
+            | BackendProviderKind::AnthropicApiKey
+            | BackendProviderKind::AnthropicCompatible => {
                 return Err(ClaudeRouteError::NotAPlatform { kind })
             }
         })

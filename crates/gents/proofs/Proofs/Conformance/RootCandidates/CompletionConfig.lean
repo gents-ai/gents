@@ -11,7 +11,7 @@ def loopConfigForRequest : Conformance.Family Input (Option Observation) :=
         [none, some 1893456000].map fun deadline =>
           ({ origin, transport := none, interactive, resample := none, repair := none, delays,
              hops := 2, deadline } : Input)) ++
-    ["OpenAiCompatible", "OpenRouter", "ChatGptCodex", "AnthropicApiKey"].flatMap (fun provider =>
+    ["OpenAiCompatible", "OpenRouter", "ChatGptCodex", "AnthropicApiKey", "AnthropicCompatible"].flatMap (fun provider =>
       [false, true].flatMap fun responses =>
         [false, true].flatMap fun sampled =>
           [("session-456", "request-123"), ("  ", "request-123"), ("", "")].flatMap fun (session, request) =>

@@ -499,3 +499,76 @@ async fn the_scripted_backend_answers_the_messages_client() {
     assert!(finished, "the stream ends with the final response");
     assert_eq!(backend.recorded_requests()[0].path, "/v1/messages");
 }
+
+#[nuclei::test]
+async fn anthropic_compatible_sends_only_messages_api_headers_and_classifies_body_reset() {
+    use crate::test_support::scripted_backend::{ScriptedBackend, StreamPlan, StreamResponse};
+    use gents_loop::error::InferenceError;
+    use gents_loop::provider::error::{classify_completion_error, StreamingError};
+
+    const RESET_BODY: &str = r#"{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","resets_at":1790354400}}"#;
+    let _guard = lock_fixtures_for_test().await;
+    let backend = ScriptedBackend::start_with_plans(
+        MODEL,
+        vec![StreamPlan::new(
+            "use echo",
+            vec![StreamResponse::status(429, RESET_BODY)],
+        )],
+    )
+    .unwrap();
+    let base = format!("{}/", backend.endpoint().trim_end_matches("/v1"));
+    let route = ClaudeRoute::compatible(&base);
+    let account = AccountIdentity::of_platform("did:key:z6MkPlatform", "backend-1").context(false);
+    let error = stream_messages_routed(
+        &Default::default(),
+        &route,
+        MODEL,
+        &echo_request(),
+        MessagesAccount {
+            context: &account,
+            bearer: &ApiKeyBearer::new(SECRET),
+            usage: None,
+        },
+        RapidHashSet::new(),
+    )
+    .await
+    .err()
+    .expect("429");
+
+    let requests = backend.recorded_requests();
+    assert_eq!(requests.len(), 1);
+    let request = &requests[0];
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.path, "/v1/messages");
+    assert_eq!(
+        request.headers.get("x-api-key").map(String::as_str),
+        Some(SECRET)
+    );
+    for forbidden in [
+        "authorization",
+        "x-app",
+        "anthropic-beta",
+        "anthropic-dangerous-direct-browser-access",
+        "x-client-request-id",
+    ] {
+        assert!(!request.headers.contains_key(forbidden), "{forbidden}");
+    }
+    for (name, value) in &request.headers {
+        assert!(!name.starts_with("x-claude-code-"), "{name}");
+        assert!(!name.starts_with("x-stainless-"), "{name}");
+        assert!(!value.contains("claude-cli"), "{name}: {value}");
+    }
+    assert!(!request.body.contains("cc_gateway"), "{}", request.body);
+
+    let classified = classify_completion_error(&StreamingError::Completion(error));
+    assert!(!classified.error.is_retryable());
+    match classified.error {
+        InferenceError::UsageLimited(limit) => assert_eq!(
+            limit
+                .resets_at
+                .map(|at| at.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
+            Some("2026-09-25T16:40:00Z".into())
+        ),
+        other => panic!("expected a usage limit, got {other:?}"),
+    }
+}
