@@ -238,15 +238,15 @@ impl Paired {
     /// a connection between them.
     pub(crate) async fn connected(&self) -> anyhow::Result<()> {
         let active = self.active_home.listen()?;
-        found_on_node(
-            &self.backup,
-            "the active device reaches the backup",
-            async || {
-                let hosted = self.backup.embedded_vera()?;
-                (hosted.active_address().await.ok()?? == active).then_some(())
-            },
+        let hosted = self.backup.embedded_vera().context("backup Vera")?;
+        let announced = nuclei::time::timeout(
+            gents_store::test_support::STALL_CEILING,
+            hosted.wait_for_active_address(),
         )
-        .await;
+        .await
+        .context("the active device did not announce its address")?
+        .context("the backup stopped before receiving an announcement")?;
+        assert_eq!(announced, active);
         Ok(())
     }
 
