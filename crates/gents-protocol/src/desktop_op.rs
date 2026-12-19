@@ -26,6 +26,9 @@ pub enum DesktopOpRequest {
         #[serde(default)]
         registry: Option<String>,
     },
+    SkillFileRead {
+        contents: String,
+    },
     PackInstalled {
         #[serde(default)]
         home: Option<PathBuf>,
