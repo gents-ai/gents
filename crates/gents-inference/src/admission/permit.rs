@@ -51,14 +51,28 @@ impl PermitTerminal {
     }
 
     fn failed(reason: &str, max_rate_limit_wait: std::time::Duration) -> Self {
+        Self::failed_with_usage(
+            reason,
+            max_rate_limit_wait,
+            None,
+            CachedInputTokensObservation::NotAvailable,
+        )
+    }
+
+    fn failed_with_usage(
+        reason: &str,
+        max_rate_limit_wait: std::time::Duration,
+        usage: Option<ProviderCallUsage>,
+        cached_input_tokens: CachedInputTokensObservation,
+    ) -> Self {
         let (failure_reason, provider_limit) =
             recorded_failure(reason, chrono::Utc::now(), max_rate_limit_wait);
         Self {
             call_state: "failed",
             failure_reason: Some(failure_reason),
             provider_limit,
-            usage: None,
-            cached_input_tokens: CachedInputTokensObservation::NotAvailable,
+            usage,
+            cached_input_tokens,
         }
     }
 
@@ -185,6 +199,12 @@ impl StreamGuardLifecycle for AdmissionPermit {
         }
     }
 
+    fn stream_output_limit(&self) -> bool {
+        self.provider_activity
+            .as_ref()
+            .is_some_and(|activity| activity.token_limit_reached())
+    }
+
     fn mark_stream_success(
         &mut self,
         usage: Option<ProviderCallUsage>,
@@ -198,6 +218,22 @@ impl StreamGuardLifecycle for AdmissionPermit {
     fn mark_stream_error(&mut self, error: &str) {
         if self.terminal.is_none() {
             self.terminal = Some(PermitTerminal::failed(error, self.call.max_rate_limit_wait));
+        }
+    }
+
+    fn mark_stream_error_with_usage(
+        &mut self,
+        error: &str,
+        usage: Option<ProviderCallUsage>,
+        cached_input_tokens: CachedInputTokensObservation,
+    ) {
+        if self.terminal.is_none() {
+            self.terminal = Some(PermitTerminal::failed_with_usage(
+                error,
+                self.call.max_rate_limit_wait,
+                usage,
+                cached_input_tokens,
+            ));
         }
     }
 

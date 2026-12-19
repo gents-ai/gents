@@ -230,6 +230,7 @@ fn mid_stream_kind(directive: MidStreamDirective) -> (&'static str, Duration) {
     match directive {
         MidStreamDirective::RetractAndResample { delay } => ("retract_and_resample", delay),
         MidStreamDirective::CloseAndContinue { delay } => ("close_and_continue", delay),
+        MidStreamDirective::GuideAndContinue { .. } => ("guide_and_continue", Duration::ZERO),
         MidStreamDirective::Fail { .. } => ("fail", Duration::ZERO),
     }
 }
@@ -283,6 +284,7 @@ fn replay_retry_trace(trace: &RetryTrace) -> Vec<RetryTraceOutcome> {
                 let kind = match step.failure.as_str() {
                     "empty_without_finish" => EmptyCompletionKind::WithoutFinishMetadata,
                     "empty_sample" => EmptyCompletionKind::WithStopFinish,
+                    "output_limit" => EmptyCompletionKind::AtOutputLimit,
                     other => panic!("no empty completion failure class {other}"),
                 };
                 mid_stream_kind(state.on_no_visible_output(kind, now, deadline))
@@ -442,12 +444,14 @@ fn empty_completion_kind_failure_class_follows_the_lean_model() {
         let kind = match input.empty_completion_kind.as_str() {
             "without_finish_metadata" => EmptyCompletionKind::WithoutFinishMetadata,
             "with_stop_finish" => EmptyCompletionKind::WithStopFinish,
+            "at_output_limit" => EmptyCompletionKind::AtOutputLimit,
             other => panic!("unknown empty completion kind {other}"),
         };
         match kind.failure_class() {
             FailureClass::Transport => "transport",
             FailureClass::EmptySample => "empty_sample",
             FailureClass::EmptyWithoutFinish => "empty_without_finish",
+            FailureClass::OutputLimit => "output_limit",
             FailureClass::ParseBadRequest => "parse_bad_request",
             FailureClass::ReasoningRejected => "reasoning_rejected",
             FailureClass::ContextOverflow => "context_overflow",
@@ -467,11 +471,13 @@ fn empty_completion_kind_terminal_disposition_follows_the_lean_model() {
         let kind = match input.empty_completion_kind.as_str() {
             "without_finish_metadata" => EmptyCompletionKind::WithoutFinishMetadata,
             "with_stop_finish" => EmptyCompletionKind::WithStopFinish,
+            "at_output_limit" => EmptyCompletionKind::AtOutputLimit,
             other => panic!("unknown empty completion kind {other}"),
         };
         match kind.terminal_disposition() {
             EmptyTerminalDisposition::BackendUnavailable => "backend_unavailable",
             EmptyTerminalDisposition::NoVisibleOutput => "no_visible_output",
+            EmptyTerminalDisposition::OutputLimit => "output_limit",
         }
         .to_owned()
     });
@@ -489,4 +495,18 @@ fn empty_without_finish_backoff_follows_the_lean_model() {
             empty_without_finish_delay(&backoff, u32::try_from(input.used).unwrap()).as_secs()
         },
     );
+}
+
+#[test]
+fn output_limit_guides_once_then_exhausts() {
+    let mut state = CompletionRetryState::new(CompletionRetryPolicy::interactive_default());
+    let now = Utc::now();
+    assert!(matches!(
+        state.on_no_visible_output(EmptyCompletionKind::AtOutputLimit, now, None),
+        MidStreamDirective::GuideAndContinue { .. }
+    ));
+    assert!(matches!(
+        state.on_no_visible_output(EmptyCompletionKind::AtOutputLimit, now, None),
+        MidStreamDirective::Fail { .. }
+    ));
 }

@@ -1,6 +1,9 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
+use gents_observe::observe::run_timeline::retry_summary_for_request;
+use gents_observe::observe::run_timeline::rows::TimelineRequestRow;
+use gents_observe::observe::run_timeline_fetch::load_timeline_inference_calls_for_requests;
 use gents_protocol::session::SessionScope;
 use gents_session::views::transcript::ToolCallRows;
 use gents_store::config_client::ConfigAccess;
@@ -95,6 +98,19 @@ async fn load_request_show_snapshot(
             .map(|(_, first)| serde_json::to_value(first).map(|row| child_request_view(&row)))
             .collect::<Result<Vec<_>, _>>()?;
 
+    let request_doc_id = canonical_request
+        .doc_id
+        .clone()
+        .context("debug request show missing physical identity")?;
+    let inference_calls =
+        load_timeline_inference_calls_for_requests(&access, &[request_doc_id]).await?;
+    let retry_request = TimelineRequestRow {
+        request_id: canonical_request.request_id.clone(),
+        lifecycle_state: canonical_request.lifecycle_state,
+        ..TimelineRequestRow::default()
+    };
+    let retry_summary = retry_summary_for_request(&retry_request, &inference_calls);
+
     let request_terminal = canonical_request.is_terminal();
     let request_node_did = canonical_request.node_did.unwrap_or_default();
     let blocked = gents_observe::goal::blocked_turn::blocked_turn(
@@ -183,5 +199,6 @@ async fn load_request_show_snapshot(
         native_executors,
         child_requests,
         blocked,
+        retry_summary,
     })
 }

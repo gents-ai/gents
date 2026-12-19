@@ -118,6 +118,8 @@ pub use aggregate_budget::{
 
 pub const NO_VISIBLE_OUTPUT_PREFIX: &str = "completion produced no visible output: ";
 
+pub const OUTPUT_LIMIT_REMINDER: &str = "Your last reply hit the model's output limit before producing visible output. Write large files in parts or shorten your reasoning before continuing.";
+
 /// Lean `TurnProgress.noProgressLimit` renders this prefix, as the repeated-call
 /// owners beside it render theirs.
 pub const NO_PROGRESS_PREFIX: &str = "no_progress: ";
@@ -1161,6 +1163,11 @@ fn owned_loop_stream(
                                     "no-effect mid-stream failure cannot close and continue"
                                 );
                             }
+                            MidStreamDirective::GuideAndContinue { .. } => {
+                                unreachable!(
+                                    "output-limit guidance only follows an empty provider turn"
+                                );
+                            }
                             MidStreamDirective::Fail { reason } => {
                                 let terminal_reason =
                                     terminal_pre_stream_retry_reason(&classified, attempt, reason);
@@ -1376,7 +1383,11 @@ fn owned_loop_stream(
                     .as_deref()
                     .map(crate::provider_activity::ProviderActivity::wire_diagnostics)
                     .unwrap_or_default();
-                let empty_kind = wire.empty_completion_kind();
+                let empty_kind = wire.empty_completion_kind(
+                    activity
+                        .as_deref()
+                        .is_some_and(crate::provider_activity::ProviderActivity::token_limit_reached),
+                );
                 match retry.on_no_visible_output(empty_kind, Utc::now(), config.deadline) {
                     MidStreamDirective::RetractAndResample { delay } => {
                         yield OwnedLoopItem::Output(LoopStreamItem::TurnRetracted {
@@ -1409,12 +1420,39 @@ fn owned_loop_stream(
                             "no-output completion without tool effects cannot close and continue"
                         );
                     }
+                    MidStreamDirective::GuideAndContinue { reason } => {
+                        tracing::warn!(
+                            turn = turn_index,
+                            attempt,
+                            empty_kind = ?empty_kind,
+                            finish_metadata = %wire.format_finish_metadata(),
+                            reason = %reason,
+                            "guiding the next turn after an empty output-limit completion"
+                        );
+                        yield OwnedLoopItem::Output(LoopStreamItem::TurnRetracted {
+                            turn: turn_index,
+                            attempt,
+                            backoff: std::time::Duration::ZERO,
+                        });
+                        if let Some(hook) = &hook {
+                            hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
+                                turn: turn_index,
+                                attempt,
+                                reason: None,
+                            });
+                        }
+                        new_messages.push(TaggedMessage::unassociated(
+                            crate::prompt::system_reminder(OUTPUT_LIMIT_REMINDER),
+                        ));
+                        continue 'turns;
+                    }
                     MidStreamDirective::Fail { reason } => {
                         let verdict = match empty_kind.terminal_disposition() {
                             crate::completion_retry::EmptyTerminalDisposition::BackendUnavailable => {
                                 crate::error::LoopVerdict::BackendUnavailable
                             }
-                            crate::completion_retry::EmptyTerminalDisposition::NoVisibleOutput => {
+                            crate::completion_retry::EmptyTerminalDisposition::NoVisibleOutput
+                            | crate::completion_retry::EmptyTerminalDisposition::OutputLimit => {
                                 crate::error::LoopVerdict::NoVisibleOutput
                             }
                         };
@@ -1483,6 +1521,11 @@ fn owned_loop_stream(
                     MidStreamDirective::CloseAndContinue { .. } => {
                         unreachable!(
                             "invalid structured output without tool effects cannot close and continue"
+                        );
+                    }
+                    MidStreamDirective::GuideAndContinue { .. } => {
+                        unreachable!(
+                            "output-limit guidance only follows an empty provider turn"
                         );
                     }
                     MidStreamDirective::Fail { reason } => {
@@ -2221,3 +2264,5 @@ async fn replace_core_chat_history(
 
 #[cfg(test)]
 mod candidate_conformance;
+#[cfg(test)]
+mod output_limit_tests;

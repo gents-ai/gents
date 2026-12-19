@@ -259,6 +259,22 @@ theorem empty_with_stop_uses_empty_sample_lane :
       EmptyCompletionKind.withStopFinish.terminalDisposition = .noVisibleOutput :=
   ⟨rfl, rfl⟩
 
+theorem output_limit_is_classified_apart :
+    EmptyCompletionKind.atOutputLimit.failureClass = .outputLimit ∧
+      EmptyCompletionKind.atOutputLimit.terminalDisposition = .outputLimit :=
+  ⟨rfl, rfl⟩
+
+theorem output_limit_guides_once (s : State) (error : String) (wake : Time)
+    (hphase : s.phase = .retracted EmptyCompletionKind.atOutputLimit.failureClass error wake)
+    (hbudget : s.emptyUsed < s.budget.emptyRetries)
+    (hdeadline : fitsDeadline wake s.deadline)
+    (hnow : s.now ≤ wake) :
+    step? s .schedule =
+      some { s with phase := .guiding,
+                    emptyUsed := s.emptyUsed + 1,
+                    attempt := s.attempt + 1 } := by
+  simp [step?, hphase, EmptyCompletionKind.failureClass, hbudget, hdeadline, hnow]
+
 theorem empty_without_finish_under_deadline_ignores_fixed_transport_cap (s : State)
     (error : String) (wake d : Time)
     (hphase : s.phase = .retracted EmptyCompletionKind.withoutFinishMetadata.failureClass error wake)

@@ -72,6 +72,13 @@ def step? (s : State) : Action → Option State
                           emptyWithoutFinishUsed := s.emptyWithoutFinishUsed + 1,
                           attempt := s.attempt + 1 }
           else some { s with phase := .exhausted }
+      | .retracted .outputLimit _ wake =>
+          if s.emptyUsed < s.budget.emptyRetries ∧
+              fitsDeadline wake s.deadline ∧ s.now ≤ wake then
+            some { s with phase := .guiding,
+                          emptyUsed := s.emptyUsed + 1,
+                          attempt := s.attempt + 1 }
+          else some { s with phase := .exhausted }
       | .retracted .parseBadRequest error wake =>
           if s.lastParseError ≠ some error ∧
               s.resampleUsed < s.budget.resampleRetries ∧

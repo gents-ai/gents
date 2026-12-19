@@ -40,7 +40,7 @@ pub(super) fn apply_retry_summaries(
 
 /// `RunTimelineRetry.summary`: a failed attempt is a retry when the request
 /// made a later attempt by call sequence, which resumed executions continue.
-pub(super) fn retry_summary_for_request(
+pub fn retry_summary_for_request(
     request: &TimelineRequestRow,
     inference_calls: &[TimelineInferenceCallRow],
 ) -> RetrySummary {

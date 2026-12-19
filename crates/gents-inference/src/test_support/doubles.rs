@@ -474,6 +474,10 @@ pub(crate) struct SignalledPermitFinalizer {
 }
 
 impl StreamGuardLifecycle for SignalledPermitFinalizer {
+    fn stream_output_limit(&self) -> bool {
+        StreamGuardLifecycle::stream_output_limit(&self.permit)
+    }
+
     fn mark_stream_success(
         &mut self,
         usage: Option<ProviderCallUsage>,
@@ -484,6 +488,20 @@ impl StreamGuardLifecycle for SignalledPermitFinalizer {
 
     fn mark_stream_error(&mut self, error: &str) {
         StreamGuardLifecycle::mark_stream_error(&mut self.permit, error);
+    }
+
+    fn mark_stream_error_with_usage(
+        &mut self,
+        error: &str,
+        usage: Option<ProviderCallUsage>,
+        cached_input_tokens: CachedInputTokensObservation,
+    ) {
+        StreamGuardLifecycle::mark_stream_error_with_usage(
+            &mut self.permit,
+            error,
+            usage,
+            cached_input_tokens,
+        );
     }
 
     fn finish_stream(self) -> BoxFuture<'static, std::result::Result<(), AdmissionError>> {

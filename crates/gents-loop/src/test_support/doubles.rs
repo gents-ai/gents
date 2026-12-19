@@ -24,7 +24,9 @@ use crate::provider::http::{self as http_client, Request, Response, StreamingRes
 use crate::provider::streaming::{ModelStream, RawStreamingChoice, RawStreamingToolCall};
 use crate::provider::ProviderModel;
 use crate::provider_call::ProviderCall;
-use crate::rendered_request::scope::{test_scope, RequestCaptureScope};
+use crate::rendered_request::scope::{
+    claim_pending, current_attempt_activity, test_scope, RequestCaptureScope,
+};
 use crate::rendered_request::transport::RenderedRequestCapturingHttpClient;
 use crate::rendered_request::{
     AssemblyBuildPath, AssemblyTrace, RenderedRequestCaptureSink, RenderedRequestContext,
@@ -156,6 +158,48 @@ impl ProviderModel for GatedModel {
             open: self.open.clone(),
             emitted: self.emitted.clone(),
         }))
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct OutputLimitModel {
+    pub(crate) calls: Arc<AtomicUsize>,
+    pub(crate) requests: Arc<Mutex<Vec<CompletionRequest>>>,
+}
+
+impl ProviderModel for OutputLimitModel {
+    fn stream(
+        &self,
+        request: &CompletionRequest,
+        call: &ProviderCall,
+    ) -> impl Future<Output = Result<ModelStream, CompletionError>> + Send {
+        let request = request.clone();
+        let calls = self.calls.clone();
+        let requests = self.requests.clone();
+        let capture = call.capture.clone();
+        async move {
+            requests.lock().unwrap().push(request);
+            let call = calls.fetch_add(1, Ordering::SeqCst);
+            let _ = claim_pending(capture.as_ref());
+            let items = if call == 0 {
+                current_attempt_activity(capture.as_ref())
+                    .expect("attempt activity")
+                    .observe_token_limit();
+                vec![
+                    Ok(RawStreamingChoice::ReasoningDelta {
+                        id: None,
+                        reasoning: "cut off while reasoning".into(),
+                    }),
+                    Ok(RawStreamingChoice::FinalResponse(StreamEnd::default())),
+                ]
+            } else {
+                vec![
+                    Ok(RawStreamingChoice::Message("guided".into())),
+                    Ok(RawStreamingChoice::FinalResponse(StreamEnd::default())),
+                ]
+            };
+            Ok(futures::stream::iter(items).boxed())
+        }
     }
 }
 
